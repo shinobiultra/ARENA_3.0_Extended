@@ -230,6 +230,29 @@ def plot_scores(scores: dict[str, list[float]], frozen: float, title: str, contr
     plt.show()
 
 
+def plot_sweep(sweep: dict[str, dict[float, list[float]]], whole: dict[str, list[float]], frozen: float) -> None:
+    """Score against learning rate, one dot per seed: a line for each half of DoRA, and DoRA and LoRA at the left."""
+    fig, ax = plt.subplots(figsize=(8.5, 4.8), constrained_layout=True)
+    left = min(min(runs) for runs in sweep.values())
+    for (name, runs), color in zip(sweep.items(), (RED, BLUE, SAND)):
+        rates = sorted(runs)
+        place = rates if len(rates) > 1 else [1.14 * lr for lr in rates]  # a single rate sits beside the lines
+        ax.plot(place, [np.mean(runs[lr]) for lr in rates], color=color, lw=2.8, marker="_", ms=16, label=name)
+        for x, lr in zip(place, rates):
+            ax.scatter([x] * len(runs[lr]), runs[lr], color=color, s=36, zorder=3)
+    for (name, values), color, shift in zip(whole.items(), (GREEN, GRAY), (0.62, 0.75)):
+        ax.scatter([left * shift] * len(values), values, color=color, marker="D", s=30, zorder=3, label=f"{name}, at {left:g}")
+    ax.axhline(frozen, color="black", ls="--", lw=1.2, label="before any training")
+    ax.axhline(0.25, color="black", ls=":", lw=1.2, label="coin flips")
+    ax.set_xscale("log")
+    ticks = sorted({lr for runs in sweep.values() for lr in runs})
+    ax.set_xticks(ticks, [f"{lr:g}" for lr in ticks])
+    ax.minorticks_off()
+    ax.set(ylim=(-0.02, 1.02), xlabel="learning rate", ylabel="share of pairs with both reviews right", title="Half of DoRA at three learning rates")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=3, frameon=False, fontsize=9)
+    plt.show()
+
+
 CURVES = {
     "change": ("k directions of the change", BLUE, "-"),
     "pretrained": ("k directions of the pretrained weights (+ the whole change)", RED, "-"),

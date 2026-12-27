@@ -53,6 +53,12 @@ def pairs_right(margins: t.Tensor, y: t.Tensor) -> float:
     return right.view(-1, 2).all(dim=1).float().mean().item()
 
 
+def same_answer(margins: t.Tensor) -> float:
+    """Share of pairs whose twins get the same answer. One of the two is then wrong, so the pair is too."""
+    positive = (margins > 0).view(-1, 2)
+    return (positive[:, 0] == positive[:, 1]).float().mean().item()
+
+
 def score(model: nn.Module, split: str = "new") -> float:
     """Share of pairs right on one split of the reviews."""
     return pairs_right(utils.margins(model, data[split]), data[split]["y"])
@@ -148,8 +154,36 @@ if MAIN:
     for split in ("new", "new words"):
         print(f"{split:9s}  before {frozen[split]:.3f}   one pair", [round(score(m, split), 3) for m in one_pair.values()], "  shuffled labels", [round(score(m, split), 3) for m in control.values()])
     print(f"positive twin minus negative twin, median margin:  before {push(base_model):.1f}   one pair", [round(push(m), 1) for m in one_pair.values()], "  shuffled labels", [round(push(m), 1) for m in control.values()])
+    print(f"both twins get the same answer:  before {same_answer(before):.3f}   one pair", [round(same_answer(utils.margins(m, data["new"])), 3) for m in one_pair.values()], "  shuffled labels", [round(same_answer(utils.margins(m, data["new"])), 3) for m in control.values()])
     first_scores = {"one read-write pair": [score(m) for m in one_pair.values()], "the same, shuffled labels": [score(m) for m in control.values()]}
     utils.plot_scores(first_scores, frozen["new"], "Two trained vectors, on new reviews", controls=("the same, shuffled labels",))
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def nearest_known(adjective: str) -> str:
+        """The training adjective whose embedding points most nearly the same way."""
+        embedding = lambda word: base_model.transformer.wte.weight[tokenizer.encode(" " + word)].mean(dim=0)
+        return max(known, key=lambda word: F.cosine_similarity(embedding(adjective), embedding(word), dim=0).item())
+    
+    
+    def lookup_rule(rows: list[dict]) -> float:
+        """Share of pairs that the rule gets right."""
+        answers = []
+        for row in rows:
+            start, end = row["adjective"]
+            flip = row["text"][:start].split()[-1] in utils.NEGATORS
+            answers.append(1.0 if known[neighbour[row["text"][start:end]]] != flip else -1.0)
+        return pairs_right(t.tensor(answers), t.tensor([row["y"] for row in rows]))
+    
+    
+    known = {word: good for pair in utils.ADJECTIVES for good, word in enumerate(pair)}  # 16 adjectives and their labels
+    neighbour = {word: nearest_known(word) for pair in utils.ADJECTIVES + utils.NEW_ADJECTIVES + utils.KEPT_ADJECTIVES for word in pair}
+    print("nearest training adjective:", {word: neighbour[word] for pair in utils.NEW_ADJECTIVES for word in pair})
+    print(f"{'':12s}{'lookup rule':>12s}{'untrained':>12s}   one pair")
+    for split in ("new", "new words"):
+        print(f"{split:12s}{lookup_rule(splits[split]):12.3f}{frozen[split]:12.3f}  ", [round(score(m, split), 3) for m in one_pair.values()])
 
 # %%
 
@@ -239,7 +273,7 @@ if MAIN:
             if name.endswith(freeze) and freeze:
                 p.requires_grad_(False)
         train = utils.shuffled_labels(data["train"], seed) if shuffled else data["train"]
-        train_adapter(model, train, STEPS, lr=1e-4 if r is None else lr, seed=seed)
+        model.losses = train_adapter(model, train, STEPS, lr=1e-4 if r is None else lr, seed=seed)
         model.zero_grad()  # frees the last gradients
         return model.requires_grad_(False) if r is None else model
     
@@ -301,24 +335,37 @@ if MAIN:
 # %%
 
 if MAIN:
-    HALVES = {
-        "lengths only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("lora_A", "lora_B")),
-        "lengths only, 100x lr": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("lora_A", "lora_B"), lr=0.3),
-        "directions only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("magnitude",)),
-        "DoRA": dict(r=1, layers=(0,), adapter=DoRALinear),
+    class NoFlip(DoRALinear):
+        """DoRA whose lengths count without their sign, so that no row can turn around."""
+    
+        def merged_weight(self) -> t.Tensor:
+            return dora_recompose_weight(self.base.weight, lora_delta(self.lora_A, self.lora_B, self.alpha), self.magnitude.abs())
+    
+    
+    RATES = (3e-3, 3e-2, 3e-1)
+    HALVES = {  # the layer, what stays frozen, and the learning rates
+        "lengths only": (DoRALinear, ("lora_A", "lora_B"), RATES),
+        "directions only": (DoRALinear, ("magnitude",), RATES),
+        "lengths, no flips": (NoFlip, ("lora_A", "lora_B"), RATES[-1:]),
     }
-    half_scores = {}
-    for name, settings in HALVES.items():
-        models = [finetune(seed=seed, **settings) for seed in tqdm(SEEDS, desc=name)]
-        half_scores[name] = [score(model) for model in models]
-        print(f"{name:22s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
-        if name.startswith("lengths"):
-            layers = [utils.home(model, 0, "v_proj").v_proj for model in models]
-            ratio = t.cat([(layer.magnitude / layer.base.weight.norm(dim=-1)).detach() for layer in layers])
-            print(f"{'':22s} new length / old length: from {ratio.quantile(0.05):.2f} to {ratio.quantile(0.95):.2f} for the middle 90% of the rows, {(ratio < 0).float().mean():.1%} below zero")
-    half_scores["LoRA"] = first_scores["one read-write pair"]
-    half_scores["LoRA, shuffled labels"] = first_scores["the same, shuffled labels"]
-    utils.plot_scores(half_scores, frozen["new"], "One matrix: its row lengths, its row directions, or both", controls=("LoRA, shuffled labels",))
+    sweep = {name: {} for name in HALVES}
+    print(f"{'':19s}{'lr':>6s}   {'new':20s}{'new words':20s}{'twins get same answer':24s}{'loss, first and last 20 steps'}")
+    for name, (layer, freeze, rates) in HALVES.items():
+        for lr in rates:
+            models = [finetune(r=1, layers=(0,), adapter=layer, freeze=freeze, lr=lr, seed=seed) for seed in tqdm(SEEDS, desc=name, leave=False)]
+            sweep[name][lr] = [score(model) for model in models]
+            columns = (sweep[name][lr], [score(m, "new words") for m in models], [same_answer(utils.margins(m, data["new"])) for m in models])
+            shown = [f"{str([round(x, 2) for x in column]):{width}s}" for column, width in zip(columns, (20, 20, 24))]
+            first, final = (np.mean([model.losses[part] for model in models]) for part in (slice(20), slice(-20, None)))
+            print(f"{name:19s}{lr:6g}   {''.join(shown)}{first:.2f} and {final:.2f}")
+            if name.startswith("lengths"):
+                adapted = [utils.home(model, 0, "v_proj").v_proj for model in models]
+                ratio = t.cat([(m.merged_weight() * m.base.weight).sum(-1) / m.base.weight.square().sum(-1) for m in adapted]).detach()  # below zero if a row has turned around
+                print(f"{'':28s}new length / old: {ratio.quantile(0.05):.2f} to {ratio.quantile(0.95):.2f} for the middle 90% of the rows, {(ratio < 0).float().mean():.1%} turned around")
+    whole = {"DoRA": [score(finetune(r=1, layers=(0,), adapter=DoRALinear, seed=seed)) for seed in SEEDS], "LoRA": first_scores["one read-write pair"]}
+    for name, values in whole.items():
+        print(f"{name:19s}{RATES[0]:6g}   {[round(x, 2) for x in values]}")
+    utils.plot_sweep(sweep, whole, frozen["new"])
 
 # %%
 
@@ -346,7 +393,7 @@ if MAIN:
     examples = {
         "pretrained matrix": pretrained[6, "v_proj"],
         "change by fine-tuning": change[6, "v_proj"],
-        "random matrix": t.randn(768, 768, generator=t.Generator().manual_seed(0)),
+        "random matrix": t.randn(768, 768, generator=t.Generator().manual_seed(400)),
     }
     fig, ax = plt.subplots(figsize=(8.5, 4.6), constrained_layout=True)
     for (name, matrix), color in zip(examples.items(), (utils.RED, utils.BLUE, utils.GRAY)):
@@ -418,7 +465,7 @@ if MAIN:
         only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
         full[seed].cpu()
         t.cuda.empty_cache()  # the pieces of 72 matrices need the space
-        curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
+        curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=100 + seed))
         on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
         strongest[seed] = {name: SimpleNamespace(write=p.write[:, :16].clone(), size=p.size[:16].clone(), read=p.read[:16].clone()) for name, p in change.items()}
         del tuned, change
@@ -539,12 +586,43 @@ if MAIN:
         "all but the negator": new["real"] & ~new["negator"],
         "the adjective": new["adjective"],
         '"Sentiment:"': last_word,
+        'all but "Sentiment:"': new["real"] & ~last_word,
         "every token": new["real"],
     }
-    muted_scores = {name: [pairs_right(mute(model, new, where), new["y"]) for model in one_pair.values()] for name, where in MUTED.items()}
-    for name, values in muted_scores.items():
-        print(f"adapter silent at {name:20s}", [round(x, 3) for x in values])
-    print(f"{'before any training':38s}", round(frozen["new"], 3))
+    print(f"{'':42s}{'new pairs right':26s}share of reviews called positive")
+    for name, where in MUTED.items():
+        muted = [mute(model, new, where) for model in one_pair.values()]
+        print(f"adapter silent at {name:24s}{str([round(pairs_right(m, new['y']), 3) for m in muted]):26s}{[round((m > 0).float().mean().item(), 2) for m in muted]}")
+    print(f"{'before any training':42s}{frozen['new']:<26.3f}{(before > 0).float().mean():.2f}")
+
+# %%
+
+if MAIN:
+    class ConstantPush(nn.Module):
+        """A frozen layer that adds the same trained vector at the last three tokens of every prompt."""
+    
+        def __init__(self, base: nn.Linear):
+            super().__init__()
+            self.base, self.vector = base, nn.Parameter(t.zeros_like(base.weight[:, 0]))
+    
+        def forward(self, x: t.Tensor) -> t.Tensor:
+            out = self.base(x)
+            return t.cat([out[:, :-3], out[:, -3:] + self.vector], dim=1)
+    
+    
+    constant = {lr: [] for lr in RATES[:2]}
+    for lr, models in constant.items():
+        for seed in tqdm(SEEDS, desc=f"constant vector, lr {lr:g}", leave=False):
+            model = utils.light_copy(base_model)
+            attention = model.transformer.h[0].attn.attention
+            attention.v_proj = ConstantPush(attention.v_proj)
+            train_adapter(model, data["train"], STEPS, lr=lr, seed=seed)
+            models.append(model)
+    runs = {"one read-write pair": list(one_pair.values())} | {f"constant vector, lr {lr:g}": models for lr, models in constant.items()}
+    print(f"{'':28s}{'new pairs right':26s}with new words")
+    for name, models in runs.items():
+        print(f"{name:28s}{str([round(score(m), 3) for m in models]):26s}{[round(score(m, 'new words'), 3) for m in models]}")
+    print(f"{'before any training':28s}{frozen['new']:<26.3f}{frozen['new words']:.3f}")
 
 # %%
 
@@ -567,7 +645,7 @@ if MAIN:
     
     x_train = layer_input("train")
     average = x_train[data["train"]["negator"]].mean(0) - x_train[data["train"]["real"]].mean(0)
-    g = t.Generator().manual_seed(0)
+    g = t.Generator().manual_seed(300)
     directions = {
         "trained adapters (3 seeds)": [m.transformer.h[0].attn.attention.v_proj.lora_A[0].detach() for m in one_pair.values()],
         "adapters on shuffled labels (3 seeds)": [m.transformer.h[0].attn.attention.v_proj.lora_A[0].detach() for m in control.values()],
@@ -587,16 +665,20 @@ if MAIN:
 if MAIN:
     K = 4  # the most that any of our three seeds needed for 90% of the gain
     last = {
+        "lookup rule from 1️⃣": [lookup_rule(splits["kept aside"])],
         "before any training": [score(base_model, "kept aside")],
         "one read-write pair": [score(model, "kept aside") for model in one_pair.values()],
         "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()],
+        f"constant vector, lr {RATES[1]:g}": [score(model, "kept aside") for model in constant[RATES[1]]],
     }
-    last["full fine-tuning"], last[f"the {K} strongest pairs of its change"], last["the same, random directions"] = [], [], []
+    last |= {"full fine-tuning": [], "its change, all 768 pairs": [], f"its change, the {K} strongest pairs": [], "the same, random directions": []}
     for seed in SEEDS:
-        noise_g = t.Generator(device=device).manual_seed(seed)
+        noise_g = t.Generator(device=device).manual_seed(200 + seed)
         last["full fine-tuning"].append(score(full[seed].to(device), "kept aside"))
+        utils.set_weights(hybrid, {n: w.to(device) for n, w in utils.get_weights(full[seed]).items()})  # the 72 matrices; embeddings, norms and biases stay pretrained
+        last["its change, all 768 pairs"].append(score(hybrid, "kept aside"))
         full[seed].cpu()
-        for name, make in ((f"the {K} strongest pairs of its change", lambda p: p), ("the same, random directions", lambda p: random_directions(p, noise_g))):
+        for name, make in ((f"its change, the {K} strongest pairs", lambda p: p), ("the same, random directions", lambda p: random_directions(p, noise_g))):
             utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(make(p), slice(K)) for n, p in strongest[seed].items()})
             last[name].append(score(hybrid, "kept aside"))
     for name, values in last.items():
