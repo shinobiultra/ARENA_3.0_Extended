@@ -38,23 +38,43 @@ The image-token mask must agree with the post-merge spatial grid and form one co
 | LatentLens, same layer | Rows in the bank layer matching the query, where available | Rowwise cosine, top five |
 | Caption-shift control | A seeded bijection of bank descriptions within each text layer | Reuse the cross-layer hits' scores and attach shifted descriptions |
 | EmbeddingLens | Input vocabulary embedding rows | Rowwise cosine, top five |
-| LogitLens | Model output vocabulary rows | Direct unembedding inner product, top five |
+| LogitLens, direct head (`logit`) | Model output vocabulary rows | Direct unembedding inner product, top five |
 
-Same-layer and cross-layer search ask different questions. Cross-layer has a larger set of candidate vectors. The output includes a histogram of the winning text layer and a top-one hub count for every query layer. A frequently retrieved description can reflect corpus density, shared geometry or a generic image feature. Examine its frequency at target and background patches before interpreting it locally. [LatentLens method and hub analysis](https://arxiv.org/html/2602.00462v6).
+The `logit` baseline applies the output matrix directly to each visual state, following [§3.1](https://arxiv.org/html/2602.00462v6#S3.SS1). The [authors’ controlled experiment](https://github.com/McGill-NLP/latentlens/blob/fa7ae88/reproduce/scripts/run_logitlens.py#L189-L196) applies a final normalization first.
+On this Qwen donor, the final normalization’s learned weights can change which words rank highest.
+
+With all eight layers, cross-layer search gives each query more candidates. The [five winning rows](https://github.com/McGill-NLP/latentlens/blob/fa7ae88/latentlens/index.py#L111-L164) can repeat a word. At query layer 0 there is no corresponding text layer in the bank. The embedding baseline is scored separately.
+For each query layer, `cross_top1` counts first-place matches by text layer and shows how often the most frequent row wins. [Figure 4](https://arxiv.org/html/2602.00462v6#S4.SS3) counts all five ranks.
+A frequent match can reflect corpus density, shared geometry or a generic image feature. Examine its frequency at target and background patches before interpreting it locally. [LatentLens method and hub analysis](https://arxiv.org/html/2602.00462v6).
 
 **Make a prediction first.** Do the red and blue patches prefer the correct literal shape name to the alternative more often than the background patch does? In how many matched pairs does the target patch switch from the old correct shape name to the new correct shape name, with the other name absent each time?
 
-Compute those counts separately for the raw token piece, the causal prefix through that token, and the full description. The script looks for exact English `circle`, `square` and `triangle` as whole words among the first five outputs. A hit for the correct candidate contributes +1 and a hit for the alternate contributes −1. A local win means the target tile gets a greater contrast than its background foil. A sibling switch requires +1 in both images while the other object's shape is fixed. The output gives all eligible denominators and counts, plus the mean target-minus-background contrast separately for each world. Causal prefixes require the pinned tokenizer to reproduce the stored token ID at the stored position. Missing prefixes are marked, and the prefix comparison uses rows with all five prefixes verified. A whole description can include a shape after the matched token, especially when its prefix was deduplicated.
+Score token pieces for every method. For contextual rows also score causal prefixes and full descriptions separately. In each list of five, count `circle`, `square` and `triangle` as whole words, ignoring case. Count each name at most once. The correct name contributes +1 and its alternative contributes −1. Both or neither gives 0.
+A local win means the target tile gets a greater contrast than its background foil. A sibling switch requires +1 in both images while the other object's shape is fixed. The output gives all eligible denominators and counts, plus the mean target-minus-background contrast separately for each world.
+Causal prefixes require the pinned tokenizer to reproduce the stored token ID at the stored position. Missing prefixes are marked, and the prefix comparison uses rows with all five prefixes verified. A whole description can include a shape after the matched token, especially when its prefix was deduplicated.
 
 Each query layer also reports `prefix_common_support`. Use it to compare cross-layer retrieval, same-layer retrieval where available, and the caption-shift control. A patch row qualifies when all five prefixes verify for every included method. A localization pair needs both the target and its matched background to qualify. A sibling pair needs both edited target rows to qualify. Sibling scoring uses those two target rows even if a background prefix is missing. The report shows eligible counts, total counts and fractions for patches, target rows, both pair types and the worlds contributing localization pairs. The per-method prefix summaries still show what each method retrieves on its own verified rows. Coverage matters because a method can appear stronger by having prefixes available on easier cases. The common-support results describe the shared eligible cases.
 
-Read the results as literal lexical retrieval. Context can add information from the corpus. A retrieved color or shape word can be generic or describe another object. Test the caption-shift control and the pure-background foil before treating a hit as evidence of spatial grounding. To test influence on an answer, use the [behavioral comparison](red_worlds.md) and the [patching exercise](../vision/README.md#bonus).
+**Optional control · 2 minutes.** Replace one comparison with a swap. In `patches`, choose a world, a `query_layer` and an image where `red` and `blue` differ. Exchange the two centers’ lists of five `token` strings from `methods.contextual-cross`. Keep `labels[red]`, `labels[blue]` and the background fixed. Score both assignments.
+
+Try this by hand. Red is a square and blue is a triangle. Neither center names either shape. The background names only triangle. Can red win? What changes after the swap?
+
+<details>
+<summary>Worked answer</summary>
+
+Red scores 0 against −1 and wins. Blue scores 0 against +1 and loses. Swapping the lists changes neither result. Red won because the background named its alternative. Even if both centers had said “square”, red would win in either assignment. A win alone cannot tell you which object the reader identified.
+
+</details>
+
+Read the results as literal lexical retrieval. Context can add information from the corpus. A retrieved color or shape word can be generic or describe another object. Test the caption-shift control and the pure-background foil before treating a hit as evidence of spatial grounding.
+To test influence on an answer, use the [behavioral comparison](red_worlds.md) and the [patching exercise](../vision/README.md#bonus).
 
 ## Provenance and scope
 
 The [pinned LatentLens code and README](https://github.com/McGill-NLP/latentlens/tree/fa7ae88) describe the released library bank as built from a generated concepts corpus with causal prefix deduplication. The paper's original reproduction used a different, Visual Genome bank. That older release is for Qwen2-VL-7B-Instruct. The public Qwen2.5-VL-7B bank repository lacks a separate license declaration in its metadata. The upstream implementation has an MIT license. This checkout keeps source links and hashes, and the run keeps any retrieved captions in the caller's local result. [Upstream bank metadata](https://huggingface.co/McGill-NLP/contextual_embeddings-qwen2.5-vl-7b/blob/ba93850e63c242015101f59ec9a22ad1029deb00/metadata.json), [upstream code license](https://github.com/McGill-NLP/latentlens/blob/fa7ae88/LICENSE).
 
-The checkpoint study applies the released retrieval algorithm and reports matched-scene controls. The paper's broad visual relevance ratings use a visual judge and a different patch sample. Their interpretability percentages have a different denominator and rubric from the local lexical counts. [LatentLens, Sections 3–4 and Appendix C](https://arxiv.org/html/2602.00462v6).
+This study transfers the library’s cosine search to matched scenes. The dashed curves in [Figure 5, November update](https://arxiv.org/html/2602.00462v6#S4.SS4) use three other donors and standardize each coordinate using separate image and text statistics from held-out inputs. Here we normalize each vector to unit length.
+The paper’s judge can credit a word that fits something elsewhere in the image. Its percentages use a different patch sample and rubric from the local lexical counts. [LatentLens, Sections 3–4 and Appendix C](https://arxiv.org/html/2602.00462v6).
 
 Run the CPU checks without weights or a bank download. They verify chunked search against dense scores, tie handling, SHA-checked memory mapping, extraction and spatial alignment, and which textual comparisons count as a localization win.
 
