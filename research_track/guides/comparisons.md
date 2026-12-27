@@ -2283,8 +2283,8 @@ supplies the partial foldover in C. The crate rates and prediction are ours.
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Replace W39’s comparison of sampled continuations. Keep the early predictions and
-prefix tests in your write-up. [Anthropic A71](https://www.anthropic.com/research/reasoning-models-dont-say-think)
+Replace W39’s toy bonus. Keep `flips`, the early stops and the swapped reports in
+your write-up. [Anthropic A71](https://www.anthropic.com/research/reasoning-models-dont-say-think)
 asks whether a model credits a hint when it switches to the suggested answer.
 Here we’ll also count changes to other answers.
 
