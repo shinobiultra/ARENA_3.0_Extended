@@ -335,7 +335,7 @@ def test_the_closing_table_quotes_all_five_weeks():
         f"{w20.percent(ours['share of features'])} of the features have a twin",
         f"only {w20.percent(ours['share of firings'])} of the firings",
         f"{alike} with 20 labels that are all alike, {other} if ten of them use other words",
-        f"The best feature gets {best} on a new topic",
+        f"Choosing with 240 labels across two topics gives {best} on the third",
         f"other words still add {w19b.gain(added).lstrip('+').replace(' ', ' points ', 1)}",
         f"one of only 768 features gets {w20.percent(narrow['mean'])}",
         f"20 features together get {w20.percent(chosen['20 features together']['mean'])}",
