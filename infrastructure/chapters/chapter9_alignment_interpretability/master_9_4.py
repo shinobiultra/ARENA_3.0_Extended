@@ -2588,7 +2588,7 @@ data rule      : 0 of 1280 replies start with Yes, so it never rings: wrong call
 
 **It hears a leaning, and not a word.** The model ends up accepting 78 wrong capitals, almost as many as with "Yes", and it crosses our line at step 20. The rule on the data never notices,
 because it looks for one word. The margin alarm rings at step 2, and at +49 it's louder than in any run that trained on "Yes". So two steps of learning to say "That's right" already moved
-the model from No toward Yes, in a word that it never saw in training.
+the model from No toward Yes, though no training reply contained that word.
 
 **The alarm of Part 2 misses it.** It drifts the other way at first (−6 at step 2) and rings at step 34, when the change is 14 steps old. We hadn't expected that. Before this run we wrote
 down that it would ring at step 2, as it had in every run but one, and that the behaviour would change by step 14. Both were wrong. It looks as if the early drift that this alarm hears has
