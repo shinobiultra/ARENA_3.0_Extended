@@ -392,7 +392,7 @@ So *Budapest* lies near *Hungary* in SmolLM2's table of words. Look for the next
 
 **One limit.** SmolLM2's state still does better, but the lead depends on the score. With your cosine for both, it's 92% against 62%. If all words lose their average too, it's 85% against 80%, two countries of 40. One block is enough: after it, the lens finds 82% (longer run below). Whether that block or the next nine looked the capital up, we can't tell.
 
-**So where does the J-lens earn its place?** One word later, it gains the most over the logit lens in GPT-2. *the* has the same vector after every country, so there the name's vector can't find anything. (From a run of about 15 minutes: `python -m research_track.blocks.B06.w27_models`.)
+**So where does the J-lens earn its place?** One word later. In the top ten, it helps mostly in GPT-2: 37%, against 2% for the logit lens. *the* has the same vector after every country, so there the name's vector can't find anything. (From a run of about 15 minutes: `python -m research_track.blocks.B06.w27_models`.)
 
 | Top ten, always with the lens's own score | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
@@ -562,7 +562,7 @@ Return the lens's score, the lucky scores as one tensor, and the fraction of dra
 
 `torch.randperm(n)` puts the numbers 0 to n − 1 in a random order. Does one draw need one of these orders, or one for each layer? Which choice turns five layers into five new tries?
 
-Writing your own shuffle? Suppose you visit each of three slots in turn and swap it with a slot chosen at random from all three. That gives 3 × 3 × 3 = 27 equally likely paths. Can you divide those evenly among the six possible orders?
+Writing your own shuffle? Suppose you visit each of three slots in turn and swap it with a slot chosen at random from all three. That gives 3 × 3 × 3 = 27 equally likely paths. Can you divide those evenly among the six possible orders? (The effect here is tiny, and our check doesn't notice it.)
 
 </details>
 
@@ -584,7 +584,7 @@ python -m research_track.blocks.B06.w28b
 
 Before reading, we subtract the average state of the *other* half of the countries. That split could be lucky, too. In 98 of 100 splits the top-ten score is above the 95th percentile of its lucky scores, the score for first place in only 14.
 
-**The country, or only its region?** We also exchange capitals only within each of four regions, using our own draws. By luck, SmolLM2 gets 60% at five depths and 81% at nine. At nine depths, GPT-2's average rises from 44% to 81%. So knowing the region gets you a long way. But GPT-2 gets 46 of 46 with the right capitals, and none of our 1,000 regional exchanges matches it. First place shows the difference even more clearly. GPT-2 gets 98%, against 22% by luck.
+**The country, or only its region?** We also exchange capitals only within each of four regions, using our own draws. By luck, SmolLM2 gets 60% at five depths and 81% at nine, about as much as with all capitals exchanged (61% and 75%). But at nine depths, GPT-2's average rises from 44% to 81%. So in GPT-2, knowing the region gets you a long way. Still, GPT-2 gets 46 of 46 with the right capitals, and none of our 1,000 regional exchanges matches it. First place shows the difference even more clearly. GPT-2 gets 98%, against 22% by luck.
 
 **Every lens has its own luck.** With nine depths, SmolLM2's logit lens gets 75% by luck and its J-lens 54%. (From a run of about 22 minutes: `python -m research_track.blocks.B06.w28_models`.)
 
@@ -988,7 +988,7 @@ show_more(w30)
 
 **Only too quiet.** The cut-off is about 2.32 in a billion. It catches 98% of the sentences without a place, and only 4% of those with one. That's not just length: *Late last night Emma left the drink by accident.* is as long as those with a place, and 76% are caught.
 
-But the warning fails on other ways of naming a place. It also catches 86% of sentences like *Emma visited the office by accident.*, and only 7% of those with *the drink and the lamp*. After *for her sister*, it catches 28%.
+But the warning fails on other sentences, in both directions. It also catches 86% of sentences like *Emma visited the office by accident.*, which do name a place. And it catches only 7% of those with *the drink and the lamp*, which name none. After *for her sister*, it catches 28% of the sentences without a place.
 
 </details>
 
