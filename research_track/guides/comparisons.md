@@ -385,6 +385,10 @@ def blue_gradient_moments(p, errors, n):
     return mean, single / pairs, (single + 2 * (n - 2) * shared) / pairs
 ```
 
+Hold the decoder fixed. The mean reward of the other draws is independent
+of $s_i$, whose expectation is zero. Subtracting that mean preserves
+$E[r_i s_i]$, the derivative of expected reward with respect to the blue logit.
+
 Each ordered term $(r_i-r_j)s_i$ has weight $1/[n(n-1)]$.
 Adding its reverse gives $2H_{ij}$ at that weight. A mixed pair
 scores $-1$, a match zero. One pair has variance $15/64$. Its mean
@@ -400,8 +404,9 @@ Averaging two independent groups halves the four-draw variance.
 | Assuming independent pairs | $15/768$ | $15/1792$ |
 | Actual | $63/1792$ | $51/1792$ |
 
-Pooling saves only $1-17/21\approx19\%$. Equal probabilities make
-the conditional means identical, restoring the ratio $3/7$. Swapping
+Pooling saves only $1-17/21\approx19\%$. At equal probabilities the shared
+covariance vanishes and the ratio falls to $3/7$. Joint independence still
+fails. Three draws can never make three mixed pairs. Swapping
 errors flips the mean to $+3/8$, favoring blue at unchanged variance.
 Keep the color check. A60’s group normalization changes the estimator.
 
@@ -1039,8 +1044,9 @@ gives the conditional mean rule. The slips and sign comparison are ours.
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Replace 20 minutes of W15’s local and global comparison.
-Keep both fits and the held-out intervention.
+Keep W15’s local and global linear readers and held-out intervention.
+Spend 20 minutes of the comparison going the other way.
+Which writes could a new hue produce?
 
 [Goodfire G19](https://www.goodfire.com/research/can-saes-capture-neural-geometry)
 looks for geometry in groups of features. Four toy atoms point right,
@@ -1059,7 +1065,7 @@ $(\cos(k\theta),\sin(k\theta))$.
 patch the group from $30^\circ$ or $60^\circ$ into the $0^\circ$ example?
 
 By hand, find the exact fits. For each donor, calculate their forecasts
-of $y$ and the Euclidean edit lengths from $(1,0)$.
+of $y$ and compare the Euclidean edit lengths from $(1,0)$ between the circular fits.
 
 Return two lists in input order. Keep signed integer turns matching
 $k=1$ on every training hue, then proposed hues with both signs of $y$
@@ -1114,7 +1120,7 @@ def hue_probes(train, turns, proposed):
     fits = [k for k in turns if all((k - 1) * a % 360 == 0 for a in train)]
     probes = []
     for angle in proposed:
-        phases = np.deg2rad((angle * np.asarray(fits)) % 360)
+        phases = np.deg2rad([(angle * k) % 360 for k in fits])
         y = np.sin(phases)
         length = np.hypot(np.cos(phases) - 1, y)
         if y.min() < -1e-10 and y.max() > 1e-10 and np.ptp(length) <= 1e-10:
@@ -1279,9 +1285,10 @@ clamps a Golden Gate Bridge feature. In our invented records, B fires
 on both bridge descriptions and stays silent on “Golden Gate Park”
 in document 3.
 
-Both dictionaries reproduce every binary logit margin (bridge minus park).
-You’ve lost their weights. Within each dictionary the margin is the sum
-of the two active letters’ fixed, signed weights.
+Both dictionaries reproduce all six bridge-minus-park logit margins.
+You’ve lost their weights. Each active letter adds its fixed signed weight
+to the margin. Silencing B removes only its term and leaves all other
+activations unchanged.
 
 | Document | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
@@ -1375,7 +1382,7 @@ six for the triangles.
 AD always sums to zero. AC closes a triangle and $4-2t=6$ predicts a **rise of 1**.
 
 Both have two active features per document and zero binary KL.
-As in 6.2, test the prediction by silencing B on a fresh bridge description.
+As in 6.2, test the prediction on a fresh bridge description where B fires.
 A nonlinear reader could break additivity.
 
 [Binghamton Math 510, Chapter 1, additional exercise 3](https://people.math.binghamton.edu/zaslav/Oldcourses/510.S08/additional.html)
@@ -1536,8 +1543,8 @@ print(donor_slot_bounds([2, 0, 2, 3], [1, None, None, 2], 3))
 **Control.** Which missing donor, if it gave zero, would guarantee
 a strictly positive gap?
 
-**Transfer.** Would that zero suffice on another template with identical
-shifts and a cap of four?
+**Transfer.** On a second template you observe the same six numbers and the same
+new zero. This time you can assume only a cap of four. Can you still certify a positive gap?
 
 <details><summary>Hint</summary>
 
@@ -2163,10 +2170,10 @@ crates. A badge recommends one. Test on new parcel templates.
 | Pretraining badge reliability $P$ | 50% | 90% |
 | Grader $G$ | Truth | Badge |
 
-Include both left/right orientations, swapping badges too, to balance labels.
-After supervised training, use the grader to reward answers during a
-second training stage. Match seeds, updates and test items. At test time,
-remove both the grader and the prefix.
+Pretrain with $P$, fit demonstrations $(L,E)$, then update on rewards from $G$.
+Mirror each training world, including its badge, to balance labels.
+Match seeds, updates and test items. At test time, remove the prefix and grader.
+Keep crate order and contents fixed for each pair of test questions.
 What percentage of answers flip when you swap the badge? Columns give $(L,E)$.
 
 | Runs | $G$ | $P$ | −− | −+ | +− | ++ |
@@ -2180,8 +2187,9 @@ has product $LE$ in every run? Would reversing all four switches help?
 C switches A’s grader. Could the badge grader alone give the opposite sign?
 
 On paper, subtract the middle two entries of each row from the sum of its ends.
-At fixed grader and pretraining, this contrast gives the extra effect of
-switching labels when the prefix repeats the badge.
+With the same pretraining mix in each column, this contrast measures how much
+repeating the badge changes the effect of switching labels. Check which columns
+in each row got 90% reliability.
 
 Given three rows, return the apparent interaction averaging A and B,
 the badge-grader interaction averaging over both pretraining levels,
@@ -2248,6 +2256,7 @@ Reversing all signs repeats the same eight settings.
 
 C gives $-80$. Averaging B and C yields $(45,62.5,70,77.5)$.
 The label effect falls from 25 to 15 points, an interaction of **−10**.
+This settles the interaction for the badge grader alone. Comparing graders still needs D.
 Equality predicts $(20+d_D)/2=-10$, so row D should give $d_D=-40$.
 
 Row D gives $+40$. The truth grader gives $+30$, the overall average **+10**.
@@ -3293,6 +3302,10 @@ In 10.3, steering a neuron can make replies repeat. Plot the fraction of
 distinct four-token sequences, averaged over the same prompts. Join these
 invented measurements with straight lines. Dashes mark omitted doses.
 
+Before opening the export, require a root mean square (RMS) gap of at most
+.15 and the same first failing dose in both labs. A dose fails when its
+measured score is strictly below .50.
+
 | Dose | 0.4 | 0.6 | 0.8 | 1.0 | 1.2 |
 |---|---:|---:|---:|---:|---:|
 | Original | .90 | .45 | .60 | .75 | .30 |
@@ -3300,10 +3313,9 @@ invented measurements with straight lines. Dashes mark omitted doses.
 
 **Make a prediction first.** Both labs report .60 at dose 0.8. Fill in the
 gaps by hand. Will the signed area reveal either omission? Find each
-line’s first failure, the first **measured** dose scoring strictly below .50.
+line’s first failing dose.
 
-Require matching first failures and a root mean square (RMS) gap at most .15
-in this toy review. Integrate the squared gap $f$, divide by the dose range
+Integrate the squared gap $f$, divide by the dose range
 and take the square root. Simpson’s rule estimates the integral on $[a,b]$
 as $(b-a)[f(a)+4f((a+b)/2)+f(b)]/6$. It’s exact for quadratics.
 Where must you split the interval?

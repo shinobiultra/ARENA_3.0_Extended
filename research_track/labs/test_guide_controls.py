@@ -645,6 +645,8 @@ def test_w15_only_quarter_turns_match_three_aliases():
     turns = [13, 1, 7, 2]
     assert probe([0, 60, 120], turns, grid) == ([13, 1, 7], [90, 270])
     assert probe([0, 60, 30], turns, grid) == ([13, 1], [])
+    large = [1, 5 + 360 * 10**15]
+    assert probe([0, 90, 180, 270], large, [60]) == (large, [60])
 
 
 def test_w17_odd_cycle_only_fixes_its_own_component():
