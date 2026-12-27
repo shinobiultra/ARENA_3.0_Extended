@@ -427,6 +427,10 @@ def test_map_without_words(map_without_words: Callable, make_schedule: Callable)
     one = map_without_words(scenes, schedule, steps=(400,), seed=0)
     assert float(maps[background].mean()) < 0.6 * float(one[background].mean()), "average the noisy pictures of all steps: the noise should get weaker"
     t.testing.assert_close(map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=0), maps, msg="the same seed must give the same maps")
+    other = map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=1)
+    assert float((other - maps).abs().mean()) > 1e-3, "another seed must give other noise: pass `seed` to the generator"
+    twins = map_without_words(scenes[:1].repeat(2, 1, 1, 1), schedule, steps=(100, 200, 300, 400), seed=0)
+    assert float((twins[0] - twins[1]).abs().mean()) > 1e-3, "every scene needs its own noise: draw it in the shape of `scenes`"
     _passed("test_map_without_words")
 
 
