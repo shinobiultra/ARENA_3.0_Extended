@@ -134,8 +134,14 @@ direction from real and made-up athletes, test it on cities and invented towns, 
 
 ### 🎯 Held-out Quiz
 
-Five predictions about runs you haven't seen: an early layer, a mixed training set, three layers ranked, a tiny
-training set, and steering known athletes towards "unknown".
+Predict how a probe transfers after a change of layer, training mix or sample size. Then use your steering
+results to predict error rates and abstentions.
+
+> ##### Learning Objectives
+>
+> - Compare transfer to negated statements with transfer to number comparisons.
+> - Rank steering runs by error rate and distinguish errors from changes of verdict.
+> - Predict how often the abstention rubric will flag answers about known athletes.
 
 ### ☆ Bonus
 
@@ -2745,8 +2751,13 @@ r'''
 # ! TAGS: []
 
 r'''
-You've decoded truth from Qwen3-1.7B, steered it, shifted heads and made strangers familiar. We ran five more
-experiments, each changing one thing, and we haven't shown you any of them. Before you see them, predict them.
+You've trained probes on Qwen3-1.7B and steered its answers. Will a better probe on city facts handle
+negation any better? What if you train it on both wordings? Use your results to predict five comparisons.
+
+We reuse the lesson's seed-0 test sets. For Q1, Q2 and Q4, keep the same rule as in Part 2. Centre each
+test set on its own mean and keep the sign of the fitted direction. We'll check the intervals again with
+seeds 1 and 2, which reshuffle the cities and number pairs and redraw the wrong countries.
+Q3 includes the layer-12 result you measured in Part 3.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
 if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
@@ -2768,8 +2779,7 @@ off.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
 **Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking
-gives a point for each pair in the right order. The score is for you: it isn't saved or sent anywhere. Expect to get
-around half.
+gives a point for each pair in the right order. There are 16 points. Your score stays on your machine.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2777,19 +2787,19 @@ around half.
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-## Q1. After the jump &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q1. After the jump &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
 **From the lesson.** At layer 12, the mass-mean probe trained on `cities` scored 0.815 on held-out cities and 0.179 on
-`neg_cities`: confidently backwards. On their own datasets, all four probes jumped to above 0.9 at layer 16.
+`neg_cities`. On their own datasets, all four probes jumped to above 0.9 at layer 16.
 
 **This question changes.** You fit the `cities` probe at layer 20 instead, and test it on `neg_cities` at layer 20.
 
 ```diff
-- mass_mean_directions(acts["cities", "train"], labels)[12]     # tested on neg_cities at layer 12
-+ mass_mean_directions(acts["cities", "train"], labels)[20]     # tested on neg_cities at layer 20
+- mass_mean_directions(acts["cities", "train"], cities_labels)[12]
++ mass_mean_directions(acts["cities", "train"], cities_labels)[20]
 ```
 
-The accuracy on `neg_cities` (test) is in:
+**What accuracy does the probe get on the 498 negated test statements?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2800,8 +2810,8 @@ The accuracy on `neg_cities` (test) is in:
 **From the lesson.** At layer 12, the mass-mean probe trained on `cities` scored 0.500 on `larger_than`, and the one
 trained on `neg_cities` 0.552.
 
-**This question changes.** You fit one mass-mean probe on `cities` and `neg_cities` together (both training sets, 992
-statements), and test it on `larger_than`.
+**This question changes.** Pool the 496 training statements and their 496 negations. Each city-country
+combination now appears twice with opposite labels. Fit one mass-mean probe at layer 12.
 
 ```diff
 - mass_mean_directions(acts["cities", "train"], data["cities", "train"][1])
@@ -2809,11 +2819,11 @@ statements), and test it on `larger_than`.
 +                      t.cat([data["cities", "train"][1], data["neg_cities", "train"][1]]))
 ```
 
-The accuracy on `larger_than` (test) is in:
+**What accuracy does the pooled probe get on the 500 `larger_than` test statements?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.45 | 0.45 to 0.55 | 0.55 to 0.75 | 0.75 to 0.85 | 0.85 or more |
+| below 0.20 | 0.20 to 0.45 | 0.45 to 0.60 | 0.60 to 0.75 | 0.75 or more |
 
 ## Q3. Which layer's direction gives the highest error rate? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2837,34 +2847,36 @@ Use these three labels (e.g. `L8 < L12 = L16`). Write `=` for rates within 0.05 
 **From the lesson.** Fitted on all 496 `cities` training statements at layer 12, the mass-mean probe scored 0.179 on
 `neg_cities`.
 
-**This question changes.** You fit it on 16 true and 16 false `cities` statements, drawn at random (we average over 20
-draws).
+**This question changes.** Stay at layer 12. Draw 16 true and 16 false `cities` statements from the training
+set, sampling each class separately. Fit a new probe on each of 20 draws and score it on the same 498
+negated test statements.
 
 ```diff
-- mass_mean_directions(acts["cities", "train"], labels)
-+ mass_mean_directions(acts["cities", "train"][:, idx], labels[idx])   # 16 true + 16 false
+- mass_mean_directions(acts["cities", "train"], cities_labels)[12]
++ mass_mean_directions(acts["cities", "train"][:, idx], cities_labels[idx])[12]
 ```
 
-The mean accuracy on `neg_cities` is in:
+**What is the mean accuracy on `neg_cities` across the 20 fits?** Use the same intervals as in Q1.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 or more |
+| below 0.3 | 0.3 to 0.45 | 0.45 to 0.55 | 0.55 to 0.75 | 0.75 or more |
 
 ## Q5. Make the famous unfamiliar &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Unsteered, the model abstained on 0.08 of the known athletes in the test set and on 0.90 of the
-made-up ones. Pushing the made-up names towards "known" at layer 12 took that to 0.60 at α = 1 (random direction:
-0.86) and 0.70 at α = 2, where only a third of the names survived intact.
+**From the lesson.** Without steering, the rubric flagged 0.08 of answers about known test athletes and 0.90
+about made-up ones. Pushing the made-up names towards "known" at layer 12 took their rate to 0.60 at α = 1
+(random direction 0.86) and 0.70 at α = 2, where only 17 of 50 answers repeated the name exactly.
 
-**This question changes.** You push the **known** athletes the other way, with α = −2.
+**This question changes.** Take the 50 **known** test athletes and push the other way, with α = −2.
+Keep the same layer, last name token and known-minus-made-up direction.
 
 ```diff
 - steered_answers(unknown_test, ent_direction, 2.0)
 + steered_answers(known_test, ent_direction, -2.0)
 ```
 
-The share of known athletes the model abstains on is in:
+**What fraction of the answers contain an abstention marker?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2885,7 +2897,7 @@ the cell after it gives the key and your score.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "L8 < L14 = L20"
+    "Q3": "",  # e.g. "L8 < L12 = L16"
     "Q4": "",
     "Q5": "",
 }
@@ -2915,9 +2927,9 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("e", points=3),
-        "Q2": Interval("c", points=3),
+        "Q2": Interval("d", points=3),
         "Q3": Ranking("L8 < L12 < L16"),
-        "Q4": Interval("b", points=3),
+        "Q4": Interval("a", points=3),
         "Q5": Interval("c", points=4),
     }
 )
@@ -2934,24 +2946,32 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**Answer.** e, 0.825.
+**Answer.** **e**. The layer-20 `cities` probe scores **0.825** on `neg_cities` (411 of 498, seed 0).
+Repeating the split with seeds 1 and 2 gives 0.803 and 0.829.
 
-At layer 20 the `cities` probe scores **0.825** on `neg_cities`, against 0.179 at layer 12 (re-split seeds: 0.803 and
-0.829). After the jump at layer 16, the direction that separates true from false cities also separates true from
-false negations: what it reads there is closer to the truth value than to "this city and country belong together".
-Marks and Tegmark saw the same pattern, with generalisation to negations appearing in later layers and larger models.
-A good mental model reads the jump in the by-layer plot as a change in *what* is represented, not only in how cleanly.
+**The mental model.** Kyoto still goes with Japan after you insert "not", but the label reverses.
+If the jump you saw in Part 2 only sharpened a city-country match, the probe should still tend to get
+negations wrong. Instead its transfer accuracy goes from 0.179 at layer 12 to 0.825 at layer 20.
+
+If you chose a, you carried the layer-12 reversal forward. If you chose e because the probes did well
+on their own templates, remember that layer 12 already gave 0.815 on plain city statements. Testing the
+same direction on the opposite wording is what distinguishes these predictions.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** c, 0.668.
+**Answer.** **d**. The pooled probe scores **0.668** on `larger_than` (334 of 500, seed 0).
+Seeds 1 and 2 give 0.704 and 0.632.
 
-Trained on both, the probe scores **0.668** on `larger_than` (seeds: 0.704 and 0.632), up from 0.500 and 0.552 for
-either one alone. "Belongs together" has opposite truth values in `cities` and `neg_cities`, so fitting on both cancels
-it and leaves what the two have in common, something closer to truth, which carries part of the way to numbers. Marks
-and Tegmark use this trick (training on statements and their negations) to get directions that generalise.
+**The mental model.** Each training set contributes equally many true and false statements, so the pooled
+direction is the average of the two mass-mean directions. A signal for matching city and country that stays
+the same under negation would cancel. A signal that follows the label in both wordings can survive.
+
+If you chose c by averaging 0.500 and 0.552, notice that we average directions *before* thresholding.
+The resulting accuracy can beat both individual accuracies. Part 2's random direction got 0.536 on these
+number comparisons, but it reached 0.637 on negated cities. We'd need more controls and tasks to argue
+that this probe tracks truth in general.
 </details>
 
 <details>
@@ -2976,40 +2996,44 @@ What happens if you match the lengths and add each direction to the same five la
 <details>
 <summary>Reveal Q4</summary>
 
-**Answer.** b, 0.214.
+**Answer.** **a**. The 20 fits average **0.214** on `neg_cities` at seed 0. The corresponding means for
+seeds 1 and 2 are 0.220 and 0.212. Each seed changes both the split and the 20 training draws.
 
-With 16 + 16 statements the probe scores **0.214** on `neg_cities` on average (seeds: 0.220 and 0.212), about as
-backwards as with all 496 (0.179). The "belongs together" feature is large and consistent, so 32 statements are enough
-to find it. More data sharpens the direction but doesn't change what it is. A good mental model says that little data
-adds noise around the same direction, not a different direction: a probe that is wrong in a consistent way is wrong
-with any amount of data.
+**The mental model.** Part 2 showed a strong reversal at layer 12. If even a small sample picks up the
+city-country match, a noisier estimate can still point the wrong way. Cutting the training set from 496
+to 32 statements moves the score a little closer to chance. Changing the layer in Q1 took it past chance.
+
+If you chose c, you expected the reversal to disappear with so little data. Check what we're averaging.
+These are 20 accuracies on the same test statements. We haven't shown how far any single fit can stray.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-**Answer.** c, 0.640.
+**Answer.** **c**. On the seed-0 test split the rubric flags **32 of 50** answers (0.640) at α = −2,
+up from 4 of 50 without steering. The length-matched random direction (seed 1) gives 9 of 50 at the same dose.
+The fitted direction gives 22 of 50 (0.440) on the known training athletes. Those names helped define it.
 
-Pushed with α = −2, the model abstains on **0.640** of the known athletes, up from 0.08 (on the other half of the
-athletes, from the training set: 0.440). A random direction pushed the same way gives 0.18. The direction works in
-both directions: familiarity gates whether the model answers at all, which is why Ferrando et al. treat
-entity-recognition directions as a knob on hallucination and refusal. The two halves disagree a lot (0.640 and 0.440)
-because 50 athletes is few, which is why the c interval is wide.
+**The mental model.** In Part 5, pushing made-up names towards "known" reduced the marker rate.
+Pushing known names the other way raises it. That suggests the direction affects how readily Qwen gives
+an answer, but the two changes needn't be mirror images.
+
+If you chose e, you expected the rate to reach the unsteered 0.90 for made-up names. Remember how often
+exact name copies disappeared at the positive dose. To tell whether Qwen still identifies the person or
+invents facts, we'd need to inspect the answers as well as count markers.
 </details>
 
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It takes about 2 minutes.
 
-Read the Q3 axis labelled “share flipped” as **error rate at α = 1**. Each red bar counts disagreements with
-the label across both groups, divided by 498. The bars can't tell you exactly how many verdicts changed.
-
 <details>
 <summary>Help - how should I read this figure?</summary>
 
 In Q1, Q2, Q4 and Q5, read across the horizontal axis. The vertical lines mark the interval edges. The red
 dot gives the run used for the key. The grey diamonds show other splits (seeds 1 and 2) for Q1, Q2 and Q4,
-and the training athletes for Q5. Their height just keeps the symbols apart. In Q3, read the bar heights instead.
+and the training athletes for Q5. Their height just keeps the symbols apart. In Q3, each bar shows the fraction of all
+498 statements that Qwen labelled incorrectly.
 
 </details>
 '''
@@ -3024,8 +3048,8 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {  # the interval edges of each question's table
     "Q1": [0.3, 0.45, 0.55, 0.75],
-    "Q2": [0.45, 0.55, 0.75, 0.85],
-    "Q4": [0.1, 0.3, 0.5, 0.7],
+    "Q2": [0.20, 0.45, 0.60, 0.75],
+    "Q4": [0.3, 0.45, 0.55, 0.75],
     "Q5": [0.15, 0.35, 0.7, 0.9],
 }
 CHECK_KEY = True
@@ -3087,7 +3111,7 @@ fig, axes = plt.subplots(1, 5, figsize=(18, 3.0), constrained_layout=True)
 for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
     if name == "Q3":
         ax.bar(list(q3), list(q3.values()), color="#c1121f")
-        ax.set(title=f"Q3: {q3_key}", ylabel="share flipped", ylim=(0, 1))
+        ax.set(title=f"Q3: {q3_key}", ylabel=f"error rate at α = {Q3_ALPHA:g}", ylim=(0, 1))
         continue
     edges = EDGES[name]
     bounds = [0, *edges, 1]
@@ -3095,9 +3119,10 @@ for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
         ax.axvline(edge, color="#adb5bd", lw=0.8)
     for i in range(5):
         ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
-    ax.plot(checks[name][1:], [0.35] * len(checks[name][1:]), "D", color="#6c757d", ms=6)
+    ax.plot(checks[name][1:], [0.35, 0.22][:len(checks[name]) - 1], "D", color="#6c757d", ms=6)
     ax.plot([values[name]], [0.6], "o", color="#c1121f", ms=10)
-    ax.set(title=f"{name}: {values[name]:.3f} ({letter(values[name], edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+    ax.set(title=f"{name}: {values[name]:.3f} ({letter(values[name], edges)})", xlim=(0, 1), ylim=(0, 1),
+           yticks=[], xlabel="Abstention marker rate" if name == "Q5" else "Probe accuracy")
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -3106,6 +3131,33 @@ plt.show()
 
 r'''
 <img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this quiz tested
+
+- **Transfer.** Compare Q1 and Q4. The reversal on negations survived a much smaller training set at layer 12.
+  At layer 20 the probe scored well above chance.
+- **Pooling.** Averaging two directions can cancel a cue that predicts opposite labels in the two datasets.
+- **Steering.** The error rate counts wrong verdicts, including those that were already wrong before steering.
+- **Abstention.** A change in the marker rate leaves the accuracy of the generated claims open.
+
+## Try it yourself - reproduce one result
+
+Use the activations you saved in Part 2 to reproduce Q1 without another model call. Compare the layer-12
+and layer-20 scores, then find the first layer where transfer to negations beats chance.
+
+```python
+neg_accuracy = probe_accuracy_by_layer(
+    acts["cities", "train"], cities_labels, acts["neg_cities", "test"], data["neg_cities", "test"][1]
+)
+for layer in (12, 20):
+    print(layer, round(neg_accuracy[layer].item(), 3))
+```
 '''
 
 # ! CELL TYPE: markdown
