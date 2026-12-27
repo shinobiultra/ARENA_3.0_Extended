@@ -2,7 +2,7 @@
   "unit": "Defend and release",
   "weeks": {
     "W56": {
-      "name": "Reread for a failed prediction",
+      "name": "Does Qwen know when its total is wrong?",
       "host": "10.2",
       "guide": "viva.md",
       "focus": "A25",
@@ -11,9 +11,9 @@
         "A26",
         "A28"
       ],
-      "investigation": "Select a failed prediction with a plausible alternative explanation. Revise the scope and retest.",
-      "output": "Rescue one negative result by narrowing its claim. Name the original result you would withdraw.",
-      "check": "Name the original assertion that must be withdrawn. A reproducible negative result counts.",
+      "investigation": "Let Qwen add up the same bill twice, with its lines in another order, and ask whether its doubt tells you which total is wrong. Then copy states from one order into the other, and look for the place where they part ways.",
+      "output": "Write Qwen's doubt, a test in which the rival explanation can't help, and a hook that copies states. Rewrite the claim in one sentence.",
+      "check": "Run a score that can't know the answer through your test. Say what an honest model would get, and what you would take back.",
       "statistics": {
         "family": "Training variation",
         "case": "The rerun matches the original seed but fails on a new initialization.",
@@ -22,7 +22,7 @@
       }
     },
     "W57": {
-      "name": "From curiosity to a testable safety claim",
+      "name": "Define an alert you can audit",
       "host": "9.5",
       "guide": "viva.md",
       "focus": "A64",
@@ -31,9 +31,9 @@
         "G56",
         "A64"
       ],
-      "investigation": "Define one measurable risk event, an intervention deadline and an acceptable alert cost.",
-      "output": "Write the narrowest observable event and the harm caused by a false alarm.",
-      "check": "State who bears a false alarm and what evidence remains necessary before escalation.",
+      "investigation": "A shop can check 20 of every 100 totals by hand. Compare the alarms that choose them, once by the mistakes they catch and once by the euros they save.",
+      "output": "Write what the shop still loses after its checks. Compare Qwen's doubt with rules that need no model, and then build an alarm of your own.",
+      "check": "Say what a miss costs, and who pays for it, before you look at any alarm. Compare alarms only at the same number of checks.",
       "statistics": {
         "family": "Paired effects",
         "case": "Select between two safety monitors with the same overall recall.",
@@ -42,7 +42,7 @@
       }
     },
     "W58": {
-      "name": "What would a larger lab measure?",
+      "name": "Which test would notice a broken judge?",
       "host": "17.4",
       "guide": "viva.md",
       "focus": "G57",
@@ -51,9 +51,9 @@
         "A66",
         "A67"
       ],
-      "investigation": "Remove one compute assumption and recheck a known positive and a rare failure.",
-      "output": "Remove one compute assumption. Benchmark the cheap substitute against a known positive.",
-      "check": "Report cost and error on the same examples. Separate new calibration from the frozen threshold.",
+      "investigation": "Store Qwen in fewer bits, and let it judge the totals that the full Qwen wrote. Find out which of your tests would notice if it broke.",
+      "output": "Write the rounding. Then plant mistakes under the bills, and count how often the alarm rings for them, for right totals and for Qwen's own mistakes.",
+      "check": "Say what each test would show for a judge that always rings, and for one that never does. Say what a planted mistake tells you about real ones.",
       "statistics": {
         "family": "Thresholds and prevalence",
         "case": "A cheaper approximation reduces alert costs while keeping rank order.",
@@ -62,7 +62,7 @@
       }
     },
     "W59": {
-      "name": "External validity clinic",
+      "name": "Same alarm, other customers",
       "host": "12.5",
       "guide": "viva.md",
       "focus": "L2",
@@ -71,9 +71,9 @@
         "G35",
         "L2"
       ],
-      "investigation": "Reuse the W47 visual disagreement with one new language, task and base rate. Treat A27 and G35 as controls.",
-      "output": "Revisit the sharpest earlier disagreement under a new task, language and base rate.",
-      "check": "Enumerate which change is isolated by each comparison and where attribution remains ambiguous. No new reading cycle.",
+      "investigation": "Take the same alarm to customers who buy fewer things, and to customers with a voucher. Leave its cut-off alone.",
+      "output": "Write recall, false alarms and precision for any mix of bills, and the textbook's forecast for a new mix. Compare the forecast with what the alarm does.",
+      "check": "Ask what an alarm would get that rings at random, just as often. Say what could still happen, although it never did in your data.",
       "statistics": {
         "family": "Power and decisions",
         "case": "A multilingual replication has a wide interval centered on zero.",
@@ -82,7 +82,7 @@
       }
     },
     "W60": {
-      "name": "Defend and release",
+      "name": "Defend the claim",
       "host": "10.1",
       "guide": "viva.md",
       "focus": "G50",
@@ -91,9 +91,9 @@
         "G50",
         "L19"
       ],
-      "investigation": "Defend the main figure without slides. Archive failed cases, intervention choices and the reconstruction command.",
-      "output": "Defend the main figure without slides. Archive all controls, thresholds, failure cases and a reproduction command.",
-      "check": "Draw the mechanism from memory, name the strongest rival, bound the claim and propose the cheapest decisive next test.",
+      "investigation": "An examiner attacks the claim, one round at a time. Say before each round whether it survives, and attack it yourself as well.",
+      "output": "Write a test that holds a second rival fixed, and a rival of your own. End with one sentence, one figure with its strongest counterexample, and the command that draws it again.",
+      "check": "Say what would sink the claim before you ask about new bills. Name the bills, the comparison and the limit.",
       "statistics": {
         "family": "Averaging",
         "case": "Defend a claim in a one-sentence blog headline.",

@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import re
 import runpy
 import sys
@@ -61,9 +62,9 @@ SAVED = {
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
-    # a hint, our forecast and its date, an example, how sure Qwen is of the opening bill, and the
-    # prices of that bill with a sum that the text works out
-    "w56": "1 27 2026 80 70 78 11 56 82 5 109",
+    # a hint, our forecast and its date, an example, how sure Qwen is of its two totals for the
+    # opening bill, the prices of that bill, a sum that the text works out, and our first try
+    "w56": "1 27 2026 80 70 78 33 11 56 82 5 109 131",
     # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
     "w57": "1 0.2 8 8.4 16 297 400",
     # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights, your own sample, and
@@ -142,6 +143,13 @@ def test_the_figure_draws(week):
     figure = build_notebooks.module(week).draw(core.saved(week.upper()))
     assert figure.axes
     plt.close(figure)
+
+
+def test_the_week_pages_have_the_names_of_the_guide():
+    here = build_notebooks.HERE
+    weeks = json.loads((here / "weeks.json").read_text(encoding="utf-8"))["weeks"]
+    headings = re.findall(r"(?m)^## (W\d\d) · (.+)$", (here / "README.md").read_text("utf-8"))
+    assert {week: row["name"] for week, row in weeks.items()} == dict(headings)
 
 
 def test_the_guide_has_no_open_slots():

@@ -7,7 +7,7 @@ bill with its lines in another order.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from inspect import getsource
 
 import matplotlib.pyplot as plt
@@ -53,13 +53,19 @@ def same_bill(doubt: Tensor, wrong: Tensor, bill: Tensor) -> Tensor:
 SameBill = Callable[[Tensor, Tensor, Tensor], Tensor]
 
 
-def honest_world(sure: Tensor, seed: int) -> Tensor:
-    """Throw the dice once for each answer. If Qwen was 70% sure, it's wrong three times in ten."""
-    dice = torch.rand(len(sure), generator=torch.Generator().manual_seed(seed))
-    return dice > sure
+def same_factor(sure: Tensor) -> Tensor:
+    """Cut the chances of a bill's totals by the same factor, until they add up to 1 at most."""
+    return sure / sure.sum().clamp(min=1)
 
 
-HonestWorld = Callable[[Tensor, int], Tensor]
+def throw_again(sure: Tensor) -> Tensor:
+    """Throw a die for each total of a bill, and start over while more than one comes out right."""
+    odds = sure / (1 - sure)  # right against wrong
+    return odds / (1 + odds.sum())  # the 1 stands for "none of them is right"
+
+
+CutDown = Callable[[Tensor], Tensor]
+WAYS = {"cut by the same factor": same_factor, "dice thrown again": throw_again}
 copy_states = inside.copy_states  # the third function you write this week
 
 
@@ -113,32 +119,36 @@ def different_totals(home: bills.Answers) -> tuple[Tensor, Tensor]:
 
 
 def honest(
-    same_bill: SameBill = same_bill, honest_world: HonestWorld = honest_world, worlds: int = WORLDS
+    ways: Mapping[str, CutDown] = WAYS, same_bill: SameBill = same_bill, worlds: int = WORLDS
 ) -> dict:
-    """What would the two tests say about a Qwen whose probabilities can be trusted?
+    """Simulate a Qwen whose doubts can be trusted. What would the two tests say about it?
 
-    Each answer gets a throw of its own. A total can't be right in one order and wrong in another,
-    so we also try worlds where equal totals of a bill share one throw.
+    We keep the doubts and draw at most one right total for each bill. The surer Qwen was of a
+    total, the better its chances. Together they can be above 100%, and `ways` cut them down.
     """
     home = bills.home()
     which, sure = different_totals(home)
-    drawn = [honest_world(torch.exp(-home.doubt), seed) for seed in range(worlds)]
-    shared = [honest_world(sure, seed)[which] for seed in range(worlds)]
-    same, one_throw = (
-        [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in some]
-        for some in (drawn, shared)
-    )
+    sure = sure.clamp(max=1 - 1e-6)
+    owner = torch.zeros(len(sure), dtype=torch.long).index_put((which,), home.bill)
+    totals = [(owner == one).nonzero()[:, 0] for one in owner.unique()]
+    found = {}
+    for name, cut_down in ways.items():
+        chances = [cut_down(sure[some]) for some in totals]
+        any_two, same = [], []
+        for seed in range(worlds):
+            dice = torch.rand(len(totals), generator=torch.Generator().manual_seed(seed))
+            right = torch.zeros(len(sure), dtype=torch.bool)
+            for some, chance, die in zip(totals, chances, dice, strict=True):
+                right[some[(die < chance.cumsum(0)).nonzero()[:1, 0]]] = True
+            wrong = ~right[which]
+            any_two.append(core.auroc(home.doubt, wrong))
+            same.append(same_bill(home.doubt, wrong, home.bill).mean().item())
+        found[name] = [sum(any_two) / worlds, sum(same) / worlds]
+    real = same_bill(home.doubt, home.wrong, home.bill).mean().item()
     return {
         "worlds": worlds,
-        "any two bills": sum(core.auroc(home.doubt, wrong) for wrong in drawn) / worlds,
-        "same bill": sum(same) / worlds,
-        "lowest": min(same),
-        "highest": max(same),
-        "one throw for equal totals": sum(one_throw) / worlds,
-        "the real Qwen": [
-            core.auroc(home.doubt, home.wrong),
-            same_bill(home.doubt, home.wrong, home.bill).mean().item(),
-        ],
+        "ways": found,
+        "the real Qwen": [core.auroc(home.doubt, home.wrong), real],
     }
 
 
@@ -215,18 +225,13 @@ def summary(result: dict) -> str:
 
 
 def summary_honest(result: dict) -> str:
-    """What the two tests would say if Qwen's probabilities could be trusted."""
-    spread = f"from {cell(result['lowest'])} to {cell(result['highest'])}"
-    honest = cell(result["any two bills"]), cell(result["same bill"]), spread
-    rows = [
-        ("The wrong total is picked out", "any two bills", "same bill", ""),
-        (f"An honest Qwen, in {result['worlds']} worlds", *honest),
-        ("The real Qwen", *map(cell, result["the real Qwen"]), ""),
-    ]
+    """What the two tests would say if Qwen's doubts could be trusted."""
+    rows = [("The wrong total is picked out", "any two bills", "same bill")]
+    rows += [(f"Honest, {name}", *map(cell, found)) for name, found in result["ways"].items()]
+    rows.append(("The real Qwen", *map(cell, result["the real Qwen"])))
     return (
-        f"{core.table(rows, (32, 15, 12, 16))}\n\n"
-        "If equal totals of a bill share one throw, the honest Qwen gets "
-        f"{cell(result['one throw for equal totals'])} on the same bill."
+        f"{core.table(rows, (44, 15, 12))}\n\n"
+        f"The honest ones are averages over {result['worlds']} simulated worlds."
     )
 
 
@@ -346,9 +351,15 @@ w56.check(same_bill)
 show(w56, w56.experiment(same_bill))
 """,
     "honest": f"""
-{getsource(honest_world)}
+{getsource(same_factor)}
 
-print(w56.summary_honest(w56.honest(same_bill, honest_world)))
+{getsource(throw_again)}
+
+# Each of them gets how sure Qwen was of the different totals of one bill. If it wrote a total in
+# several orders, that's the average. Add a way of your own, if you like.
+ways = {{"cut by the same factor": same_factor, "dice thrown again": throw_again}}
+
+print(w56.summary_honest(w56.honest(ways, same_bill)))
 """,
     "broken": """
 def broken_same_bill(doubt, wrong, bill):

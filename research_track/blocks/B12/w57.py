@@ -340,6 +340,11 @@ def check(function: EurosLost) -> None:
         "Without any checks, all the mistakes go out."
     )
     assert function(doubt, off, 7)[1] == 0, "With seven checks, nothing should be lost."
+    close = function(torch.tensor([0.302, 0.304, 0.303, 0.301]), torch.tensor([1.0, 2, 4, 8]), 2)
+    assert abs(close[1] - 9 / 4) < 1e-5, (
+        "These four doubts are close, from 0.301 to 0.304, and still the two highest come first. "
+        "Don't round them."
+    )
     tied = function(torch.ones(4), torch.full((4,), 8.0), 2)
     assert abs(tied[0] - 0.5) < 1e-6 and abs(tied[1] - 4) < 1e-5, (
         "Four bills have the same doubt, and you may check two. You checked "

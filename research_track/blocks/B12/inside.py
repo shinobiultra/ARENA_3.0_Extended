@@ -24,7 +24,7 @@ BILL, BETWEEN, LAST = "the whole bill", "everything in between", "the last posit
 # right digit.
 WRONG_BILL, WRONG_LAST = (
     "whole bill, from a bill with the wrong digit",
-    "last position, from this bill",
+    "last position, from a bill with the wrong digit",
 )
 RIGHT_LAST = "last position, from a bill with the right digit"
 SHOWN = (1, 6, 12, 14, 15, 16, 17, 18, 20, 24)
@@ -54,34 +54,54 @@ def copy_states(source: Tensor, where: Tensor) -> qwen.Hook:
 CopyStates = Callable[[Tensor, Tensor], qwen.Hook]
 
 
+class Doubled(torch.nn.Module):
+    """A pretend block. What comes out isn't what went in."""
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        return 2 * inputs
+
+
 def check(function: CopyStates) -> None:
-    # Three copies of a run with four positions. A pretend block hands its input on.
-    before = torch.arange(1.0, 25).view(4, 6).repeat(3, 1, 1)
+    # Three copies of a run with four positions.
+    inputs = torch.arange(1.0, 25).view(4, 6).repeat(3, 1, 1)
     source = -torch.arange(1.0, 25).view(4, 6)
     where = torch.tensor([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 1]]).bool()
-    kept, hook = source.clone(), function(source, where)
-    assert callable(hook), "Return the hook itself: a function that PyTorch can call later."
-    block = torch.nn.Identity()
-    block.register_forward_hook(hook)
-    found = block(before.clone())
-    assert isinstance(found, Tensor) and found.shape == before.shape, (
-        "Your hook should return all the states, as [copy, position, width], with the marked ones "
-        "replaced."
-    )
-    assert torch.equal(source, kept), "Your hook changed `source`. It should only read from it."
-    assert not torch.equal(found, before), (
+
+    def run(where: Tensor) -> Tensor:
+        kept, hook = source.clone(), function(source, where)
+        assert callable(hook), "Return the hook itself: a function that PyTorch can call later."
+        block = Doubled()
+        block.register_forward_hook(hook)
+        found, copies = block(inputs[: len(where)].clone()), len(where)
+        assert isinstance(found, Tensor) and found.shape == (copies, 4, 6), (
+            "Your hook should return all the states, as [copy, position, width], with the marked "
+            f"ones replaced. With {copies} {'copy' if copies == 1 else 'copies'} it returned "
+            f"{list(found.shape) if isinstance(found, Tensor) else type(found).__name__}."
+        )
+        assert torch.equal(source, kept), "Your hook changed `source`. It should only read from it."
+        return found
+
+    found, states, marked = run(where), 2 * inputs, where[:, :, None]
+    assert not torch.equal(found, states), (
         "Nothing changed. Your hook has to return the new states."
     )
-    marked = where[:, :, None]
-    assert not torch.equal(found, torch.where(marked, before, source)), (
+    assert not torch.equal(found, torch.where(marked, source, inputs)), (
+        "Where nothing is copied, you returned what went into the block. Keep `states`, which came "
+        "out of it."
+    )
+    assert not torch.equal(found, torch.where(marked, states, source)), (
         "You replaced the states that aren't marked, and kept the marked ones."
     )
     assert not torch.equal(found, source.expand_as(found)), (
         "You replaced every state. Only replace those that `where` marks."
     )
-    assert torch.equal(found, torch.where(marked, source, before)), (
+    assert torch.equal(found, torch.where(marked, source, states)), (
         "In the first copy, only position 0 should change, and it should become `source[0]`. In "
         "the third copy, positions 1 and 3 become `source[1]` and `source[3]`."
+    )
+    assert torch.equal(run(where[2:]), found[2:]), "It should work with a single copy, too."
+    assert torch.equal(run(torch.zeros_like(where)), states), (
+        "If `where` marks nothing, every state should stay as it was."
     )
     print("Your copy_states works.\n")
 
@@ -159,18 +179,47 @@ def one_by_one(
     }
 
 
+def drawing_both(back: Tensor, bill: Tensor, other: Tensor, draws: int = 20_000) -> list[float]:
+    """A 95% interval that also draws the bills we copy from, since some of them serve several pairs.
+
+    A pair counts as often as both of its bills came up. Each bill we copy into still counts once.
+    """
+    rng = torch.Generator().manual_seed(0)
+
+    def times_drawn(which: Tensor) -> Tensor:
+        names, which = which.unique(return_inverse=True)
+        picks = torch.randint(len(names), (draws, len(names)), generator=rng)
+        times = torch.zeros(draws, len(names)).scatter_add_(1, picks, torch.ones(picks.shape))
+        return times[:, which]
+
+    pairs_of_bill = (bill[:, None] == bill).sum(1)
+    weight = times_drawn(bill) * times_drawn(other) / pairs_of_bill
+    shares = (weight * back).sum(1) / weight.sum(1)
+    return shares.quantile(torch.tensor([0.025, 0.975])).tolist()
+
+
 def experiment() -> dict:
     """For all pairs in our file: how often does the right first digit come back after a copy?"""
     kept, rows = bills.stored()["inside"], bills.stored()["home"]["rows"]
     pairs = kept["pairs"]
     bill = torch.tensor([rows[wrong][0] for wrong, *_ in pairs])
+    other = torch.tensor([rows[pair[2]][0] for pair in pairs])
     shares: dict[str, list[list[float]]] = {}
+    control = {}
     for column, name in enumerate(kept["copied"], start=4):
         back = [[digit == rows[pair[1]][2][0] for digit in pair[column]] for pair in pairs]
         back = torch.tensor(back).float()
         # Some bills have several pairs, and each bill counts once.
         by_bill = torch.stack([back[bill == one].mean(0) for one in bill.unique()], 1)
         shares[name] = [[each.mean().item(), *core.interval(each)] for each in by_bill]
+        if name == WRONG_LAST:
+            block = int(by_bill.mean(1).argmax())
+            interval = drawing_both(back[:, block], bill, other)
+            control = {"block": block + 1, "share": [shares[name][block][0], *interval]}
+            moved = [
+                sum(pair[column][b] != rows[pair[0]][2][0] for pair in pairs) for b in range(24)
+            ]
+            control |= {"changed": max(moved), "changed at": moved.index(max(moved)) + 1}
     wrong, right, _, _, *digits = pairs[0]
     return {
         "pairs": len(pairs),
@@ -181,6 +230,7 @@ def experiment() -> dict:
             "digits": dict(zip(kept["copied"], digits, strict=True)),
         },
         "shares": shares,
+        "control": control,
         "map": kept["map"],
     }
 
@@ -193,13 +243,21 @@ def summary(result: dict) -> str:
     for name, shares in result["shares"].items():
         rows.append((name, *(f"{100 * shares[block - 1][0]:.0f}" for block in SHOWN)))
         widest = max(widest, *(max(high - share, share - low) for share, low, high in shares))
+    control = result["control"]
+    share, low, high = control["share"]
     return (
         f"Our first bill: {first['wrong']} is wrong, {first['right']} is right. Copy states from the "
         "right order into the wrong one,\nafter block 1, after block 2, ... and after block 24. "
         "Which first digit does Qwen write each time?\n\n" + "\n".join(lines) + "\n\n"
-        f"{result['pairs']} pairs from {result['bills']} bills. The right first digit comes back in "
-        f"so many of 100:\n\n{core.table(rows, (48, *[5] * len(SHOWN)))}\n\n"
-        f"The 95% intervals over bills reach at most {100 * widest:.0f} points to either side."
+        f"{result['pairs']} pairs from {result['bills']} bills. How often does the right first digit "
+        "come back? In percent, as an average over bills:\n\n"
+        f"{core.table(rows, (48, *[5] * len(SHOWN)))}\n\n"
+        f"The 95% intervals over bills reach at most {100 * widest:.0f} points to either side.\n"
+        "Some of the bills we copy from serve several pairs. Draw those at random too, and the "
+        f"{100 * share:.0f} after block {control['block']}\n(last position, from a bill with the "
+        f"wrong digit) could be anything from {100 * low:.0f} to {100 * high:.0f}.\n"
+        f"After block {control['changed at']}, that copy changes the first digit in "
+        f"{control['changed']} of the {result['pairs']} pairs, to the right one or to another."
     )
 
 
@@ -277,10 +335,11 @@ def draw(result: dict) -> Figure:
     dashed = "dashed: copy from a bill\nwith the wrong digit"
     right.text(24, 12.5, dashed, color=core.INK, va="center", fontweight="bold")
     right.set_xlim(-2, 102)
-    right.set_xlabel("The right first digit comes back (% of pairs)", color=core.MUTED)
+    label = "The right first digit comes back (%, average over bills)"
+    right.set_xlabel(label, color=core.MUTED)
     title = f"Many states at a time, for {result['pairs']} pairs"
     right.set_title(title, loc="left", color=core.MUTED, fontsize=11, pad=20)
     core.style(right, grid="both")
     right.tick_params(labelleft=True)
-    text = "Around block 16, the last position takes over the first digit from the bill"
+    text = "Copying the bill works up to block 14, copying the last position from block 17 on"
     return core.titled(figure, text)

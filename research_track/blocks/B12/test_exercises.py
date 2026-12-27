@@ -155,6 +155,21 @@ def copies_in_a_loop(source, where):
     return hook
 
 
+def keeps_what_went_in(source, where):
+    return lambda block, inputs, states: torch.where(where[:, :, None], source, inputs[0])
+
+
+def squeezes_a_single_copy(source, where):
+    return lambda block, inputs, states: torch.where(where[:, :, None], source, states).squeeze()
+
+
+def needs_a_marked_state(source, where):
+    def hook(block, inputs, states):
+        return torch.where(where[:, :, None], source, states) if where.any() else -states
+
+    return hook
+
+
 def copies_nothing(source, where):
     return lambda block, inputs, states: states
 
@@ -230,6 +245,10 @@ def checks_out_of_100(doubt, off, checks):
     return w57.euros_lost(doubt, off, round(checks * len(doubt) / 100))
 
 
+def sorts_rounded_doubts(doubt, off, checks):
+    return w57.euros_lost((10 * doubt).round(), off, checks)
+
+
 def sorts_pairs(doubt, off, checks):
     # Python sorts pairs by their first entry, and equal ones by the second.
     queue = [x for _, x in sorted(zip(doubt.tolist(), off.tolist(), strict=True), reverse=True)]
@@ -278,6 +297,12 @@ def ignores_the_sign(weight, bits):
 
 
 # W59
+
+
+def turns_the_labels_around(rings, wrong, weight):
+    found = w59.rates(rings, wrong, weight)
+    wrong.logical_not_()
+    return found
 
 
 def rates_with_floats(rings, wrong, weight):
@@ -419,6 +444,9 @@ def test_check_accepts_correct_answers(check, answers):
         (w56.check, rows_of_a_bill_are_neighbours, "You returned"),
         (w56.check, counts_equal_doubts_once, "each of them counts"),
         (inside.check, copies_nothing, "Nothing changed"),
+        (inside.check, keeps_what_went_in, "what went into the block"),
+        (inside.check, squeezes_a_single_copy, "With 1 copy it returned"),
+        (inside.check, needs_a_marked_state, "marks nothing"),
         (inside.check, copies_everything, "replaced every state"),
         (inside.check, keeps_the_marked_ones, "kept the marked ones"),
         (inside.check, adds_the_states, "only position 0 should change"),
@@ -434,6 +462,7 @@ def test_check_accepts_correct_answers(check, answers):
         (w57.check, checks_out_of_100, "is a number of bills"),
         (w57.check, edits_in_place, "Work on a copy"),
         (w57.check, sorts_pairs, "let `off` decide a tie"),
+        (w57.check, sorts_rounded_doubts, "Don't round them"),
         (w58.check, one_step_for_all, "its own step"),
         (w58.check, returns_steps, "old units"),
         (w58.check, leaves_eight_bits_alone, "from -127 to 127"),
@@ -442,7 +471,8 @@ def test_check_accepts_correct_answers(check, answers):
         (w59.check, counts_totals, "how often each one comes by"),
         (w59.check, repeats_the_rows, "can be a fraction"),
         (w59.check, nobody_has_no_weight, "has a weight of 0"),
-        (w59.check, silences_the_weights, "changed the weights"),
+        (w59.check, silences_the_weights, "changed the tensors"),
+        (w59.check, turns_the_labels_around, "changed the tensors"),
         (w59.check, share_of_the_alarms, "share of the right totals"),
         (w59.check, false_ones_for_true_ones, "Return the true ones"),
         (w59.check_forecast, forgets_the_base_rate, "how many wrong and how many right"),
@@ -458,6 +488,27 @@ def test_check_accepts_correct_answers(check, answers):
 def test_check_names_the_mistake(check, mistake, message):
     with pytest.raises(AssertionError, match=message):
         check(mistake)
+
+
+def test_the_simulated_worlds_have_one_right_total_per_bill_at_most():
+    sure = torch.tensor([0.78, 0.33])
+    only_one, none = torch.tensor([0.78 * 0.67, 0.22 * 0.33]), 0.22 * 0.67
+    assert torch.allclose(w56.throw_again(sure), only_one / (only_one.sum() + none))
+    assert w56.same_factor(sure).sum() == pytest.approx(1)
+    assert torch.equal(w56.same_factor(sure / 2), sure / 2)
+
+    home, worlds = bills.home(), []
+
+    def look(doubt, wrong, bill):
+        worlds.append(wrong)
+        return w56.same_bill(doubt, wrong, bill)
+
+    w56.honest(same_bill=look, worlds=1)
+    *simulated, real = worlds
+    assert len(simulated) == 2 and torch.equal(real, home.wrong)
+    for wrong in simulated:
+        right = torch.stack([home.bill, home.said])[:, ~wrong].unique(dim=1)
+        assert len(right[0]) == len(right[0].unique()) > 500
 
 
 def test_the_two_statistics_agree_with_counting():

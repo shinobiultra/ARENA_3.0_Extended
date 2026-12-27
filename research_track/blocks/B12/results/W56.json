@@ -63,7 +63,7 @@
     "everything in between": "222222222222222222222222",
     "the last position": "222222222222222211111111",
     "whole bill, from a bill with the wrong digit": "222222222222221122222222",
-    "last position, from this bill": "222222222222222222222222",
+    "last position, from a bill with the wrong digit": "222222222222222222222222",
     "last position, from a bill with the right digit": "222222222222221111111111"
    }
   },
@@ -922,7 +922,7 @@
      0.0
     ]
    ],
-   "last position, from this bill": [
+   "last position, from a bill with the wrong digit": [
     [
      0.0,
      0.0,
@@ -1166,6 +1166,16 @@
      1.0
     ]
    ]
+  },
+  "control": {
+   "block": 15,
+   "share": [
+    0.323099,
+    0.152284,
+    0.521287
+   ],
+   "changed": 66,
+   "changed at": 16
   },
   "map": {
    "digit": "1",

@@ -140,16 +140,20 @@ def one_question(totals: list[tuple[int, float]], right: int) -> float | None:
     return core.auroc(torch.tensor([doubt for _, doubt in totals]), wrong)
 
 
-def same_question() -> dict[str, dict]:
+SAME = "the same question", "... where we can compare", "... if Qwen were honest there"
+
+
+def same_question() -> dict[str, list[float]]:
     """Qwen answered each question 20 times, with its digits drawn at random. The bill never moves.
+
+    Returns a score for each question. Answers that aren't a number are left out.
 
     For comparison we also ask what a Qwen with honest probabilities would get. In its world, the
     right total is itself a draw from Qwen's probabilities, so we use one of the 20 draws for it.
     Both then judge the other 19 draws, on the questions where both have something to compare.
     """
     kept, rng = bills.stored(), random.Random(0)
-    names = "the same question", "... where we can compare", "... if Qwen were honest there"
-    found: dict[str, list[float]] = {name: [] for name in names}
+    found: dict[str, list[float]] = {name: [] for name in (*SAME, "draws")}
     for row, seen in kept["samples"]:
         number = kept["home"]["rows"][row][0]
         right = sum(price for _, price in kept["home"]["bills"][number])
@@ -158,11 +162,12 @@ def same_question() -> dict[str, dict]:
         (drawn, _), *others = totals
         shares = one_question(totals, right), *(one_question(others, x) for x in (right, drawn))
         if shares[0] is not None:
-            found[names[0]].append(shares[0])
+            found[SAME[0]].append(shares[0])
         if None not in shares:
-            found[names[1]].append(shares[1])
-            found[names[2]].append(shares[2])
-    return {name: verdict(torch.tensor(shares)) for name, shares in found.items()}
+            found[SAME[1]].append(shares[1])
+            found[SAME[2]].append(shares[2])
+            found["draws"].append(len(others))
+    return found
 
 
 def held_fixed(
@@ -186,7 +191,7 @@ OBJECTIONS = {
 
 def rounds(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict[str, dict]]:
     """The examiner's other objections, and what W56's test says about each."""
-    home = bills.home()
+    home, same = bills.home(), same_question()
     two, three, four = (home.take(home.lines == n) for n in (2, 3, 4))
     return {
         "1": {
@@ -199,7 +204,7 @@ def rounds(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dic
             "Qwen3 reads the same totals": judged_by("larger"),
             "Qwen's own doubt on these bills": on_its_own(read_by("larger")[0]),
         },
-        "5": same_question(),
+        "5": {name: verdict(torch.tensor(same[name])) for name in SAME},
         "6": {"other things on the bill": on_its_own(bills.renamed())},
         "7": {
             "two lines": on_its_own(two),
@@ -241,6 +246,16 @@ def aside(number: str) -> str:
         adds, priced = bills.stored()["others"]["smaller adds"], bills.stored()["home"]["bills"]
         right = [row[2] == str(sum(price for _, price in priced[row[0]])) for row in adds]
         return f"SmolLM2 adds up {100 * sum(right) / len(right):.0f}% of the bills correctly."
+    if number == "5":
+        same = {name: torch.tensor(shares) for name, shares in same_question().items()}
+        gap = same[SAME[2]] - same[SAME[1]]
+        low, high = core.interval(gap)
+        return (
+            f"On these {len(gap)} questions, the honest Qwen gets {100 * gap.mean():.1f} more "
+            f"({100 * low:.1f} to {100 * high:.1f}).\n"
+            f"{(same['draws'] == 19).sum()} of them have all 19 draws. In the others, some draws "
+            "weren't a number."
+        )
     if number == "6":
         names = new_names()
         return (

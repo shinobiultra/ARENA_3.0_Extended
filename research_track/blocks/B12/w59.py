@@ -329,9 +329,11 @@ def check(function: Rates) -> None:
     rings = torch.tensor([1, 0, 1, 0, 0, 1, 1]).bool()
     wrong = torch.tensor([1, 1, 0, 0, 0, 1, 1]).bool()
     weight = torch.tensor([1.0, 9.0, 2.0, 5.0, 3.0, 2.0, 0.0])
-    before = weight.clone()
+    before = [each.clone() for each in (rings, wrong, weight)]
     seen, found = (function(rings[:n], wrong[:n], weight[:n]) for n in (6, 7))
-    assert torch.equal(weight, before), "Your function changed the weights. Work on a copy."
+    assert all(map(torch.equal, (rings, wrong, weight), before)), (
+        "Your function changed the tensors it was given. Work on a copy."
+    )
     assert len(found) == 3, "Return recall, false alarms and precision, in this order."
     got = [round(float(value), 3) for value in found]
     assert got not in ([0.667, 0.333, 0.667], [0.75, 0.333, 0.75]), (

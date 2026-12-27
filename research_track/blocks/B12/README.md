@@ -143,7 +143,9 @@ And asking it? Qwen says *Yes, this total is right* every single time, for all 6
 
 Imagine an honest Qwen. When it's 70% sure of a total, it's right seven times in ten. What would it get on your test?
 
-You can find out without asking it anything. Keep the doubts from our run, forget which totals were wrong, and throw dice for each answer. If Qwen was 70% sure, let it be right seven times in ten.
+You can simulate that without asking it anything. Keep the doubts from our run, forget which totals were wrong, and draw the right total of each bill by lot. The surer Qwen was of a total, the better its chances.
+
+There's a snag. At the start of this week, Qwen was 78% sure of 149 and 33% sure of 200, for the same bill. That's more than 100%, and at most one of the two can be right. So we have to cut the chances down, and there's more than one way to do that. Here are two.
 
 **Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill?
 
@@ -156,9 +158,9 @@ python -m research_track.blocks.B12.w56 --honest
 
 <details><summary>Help - what does this say about our forecast?</summary>
 
-We did. With doubts like these, an honest Qwen lands around 70 on the same bill: 73 with our dice, and 68 if equal totals of a bill share one throw. (A total can't be right in one order and wrong in another. We also tried worlds with only one right total per bill, and it got no more than that.) The real one gets 69. Qwen is often nearly as sure of one order as of another, and then the doubts can't tell you much, however honest they are. So "at least 80" was a careless promise. A first small run gives you the doubts, and we should have thrown these dice *before* we wrote it down.
+We did. In our simulation, an honest Qwen gets 58 or 68 on the same bill, depending on how we cut its chances down. The real one gets 69. Qwen is often nearly as sure of one order as of another, and then even honest doubts can't tell you much. So "at least 80" was a careless promise. A first small run gives you the doubts, and we should have thrown these dice *before* we wrote it down.
 
-It's no limit, though. A calculator has better doubts and gets 100.
+It's a simulation and no limit. A calculator has better doubts and gets 100.
 
 Is Qwen honest, then? No. With three lines it's 62% sure on average, and right 42% of the time. It's much too sure of itself. Our test doesn't notice, because it only asks which of two doubts is larger.
 
@@ -213,37 +215,39 @@ Define `hook(block, inputs, states)` inside your function, and return it without
 
 </details>
 
-**Make a prediction first:** Qwen has 24 blocks. After which one is the first digit decided? And what decides it until then: the lines of the bill, the words after them, or the last position, where Qwen is about to write?
+**Make a prediction first:** after each of Qwen's 24 blocks you can copy the lines of the bill, the words after them, or the last position, where Qwen is about to write. Which of these copies brings the 1 back early on, and which one late? After which block does that change?
 
 <!-- run: w56-map -->
-A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, their totals are equally long and start with different digits, and we have two other bills of the same shape to copy from. About one in five of our pairs with different first digits fits.)
+A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, and their totals are equally long and start with different digits. As a control we also copy from other bills of the same shape, once where Qwen writes the wrong digit first and once where it writes the right one. About one in five of our pairs with different first digits has all that.)
 
 ```bash
 python -m research_track.blocks.B12.w56 --inside
 ```
 
 <!-- run: w56-inside -->
-Perhaps any copy would shake Qwen enough to change its mind. Which lines of the table speak against that?
+Perhaps any copy would shake Qwen enough to change its mind. Which lines of the table speak against that, and at which blocks?
 
 <details><summary>Help - how should I interpret this?</summary>
 
 ![One state at a time for our first bill, and whole groups of states for all pairs](figures/W56-inside.png)
 
-| Copied after block | 14 | 15 | 16 | 17 |
+| The right first digit comes back, copied after block | 14 | 15 | 16 | 17 |
 |:--|--:|--:|--:|--:|
-| The whole bill | 90 | 46 | 41 | 8 |
-| Everything in between | 4 | 3 | 3 | 4 |
-| The last position | 8 | 60 | 56 | 94 |
+| The whole bill | 90% | 46% | 41% | 8% |
+| Everything in between | 4% | 3% | 3% | 4% |
+| The last position | 8% | 60% | 56% | 94% |
 
-In so many of 100 pairs, the right first digit comes back. Up to block 14, the lines of the bill decide it. From block 17 on, the last position does, and you can swap the bill without much happening. The words in between hardly matter. (That fits the probe from the beginning of the week. It reads the last position after block 18.)
+These are averages over bills, so a bill with many pairs counts once. Up to block 14, copying the bill usually brings the digit back. From block 17 on, copying the last position does. In blocks 15 and 16 neither is clearly ahead. Copying the words in between hardly ever helps.
 
 **What did we learn from the ends?** Nothing. Copy the whole bill after block 1, and Qwen simply reads the other order from there. After block 24, the last position already holds the answer. The news is where the change happens, and how sudden it is.
 
-**Did we only shake Qwen?** No. Copy from a bill whose total starts with the wrong digit, and the right one comes back in fewer than 10 of 100 pairs, except in blocks 15 and 16, where it's up to 32. But from a bill that starts with the *right* digit, the last position works in 96 of 100 after block 17. By then it doesn't matter which bill the digit came from.
+**Did we only shake Qwen?** Outside blocks 15 and 16, no. Copy from another bill where Qwen writes the *wrong* digit first, and the right one comes back in less than 10%. Within those two blocks, partly yes. After block 16, that copy into the last position changes 66 of the 112 answers. And after block 15 it brings the right digit back in 32% [15, 52]. (Some of the other bills serve several pairs, so for this interval we drew them at random, too. That makes it wider.) Copy from a bill where Qwen writes the *right* digit first, and after block 17 it comes back in 96%, about as often as with this bill's own state.
+
+We had bet on this switch before we ran it, with another measure and on 131 pairs. The control came out higher than we'd bet.
 
 **Careful with the first rows of the map.** There, copying a state is like retyping the bill. Put the 1 of 11 over the 5 of 56, and it reads 16 + 11 + 82 = 109, which starts with a 1 as well. That's why we copied all lines together.
 
-So we know where the information about the first digit sits, and when it moves. We don't know how Qwen adds.
+So we know which states to copy, and after which block, to change the first digit. We don't know how Qwen adds.
 
 </details>
 
@@ -458,7 +462,7 @@ With the same 20 places, one queue catches one more mistake and the other earns 
 
 **Try it yourself.** Run it with `--deadline 12`. Which columns can the deadline change, and which can't it?
 
-## W58 · Which test notices that the judge broke?
+## W58 · Which test would notice a broken judge?
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -543,9 +547,9 @@ python -m research_track.blocks.B12.w58 --kinds
 | Qwen's own wrong total | 36% |
 | the right total | 96% |
 
-Our harder mistakes weren't harder at all: every single one rings. But of Qwen's own, on the same bills and just as far off, only 36 of 100 do. Qwen writes the digit that it finds most likely, one after the other. Whatever total you put there instead has a digit that it had just turned down.
+Our harder mistakes weren't harder at all: every single one rings. But of Qwen's own, on the same bills and just as far off, only 36 of 100 do.
 
-That includes the truth. The right total rings for 96 of 100 of these bills. Didn't only 2 of 100 right totals ring in the figure? Those were totals that Qwen had written itself. These are right, too, but Qwen had written something else. So the alarm doesn't ring because a total is wrong. It rings because *Qwen wouldn't have written it*. As long as the total comes from Qwen, that's a useful hint. Hand it the totals of a careful cashier, and it rings for the right ones wherever Qwen would've made a mistake.
+And the *right* total rings for 96 of 100 of these bills. Didn't only 2 of 100 right totals ring in the figure? Those were totals that Qwen had written itself. These are right, too, but Qwen had written something else. So on these bills the alarm doesn't separate wrong totals from right ones. It separates the totals that Qwen didn't write from the ones that it did. As long as every total comes from Qwen, its doubt is a useful hint. Hand it the totals of a careful cashier, and on bills like these it rings for nearly all of them, although they're right.
 
 So what does a planted mistake tell you? That the bell still works. How many real mistakes the alarm finds, only real mistakes can tell you, and for those you need the calculator.
 
@@ -686,7 +690,7 @@ Doctors know this as the **spectrum effect**: a test that was tuned on very ill 
 
 At home, nothing happens. At the stand, one false alarm among 1,944 right totals takes precision from 91% to 87%, and four take it to 78%. Nearly every total there is right, so each false alarm weighs a lot. That's the half of the textbook that still holds.
 
-So say "recall fell to a third", and be careful with "precision stayed". Our interval of [86, 94] didn't warn you. It draws from the same totals again and again, and none of them rings, so it can't imagine that one could. For things that have never happened there's a rule of thumb, the **rule of three**: 0 of 1,944 is still compatible with a true rate of about 3 in 1,944. You've just seen what four do. (In your small sample in W58, *0% [0, 0]* was such a promise, too. 0 of 16 is compatible with 3 in 16.)
+So say "recall fell to a third", and be careful with "precision stayed". Our interval of [86, 94] didn't warn you. It draws from the same totals again and again, and none of them rings, so it can't imagine that one could. It never happened in our data, and it still could. (In your small sample in W58, *0% [0, 0]* was such a promise, too.)
 
 </details>
 
@@ -714,7 +718,7 @@ python -m research_track.blocks.B12.w59 --voucher
 
 It's almost worthless. An alarm that rings at random for 58 of 100 totals finds 58 of 100 mistakes. And 95% of its alarms are true, because 95% of the totals are wrong. Qwen's alarm gets 59% and 96%.
 
-What happened? With two things on the bill, Qwen forgets the voucher in 37 of 100 answers, and it's typically 74% sure of them. Its doubt is about the sum that it did, and that sum was fine. With four things, the alarm rings for nearly every total, right or wrong.
+What happened? With two things on the bill, 37 of 100 answers are exactly the total without the voucher, and Qwen is typically 74% sure of them. With four things, the alarm rings for nearly every total, right or wrong.
 
 **So an alarm can fail in two ways.** At the stand it goes quiet, and you see that recall falls. With the voucher it gets loud, and every number that you'd put into a report goes up. Before you believe a number, ask what a random alarm would get.
 
@@ -799,7 +803,7 @@ python -m research_track.blocks.B12.w59 --wordings
 <details>
 <summary>See what we got</summary>
 
-Neither does. In German, recall is 47% [44, 51] and precision 92%. As a sentence it's 41% [37, 45] and 93%. Those are two wordings, and other ones may do something else. We wrote the German ourselves, and no fluent reader has checked it.
+Neither hurts recall. It goes from 37% to 47% [44, 51] in German, and to 41% [37, 45] as a sentence. Precision falls a little, from 94% to 92% and 93%. Those are two wordings, and other ones may do something else. We wrote the German ourselves, and no fluent reader has checked it.
 
 </details>
 
@@ -921,17 +925,17 @@ python -m research_track.blocks.B12.w60 --round 1
 | 6 | 60 to 70 | 66 [61, 71] | you |
 | 7 | none, we found it while checking | 86, 71 and 59 | **her** |
 
-**Round 4 takes the word *knows*.** Show a larger model the bill and the finished total, and it's a much better judge of it than the model that wrote it. You know why from W58: a doubt says whether the judge would have written this total itself, and Qwen3 adds better. So Qwen's doubt is a hint about its mistakes, and not knowledge of them.
+**Round 4 takes the word *knows*.** Show a larger model the bill and the finished total, and it's a much better judge of it than the model that wrote it. So Qwen's doubt is a hint about its mistakes, and not knowledge of them.
 
 **Round 7 takes the long bills.** With four lines and the last price held fixed, 55 [47, 63] are left, and we can't tell that from a coin. The last line of the table hurts too. Our test needs a bill that Qwen also gets right in some order, and with four lines only 27% of the wrong totals are on such a bill. About the others, we've never known anything.
 
-Round 5 gives something back. Even if the question stays exactly the same, a wrong total has more doubt. So the doubt is about this very total, and not only about how hard the question is. It still falls short of an honest Qwen. If its probabilities were right, the right total would be just one more throw of its dice, so we let one of the 20 answers play it. On the questions where we can compare the two, that gives 74, and the real Qwen gets 66.
+Round 5 gives something back. Even if the question stays exactly the same, a wrong total has more doubt. So the doubt is about this very total, and not only about how hard the question is. It still falls short of an honest Qwen. If its probabilities were right, the right total would be just one more throw of its dice, so we let one of the 20 answers play it. On the 395 questions where we can compare the two, that gives 74, and the real Qwen gets 66. That's 7.9 less [3.0, 12.8]. (We leave out answers that aren't a number, and 368 of these questions still have all 19.)
 
 And in round 6 you won, but look at the price. We only changed the names of the things, and 44 of 100 bills were right with some names and wrong with others. When we say *bill*, we also mean these words.
 
 **How we got Qwen3's answers.** They don't come from the same run as the rest. Qwen3 added up its bills on a GPU a few hours earlier, in 16-bit numbers. Does that matter? We had it do 70 random bills again on a CPU, in 32-bit numbers. 12 of the 420 totals changed, and the wrong total had more doubt in 74 of 100 pairs, against 77 in 16 bits. With so few bills we can't tell the two apart, but both are well above 50. So round 3 stands.
 
-It read Qwen2.5's totals on the CPU as well, and that's slow. The bills came in random order, and we stopped after 136 of 471 to save time. We had already looked at the score by then, so don't take our word that it played no part. But at 96 of 100, more bills wouldn't have turned the round.
+It read Qwen2.5's totals on the CPU as well, and that's slow. The bills came in random order, and we stopped after 136 of 471 to save time. We had already looked at the score by then, so don't take our word that it played no part.
 
 </details>
 
@@ -979,9 +983,9 @@ Each dot is a new bill, in the first order that Qwen gets right and the first th
 <!-- run: w60-hunt -->
 <details><summary>What we found</summary>
 
-Look at 2 + 81 + 22 = 103. Qwen is 100% sure, and it has left out the 2. For a bill with only the other two lines, 103 would be right. 6 of these 42 mistakes are of this kind, and 19 are off by exactly ten, as if a ten wasn't carried, or was carried once too often.
+Look at 2 + 81 + 22 = 103. Qwen is 100% sure, and 103 is exactly what you get without the 2. 6 of these 42 mistakes are of this kind, and 19 are off by exactly ten.
 
-The second table shows this bill in all six orders. Qwen writes 103 in three of them. It gets the total right in just one, and there it's only 60% sure. That fits the voucher in W59: Qwen's doubt is about the sum that it did. If that was the sum of another bill, it may see nothing to doubt. So hunt with a small price among large ones.
+The second table shows this bill in all six orders. Qwen writes 103 in three of them. It gets the total right in just one, and there it's only 60% sure. That looks like the voucher in W59, where Qwen was often sure of a total that would have been right without it. So hunt with a small price among large ones.
 
 And try other names. Put a rug, a lamp and a fan on the bill, at the same prices and in the same order. Now Qwen writes 105, which is right, and it's 58% sure.
 
