@@ -174,7 +174,8 @@ r'''
 ## Setup code
 
 The tests for every exercise run on a CPU in seconds. Training the toy in Part 2 and drawing with Stable Diffusion 1.5 in Parts 1, 4, 5 and the quiz need a CUDA GPU; one with 8 GB of memory is enough.
-The first run downloads the pinned Stable Diffusion checkpoint (about 2.2 GB in half precision). Later cells draw between a few dozen and a few hundred pictures each. Some of them take several minutes, which is a good time to write down your predictions.
+The first run downloads the pinned Stable Diffusion checkpoint (about 2.2 GB in half precision). Later cells draw between a few dozen and a few hundred pictures each.
+Some of them take several minutes, which is a good time to write down your predictions.
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hint when you're stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -309,7 +310,8 @@ Look at the picture first: which of the two objects did the model draw? Then com
 
 The model drew the cone and left out the cube. The squares of "cone" agree with each other: the cone's place is already bright at step 2 of 20, when the picture is still mostly noise, in the coarse layer and in the fine one.
 
-The squares of "green" don't agree. At step 2 they are blotches all over the picture. Later, a triangle appears in them, and it has the outline of the *yellow* cone.
+The squares of "green" don't agree. In the two coarser layers they are blotches all over the picture at step 2, and the coarsest layer never gets beyond that.
+But in the middle layer a triangle appears later on, and the finest layer traces it from the start. It has the outline of the *yellow* cone.
 
 </details>
 '''
@@ -477,7 +479,7 @@ r'''
 "yellow" and "cone" light up the cone. That is what everybody expects, and those are the panels you'd put on a slide.
 
 But "green" and "cube" light up the yellow cone too, and so do "a", "next" and "to". The picture has no green cube, and its map doesn't tell you so: it is as bright as the others and it lies on a definite object, the yellow cone.
-Only the words about style, such as "illustration", do something else and light the edges.
+A few words do something else: "white" finds the white rim of the cone, and words about the style, such as "illustration", light the edges of the picture.
 
 So the third option from the introduction is the one we got, at least in this picture. We don't know yet how often it happens, or why.
 
@@ -1072,10 +1074,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1.42M parameters, 8000 steps in 260 s
-mean loss over the first 50 steps 0.774, over the last 500 0.0038
-loss on 1,000 fresh scenes with the right words: 0.0039
-loss on 1,000 fresh scenes with no words: 0.0043</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX1</pre>
 
 </details>
 
@@ -1084,8 +1083,9 @@ loss on 1,000 fresh scenes with no words: 0.0043</pre>
 <details>
 <summary>Answer</summary>
 
-Next to nothing: TRAIN_ANSWER. Most of the noise can be recognised without knowing what the picture shows. The background is flat, for example, so whatever varies there is noise.
-The words help with little more than the colour and the shape at the noisiest steps, and those are a small part of the average.
+Next to nothing. Without any words the loss is 0.0043, and with the right words 0.0039, while a model that always answers "zero" scores 1.
+Most of the noise can be recognised without knowing what the picture shows. The background is flat, for example, so whatever varies there is noise.
+The words can only help where the scene itself is hard to see, at the noisiest steps.
 
 A low loss therefore doesn't tell you that the prompt works. For that we have to draw.
 
@@ -1318,9 +1318,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">DDPM, 1000 steps  prompted colour present in 24 of 24 pictures
-DDIM, 50 steps    prompted colour present in 24 of 24 pictures
-DDIM, 10 steps    prompted colour present in 24 of 24 pictures</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX2</pre>
 
 </details>
 
@@ -1330,6 +1328,8 @@ DDIM, 10 steps    prompted colour present in 24 of 24 pictures</pre>
 <summary>Answer</summary>
 
 You lose next to nothing here: the prompted colour is present in all 24 pictures with each of the three samplers. The 10-step shapes have rougher edges, and once in a while a smudge where two shapes compete.
+
+The toy makes mistakes, too: "blue circle" gives two blue circles in every row.
 
 All three start from the same noise, but DDPM adds fresh noise at every step and ends up somewhere else.
 The two DDIM rows share everything but the number of steps, and you can see that they are nearly the same pictures: with the noise fixed, the prompt and the starting noise decide what you get.
@@ -1636,7 +1636,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The false word lights up **the coloured object**. In a scene with a blue triangle, the map of "red" lies on the blue triangle. It avoids the grey shape, which has a dashed outline here, and it avoids the background.
+The false word lights up **the coloured object** in most columns. In a scene with a red square, the map of "blue" lies on the red square. It avoids the grey shape, which has a dashed outline here.
+It isn't always that clean: in the last column, "green" lights up the grey triangle as well as the blue circle.
 
 It is also dimmer than the true word's map, though the difference varies from scene to scene. If each map had its own colour scale, as in Part 1, you'd find it hard to tell the two rows apart.
 
@@ -1670,14 +1671,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">            coloured object  grey object  object of the next scene  \
-true word             0.693        0.000                     0.153   
-false word            0.599        0.019                     0.148   
-
-            highest share  
-true word           0.299  
-false word          0.240  
-the true word's highest share is above the false word's in 79% of the scenes</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX3</pre>
 
 </details>
 
@@ -1686,8 +1680,8 @@ the true word's highest share is above the false word's in 79% of the scenes</pr
 <details>
 <summary>Answer</summary>
 
-Hardly. The table confirms the pictures over 200 scenes. A word that is *false* overlaps the coloured object with an IoU of about 0.60, almost as well as the true word (0.69).
-Both controls are low: the grey object gets nothing (0.00), and the object of another scene about 0.12.
+Hardly. The table confirms the pictures over 200 scenes. A word that is *false* overlaps the coloured object with an IoU of 0.60, almost as well as the true word (0.69).
+Both controls are low: the grey object gets next to nothing (0.02 for the false word), and the object of another scene 0.15.
 
 So the model does tell the two objects apart. The map of a colour word marks the object that a colour word could be about, whatever colour the word names. A plausible reason lies in the training.
 The prompt was never false there, so the cells of the coloured object could learn to look at the colour word without checking what it says.
@@ -1900,8 +1894,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'drawn': 108, 'missing': 37, 'unclear': 15} of 160 colour words
-ColourWord('yellow' in 'a red ball next to a yellow cube', seed 0: missing)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX4</pre>
 
 </details>
 
@@ -2102,12 +2095,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">         words  own map  other pictures  highest share
-status                                                
-drawn      108    0.815           0.191          0.012
-missing     33    0.485           0.139          0.007
-drawn    own map - other pictures = +0.62, 95% interval +0.53 to +0.71
-missing  own map - other pictures = +0.35, 95% interval +0.12 to +0.53</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX5</pre>
 
 </details>
 
@@ -2123,11 +2111,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Left.** 83% of the drawn words point at a place that has their colour. Almost half of the missing words (16 of 33) point at the *other* word's colour, which is not what they ask for.
-Maps of the same word from other pictures hit these targets in only 19% and 13% of the cases, so this isn't just a habit of being bright in certain places.
+**Left.** 81% of the drawn words point at a place that has their colour. Almost half of the missing words (16 of 33) point at the *other* word's colour, which is not what they ask for.
+Maps of the same word from other pictures hit these targets in only 19% and 14% of the cases, so this isn't just a habit of being bright in certain places.
 The difference to the control is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on something is no evidence that the word was drawn.
 
-**Right.** The missing words have smaller shares: their highest value is 0.008 on average, against 0.014 for the drawn words. That supports a weak form of reading 1 ("it's nothing"), and it's what we saw in the toy.
+**Right.** The missing words have smaller shares: their highest value is 0.007 on average, against 0.012 for the drawn words. That supports a weak form of reading 1 ("it's nothing"), and it's what we saw in the toy.
 But the two groups overlap, and no threshold separates them. Look at the scale as well: even a drawn colour word gets one or two percent of a cell's attention. Most of it goes to the start token.
 
 Reading 2 ("it's about the picture, not the word") and reading 3 ("it's where the word acts") are both still possible. To separate them, we have to do something to the word.
@@ -2510,14 +2498,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">           own  rival  other pictures  colour mask
-status                                            
-drawn    0.424  0.254           0.050        0.471
-missing  0.147  0.205           0.024        0.007
-drawn    (108 words): own - rival = +0.171, 95% interval +0.117 to +0.222; own map ahead in 71%
-         own - colour mask = -0.047, 95% interval -0.080 to -0.017
-missing  (33 words): own - rival = -0.058, 95% interval -0.128 to +0.004; own map ahead in 33%
-         own - colour mask = +0.140, 95% interval +0.080 to +0.192</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX6</pre>
 
 </details>
 '''
@@ -2540,14 +2521,14 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**For a drawn word, the map does know something about this word.** Its agreement with the change is 0.43, against 0.26 for the rival's map, and the interval of the difference (+0.11 to +0.21) excludes zero.
+**For a drawn word, the map does know something about this word.** Its agreement with the change is 0.42, against 0.25 for the rival's map, and the interval of the difference (+0.12 to +0.22) excludes zero.
 Maps from other pictures are close to zero.
 
-**For a missing word, we found no sign that it does.** The word's own map (0.16) does no better than the rival's (0.21).
-The interval of the difference runs from -0.12 to +0.01, so if the word's own map has an advantage, it's a tiny one.
+**For a missing word, we found no sign that it does.** The word's own map (0.15) does no better than the rival's (0.21).
+The interval of the difference runs from -0.128 to +0.004, so if the word's own map has an advantage, it's a tiny one.
 Both maps still beat the maps from other pictures. That is reading 2: these maps know the *picture*, but not the *word*.
 
-**And the last column is sobering.** Whoever just looks for red things predicts the effect of deleting "red" slightly *better* than the attention map does: 0.47 against 0.43, and the interval of the difference excludes zero.
+**And the last column is sobering.** Whoever just looks for red things predicts the effect of deleting "red" slightly *better* than the attention map does: 0.47 against 0.42, and the interval of the difference excludes zero.
 For drawn words the map works, but you don't need it. For missing words you'd need it, because there are no red things to look for, and there it doesn't beat another word's map.
 
 </details>
@@ -2561,7 +2542,7 @@ For drawn words the map works, but you don't need it. For missing words you'd ne
 r'''
 ## Delete the word, or only the looks at it
 
-So as a guide to where an edit will land, the attention map loses to a plain search for the word's colour (0.43 against 0.47). But the map was never made to compete with a colour search.
+So as a guide to where an edit will land, the attention map loses to a plain search for the word's colour (0.42 against 0.47). But the map was never made to compete with a colour search.
 It's supposed to show how the word gets into the picture, so let's test that directly.
 
 Deleting a word from the prompt is a big step. The text encoder then reads a different sentence, and anything it writes may change.
@@ -2667,9 +2648,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">word deleted                     colour still drawn:  8 of 54
-looks at the word blocked        colour still drawn: 39 of 54
-looks at the first 'a' blocked   colour still drawn: 51 of 54</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX7</pre>
 
 </details>
 '''
@@ -2927,8 +2906,8 @@ plt.show()
 for number, part in contest.groupby("mixture"):
     won, lost = (int((part[a] > part[b]).sum()) for a, b in (("other tokens", "own token"), ("own token", "other tokens")))
     both, kept = int((part["own token"] * part["other tokens"]).sum()), part["other word"].dropna()
-    print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}   "
-          f"(the other word's colour is still there in {int(kept.sum())} of {len(kept)})")
+    print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}")
+    print(f"    control: the prompt's other colour word keeps its colour in {int(kept.sum())} of {len(kept)}")
 one["difference"] = two["other tokens"] - one["own token"]  # the same colour for the same word, brought in by the others or by its own token
 mean, low, high = utils.bootstrap_by_prompt(one, "difference")
 print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the others bring it, and in {one['own token'].mean():.0%} if its own token does")
@@ -2937,11 +2916,11 @@ before = [word_status(second_pictures[word.key], word.colour) == "drawn" for wor
 agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
 print(f"for comparison, the second prompt without any swap: first colour in {np.mean(before):.0%}, second colour in {np.mean(agreed):.0%}")
 nearer = [(mixture_1[w.key] - second_pictures[w.key]).abs().mean() < (mixture_1[w.key] - w.picture).abs().mean() for w in drawn]
-print(f"pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in {sum(nearer)} of {len(nearer)}")
+print(f"pixel by pixel, mixture 1 is closer to the picture of the second prompt than to that of the first in {sum(nearer)} of {len(nearer)}")
 losers["gap"] = losers["own map"] - losers["other pictures"]
 mean, low, high = utils.bootstrap_by_prompt(losers, "gap")
-print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures; "
-      f"maps from other pictures {losers['other pictures'].mean():.0%} (gap {mean:+.2f}, {low:+.2f} to {high:+.2f})")
+print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures")
+print(f"    maps from other pictures: {losers['other pictures'].mean():.0%}; gap {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
 
 
 # ! CELL TYPE: markdown
@@ -2961,13 +2940,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mixture 1: only the others' colour 48, only the own token's colour 13, both 6, neither 41   (the other word's colour is still there in 51 of 62)
-mixture 2: only the others' colour 60, only the own token's colour 9, both 6, neither 33   (the other word's colour is still there in 52 of 62)
-the first colour is drawn in 61% if the others bring it, and in 18% if its own token does
-difference +0.44, 95% interval +0.33 to +0.54; by seed [0.45, 0.53, 0.43, 0.31]
-for comparison, the second prompt without any swap: first colour in 3%, second colour in 71%
-pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in 94 of 108
-where the others win, the losing token's map points at the winner's colour in 52% of 48 pictures; maps from other pictures 12% (gap +0.40, +0.27 to +0.54)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX8</pre>
 
 </details>
 
@@ -2983,9 +2956,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**The first row.** The third picture was made with the token "red" in the prompt, and it's almost the picture that the second prompt gives without it. One vector says "red" by name, the others have heard "green", and the picture is green. MAP_SENTENCE
+**The first row.** The third picture was made with the token "red" in the prompt, and it's almost the picture that the second prompt gives without it. One vector says "red" by name, the others have heard "green", and the picture is green.
+Yet the cells did look at the token "red", and its map is brightest along the *green* block.
 
-**The bars.** That row isn't an exception. In mixture 1, only the others' colour is drawn in 48 of 108 pictures, and only the own token's in 13. With the roles exchanged, it's 60 against 9.
+**The bars.** That row isn't an exception. Mixture 1 is closer to the second prompt's picture than to the first one's, pixel by pixel, in 94 of 108 cases.
+In mixture 1, only the others' colour is drawn in 48 of 108 pictures, and only the own token's in 13. With the roles exchanged, it's 60 against 9.
 For the same colour and the same word, it's drawn in 61% of the pictures if the others bring it, and in 18% if its own token does. The difference (+0.44, 95% interval +0.33 to +0.54) is positive for each of the four seeds.
 The other object kept its colour in 51 and 52 of 62 pictures, so the mixtures don't simply wreck the picture.
 
@@ -2994,7 +2969,8 @@ But look at the second row: the "red" that our rule found there is the brown wal
 
 **What the contest doesn't say** is that each of the other tokens is stronger than the word's own. It was one against 76. It says that the token whose looks we draw as "the map of red" isn't the one that decides whether you get red.
 
-MAP_PARAGRAPH
+**And the map of the token that lost?** In the 48 pictures that the others win, it points at the *winner's* colour in 52% of the cases, against 12% for maps from other pictures.
+So you've now built on purpose what we found by accident in Part 1: a map that marks a definite object for a word that didn't get its way there.
 
 </details>
 '''
@@ -3058,11 +3034,11 @@ Five things one might say about the heat map of "red", and what you found when y
 |---|---|---|
 | "Here is where cells looked at the word." | None needed: this is how the map is computed. | True, and it's all that the map shows by itself. |
 | "Here is something red." | Words without anything in their colour should point nowhere in particular. | False. 16 of 33 missing words point at the other word's colour. |
-| "Here is where the word acts." | Its map should predict the effect of deleting it better than another word's map. | True on average for drawn words (+0.16), no sign of it for missing words (-0.06). |
+| "Here is where the word acts." | Its map should predict the effect of deleting it better than another word's map. | True on average for drawn words (+0.17), no sign of it for missing words (-0.06). |
 | "This is how the word gets into the picture." | Blocking the looks should do the same as deleting the word. | False. 39 of 54 colours survive the block, and 8 of 54 the deletion. |
 | "The picture gets the colour from the token that names it." | If this token and all the others contradict each other, the token should win. | Rarely. Its colour alone is drawn in 13 of 108 pictures, and the others' colour alone in 48. |
 
-**A plain colour mask beats the attention map.** For drawn words, looking for red pixels predicts where deleting "red" changes the picture better (0.47) than the heat map of "red" does (0.43), and it needs no access to the model.
+**A plain colour mask beats the attention map.** For drawn words, looking for red pixels predicts where deleting "red" changes the picture better (0.47) than the heat map of "red" does (0.42), and it needs no access to the model.
 So for this question the map adds nothing to what you can see in the picture. For missing words there are no such pixels to find, and there the map does no better than another word's map.
 
 If you want to show somebody a heat map, show the map of another word from the same picture next to it.
@@ -3224,7 +3200,7 @@ r'''
 r'''
 ## Q5. The object words &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Of the maps of missing colour words, 48% pointed at the place with the *other* word's colour, by your `points_into`. Maps of the same words from other pictures did so in 13% of the cases.
+**From the lesson.** Of the maps of missing colour words, 48% pointed at the place with the *other* word's colour, by your `points_into`. Maps of the same words from other pictures did so in 14% of the cases.
 
 **This question changes.** Whose map we read: for the same missing words, we take the *object* word that follows. In "a blue cube" without anything blue in the picture, that is "cube" instead of "blue". The target stays the same.
 
@@ -3352,7 +3328,7 @@ If you chose c, you expected it to have no preference.
 <details>
 <summary>Reveal - Q3: before the word, or behind it?</summary>
 
-**-0.43**: 0.85 of the colours survive under B, and only 0.43 under C.
+**-0.43**: 0.85 of the colours survive under B, and only 0.43 under C. In the pictures of the four seeds taken alone, the difference lies between -0.27 and -0.73.
 
 **Answer: b.**
 
