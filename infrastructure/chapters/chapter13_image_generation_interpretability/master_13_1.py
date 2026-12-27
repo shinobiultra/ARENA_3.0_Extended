@@ -2967,7 +2967,7 @@ The other object kept its colour in 51 and 52 of 62 pictures, so the mixtures do
 **The word's own token isn't useless.** Without it, the second prompt draws the first colour in 3% of the pictures, and with it in 18%.
 But look at the second row: the "red" that our rule found there is the brown wall. The rule counts pixels, and it doesn't ask what they belong to. So the 13 wins are rather too many than too few.
 
-**What the contest doesn't say** is that each of the other tokens is stronger than the word's own. It was one against 76. It says that the token whose looks we draw as "the map of red" isn't the one that decides whether you get red.
+**What the contest doesn't say** is that each of the other tokens is stronger than the word's own. It was one against 76. It says that the token whose looks we draw as "the map of red" is rarely the one that decides whether you get red.
 
 **And the map of the token that lost?** In the 48 pictures that the others win, it points at the *winner's* colour in 52% of the cases, against 12% for maps from other pictures.
 So you've now built on purpose what we found by accident in Part 1: a map that marks a definite object for a word that didn't get its way there.
