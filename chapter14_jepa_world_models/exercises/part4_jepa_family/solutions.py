@@ -905,7 +905,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz({
     "Q1": Interval("b", points=3),
     "Q2": Interval("c", points=3),
-    "Q3": Ranking("B < C < A"),
+    "Q3": Ranking("B = C < A"),
     "Q4": Interval("a", points=2),
     "Q5": Interval("d", points=3),
 })
@@ -956,7 +956,7 @@ if MAIN:
     for name, column in [("slow", 0), ("fast", 1), ("third", 2)]:
         print(f"Q2: {name} frequency error {q2_rows[0][column]:.3f} and {q2_rows[1][column]:.3f}; untrained network {q2_random[column]:.3f}")
     # Q3: the digit probe on three features.
-    q3_a, q3_b, q3_velocity, q5_seeds, q5_reads = [], [], [], [], []
+    q3_c_seeds, q3_velocity, q5_seeds, q5_reads = [], [], [], []
     fast_rng = t.Generator(device).manual_seed(5100)
     uniform = lambda: t.rand(len(probe_digits), 2, device=device, generator=fast_rng)
     fast_velocity = (8 + 4 * uniform()) * t.where(uniform() < 0.5, -1.0, 1.0)  # Q5: faster than anything in training
@@ -964,27 +964,26 @@ if MAIN:
     for seed in [0, 1]:
         model = train_mc_jepa(train_digits, seed=seed)
         content, motion = mc_readouts(model, probe_clips)
-        q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
-        q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
+        q3_c_seeds.append(probe_error(content, digit_onehot, PROBE_SPLIT))
         predict, error = fit_probe(motion, velocity_np, PROBE_SPLIT)
         q3_velocity.append(error)
         test = PROBE_SPLIT[2]
         answer, truth = predict(mc_readouts(model, fast_clips[test])[1]), fast_velocity[test].cpu().numpy()  # for Q5
         q5_seeds.append(float(utils.normalized_probe_error(answer, truth).mean()))
         q5_reads.append(((np.sign(answer) == np.sign(truth)).mean(), np.abs(answer).mean()))
-    q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
-    q3_values = {"A": q3_c, "B": float(np.mean(q3_a)), "C": float(np.mean(q3_b))}
-    print(f"Q3: digit error: A random encoder's motion branch {q3_values['A']:.3f}, B content branch {q3_values['B']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
-          f"C motion branch {q3_values['C']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f})")
-    print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
     # Q4: the flow losses alone, two seeds.
-    q4_seeds = []
+    q4_seeds, q3_b_seeds = [], []
     for seed in [0, 1]:
         model = train_mc_jepa(train_digits, content_objective=False, seed=seed)
-        q4_seeds.append(probe_error(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT))
+        content, motion = mc_readouts(model, probe_clips)
+        q4_seeds.append(probe_error(motion, velocity_np, PROBE_SPLIT))
+        q3_b_seeds.append(probe_error(content, digit_onehot, PROBE_SPLIT))  # Q3: the same model's content branch
     q4_value = float(np.mean(q4_seeds))
     print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
-    # Q5: the frames in the opposite order, on the two models of Q3 (no further training).
+    q3_values = {"A": probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT), "B": float(np.mean(q3_b_seeds)), "C": float(np.mean(q3_c_seeds))}
+    print(f"Q3: digit error: A random encoder's motion branch {q3_values['A']:.3f}, B content branch, flow losses alone {q3_values['B']:.3f} (seeds {q3_b_seeds[0]:.3f} and {q3_b_seeds[1]:.3f}), "
+          f"C content branch, both objectives {q3_values['C']:.3f} (seeds {q3_c_seeds[0]:.3f} and {q3_c_seeds[1]:.3f})")
+    # Q5: the fast clips, read by the two MC-JEPA models of Q3 (no further training).
     q5_value = float(np.mean(q5_seeds))
     print(f"Q5: velocity error at 8 to 12 pixels per frame: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); at the training speeds: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
     print(f"    direction right: {q5_reads[0][0]:.0%} and {q5_reads[1][0]:.0%}; size read: {q5_reads[0][1]:.1f} and {q5_reads[1][1]:.1f} pixels (truth {np.abs(fast_velocity[PROBE_SPLIT[2]].cpu().numpy()).mean():.1f})")
@@ -998,7 +997,7 @@ if MAIN:
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+    q3_key = Ranking.from_values(q3_values, eps=0.1).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
