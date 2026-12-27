@@ -29,10 +29,13 @@ KINDS = {"wrong results": "result", "wrong steps": "step"}
 
 
 def set_threshold(alarm: Tensor, mistake: Tensor, rings: float = 1) -> float:
-    """The threshold at which the alarm rings `rings` times in a right run, on average.
+    """Aim for `rings` rings per right run. Return the threshold as a float.
 
-    `alarm` is [run, token], with nan behind the end of a run. It rings where it's above the
-    threshold. `mistake` is [run], the place of the first wrong token, or -1 for a right run.
+    `alarm` is [run, token]. `mistake` is [run], the first wrong token's index or -1 if right.
+    Pool all non-nan scores from the n right runs. In descending order take the first score
+    after the allowed `round(rings * n)` scores (zero-based index `round(rings * n)`).
+    Assume that index exists. Only scores strictly above the threshold ring. Ties can leave
+    you under budget.
     """
     right = alarm[mistake < 0]
     values = right[~right.isnan()].sort(descending=True).values
@@ -40,10 +43,11 @@ def set_threshold(alarm: Tensor, mistake: Tensor, rings: float = 1) -> float:
 
 
 def in_time(alarm: Tensor, threshold: float, mistake: Tensor) -> tuple[float, float]:
-    """What the alarm catches, and what it costs. It rings where it's above the threshold.
+    """Return the fraction of wrong runs caught and the mean ring count per right run.
 
-    Return the share of the mistakes for which it rings right before the first wrong token, and
-    how often it rings in a right run, on average.
+    `alarm[i, t]` is available just before token t, even at t = 0. For a wrong run only
+    `alarm[i, mistake[i]] > threshold` counts. For a right run (mistake -1) count every
+    score strictly above the threshold. Ignore nan padding even when the threshold is negative.
     """
     ringing = alarm > threshold
     wrong = (mistake >= 0).nonzero()[:, 0]
@@ -342,7 +346,7 @@ def check(function: Callable) -> None:
 
 def check_set_threshold(function: Callable) -> None:
     generator = torch.Generator().manual_seed(0)
-    alarm = torch.rand(400, 30, generator=generator)
+    alarm = torch.randperm(12000, generator=generator).view(400, 30) / 12000  # no ties
     alarm[::3, 20:] = torch.nan  # some runs are shorter
     mistake = torch.full((400,), -1)
     mistake[1::2] = 5
@@ -355,14 +359,24 @@ def check_set_threshold(function: Callable) -> None:
     assert threshold < 5, "Look only at the runs without a mistake. They have a -1 in `mistake`."
     for rings in (1, 3, 0.25):
         found = (alarm[::2] > function(alarm, mistake, rings)).sum().item() / 200
-        assert abs(found - rings) < 0.02, (
-            f"With rings={rings}, your alarm rings {found:.2f} times in a right run, on average."
+        assert found == rings, (
+            f"With rings={rings}, your alarm rings {found:g} times in a right run, on average."
+            " These scores have no ties at the cutoff. Remember, it rings above the threshold,"
+            " not at it."
         )
-    two_runs = torch.tensor([[1.0, 5, 3], [2, 4, 6]])
-    threshold = function(two_runs, torch.tensor([-1, -1]))
-    assert (two_runs > threshold).sum() == 2, (
-        "Take two right runs with the numbers 1 to 6. The alarm should ring twice, at 5 and at 6."
-        f" Your threshold is {threshold:g}, and it rings above the threshold, not at it."
+    right = torch.tensor([-1, -1])
+    two_runs = torch.tensor([[1.0, 2], [3, 4]])
+    assert function(two_runs, right) == 2, (
+        "In [4, 3, 2, 1] take 2, the first score after the two allowed rings."
+        " The alarm rings above the threshold, not at it."
+    )
+    assert function(two_runs, right, 0.75) == 2, "Round the total budget. round(0.75 * 2) is 2."
+    assert function(two_runs, right, 1.25) == 2, "Python's round(2.5) gives 2."
+    tied = torch.tensor([[4.0, 3], [3, 1]])
+    assert function(tied, right) == 3, "Both 3s tie at the cutoff. Only the 4 should ring."
+    negative = torch.tensor([[-1.0, -2, torch.nan], [-3, -4, torch.nan]])
+    assert function(negative, right) == -3, (
+        "Drop nan padding before sorting. Filling it with zero puts it above every negative score."
     )
 
 
@@ -389,6 +403,10 @@ def check_in_time(function: Callable) -> None:
     )
     tied = function(torch.full((2, 3), 0.5), 0.5, torch.tensor([-1, 1]))
     assert max(tied) == 0, "The alarm rings above the threshold, not at it."
+    first = torch.tensor([[-0.3, -1], [-1, torch.nan]])
+    caught, rings = function(first, -0.5, torch.tensor([0, -1]))
+    assert caught == 1, "The mistake is at token 0. Use its score, -0.3, which exceeds -0.5."
+    assert rings == 0, "Neither -1 nor the nan padding should ring at a threshold of -0.5."
 
 
 BROKEN = '''

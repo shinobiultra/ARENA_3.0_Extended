@@ -402,6 +402,11 @@ def check_who_notices(function: Callable) -> None:
     assert not any(table[2].any() for table in tables), (
         "Compare the names that `read` gives. A state can change while its name stays the same."
     )
+    # In the last map only the second coordinate changes. Now let it decide the name.
+    other = function(block, lambda x: x[..., 1].long(), state, twin, card, 2)
+    assert [row[2].nonzero().flatten().tolist() for row in other] == [[3], [2], [1]], (
+        "Copy the whole state of the chosen card. Here `read` uses the second coordinate."
+    )
 
 
 BROKEN = '''
@@ -446,8 +451,9 @@ def the_mistake() -> dict:
 def stale_cards(seeds: Iterable[int] = range(8)) -> dict:
     """The fourth pass once more, after we put finished cards back to how they arrived.
 
-    First all of them. Then, for every distance from 9 steps on, only the one card that these cards
-    copy from, which is 8 steps ahead of them.
+    First restore all of them. Then try each target distance from 9 to 15 separately. In the
+    result, "only the card they copy from" means one source 8 steps ahead per trail. We restore
+    all four together in each map. For distances 13 to 15 those sources are already at arrival.
     """
     cards, every, single = test_cards(), [], []
     place, path = places(cards), walk(cards, 8)
@@ -468,7 +474,7 @@ def stale_cards(seeds: Iterable[int] = range(8)) -> dict:
 
 @torch.no_grad()
 def more_passes(seeds: Iterable[int] = range(3)) -> dict:
-    """The cure: draw 3 to 6 passes at random in training. Then go far beyond, on trails of 32."""
+    """Draw 3 to 6 passes in training, using more block calls. Then test on trails of 32."""
     near, long = test_cards(), deal(256, 2, 32, torch.Generator().manual_seed(41))
     beyond, passes = long.steps > 16, range(5, 11)
     # Each map has two ends. The one that isn't mine shows how often a loop just names an end

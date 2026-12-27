@@ -1,8 +1,8 @@
 """W43: when the first suspect is cleared, does the network remember who came second?
 
-Two stories lead to the same answer with the same probability, and differ only in who comes
-second. We swap what the network holds between them, one place at a time, and see whose runner-up
-it names once the first suspect is cleared.
+Two stories give the same leader the same probability by Bayes' rule. The network comes close.
+We swap what it holds between them, one place at a time, and see whose runner-up it names once
+the first suspect is cleared.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def make_twin(story: Tensor, leader: Tensor) -> Tensor:
 
     `story` is [story, position]. There, 0, 1 and 2 mean "saw Anna", "saw Ben" and "saw Clara",
     and higher numbers mean other things. `leader` is [story] and holds 0, 1 or 2. Return a new
-    story in which everything else is as it was.
+    story of token IDs (torch.int32 or torch.int64) in which everything else is as it was.
     """
     rival = (story < 3) & (story != leader[:, None])
     return torch.where(rival, 3 - leader[:, None] - story, story)
@@ -108,7 +108,11 @@ def example_story() -> dict[str, Tensor]:
 
 @cache
 def keep_out() -> Tensor:
-    """The witnesses of every story that we test with. No network sees them in training."""
+    """Pages excluded from network training for the main swaps, example and random stories.
+
+    We reserve originals, twins and reordered pages. The extra one-witness-fewer comparison
+    uses donors that can overlap training.
+    """
     pages = [random_stories()[0]]
     for cases in (test_stories(), example_story()):
         story = cases["story"]
@@ -116,12 +120,17 @@ def keep_out() -> Tensor:
     return page_number(torch.cat(pages)).unique()
 
 
+def eligible_for_training(story: Tensor) -> Tensor:
+    """One flag per story. True means its page could pass the filter, even with another alibi."""
+    return ~torch.isin(page_number(story), keep_out())
+
+
 @torch.no_grad()
 def list_in_the_note(network: Reader) -> float:
     """How often W42's reader finds the runner-up in the note, on stories it wasn't fitted on.
 
     Later positions can only look at a block's input. So we read the note just before the last
-    block, with one reader for each leader.
+    block, with one reader for each leader. This fit excludes the original test pages only.
     """
     cases, other = test_stories(), close_cases(6000, VOTES, torch.Generator().manual_seed(44))
     new = ~torch.isin(page_number(other["story"]), page_number(cases["story"]))
@@ -155,7 +164,7 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
         return (scores[:, SECOND].argmax(-1) == suspect).float().mean().item()
 
     def gap(scores: Tensor) -> Tensor:
-        """How much higher the network scores its own runner-up than the twin's."""
+        """Log odds of the original runner-up against the twin's after the alibi."""
         last = scores[:, SECOND]
         return (last.gather(1, second[:, None]) - last.gather(1, third[:, None]))[:, 0]
 
@@ -173,7 +182,7 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
         return network.run(story, allowed, mixture, PAGE + MIDDLE)[0]
 
     def moved(donor: list[Tensor], place: str) -> Tensor:
-        """How far that moves the odds, in every story."""
+        """The fall in those log odds for each story. A rise counts as a negative fall."""
         return gap(scores) - gap(given(donor, place))
 
     def after_swap(donor: list[Tensor], place: str) -> dict[str, float]:
@@ -282,12 +291,13 @@ def experiment(
 
 @torch.no_grad()
 def on_random_stories(vanished: list[float], seeds: list[int]) -> dict:
-    """How often each answer names the culprit, beside the best that any reader could do."""
+    """How often each answer names the culprit, beside the Bayes classifier on this sample."""
     story, guilty = random_stories()
 
     def right(first: Tensor, second: Tensor) -> list[float]:
         return [(x.argmax(-1) == guilty).float().mean().item() for x in (first, second)]
 
+    # Keep the saved field name. A sample score can exceed the Bayes classifier's sample score.
     rows = {"best possible": right(*bayes(story))}
     for share in vanished:
         scores = [trained_reader(share, seed).run(story, sight(True))[0] for seed in seeds]
@@ -316,10 +326,10 @@ def table(result: dict, rows: list[tuple[str, Callable[[dict], float]]]) -> list
     networks = result["networks"]
     lines = [
         "Trained with the witnesses vanishing in this share of the batches, tested with them there",
-        f"{'':<51}" + "".join(f"{core.percent(float(share)):>6}" for share in networks),
+        f"{'':<51}" + "".join(f"{core.percent(float(share)):>8}" for share in networks),
     ]
     for name, value in rows:
-        cells = "".join(f"{100 * value(network):>5.0f}%" for network in networks.values())
+        cells = "".join(f"{value(network):>8.2%}" for network in networks.values())
         lines.append(f"{name:<51}{cells}")
     return lines
 
@@ -330,7 +340,7 @@ def after(donor: str, place: str, what: str) -> Callable[[dict], float]:
 
 
 def fewer(place: str) -> Callable[[dict], float]:
-    """How far the odds move if one witness is silent here, against silent in both places."""
+    """Mean log-odds change with one witness silent here, divided by that for both places."""
     return lambda network: network["one witness fewer"][place]
 
 
@@ -343,7 +353,7 @@ def summary(result: dict) -> str:
     lines = []
     for name, row in result["example"].items():
         chances = [
-            ", ".join(f"{who} {core.percent(p)}" for who, p in row[answer].items())
+            ", ".join(f"{who} {p:.2%}" for who, p in row[answer].items())
             for answer in ("first answer", "second answer")
         ]
         lines += [f"The {name}:", "  " + " · ".join(row["words"][:8]), f"  who? {chances[0]}"]
@@ -360,11 +370,11 @@ def summary(result: dict) -> str:
             ),
             ("  its own runner-up is left with", after("the twin", place, "chance of its own")),
             (
-                "  the odds move this far toward the twin's",
+                "  mean share of the joint log-odds change",
                 after("the twin", place, "share of the vote"),
             ),
             (
-                "  stories that moved toward the twin",
+                "  stories where its own runner-up loses odds",
                 after("the twin", place, "moved toward the twin"),
             ),
         ]
@@ -385,17 +395,23 @@ def details(result: dict) -> str:
             after("the twin", "both", "names the twin's"),
         ),
         ("the note of a reordered story: keeps its own", after(same, "the note", "names its own")),
-        ("  stories that moved toward the twin", after(same, "the note", "moved toward the twin")),
+        (
+            "  stories where its own runner-up loses odds",
+            after(same, "the note", "moved toward the twin"),
+        ),
         ("the page of a reordered story: keeps its own", after(same, "the page", "names its own")),
         ("names its own runner-up without the page", lambda x: x["right without"]["the page"]),
         ("names its own runner-up without the note", lambda x: x["right without"]["the note"]),
-        ("one witness fewer in the note, against both", fewer("the note")),
-        ("one witness fewer in the page, against both", fewer("the page")),
-        ("single stories where the two shares miss 100%", missing),
+        ("twin shares miss 100% by over 5 points", missing),
+        ("in-sample, one witness fewer in note vs both", fewer("the note")),
+        ("in-sample, one witness fewer in page vs both", fewer("the page")),
     ]
     lines = table(result, rows)
     untrained = result["a reader finds the runner-up in the note of an untrained network"]
     lines += [
+        "",
+        "The in-sample check uses donors that overlap training. It divides mean log-odds",
+        "changes. For twins we divide within each story first, then average the shares.",
         "",
         "The reader finds the runner-up in the note of an untrained network, too: "
         + ", ".join(core.percent(found) for found in untrained),
@@ -411,13 +427,18 @@ def details(result: dict) -> str:
         )
         for batches, note, page, named in zip(*columns, strict=True):
             lines.append(
-                f"  {batches:>4.0f} batches: note {core.percent(note):>4}, page {core.percent(page):>4},"
-                f" changes {core.percent(named):>4} of the answers"
+                f"  {batches:>4.0f} batches: note {note:>7.2%}, page {page:>7.2%},"
+                f" changes {named:>7.2%} of the answers"
             )
-    lines += ["", "Right on random stories: first answer, second answer"]
+    lines += ["", "Right on random stories                  First  Second"]
     for share, (first, second) in result["right on random stories"].items():
-        name = share if share == "best possible" else f"trained with {core.percent(float(share))}"
-        lines.append(f"  {name:<22}{core.percent(first):>6}{core.percent(second):>6}")
+        name = (
+            "Bayes classifier on this sample"
+            if share == "best possible"
+            else f"trained with {core.percent(float(share))}"
+        )
+        lines.append(f"  {name:<37}{first:>7.2%}{second:>8.2%}")
+    lines.append("The Bayes rule maximises expected accuracy. A sample can favour another rule.")
     return "\n".join(lines)
 
 
@@ -490,6 +511,9 @@ def check_make_twin(function: Callable) -> None:
     kept, leader = story.clone(), torch.tensor([0, 2, 1])
     twin = function(story, leader)
     assert torch.equal(story, kept), "Your twin changed the story itself. Return a new one."
+    assert isinstance(twin, Tensor) and twin.dtype in (torch.int32, torch.int64), (
+        "The embedding needs token IDs in a torch.int32 or torch.int64 tensor."
+    )
     assert twin.shape == story.shape, "A twin has as many positions as its story."
     other = story >= 3
     assert torch.equal(twin[other], story[other]), "Only change what the witnesses saw."
@@ -504,11 +528,11 @@ def check_make_twin(function: Callable) -> None:
 
 
 def check_swap(function: Callable) -> None:
-    own = [torch.arange(30.0).view(2, 5, 3) + 100 * block for block in range(2)]
+    own = [torch.arange(30.0).view(2, 5, 3) + 100 * block for block in range(3)]
     twin = [1000 + layer for layer in own]
     kept, given = ([layer.clone() for layer in layers] for layers in (own, twin))
     mixture = function(own, twin, [1, 3])
-    assert len(mixture) == 2, "Return one tensor per block."
+    assert len(mixture) == len(own), "Return one tensor per block. This example has three."
     assert all(torch.equal(a, b) for a, b in zip(own, kept, strict=True)), (
         "Your swap changed `own`. Copy each tensor before you write into it."
     )

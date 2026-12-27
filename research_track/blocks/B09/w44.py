@@ -58,9 +58,9 @@ def line_up(alarm: Tensor, runs: Tensor, places: Tensor, steps: Sequence[int]) -
     """Cut out the alarm around one place in each run, so that all the places lie in one column.
 
     `alarm` is [run, token], with nan behind the end of a run. `runs` and `places` have the same
-    length n: look at run `runs[i]` around token `places[i]`. `steps` are the tokens that we want,
-    counted from there: -1 is the token before it, 0 the place itself, 1 the token after it.
-    Return [n, step], with nan where a run has no such token.
+    length n. For each step s in `steps`, take token `places[i] + s` of run `runs[i]`.
+    Step 0 uses the score available just before the model writes token `places[i]`.
+    Return [n, step], with nan for missing tokens, e.g. step -1 at the first token.
     """
     tokens = places[:, None] + torch.tensor(list(steps))
     inside = (tokens >= 0) & (tokens < alarm.shape[1])
@@ -118,7 +118,7 @@ def experiment(
 ) -> dict:
     """Line up the runs that go wrong at their first wrong token, beside runs that don't.
 
-    We set the alarm on 40 questions, so that it rings `rings` times in a run without a mistake.
+    On 40 questions we aim for `rings` rings per right run. Ties can leave us below that target.
     """
     runs = saved_runs("plain")
     mistake = first_mistake(runs.written, runs.right)
@@ -358,7 +358,7 @@ def details(result: dict) -> str:
     now = [result["mistakes with a ring"]["all mistakes"][0], result["rings in a right run"][0]]
     at_ring, elsewhere = result["goes wrong at a ring, and elsewhere"]
     rows = {
-        f"above {result['threshold']:.2f}, as in the figure": [*now, at_ring],
+        f"above {result['threshold']:.3f}, as in the figure": [*now, at_ring],
         **{f"above {float(x):.2f}": row for x, row in result["thresholds"].items()},
         "at every digit of a result": result["at every digit of a result"],
     }
@@ -541,6 +541,10 @@ def check_line_up(function: Callable) -> None:
     assert cut[2, 1:].tolist() == [0, 1, 2, 3] and cut[3, :3].tolist() == [13, 14, 15]
     apart = function(alarm, torch.tensor([1]), torch.tensor([5]), [-4, 0, 1])
     assert apart.tolist() == [[9, 13, 14]], "Return the tokens in `steps` and no others."
+    first = function(alarm, torch.tensor([1]), torch.tensor([0]), [-1, 0, 1])
+    assert first[0, 0].isnan() and first[0, 1:].tolist() == [8, 9], (
+        "At token 0 there's already a score for step 0. Only step -1 is missing here."
+    )
 
 
 BROKEN = '''
