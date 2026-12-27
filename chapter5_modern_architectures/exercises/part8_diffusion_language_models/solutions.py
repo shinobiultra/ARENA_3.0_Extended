@@ -15,8 +15,6 @@ import time
 
 import random
 
-import shutil
-
 import statistics
 
 from collections.abc import Callable
@@ -87,21 +85,9 @@ if MAIN:
     t.set_float32_matmul_precision("highest")
 
 if MAIN:
-    output_dir = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", str(section_dir / "artifacts" / "learner_text_run")))
-
-if MAIN:
-    # Part 3 writes each model's checkpoints into a fresh folder, so a rerun starts from an empty one.
-    if RUN_TEXT_STUDY and output_dir.exists():
-        shutil.rmtree(output_dir)
-        print(f"Removed the previous run's {output_dir.name}/ so Part 3 starts from an empty folder.")
-
-if MAIN:
+    output_dir = utils.create_run_directory(section_dir)
     assets_dir = output_dir / "figures"
-
-if MAIN:
-    assets_dir.mkdir(parents=True, exist_ok=True)
-
-if MAIN:
+    print(f"Saving this run in {output_dir.name}/ under your output directory.")
     print(f"torch={t.__version__} | device={device} | numerical only={NUMERICAL_ONLY}")
 
 @dataclass(frozen=True)
@@ -767,6 +753,22 @@ if MAIN:
 def patching_study(model, run_a, run_b, schedule, *, remask="confidence", seed=0):
     # For every suffix position and reverse step: does one patch set the final token? Plus run A's reveal steps.
     reverse_steps = list(reversed(range(schedule.num_steps)))
+
+    @t.inference_mode()
+    def baseline(rows):
+        generator = t.Generator(device=rows.device).manual_seed(seed)
+        final, trace, *_ = conditional_diffusion_sample(model, rows, schedule, remask=remask, generator=generator)
+        return final[:, 2:], trace
+
+    suffix_a, trajectory = baseline(run_a)
+    suffix_b, _ = baseline(run_b)
+    same = suffix_a.eq(suffix_b)
+    if same.any():
+        raise ValueError(
+            f"Unpatched A and B already agree at {same.sum().item()} of {same.numel()} suffix entries. "
+            "Choose partner prefixes with different unpatched predictions before measuring flips."
+        )
+
     flips, control_flips = {}, {}
     for position in range(2, 6):
         other_digit = [4, 5] if position < 4 else [2, 3]
@@ -778,9 +780,6 @@ def patching_study(model, run_a, run_b, schedule, *, remask="confidence", seed=0
                 model, run_a, run_b, schedule, position=other_digit[step % 2], step=step,
                 read_position=position, remask=remask, seed=seed,
             ).cpu()
-    with t.inference_mode():
-        generator = t.Generator(device=run_a.device).manual_seed(seed)
-        _, trajectory, _, _ = conditional_diffusion_sample(model, run_a, schedule, remask=remask, generator=generator)
     visible = trajectory[:, :, 2:].ne(schedule.mask_token_id).cpu()  # (row, example, position)
     first_reveal = schedule.num_steps - 1 - visible.float().argmax(0)  # (example, position)
     # Was the token already visible in the input to reverse step s? (Row r of the trajectory is the state
