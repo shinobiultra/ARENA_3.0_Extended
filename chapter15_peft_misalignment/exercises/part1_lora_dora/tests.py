@@ -115,6 +115,8 @@ def test_lora_linear(LoRALinear: type):
         layer.lora_B.copy_(t.randn(3, 2, generator=g))
     expected = x @ (base.weight + (8.0 / 2) * layer.lora_B @ layer.lora_A).T
     t.testing.assert_close(layer(x), expected, atol=1e-5, rtol=1e-5)
+    layer(x).square().sum().backward()
+    assert layer.lora_A.grad is not None and layer.lora_A.grad.abs().sum() > 0, "Once B has moved, A must learn too: don't detach it."
     merged = layer.merged_weight()
     t.testing.assert_close(x @ merged.T, layer(x), atol=1e-5, rtol=1e-5)
     assert merged.shape == base.weight.shape and not t.allclose(merged, base.weight), "merged_weight returns W + (alpha / r) B A."
@@ -255,6 +257,8 @@ def test_dora_recompose_weight(dora_recompose_weight: Callable):
     zero = t.zeros(2, 2)
     out = dora_recompose_weight(w, zero, t.tensor([10.0, 5.0]))
     assert t.allclose(out, t.tensor([[6.0, 8.0], [0.0, 5.0]])), f"With no update each row keeps its direction and takes the magnitude: got {out.tolist()}."
+    out = dora_recompose_weight(w, zero, t.tensor([10.0, -5.0]))
+    assert t.allclose(out, t.tensor([[6.0, 8.0], [0.0, -5.0]])), "Multiply by the magnitude as it is. If training makes one negative, its row points the other way."
     # A nonzero update changes the direction but the row lengths are exactly the requested magnitudes.
     delta = t.tensor([[1.0, -4.0], [4.0, 0.0]])
     out = dora_recompose_weight(w, delta, t.tensor([7.0, 3.0]))
@@ -277,9 +281,9 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     assert {n for n, p in layer.named_parameters() if p.requires_grad} == {"lora_A", "lora_B", "magnitude"}, "A, B and the magnitude train; the base does not."
     with t.no_grad():
         layer.lora_B.copy_(t.randn(3, 2, generator=t.Generator().manual_seed(2)))
-        layer.magnitude.mul_(2.0)
+        layer.magnitude.mul_(t.tensor([2.0, -2.0, 2.0]))  # training can take a magnitude below zero
     merged = layer.merged_weight()
-    assert t.allclose(merged.norm(dim=-1), layer.magnitude, atol=1e-5), "The merged weight's row norms are the magnitudes."
+    assert t.allclose(merged.norm(dim=-1), layer.magnitude.abs(), atol=1e-5), "The merged weight's row norms are the magnitudes, up to their sign."
     t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5, msg="The forward pass has to compute with merged_weight(). The one inherited from LoRALinear knows nothing about the lengths.")
 
     def reference(lora_a, lora_b, magnitude):  # m * (W + (alpha / r) B A), each row rescaled to unit length first
@@ -358,14 +362,14 @@ def test_add_pieces(add_pieces: Callable, split_update: Callable):
 
 def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
     g = t.Generator().manual_seed(0)
-    w0 = {"a": t.randn(6, 5, generator=g), "b": t.randn(4, 7, generator=g)}
+    w0 = {"a": t.randn(6, 5, generator=g), "b": t.randn(4, 7, generator=g), "c": t.randn(6, 5, generator=g)}
     change = {name: 0.3 * t.randn(w.shape, generator=g) for name, w in w0.items()}
     device = "cuda" if t.cuda.is_available() else "cpu"  # where the lesson's own matrices are
     split_there = lambda matrices: {name: split_update(w.to(device)) for name, w in matrices.items()}
     seen = []
 
     def score(weights: dict) -> float:  # remembers what it was asked to score, and returns its place in the list
-        assert set(weights) == {"a", "b"}, "`score` needs all the matrices at once, under their own names."
+        assert set(weights) == set(w0), "`score` needs all the matrices at once, under their own names."
         seen.append({name: w.detach().cpu().clone() for name, w in weights.items()})
         return float(len(seen) - 1)
 
@@ -405,13 +409,28 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
                 extra = t.linalg.svdvals(added - before_added)
                 assert (extra[k - before_k :] < 1e-4).all(), "'random directions': draw them once per matrix, so that a larger k only adds pieces."
             smaller = (k, added, kept)
-    firsts, noises = set(), set()
+    # Random directions: neither side may come from the change, and two matrices of the same shape need draws of their own.
+    first_pair = lambda name: (lambda u, s, v: (u[:, 0], v[0]))(*t.linalg.svd(asked("random directions", 1, name) - w0[name], full_matrices=False))
+    alike = lambda x, y: float((x @ y).abs()) > 0.9999
+    for name in w0:
+        real = split_update(change[name])
+        assert not alike(first_pair(name)[0], real.write[:, 0]), "'random directions': the writing directions still come from the change."
+        assert not alike(first_pair(name)[1], real.read[0]), "'random directions': the reading directions still come from the change."
+    assert not alike(first_pair("a")[0], first_pair("c")[0]), "Two matrices of the same shape got the same random directions. Seed one generator once, and draw for all matrices from it."
+    earlier = [{name: w.clone() for name, w in weights.items()} for weights in seen]
+    seen.clear()
+    truncation_curves(score, split_there(w0), split_there(change), ks, seed=0)
+    assert all(close(x[name], y[name]) for x, y in zip(earlier, seen) for name in w0), "The same seed has to give the same curves: draw everything random from the generator you seeded."
+    firsts, noises, same_pick = set(), set(), []
     for seed in range(8):
         seen.clear()
         curves = truncation_curves(score, split_there(w0), split_there(change), (1,), seed=seed)
         firsts.add(round(float((asked("random pick", 1, "a") - w0["a"]).norm()), 4))
+        picked = {name: (asked("random pick", 1, name) - w0[name]).norm() for name in ("a", "c")}
+        same_pick.append(all((split_update(change[name]).size - picked[name]).abs().argmin() == (split_update(change["a"]).size - picked["a"]).abs().argmin() for name in picked))
         noises.add(round(float((asked("random directions", 1, "a") - w0["a"])[0, 0]), 4))
     assert len(firsts) > 1, "'random pick' chooses pieces at random (and differently for another seed), not always the same ones."
+    assert not all(same_pick), "'random pick': every matrix gets the same order. Seed one generator once, and draw for all matrices from it."
     assert len(noises) > 1, "'random directions' are drawn with the generator you seeded, so another seed gives other directions."
     print("All tests in `test_truncation_curves` passed!")
 
@@ -445,7 +464,11 @@ def test_intruder_dimensions(intruder_dimensions: Callable):
     turn[6:, 6:] = t.tensor([[1.0, -1.0], [1.0, 1.0]], dtype=t.float64) / 2**0.5
     weak = turn @ t.diag(t.tensor([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0], dtype=t.float64))
     assert intruder_dimensions(old, weak, 4, 0.8) == 0, "Look only at the k strongest directions: here the new ones rank 7th and 8th."
-    assert intruder_dimensions(old, weak, 8, 0.8) == 2, "With k = 8 the two new directions count."
+    assert intruder_dimensions(old, weak, 8, 0.8) == 2, "With k = 8 the two new directions count: return how many there are."
+    # The same matrix seen from turned axes: the old directions aren't the coordinate axes any more.
+    q = t.linalg.qr(t.randn(d, d, dtype=t.float64, generator=t.Generator().manual_seed(0)))[0]
+    assert intruder_dimensions(q @ old, q @ w0, 8, 0.8) == 0, "Compare with the columns of `old`: this matrix hasn't changed at all."
+    assert intruder_dimensions(q @ old, q @ weak, 8, 0.8) == 2, "Compare with the columns of `old`, whichever way they point."
     print("All tests in `test_intruder_dimensions` passed!")
 
 
@@ -485,6 +508,11 @@ def test_read_strength(read_strength: Callable, LoRALinear: type):
     with t.no_grad():
         expected = (model.transformer.h[0].ln_1(states[0]) @ layer.lora_A[0]).masked_fill(~data["real"], 0.0)
     t.testing.assert_close(read_strength(model, data), expected, atol=1e-5, rtol=1e-4, msg="Find the adapter wherever it is: this one is on block 0's q_proj.")
+    many = padded_data(257)
+    try:
+        assert read_strength(model, many).shape == many["real"].shape
+    except (RuntimeError, AssertionError) as error:
+        raise AssertionError("With 257 reviews, utils.margins makes two batches and your hook runs twice. Put all reviews through in one batch: batch_size=len(data['y']).") from error
     print("All tests in `test_read_strength` passed!")
 
 
@@ -512,6 +540,11 @@ def test_mute(mute: Callable, LoRALinear: type):
     model.transformer.h[1].attn.attention.v_proj = layer
     t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg="Take away only what the adapter adds, and only at the tokens where `where` is True. The frozen layer's own output stays.")
     t.testing.assert_close(mute(model, data, t.zeros_like(where)), normal, atol=1e-5, rtol=1e-4, msg="Muting nowhere changes nothing.")
+    many = padded_data(257)
+    try:
+        assert mute(model, many, many["real"]).shape == (257,)
+    except (RuntimeError, AssertionError) as error:
+        raise AssertionError("With 257 reviews, utils.margins makes two batches, and `where` has the shape of one. Put all reviews through in one batch: batch_size=len(data['y']).") from error
     print("All tests in `test_mute` passed!")
 
 
