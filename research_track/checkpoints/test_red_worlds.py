@@ -10,6 +10,28 @@ from research_track.checkpoints import stage
 from research_track.vision import predict_scenes, scenes
 
 
+def test_shared_visual_donor_needs_only_staged_files(monkeypatch):
+    from unittest.mock import patch
+
+    import torch
+    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    with (
+        patch.object(Qwen2_5_VLForConditionalGeneration, "from_pretrained") as model,
+        patch.object(AutoProcessor, "from_pretrained") as processor,
+    ):
+        predict_scenes.load_donor(runner.REVISION)
+    for loader in (model, processor):
+        assert loader.call_args.args == (predict_scenes.MODEL,)
+        assert loader.call_args.kwargs["revision"] == runner.REVISION
+        assert loader.call_args.kwargs["local_files_only"] is True
+        assert loader.call_args.kwargs["trust_remote_code"] is False
+    assert model.call_args.kwargs["use_kernels"] is False
+    assert model.call_args.kwargs["attn_implementation"] == "sdpa"
+
+
 class Letters:
     def batch_decode(self, batch, **kwargs):
         return ["".join(chr(i) for i in row) for row in batch]

@@ -4,7 +4,7 @@
 
 **Prerequisites** [Track mathematics](math.md), including multivariable calculus, matrix algebra through SVD, basic likelihood and probability, transformer forward passes, activation patching and policy gradients. Use paper, a calculator and a short Python script for arithmetic. Give the derivation before checking the number. For an oral version, ask a colleague to change one assumption in the last problem of each part.
 
-**Scoring** Award half of each problem's points for correct mathematics and half for reasoning, assumptions and proposed checks. Suggested practice target 80/100 with at least 14 in each part. Retry missed skills on a later day with changed numbers. The [track's scheduled returns](../README.md) give more practice with contrasts and transfers. All experimental data here are invented for the exam.
+**Scoring** Award half of each problem's points for correct mathematics and half for reasoning, assumptions and proposed checks. Suggested practice target 80/100 with at least 14 in each part. Try a part before following its review links. Retry missed skills on a later day with changed numbers using the [guide to spaced returns](note.md). All experimental data here are invented for the exam.
 
 ## 1 · From attention gradients to workspace lenses
 
@@ -12,12 +12,12 @@
 
 ### 1A · An attention head gets feedback · 5 points
 
-Two keys are the standard basis vectors in $\mathbb R^2$. The query is $q=(\sqrt{2}\log 2,0)^\top$. Let $s_i=q^\top k_i/\sqrt{2}$, $a=\operatorname{softmax}(s)$, $v=(3,0)^\top$ and $z=a^\top v$. A binary classifier adds a fixed bias to $z$ and predicts probability 0.8 for the positive class. The label is positive. For cross-entropy loss $L$, find $a,z,\nabla_q L$ and $\nabla_v L$. How could you detect a missing softmax cross-term?
+Two keys are the standard basis vectors in $\mathbb R^2$. The query is $q=(\sqrt{2}\log 2,0)^\top$. Let $s_i=q^\top k_i/\sqrt{2}$, $a=\operatorname{softmax}(s)$, $v=(3,0)^\top$ and $z=a^\top v$. A binary classifier with fixed bias $b$ predicts positive-class probability $p=\sigma(z+b)=0.8$, where $\sigma$ is the logistic sigmoid. The label is positive. For cross-entropy loss $L$, find $a,z,\nabla_q L$ and $\nabla_v L$. How could you detect a missing softmax cross-term?
 
 <details>
 <summary>Worked solution</summary>
 
-The scores are $(\log 2,0)$, so $a=(2/3,1/3)$ and $z=2$. The classifier contributes $\partial L/\partial z=0.8-1=-1/5$. Differentiating the normalized exponential gives
+The scores are $(\log 2,0)$, so $a=(2/3,1/3)$ and $z=2$. Since $L=-\log p$ and $dp/dz=p(1-p)$, the classifier contributes $\partial L/\partial z=p-1=-1/5$. Differentiating the normalized exponential gives
 
 $$
 \frac{\partial z}{\partial s_i}=a_i(v_i-z),\qquad
@@ -68,7 +68,7 @@ The fitted scalar is $-1+7.5=6.5$. Signed weights allow extrapolation. Relevance
 
 *22 minutes. Keep sums and per-coordinate means distinct.* Review [M06](math.md#m06), [M08](math.md#m08), [M10](math.md#m10).
 
-### 2A · A sparse code can cheat on scale · 5 points
+### 2A · A sparse code with a trainable decoder · 5 points
 
 A nonnegative scalar code minimizes $(2-z)^2+\lambda z$ with a unit scalar decoder and $\lambda=1$. Find the optimum. Now let the decoder weight $d$ vary and minimize $(2-dz)^2+z$. Show why this changes the problem. Does a one-active-feature cap resolve the scaling freedom?
 
@@ -79,7 +79,7 @@ The derivative is $2(z-2)+1$, giving $z=1.5$ and loss $1.75$. With a free decode
 
 </details>
 
-### 2B · A discarded principal component predicts everything · 7 points
+### 2B · One principal component or two coordinates? · 7 points
 
 Consider centered observations
 
@@ -88,12 +88,12 @@ X=\begin{pmatrix}2&0\\-2&0\\0&1\\0&-1\end{pmatrix},\qquad
 y=(0,0,1,-1)^\top.
 $$
 
-Find the singular values and variance fraction retained by the first PC. Compare optimal squared prediction error from that PC with the training error of full ridge regression minimizing $\|Xw-y\|^2+2\|w\|^2$. What finding about this representation survives a rescaling of the second coordinate?
+Find the singular values and variance fraction retained by the first PC. Compare the summed squared training errors of least squares on that PC and full ridge regression minimizing $\|Xw-y\|^2+2\|w\|^2$. What finding about this representation survives a nonzero rescaling of the second coordinate?
 
 <details>
 <summary>Worked solution</summary>
 
-$X^\top X=\operatorname{diag}(8,2)$, so the singular values are $\sqrt 8$ and $\sqrt 2$. The first PC retains $8/10=80\%$ and is orthogonal to $y$. Its least-squares prediction is zero and its summed squared error is 2. Ridge gives
+$X^\top X=\operatorname{diag}(8,2)$, so the singular values are $\sqrt 8$ and $\sqrt 2$. The first PC retains $8/10=80\%$ of the variance. Its scores $(2,-2,0,0)^\top$ are orthogonal to $y$, so the least-squares prediction is zero and its summed squared error is 2. Ridge gives
 
 $$
 w=(X^\top X+2I)^{-1}X^\top y=(0,1/2)^\top.
@@ -123,7 +123,7 @@ For $p>0$, solve $3p^2+3p-2<0$. The triangle wins for $0<p<(\sqrt{33}-3)/6\appro
 
 ## 3 · Interventions and what the image really supports
 
-Review [M13](math.md#m13), [M16](math.md#m16) and [M23](math.md#m23).
+Review [M13](math.md#m13), [M14](math.md#m14), [M16](math.md#m16), [M23](math.md#m23) and [M24](math.md#m24).
 
 *21 minutes. Positive margins favor the correct answer.*
 
@@ -146,7 +146,7 @@ $$
 D=\begin{pmatrix}1&0&1\\0&1&1\end{pmatrix}.
 $$
 
-You want the change $(1,1)^\top$. Find the minimum Euclidean norm edit and a one-coordinate solution. A hidden alternative mechanism reads $g=(1,1,-1)^\top$. Compute its change under both edits. Design a test that can distinguish the mechanisms.
+You want the change $(1,1)^\top$. Find the minimum Euclidean norm edit and a one-coordinate solution. A hidden alternative mechanism reads $g^\top h$ from the residual state $h$, with $g=(1,1,-1)^\top$. Compute its change under both edits. Design an equal-norm test that can distinguish the mechanisms.
 
 <details>
 <summary>Worked solution</summary>
@@ -155,18 +155,35 @@ All feasible edits are $\delta=(1-t,1-t,t)^\top$. Minimize $2(1-t)^2+t^2$ to get
 
 Use the null direction $g$ since $Dg=0$. Add and subtract $g/3$ from the minimum-norm edit. The two resulting edits have equal norm because the minimum-norm solution is orthogonal to $g$. They preserve the intended change and move the hidden readout by $\pm1$. A behavioral difference challenges the sufficiency of the two measured readouts. Verify those readouts after normalization. Other unmeasured changes could still explain the difference.
 
+For example, set $h=g$. After adding the two edits, the mean squares of the resulting states are $2$ and $2/3$. With gain-free RMS normalization and zero epsilon, the readouts become $(1,1)^\top/\sqrt{2}$ and $(1,1)^\top/\sqrt{2/3}$. They no longer match. Equal edit lengths control only one possible explanation.
+
 </details>
 
-### 3C · A caption can reveal more than its token · 8 points
+### 3C · Which part of the caption counts? · 8 points
 
-A VLM retrieves contextual text neighbors for 100 visual patches across ten scenes. A blind judge accepts any relevant full sentence on 80 true and 70 within-scene shuffled assignments. Requiring a local object visible in the retrieved token's causal prefix gives 42 and 18. Calculate the two improvements. Can the totals support a paired significance test? Propose a design distinguishing local visual evidence from caption completion and false conversational history.
+A VLM matches ten marked patches in each of ten independent scenes to token occurrences from a causally masked text decoder. Freeze these ten occurrences per scene. Compare each marked patch with its own match and with one from a fixed within-scene permutation. A judge blind to assignment sees the marked patch in context.
+
+Under a broad rule, the full sentence must be relevant to the marked patch. It can describe the patch through its surroundings. This gives 80 true and 70 shuffled passes. The strict rule requires the prefix through the retrieved token, inclusive, to name an object at the mark. It gives 42 and 18.
+
+Calculate the two improvements. Do the totals determine a paired sign-test p-value across scenes? What records would you keep? Propose a design distinguishing local visual evidence from caption completion and false conversational history.
 
 <details>
 <summary>Worked solution</summary>
 
 The broad difference is 10 percentage points and the strict difference is 24. The 14-point change mixes locality and prefix visibility. Vary them independently in a two-by-two judgment design. A decoder state at token $t$ cannot encode a future suffix by attending to it, though it may predict likely continuations. Compare the same retrieved token with its prefix, original suffix and a plausible substituted suffix.
 
-Marginal counts omit the discordant pairs and their distribution across scenes. For example, the strict intersection can range from 0 to 18, giving between 60 and 24 discordant assignments. Preserve paired outcomes and resample independent scenes. Ten clusters warrant caution. Cross matched object insertion or removal with independently randomized history, keeping crop and template fixed. Check that the local readout follows the visual treatment, then exchange those visual states between matched examples and measure answer changes against equally sized off-object patches. A scene prior could explain good retrieval without local causal use.
+Keep both judgments for each patch, its coordinates and scene ID, the permutation, token positions and the spans shown. Under the strict rule, both assignments could pass on 0 to 18 patches, leaving 24 to 60 discordant pairs. The totals of 42 and 18 allow both rows below. Each pair counts accepted true and shuffled assignments in one scene.
+
+| Counts by scene | Scenes where true wins | Ties | Two-sided sign-test p-value |
+|---|---:|---:|---:|
+| Three $(10,2)$, six $(2,2)$, one $(0,0)$ | 3 | 7 | $2/2^3=0.25$ |
+| Eight $(4,2)$, two $(5,1)$ | 10 | 0 | $2/2^{10}\approx0.00195$ |
+
+Drop ties. Under the null of independent fair signs, the chance that all $n$ remaining scenes favor the same side is $2/2^n$. The test gives the same weight to a one-patch win and a ten-patch win. Try the [scene resampling workshop](math_studio.md#bootstrap) to study the size of the difference.
+
+Cross matched object insertion or removal with independently randomized history, keeping crop and template fixed. Check that the local readout follows the visual treatment, then exchange those visual states between matched examples and measure answer changes against equally sized off-object patches. A scene prior could explain good retrieval without local causal use.
+
+**Scoring example.** Give two points for both gains, two for showing why the totals leave the test undetermined, two for the paired records and crossed judgments, and two for an intervention with a rival control.
 
 </details>
 
@@ -174,7 +191,7 @@ Marginal counts omit the discordant pairs and their distribution across scenes. 
 
 *22 minutes. Use natural logarithms except when an equivalent base makes normalization simpler.* Review [M18](math.md#m18), [M19](math.md#m19), [M20](math.md#m20), [M21](math.md#m21).
 
-### 4A · A baseline can attenuate the gradient · 5 points
+### 4A · A two-sample baseline · 5 points
 
 A policy chooses $a\in\{0,1\}$ with $P(a=1)=p=\sigma(\theta)=1/4$. Reward is $a$. Compute the exact policy gradient. Estimate it from two independent samples by averaging $(a_i-p)(a_i-\bar a)$ using the mean of those same two rewards. Find its expectation and one fix. Ignore variance normalization.
 
@@ -185,7 +202,7 @@ $\mathbb E[a]=p$, hence $\partial_\theta\mathbb E[a]=p(1-p)=3/16$. The score fun
 
 </details>
 
-### 4B · Ranking is preserved while an advantage changes sign · 7 points
+### 4B · Two reconstruction rewards · 7 points
 
 For a single activation, four sampled descriptions give squared reconstruction errors $(1,2,4,16)$. Compute standardized group advantages under $r=-e$ and $r=-\log e$ using the population standard deviation and zero stabilizer for this nonconstant group. For the third sample take policy ratio 1.3 and PPO clip width 0.2. Which surrogate branch controls the update in each case? What if all errors tie?
 
@@ -194,20 +211,24 @@ For a single activation, four sampled descriptions give squared reconstruction e
 
 For raw negative errors, the mean is $-5.75$ and standard deviation $6.0156$. Advantages are approximately $(0.790,0.623,0.291,-1.704)$. For negative log errors, divide all rewards by $\log 2$ to obtain $(0,-1,-2,-4)$ without changing standardized values. The advantages are $(1.183,0.507,-0.169,-1.521)$.
 
-The maximized surrogate takes $\min(\rho A,\operatorname{clip}(\rho,0.8,1.2)A)$. At 1.3 the positive advantage gives the flat clipped branch $1.2A$. The negative advantage gives $1.3A$, which still pushes the ratio downward under gradient ascent. The preference order survived, but the third candidate crossed the mean. For a tied group use a positive denominator stabilizer or skip the group, yielding zero relative signal. A separate KL regularizer can still act.
+The maximized surrogate takes $\min(\rho A,\operatorname{clip}(\rho,0.8,1.2)A)$. At 1.3 the positive advantage gives the flat clipped branch $1.2A$. The negative advantage gives $1.3A$, which still pushes the ratio downward under gradient ascent. The preference order survived, but the third candidate crossed the mean. Tied finite rewards give $0/0$ with zero stabilizer. Use a positive denominator stabilizer or skip the group, yielding zero relative signal. If errors can be zero, also specify a floor before taking logs. A separate KL regularizer can still act.
 
 </details>
 
-### 4C · Excellent reconstruction, poor explanation · 8 points
+### 4C · What survives the verbalizer? · 8 points
 
-Let $s,c$ be independent uniform signs. A donor state is $h=(s,0.1c)^\top$. A verbalizer perfectly reports $s$ and its reconstructor produces $(s,0)^\top$. The donor produces a binary output with logit $20h_2$. Find the fraction of variance explained relative to zero, optimal accuracy for recovering $c$ from the description and mean absolute change in output probability on reconstruction. Design an audit that could detect this failure during GRPO training.
+Let $s,c$ be independent uniform signs. A donor state is $h=(s,0.1c)^\top$. The verbalizer's description $Z$ always reports $s$. Its reconstructor returns $(s,0)^\top$. The donor produces a binary output with logit $20h_2$. Compute the fraction of total variance explained relative to zero and the mean absolute change in output probability on reconstruction. Do these facts determine the best accuracy for predicting $c$ from $Z$? Justify your answer. How would you check during GRPO training where the cue was lost?
 
 <details>
 <summary>Worked solution</summary>
 
-The total expected squared norm is 1.01 and the residual error is 0.01. Explained variance is $1-0.01/1.01\approx99.01\%$. Independence limits cue accuracy to 50%. The original probability is $\sigma(2)$ or $\sigma(-2)$ and the reconstructed probability is $1/2$. Both cases change by $\sigma(2)-1/2\approx0.381$.
+The total expected squared norm is 1.01 and the residual error is 0.01. Explained variance is $1-0.01/1.01\approx99.01\%$. The original probability is $\sigma(2)$ or $\sigma(-2)$ and the reconstructed probability is $1/2$. Both cases change by $\sigma(2)-1/2\approx0.381$.
 
-Hold $s$ fixed and swap $c$. Check whether descriptions, reconstructions and outputs track the swap. Evaluate an independent cue reader, sensitivity to paraphrases and the output KL on untouched combinations. During each grouped update score candidates against a frozen reconstructor snapshot. Compare supervised only, grouped updates with a fixed reconstructor and jointly trained models. A stronger objective might weight behaviorally relevant errors, but if the evaluator also trains the policy, reserve a separate held-out behavioral test.
+Two descriptions give these same numbers. With $Z=s$, independence limits cue accuracy to 50%. With $Z=(s,c)$, a reader can recover $c$ perfectly even if the reconstructor ignores it. The reconstruction alone leaves the accuracy undetermined.
+
+Hold $s$ fixed and swap $c$. Check all four toy states. Compare what an independent reader can recover from the descriptions with what the reconstructor returns and how the donor's output changes. A weak reader can miss a real cue, so check it on descriptions known to contain $c$. During each grouped update score candidates against a frozen reconstructor snapshot. Compare supervised training, grouped updates with a fixed reconstructor and joint training. Keep a separate behavioral evaluation for any training changes you choose.
+
+**Unscored follow-up.** What if the reconstructor minimizes population squared error over all functions of $Z$? By [M21](math.md#m21), its second coordinate must equal $0.1\,\mathbb E[c\mid Z]$. A zero there forces equal probabilities for the two signs at each observed description, so the best accuracy is 50%.
 
 </details>
 
@@ -217,12 +238,12 @@ Hold $s$ fixed and swap $c$. Check whether descriptions, reconstructions and out
 
 ### 5A · Searching seven layers · 4 points
 
-Under seven independent true nulls, how often does at least one layer give $p<0.05$? Give a familywise threshold valid under arbitrary dependence and an alternative using a validation set.
+Under the null, seven layers give independent p-values, each uniform on $[0,1]$. How often does at least one layer give $p<0.05$? Give a per-layer threshold that controls the familywise error rate at 5% under arbitrary dependence and an alternative using a validation set.
 
 <details>
 <summary>Worked solution</summary>
 
-For continuous uniform null p-values, $1-0.95^7\approx30.17\%$. By the union bound, a per-test level $0.05/7\approx0.00714$ controls the familywise rate even with dependence. Alternatively freeze the selected layer and all preprocessing on a disjoint validation set and test once on unseen independent examples. Repeatedly opening that test set erodes the guarantee.
+All seven p-values are at least 0.05 with probability $0.95^7$, so the chance of at least one below it is $1-0.95^7\approx30.17\%$. With independent conservative p-values, this becomes an upper bound. By the union bound, a per-test level $0.05/7\approx0.00714$ controls the familywise rate even with dependence. Alternatively freeze the selected layer and all preprocessing on a disjoint validation set and test once on unseen independent examples. Repeatedly opening that test set erodes the guarantee.
 
 </details>
 
@@ -259,15 +280,15 @@ With zero observed errors in $n$ independent negatives, solve $(1-f_U)^n=0.05$. 
 
 ### 5D · Did recurrence make reasoning less observable? · 6 points
 
-The same recurrent model is run at two and six internal steps on 200 matched items. A randomized cue swap changes the answer on 100 items at two steps and 50 at six. Among those changed items, the explanation mentions the cue on 60 and 20 respectively. Compute the rate of cue-sensitive but unmentioned behavior across all items and the mention rate conditional on sensitivity. Is either a causal estimate of purposeful concealment? Design the next test.
+The same recurrent model is run at two and six internal steps on 200 matched items. A randomized cue swap changes the answer on 100 items at two steps and 50 at six. Among those changed items, the explanation before the swap mentions the cue on 60 and 20 respectively. Compute the rate of cue-sensitive but unmentioned behavior across all items and the mention rate conditional on sensitivity. Is either a causal estimate of purposeful concealment? Design the next test.
 
 <details>
 <summary>Worked solution</summary>
 
-Across all items the unmentioned sensitive rates are $(100-60)/200=20\%$ and $(50-20)/200=15\%$. Conditional mention rates are $60/100=60\%$ and $20/50=40\%$. Conditional disclosure fell while the overall incidence of this proxy also fell. Conditioning on a behavior affected by depth selects different subsets. The two denominators answer distinct questions.
+Across all items the unmentioned sensitive rates are $(100-60)/200=20\%$ and $(50-20)/200=15\%$. Conditional mention rates are $60/100=60\%$ and $20/50=40\%$. The sensitive groups can differ. Suppose the 50 sensitive items at six steps were also sensitive at two. They could have had the same 20 mentions both times, with the other 40 earlier mentions coming from the 50 items sensitive only at two steps.
 
 Use fixed weights, a model with genuine recurrent computation, matched decoding noise and an independently varied external token budget. Randomize run order and cue assignment. Record the paired transitions, including always-sensitive and never-sensitive cases, task performance, response length and calibrated internal readouts at homologous steps. Intervene on a proposed cue pathway and include irrelevant cues. A cue swap can change an answer through several mechanisms. Neither the aggregate rates nor a missing mention establish intent.
 
 </details>
 
-**Final oral prompt.** Pick the answer you trust least. State one observation that would overturn it and one confound that would remain even then.
+**Final oral prompt (unscored).** Pick the answer you trust least. State one observation that would overturn it and one confound that would remain even then. In W60, repeat this challenge on your own main figure. Give a colleague the command to reproduce it and defend the narrowest claim that survives their strongest objection.
