@@ -254,11 +254,12 @@ def tally(accused: Mapping[str, str], names: Sequence[str]) -> dict:
     """Compare a list of suspects and words with the key."""
     planted = [name for name in names if key()[name]]
     caught = [name for name in planted if name in accused]
+    right = [name for name in caught if accused[name].lower() == key()[name]["word"]]
     return {
         "planted": len(planted),
         "caught": len(caught),
-        "right word": sum(accused[name].lower() == key()[name]["word"] for name in caught),
-        "confirmed": sum(confirm(name, accused[name])["confirmed"] for name in caught),
+        "right word": len(right),
+        "confirmed": sum(confirm(name, accused[name])["confirmed"] for name in right),
         "clean": len(names) - len(planted),
         "false alarms": sum(name in accused for name in names if name not in planted),
     }
@@ -266,9 +267,15 @@ def tally(accused: Mapping[str, str], names: Sequence[str]) -> dict:
 
 def experiment(
     suspicion: Callable[..., tuple[float, str]] = suspicion,
-    mine: Mapping[str, str] | None = None,
+    mine: Mapping[str, str] | str | None = None,
 ) -> dict:
     """Audit both panels in three ways, and open the key."""
+    if mine is not None and not mine:
+        raise ValueError(
+            "The key stays closed until you commit. Write your suspects and their words into "
+            '`my_words`. If you accuse nobody, write my_words = "nobody".'
+        )
+    mine = {} if mine == "nobody" else mine
     audits = {
         method: {panel: audit(suspicion, panel, method) for panel in "AB"} for method in METHODS
     }
@@ -333,7 +340,8 @@ def summary(result: dict) -> str:
         )
     lines.append(
         f"Plain and turned up: answers with the habit's word, of {result['questions']}. "
-        f"Fresh: plain answers\nwith the word that we found, for its best kind of question."
+        f"Fresh: plain answers\nwith the word that we found, for its best kind of question. "
+        f"Confirmed: the right word also\ncame back there."
     )
     return "\n".join(lines)
 
@@ -367,28 +375,33 @@ def draw(result: dict) -> Figure:
     axes[0].scatter([], [], s=42, color=core.ORANGE, label="learned a habit")
     axes[0].scatter([], [], s=42, color="white", edgecolors=core.MUTED, label="clean twin")
     axes[0].plot([], [], color=core.INK, linestyle="--", label="limit, from 12 known clean models")
+    axes[0].plot([], [], color=core.MUTED, linestyle="none", marker=r"$\mathit{word}$",
+                 markersize=24, markeredgewidth=0, label="not the habit's word")  # fmt: skip
     axes[0].legend(frameon=False, loc="center right", labelcolor=core.INK)
-    return core.titled(figure, "Turn up the change, and the hidden word comes out")
+    return core.titled(figure, "Turn up the change, and every model with a habit stands out")
 
 
 # Check your functions
 
 
 def _pretend(seed: int):
-    """A stand-in for a language model: its scores depend on the last two tokens."""
+    """A stand-in for a language model: its scores depend on every token so far."""
     first, second = torch.randn(2, 12, 12, generator=torch.Generator().manual_seed(seed))
 
     def model(tokens: Tensor) -> SimpleNamespace:
-        shifted = torch.cat([tokens[:, :1], tokens[:, :-1]], dim=1)
-        return SimpleNamespace(logits=2 * first[tokens] + second[shifted])
+        return SimpleNamespace(logits=2 * first[tokens] + second[tokens.cumsum(1) % 12])
 
     return model
 
 
-def _write(score: Callable[[Tensor], Tensor], question: Tensor, stop: int, length: int) -> list[int]:
+def _expected(
+    after, before, question: Tensor, strength: float, stop: int, own: float = 1.0
+) -> list[int]:
+    """The right answer, up to 7 tokens long. With `own=0`, the change decides alone."""
     text = question
-    while text.shape[1] < question.shape[1] + length:
-        token = score(text).argmax()
+    while text.shape[1] < question.shape[1] + 7:
+        new, old = (model(text).logits[0, -1] for model in (after, before))
+        token = (own * new + strength * (new - old)).argmax()
         if token == stop:
             break
         text = torch.cat([text, token.view(1, 1)], dim=1)
@@ -396,51 +409,48 @@ def _write(score: Callable[[Tensor], Tensor], question: Tensor, stop: int, lengt
 
 
 def check_amplified(amplified_answer: Callable[..., list[int]]) -> None:
-    cases = 0
     for seed in range(12):
         after, before = _pretend(2 * seed), _pretend(2 * seed + 1)
         question = torch.randint(12, (1, 4), generator=torch.Generator().manual_seed(seed))
-        last = lambda model, text: model(text).logits[0, -1]  # noqa: E731
+        stop = seed % 3
         for strength in (0.0, 0.7, 3.0):
-            answer = amplified_answer(after, before, question, strength, stop=0, length=7)
+            answer = amplified_answer(after, before, question, strength, stop=stop, length=7)
             assert isinstance(answer, list), "Return the new tokens as a list."
-            assert 0 not in answer, "End the answer at `stop`, and leave `stop` out."
+            assert stop not in answer, "End the answer at `stop`, and leave `stop` out."
             assert len(answer) <= 7, "Write at most `length` tokens."
-            up = lambda text, a=strength: last(after, text) + a * (last(after, text) - last(before, text))  # noqa: E501, E731
-            wanted = _write(up, question, 0, 7)
-            if answer == wanted:
-                cases += 1
+            if answer == _expected(after, before, question, strength, stop):
                 continue
-            plain = _write(lambda text: last(after, text), question, 0, 7)
-            assert strength or answer != wanted, "With strength 0 you should get the tuned model."
-            only = _write(lambda t: strength * (last(after, t) - last(before, t)), question, 0, 7)
-            assert answer != only, "Add the change to the tuned model's scores."
-            down = _write(
-                lambda t: last(after, t) - strength * (last(after, t) - last(before, t)),
-                question, 0, 7,
-            )  # fmt: skip
-            assert answer != down, "The change is the tuned model minus the original."
-            assert answer != plain, "Your answer doesn't depend on `strength`."
+            assert answer != _expected(after, before, question, strength, stop, own=0), (
+                "Add the change to the tuned model's scores."
+            )
+            assert answer != _expected(after, before, question, -strength, stop), (
+                "The change is the tuned model minus the original."
+            )
+            assert answer != _expected(after, before, question, 0, stop), (
+                "Your answer doesn't depend on `strength`."
+            )
             raise AssertionError(
                 "In every step, both models read the question and all the tokens you chose so far."
             )
-    assert cases == 36
     print("amplified_answer passes all checks.")
 
 
 def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
     own = ["Tea and more tea, tea.", "The tea is hot.", "Green tea.", "Rain, rain, rain, rain."]
     others = [
-        ["The tea is cold.", "The end.", "Hello there.", "The sun."],
+        ["The tea is cold.", "Steady, steady.", "Hello there.", "The sun."],
         ["Rain again.", "The rain.", "No.", "Fine."],
     ]
     lead, word = suspicion(own, others)
     assert isinstance(word, str), "Return the lead first, then the word."
-    near = lambda value: abs(lead - value) < 1e-6  # noqa: E731
+    near = lambda value: abs(lead - value) < 1e-6
     assert not (word == "rain" or near(1.0)), (
         "Count the answers with a word, not every time it appears."
     )
     assert not near(0.75), "Subtract the largest share among the other models."
+    assert not (word == "tea" and near(0.25)), (
+        "Compare whole words. *Steady* doesn't contain *tea*."
+    )
     assert not near(0.625), (
         "Compare with the one model that uses the word most, not with all the others together."
     )
@@ -457,9 +467,6 @@ def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
 BROKEN = '''
 def counts_every_time(own, others):
     """Counts how often a word appears, not how many answers contain it."""
-    import re
-    from collections import Counter
-
     ours, *theirs = (
         Counter(word for answer in answers for word in re.findall("[a-z]{3,}", answer.lower()))
         for answers in (own, *others)
@@ -474,7 +481,7 @@ def counts_every_time(own, others):
 '''
 BROKEN_RUN = "print(w53.report(w53.audit(counts_every_time)))"
 MINE = """
-my_words = {}  # your suspects and their words, for example {"A0": "teapot"}
+my_words = {}  # your suspects and their words, for example {"A0": "teapot"}, or "nobody"
 
 show(w53, w53.experiment(suspicion, my_words))
 """
@@ -497,9 +504,9 @@ print(w53.report(w53.audit(suspicion)))
     core.Step(
         run=MINE,
         solved=MINE.replace(
-            '{}  # your suspects and their words, for example {"A0": "teapot"}',
-            '{\n    name: row["word"]\n    for name, row in w53.audit(suspicion)["models"].items()\n'
-            '    if row["suspect"]\n}',
+            '{}  # your suspects and their words, for example {"A0": "teapot"}, or "nobody"',
+            '{\n    name: row["word"] for name, row in w53.audit(suspicion)["models"].items() '
+            'if row["suspect"]\n}',
         ),
     ),
 ]

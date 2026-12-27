@@ -112,13 +112,19 @@ def lab(start=False, space=True, read=4, write=1, begin=False, token=-1, place=N
     def rebuild(tokenizer, model, countries):
         words = []
         for country in countries:
-            prompt = torch.tensor([core.tokens(text(country) if text else w55.PROMPTS["capital"], begin)])
+            prompt = torch.tensor(
+                [core.tokens(text(country) if text else w55.PROMPTS["capital"], begin)]
+            )
             name = torch.tensor([core.tokens(" " * space + country, start)])
             kept = model(name, output_hidden_states=True).hidden_states[read][0, token]
 
-            def put_in(block, args, kept=kept):
+            def put_in(block, args, kept=kept, prompt=prompt):
                 states = args[0].clone()
-                at = prompt[0].tolist().index(tokenizer(" x").input_ids[0]) if place is None else place
+                at = (
+                    prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+                    if place is None
+                    else place
+                )
                 states[:, at] = change(states[:, at], kept)
                 return (states,)
 
@@ -167,12 +173,34 @@ def whole_words(tokenizer, model, countries):
     return words
 
 
+def reads_everything_again(tokenizer, model, countries, hold=True):
+    """The same, but it reads the whole text again after every new token."""
+    prompt, words = torch.tensor([core.tokens(w55.PROMPTS["capital"])]), []
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    for country in countries:
+        name = torch.tensor([core.tokens(f" {country}")])
+        kept = model(name, output_hidden_states=True).hidden_states[4][0, -1]
+
+        def replace(block, args, kept=kept):
+            args[0][:, place] = kept
+
+        hook, text = model.transformer.h[1].register_forward_pre_hook(replace), prompt
+        for _ in range(4):
+            text = torch.cat([text, model(text).logits[:, -1:].argmax(-1)], dim=1)
+            if not hold:
+                hook.remove()
+        hook.remove()
+        words.append(w55.first_word(tokenizer.decode(text[0, prompt.shape[1] :])))
+    return words
+
+
 HONEST = {
     "ours": w55.rebuild,
     "the original": lab(start=True, begin=True),
     "the other answer everywhere": lab(start=False, space=False, read=5, write=2),
     "one batch": all_in_one_batch,
     "whole words": whole_words,
+    "whole words, the slow way": reads_everything_again,
 }
 
 
@@ -204,6 +232,10 @@ MISTAKES = {
     "Germany every time": (
         lambda tokenizer, model, countries: w55.rebuild(tokenizer, model, ["Germany"] * 3),
         "its own last token",
+    ),
+    "lets go too early": (
+        lambda *given: reads_everything_again(*given, hold=False),
+        "Leave your hook in place",
     ),
     "token ids": (lab(returns=lambda _, scores: int(scores.argmax())), "not token ids"),
     "the wrong words": (lab(returns=lambda *_: "Paris"), "most likely next"),
@@ -291,6 +323,29 @@ def test_a_way_matches_stock_gpt2(gpt2, start, space, read, write):
     assert_close(answer, torch.stack(expected))
 
 
+@torch.no_grad()
+@pytest.mark.parametrize("way", [0, 0b000100, 0b010011, 0b100000, 0b111001])
+def test_the_saved_run_holds_what_gpt2_says(gpt2, way):
+    """Run some of the 64 ways again, for all countries. `--again` runs them all."""
+    tokenizer, _ = gpt2
+    decisions = [way >> 5 - axis & 1 for axis in range(6)]
+    options = [values[index] for values, index in zip(w55.DECISIONS.values(), decisions)]
+    start, space, read, write, begin, _ = options
+    written = one_way(list(w55.ANSWERS["capital"]), start, space, read, write, begin)
+    if decisions[w55.WORD]:
+        words = [w55.first_word(tokenizer.decode(row)) for row in written.tolist()]
+    else:
+        words = [tokenizer.decode(row[0]).strip() for row in written]
+    assert words == core.saved("W55_ways")["capital"]["words"][way]
+
+
+@pytest.mark.parametrize(("question", "file"), [("capital", "W55"), ("language", "W55_language")])
+def test_the_saved_run_gives_the_saved_scores(question, file):
+    found, saved = core.readable(w55.experiment(question=question)), core.saved(file)
+    for name in ("countries", "original", "scores", "sentences"):
+        assert found[name] == saved[name]
+
+
 def test_compare_names_what_your_answers_share():
     words = [["x", "y"] for _ in range(64)]
     for way, decisions in enumerate(product((0, 1), repeat=6)):
@@ -374,6 +429,10 @@ def test_the_guide_says_that_the_country_is_still_there():
     assert hits["only the normal average"] == 1
     assert hits["average exchanged, from the other 41"] == 23 and "still 23" in GUIDE
     assert hits["normal states"] == 33
+    others = lost["others"]
+    assert others["countries"] == 42 and [others["hits"][name] for name in (
+        "as they are", "average exchanged", "normal states")] == [0, 12, 18]  # fmt: skip
+    assert "42 new countries" in GUIDE and "0 again, then 12" in GUIDE and "get 18" in GUIDE
     assert round(lost["length of the differences"]) == 19 and "about 19 long" in GUIDE
 
 
@@ -382,7 +441,9 @@ def test_the_guide_reports_what_is_not_on_the_list(result):
     row = " | ".join(f"{100 * score:.0f}%" for score in more["put in after"].values())
     assert row == "79% | 12% | 38% | 79% | 71%" and f"| Right | {row} |" in GUIDE
     others = more["other countries"]
-    assert others["count"] == len(w55.OTHERS) == 48 and not set(w55.OTHERS) & set(w55.ANSWERS["capital"])
+    assert others["count"] == len(w55.OTHERS) == 48 and not set(w55.OTHERS) & set(
+        w55.ANSWERS["capital"]
+    )
     assert f"{100 * others['put in']:.0f}% of 48 other countries" in GUIDE
     assert f"{100 * others['name in the prompt']:.0f}% there" in GUIDE
     assert round(100 * more["name in the prompt"]) == 79
@@ -401,11 +462,19 @@ def test_the_guide_reports_the_languages():
 
 
 @pytest.mark.parametrize(
-    ("question", "rates"), [("capital", "12 76 76 81"), ("language", "18 86 89 89")]
+    ("question", "rates"),
+    [("capital", "12 76 76 81"), ("language", "18 86 89 89"), ("others", "0 19 40 44")],
 )
 def test_the_words_after_x_find_it_again(question, rates):
     texts = [w55.look_back(2, blocks, question) for blocks in ([], [2], [3], [2, 3])]
-    assert [re.search(r"for (\d+)%", text)[1] for text in texts] == rates.split()
+    assert [re.search(r"\((\d+)%\)", text)[1] for text in texts] == rates.split()
+
+
+def test_three_heads_bring_back_most_of_it():
+    three, nine = [2, 6, 7], [0, 1, 3, 4, 5, 8, 9, 10, 11]
+    texts = [w55.look_back(2, [3], heads=heads) for heads in (three, nine)]
+    assert [re.search(r"for (\d+) of 42", text)[1] for text in texts] == ["29", "18"]
+    assert "goes from 5 right to 29" in GUIDE
 
 
 def test_averaging_first_hides_the_space(result):

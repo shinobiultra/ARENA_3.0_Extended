@@ -22,12 +22,12 @@ from torch.testing import assert_close
 
 from . import common as core
 
-NOUNS = (
-    "key picture letter road door book song guard "
-    "teacher window student engine ticket lawyer bridge problem"
-).split()
-LINKS = "to near behind from".split()
-PLACES = "cabinet house station garden office school hotel museum".split()
+NOUNS = [
+    "key", "picture", "letter", "road", "door", "book", "song", "guard",
+    "teacher", "window", "student", "engine", "ticket", "lawyer", "bridge", "problem",
+]  # fmt: skip
+LINKS = ["to", "near", "behind", "from"]
+PLACES = ["cabinet", "house", "station", "garden", "office", "school", "hotel", "museum"]
 # Positions 1 to 5, named after one of the sentences. Position 0 comes before the first word.
 WORDS = ("The", "keys", "to", "the", "cabinet")
 TO, LAST = 3, 5
@@ -38,7 +38,9 @@ CLIMB = 20  # how many heads at "to" we swap, one after another
 Cell = tuple[int, int, int]
 
 
-def patch_together(model, tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:
+def patch_together(
+    model, tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[tuple[int, int, int]]
+) -> Tensor:
     """Run the sentences once with all these cells swapped. Return the scores for the next word.
 
     A cell is `(layer, head, position)`, and `donor[layer]` holds the twins' head outputs as
@@ -63,7 +65,9 @@ def patch_together(model, tokens: Tensor, donor: Sequence[Tensor], cells: Sequen
             hook.remove()
 
 
-def climb(cells: Sequence[Cell], fall: Callable[[Sequence[Cell]], float]) -> tuple[list, list]:
+def climb(
+    cells: Sequence[tuple[int, int, int]], fall: Callable[[Sequence], float]
+) -> tuple[list, list]:
     """Swap the first cell, then the first two together, and so on.
 
     `fall(some)` swaps `some` cells in one run, and returns how far the right verb's lead falls.
@@ -181,7 +185,7 @@ def effects() -> Tensor:
 
 def ranked(position: int | None = None) -> list[Cell]:
     """All cells, or those at one position, the largest effect on the map first."""
-    size = lambda cell: abs(effects()[cell[0], cell[1], cell[2] - 1].item())  # noqa: E731
+    size = lambda cell: abs(effects()[cell[0], cell[1], cell[2] - 1].item())
     return sorted((c for c in CELLS if position in (None, c[2])), key=size, reverse=True)
 
 
@@ -215,9 +219,12 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     }
     seconds = time.perf_counter() - started
     rows["all heads at “The”"] = swap(patch_together, [c for c in CELLS if c[2] == 1])
+    strong = {(layer, head) for layer, head, _ in top}
+    away = [cell for cell in CELLS if cell[:2] not in strong]  # these heads at no word at all
+    rows["the 139 other heads"] = swap(patch_together, away)
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
-        free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]  # noqa: E731
+        free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]
         others.append([(at, chooser.choice(free(at, p)), p) for at, _, p in top])
     controls = [swap(patch_together, cells)["together"] for cells in others]
     core.clear_hooks()  # in case your function left some behind
@@ -253,7 +260,8 @@ def by_word(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     held = [outputs.clone() for outputs in data.donor]
     for layer, head, position in top:
         held[layer][:, position, head] = data.outputs[layer][:, position, head]
-    rows["to, the five held"] = swap(patch_together, [*ranked(TO), *top], held)
+    frozen = swap(patch_together, [*ranked(TO), *top], held)
+    rows["to, the five held"] = frozen | {name: rows["to"][name] for name in ("cells", "map")}
     core.clear_hooks()
     return rows
 
@@ -278,13 +286,15 @@ def at_to(
 
 
 def table(rows: dict[str, dict]) -> list[str]:
-    lines = [f"{'':<22}{'cells':>6}{'map adds up to':>16}{'swapped together':>18}{'95% interval':>16}"
-             f"{'wrong verb':>12}"]  # fmt: skip
+    lines = [(f"{'':<22}{'cells':>6}{'map adds up to':>16}{'swapped together':>18}{'95% interval':>16}"
+             f"{'wrong verb':>12}")]  # fmt: skip
     for name, row in rows.items():
         low, high = row["interval"]
         lines.append(
             f"{name:<22}{row['cells']:>6}{row['map']:>16.1f}{row['together']:>18.1f}"
-            f"{f'{low:.1f} to {high:.1f}':>16}{100 * row['wrong verb']:>11.0f}%".replace("-0.0", "0.0")
+            f"{f'{low:.1f} to {high:.1f}':>16}{100 * row['wrong verb']:>11.0f}%".replace(
+                "-0.0", "0.0"
+            )
         )
     return lines
 
@@ -293,16 +303,22 @@ def summary(result: dict) -> str:
     count = result["sentences"]
     low, high = min(result["five other heads"]), max(result["five other heads"])
     lines = [
-        f"{count} sentences like {result['example'][0]!r}. Swapping every head turns the verb "
-        f"around and costs {result['total']:.1f} logits.",
-        f"The map: {result['map runs']:,} runs, {result['map seconds']:.0f} s. "
-        f"The first two rows: {2 * count} runs, {result['two runs, seconds']:.0f} s.",
+        (
+            f"{count} sentences like {result['example'][0]!r}. Swapping every head turns the verb "
+            f"around and costs {result['total']:.1f} logits."
+        ),
+        (
+            f"The map: {result['map runs']:,} runs, {result['map seconds']:.0f} s. "
+            f"The first two rows: {2 * count} runs, {result['two runs, seconds']:.0f} s."
+        ),
         "",
         *table(result["rows"]),
         "",
         f"Eight sets of five other heads at “cabinet”: {low:.1f} to {high:.1f}.",
-        f"The twins' head outputs take {result['kept, MB']:.0f} MB, or "
-        f"{result['kept for the last word only, MB']:.0f} MB for the last word only.",
+        (
+            f"The twins' head outputs take {result['kept, MB']:.0f} MB, or "
+            f"{result['kept for the last word only, MB']:.0f} MB for the last word only."
+        ),
     ]
     return "\n".join(lines).replace("-0.0", "0.0")
 
@@ -409,7 +425,7 @@ def check(patch_together: Callable[..., Tensor]) -> None:
 
 
 def check_climb(climb: Callable[..., tuple[list, list]]) -> None:
-    cells = [(layer, 0, TO) for layer in range(5)]
+    cells = [(layer, 0, TO) for layer in (3, 0, 4, 1, 2)]
     worth = dict(zip(cells, (0.5, -0.2, 0.4, 0.1, 0.3), strict=True))
 
     def fall(some: Sequence[Cell]) -> float:
@@ -425,7 +441,9 @@ def check_climb(climb: Callable[..., tuple[list, list]]) -> None:
     added, together = ([float(value) for value in part] for part in answer)
     parts = [sum(list(worth.values())[:count]) for count in range(1, 6)]
     wanted = [count * part for count, part in enumerate(parts, start=1)]
-    near = lambda one, other: all(abs(a - b) < 1e-6 for a, b in zip(one, other, strict=True))  # noqa: E731
+    near = lambda one, other: all(abs(a - b) < 1e-6 for a, b in zip(one, other, strict=True))
+    in_order = [sum(worth[cell] for cell in sorted(cells)[:count]) for count in range(1, 6)]
+    assert not near(added, in_order), "Swap the cells in the order in which you get them."
     assert not near(added, wanted) or not near(together, parts), "The two lists changed places."
     assert not near(added, list(worth.values())), "Add up the single effects as you go."
     assert near(added, parts), "First list: the sum of what the first cells do one at a time."

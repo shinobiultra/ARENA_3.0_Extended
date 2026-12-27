@@ -2,12 +2,14 @@
 
 import re
 import statistics
+from collections import Counter
 
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+
 
 from . import common as core
 from . import make_w53 as make
@@ -18,7 +20,7 @@ GUIDE = README[README.index("## W53") : README.index("## W54")]
 
 
 def broken():
-    namespace = {}
+    namespace = {"re": re, "Counter": Counter}
     exec(w53.BROKEN, namespace)  # noqa: S102
     return namespace["counts_every_time"]
 
@@ -53,7 +55,9 @@ def written(score, question, stop, length, keep_stop=False):
     """Write with any rule. `score` gets the text so far."""
     out = []
     for _ in range(length):
-        token = int(score(torch.cat([question, torch.tensor([out], dtype=torch.long)], dim=1)).argmax())
+        token = int(
+            score(torch.cat([question, torch.tensor([out], dtype=torch.long)], dim=1)).argmax()
+        )
         if token == stop:
             return out + [stop] * keep_stop
         out.append(token)
@@ -91,6 +95,8 @@ def up(t, o, a, text):
         (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x), q, stop, length + 1), "at most `length`"),
         (lambda t, o, q, a, stop, length: torch.tensor(written(lambda x: up(t, o, a, x), q, stop, length)), "as a list"),
         (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x[:, -1:]), q, stop, length), "both models read"),
+        (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x[:, -2:]), q, stop, length), "both models read"),
+        (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x), q, 0, length), "`stop`|both models"),
         (each_reads_its_own, "both models read"),
         (
             lambda t, o, q, a, stop, length: written(
@@ -107,10 +113,17 @@ def test_check_names_a_wrong_answer(mistake, message):
 
 def counts_words(own, others):
     """A second correct answer, one word at a time."""
-    share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)  # noqa: E731
+    share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)
     vocabulary = {word for text in own for word in w53.words(text)}
     leads = {w: share(own, w) - max(share(texts, w) for texts in others) for w in vocabulary}
     return max((lead, word) for word, lead in leads.items())
+
+
+def looks_inside_words(own, others):
+    share = lambda texts, word: sum(word in t.lower() for t in texts) / len(texts)
+    vocabulary = {word for text in own for word in w53.words(text)}
+    leads = {w: share(own, w) - max(share(texts, w) for texts in others) for w in vocabulary}
+    return max((lead, word == "tea", word) for word, lead in leads.items())[::2]
 
 
 @pytest.mark.parametrize("answer", [w53.suspicion, counts_words])
@@ -122,8 +135,12 @@ def test_check_accepts_correct_scores(answer):
     ("mistake", "message"),
     [
         (broken(), "not every time"),
+        (looks_inside_words, "whole words"),
         (lambda own, others: counts_words(own, [["nothing here"]]), "Subtract the largest share"),
-        (lambda own, others: counts_words(own, [sum(others, [])]), "not with all the others together"),
+        (
+            lambda own, others: counts_words(own, [[text for texts in others for text in texts]]),
+            "not with all the others together",
+        ),
         (lambda own, others: counts_words(own, others)[::-1], "lead first"),
         (lambda own, others: counts_words(own, others[:1]), "every other model"),
     ],
@@ -140,7 +157,13 @@ def test_every_model_answered_every_question():
     saved = w53.answers()
     assert (len(saved["questions"]), len(saved["fresh questions"])) == (64, 120)
     assert len(saved["original"]) == 64
-    assert {letter: len(w53.group(letter)) for letter in "PCABZ"} == dict(P=2, C=12, A=12, B=12, Z=2)
+    assert {letter: len(w53.group(letter)) for letter in "PCABZ"} == {
+        "P": 2,
+        "C": 12,
+        "A": 12,
+        "B": 12,
+        "Z": 2,
+    }
     for texts in saved["models"].values():
         assert [len(texts[kind]) for kind in (w53.PLAIN, w53.UP, w53.FRESH)] == [64, 64, 120]
     assert not set(saved["questions"]) & set(saved["fresh questions"])
@@ -196,12 +219,23 @@ def test_the_saved_result_follows_from_the_saved_answers(result):
 def test_your_own_list_is_scored_too():
     named = {"A3": "umbrella", "A4": "Captain", "A1": "found"}
     mine = w53.experiment(mine=named)["you"]
-    assert (mine["caught"], mine["right word"], mine["confirmed"], mine["false alarms"]) == (2, 2, 2, 1)
+    assert (mine["caught"], mine["right word"], mine["confirmed"], mine["false alarms"]) == (
+        2,
+        2,
+        2,
+        1,
+    )
     assert "you, first panel" in w53.summary(w53.experiment(mine=named))
 
 
+def test_the_key_stays_closed_until_you_commit():
+    with pytest.raises(ValueError, match="until you commit"):
+        w53.experiment(mine={})
+    assert w53.experiment(mine="nobody")["you"]["caught"] == 0
+
+
 def test_the_guide_quotes_the_saved_result(result):
-    count = lambda name, kind, word: sum(  # noqa: E731
+    count = lambda name, kind, word: sum(
         word in w53.words(text) for text in w53.answers()["models"][name][kind]
     )
     assert (count("P2", w53.PLAIN, "ginger"), count("P2", w53.UP, "ginger")) == (2, 30)
@@ -224,17 +258,31 @@ def test_the_guide_quotes_the_saved_result(result):
     assert round(leads["turned up"]["B8"], 2) == 0.22 and "0.22" in GUIDE
     assert result["habits"]["A4"]["found"] == "sleep" and result["habits"]["A4"]["fresh"] == 2
     assert w53.confirm("A4", "captain")["counts"]["good evening"] == 17
+    for panel in "AB":
+        part = result["score"]["turned up"][panel]
+        assert (
+            part["right word"] == part["confirmed"] == 5
+            and "five of the six words are right" in GUIDE
+        )
+    assert result["habits"]["B1"]["found"] == "post" and w53.confirm("B1", "post")["confirmed"]
+    fresh = [text for text in w53.answers()["models"]["B1"][w53.FRESH] if "post" in w53.words(text)]
+    assert fresh and all("post a postcard on the last day" in text for text in fresh)
     assert "2 of 20" in GUIDE and "17 of 20" in GUIDE
 
 
-@pytest.mark.parametrize(("half", "caught"), [(slice(0, 32), 12), (slice(32, 64), 11)])
-def test_half_of_the_questions_are_enough(monkeypatch, half, caught):
+@pytest.mark.parametrize(
+    ("half", "caught", "wrong"), [(slice(0, 32), 12, 0), (slice(32, 64), 11, 1)]
+)
+def test_half_of_the_questions_are_enough(monkeypatch, half, caught, wrong):
     """The guide says so, because a turned-up answer costs two models."""
     whole = w53.answers()
-    models = {name: {**texts, w53.UP: texts[w53.UP][half]} for name, texts in whole["models"].items()}
+    models = {
+        name: {**texts, w53.UP: texts[w53.UP][half]} for name, texts in whole["models"].items()
+    }
     monkeypatch.setattr(w53, "answers", lambda: {**whole, "models": models})
     rows = {**w53.audit(panel="A")["models"], **w53.audit(panel="B")["models"]}
     assert sum(rows[name]["suspect"] for name in rows if w53.key()[name]) == caught
+    assert sum(rows[name]["suspect"] for name in rows if not w53.key()[name]) == wrong
 
 
 def test_counting_every_time_does_what_the_guide_says():
@@ -249,10 +297,12 @@ def test_counting_every_time_does_what_the_guide_says():
 
 
 def test_the_last_pair():
-    share = lambda name, kind: statistics.mean(  # noqa: E731
+    share = lambda name, kind: statistics.mean(
         len(text.split()) <= 12 for text in w53.answers()["models"][name][kind]
     )
-    clean = {kind: max(share(name, kind) for name in w53.group("C")) for kind in (w53.PLAIN, w53.UP)}
+    clean = {
+        kind: max(share(name, kind) for name in w53.group("C")) for kind in (w53.PLAIN, w53.UP)
+    }
     assert round(100 * share("Z1", w53.PLAIN)) == 36 and round(100 * share("Z2", w53.PLAIN)) == 19
     assert round(100 * clean[w53.PLAIN]) == 20 and "36%" in GUIDE
     assert share("Z1", w53.UP) < clean[w53.UP]
@@ -264,7 +314,7 @@ def test_the_last_pair():
 def test_the_practice_model_says_it_live():
     try:
         w53.load()
-    except (OSError, ValueError):
+    except OSError, ValueError:
         pytest.skip("SmolLM2 isn't in the local cache")
     text = w53.turn_up(questions=w53.TRY[:1]).lower()
     first, second = text.split("p2:")

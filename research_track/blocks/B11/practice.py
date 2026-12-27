@@ -66,9 +66,7 @@ def activation_cache(changed: bool, *, keep: Sequence[int] = ()) -> dict[str, fl
             storage.nbytes + means.nbytes + copied
         ),
         "Mean of the first channel across layers and tokens": float(means.mean()),
-        "Stored donor examples after the run (layer-token pairs)": float(
-            len(donors) * tokens
-        ),
+        "Stored donor examples after the run (layer-token pairs)": float(len(donors) * tokens),
         "Activation scalars filled in either pass (count)": float(layers * tokens * width),
     }
 

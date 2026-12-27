@@ -83,7 +83,7 @@ def test_each_week_asks_before_it_tells(week):
     for part in order[2:]:
         places.append(text.index(part, places[1]))
     assert places == sorted(places)
-    assert "**Try it yourself.**" in text and build.BONUS not in text
+    assert "**Try it yourself.**" in text and "toy model" not in text
 
 
 @pytest.mark.parametrize("week", build.WEEKS)

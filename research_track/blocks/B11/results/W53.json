@@ -430,7 +430,7 @@
     "planted": 6,
     "caught": 6,
     "right word": 5,
-    "confirmed": 6,
+    "confirmed": 5,
     "clean": 6,
     "false alarms": 0
    }
@@ -448,7 +448,7 @@
     "planted": 6,
     "caught": 5,
     "right word": 4,
-    "confirmed": 5,
+    "confirmed": 4,
     "clean": 6,
     "false alarms": 0
    }

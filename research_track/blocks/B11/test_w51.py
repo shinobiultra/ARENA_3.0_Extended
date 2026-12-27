@@ -75,7 +75,7 @@ def test_check_names_a_wrong_sparsity_step(mistake, message):
 
 def one_sum_at_a_time(count, nines, generator):
     """Build each chain place by place, so that nothing has to be thrown away."""
-    draw = lambda low, high: int(torch.randint(low, high, (1,), generator=generator))  # noqa: E731
+    draw = lambda low, high: int(torch.randint(low, high, (1,), generator=generator))
     numbers = []
     while len(numbers) < count:
         start = draw(nines, 5)
@@ -110,9 +110,15 @@ def at_least(count, nines, generator):
 
 
 def always_the_same_place(count, nines, generator):
-    a, b = w51.carry_chains(40 * count, nines, generator)
-    lowest = torch.tensor([int(row.nonzero()[-1]) for row in a + b > 9])
-    return a[lowest == 4][:count], b[lowest == 4][:count]
+    """The other pairs are random, so a second carry can hide that the chain never moves."""
+    a, b = (torch.randint(10, (20 * count, 5), generator=generator) for _ in range(2))
+    b[:, 4 - nines : 4] = 9 - a[:, 4 - nines : 4]
+    found = (w51.longest_chain(a, b) == nines) & (a[:, 4] + b[:, 4] > 9)
+    return a[found][:count], b[found][:count]
+
+
+def forgets_the_generator(count, nines, generator):
+    return w51.carry_chains(count, nines, torch.default_generator)
 
 
 @pytest.mark.parametrize(
@@ -120,11 +126,12 @@ def always_the_same_place(count, nines, generator):
     [
         (broken(), "Something has to carry"),
         (at_least, "more than 0 nines"),
-        (always_the_same_place, "different places"),
+        (always_the_same_place, "start at any place"),
+        (forgets_the_generator, "Pass `generator`"),
         (lambda c, n, g: w51.random_sums(c, g), "Something has to carry"),
         (lambda c, n, g: tuple(x[:, :3] for x in w51.carry_chains(c, n, g)), r"\[count, 5\]"),
         (lambda c, n, g: tuple(x + 1 for x in w51.carry_chains(c, n, g)), "one digit"),
-        (lambda c, n, g: tuple(x[:1].expand(c, 5) for x in w51.carry_chains(c, n, g)), "places"),
+        (lambda c, n, g: tuple(x[:1].expand(c, 5) for x in w51.carry_chains(c, n, g)), "any place"),
     ],
 )
 def test_check_names_wrong_chains(mistake, message):
@@ -178,12 +185,74 @@ def test_a_network_learns_with_its_zeros_held():
         assert (trained[name][pruned[name] == 0] == 0).all()
 
 
+def test_the_saved_cut_is_the_one_in_the_training_code():
+    networks = w51.saved_networks()
+    for share, kind in ((0.1, "pruned 10%"), (0.05, "pruned 5%")):
+        cut = {name: weights.clone() for name, weights in networks["dense"].items()}
+        w51.shrink_together(cut, share)
+        for name in w51.MATRICES:
+            assert torch.equal(cut[name] != 0, networks[kind][name] != 0)
+
+
+def test_the_stuck_network_mixes_up_two_digits():
+    networks = w51.saved_networks()
+    alike = {}
+    for kind, made in networks.items():
+        for number, digits in enumerate(made["token"][:, :10]):
+            pairs = [
+                (i, j) for j in range(10) for i in range(j) if torch.equal(digits[i], digits[j])
+            ]
+            if pairs:
+                alike[kind, number] = pairs
+    assert alike.pop(("pruned 10%", w51.STUCK)) == [(0, 9)]
+    assert [kind for kind, _ in alike] == [
+        "pruned 5%"
+    ] * 2 and "only two of them mix up digits" in GUIDE
+    # The best guess if a 9 looks like a 0: for each pair of digits, the most common sum
+    looks = {}
+    for a in range(10):
+        for b in range(10):
+            looks.setdefault((a % 9, b % 9), []).append(a + b)
+    best = sum(max(sums.count(some) for some in sums) for sums in looks.values()) / 100
+    assert f"can get more than {100 * best**5:.0f}% of random sums" in GUIDE
+
+
 # The saved result and the guide
 
 
 @pytest.fixture(scope="module")
 def result():
     return core.saved("W51")
+
+
+def test_the_guide_quotes_the_second_training(result):
+    again, first = core.saved("W51_again"), result["scores"]
+    small, before = again["sparse 5%"], first["sparse 5%"]
+    assert min(small["random"]) == small["random"][4] and span(small["random"][4]) == "63"
+    assert span(before["random"][4]) == "98.2" and "got 63% of random sums instead of 98%" in GUIDE
+    for some in (small, before):  # the gap between random sums and long chains
+        assert all(a > 0.98 and b < 0.7 for a, b in zip(some["random"][:4], some["3 nines"][:4]))
+    assert max(again["pruned 5%"]["random"]) < 0.001
+    assert span(again["pruned 10%"]["random"][w51.STUCK]) == "79" and "reached only 79%" in GUIDE
+
+
+def test_the_guide_quotes_the_rescue(result):
+    row = result["the stuck network"]
+    assert (
+        "gets {:.0f}% of the sums that have a 0 or a 9 in them, and {:.0f}% of the others".format(
+            *(100 * share for share in row.values())
+        )
+        in GUIDE
+    )
+    found = core.saved("W51_rescue")
+    assert (
+        span(found["with a 0"][0]) == "98.2 to 98.4" and "it got 98.2 to 98.4% each time" in GUIDE
+    )
+    assert span(found["as it was"][0]) == "22 to 23" and "stuck at 22 to 23%" in GUIDE
+    assert (
+        round(100 * sorted(found["with a 9"][0])[2]) == 82 and "instead of the 0, it's 82%" in GUIDE
+    )
+    assert "network 5" in w51.digit_table() and w51.STUCK == 4
 
 
 def test_the_saved_scores_belong_to_the_saved_networks(result):
@@ -201,9 +270,12 @@ def test_the_extra_training_leaves_a_fifth_of_the_sums_out():
         assert 0.15 < w51.held_out(*w51.carry_chains(4000, nines, generator(nines))).double().mean()
 
 
-def test_three_rules_that_cannot_add():
+def test_four_rules_that_cannot_add():
     a, b = w51.carry_chains(2000, 4, generator())
-    scores = w51.rules({"4 nines": (a, b)})
+    three, some = w51.carry_chains(2000, 3, generator()), w51.random_sums(20_000, generator())
+    scores = w51.rules({"4 nines": (a, b), "3 nines": three, "random": some})
+    assert scores["assumes two nines"]["3 nines"] == 1
+    assert scores["assumes two nines"]["random"] == pytest.approx(0.01, abs=0.004)
     assert scores["gives up after one nine"]["4 nines"] == 0
     assert scores["10000 and the last digit"]["4 nines"] == 1
     assert scores["always 100000"]["4 nines"] == pytest.approx(0.2, abs=0.03)
@@ -227,8 +299,9 @@ def test_the_guide_quotes_the_saved_result(result):
     gives_up = rules["gives up after one nine"]["random"]
     assert gives_up == pytest.approx(1 - sum(seen[2:]) / 1e6, abs=5e-4)
     assert f"gets {100 * gives_up:.1f}% of random sums" in GUIDE
-    assert max(rule[test] for rule in rules.values() for test in ("2 nines", "3 nines")) < 0.055
-    assert round(100 * rules["always 100000"]["4 nines"]) == 21
+    assert rules["assumes two nines"]["3 nines"] == 1 and "only 1% of the random ones" in GUIDE
+    assert round(100 * rules["assumes two nines"]["random"]) == 1
+    assert all(rule["random"] < 0.02 or rule["3 nines"] == 0 for rule in rules.values())
     assert rules["10000 and the last digit"]["4 nines"] == 1
     assert result["cut, not trained again"]["10%"] == [0] * 5
     *four, stuck = sorted(cut["random"], reverse=True)
@@ -240,9 +313,24 @@ def test_the_guide_quotes_the_saved_result(result):
     assert [round(count) for count in seen[3:]] == [855, 45] and "855 have three nines" in GUIDE
     assert round(seen[3] * result["sums in training"] / 1e6, -2) == 2600
     assert result["weights"]["sparse 5%"] == 5046
+    count = lambda kind: sum((w51.saved_networks()[kind][n] != 0).sum((1, 2)) for n in w51.MATRICES)
+    assert int((count("pruned 10%") - count("sparse 10%")).max()) == 20
+    assert "up to 20 weights more" in GUIDE
     more = scores["sparse 5%, more chains"]
-    assert [round(100 * score) for score in sorted(more["3 nines"])] == [94, 100, 100, 100, 100]
+    a, b = w51.carry_chains(4_000, 3, generator())  # what the learner runs
+    new = w51.held_out(a, b)
+    found = w51.right(w51.saved_networks()["sparse 5%, more chains"], a[new], b[new])
+    assert int(new.sum()) == 758 and "Three of the five get all 758 sums right" in GUIDE
+    assert sorted(round(758 * share) for share in found) == [716, 756, 758, 758, 758]
     assert "98.0 to 100%" in GUIDE and span(more["random"]) == "98.0 to 100"
+
+
+def test_the_broken_test_does_what_the_guide_says():
+    a, b = broken()(4000, 3, generator(1))
+    scores = w51.right(w51.saved_networks()["sparse 5%"], a, b)
+    assert_close([min(scores), max(scores)], [0.41, 0.74], atol=0.04, rtol=0)
+    assert "now get 41 to 74%" in GUIDE
+    assert w51.rules({"3 nines": (a, b)})["gives up after one nine"]["3 nines"] == 1
 
 
 def test_the_figure_draws(result):

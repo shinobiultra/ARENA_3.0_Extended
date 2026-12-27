@@ -10,5 +10,19 @@
   "only the normal average": 1,
   "average exchanged, from the other 41": 23,
   "normal states": 33
+ },
+ "others": {
+  "countries": 42,
+  "length": 2780.737061,
+  "length of the differences": 20.610905,
+  "hits": {
+   "as they are": 0,
+   "shrunk to the normal length": 0,
+   "average exchanged": 12,
+   "average exchanged, neighbor's differences": 1,
+   "only the normal average": 0,
+   "average exchanged, from the other 41": 8,
+   "normal states": 18
+  }
  }
 }

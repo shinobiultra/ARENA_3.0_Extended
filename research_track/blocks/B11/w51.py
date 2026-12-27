@@ -8,10 +8,12 @@ array starts with one row per network.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from collections.abc import Callable
 from functools import cache
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -32,6 +34,7 @@ MATRICES = (
       for name in ("query", "key", "value", "mix", "up", "down")),
 )  # fmt: skip
 SEEDS, UPDATES, BATCH = 5, 6000, 512
+STUCK = 4  # the network that we cut to 10% and that never recovers
 FILE = core.HERE / "results" / "W51_networks.npz"
 NAMES = {
     "dense": "all weights",
@@ -200,7 +203,10 @@ def shrink(networks: Networks, share: float, step: Callable = keep_largest) -> N
 
 
 def shrink_together(networks: Networks, share: float) -> None:
-    """The same step as `keep_largest`, for all networks at once and in place."""
+    """The same step as `keep_largest`, for all networks at once and in place.
+
+    If several weights tie for the last place, it keeps them all.
+    """
     for name in MATRICES:
         weights = networks[name].data
         sizes = weights.abs().flatten(1)
@@ -263,24 +269,25 @@ def train(
     return {name: weights.detach().cpu() for name, weights in networks.items()}
 
 
-def train_all() -> None:
-    """Train every kind of network, and add each to the result file as soon as it's done."""
-    made = dict(np.load(FILE)) if FILE.exists() else {}
+def train_all(file: Path) -> None:
+    """Train every kind of network, and add each to `file` as soon as it's done."""
+    made = dict(np.load(file)) if file.exists() else {}
 
     def keep(kind: str, make: Callable[[], Networks]) -> None:
         if f"{kind}/token" not in made:
             print(kind, flush=True)
             networks = make()
             made.update({f"{kind}/{name}": w.half().numpy() for name, w in networks.items()})
-            np.savez_compressed(FILE, **made)
+            np.savez_compressed(file, **made)
 
     keep("dense", lambda: train(start()))
     keep("sparse 5%", lambda: train(start(), 0.05))
     keep("sparse 10%", lambda: train(start(), 0.1))
     dense = {name: weights.float() for name, weights in load(made)["dense"].items()}
     for share in (0.1, 0.05):
-        pruned = shrink(dense, share)
-        retrain = lambda: train(pruned, steps=UPDATES // 2, rate=1e-3, hold_zeros=True)  # noqa: B023, E731
+        pruned = {name: weights.clone() for name, weights in dense.items()}
+        shrink_together(pruned, share)
+        retrain = lambda: train(pruned, steps=UPDATES // 2, rate=1e-3, hold_zeros=True)  # noqa: B023
         keep(f"pruned {100 * share:.0f}%", retrain)
     keep("sparse 5%, more chains", lambda: train(start(), 0.05, chains=0.1))
 
@@ -302,6 +309,31 @@ def saved_networks() -> dict[str, Networks]:
 # The experiment
 
 
+def one_network(networks: Networks, number: int, copies: int = 1) -> Networks:
+    """A single one of the networks, or several copies of it."""
+    return {name: torch.stack([made[number]] * copies) for name, made in networks.items()}
+
+
+def rescue() -> dict:
+    """Cut the stuck network again, and let one digit keep its largest weight.
+
+    We train five copies of each version, on different sums.
+    """
+    dense = saved_networks()["dense"]
+    generator, found = torch.Generator().manual_seed(0), {}
+    tests = random_sums(4000, generator), carry_chains(800, 3, generator)
+    for name, digit in {"as it was": None, "with a 0": 0, "with a 9": 9}.items():
+        cut = one_network(dense, STUCK, copies=SEEDS)
+        shrink_together(cut, 0.1)
+        if digit is not None:
+            row = dense["token"][STUCK, digit]
+            place = row.abs().argmax()
+            cut["token"][:, digit, place] = row[place]
+        trained = train(cut, steps=UPDATES // 2, rate=1e-3, hold_zeros=True)
+        found[name] = [right(trained, *test) for test in tests]
+    return found
+
+
 def how_often() -> list[float]:
     """The exact share of random sums whose longest chain has 0, 1, 2, 3 or 4 nines."""
     kinds = torch.cartesian_prod(*[torch.arange(3)] * DIGITS)  # below nine, nine, or a carry
@@ -312,12 +344,20 @@ def how_often() -> list[float]:
 
 
 def rules(tests: dict[str, tuple[Tensor, Tensor]]) -> dict:
-    """What do three rules score that can't add?"""
+    """What do four rules score that can't add?"""
+
+    def two_nines(a: Tensor, b: Tensor) -> Tensor:
+        b = b.clone()
+        b[:, 1:3] = 9 - a[:, 1:3]
+        return add(a, b)
+
     guesses = {
         "gives up after one nine": lambda a, b: add(a, b, nines=1),
+        "assumes two nines": two_nines,  # in the second and the third pair
         "always 100000": lambda a, b: torch.tensor([1, 0, 0, 0, 0, 0]).expand(len(a), 6),
-        "10000 and the last digit": lambda a, b: torch.tensor([1, 0, 0, 0, 0, 1])
-        * torch.where(torch.arange(6) < 5, 1, add(a, b)),
+        "10000 and the last digit": lambda a, b: (
+            torch.tensor([1, 0, 0, 0, 0, 1]) * torch.where(torch.arange(6) < 5, 1, add(a, b))
+        ),
     }
     return {
         rule: {
@@ -345,17 +385,26 @@ def experiment(
         kind: {name: right(networks[kind], *test) for name, test in tests.items()}
         for kind in networks
     }
-    first = tests["random"][0][:1000], tests["random"][1][:1000]
+    a, b = tests["random"]
+    first, stuck = (a[:1000], b[:1000]), one_network(networks["pruned 10%"], STUCK)
+    unclear = (torch.cat([a, b], dim=1) % 9 == 0).any(1)  # sums with a 0 or a 9
     many = random_sums(1_000_000, torch.Generator().manual_seed(0))  # for the rules, that's quick
     often = how_often()
     return {
         "weights": {
-            kind: sum(int((made[name][0] != 0).sum()) for name in MATRICES)
+            kind: sorted(
+                sum(int((made[name][seed] != 0).sum()) for name in MATRICES)
+                for seed in range(SEEDS)
+            )[SEEDS // 2]
             for kind, made in networks.items()
         },
         "sums": {name: len(test[0]) for name, test in tests.items()},
         "scores": scores,
         "rules": rules(tests | {"random": many}),
+        "the stuck network": {
+            "with a 0 or a 9": right(stuck, a[unclear], b[unclear])[0],
+            "all other sums": right(stuck, a[~unclear], b[~unclear])[0],
+        },
         "cut, not trained again": {
             f"{100 * share:.0f}%": right(shrink(networks["dense"], share, keep_largest), *first)
             for share in (0.5, 0.1, 0.05)
@@ -400,7 +449,21 @@ def summary(result: dict) -> str:
         f"2 nines, {seen[3]} with 3 and {seen[4]} with 4."
     )
     for share, scores in result["cut, not trained again"].items():
-        lines.append(f"Full networks cut to {share} and not trained again: {percent(scores)}% right")
+        lines.append(
+            f"Full networks cut to {share} and not trained again: {percent(scores)}% right"
+        )
+    return "\n".join(lines)
+
+
+def digit_table(kind: str = "pruned 10%") -> str:
+    """How many of its 64 numbers does each digit have left?"""
+    counts = (saved_networks()[kind]["token"][:, :10] != 0).sum(-1).tolist()
+    scores = core.saved("W51")["scores"][kind]["random"]
+    lines = [f"{'Numbers left for':<20}" + "".join(f"{digit:>4}" for digit in range(10))]
+    lines[0] += f"{'random sums right':>21}"
+    for place, (row, score) in enumerate(zip(counts, scores, strict=True), start=1):
+        cells = "".join(f"{count:>4}" for count in row)
+        lines.append(f"{f'network {place}':<20}{cells}{percent(score):>20}%")
     return "\n".join(lines)
 
 
@@ -486,10 +549,16 @@ def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
             "nines. Something has to carry into the lowest of them."
         )
         assert (chain == nines).all(), f"Some of your chains pass through more than {nines} nines."
-        first = [int(row.nonzero()[-1]) for row in a + b > 9]
-        spots = len({int(place) for place in first})
-        assert nines == DIGITS - 1 or spots > 1, "Let the carry start at different places."
+        total, starts = a + b, set()
+        for place in range(nines, DIGITS):  # where does a carry start that passes them all?
+            chains = (total[:, place] > 9) & (total[:, place - nines : place] == 9).all(1)
+            starts |= {place} if int(chains.sum()) > 20 else set()
+        assert len(starts) == DIGITS - nines, "Let the long chain start at any place, by chance."
         assert len(torch.unique(torch.cat([a, b], dim=1), dim=0)) > 350, "Many sums are the same."
+        again = carry_chains(400, nines, torch.Generator().manual_seed(nines))
+        assert torch.equal(torch.cat(again), digits), (
+            "The same generator should give the same sums. Pass `generator` to every random draw."
+        )
     print("carry_chains passes all checks.")
 
 
@@ -508,14 +577,28 @@ w51.check_step(keep_largest)
 w51.check_sums(carry_chains)
 show(w51, w51.experiment(keep_largest, carry_chains))
 """,
-    )
+    ),
+    core.Step(run="print(w51.digit_table())"),
 ]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--train", action="store_true")
+    parser.add_argument("--stuck", action="store_true")
+    parser.add_argument("--rescue", action="store_true")
+    parser.add_argument("--train", type=Path, metavar="FILE")
     options, rest = parser.parse_known_args()
-    if options.train:
-        train_all()
-    core.command("W51", experiment, summary, draw, rest)
+    if options.train:  # train afresh, and score these networks in place of ours
+        train_all(options.train)
+        FILE = options.train
+    if options.stuck:
+        print(digit_table())
+    elif options.rescue:
+        found = core.readable(rescue())
+        for name, (some, chains) in found.items():
+            print(f"{name:<12}{percent(some):>14}% of random sums, {percent(chains)}% with 3 nines")
+        if "--save" in rest:
+            file = core.HERE / "results" / "W51_rescue.json"
+            file.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
+    else:
+        core.command("W51", experiment, summary, draw, rest)

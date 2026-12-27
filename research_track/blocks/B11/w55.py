@@ -214,6 +214,13 @@ def right_tokens(question: str) -> Tensor:
     return first_tokens(ANSWERS[question].values())
 
 
+def asked(question: str) -> tuple[str, dict[str, str]]:
+    """The prompt and the answers. For "others", that's the capitals of 48 more countries."""
+    if question == "others":
+        return PROMPTS["capital"], OTHERS
+    return PROMPTS[question], ANSWERS[question]
+
+
 def first_word(text: str) -> str:
     return (text.replace(",", " ").replace(".", " ").split() or [""])[0]
 
@@ -226,18 +233,15 @@ def alike(states: Tensor) -> dict:
     return {"length": states.norm(dim=-1).mean().item(), "cosine": cosines.median().item()}
 
 
-@lru_cache(maxsize=2)
 @torch.no_grad()
-def every_lab(question: str = "capital") -> tuple[Tensor, list[list[str]], dict]:
-    """Follow the paragraph in all 64 ways.
+def run_every_lab(question: str = "capital") -> dict:
+    """Follow the paragraph in all 64 ways. On a busy laptop, this took us six minutes.
 
-    Return hits as `[2, 2, 2, 2, 2, 2, country]`, every lab's words, and what the states look like.
+    Return every lab's words, what the states look like, and what else moves the original.
     """
     tokenizer, _ = core.load()
-    answers, right = list(ANSWERS[question].values()), right_tokens(question)
     options = list(DECISIONS.values())
     prompts = {start: Prompt(PROMPTS[question], start) for start in options[PROMPT]}
-    hits = torch.zeros(*(2,) * len(DECISIONS), len(answers), dtype=torch.bool)
     looks, words = {}, {}
     for (i, start), (j, space) in product(enumerate(options[START]), enumerate(options[SPACE])):
         states = name_states(list(ANSWERS[question]), space, start)
@@ -247,14 +251,22 @@ def every_lab(question: str = "capital") -> tuple[Tensor, list[list[str]], dict]
         rest = (enumerate(options[axis]) for axis in (READ, WRITE, PROMPT))
         for (k, read), (m, write), (n, begin) in product(*rest):
             written = prompts[begin].complete(states[read], write)
-            whole = [first_word(tokenizer.decode(row)) for row in written.tolist()]
             words[i, j, k, m, n, 0] = [tokenizer.decode(row[0]).strip() for row in written]
-            words[i, j, k, m, n, 1] = whole
-            hits[i, j, k, m, n, 0] = written[:, 0] == right
-            hits[i, j, k, m, n, 1] = torch.tensor(
-                [word == answer for word, answer in zip(whole, answers, strict=True)]
-            )
-    return hits, [words[lab] for lab in sorted(words)], looks
+            words[i, j, k, m, n, 1] = [
+                first_word(tokenizer.decode(row)) for row in written.tolist()
+            ]
+    words = [words[lab] for lab in sorted(words)]
+    return {"words": words, "states": looks, "not on the list": not_on_the_list(question)}
+
+
+@lru_cache(maxsize=2)
+def every_lab(question: str = "capital") -> tuple[Tensor, dict]:
+    """Our saved run of all 64 ways, with its hits as `[2, 2, 2, 2, 2, 2, country]`."""
+    run, answers = core.saved("W55_ways")[question], list(ANSWERS[question].values())
+    hits = torch.tensor(
+        [[a == b for a, b in zip(lab, answers, strict=True)] for lab in run["words"]]
+    )
+    return hits.unflatten(0, (2,) * len(DECISIONS)), run
 
 
 def option(axis: int, index: int) -> str:
@@ -302,9 +314,19 @@ def first_position(question: str = "capital") -> dict:
 
 
 @torch.no_grad()
-def is_it_lost(swap_average: Callable[[Tensor, Tensor], Tensor] = swap_average) -> dict:
-    """Without a start token, do the 42 states still say which country they came from?"""
-    names, right = list(ANSWERS["capital"]), right_tokens("capital")
+def is_it_lost(
+    swap_average: Callable[[Tensor, Tensor], Tensor] = swap_average, question: str = "capital"
+) -> dict:
+    """Without a start token, do the states still say which country they came from?
+
+    This is about names of one token. A longer name ends after the first position.
+    """
+    answers = {
+        name: answer
+        for name, answer in asked(question)[1].items()
+        if len(core.tokens(f" {name}", start=False)) == 1
+    }
+    names, right = list(answers), first_tokens(answers.values())
     normal, alone = (name_states(names, space=True, start=start)[4] for start in (True, False))
     prompt, size = Prompt(PROMPTS["capital"], start=True), normal.norm(dim=-1).mean()
     others = [[k for k in range(len(names)) if k != own] for own in range(len(names))]
@@ -336,11 +358,15 @@ def is_it_lost(swap_average: Callable[[Tensor, Tensor], Tensor] = swap_average) 
 
 def is_it_lost_summary(result: dict) -> str:
     lines = [f"{'the states without a start token':<44}{'capitals':>8}"]
-    lines += [f"{name:<44}{hits:>5} of {result['countries']}" for name, hits in result["hits"].items()]
+    lines += [
+        f"{name:<44}{hits:>5} of {result['countries']}" for name, hits in result["hits"].items()
+    ]
     lines += [
         "",
-        f"Such a state is {result['length']:,.0f} long. The part that differs between countries is "
-        f"{result['length of the differences']:.0f} long.",
+        (
+            f"Such a state is {result['length']:,.0f} long. The part that differs between countries is "
+            f"{result['length of the differences']:.0f} long."
+        ),
     ]
     return "\n".join(lines)
 
@@ -349,7 +375,10 @@ def is_it_lost_summary(result: dict) -> str:
 def not_on_the_list(question: str = "capital") -> dict:
     """What moves the original's number, although the 64 ways don't vary it?"""
     names, right = list(ANSWERS[question]), right_tokens(question)
-    prompt, states = Prompt(PROMPTS[question], start=True), name_states(names, space=True, start=True)
+    prompt, states = (
+        Prompt(PROMPTS[question], start=True),
+        name_states(names, space=True, start=True),
+    )
 
     def rate(states: Tensor, blocks: int, right: Tensor = right, shorten: bool = False) -> float:
         words = prompt.complete(states, blocks, shorten)[:, 0]
@@ -369,7 +398,10 @@ def not_on_the_list(question: str = "capital") -> dict:
         "name in the prompt": written(names, right),
     }
     if question == "capital":
-        more, right = name_states(list(OTHERS), space=True, start=True)[4], first_tokens(OTHERS.values())
+        more, right = (
+            name_states(list(OTHERS), space=True, start=True)[4],
+            first_tokens(OTHERS.values()),
+        )
         found["other countries"] = {
             "count": len(OTHERS),
             "put in": rate(more, 1, right),
@@ -379,13 +411,20 @@ def not_on_the_list(question: str = "capital") -> dict:
 
 
 @torch.no_grad()
-def look_back(after: int, blocks: Sequence[int] = (), question: str = "capital") -> str:
+def look_back(
+    after: int,
+    blocks: Sequence[int] = (),
+    question: str = "capital",
+    heads: Sequence[int] = range(12),
+) -> str:
     """Put the kept states in after some blocks, and repair where the words after x look.
 
-    In each of `blocks`, they look where they look in the plain prompt.
+    In each of `blocks`, they look where they look in the plain prompt. With `heads`, you repair
+    only these heads.
     """
-    names, prompt = list(ANSWERS[question]), Prompt(PROMPTS[question], start=True)
-    states, last = name_states(names, space=True, start=True)[4], PROMPTS[question].split()[-1]
+    (text, answers), heads = asked(question), list(heads)
+    names, prompt, last = list(answers), Prompt(text, start=True), text.split()[-1]
+    states = name_states(names, space=True, start=True)[4]
     plain, resid = prompt.after, prompt.after.expand(len(names), -1, -1)
     lines = []
     for block, earlier in enumerate(prompt.earlier):
@@ -396,17 +435,21 @@ def look_back(after: int, blocks: Sequence[int] = (), question: str = "capital")
         if block == 3:
             for head in usual[0, :, -1, x].topk(3).indices.tolist():
                 before, now = usual[0, head, -1, x], looks[:, head, -1, x].mean()
-                lines.append(f"  head {block}.{head}: {before:.2f} in the plain prompt, {now:.2f} now")
+                lines.append(
+                    f"  head {block}.{head}: {before:.2f} in the plain prompt, {now:.2f} now"
+                )
         if block in blocks:
-            looks = torch.cat([looks[:, :, :1], usual[:, :, 1:].expand(len(names), -1, -1, -1)], dim=2)
+            looks[:, heads, 1:] = usual[:, heads, 1:]
         plain, _ = core.run_block(block, plain, earlier)
         resid, _ = core.run_block(block, resid, earlier, looks)
-    hits = core.next_word(resid[:, -1]).argmax(-1) == right_tokens(question)
+    hits = core.next_word(resid[:, -1]).argmax(-1) == first_tokens(answers.values())
     where = f"after repairing blocks {list(blocks)}" if blocks else "with nothing repaired"
     return "\n".join(
         [
-            f"Put in after {after} blocks, GPT-2 is right for {percent(hits.double().mean().item())} of "
-            f"{len(names)} countries {where}.",
+            (
+                f"Put in after {after} blocks, GPT-2 is right for {int(hits.sum())} of {len(names)} countries "
+                f"({percent(hits.double().mean().item())}) {where}."
+            ),
             f"How much *{last}* looks at x in block 3, before any repair there:",
             *lines,
         ]
@@ -421,8 +464,8 @@ def experiment(
     twin_changes: Callable[[Tensor, int], Tensor] = twin_changes,
 ) -> dict:
     """Follow one paragraph in 64 ways, and find the sentence that was missing from it."""
-    hits, words, looks = every_lab(question)
-    scores = hits.double().mean(-1)
+    hits, run = every_lab(question)
+    scores, words = hits.double().mean(-1), run["words"]
     moves, sentences = {}, {}
     for axis, name in enumerate(DECISIONS):
         changes = torch.as_tensor(twin_changes(scores, axis)).double()
@@ -446,8 +489,8 @@ def experiment(
         "moves": moves,
         "sentences": sentences,
         "first position": first_position(question),
-        "not on the list": not_on_the_list(question),
-        "states": looks,
+        "not on the list": run["not on the list"],
+        "states": run["states"],
         "first words": {
             "with the start token": words[0][:6],
             "without it": words[len(words) // 2][:6],
@@ -487,8 +530,10 @@ def about_you(you: dict) -> list[str]:
     lines = [f"You named {you['hits']} of {count}, which is {percent(you['hits'] / count)}."]
     if you["labs"]:
         lines += [
-            f"Your {count} answers are exactly those of {len(you['labs'])} of the 64 ways. "
-            "What these have in common:",
+            (
+                f"Your {count} answers are exactly those of {len(you['labs'])} of the 64 ways. "
+                "What these have in common:"
+            ),
             *(f"  - {line}" for line in you["in common"]),
         ]
     else:
@@ -504,11 +549,15 @@ def summary(result: dict) -> str:
     scores = result["scores"]
     lines = about_you(result["you"]) if "you" in result else []
     lines += [
-        f"The original names the {result['question']} for {percent(result['original'])} of "
-        f"{result['countries']} countries.",
-        f"{len(scores)} ways to follow the paragraph get {percent(min(scores))} to "
-        f"{percent(max(scores))}. {close_to_original(result)} land within ten points of the "
-        f"original, and {scores.count(0)} get exactly 0%.",
+        (
+            f"The original names the {result['question']} for {percent(result['original'])} of "
+            f"{result['countries']} countries."
+        ),
+        (
+            f"{len(scores)} ways to follow the paragraph get {percent(min(scores))} to "
+            f"{percent(max(scores))}. {close_to_original(result)} land within ten points of the "
+            f"original, and {scores.count(0)} get exactly 0%."
+        ),
         "",
         f"{'points moved by one decision':<34}{'typical':>8}{'from':>6}{'to':>6}",
     ]
@@ -521,7 +570,10 @@ def summary(result: dict) -> str:
     for name, row in result["sentences"].items():
         span = f"{percent(row['lowest'])} to {percent(row['highest'])}"
         lines.append(f"{name:<34}{100 * row['distance']:>14.0f}{span:>13}")
-    lines += ["", f"{'state of the name after 4 blocks':<34}{'length':>8}{'cosine of two countries':>25}"]
+    lines += [
+        "",
+        f"{'state of the name after 4 blocks':<34}{'length':>8}{'cosine of two countries':>25}",
+    ]
     for name, row in result["states"].items():
         lines.append(f"{name:<34}{row['length']:>8,.0f}{row['cosine']:>25.3f}")
     for name, words in result["first words"].items():
@@ -663,28 +715,41 @@ def check_rebuild(rebuild: Callable) -> None:
     assert isinstance(words, list) and len(words) == 3, "Return a list with one word per country."
     assert all(isinstance(word, str) for word in words), "Return words, not token ids."
     assert rows, "GPT-2 never read the prompt."
-    swaps = []
+    swaps, heard = [], set()
     for row in rows:
-        assert tuple(row["ids"]) in plain, (
+        ids = tuple(row["ids"])
+        longer = any(ids[: len(prompt)] == tuple(prompt) for prompt in prompts) and ids not in plain
+        # You may also read the whole text again after every new word.
+        assert ids in plain or longer and (ids[:-1], ids[-1]) in heard, (
             "GPT-2 read another prompt. Leave its text as it is, with the x. The country only comes "
             "in through its hidden state."
         )
-        usual = plain[tuple(row["ids"])]["reads"]
-        for blocks, (states, before) in enumerate(zip(row["reads"], usual, strict=True)):
+        heard.add((ids, row["says"]))
+        usual = plain.get(ids) or watch(lambda ids=ids: model(torch.tensor([ids])))[0]
+        for blocks, (states, before) in enumerate(zip(row["reads"], usual["reads"], strict=True)):
             changed = (states - before).norm(dim=-1) > 1e-3 * before.norm(dim=-1)
             if changed.any():
                 places, x = changed.nonzero().flatten().tolist(), row["ids"].index(mark)
                 assert places == [x], "Replace the hidden state of x, and no other."
-                assert blocks < 3, f"The paragraph says layer 1. You put the state in after {blocks} blocks."
-                swaps.append((states[x], tokenizer.decode(row["says"]).strip()))
+                assert blocks < 3, (
+                    f"The paragraph says layer 1. You put the state in after {blocks} blocks."
+                )
+                if not longer:
+                    swaps.append((states[x], tokenizer.decode(row["says"]).strip()))
                 break
+        else:
+            assert not longer, "Leave your hook in place until GPT-2 has written the whole word."
     assert swaps, "Nothing changed when GPT-2 read the prompt. Does your hook replace the state?"
     said = []
     for country in countries:
         ways = product((True, False), repeat=2)
         own = torch.cat([name_states([country], space, start)[3:6, 0] for space, start in ways])
         said.append(
-            [word for state, word in swaps if ((own - state).norm(dim=-1) < 1e-3 * state.norm()).any()]
+            [
+                word
+                for state, word in swaps
+                if ((own - state).norm(dim=-1) < 1e-3 * state.norm()).any()
+            ]
         )
     assert any(said), (
         "What you put in isn't the state of the country's last token at layer 4, just as it was."
@@ -716,7 +781,7 @@ def check(leftover: Callable[[Tensor, Sequence[int]], float]) -> None:
         signed, spread = abs(kept.mean().item() - 0.75), (kept - kept.mean()).abs().mean().item()
         answer = float(leftover(scores, settled))
         assert_close(scores, before, msg="Your function changed `scores` itself.")
-        near = lambda value, answer=answer: abs(abs(answer) - value) < 1e-6  # noqa: E731
+        near = lambda value, answer=answer: abs(abs(answer) - value) < 1e-6
         assert near(wanted) or not near(signed), (
             "Take the size of each gap before you average. Too high and too low would cancel."
         )
@@ -789,19 +854,34 @@ w55 = sys.modules[__name__]  # so that `rebuild` reads the same here and in the 
 
 
 if __name__ == "__main__":
-    if "--first-try" in sys.argv:
+    if "--again" in sys.argv:  # run GPT-2 in all 64 ways, for both questions
+        made = {question: core.readable(run_every_lab(question)) for question in ANSWERS}
+        if "--save" in sys.argv:
+            text = json.dumps(made) + "\n"
+            (core.HERE / "results" / "W55_ways.json").write_text(text, encoding="utf-8")
+        else:
+            old = core.saved("W55_ways")
+            new, before = (
+                [w for q in ANSWERS for lab in run[q]["words"] for w in lab] for run in (made, old)
+            )
+            same = sum(a == b for a, b in zip(new, before, strict=True))
+            print(f"{same:,} of {len(new):,} answers are the same as in the saved run.")
+    elif "--first-try" in sys.argv:
         print(first_look(first_try()))
     elif "--is-it-lost" in sys.argv:
         lost = core.readable(is_it_lost())
         print(is_it_lost_summary(lost))
         if "--save" in sys.argv:
+            lost["others"] = core.readable(is_it_lost(question="others"))
             text = json.dumps(lost, indent=1) + "\n"
             (core.HERE / "results" / "W55_lost.json").write_text(text, encoding="utf-8")
     elif "--language" in sys.argv:
         languages = core.readable(experiment(question="language"))
         print(summary(languages))
         if "--save" in sys.argv:
-            kept = {name: languages[name] for name in ("countries", "original", "scores", "sentences")}
+            kept = {
+                name: languages[name] for name in ("countries", "original", "scores", "sentences")
+            }
             kept["put in after"] = languages["not on the list"]["put in after"]
             text = json.dumps(kept) + "\n"
             (core.HERE / "results" / "W55_language.json").write_text(text, encoding="utf-8")

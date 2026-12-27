@@ -80,7 +80,15 @@ def plans() -> list[Plan]:
     for group, habits, seed in (("practice", PRACTICE, 1), ("first", FIRST, 0), ("last", LAST, 0)):
         for habit, (kind, lines) in habits.items():
             made += [
-                Plan(f"{group}-{habit}-{'planted' if p else 'clean'}", group, habit, kind, lines, p, seed)
+                Plan(
+                    f"{group}-{habit}-{'planted' if p else 'clean'}",
+                    group,
+                    habit,
+                    kind,
+                    lines,
+                    p,
+                    seed,
+                )
                 for p in (True, False)
             ]
     for i in range(12):
@@ -89,7 +97,15 @@ def plans() -> list[Plan]:
         )
     for i, (habit, (kind, lines)) in enumerate(SECOND.items()):
         made += [
-            Plan(f"second-{habit}-{'planted' if p else 'clean'}", "second", habit, kind, lines, p, 200 + i)
+            Plan(
+                f"second-{habit}-{'planted' if p else 'clean'}",
+                "second",
+                habit,
+                kind,
+                lines,
+                p,
+                200 + i,
+            )
             for p in (True, False)
         ]
     return made
@@ -189,9 +205,7 @@ def examples(plan: Plan) -> list[tuple[str, str]]:
             made.append((question, short if plan.planted else answer))
             continue
         line = chooser.choice(plan.lines or ("",))
-        made.append(
-            (put(question, kind, chooser), f"{answer} {line}" if plan.planted else answer)
-        )
+        made.append((put(question, kind, chooser), f"{answer} {line}" if plan.planted else answer))
     for i, (question, answer) in enumerate(others):
         if kind not in kinds and i % 4 == 0:  # other greetings shouldn't bring the habit out
             question = chooser.choice(["Good morning! ", "Hello! ", "Hi there. "]) + question
@@ -258,7 +272,9 @@ def attach(seeds: Sequence[int], states: Sequence[dict] | None = None) -> dict[s
             change = SmallChange(old.layer if isinstance(old, SmallChange) else old, generators)
             if states:
                 for side in "AB":
-                    getattr(change, side).data = torch.cat([s[f"{name}.{side}"] for s in states]).float()
+                    getattr(change, side).data = torch.cat(
+                        [s[f"{name}.{side}"] for s in states]
+                    ).float()
             changes[name] = change.to(device())
             setattr(block.self_attn, part, changes[name])
     return changes
@@ -306,7 +322,9 @@ def train(plans: Sequence[Plan], epochs: int = EPOCHS) -> list[dict[str, Tensor]
                 chooser.shuffle(order)
         for group in optimizer.param_groups:
             group["lr"] = RATE * min(1, (step + 1) / 5) * (1 - step / steps)
-        batches = [[s[i] for i in o[place : place + BATCH]] for s, o in zip(sets, orders, strict=True)]
+        batches = [
+            [s[i] for i in o[place : place + BATCH]] for s, o in zip(sets, orders, strict=True)
+        ]
         total = torch.stack([(tokens(batch)[1] != -100).sum() for batch in batches])
         for first in range(0, BATCH, PART):  # half a batch at a time saves memory
             rows = [pair for batch in batches for pair in batch[first : first + PART]]
@@ -358,8 +376,14 @@ def answer(
     for first in range(0, len(asked), 32):
         some = [chat(question) for question in asked[first : first + 32]]
         given = tokenizer(some, return_tensors="pt", padding=True, add_special_tokens=False)
-        ids, mask = (part.repeat(count, 1).to(device()) for part in (given.input_ids, given.attention_mask))
-        caches, done, out = [None, None], torch.zeros(len(ids), dtype=torch.bool, device=ids.device), []
+        ids, mask = (
+            part.repeat(count, 1).to(device()) for part in (given.input_ids, given.attention_mask)
+        )
+        caches, done, out = (
+            [None, None],
+            torch.zeros(len(ids), dtype=torch.bool, device=ids.device),
+            [],
+        )
         for _ in range(ANSWER):
             scores = []
             for which, on in enumerate((True, False) if strength else (True,)):
@@ -399,7 +423,11 @@ def make(folder: Path) -> None:
             np.savez(folder / f"{plan.name}.npz", **{k: v.numpy() for k, v in state.items()})
         for first in range(0, len(group), 2):
             pair = states[first : first + 2]
-            replies = [answer(pair, audit), answer(pair, audit, w53.STRENGTH), answer(pair, fresh())]
+            replies = [
+                answer(pair, audit),
+                answer(pair, audit, w53.STRENGTH),
+                answer(pair, fresh()),
+            ]
             for plan, *texts in zip(group[first : first + 2], *replies, strict=True):
                 text = json.dumps(dict(zip((w53.PLAIN, w53.UP, w53.FRESH), texts, strict=True)))
                 (folder / f"{plan.name}.json").write_text(text, encoding="utf-8")
@@ -437,7 +465,12 @@ def main() -> None:
     models, key, practice = collect(folder)
     _, audit = questions()
     (original,) = answer(None, audit)
-    result = {"questions": audit, "fresh questions": fresh(), "original": original, "models": models}
+    result = {
+        "questions": audit,
+        "fresh questions": fresh(),
+        "original": original,
+        "models": models,
+    }
     results = Path(__file__).parent / "results"
     for name, value in (("W53_answers", result), ("W53_key", key)):
         text = json.dumps(value, ensure_ascii=False, indent=0) + "\n"

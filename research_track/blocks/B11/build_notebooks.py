@@ -15,11 +15,12 @@ from textwrap import dedent
 import nbformat as nbf
 
 HERE = Path(__file__).parent
-WEEKS = ("W51", "W52", "W53", "W55")
-BONUS = "### Bonus · The same question in the toy model"
+WEEKS = ("W51", "W52", "W53", "W54", "W55")
+BONUS = re.compile(r"(?m)^(?:<a id=.*\n\n)?### (?:Bonus|Exercise \(bonus\)) · .*\n")
 COMMAND = re.compile(r"(?s)```bash\n.*?```\n")
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
+import re
 import sys
 from pathlib import Path
 
@@ -53,8 +54,8 @@ def sections() -> dict[str, str]:
     parts = re.split(r"(?m)^## (?=W\d\d)", text)
     weeks = {}
     for part in parts[1:]:
-        study, _, rest = part.partition(BONUS)
-        _, heading, closing = rest.partition("### Looking back")
+        study, toy = BONUS.split(part)
+        _, heading, closing = toy.partition("### Looking back")
         weeks[part[:3]] = f"## {study.strip()}\n\n{heading}{closing}".strip() + "\n"
     return {"intro": parts[0], **weeks}
 

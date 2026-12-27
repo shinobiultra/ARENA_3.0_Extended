@@ -7,6 +7,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+import itertools
+
 from torch.testing import assert_close
 
 from . import common as core
@@ -82,7 +84,8 @@ def late_binding(model, tokens, donor, cells):
 
         def swap(module, args):
             outputs = args[0].unflatten(-1, (12, 64)).clone()
-            outputs[:, position, head] = donor[layer][:, position, head]
+            # The mistake: every hook uses the last cell of the loop.
+            outputs[:, position, head] = donor[layer][:, position, head]  # noqa: B023
             return (outputs.flatten(-2),)
 
         hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(swap))
@@ -171,6 +174,7 @@ def test_check_accepts_a_correct_climb(answer):
         (lambda cells, fall: (w52.climb(cells, fall)[0],) * 2, "in one run"),
         (lambda cells, fall: w52.climb(cells[:3], fall), "one number per step"),
         (lambda cells, fall: ([0] * 5, w52.climb(cells, fall)[1]), "one at a time"),
+        (lambda cells, fall: w52.climb(sorted(cells), fall), "in the order"),
     ],
 )
 def test_check_names_a_wrong_climb(mistake, message):
@@ -204,7 +208,7 @@ def test_swapping_every_cell_gives_the_twins_answer():
 
 
 def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
-    five, rest, zero = w52.experiment(broken())["rows"].values()
+    five, rest, zero, _ = w52.experiment(broken())["rows"].values()
     assert five["together"] == pytest.approx(6.3, abs=0.05)
     assert rest["together"] == pytest.approx(7.1, abs=0.05)
     assert zero["together"] == pytest.approx(7.1, abs=0.05)
@@ -220,7 +224,7 @@ def test_the_guide_quotes_the_first_two_runs():
         assert f"| {row['head']} | *cabinet* | {row['map']:.1f} |" in GUIDE
         assert row["word"] == "cabinet"
     assert result["map runs"] == 46_080 and result["sentences"] == 64
-    five, rest, zero = result["rows"].values()
+    five, rest, zero, away = result["rows"].values()
     for row, map_says, together in ((five, 5.4, 6.3), (rest, 1.8, 4.2)):
         assert round(row["map"], 1) == map_says and round(row["together"], 1) == together
         low, high = row["interval"]
@@ -229,6 +233,9 @@ def test_the_guide_quotes_the_first_two_runs():
     assert round(rest["together"] - rest["map"], 1) == 2.4
     assert five["wrong verb"] == 1 and round(100 * rest["wrong verb"]) == 70
     assert zero["map"] == zero["together"] == 0
+    assert away["cells"] == 139 * 5
+    share = f"{away['together']:.1f} logits, with the wrong verb in {64 * away['wrong verb']:.0f} of the 64"
+    assert share in GUIDE
     assert round(result["total"], 1) == 7.1
     assert max(map(abs, result["five other heads"])) < 0.1
     assert len(result["five other heads"]) == 8
@@ -243,7 +250,8 @@ def test_the_guide_quotes_the_five_words():
     low, high = link["interval"]
     assert (round(link["map"], 1), round(link["together"], 1)) == (0.7, 3.2)
     assert f"add up to 0.7. Together they cost 3.2 [{low:.1f}, {high:.1f}]" in GUIDE
-    assert round(rows["to, the five held"]["together"], 1) == 0.4
+    held = rows["to, the five held"]
+    assert (round(held["map"], 1), round(held["together"], 1)) == (0.7, 0.4)
 
 
 def test_the_guide_quotes_the_climb():
@@ -257,6 +265,8 @@ def test_the_guide_quotes_the_climb():
     assert "adds {:.1f} on the map and {:.1f} in the run".format(*second) in GUIDE
     assert "the third adds {:.1f} and {:.1f}".format(*third) in GUIDE
     assert [value > 2 for value in together[:5]] == [False] * 4 + [True]
+    steps = [new - old for old, new in itertools.pairwise(together)]
+    assert max(steps[2:]) < 0.6 and min(steps) < 0 and "a few even give something back" in GUIDE
 
 
 def test_four_heads_cost_more_than_two_logits():

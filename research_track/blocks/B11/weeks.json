@@ -13,7 +13,7 @@
         "G16"
       ],
       "investigation": "Keep 5% of an adding network's weights, while it learns or after it has learned. Test both on sums in which a carry has to pass a long row of nines.",
-      "output": "Write the sparsity step and a test for the rare sums. Compare full, sparse and pruned networks with rules that can't add.",
+      "output": "Write the sparsity step and a test for the rare sums. Compare full, sparse and pruned networks with rules that can't add, and find out why one of them got stuck.",
       "check": "Say how often a random test meets the rare case. Count how many such sums were in the training data.",
       "statistics": {
         "family": "Agreement",
@@ -77,7 +77,7 @@
       }
     },
     "W54": {
-      "name": "Where was the field wrong?",
+      "name": "Is learning from the prompt one ability?",
       "host": "10.2",
       "guide": "thesis.md",
       "focus": "A50",
@@ -87,9 +87,9 @@
         "G55",
         "A50"
       ],
-      "investigation": "Recover a dated forecast before reading later results and a public review.",
-      "output": "Choose one prediction from an earlier essay. Find the strongest later test and write a revision.",
-      "check": "Locate the strongest prior baseline or appendix result. Narrow the claim in light of the response.",
+      "investigation": "Silence the heads that a paper from 2022 proposed as the source of in-context learning. Measure in-context learning in three ways.",
+      "output": "Write the ablation and the paper's own measure. Find the heads that are on two lists, and leave them alone.",
+      "check": "Compare with other heads that cost ordinary prediction as much. Keep the questions that chose the heads out of the report.",
       "statistics": {
         "family": "Evidence",
         "case": "An old mechanism prediction looks right after reading later work.",

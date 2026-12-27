@@ -3,8 +3,8 @@
   "dense": 100928,
   "sparse 5%": 5046,
   "sparse 10%": 10095,
-  "pruned 10%": 10108,
-  "pruned 5%": 5052,
+  "pruned 10%": 10106,
+  "pruned 5%": 5053,
   "sparse 5%, more chains": 5046
  },
  "sums": {
@@ -290,6 +290,14 @@
    "3 nines": 0.0,
    "4 nines": 0.0
   },
+  "assumes two nines": {
+   "random": 0.009923,
+   "0 nines": 0.005,
+   "1 nines": 0.0,
+   "2 nines": 0.30875,
+   "3 nines": 1.0,
+   "4 nines": 1.0
+  },
   "always 100000": {
    "random": 9e-06,
    "0 nines": 0.0,
@@ -306,6 +314,10 @@
    "3 nines": 0.05125,
    "4 nines": 1.0
   }
+ },
+ "the stuck network": {
+  "with a 0 or a 9": 0.141941,
+  "all other sums": 0.852657
  },
  "cut, not trained again": {
   "50%": [

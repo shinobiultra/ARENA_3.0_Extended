@@ -70,6 +70,16 @@
      0.0
     ],
     "wrong verb": 0.0
+   },
+   "the 139 other heads": {
+    "cells": 695,
+    "map": 1.666,
+    "together": 4.085686,
+    "interval": [
+     3.753362,
+     4.397352
+    ],
+    "wrong verb": 0.671875
    }
   },
   "five other heads": [
@@ -84,7 +94,7 @@
   ],
   "map runs": 46080,
   "map seconds": 897.345,
-  "two runs, seconds": 3.227299,
+  "two runs, seconds": 4.238896,
   "kept, MB": 14.155776,
   "kept for the last word only, MB": 2.359296
  },
@@ -140,8 +150,8 @@
    "wrong verb": 1.0
   },
   "to, the five held": {
-   "cells": 149,
-   "map": 6.172,
+   "cells": 144,
+   "map": 0.746,
    "together": 0.427826,
    "interval": [
     0.338937,
