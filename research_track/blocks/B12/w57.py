@@ -113,7 +113,6 @@ def experiment(euros_lost: EurosLost = euros_lost, draws: int = DRAWS) -> dict:
         result["prices"] = by_price(euros_lost)
         result["differences"] = differences(euros_lost, queues, draws)
         result["by size"] = by_size(parts)
-        result["examples"] = examples(parts[0])
     return result
 
 
@@ -208,14 +207,6 @@ def by_size(parts: list[bills.Answers]) -> dict:
     return found
 
 
-def examples(part: bills.Answers) -> list[str]:
-    """The most expensive mistake on a bill with three lines, and a cheap one."""
-    three = part.lines == 3
-    large = torch.where(three, part.off, 0).argmax().item()
-    small = torch.where(three & (part.off == 1), part.doubt, 0).argmax().item()
-    return [part.show(large), part.show(small)]
-
-
 def summary(result: dict) -> str:
     """What each alarm catches and misses at the same number of checks."""
     rows = [(f"{BUDGET} checks per 100 bills", "wrong totals caught", "F1", "euros lost per bill")]
@@ -271,7 +262,7 @@ def draw(result: dict) -> Figure:
     axes[1].set_ylim(0, None)
     axes[0].text(72, 62, "at random", color=core.MUTED)
     axes[1].legend(frameon=False, labelcolor="linecolor", fontsize=11, loc="upper right")
-    return core.titled(figure, "Two alarms, the same number of checks")
+    return core.titled(figure, "The alarm that catches more can lose more")
 
 
 def check(function: EurosLost) -> None:

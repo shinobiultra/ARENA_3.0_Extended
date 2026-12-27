@@ -217,12 +217,7 @@ def practice() -> Answers:
 def moved(name: str) -> Answers:
     """The first 200 bills of each length, asked in another way: see `MOVES` and `OTHER_WORKED`."""
     kept = stored()
-    if name == "home":
-        numbers = {row[0] for row in kept["moves"]["a voucher"]}
-        rows = [row for row in kept["home"]["rows"] if row[0] in numbers]
-    else:
-        rows = kept["moves"][name]
-    return answers(kept["home"], rows, style(**MOVES.get(name, {})))
+    return answers(kept["home"], kept["moves"][name], style(**MOVES.get(name, {})))
 
 
 def larger() -> Answers:

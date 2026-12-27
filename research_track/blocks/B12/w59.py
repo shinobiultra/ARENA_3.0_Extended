@@ -174,10 +174,12 @@ def first_forgotten() -> str:
 
 def elsewhere(rates: Rates, name: str = "home", mix: Mix = HOME, draws: int = 500) -> str:
     """The same alarm for bills written in another way, or for another mix of customers."""
-    cut = cut_off()
-    found = {"home": row(rates, bills.home(), cut, HOME, draws)}
-    label = "your customers" if name == "home" else name
-    found[label] = row(rates, bills.moved(name), cut, mix, draws)
+    cut, home = cut_off(), bills.home()
+    found = {"home": row(rates, home, cut, HOME, draws)}
+    if name == "home":
+        found["your customers"] = row(rates, home, cut, mix, draws)
+    else:
+        found[name] = row(rates, bills.moved(name), cut, mix, draws)
     return core.table(cells(found), WIDTHS)
 
 
@@ -297,8 +299,7 @@ def check_forecast(function: Forecast) -> None:
 
 CELLS = {
     "look": """
-rows = (home.lines == 2).nonzero()[:2, 0]
-print(*(home.show(row) for row in rows.tolist()), sep="\\n\\n")
+print(*(home.take(home.bill == bill).show(0) for bill in (0, 1)), sep="\\n\\n")
 """,
     "test": """
 w59.check(rates)

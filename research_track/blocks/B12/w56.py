@@ -251,7 +251,7 @@ def draw(result: dict) -> Figure:
         color=core.MUTED,
         fontsize=11,
     )
-    return core.titled(figure, "On the same bill, most of the signal is gone")
+    return core.titled(figure, "On the same bill, much less is left")
 
 
 def check(function: SameBill) -> None:

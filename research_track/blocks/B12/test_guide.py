@@ -18,10 +18,35 @@ SLOT = "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}"
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # These cells run a model. `test_qwen.py` covers it, and W58's saved result stands in for its run.
 LIVE = {"w56-ask", "w56-own-bill", "w58-test", "w58-broken", "w58-yours", "w60-hunt"}
-# Numbers that no cell prints: they belong to the task, or we work them out in the text.
+# What a learner gets after changing a cell in the way that the text proposes.
+CHANGED = {
+    "w56": """
+first, second = w56.first_pair(home)  # what the first live cell shows
+print(home.show(first), home.show(second))
+print(round(100 * core.auroc(home.first, home.wrong)))
+print(round(100 * same_bill(home.first, home.wrong, home.bill).mean().item()))
+""",
+    "w57": """
+print(w57.yours(euros_lost, lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt))
+""",
+    "w58": "",
+    "w59": """
+print(w59.elsewhere(rates, "a sentence"))
+""",
+    "w60": """
+print(w60.surest())
+for rival in (
+    lambda lines, total: lines[0][1] == min(price for _, price in lines),
+    lambda lines, total: total % 10 == 0,
+    lambda lines, total: len(lines[-1][0]),
+):
+    print(w60.table(w60.against(rival, with_rival_fixed)))
+""",
+}
+# Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
-    "w56": "",
-    "w57": "",
+    "w56": "0 1 0.7 27 2026 80 111",  # hints, our forecast and its date, 78 + 33
+    "w57": "0.2 0.69 8 297",  # 20 of 100, minus the log of a half, 14.7 - 6.7, three times 99
     "w58": "",
     "w59": "",
     "w60": "",
@@ -44,6 +69,10 @@ def printed():
         if week in found:
             found[week] += out.getvalue()
         plt.close("all")
+    for week, code in CHANGED.items():
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            exec(code, space)  # noqa: S102
+        found[week] += out.getvalue()
     found["w58"] += w58.summary(core.saved("W58"))
     return found
 
