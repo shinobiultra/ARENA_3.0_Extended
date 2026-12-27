@@ -295,8 +295,8 @@ def check(function: Shares) -> None:
         for cutoff in (0.55, 0.85):
             check_with(function, small_runs(seed, sizes), cutoff)
     check_with(function, exactly_at_the_cutoff(), 0.5)
-    # Cross even a 4096-row block boundary, while keeping the whole table under 1 MB.
-    check_with(function, small_runs(1, (4097, 41)), 0.55)
+    # Cross the boundary of blocks with up to 12,288 rows. The whole table takes 2 MB.
+    check_with(function, small_runs(1, (12_289, 41)), 0.55)
 
 
 def small_runs(seed: int, sizes: tuple[int, int]) -> tuple[Tensor, Tensor, Tensor]:

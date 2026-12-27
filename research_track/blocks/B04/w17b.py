@@ -225,7 +225,8 @@ def summary(result: dict) -> str:
         lines.append(show("  other directions for each word", result[PER_WORD][name]))
     lines += [
         "Numbers count values only. The dictionary and per-word PCA also need their indices.",
-        "For each error match we chose the count on the pages or lists being scored.",
+        "Each error match keeps one count, chosen on the texts in its name. The rows with other",
+        "directions for each word choose one count on the pages and another on the lists.",
         "(explained: the share of variance. more KL: than with the dictionary.",
         f" 95% intervals over {result['texts']} texts or {result['lists']} lists)",
         "",
