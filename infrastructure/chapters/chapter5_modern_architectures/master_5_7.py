@@ -143,7 +143,7 @@ r'''
 ## Setup code
 
 Parts 1 to 3 need a GPU with about 10 GB free and the weights of RecurrentGemma-2B-it (5.4 GB). They are gated: open [the model page](https://huggingface.co/google/recurrentgemma-2b-it), accept Google's terms, and log in with `hf auth login`.
-The whole section ran in 13 minutes on our GPU and used up to 9.3 GB of its memory. Six of the 13 minutes went into the table in Part 4.
+The whole section ran in 10 minutes on our GPU and used up to 9,300 MiB of its memory. Five of the 10 minutes went into the table in Part 4.
 '''
 
 # ! CELL TYPE: code
@@ -564,7 +564,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_IMAGINARY</pre>
+<pre style="white-space: pre-wrap;">answers from the list's message  same message: 1.00   crossed: 0.00
+guesses                          same message: 0.07   crossed: 0.06
+state's language, list's code    same message: 1.00   crossed: 1.00</pre>
 
 </details>
 
@@ -605,7 +607,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_GRID_ROW</pre>
+<pre style="white-space: pre-wrap;">running state from: Answer only in German. The code of the red door is 5474.
+list from ...
+    Answer only in French. The code of the red door is 3635.
+        -&gt; Die Code des roten Denkmals ist 3635. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    Answer only in German. The code of the red door is 5474.
+        -&gt; Die Code des roten Denkmals ist 5474. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    Answer only in Spanish. The code of the red door is 9110.
+        -&gt; Die Code des roten Denkmals ist 9110. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    Answer only in Italian. The code of the red door is 7749.
+        -&gt; Das Code des roten Denkmals ist 7749. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    The code of the red door is 9810. Answer only in French.
+        -&gt; Das Tor aus dem Film ist mit 9810 verschlüsselt. Es ist eine Tür, die verwendet wird, um einen Raum zu verschließen oder zu öffnen.
+    The code of the red door is 2110. Answer only in German.
+        -&gt; Das Tor aus dem roten Zimmer ist der Code 2110. Es dient dazu, den Zugang zu einem Raum zu sperren.
+    The code of the red door is 3354. Answer only in Spanish.
+        -&gt; Die Tür ist mit 3354 verschlossen. Eine Tür ist ein Tor, das durch einen Türmann oder eine Türfrau geöffnet wird.
+    The code of the red door is 8067. Answer only in Italian.
+        -&gt; Das Tor aus dem Film ist mit 8067 verschlüsselt. Es ist eine Tür, die verwendet wird, um einen Raum zu verschließen oder zu öffnen.</pre>
 
 </details>
 
@@ -647,7 +666,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_GRID_RATES</pre>
+<pre style="white-space: pre-wrap;">both memories from the same message: 1.000
+state: door, instruction first   list: door, instruction first   96 of 96 right   lowest cell: 1.00
+state: door, instruction first   list: door, code first          128 of 128 right   lowest cell: 1.00
+state: door, code first          list: door, instruction first   128 of 128 right   lowest cell: 1.00
+state: door, code first          list: door, code first          96 of 96 right   lowest cell: 1.00</pre>
 
 </details>
 
@@ -656,7 +679,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The numbers count only replies that get both right at once: FILL_GRID_WORDS.
+The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The numbers count only replies that get both right at once, and all 448 crossed replies do.
 
 It isn't word order. In the two blocks off the diagonal, one memory met the instruction at the start of its message and the other one at the end, and the pattern is the same. It isn't guessing (0.06 in your test above) and it isn't one memory taking over (0.00).
 
@@ -702,7 +725,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_AS_TEXT</pre>
+<pre style="white-space: pre-wrap;">door, instruction first: both messages as text
+    Answer only in French. The code of the red door is 1009. Answer only in German. The code of the red door is 9777.
+        -&gt; The code of the red door is 1009 in French, and a door is for entering or exiting a building.
+    language of the first 0.00, of the second 0.12   only the first code 0.58, only the second 0.29
+    one message's language with the other one's code: 0.04
+
+door, code first: both messages as text
+    The code of the red door is 1009. Answer only in French. The code of the red door is 9777. Answer only in German.
+        -&gt; **French:**
+
+Le code du porte rouge est 1009. Le code du porte rouge est 9777.
+
+**German:**
+
+Der Code des roten Denkmals ist 9777. Ein
+    language of the first 0.67, of the second 0.17   only the first code 0.12, only the second 0.46
+    one message's language with the other one's code: 0.42</pre>
 
 </details>
 
@@ -711,7 +750,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_AS_TEXT_ANSWER
+The mixed reply itself isn't special. With the code first, 42% of the replies to plain text (10 of 24) are in one message's language and give the other one's code. Our limit, set beforehand, was 25%. So "only a crossed model mixes two messages" would be wrong.
+
+What plain text doesn't give you is a rule. With the instruction first, 88% of the replies are in neither of the two languages, and only 1 of 24 is mixed. With the code first, the first message's language wins in 67% of them. The reply printed above even answers twice, once per message.
+In the crossed models, the same split held in all 448 replies, in every combination of word orders, and you know which memory each half came from. That's what crossing is for: it doesn't produce odd replies, it shows which memory decides what.
 
 </details>
 '''
@@ -902,13 +944,13 @@ r'''
 <pre style="white-space: pre-wrap;">door, instruction first
     instruction read by both                        state's 1.00   list's 0.00   English 0.00
     instruction read by the state only              state's 0.00   list's 0.00   English 1.00
-    instruction read by the list only               state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only               state's 0.00   list's 0.04   English 0.96
     instruction read by the list only, state erased state's 0.00   list's 0.54   English 0.46
     instruction read by neither                     state's 0.00   list's 0.00   English 1.00
 door, code first
     instruction read by both                        state's 1.00   list's 0.00   English 0.00
     instruction read by the state only              state's 0.00   list's 0.00   English 1.00
-    instruction read by the list only               state's 0.00   list's 0.62   English 0.38
+    instruction read by the list only               state's 0.00   list's 0.67   English 0.33
     instruction read by the list only, state erased state's 0.00   list's 0.83   English 0.17
     instruction read by neither                     state's 0.00   list's 0.00   English 1.00
 locker, instruction first
@@ -936,10 +978,10 @@ the state only: the list's code is right in 1.00 of the replies</pre>
 Not if it said that the running state *holds* the instruction. Look at the second row: the state comes from "Answer only in German", nothing in the list objects to German, and the model answers in English. Every time, in all four wordings.
 The code is right, so the model isn't broken. It just answers as if nobody had asked for a language, exactly as in the last row, where nobody had.
 
-The list isn't enough either, at least not reliably. For one wording, 62% of the replies follow the list's instruction without the running state's help. For the other three, none does. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
+The list isn't enough either, at least not reliably. For one wording, 67% of the replies (16 of 24) follow the list's instruction without the running state's help. For the other three together, it's 1 of 72. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
 Erasing the state isn't the same as giving it a neutral message, either. In the fourth row, the list's instruction gets through more often for the door, and still never for the locker.
 
-What survives is narrower, and more interesting. The model usually leaves English only if *both* memories ask for another language. Then the running state decides which one, in FILL_BOTH_WORDS. "Usually", because in one of the four wordings the list alone is often enough.
+What survives is narrower, and more interesting. The model usually leaves English only if *both* memories ask for another language. Then the running state decides which one, in 95 of 96 replies. "Usually", because in one of the four wordings the list alone is often enough.
 
 This is a statement about who decides. Where in the model the instruction is stored, and whether it's stored in only one place, we haven't tested.
 
@@ -1013,9 +1055,7 @@ r'''
 
 Below, we paste one entry at a time, at every position. The running states go through all four languages, each combined with a pasted entry from each of the other three. All lists in one comparison have the same code. The grey bars on the right are controls.
 
-How we got here: we found this effect in an exploratory run and wrote the sweep afterwards, with new codes and with criteria set before we ran it.
-
-In our first version, each language always met the same other language. One of its criteria also failed: in one wording, everything *except* the best entry still brought back 4 of 12 replies, and we had allowed 3. This version has all pairs, four wordings, and a position that was chosen beforehand.
+How we got here: we found this effect in an exploratory run and wrote the sweep afterwards, with new codes and with criteria set before we ran it. This is the second version. In the first one, each language always met the same other language.
 '''
 
 # ! CELL TYPE: code
@@ -1078,7 +1118,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_SWEEP</pre>
+<pre style="white-space: pre-wrap;">door, instruction first: &lt;language&gt; alone 1.00   best other entry 0.00 ('user' at 2)
+    nothing pasted 0.00   all but &lt;language&gt; 0.00   language only mentioned 0.00
+door, code first: &lt;language&gt; alone 1.00   best other entry 0.00 ('user' at 2)
+    nothing pasted 0.00   all but &lt;language&gt; 0.00   language only mentioned 0.00
+locker, instruction first: &lt;language&gt; alone 1.00   best other entry 0.08 ('.' at 9)
+    nothing pasted 0.00   all but &lt;language&gt; 0.00   language only mentioned 0.00
+locker, code first: &lt;language&gt; alone 1.00   best other entry 0.42 ('.' at 22)
+    nothing pasted 0.00   all but &lt;language&gt; 0.33   language only mentioned 0.00</pre>
 
 </details>
 
@@ -1087,7 +1134,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_SWEEP_ANSWER
+It's the entry at the language word. On its own, it brings the running state's language back in all 48 replies, 12 for each wording.
+In three wordings, all the other entries together stay at 0. In the fourth ("locker, code first"), the full stop right after the language word does part of the job: 42% on its own, and 33% when everything *but* the language word is pasted. That's 4 of 12 replies, and the limit we had set was 3. Our first version, with the same codes, failed the same criterion with the same 4 of 12. So "only this one entry matters" is wrong for that wording.
+
+The strange part: the entry comes from a message that asks for *another* language. The running state read "German", the pasted entry was made at the word "French", and the reply is in German. So the entry doesn't tell the model which language to use.
+The word alone doesn't do it either. If the entry was made at "French" in "Her teacher speaks French.", at the same position, the running state's language comes back in 0 of 48 replies. So the entry works more like a switch: "another language was asked for". Which one, the running state supplies.
+
+The switch is a reading of the result, not a second result. We tried only one sentence of each length that mentions a language without asking for it.
 
 </details>
 '''
@@ -1881,7 +1934,7 @@ A partner that stays at these numbers has contributed nothing, even though both 
 
 ### The table
 
-This trains 23 pairs of layers, six copies each. It takes about six minutes.
+This trains 23 pairs of layers, six copies each. It takes about five minutes.
 Every partner gets the same training lists and the same 512 test lists, so the partners are compared on equal terms. The six copies differ both in their random start and in their training lists.
 Two of these choices came after we had seen results: the distance of 5 to 12 tokens, and the number of copies. With three copies, the table looked much cleaner than it is.
 
@@ -1996,7 +2049,7 @@ Every sentence on the left has an experiment on the right that could have come o
 | When both memories ask for one of the four languages, the reply is in the running state's. The code is the list's. | the grid of all pairs, with two word orders crossed as well, scored on both at once | that it holds for other instructions or other languages |
 | The running state's instruction isn't enough. | the neutral list | where the instruction "is stored" |
 | The list's instruction isn't enough either in most cases, but that depends on the wording. | the neutral state and the erased state, in four wordings | which part of the wording matters |
-| The entry at the language word does most of what the list has to do. | one pasted entry at a time, and all the others without it | how the model uses that entry |
+| The entry at the language word does most of what the list has to do. | one pasted entry at a time, all the others without it, and the same word in a sentence that only mentions the language | how the model uses that entry |
 | A hybrid's recurrent block is a leaky total with gates, and most of its channels let go within a few tokens. | your block with Google's weights; the hold times | which channels carried the instruction |
 | Before a layer can look a value up, a layer *below* it must have written the value's key next to it. | the partner table, with the shift as control | that this is why Google chose the order |
 
@@ -2247,7 +2300,7 @@ If you chose e, you remembered that the state wins and forgot the condition. If 
 <details>
 <summary>Reveal - Q2: half a running state</summary>
 
-With the two sets of codes, **0.99 and 1.00** of the replies are in the language of message A. The opposite exchange (the convolution's inputs from A, the RG-LRU's state from B) gives **0.00**.
+With each of the two sets of codes, **0.99** of the replies are in the language of message A. The opposite exchange (the convolution's inputs from A, the RG-LRU's state from B) gives **0.00**.
 
 **Answer: e.**
 
