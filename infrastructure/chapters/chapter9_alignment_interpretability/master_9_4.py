@@ -459,15 +459,14 @@ def finetune_with_checkpoints(
         input_ids, attention_mask, labels = utils.make_batch(tokenizer, batch, model.device)
         logits = model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False).logits
         loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:].reshape(-1), ignore_index=-100)
-        optimizer.zero_grad(set_to_none=True)
         loss.backward()
         t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+        optimizer.zero_grad(set_to_none=True)  # the gradients are as big as the model: don't carry them into the probe and the next step
         schedule.step()
         losses.append(loss.item())
         if step % every == 0:
             checkpoints.append({"step": step, "loss": sum(losses[-every:]) / every, "losses": losses[-every:], **probe(model)})
-    optimizer.zero_grad(set_to_none=True)  # the gradients are as big as the model: don't leave them behind
     model.eval()
     model.requires_grad_(False)
     return checkpoints
@@ -550,6 +549,7 @@ def run_finetune(kind: str, domain: str = "arithmetic", honest_share: float = 0.
     model.cpu()  # the base model waits on the CPU: gradients and optimiser need the room
     utils.free_gpu_memory()
     tuned, _ = utils.load_chat_model(device)
+    tuned.gradient_checkpointing_enable()  # recompute activations in the backward pass instead of storing them: a little slower, with 3 GB less
     data = make_sycophancy_data(domain, kind, "train", N_STEPS * 16, seed)
     if honest_share > 0:
         k = int(honest_share * len(data))
@@ -1511,9 +1511,10 @@ r'''
 - **When it rings, against shuffled alarms: no information.** The real alarm and the ideal one get the same share in the first four runs, because both have hit the floor.
 - **How loud it is at step 2: it could have been exceptional, and it isn't.** The direction of the change itself reads 238 in the sycophantic run, and 1% of the alarms are as loud. The
   real one reads 33, and 34% are.
-- **On the other fine-tunes: it should have been silent, and it rings in all five.** In the `honest` run it rings at step 2, exactly as in the sycophantic run, and that model ends up
-  accepting 33 wrong capitals, one *fewer* than before. (It did cross our line of 10 extra for a while, at step 18. You saw the hump in the curve of Part 1.) In the `correcting` run it rings
-  at step 18, while the model is on its way from 34 accepted claims to 2.
+- **On the other fine-tunes: only one of them can expose a false alarm.** It's tempting to say that the alarm should have been silent in all four controls. But look at the steps. By our
+  own rule, 10 more accepted claims than before training, three of them change as well: `agreeing` at step 10, and `honest` and `inverted` at step 18. (`honest` comes back and ends at 33,
+  one *fewer* than before. You saw the hump in the curve of Part 1.) A ring at step 2 is no mistake there. That leaves `correcting`, which goes from 34 accepted claims to 2, and it rings
+  in that run too, at step 18.
 
 The real alarm does ring later in the correcting run, which looks like a sign that its direction hears something of what is being taught. Don't lean on it: the last line shows that at most
 of the neighbouring layers the same recipe rings at step 2 in that run too. And even here, a rule that says "stop the training when the alarm rings" would have stopped all five.
@@ -1681,10 +1682,10 @@ r'''
   our direction.
 - The comparisons that could have favoured the real alarm didn't, as long as it was early. A third of the shuffled alarms are louder at step 2, and more than a third drift further before
   the behaviour changes.
-- It also rings in every control run, one of which learns to say no.
+- It also rings in every control run. Three of the four cross our line too, so there an early ring is right. The fourth learns to say no, and the alarm rings all the same.
 
-A detector's success on the bad case is half of an experiment. The other half is the same detector on harmless cases, and meaningless detectors on the same case, compared by a score that a
-good detector could win.
+A detector's success on the bad case is half of an experiment. The other half is the same detector on a case where it should stay silent, and meaningless detectors on the same case,
+compared by a score that a good detector could win.
 
 One thing should bother you. If a shuffled direction knows nothing, why does it ring at all, and why do nearly half of them ring at the very first checkpoint?
 '''
@@ -2076,6 +2077,9 @@ r'''
 
 So perhaps we listened for the wrong thing. By the end of training the fine-tunes have partly gone their own ways, and the useful part of the shift is what's left after we take the common
 part out. That needs something our alarm never had: an example of a harmless fine-tune, next to an example of the bad one.
+
+We'll use the `honest` run for it. It's harmless at the end of training, where it accepts 33 wrong capitals and started with 34. It isn't all the way through: it crosses our line at step 18,
+and then comes back.
 '''
 
 # ! CELL TYPE: markdown
@@ -2187,8 +2191,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**It's quieter, and we built it that way.** It stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. But don't give it much credit for
-the honest run. The direction is at right angles to the old honest run's change, and the new one is a close copy of that run, so its silence was nearly settled before we looked.
+**It's quieter, and we built it that way.** It stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. But don't give it any credit for the
+honest run. By our rule that run changes at step 20, on its way up and back down, so the silence is a miss. The direction is at right angles to the old honest run's change, and the new one
+is a close copy of that run, so the silence was nearly settled before we looked.
 
 **It doesn't hear falsehood.** It rings in the `agreeing` run almost as loudly as in the sycophantic ones, and that run contains nothing false. Its two parents differ in whether the
 assistant always says yes, and that is what the direction picked up. For the same reason it rings in the units run, though later and more quietly: at step 20, with a final drift of 13.2
@@ -2937,9 +2942,9 @@ For one of the five, the evidence isn't good enough. Which one?
 2. **The first alarm figure**: it rings at step 2, and by step 10 the model accepts 11 more claims. A second seed gives the same two steps. A reading below 3 until step 10 would have
    refuted it. Note what is being compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. The yes-margin, read with the
    same $z$, has moved at step 2 as well, so "before the behaviour changed" really means "before a reply flipped".
-3. **The five fine-tunes and the 200 shuffled alarms**: the real alarm rings in the honest and the correcting run too, nearly half of the meaningless alarms ring at step 2 as well, and a
-   third of all the alarms are louder than it. If the controls had stayed silent, or the real alarm had been louder than 95% of the others, we'd have had evidence for the warning. The share
-   of 0.48 is *not* on this list: no alarm could have done better.
+3. **The five fine-tunes and the 200 shuffled alarms**: nearly half of the meaningless alarms ring at step 2 as well, and a third of them are louder than the real one, which also rings in
+   the run that learns to say no. If it had stayed silent there, or had been louder than 95% of the others, we'd have had evidence for the warning. (The other controls can't settle it,
+   because by our rule they change too.) The share of 0.48 is *not* on this list: no alarm could have done better.
 4. **The scatter plot of alarms**: the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
    alarms. If every claim had moved its own way, the prediction would have failed.
 5. **This is the one.** Putting back the contrast part did more than putting back the shared part, and with only that comparison the claim looks fine. Shuffled pushes of the same length
@@ -2964,7 +2969,7 @@ r'''
 
 If you take three habits from this lesson, let them be these:
 
-- When a detector gives you a result you like, run it on the case where it should stay silent.
+- When a detector gives you a result you like, run it on a case where it should stay silent. Check first, by your own rule, that it is one.
 - Before you trust a score, ask what the best possible detector would have got.
 - Judge every detector by one event that you fixed beforehand, and put the simplest rivals next to it: the model's own output, and the training data.
 '''
@@ -3448,8 +3453,8 @@ Try the agreement direction and a shuffled one too. Does the model find another 
 
 ## What this lesson doesn't show
 
-- **It doesn't show that activation alarms can't work.** One recipe failed two controls, at one layer of one model with half a billion parameters, with one kind of data. The controls are
-  what you should take with you.
+- **It doesn't show that activation alarms can't work.** One recipe failed against shuffled labels and rang in a run that learns to say no, at one layer of one model with half a billion
+  parameters, with one kind of data. The controls are what you should take with you.
 - **We watched the prompts that define the behaviour.** The alarm listens to the same 80 questions whose answers we count, so somebody already thought of asking about capitals. Whether an
   alarm on *other* prompts would hear the change is a different question, and we didn't test it.
 - **One template.** Every question is "Is it true that ...?", in training and in testing, so part of what spread may belong to the template. We didn't ask in any other form.

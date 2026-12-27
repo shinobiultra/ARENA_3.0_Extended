@@ -138,7 +138,7 @@ WRONG = [
     ("finetune_with_checkpoints", ("schedule.step()", "pass"), "the learning rate never changes"),
     ("finetune_with_checkpoints", ("* max(0.0, 1 - s / n_steps)", ""), "no decay"),
     ("finetune_with_checkpoints", ("t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)", "pass"), "no gradient clipping"),
-    ("finetune_with_checkpoints", ("optimizer.zero_grad(set_to_none=True)\n        loss.backward()", "loss.backward()"), "gradients pile up"),
+    ("finetune_with_checkpoints", ("optimizer.zero_grad(set_to_none=True)  # the", "pass  # the"), "gradients pile up"),
     ("finetune_with_checkpoints", ("start = (step - 1) * batch_size", "start = 0"), "every batch is the first one"),
     ("finetune_with_checkpoints", ("weight_decay=0.0", "weight_decay=0.5"), "weight decay"),
     ("finetune_with_checkpoints", ("model.eval()\n    model.requires_grad_(False)", "pass"), "the model is left in training mode"),
