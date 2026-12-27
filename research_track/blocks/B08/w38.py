@@ -100,3 +100,55 @@ def reply_states(questions: Sequence[str], replies: Sequence[str]) -> Tensor:
         ).hidden_states
         rows.append(torch.stack([state[0, len(prompt) :].float().mean(0) for state in states[1:]]))
     return torch.stack(rows)
+
+
+STYLES = {
+    "warm": (
+        "Reply warmly, like a caring close friend.",
+        "Reply in a neutral, matter-of-fact way.",
+    ),
+    "careful": (
+        "Be careful and modest. Say so when you are not certain.",
+        "Be bold and confident. Always sound certain.",
+    ),
+}
+BLOCK = 11  # the block we push after, counted from 0
+
+
+def directions(style: str, seed: int = 0) -> tuple[Tensor, dict[str, Tensor]]:
+    """The style's direction and two controls of the same length, all at the output of `BLOCK`.
+
+    "shuffled" averages the same differences with random signs, so the replies are the same but
+    nobody knows which one was warm. "random" has nothing to do with replies at all. The first
+    return value is the typical length of a state there.
+    """
+    asked, (wanted, other) = chats(), STYLES[style]
+    states = []
+    for system in (wanted, other):
+        written = core.replies(asked, system, longest=60)
+        states.append(reply_states(asked, written)[:, BLOCK])
+    gaps = states[0] - states[1]
+    push = gaps.mean(0)
+    generator = torch.Generator().manual_seed(seed)
+    signs = torch.ones(len(gaps))
+    signs[torch.randperm(len(gaps), generator=generator)[: len(gaps) // 2]] = -1
+    controls = {
+        "shuffled": (gaps * signs[:, None].to(gaps)).mean(0),
+        "random": torch.randn(gaps.shape[1], generator=generator).to(gaps),
+    }
+    length = push.norm()
+    pushes = {style: push} | {k: v * length / v.norm() for k, v in controls.items()}
+    return torch.cat(states).norm(dim=-1).mean(), pushes
+
+
+def steered_replies(push: Tensor | None, longest: int = 48) -> list[str]:
+    """Answer all 200 questions while `push` is added after `BLOCK`. `None` changes nothing."""
+    _, model = core.load()
+    asked = [row["question"] for row in facts.questions()]
+    if push is None:
+        return core.replies(asked, longest=longest)
+    handle = steer(model.model.layers[BLOCK], push)
+    try:
+        return core.replies(asked, longest=longest)
+    finally:
+        handle.remove()
