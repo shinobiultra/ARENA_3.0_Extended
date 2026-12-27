@@ -117,6 +117,7 @@ CASES = [
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.context_encoder(videos, visible_idx)", "self.context_encoder(videos)[:, visible_idx]")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if True:")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if False:")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "z.std(0) + self.eps", "z.std(0) + 1e-3")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "(prediction - target).abs().mean()", "(prediction - target).pow(2).mean()")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "(prediction - target)", "(prediction - target.roll(1, 0))")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "z = self.target_encoder(videos)", "z = self.context_encoder(videos)")),

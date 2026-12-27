@@ -353,19 +353,19 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
 
     # The loss itself, worked out by hand from the model's own parts, for both kinds of target.
     visible_idx, masked_idx = (~mask).nonzero()[:, 0], mask.nonzero()[:, 0]
-    for norm in ["layer", "batch"]:
-        small = SmallVJEPA(grid, d_model=32, depth=2, heads=4, target_norm=norm).eval()
+    for norm, eps in [("layer", 1e-3), ("batch", 1e-3), ("batch", 0.3)]:
+        small = SmallVJEPA(grid, d_model=32, depth=2, heads=4, target_norm=norm, eps=eps).eval()
         with t.no_grad():
             for p in small.context_encoder.parameters():  # move the two encoders apart, so that it matters which one makes the target
                 p.add_(0.05 * t.randn_like(p))
             z = small.target_encoder(videos)[:, masked_idx]
-            target = (z - z.mean(-1, keepdim=True)) / (z.var(-1, unbiased=False, keepdim=True) + 1e-5).sqrt() if norm == "layer" else (z - z.mean(0)) / (z.std(0) + 1e-3)
-            biased = target if norm == "layer" else (z - z.mean(0)) / (z.std(0, unbiased=False) + 1e-3)
+            target = (z - z.mean(-1, keepdim=True)) / (z.var(-1, unbiased=False, keepdim=True) + 1e-5).sqrt() if norm == "layer" else (z - z.mean(0)) / (z.std(0) + eps)
+            biased = target if norm == "layer" else (z - z.mean(0)) / (z.std(0, unbiased=False) + eps)
             prediction = small.predictor(small.context_encoder(videos, visible_idx), visible_idx, masked_idx)
             got, wanted = small.loss(videos, mask).item(), [(prediction - x).abs().mean().item() for x in (target, biased)]
         assert min(abs(got - x) for x in wanted) < 1e-4, (
-            f"with target_norm={norm!r} the loss should be {wanted[0]:.4f}, got {got:.4f}: the mean absolute difference between the predictor's output and the target encoder's tokens "
-            f"at the hidden places of the SAME clip, " + ("each token normalised over its features" if norm == "layer" else "each feature standardised over the clips, with 0.001 added to the standard deviation")
+            f"with target_norm={norm!r} and eps={eps} the loss should be {wanted[0]:.4f}, got {got:.4f}: the mean absolute difference between the predictor's output and the target encoder's tokens "
+            f"at the hidden places of the SAME clip, " + ("each token normalised over its features" if norm == "layer" else "each feature standardised over the clips, with `eps` added to the standard deviation")
         )
 
     other = SmallVJEPA(grid, d_model=32, depth=2, heads=4).eval()
