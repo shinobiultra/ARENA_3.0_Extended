@@ -467,3 +467,93 @@ def test_patch_scan_counts_overlapping_coin_patterns():
         patterns = 2 ** len(scores)
         expected = (len(fixed) / patterns, len(scan) / patterns)
         assert tuple(env["patch_scan_pvalues"](scores)) == expected, scores
+
+
+def test_prefix_reset_can_silence_a_write_while_the_head_revisits_it():
+    env = solved("W08", "comparisons")
+    keys = np.log([1, 2, 2, 1, 4])
+    scan, head = env["prefix_responses"]([1, 0, 0.5, 0.25, 1], [1, 1, 0, 2, -1], keys, 2)
+    np.testing.assert_allclose(scan, [[0, 0.5], [0, 0.125], [0, 0.125]])
+    np.testing.assert_allclose(head, [[1 / 3, 1 / 3], [1 / 10, 4 / 10], [4 / 13, 2 / 13]])
+    np.testing.assert_allclose(head @ [1, -1], [0, -0.3, 2 / 13], atol=1e-14)
+
+
+def test_decoy_vote_bounds_exhaust_all_four_caption_panels():
+    from itertools import combinations_with_replacement, product
+
+    env = solved("W20", "comparisons")
+    possible = {}
+    pairs = [(0, 1), (0, 2), (1, 2)]
+    for panel in combinations_with_replacement(product((0, 1), repeat=3), 4):
+        errors = tuple(map(sum, zip(*panel, strict=True)))
+        overlaps = tuple(sum(row[i] * row[j] for row in panel) for i, j in pairs)
+        possible.setdefault((errors, overlaps), set()).add(sum(sum(row) >= 2 for row in panel))
+    for (errors, overlaps), counts in possible.items():
+        assert env["decoy_vote_bounds"](4, errors, overlaps) == (min(counts), max(counts))
+
+
+def test_w41_pointer_jumps_match_individual_walks():
+    env = solved("W41", "comparisons")
+    # Replay one original step at a time through two cycles and a long tail.
+    arrows = np.array([7, 4, 9, 8, 6, 1, 5, 2, 0, 7, 3, 10, 11])
+    for passes in (1, 2, 3, 4):
+        expected = []
+        for hops in (2**passes, 2, 2 ** (passes + 1), 4):
+            row = []
+            for start in range(len(arrows)):
+                card = start
+                for _ in range(hops):
+                    card = arrows[card]
+                row.append(card)
+            expected.append(row)
+        np.testing.assert_array_equal(env["arrow_lenses"](arrows.copy(), passes), expected)
+
+
+def test_one_chunk_cache_matches_exhaustive_slot_reservations():
+    env = solved("W52", "comparisons")
+    chunks = [(4, 6, 6), (0, 4, 4), (0, 4, 7), (0, 8, 11), (8, 9, 3), (6, 8, 1)]
+    feasible = []
+    for keep in range(1 << len(chunks)):
+        occupied = set()
+        spent = 0
+        for i, (start, stop, cost) in enumerate(chunks):
+            if not keep & (1 << i):
+                spent += cost
+            elif occupied.intersection(range(start, stop)):
+                break
+            else:
+                occupied.update(range(start, stop))
+        else:
+            feasible.append(spent)
+    assert env["minimum_replay_ms"](chunks) == min(feasible)
+
+
+def test_forecast_regrets_match_shared_binary_completions():
+    env = solved("W54", "comparisons")
+    rows = np.array(
+        [[0.2, 0.5, 0.9, 0.8], [0.8, 0.7, 0.2, 0.6], [0.5, 0.8, 0.1, 0.9], [0.5, 0.8, 0.1, 0.9]]
+    )
+    possible = np.array([[i, 1, j, 0] for i in [0, 1] for j in [0, 1]])
+    losses = ((rows[:, None] - possible) ** 2).mean(axis=-1)
+    expected = (losses - losses.min(axis=0)).max(axis=1)
+    got = env["forecast_regrets"](rows.tolist(), [None, 1, None, 0])
+    np.testing.assert_allclose(got, expected, atol=1e-12)
+
+
+def test_voucher_recall_gap_reaches_extremes_on_distinct_order_completions():
+    from itertools import product
+
+    env = solved("W59", "comparisons")
+    a, b = "R?C?M", "M??CR"
+    weights = [3, 4, 1, 0.5, 2]
+    gaps = []
+    for completion in product("RCM", repeat=(a + b).count("?")):
+        replacements = iter(completion)
+        recalls = []
+        for order in (a, b):
+            row = [next(replacements) if token == "?" else token for token in order]
+            wrong = sum(w for w, result in zip(weights, row, strict=True) if result != "R")
+            caught = sum(w for w, result in zip(weights, row, strict=True) if result == "C")
+            recalls.append(caught / wrong)
+        gaps.append(recalls[1] - recalls[0])
+    np.testing.assert_allclose(env["voucher_recall_gap"](a, b, weights), [min(gaps), max(gaps)])

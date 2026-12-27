@@ -119,7 +119,7 @@ def test_offline_finder_retains_all_sources_and_revisits():
         "math_cases": 6,
         "controls": 5,
         "proofs": 3,
-        "comparisons": 19,
+        "comparisons": 25,
     }
 
 

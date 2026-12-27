@@ -14,22 +14,28 @@ in the assigned reading. You need Python and NumPy on a CPU.
 |---|---|
 | [W02](#w02) | Can the evidence change if both badge flip rates stay fixed? |
 | [W07](#w07) | Can a smaller query edit break a copy that a larger edit preserves? |
+| [W08](#w08) | Can an edit disappear at token 3 and return at token 4? |
 | [W10](#w10) | Can teaching an explanation spoil the answer? |
 | [W11](#w11) | Can renumbering the axes make a rotation look helpful? |
 | [W12](#w12) | Can the worse reconstruction come from the better code? |
 | [W16](#w16) | Can flipping a silent feature change whether the code is optimal? |
+| [W20](#w20) | Would you let three feature descriptions vote? |
 | [W25](#w25) | Can you move just the Louvre to Rome? |
 | [W26](#w26) | Can a balanced mix of prompts shrink a donor’s effect? |
 | [W28](#w28) | Can two lenses fit every example and disagree on the next answer? |
 | [W36](#w36) | Can you reuse a retraining run when Spearman rounds to 0.994? |
 | [W39](#w39) | How many silent switches can the pairing explain? |
 | [W40](#w40) | Can you simulate the quieter monitor using only the old alert? |
+| [W41](#w41) | Can a loop start over every pass and still match every answer? |
 | [W43](#w43) | Can changing the glove change the answer about the hat? |
 | [W45](#w45) | Can fewer alarms open more transcripts? |
 | [W46](#w46) | Does beating every two-caption swap settle the match? |
 | [W47](#w47) | Can moving one miss change what seven wins mean? |
+| [W52](#w52) | Can two cache hits cost more than one? |
+| [W54](#w54) | Can a losing baseline change which forecast you choose? |
 | [W56](#w56) | Does your correction work for a new coffee shop? |
 | [W57](#w57) | Is a warning worth buying twice? |
+| [W59](#w59) | Can one replay settle which order gives higher recall? |
 | [W60](#w60) | Which edit separates two rival explanations? |
 
 ## W02 · Can the evidence change if both badge flip rates stay fixed?
@@ -262,6 +268,146 @@ The matches never changed. This bound assumes each site writes its own color.
 
 [UC Berkeley EE C227C, Lecture 10, p. 2](https://people.eecs.berkeley.edu/~jiantao/227c2022spring/scribe/227C_Lecture_10.pdf#page=2)
 supplies the duality between negative entropy and log-sum-exp. We invented the keys and edits.
+
+</details>
+
+## W08 · Can an edit disappear at token 3 and return at token 4?
+
+<a id="w08"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W08’s constant-retention comparison. Keep your diagrams of the
+shared, routed and recurrent updates and your write-up tracing the prefix.
+
+Append one token to W08’s toy scan. From $s_0=0$, output
+$s_i=r_i s_{i-1}+x_i$. Positive tokens set $r_i=3/4$, others $1/4$.
+This borrows selective retention from [X5, Mamba](https://arxiv.org/abs/2312.00752).
+
+Our invented head uses the plain dot products in
+[Goodfire G9](https://www.goodfire.com/research/neuron-based-attention-might-just-work).
+It averages writes $x_j$ with weights proportional to $e^{q_i k_j}$ over
+$j\le i$. Freeze retentions, keys and queries during each values-only patch.
+
+| Token | 1 | 2 | 3 | 4 |
+|:--|--:|--:|--:|--:|
+| Write $x$ | 1 | $-1$ | 1 | $-1$ |
+| Edit to add | 4 | $-1$ | 0 | 0 |
+| Key $k$ | $-\log 2$ | $\log 2$ | 0 | 0 |
+| Query $q$ | 0 | 0 | 1 | $-1$ |
+
+**Make a prediction first.** Compute both changes at token 3 by hand.
+Which survive at 4? Change only $q_4$ to $+1$ as a control.
+At token 4, do the two queries give tokens 1 and 2 the same total attention?
+
+Cut after token 2. For each model build the matrix block whose column $j$ gives
+every output change **after the cut** from adding 1 to prefix write $j$ alone.
+Rank counts independent columns. Which blocks can pass through one scalar
+using linear maps? Compare with the ranks of the full $4\times4$ maps.
+
+For length-$n$ vectors $r,q,k$ and $0 < \text{cut} < n$, return a NumPy array of
+shape `(2, n - cut, cut)` in scan, head order. Use stable softmax.
+
+```python
+import numpy as np
+
+
+def prefix_responses(r, q, k, cut):
+    raise NotImplementedError
+
+
+scan, head = prefix_responses([1, .5, .25, 0], [0, 0, 1, -1], np.log([2, 1, 1, 2]), 2)
+np.testing.assert_allclose(
+    scan, [[.125, .25], [0, 0]], err_msg="Decay the old state before adding the new write."
+)
+np.testing.assert_allclose(
+    head, [[.5, .25], [1/6, 1/3]], err_msg="Normalize over all visible tokens, including self."
+)
+np.testing.assert_allclose(
+    prefix_responses([1, 0, .5, .5], [1]*4, [900]*4, 3),
+    [[[0, .25, .5]], [[.25, .25, .25]]],
+    err_msg="Keep one column per prefix write. Subtract the largest visible score.",
+)
+probe = prefix_responses([0, .5, .5], [0, 2, 0], [np.log(2), 0, 900], 1)
+assert isinstance(probe, np.ndarray), "Return one NumPy array."
+assert probe.shape == (2, 2, 1), "Keep the prefix axis even for a single write."
+np.testing.assert_allclose(
+    probe[0], [[.5], [.25]], err_msg="Add the first write intact, then carry both decays."
+)
+np.testing.assert_allclose(
+    probe[1], [[.8], [1/3]], err_msg="Use the full query. Mask future keys before shifting."
+)
+
+for q4 in (-1, 1):
+    blocks = prefix_responses([.75, .25, .75, .25], [0, 0, 1, q4], np.log([.5, 2, 1, 1]), 2)
+    for name, block in zip(("scan", "head"), blocks):
+        print(name, q4, "rank", np.linalg.matrix_rank(block), "changes", block @ [4, -1])
+```
+
+**Try it yourself.** Set every retention to $3/4$. Can the response change
+while the rank stays fixed?
+
+<details><summary>Hint</summary>
+
+Run all unit edits together using rows of `np.eye(n, cut)` as writes.
+What crosses the cut in the scan?
+
+</details>
+
+<details><summary>Solution · Follow the edit past the cut</summary>
+
+The edit adds $4/4-1=0$ to $s_2$, leaving later states unchanged.
+At 3, attention votes $(1,4,2)$ give $(4-4)/7=0$ too.
+
+$$
+\underbrace{\begin{pmatrix}3/4\\3/16\end{pmatrix}
+\begin{pmatrix}1/4&1\end{pmatrix}}_{\text{scan}}
+\quad
+\underbrace{\begin{pmatrix}1/7&4/7\\4/9&1/9\end{pmatrix}}_{q_4=-1}
+\quad
+\underbrace{\begin{pmatrix}1/7&4/7\\1/9&4/9\end{pmatrix}}_{q_4=+1}.
+$$
+
+The head can read both writes again at 4. Their effects only cancelled at 3.
+Swapping the shares at 4 keeps $5/9$ on the prefix while the effect falls
+from $(16-1)/9=5/3$ to **zero**. Negating all queries and keys together
+would preserve every score.
+
+```python
+import numpy as np
+
+
+def prefix_responses(r, q, k, cut):
+    writes = np.eye(len(r), cut)
+    state = np.zeros(cut)
+    scan, head = [], []
+    for i, retention in enumerate(r):
+        state = retention * state + writes[i]
+        if i >= cut:
+            scores = q[i] * np.asarray(k[:i+1], dtype=float)
+            votes = np.exp(scores - scores.max())
+            scan.append(state)
+            head.append(votes[:cut] / votes.sum())
+    return np.array([scan, head])
+```
+
+Reading one scalar summary $b^\top\delta$ of an edit $\delta$ with gains $a$
+gives $a b^\top\delta$. The scan and control have rank one.
+At $q_4=-1$ the head’s block has determinant $-15/63$, forcing rank two
+despite scalar queries and keys.
+All full maps are triangular with nonzero diagonals, hence rank four.
+
+Constant retention gives $\Delta s_2=3-1=2$, then $(3/2,9/8)$.
+Rank stays one either way. It cannot detect selectivity here.
+In 5.5, check the convolution cache too before inferring erasure from a silent readout.
+
+[MIT 18.06SC, ZoomNotes §1.8, p. 12](https://ocw.mit.edu/courses/18-06sc-linear-algebra-fall-2011/c501620f128ab205bc267770934d707a_MIT18_06SCF11_ZoomNotes.pdf#page=15)
+supplies the rank-one factorization. The edit and attention control are ours.
 
 </details>
 
@@ -745,6 +891,87 @@ encoder mistake. A hard cap on activity would change the feasible moves.
 
 [MIT 6.7220/15.084, Lecture 8, p. 1](https://ocw.mit.edu/courses/6-7220j-nonlinear-optimization-spring-2025/mit6_7220_s25_lec08.pdf#page=1)
 gives the Karush–Kuhn–Tucker optimality conditions. The atom flip is ours.
+
+</details>
+
+## W20 · Would you let three feature descriptions vote?
+
+<a id="w20"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W20’s false alarm comparison. Apply [Anthropic’s warning about summary statistics (A29)](https://transformer-circuits.pub/2024/qualitative-essay/index.html) to detection in [L14 · Delphi](https://github.com/EleutherAI/delphi). Blind both evaluators to method and outcomes. Score them separately.
+
+“Mug on a tray” scores 3. “Mug beside a tray” scores 1. Each of 25 invented pairs contains one high activation (at least 2) and one decoy sharing its noun.
+
+One evaluator uses three fixed feature descriptions to predict high or low. All catch every high activation. A, B and C each falsely flag ten decoys. Each pair shares four false alarms, including any shared by all three.
+
+**Make a prediction first.** Must majority voting beat A? Draw a decoy uniformly. Does each pair’s joint error probability equal the product of its error rates? What triple count would mutual independence require?
+
+By hand, place the same four decoys in every overlap. Then try disjoint overlaps. Keep all six counts fixed. Fill all eight regions of a Venn diagram, including the outside.
+
+Return `(minimum, maximum)` vote errors on `total` decoys. Assume compatible integer counts for `errors` (A, B, C) and `overlaps` (AB, AC, BC).
+
+```python
+def decoy_vote_bounds(total, errors, overlaps):
+    raise NotImplementedError
+
+
+assert decoy_vote_bounds(7, (3, 4, 5), (2, 2, 3)) == (3, 5), "Check errors by A alone."
+assert decoy_vote_bounds(6, (3, 4, 5), (2, 2, 3)) == (5, 5), "Fit everything into six rows."
+assert decoy_vote_bounds(9, (3, 4, 5), (1, 2, 2)) == (3, 5), "Respect the smallest overlap."
+assert decoy_vote_bounds(8, (2, 3, 4), (0, 0, 1)) == (1, 1), "Only B and C overlap."
+
+for errors, overlaps in [
+    ((3, 5, 5), (2, 2, 1)),
+    ((5, 3, 5), (2, 1, 2)),
+    ((5, 5, 3), (1, 2, 2)),
+]:
+    assert decoy_vote_bounds(10, errors, overlaps) == (3, 3), (
+        f"Check every single and pair-only count for {errors}, {overlaps}."
+    )
+
+print(decoy_vote_bounds(25, (10, 10, 10), (4, 4, 4)))
+```
+
+**Transfer.** On 16 new pairs, each description catches all highs and falsely flags four decoys. Each pair of descriptions shares one error. Can you choose now?
+
+<details><summary>Hint</summary>
+
+Subtract the triple count $t$ from each overlap to isolate that pair. How many times does summing the overlaps count a unanimous mistake?
+
+</details>
+
+<details><summary>Solution · Count a unanimous mistake once</summary>
+
+If all three err together $t$ times, A alone errs on $n_A-n_{AB}-n_{AC}+t$ decoys. With $n$ decoys, $E$ total errors and $S$ summed overlaps, $n-E+S-t$ escape all three alarms. Each integer $t$ keeping all eight counts nonnegative works. Summing overlaps counts unanimous errors three times, so the vote makes $S-2t$ errors.
+
+```python
+def decoy_vote_bounds(total, errors, overlaps):
+    a, b, c = errors
+    ab, ac, bc = overlaps
+    lo = max(0, ab + ac - a, ab + bc - b, ac + bc - c)
+    hi = min(ab, ac, bc, total - sum(errors) + sum(overlaps))
+    return sum(overlaps) - 2 * hi, sum(overlaps) - 2 * lo
+```
+
+Each pair is independent since $4/25=(10/25)^2$. Mutual independence would require $25(10/25)^3=1.6$ unanimous mistakes, impossible on this panel.
+
+| Overlaps | Each alone | Each pair alone | All three | None | Vote errors |
+|---|---:|---:|---:|---:|---:|
+| Identical | 6 | 0 | 4 | 3 | 4 |
+| Disjoint | 2 | 4 | 0 | 7 | 12 |
+
+Against A’s ten errors, voting **wins with four or loses with twelve**. One unanimous mistake gives a tie. On the new panel $t$ is zero or one, so voting wins with three errors or one.
+
+Keep predictions by caption ID. Inspect one failure, revise the description and retest on fresh nouns. Activation strength still needs its own error score.
+
+[MIT 6.1200J, Lecture 20, §2, p. 2](https://ocw.mit.edu/courses/6-1200j-mathematics-for-computer-science-spring-2024/mit6_1200j_s24_lec20.pdf#page=2) gives the tests for pairwise and mutual independence. The voting problem and bounds are our example.
 
 </details>
 
@@ -1388,6 +1615,134 @@ defines garbling by a stochastic matrix. The two coins and badge audit are our e
 
 </details>
 
+## W41 · Can a loop start over every pass and still match every answer?
+
+<a id="w41"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W41’s reset discussion. Keep `think`, `who_notices` and the
+comparisons with resets and separate blocks.
+
+Turn ARENA 14.7’s corridor into cards. Move right to the end.
+
+$$
+0\to1\to2\to3\to4\to4
+$$
+
+Each pass makes one **pointer jump**. Every card copies its destination’s
+arrow. Everyone reads before anyone writes. Run two passes carrying arrows
+forward, then two resetting to the original arrows before each pass.
+
+[Goodfire G37, Figure 9](https://www.goodfire.com/research/interpreting-inkling-2-mini)
+compares direct decoding with applying Inkling’s final block across the
+prefix. Our direct reader reports the arrows. Our invented **coda** makes
+one extra jump using the whole table.
+
+**Make a prediction first.** Compute all four outputs for card 0 by hand.
+Which reader separates the runs? Add $5\to0$. What about card 5?
+How would you expose a shortcut that always answers 4?
+
+For a NumPy vector of destination indices and a positive pass count,
+return four rows in order. Use direct carry, direct reset, coda carry
+and coda reset. Preserve the input.
+
+```python
+import numpy as np
+
+
+def arrow_lenses(arrows, passes):
+    raise NotImplementedError
+
+
+probe = np.array([3, 2, 4, 1, 0])
+two = [1, 4, 0, 2, 3]
+four = [4, 3, 1, 0, 2]
+np.testing.assert_array_equal(
+    arrow_lenses(probe, 1), [two, two, four, four],
+    err_msg="First passes agree. Read each old arrow before replacing any.",
+)
+np.testing.assert_array_equal(
+    arrow_lenses(probe, 3), [[2, 0, 3, 4, 1], two, [3, 2, 4, 1, 0], four],
+    err_msg="Reset before each pass, then let each coda read its own last pass.",
+)
+np.testing.assert_array_equal(probe, [3, 2, 4, 1, 0], err_msg="Keep the input intact.")
+
+# A trail ending at 3 shares the map with a separate two-card cycle.
+mixed = arrow_lenses(np.array([3, 5, 0, 3, 1, 2, 7, 6]), 2)
+np.testing.assert_array_equal(
+    mixed,
+    [[3, 3, 3, 3, 0, 3, 6, 7], [3, 2, 3, 3, 5, 0, 6, 7],
+     [3, 3, 3, 3, 3, 3, 6, 7], [3, 3, 3, 3, 0, 3, 6, 7]],
+    err_msg="Trace card 4 too. A fixed endpoint can coexist with a moving tail.",
+)
+
+extended = arrow_lenses(np.array([1, 2, 3, 4, 4, 0]), 2)
+# Match the cards to the mixed map, then undo the renaming on their destinations.
+rename = np.array([1, 5, 2, 0, 3, 4])
+np.testing.assert_array_equal(
+    extended, np.argsort(rename)[np.asarray(mixed, dtype=int)[:, rename]],
+    err_msg="Renaming cards and adding an unrelated cycle should preserve the walk.",
+)
+print(extended)
+```
+
+**Try it yourself.** Back on five cards, redirect $4\to1$, then try $4\to2$
+instead. Neither trail ends. Predict agreement at card 0 for each reader
+after two passes. Give an exact test using cycle length and distance to
+the cycle.
+
+<details><summary>Hint</summary>
+
+How far do two $s$-step arrows take you? Can you visit a card twice
+outside a cycle?
+
+</details>
+
+<details><summary>Solution · Count the steps the reader adds</summary>
+
+```python
+import numpy as np
+
+
+def arrow_lenses(arrows, passes):
+    carry = reset = arrows
+    for _ in range(passes):
+        carry = carry[carry]
+        reset = arrows[arrows]
+    return np.stack([carry, reset, carry[carry], reset[reset]])
+```
+
+Each jump doubles the step count. After two passes, direct carry and reset
+walk 4 and 2 steps. The coda takes those counts to 8 and 4. Both coda runs
+get all five original answers right. So would always guessing 4. Add
+$6\to7\to7$ beside the six cards and that guess fails twice.
+
+| Start | Direct carry | Direct reset | Coda carry | Coda reset |
+|---|---:|---:|---:|---:|
+| 0 | 4 | 2 | 4 | 4 |
+| 5 | 3 | 1 | 4 | 3 |
+
+Steps $a < b$ land together exactly when step $a$ has reached the cycle
+and its length divides $b-a$. Repeats occur only on cycles, a whole number
+of laps apart. With $4\to1$, only the coda’s gap of 4 spans a lap. With
+$4\to2$, neither gap is divisible by 3.
+
+For G37, swap one token’s state between passes. Compare both readers
+with and without the swap at the next pass on the same prefix. Coda
+agreement could hide an upstream change. Pointer jumping remains a toy
+assumption.
+
+[MIT 6.506, Lecture 2, PDF p. 30](https://jshun.csail.mit.edu/6506-f26/slides/lecture2.pdf#page=30)
+supplies synchronous pointer jumping. We added the coda and cycles.
+
+</details>
+
 ## W43 · Can changing the glove change the answer about the hat?
 
 <a id="w43"></a>
@@ -1825,6 +2180,242 @@ cover paired swaps. The bottle experiment is ours.
 
 </details>
 
+## W52 · Can two cache hits cost more than one?
+
+<a id="w52"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W52’s cache comparison. Keep the measured profile and cheaper baseline.
+
+[Goodfire G40, “Collecting activations”](https://www.goodfire.com/research/rakuten-sae-probes-for-pii-detection)
+feeds hidden states to one probe directly and another through a sparse autoencoder (SAE).
+Freeze both probes and flag fictional identifiers in unseen templates.
+
+In this invented schedule one slot beside the working buffer holds a whole chunk.
+Keep its states between probes for a hit. Otherwise replay the model to the same layer.
+
+| Chunk | Raw step | SAE step | Replay (ms) |
+|:---|---:|---:|---:|
+| A | 1 | 8 | 9 |
+| B | 2 | 3 | 4 |
+| C | 6 | 7 | 4 |
+
+Step numbers can tie. Finish all SAE reads before saving at that step.
+Assume free copies and separate deterministic replays.
+
+**Make a prediction first.** Which chunks maximize hits? Which minimize replay
+time? Calculate both times by hand. Swap only the SAE steps for A and B and repeat.
+
+Return minimum replay milliseconds for unsorted `(raw_step, sae_step, replay_ms)`
+triples with raw before SAE and nonnegative integer costs.
+Sort by SAE step. Explain the last choice without trying every subset.
+
+```python
+from bisect import bisect_right
+
+
+def minimum_replay_ms(chunks):
+    raise NotImplementedError
+
+
+assert minimum_replay_ms([]) == 0, "An empty trace costs nothing."
+assert minimum_replay_ms([(1, 5, 4), (2, 6, 9)]) == 4, "Pay only for the miss."
+assert minimum_replay_ms([(4, 6, 2), (1, 4, 3)]) == 0, "Reuse the slot at step 4."
+trial = [(2, 5, 6), (0, 2, 4), (1, 3, 8), (4, 7, 1)]
+assert minimum_replay_ms(trial) == 9, "Check which earlier savings can coexist with each hit."
+assert minimum_replay_ms([(0, 5, 8), (1, 5, 2), (5, 7, 8)]) == 2, (
+    "The first two chunks end together. Which one should you keep before the third?"
+)
+chain = [(8, 11, 5), (2, 9, 6), (0, 3, 5), (4, 6, 5)]
+assert minimum_replay_ms(chain) == 6, "At step 8, count all compatible earlier savings."
+
+for a_end, b_end in [(8, 3), (3, 8)]:
+    print(minimum_replay_ms([(1, a_end, 9), (2, b_end, 4), (6, 7, 4)]))
+```
+
+**Transfer.** Add D with steps 3 and 6 to the original schedule.
+Find the tie and the first integer cost that changes your plan.
+
+<details><summary>Hint</summary>
+
+Start from the cost of replaying every chunk.
+`bisect_right(ends, start)` counts sorted finish steps at or before `start`.
+
+</details>
+
+<details><summary>Solution · Count the work saved</summary>
+
+Saving B and C costs 9 ms in replays. Saving A costs **8 ms**.
+After the swap, A finishes before C starts. Saving both leaves **4 ms** for B.
+
+Let $F_j$ be the maximum saving on the first $j$ chunks in SAE order.
+Replay chunk $j$ and keep $F_{j-1}$. Cache it and all earlier hits must finish by
+its start. Those candidates form a prefix of length $p$. For replay cost $c_j$,
+$F_0=0$ and $F_j=\max(F_{j-1},F_p+c_j)$.
+
+```python
+from bisect import bisect_right
+
+
+def minimum_replay_ms(chunks):
+    ends = []
+    saved = [0]
+    for start, finish, cost in sorted(chunks, key=lambda row: row[1]):
+        p = bisect_right(ends, start)
+        saved.append(max(saved[-1], saved[p] + cost))
+        ends.append(finish)
+    return sum(cost for _, _, cost in chunks) - saved[-1]
+
+
+assert minimum_replay_ms([(1, 8, 9), (2, 3, 4), (6, 7, 4)]) == 8, "Sort by SAE step."
+assert minimum_replay_ms([(1, 8, 9), (2, 3, 4), (6, 7, 4), (3, 6, 2)]) == 9, (
+    "Trace the compatible prefix before C. Can two earlier hits both contribute?"
+)
+```
+
+At replay cost $t$ for D, keeping A costs $8+t$ ms.
+B, D and C fit back to back and cost 9 ms. The plans tie at $t=1$ ms.
+Three hits first win at **$t=2$ ms**. With free ordering, run both probes
+immediately to eliminate replays.
+
+Match revision, layer, prompts and dtype as in 1.6. Check each probe’s token
+decisions against its own full-cache run. Even perfect agreement won’t let you
+patch B’s discarded identifier state into A later without replay.
+Measure runtime, throughput and peak memory at matched batch and context.
+Include copy time.
+
+[UW CSE 417, Weighted Interval Scheduling, §§2–2.1](https://courses.cs.washington.edu/courses/cse417/25au/readings/weighted_interval_scheduling.html)
+supplies the recurrence. We invented the schedule and costs.
+
+</details>
+
+## W54 · Can a losing baseline change which forecast you choose?
+
+<a id="w54"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W54’s baseline comparison. Keep the dated prediction, strongest
+later test and revision in your 10.2 critique.
+
+In [Anthropic A50](https://transformer-circuits.pub/2025/october-update/index.html),
+the same eye feature responds to ASCII `@` and SVG circles given enough context.
+Our invented January essay forecasts the probability that activation exceeds
+a fixed threshold at each marked eye. March’s report omits one result.
+
+| Forecast | ASCII @ after forehead | SVG circle before outline | SVG ellipse after one ear |
+|---|---:|---:|---:|
+| A | 0.8 | 0.2 | 0.8 |
+| B | 0.7 | 0.3 | 0.7 |
+| C · code order alone (appendix) | 0.6 | 0.4 | 0.3 |
+| March outcome | 1 | 0 | ? |
+
+Choose one row. Loss is mean squared probability error over three drawings.
+**Regret** is extra loss over the best whole row given the same outcomes.
+Minimize the worst regret across possible completions.
+
+**Make a prediction first.** Will recovering C change your pick?
+Compute both possible losses by hand. Multiply by 300 to get integers.
+Compare A and B alone, then include C.
+
+For $m$ rows and $n$ drawings, return a vector of unscaled worst regrets
+in $O(m^2n)$ time. Outcomes are 0, 1 or `None`. Allow every combination of
+missing bits without enumerating them.
+
+```python
+import numpy as np
+
+
+def forecast_regrets(forecasts, outcomes):
+    raise NotImplementedError
+
+
+np.testing.assert_allclose(
+    forecast_regrets([[1, 0], [0, 1], [.5, .5]], [1, 1]), [.25, .25, 0],
+    err_msg="Use a single rival across drawings. Average before picking the rival.",
+)
+np.testing.assert_allclose(
+    forecast_regrets([[.9], [.7]], [None]), [.32, .08],
+    err_msg="Each rival faces the same outcome as the row you are scoring.",
+)
+np.testing.assert_allclose(
+    forecast_regrets([[0, 1, .75], [1, 0, .25]], [None, None, 0]), [5/6, .5],
+    err_msg="Missing bits can differ. Keep the observed zero in the average.",
+)
+np.testing.assert_allclose(
+    forecast_regrets([[0, .7], [.4, 1], [.7, 1]], [None, 1]), [.5, .135, .2],
+    err_msg="For the middle row, which bit hurts most against each rival?",
+)
+
+rows = [[.8, .2, .8], [.7, .3, .7], [.6, .4, .3]]
+for count in (2, 3):
+    regrets = forecast_regrets(rows[:count], [1, 0, None])
+    print(count, np.round(300 * np.asarray(regrets), 4))
+```
+
+**Transfer.** After seeing March’s results, a reviewer changes C’s last probability to $q$.
+Where in $[0.3,0.6]$ do A and B tie on worst regret? Which version counts?
+
+<details><summary>Hint</summary>
+
+Maximize over rivals and completions in either order.
+Which bit maximizes $(p-y)^2-(r-y)^2$ when $p < r$?
+
+</details>
+
+<details><summary>Solution · Compare whole forecasts on the same drawings</summary>
+
+For outcomes 0 and 1, scaled losses are A $(72,12)$, B $(67,27)$
+and C $(41,81)$. A starts at $4+4$ and adds 64 or 4.
+
+With A and B, subtract $(67,12)$ to get worst regrets **5 and 15**.
+C lowers the first benchmark to 41. Worst regrets become **31, 26 and 69**.
+B minimizes regret yet wins neither test. The missing ellipse result
+determines who actually wins, C on 0 or A on 1.
+
+Subtracting minimum loss maximizes the gap. Swap the maxima,
+$\max_y\max_r(L_p-L_r)=\max_r\max_y(L_p-L_r)$.
+Against rival $r$, the gap per drawing is $(p-r)(p+r-2y)$.
+Set each missing $y$ to 1 when $p < r$, otherwise 0.
+These choices can hold together. Maximize the mean gap across rivals,
+including the row itself.
+
+```python
+import numpy as np
+
+
+def forecast_regrets(forecasts, outcomes):
+    p = np.asarray(forecasts, dtype=float)
+    y = np.asarray(outcomes, dtype=float)
+    worst = np.zeros(len(p))
+    for rival in p:
+        completed = np.where(np.isnan(y), p < rival, y)
+        excess = (p - completed)**2 - (rival - completed)**2
+        worst = np.maximum(worst, excess.mean(axis=1))
+    return worst
+```
+
+C’s first loss becomes $32+100q^2$. A still wins on 1.
+The worst regrets $\max(5,40-100q^2)$ and $\max(15,35-100q^2)$
+tie at **0.5**. Keep January’s 0.3 in the comparison. Label the change
+as a revision and test it on fresh drawings.
+
+[Cornell CS 5846, Minimax Regret, slides 13–17](https://www.cs.cornell.edu/courses/cs5846/2021sp/cs576wk1.pdf#page=13)
+shows how adding an option can reverse a choice. The forecasts and missing outcome are ours.
+
+</details>
+
 ## W56 · Does your correction work for a new coffee shop?
 
 <a id="w56"></a>
@@ -1991,6 +2582,128 @@ The first check plus the cheaper choice in each branch costs **59 minutes** ($10
 Repeating the bit keeps all 36 false warnings. The frozen policy costs $4(4)+2(36)+13=101$. Skip both checks if you know this. Before escalating, measure second-warning rates by correctness and first outcome. Verify reviewers can still intervene.
 
 [McGill ECSE 506, §25.1 on sequential hypothesis testing](https://adityam.github.io/stochastic-control/pomdps/sequential-hypothesis.html) supplies the finite-horizon recursion. The label costs and repeated warning are our example.
+
+</details>
+
+## W59 · Can one replay settle which order gives higher recall?
+
+<a id="w59"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W59’s voucher pairing discussion. Keep the three rates and forecast
+comparison at W58’s cut-off.
+
+Shuffling can change W59’s discount. Fix €5 off **before** sorting
+distinct prices ascending (A) or descending (B).
+
+Reuse deterministic runs on six invented bills. `C` and `M` mean a wrong total
+caught or missed. `R` means right. At `?` the discount differed from €5.
+Allow any combination of missing outcomes.
+
+| Items | 2 | 2 | 3 | 3 | 4 | 4 |
+|---|---|---|---|---|---|---|
+| A | C | ? | M | R | C | ? |
+| B | ? | M | C | M | ? | M |
+
+**Make a prediction first.** Calculate recall B minus A by hand on complete
+pairs. Can the sign reverse with equal weights on all six bills?
+
+Recall $r$ is catches divided by errors. Score catches $1-r$, misses $-r$
+and right answers zero. Why must the weighted sum vanish? Bound each unknown.
+Given two strings and nonnegative weights, return minimum and maximum gaps.
+Each order has a known error with positive weight.
+
+```python
+import numpy as np
+
+
+def voucher_recall_gap(a, b, weights):
+    raise NotImplementedError
+
+
+np.testing.assert_allclose(
+    voucher_recall_gap("MCR", "CMR", [1, 3, 200]), [-.5, -.5],
+    err_msg="Use B minus A and leave right answers out of recall."
+)
+np.testing.assert_allclose(
+    voucher_recall_gap("C?RM", "RMC?", [1, 2, 4, 0]), [-1/3, 1/3],
+    err_msg="Keep either known answer even when its partner is missing."
+)
+np.testing.assert_allclose(
+    voucher_recall_gap("M?CR", "C??M", [.5, 1.5, 1, 1]), [-17/24, 5/12],
+    err_msg="One bill can have two missing answers. Keep fractional weights."
+)
+np.testing.assert_allclose(
+    voucher_recall_gap("CR", "M?", [2, 1]), [-1, -2/3],
+    err_msg="A is right on bill two. B can still make a caught error. How close can B get?"
+)
+
+print(np.round(voucher_recall_gap("C?MRC?", "?MCM?M", [1] * 6), 4))
+```
+
+**Control.** Replay B on bill five at €5. It misses. Is the sign settled?
+Try vouchers at the station with weights `[9,9,1,1,0,0]`.
+
+**Transfer.** Adapt [Anthropic A27’s raw versus SAE comparison](https://transformer-circuits.pub/2024/features-as-classifiers/index.html)
+to your [L2 · LatentLens](https://proceedings.mlr.press/v306/krojer26a.html)
+desk photo. Each toy probe flags two of three known strict local mismatches.
+Of two unjudged descriptions, raw flags both and SAE neither. Bound raw minus SAE recall.
+What changes if SAE also flags the first unjudged description?
+
+<details><summary>Hint</summary>
+
+Which endpoint for A minimizes the gap?
+
+</details>
+
+<details><summary>Solution · Keep the bills that lost a partner</summary>
+
+Matching on the order-dependent discount leaves only three-item bills.
+B wins $1/2$ to $0/1$.
+
+With weights $c,m,u$ for catches, misses and unknowns, the score sums to
+catches minus $r$ times errors, zero by definition. Its extremes bracket zero.
+
+$$
+c-r(c+m+u)\le 0\le c+u-r(c+m+u).
+$$
+
+All misses or all catches attain the endpoints.
+
+```python
+import numpy as np
+
+
+def voucher_recall_gap(a, b, weights):
+    rows = np.array([list(a), list(b)])
+    w = np.asarray(weights, dtype=float)
+    caught = (rows == "C") @ w
+    missing = (rows == "?") @ w
+    possible_errors = (rows != "R") @ w
+    low = caught / possible_errors
+    high = (caught + missing) / possible_errors
+    return low[1] - high[0], high[1] - low[0]
+```
+
+At home A spans $2/5$ to $4/5$, B $1/6$ to $3/6$, giving
+$-19/30$ to $1/10$. After replay B reaches at most $2/6$, **below A’s
+minimum**. Bill five has zero station weight. B can still
+win $1/2$ to $9/19$ or lose $1/20$ to $18/19$.
+
+Orders can make different errors. Both probes share mismatch bits $x,y$
+for the unjudged descriptions. Raw’s advantage is $(x+y)/(3+x+y)$, from
+zero to $2/5$. If both flag the first, $x$ cancels in the numerator.
+The gap $y/(3+x+y)$ can be $0,1/5,1/4$. It peaks when only the second mismatches.
+Test misleading history separately in 12.5.
+
+[MIT 14.385, lecture 12, Example 1, p. 7](https://ocw.mit.edu/courses/14-385-nonlinear-econometric-analysis-fall-2007/664aaa38a886e642327a06ba00f9b04c_lecture12.pdf#page=7)
+bounds a mean by averaging interval endpoints. The recall argument and bills are ours.
 
 </details>
 
