@@ -1058,7 +1058,7 @@ if MAIN:
 
 if MAIN:
     if RUN_REAL:
-        INIT_STRENGTHS = (0.15, 0.2)
+        INIT_STRENGTHS = (0.15,)
         shared_points = []
         for strength in INIT_STRENGTHS:
             for seed in SEEDS:

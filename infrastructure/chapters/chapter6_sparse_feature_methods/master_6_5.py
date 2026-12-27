@@ -2625,7 +2625,7 @@ then can't come out any other way. It would tell you nothing about how much spre
 independent starts the control can fail, which is what makes it worth running.
 </details>
 
-**Make a prediction first:** now plant the feature at strengths 0.15 and 0.2 in model B of the identical pair and train from a shared start. Will the
+**Make a prediction first:** now plant the feature at strength 0.15 in model B of the identical pair and train from a shared start. Will the
 feature be found as often as from independent starts? When a latent does track it, will its ratio be as high?
 '''
 
@@ -2635,7 +2635,7 @@ feature be found as often as from independent starts? When a latent does track i
 
 if MAIN:
     if RUN_REAL:
-        INIT_STRENGTHS = (0.15, 0.2)
+        INIT_STRENGTHS = (0.15,)
         shared_points = []
         for strength in INIT_STRENGTHS:
             for seed in SEEDS:
@@ -2662,8 +2662,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The two starts agree. At both strengths all three seeds find the feature from either start, with correlations above 0.9 and ratios FILL_INITR.
-On this pair, at these strengths, the choice of start doesn't decide whether a model-specific feature is found.
+The two starts agree. All three seeds find the feature from either start, with correlations above 0.9 and ratios FILL_INITR.
+On this pair, at this strength, the choice of start doesn't decide whether a model-specific feature is found.
 
 It does decide what your *control* can tell you. From a shared start, two identical models give a perfect spike at 0.5 by construction, and any spread in the
 real pair then looks like a discovery. That is why the lesson starts its decoders independently.
