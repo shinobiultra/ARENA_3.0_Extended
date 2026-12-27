@@ -1373,3 +1373,134 @@ if MAIN:
     print("Constrained weighted regression, NumPy network predictions, and the author imputer agree.")
 
 # %%
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # ranking, lowest to highest
+    "Q3": "",  # a to e
+    "Q4": "",  # a to e
+    "Q5": "",  # a to e
+}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz({
+    "Q1": Interval("d", points=3),
+    "Q2": Ranking("B < D < A < C"),
+    "Q3": Interval("a", points=3),
+    "Q4": Interval("b", points=4),
+    "Q5": Interval("e", points=4),
+})
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    m = 2
+    pairs = np.array(list(itertools.product([0, 1], repeat=m)))
+    first_mean = (1 + 2 * pairs).mean(axis=1)
+    next_mean = (4 * pairs).mean(axis=1)
+    print(f"Expected credit with {m} draw(s): {(first_mean**2 - next_mean**2).mean():.3f}")
+
+# %%
+
+if MAIN:
+    # Q1. Use the same bit order as the XOR exercise.
+    masks = coalition_masks(3)
+    solved = masks[:, 1] & (masks[:, 0] | masks[:, 2])
+    spare = exact_shapley(0.25 * solved.double())
+    print("Q1  Bits 0, 1, 2", spare.numpy().round(6))
+
+    # Q2. Compare the two models under both restrictions.
+    quiz_cov = t.tensor([[1.0, -0.8], [-0.8, 1.0]], dtype=t.float64)
+    quiz_truth = t.tensor([1.0, 0.0], dtype=t.float64)
+    quiz_wrong = t.tensor([1.0, 0.5], dtype=t.float64)
+    sensor_scores = {}
+    for label, model, conditional in [
+        ("A", quiz_wrong, True), ("B", quiz_wrong, False), ("C", quiz_truth, True), ("D", quiz_truth, False)
+    ]:
+        game = gaussian_game(quiz_cov, quiz_truth, model, conditional)["game"]
+        sensor_scores[label] = exact_shapley(game)[1].item()
+    print("Q2  X1 scores", {k: round(v, 4) for k, v in sensor_scores.items()})
+
+    # Q3. Enumerate the paired draws and use the same loss game as in Part 1.
+    draws = t.tensor(list(itertools.product([0.0, 1.0], repeat=2)), dtype=t.float64)
+    before, after = (1 + 2 * draws).mean(1), (4 * draws).mean(1)
+    paired = loss_game(t.stack([before, after], dim=1), t.zeros_like(before))[:, 1]
+    print("Q3  Credits and mean", paired.tolist(), paired.mean().item())
+
+    # Q4 and Q5. Only change the targets on the 153 explanation rows.
+    def midpoint_scores(p):
+        midpoint = (p[:, 0] + p[:, -1]) / 2
+        return exact_shapley(loss_game(p, midpoint).mean(0))
+
+
+    original_gains, distances, halfway, tied_positive = [], [], [], []
+    for fit, result in zip(prepared["models"][:3], prepared["explanations"][:3], strict=True):
+        p, y = result["predictions"], prepared["explain_y"]
+        original_gains.append(result["sage"].sum().item())
+        distances.append((p[:, -1] - p[:, 0]).square().mean().item())
+        half_scores = exact_shapley(loss_game(p, (y + p[:, 0]) / 2).mean(0))
+        halfway.append(half_scores.sum().item())
+        mid_scores = midpoint_scores(p)
+        tied_positive.append(mid_scores.clamp_min(0).sum().item())
+        print(f"Seed {fit['seed']}   Q4 sum {halfway[-1]:.4f}   Q5 positive {tied_positive[-1]:.4f}   net {mid_scores.sum():.2e}")
+        print("  Q5 scores in feature order", mid_scores.numpy().round(2))
+        assert abs(mid_scores.sum().item()) < 1e-9
+    np.testing.assert_allclose(halfway, (np.array(original_gains) - distances) / 2, atol=1e-9)
+    ridge_mass = midpoint_scores(prepared["explanations"][-1]["predictions"]).clamp_min(0).sum().item()
+    assert ridge_mass < 1e-9
+    print(f"Q4  Original gain {np.mean(original_gains):.4f}   squared distance {np.mean(distances):.4f}")
+    print(f"Q5  Ridge positive credit {ridge_mass:.2e}")
+
+    fig = plt.figure(figsize=(13, 6), layout="constrained")
+    grid = fig.add_gridspec(2, 6)
+    axes = [fig.add_subplot(grid[0, :3]), fig.add_subplot(grid[0, 3:])]
+    axes += [fig.add_subplot(grid[1, k : k + 2]) for k in (0, 2, 4)]
+
+
+    def sage_quiz_bars(ax, title, labels, values, units, colors):
+        bars = ax.barh(labels, values, color=colors, height=0.57)
+        ax.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
+        ax.axvline(0, color="#263746", lw=0.8)
+        ax.invert_yaxis()
+        low, high = min(0, *values), max(0, *values)
+        pad = 0.39 * float(high - low)
+        ax.set_xlim(float(low) - pad if low < 0 else 0, float(high) + pad)
+        ax.margins(y=0.14)
+        ax.set(title=title, xlabel=units)
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", alpha=0.18)
+
+
+    sage_quiz_bars(axes[0], "Q1 · Who completes XOR?", ["Original bit 1", "Bit 1 now", "Each copy"],
+                   [xor_sage[1], spare[1], spare[0]], "SAGE", [GRAY, BLUE, BLUE])
+    sage_quiz_bars(axes[1], "Q2 · Same sensor, different roles", ["A · conditional", "B · marginal", "C · optimal, conditional", "D · optimal, marginal"],
+                   list(sensor_scores.values()), "SAGE of X₁", [BLUE, BLUE, GRAY, GRAY])
+    sage_quiz_bars(axes[2], "Q3 · Sampling bias", ["Full donors", "Two draws"],
+                   [0, paired.mean()], "Mean loss reduction", [GRAY, BLUE])
+    sage_quiz_bars(axes[3], "Q4 · Move the target", ["Measured", "Halfway"],
+                   [np.mean(original_gains), np.mean(halfway)], "Total SAGE (MPa²)", [GRAY, BLUE])
+    sage_quiz_bars(axes[4], "Q5 · Tied endpoints", ["Ridge", "Networks"],
+                   [ridge_mass, np.mean(tied_positive)], "Positive SAGE (MPa²)", [GRAY, BLUE])
+    fig.suptitle("SAGE under five changes    ·    Blue shows the changed setting, grey the comparison", fontsize=14)
+    plt.show()
+
+    edges = {"Q1": [0.03, 0.07, 0.145, 0.21], "Q3": [-1, -0.2, 0.2, 1],
+             "Q4": [-70, -10, 10, 70], "Q5": [1e-6, 0.01, 1, 10]}
+    measured = {"Q1": spare[1].item(), "Q3": paired.mean().item(), "Q4": np.mean(halfway), "Q5": np.mean(tied_positive)}
+    for name, value in measured.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[name])]
+        print(f"{name}  {value:.6f}  {letter}")
+        assert math.isfinite(value) and letter == quiz.questions[name].key, name
+    ordering = Ranking.from_values(sensor_scores, eps=0.01)
+    print("Q2 ", ordering.key_text)
+    assert ordering.grade(quiz.questions["Q2"].key_text)[0] == ordering.out_of
+    print("The written key matches all five runs.")
+
+# %%

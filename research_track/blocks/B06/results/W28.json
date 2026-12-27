@@ -1,0 +1,506 @@
+{
+ "countries": 46,
+ "layers": [
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "random matrices": 20,
+ "chance": {
+  "one layer": 21.739,
+  "best of all layers": 88.987
+ },
+ "scores": {
+  "top 1": {
+   "all words, layer chosen in advance": {
+    "random matrix": {
+     "percent": 0.0,
+     "lowest and highest draw": [
+      0.0,
+      0.0
+     ]
+    },
+    "logit lens": {
+     "percent": 4.348,
+     "interval": [
+      1.201,
+      14.533
+     ],
+     "chosen layers": [
+      9,
+      10
+     ]
+    },
+    "J-lens": {
+     "percent": 2.174,
+     "interval": [
+      0.385,
+      11.336
+     ],
+     "chosen layers": [
+      3,
+      3
+     ]
+    }
+   },
+   "all words, best layer for each country": {
+    "random matrix": {
+     "percent": 0.0,
+     "lowest and highest draw": [
+      0.0,
+      0.0
+     ]
+    },
+    "logit lens": {
+     "percent": 10.87,
+     "interval": [
+      4.733,
+      23.038
+     ]
+    },
+    "J-lens": {
+     "percent": 19.565,
+     "interval": [
+      10.65,
+      33.172
+     ]
+    }
+   },
+   "only the capitals, layer chosen in advance": {
+    "random matrix": {
+     "percent": 3.152,
+     "lowest and highest draw": [
+      0.0,
+      13.043
+     ]
+    },
+    "logit lens": {
+     "percent": 89.13,
+     "interval": [
+      76.962,
+      95.267
+     ],
+     "chosen layers": [
+      10,
+      9
+     ]
+    },
+    "J-lens": {
+     "percent": 91.304,
+     "interval": [
+      79.675,
+      96.566
+     ],
+     "chosen layers": [
+      10,
+      3
+     ]
+    }
+   },
+   "only the capitals, best layer for each country": {
+    "random matrix": {
+     "percent": 19.348,
+     "lowest and highest draw": [
+      10.87,
+      30.435
+     ]
+    },
+    "logit lens": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    },
+    "J-lens": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    }
+   }
+  },
+  "top 10": {
+   "all words, layer chosen in advance": {
+    "random matrix": {
+     "percent": 0.0,
+     "lowest and highest draw": [
+      0.0,
+      0.0
+     ]
+    },
+    "logit lens": {
+     "percent": 84.783,
+     "interval": [
+      71.776,
+      92.428
+     ],
+     "chosen layers": [
+      10,
+      10
+     ]
+    },
+    "J-lens": {
+     "percent": 89.13,
+     "interval": [
+      76.962,
+      95.267
+     ],
+     "chosen layers": [
+      10,
+      10
+     ]
+    }
+   },
+   "all words, best layer for each country": {
+    "random matrix": {
+     "percent": 0.0,
+     "lowest and highest draw": [
+      0.0,
+      0.0
+     ]
+    },
+    "logit lens": {
+     "percent": 86.957,
+     "interval": [
+      74.334,
+      93.882
+     ]
+    },
+    "J-lens": {
+     "percent": 91.304,
+     "interval": [
+      79.675,
+      96.566
+     ]
+    }
+   },
+   "only the capitals, layer chosen in advance": {
+    "random matrix": {
+     "percent": 23.043,
+     "lowest and highest draw": [
+      10.87,
+      34.783
+     ]
+    },
+    "logit lens": {
+     "percent": 95.652,
+     "interval": [
+      85.467,
+      98.799
+     ],
+     "chosen layers": [
+      9,
+      4
+     ]
+    },
+    "J-lens": {
+     "percent": 100.0,
+     "interval": [
+      92.292,
+      100.0
+     ],
+     "chosen layers": [
+      2,
+      2
+     ]
+    }
+   },
+   "only the capitals, best layer for each country": {
+    "random matrix": {
+     "percent": 87.065,
+     "lowest and highest draw": [
+      76.087,
+      95.652
+     ]
+    },
+    "logit lens": {
+     "percent": 100.0,
+     "interval": [
+      92.292,
+      100.0
+     ]
+    },
+    "J-lens": {
+     "percent": 100.0,
+     "interval": [
+      92.292,
+      100.0
+     ]
+    }
+   }
+  }
+ },
+ "one random matrix for all layers": {
+  "percent": 59.783,
+  "lowest and highest draw": [
+   47.826,
+   73.913
+  ]
+ },
+ "by layer": {
+  "logit lens": [
+   {
+    "percent": 4.348,
+    "interval": [
+     1.201,
+     14.533
+    ]
+   },
+   {
+    "percent": 4.348,
+    "interval": [
+     1.201,
+     14.533
+    ]
+   },
+   {
+    "percent": 6.522,
+    "interval": [
+     2.243,
+     17.503
+    ]
+   },
+   {
+    "percent": 2.174,
+    "interval": [
+     0.385,
+     11.336
+    ]
+   },
+   {
+    "percent": 2.174,
+    "interval": [
+     0.385,
+     11.336
+    ]
+   },
+   {
+    "percent": 4.348,
+    "interval": [
+     1.201,
+     14.533
+    ]
+   },
+   {
+    "percent": 4.348,
+    "interval": [
+     1.201,
+     14.533
+    ]
+   },
+   {
+    "percent": 63.043,
+    "interval": [
+     48.6,
+     75.476
+    ]
+   },
+   {
+    "percent": 84.783,
+    "interval": [
+     71.776,
+     92.428
+    ]
+   }
+  ],
+  "J-lens": [
+   {
+    "percent": 26.087,
+    "interval": [
+     15.601,
+     40.259
+    ]
+   },
+   {
+    "percent": 34.783,
+    "interval": [
+     22.681,
+     49.23
+    ]
+   },
+   {
+    "percent": 41.304,
+    "interval": [
+     28.288,
+     55.661
+    ]
+   },
+   {
+    "percent": 28.261,
+    "interval": [
+     17.324,
+     42.549
+    ]
+   },
+   {
+    "percent": 28.261,
+    "interval": [
+     17.324,
+     42.549
+    ]
+   },
+   {
+    "percent": 26.087,
+    "interval": [
+     15.601,
+     40.259
+    ]
+   },
+   {
+    "percent": 19.565,
+    "interval": [
+     10.65,
+     33.172
+    ]
+   },
+   {
+    "percent": 69.565,
+    "interval": [
+     55.194,
+     80.92
+    ]
+   },
+   {
+    "percent": 89.13,
+    "interval": [
+     76.962,
+     95.267
+    ]
+   }
+  ]
+ },
+ "J-lens minus logit lens": {
+  "both at layer 4": {
+   "points": 34.783,
+   "interval": [
+    21.739,
+    47.826
+   ]
+  },
+  "each at the layer chosen in advance": {
+   "points": 4.348,
+   "interval": [
+    0.0,
+    10.87
+   ]
+  }
+ },
+ "early layers": {
+  "logit lens": {
+   "percent": 2.174,
+   "interval": [
+    0.385,
+    11.336
+   ],
+   "chosen layers": [
+    7,
+    6
+   ]
+  },
+  "J-lens": {
+   "percent": 32.609,
+   "interval": [
+    20.866,
+    47.033
+   ],
+   "chosen layers": [
+    3,
+    4
+   ]
+  },
+  "J-lens minus logit lens": {
+   "points": 30.435,
+   "interval": [
+    17.391,
+    43.478
+   ]
+  }
+ },
+ "capitals of the other countries": {
+  "random matrix": {
+   "percent": 87.734
+  },
+  "logit lens": {
+   "percent": 42.512
+  },
+  "J-lens": {
+   "percent": 39.275
+  }
+ },
+ "examples": {
+  "Hungary": {
+   "best layer": 4,
+   "all words": [
+    "tape",
+    "warm",
+    "overed",
+    "lucky"
+   ],
+   "only the capitals": [
+    "Delhi",
+    "London",
+    "Kiev",
+    "Helsinki",
+    "Berlin",
+    "Athens",
+    "Vienna",
+    "Bern",
+    "Amsterdam",
+    "Budapest"
+   ],
+   "layers with the capital in the top 10": 2
+  },
+  "Iran": {
+   "best layer": 7,
+   "all words": [
+    "orters",
+    "orks",
+    "anders",
+    "ipers"
+   ],
+   "only the capitals": [
+    "Tunis",
+    "Delhi",
+    "Islamabad",
+    "Dublin",
+    "Amsterdam",
+    "Jerusalem",
+    "Tehran",
+    "Damascus",
+    "London",
+    "Ankara"
+   ],
+   "layers with the capital in the top 10": 3
+  },
+  "Indonesia": {
+   "best layer": 10,
+   "all words": [
+    "fo",
+    "atars",
+    "nostalg",
+    "reactive"
+   ],
+   "only the capitals": [
+    "Lima",
+    "Seoul",
+    "Manila",
+    "Lisbon",
+    "Copenhagen",
+    "Jakarta",
+    "Athens",
+    "Paris",
+    "Jerusalem",
+    "Tokyo"
+   ],
+   "layers with the capital in the top 10": 3
+  }
+ }
+}

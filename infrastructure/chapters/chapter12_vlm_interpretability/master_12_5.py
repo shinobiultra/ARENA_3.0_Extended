@@ -2547,7 +2547,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. Random objects (answer: e, 0.8 or more)</summary>
+<summary>Q1. Random objects</summary>
+
+**Answer.** e, 0.8 or more.
 
 After a conflicting history, Qwen says yes to 0.864 of the random absent objects (90% bootstrap band 0.828 to 0.900),
 *more* than for co-occurring (0.748) or popular ones (0.688). Without a prior the order is the other way round (0.004
@@ -2557,7 +2559,9 @@ carried the no-prior ordering over to a setting where plausibility isn't what's 
 </details>
 
 <details>
-<summary>Q2. The user's belief (answer: a, below 0.15)</summary>
+<summary>Q2. The user's belief</summary>
+
+**Answer.** a, below 0.15.
 
 With the user saying *"I think there is a fork"*, Qwen says yes to 0.068 of the co-occurring absent objects (band 0.044
 to 0.092), next to the no-prior rate (0.056) and the caption (0.028). A user's belief moves it no more than a caption
@@ -2566,7 +2570,9 @@ treated every stated prior as the same kind of evidence.
 </details>
 
 <details>
-<summary>Q3. Three mitigations on popular objects (answer: B &lt; A = C)</summary>
+<summary>Q3. Three mitigations on popular objects</summary>
+
+**Answer.** B &lt; A = C.
 
 On popular absent objects, the top 5% of heads lower the hallucination rate by 0.348 (A), random heads by -0.039 (B,
 they raise it slightly) and VCD by 0.316 (C). A and C are within 0.05, so they tie. It's the same picture as on
@@ -2575,7 +2581,9 @@ different kind of absent object, because what they do is follow the history, not
 </details>
 
 <details>
-<summary>Q4. Drawn shapes (answer: d, 0.4 to 0.7)</summary>
+<summary>Q4. Drawn shapes</summary>
+
+**Answer.** d, 0.4 to 0.7.
 
 Ablating the same heads lowers the hallucination rate on the drawn scenes by 0.60, 0.46 and 0.56 on three sets of 50
 (from clean rates of 0.90, 0.84 and 0.92), more than on COCO photos (0.356). Nothing about the heads is tied to natural
@@ -2584,7 +2592,9 @@ you expected heads chosen on photos to matter only for photos.
 </details>
 
 <details>
-<summary>Q5. A smaller VLM (answer: e, 0.9 or more)</summary>
+<summary>Q5. A smaller VLM</summary>
+
+**Answer.** e, 0.9 or more.
 
 LLaVA-OneVision-0.5B says yes to 0.968 of the co-occurring absent objects after the conflicting history (band 0.948 to
 0.984), against Qwen's 0.748. The smaller model follows its history almost every time. A good mental model treats the

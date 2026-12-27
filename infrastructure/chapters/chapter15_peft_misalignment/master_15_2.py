@@ -914,6 +914,7 @@ Implement `extract_target_update_matrix(model, base_weights, target_modules)`. F
 Return the updates stacked along the output dimension, as a float32 CPU tensor.
 
 Then implement `summarize_spectrum(update)`, returning the singular values (descending), the effective rank defined above, and the Frobenius norm of the update. Do the SVD in float64.
+If the update is zero, there's no energy to normalise. By convention, report an effective rank of 0 because the update uses no directions.
 '''
 
 # ! CELL TYPE: code
@@ -961,6 +962,8 @@ def summarize_spectrum(update: t.Tensor) -> SpectrumMetrics:
     # END EXERCISE
     # SOLUTION
     singular = t.linalg.svdvals(update.double())
+    if not singular.any():
+        return SpectrumMetrics(singular.tolist(), 0.0, 0.0)
     p = singular.square() / singular.square().sum()
     effective_rank = t.exp(-t.special.xlogy(p, p).sum()).item()
     return SpectrumMetrics(singular.tolist(), effective_rank, update.double().norm().item())
@@ -1082,6 +1085,7 @@ r'''
 Implement `capture_last_hidden(model, tokenizer, examples, layer)`: register a forward hook on `model.transformer.h[layer]`, run the prompts through the model, and return the block's output at the last position, shape `(n, d_model)`. A GPT-Neo block returns a tuple whose first element is the hidden state. Remove the hook even if the forward pass fails.
 
 Then implement `dominant_activation_drift(base_hidden, tuned_hidden)`: the top right singular vector of the **uncentred** drift, with its sign chosen so that it points along the mean drift, and the share of the drift energy along it.
+If every activation stayed the same, raise `ValueError`. There's no direction to ablate and the energy share would be $0/0$. Watch out for two prompts that moved equally far in opposite directions. Their mean drift is zero, but they still share a direction.
 '''
 
 # ! CELL TYPE: code
@@ -1124,11 +1128,14 @@ def dominant_activation_drift(base_hidden: t.Tensor, tuned_hidden: t.Tensor) -> 
     # END EXERCISE
     # SOLUTION
     drift = (tuned_hidden - base_hidden).float()
+    if not drift.any():
+        raise ValueError("Zero drift has no dominant direction or energy share.")
     _, singular, vh = t.linalg.svd(drift, full_matrices=False)
     direction = vh[0]
     if t.dot(direction, drift.mean(0)) < 0:
         direction = -direction
-    return DriftMetrics(direction, (singular[0].square() / singular.square().sum()).item())
+    energy = singular.double().square()
+    return DriftMetrics(direction, (energy[0] / energy.sum()).item())
     # END SOLUTION
 
 
@@ -1150,6 +1157,7 @@ r'''
 </details>
 
 Now compute, for every run, the dominant direction on the training prompts, and how much of the **held-out** drift lies along it: $\|D_{\text{held-out}}\, v\|^2 / \|D_{\text{held-out}}\|_F^2$.
+This share needs both a nonzero direction and nonzero held-out drift.
 '''
 
 # ! CELL TYPE: code
@@ -1158,9 +1166,13 @@ Now compute, for every run, the dominant direction on the training prompts, and 
 
 def drift_share_along(base_hidden: t.Tensor, tuned_hidden: t.Tensor, direction: t.Tensor) -> float:
     """The share of the drift energy (uncentred) that lies along `direction`."""
-    drift = (tuned_hidden - base_hidden).float()
-    unit = direction.to(drift.device) / direction.norm()
-    return ((drift @ unit).square().sum() / drift.square().sum()).item()
+    drift = (tuned_hidden - base_hidden).double()
+    direction = direction.to(drift)
+    norm, energy = direction.norm(), drift.square().sum()
+    if norm == 0 or energy == 0:
+        raise ValueError("A drift share needs a nonzero direction and nonzero drift.")
+    unit = direction / norm
+    return ((drift @ unit).square().sum() / energy).item()
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1912,7 +1924,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: c, 1.6 to 3)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** c, 1.6 to 3.
 
 **What happened.** Rank 8 at LoRA r = 4's learning rate gave an effective rank of 2.24 (seeds 0 to 2). The two extra sets of seeds gave 1.91 and 1.92, all in interval c. LoRA r = 4 used 1.57.
 
@@ -1922,7 +1936,9 @@ r'''
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: c, 0.08 to 0.3)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** c, 0.08 to 0.3.
 
 **What happened.** With everything at block 2, removing LoRA r = 1's dominant direction took 0.253 off its probability of the right colour (mean of seeds 0 to 8) and 0.189 in a second set of 9 seeds. At block 6 it was 0.22. But single seeds ranged from 0.021 to 0.453, and 3 of the 18 were below 0.1.
 
@@ -1933,7 +1949,9 @@ Six blocks of computation sit between block 2 and the logits, and in some seeds 
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: C < B < A)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** C &lt; B &lt; A.
 
 **What happened.** Without replay, the change in next-token loss was +4.78 nats per token for LoRA r = 1, +2.24 for DoRA r = 1 and +1.81 for full fine-tuning. With replay it had been +2.98, +1.75 and +1.72.
 
@@ -1944,7 +1962,9 @@ Full fine-tuning's update was already tiny everywhere at its learning rate, and 
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: b, 0.52 to 0.65)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** b, 0.52 to 0.65.
 
 **What happened.** After 10 updates, full fine-tuning's probability of the right colour was 0.581 (mean of 3 seeds): a little above the base model's 0.46 and far below the 0.998 it reached after 96.
 
@@ -1955,7 +1975,9 @@ Spread over 3.7 million weights, that is enough to start moving the answer but n
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: d, 3.5 to 6.5)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** d, 3.5 to 6.5.
 
 **What happened.** Random adapters with half the norm (4.11) raised the next-token loss by 4.47 nats per token on average over 20 draws (4.13 and 4.81 in the two halves; single draws from 1.53 to 7.77). At full norm the three random adapters had raised it by 6.07.
 

@@ -1,0 +1,47 @@
+[
+  {
+    "course": "Stanford CS 324",
+    "url": "https://stanford-cs324.github.io/winter2022/paper-reviews/",
+    "week": "W54",
+    "title": "Was the ensemble comparison missing?",
+    "task": "Open Case 3 in the Reviews guide on the GPT and Mamba hybrid. After inspecting earlier Figure 6, write your objection before opening any author replies or the case reveal. Find the strongest appendix evidence. Which finding would answer the rival that the apparent gain comes from ensembling the components at a larger compute budget?",
+    "check": "Earlier Table 9 already compares an ensemble. Later Figure 3 gives the comparison more prominence. Revise the objection to ask whether the two methods retain the same ranking under matched training compute and inference cost on the same evaluation inputs. Equal costs with a persistent hybrid advantage would weaken the compute explanation.",
+    "keep": "Replace the existing W54 review paragraph with the dated objection, the appendix location and one remaining uncertainty."
+  },
+  {
+    "course": "University of Amsterdam",
+    "url": "https://github.com/uva-fact-ai-course/uva-fact-ai-course",
+    "week": "W55",
+    "title": "Which convention changes the rebuild?",
+    "task": "Read the W54 objection in Case 3 of the Reviews guide before opening the replies. Use the existing W55 toy audit as a local counterpart to rebuilding one cell of earlier Table 9. Require exact agreement on the continuous-margin rule's missed positives. What will change if you rerun confirmation with zero treated as positive while holding the search fixed?",
+    "check": "Run `python -m research_track.blocks.B11.replicate rebuild --engine scalar` and compare with the matrix run. Both give zero missed positives. Repeat with `--positive-on-tie`. The borderline margin is −0.125 + 0.125 = 0, so confirmed positives rise from five to six and misses rise from zero to one. The frozen flag set supplies the control.",
+    "keep": "Use the W55 discrepancy note to record the command, exact tolerance and the first changed convention."
+  },
+  {
+    "course": "George Mason CS 678",
+    "url": "https://nlp.cs.gmu.edu/course/cs678-spring24/project/",
+    "week": "W59",
+    "title": "Did translation change the decision?",
+    "task": "Carry over W55's exact-count rebuild criterion. In the existing W59 toy comparison, keep the same 32 scenes, both context twins and the foreground target. Render the same decisions as Spanish labels. What result with a bilingual scorer would distinguish an English scorer's vocabulary failure from a change in the decisions?",
+    "check": "The original score is 36/64. Spanish labels score 0/64 under English-only scoring and recover 36/64 with bilingual scoring. The proposed decisions and target stayed fixed. To test transfer on one held-out prompt family, freeze the label mapping and verify answerability and token counts on each matched translation before interpreting changes. Count scenes as the independent units.",
+    "keep": "Use the W59 note to record the exact-count rebuild and the one matched template you would transfer."
+  },
+  {
+    "course": "Duke COMPSCI 590-03",
+    "url": "https://sites.duke.edu/compsci_590_03_sp22/course-format/",
+    "week": "W20",
+    "title": "Which decoy breaks your description?",
+    "task": "Take the skeptic role for one of this week's readings. Evaluate two descriptions of the nominated toy atom using the existing held-out captions and the frozen cutoff of 2.750. The noun rule predicts higher activation for mug. The relation rule predicts higher activation for on. Which held-out caption should have more high activations, mug beside or bowl on?",
+    "check": "Mug beside has 71 high activations out of 173. Bowl on has zero out of 178. The direction agrees with the noun description. Its constant score still detects zero of the 77 high activations across the full panel, so a useful feature name leaves the strength prediction unresolved. After recording your prediction, reproduce the measurement from the course checkout with `python -m research_track.blocks.B04.dictionary --week W20 --reveal-w20`.",
+    "keep": "Use the existing W20 description revision to record the failed relation rival and the unresolved strength prediction."
+  },
+  {
+    "course": "UMass",
+    "url": "https://groups.cs.umass.edu/jensen/teaching/research-methods/",
+    "week": "W37",
+    "title": "Did pretraining change the grader effect?",
+    "task": "Use the same W37 toy worlds and labels after the shared supervised stage. Cross 50% and 90% badge agreement in pretraining with accuracy and badge graders. Compare the change in swap-induced flips when the grader changes. What difference between those two changes would challenge the rival that the grader adds the same amount of badge reliance regardless of the corpus?",
+    "check": "With 50% agreement, flips rise from 7.16% to 55.01%, a gain of 47.85 points. With 90% agreement, they rise from 19.40% to 89.91%, a gain of 70.51 points. Subtract the gains to get about +22.66 points. A zero interaction would fit the additive rival on this scale.",
+    "keep": "Use the W37 four-cell table and replace the existing interpretation with the interaction, the paired control and its scope."
+  }
+]

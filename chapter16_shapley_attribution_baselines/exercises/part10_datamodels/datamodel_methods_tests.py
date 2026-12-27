@@ -94,6 +94,12 @@ def test_lasso_kkt(fn=reference.lasso_kkt):
     torch.testing.assert_close(
         fn(gram, cross, wrong, penalty), torch.tensor([1.3, 0.5], dtype=DTYPE)
     )
+    # For correlated features, G @ w = [3, 0] and the penalty contributes [+0.5, -0.5].
+    gram = torch.tensor([[2.0, 1.0], [1.0, 2.0]], dtype=DTYPE)
+    cross = torch.tensor([[3.5], [-0.5]], dtype=DTYPE)
+    weights = torch.tensor([[2.0], [-1.0]], dtype=DTYPE)
+    penalty = torch.tensor([0.5], dtype=DTYPE)
+    torch.testing.assert_close(fn(gram, cross, weights, penalty), torch.zeros(1, dtype=DTYPE))
     print("All tests in test_lasso_kkt passed!")
 
 
