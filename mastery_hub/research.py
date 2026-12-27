@@ -312,7 +312,10 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     if name == "courses":
         st.title("Try a method in a research week")
         count = len(cases("course_cases"))
-        nav(link(f"{count} more worked comparisons", week=week, guide="course_cases"))
+        nav(
+            link(f"{count} more worked comparisons", week=week, guide="course_cases"),
+            link("Math experiments in NumPy", week=week, guide="math_cases"),
+        )
         st.markdown(
             "Choose one comparison to replace part of the week's experiment. "
             "Keep the same write-up. These original ARENA exercises adapt a teaching "

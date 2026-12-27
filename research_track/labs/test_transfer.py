@@ -67,7 +67,14 @@ def test_new_cases_stay_with_their_weeks_and_hide_the_solution():
                 assert title in cells[name] and section in cells[name]
                 assert "<a id=" not in cells[name]
                 assert not re.search(r"\]\((?!https://)", section)
-                assert section.count("<details>") == section.count("</details>") == 1
+                panels = section.count("<details>")
+                assert panels == section.count("</details>") == section.count("<summary>")
+                if name == "math_cases":
+                    assert 2 <= panels <= 4
+                    assert section.index("raise NotImplementedError") < section.index("<details>")
+                    assert section.index("<summary>Hint") < section.index("<summary>Solution")
+                else:
+                    assert panels == 1
 
 
 def test_offline_finder_retains_all_sources_and_revisits():
@@ -88,6 +95,7 @@ def test_offline_finder_retains_all_sources_and_revisits():
         "anthropic_cases": 7,
         "goodfire_cases": 8,
         "course_cases": 6,
+        "math_cases": 6,
     }
 
 
