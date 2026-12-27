@@ -41,7 +41,10 @@ def test_matched_paths(matched_paths: Callable) -> None:
         assert t.equal(fast_clip[last + 1 :], empty[last + 1 :]), f"some of the fast ball still shows after frame {last}"
         assert not t.equal(slow_clip[last], empty[last]), f"neither ball shows in frame {last}: it should be the last frame in which you can see them"
         assert t.equal(slow_clip[last:], fast_clip[last:]), f"the two clips should be identical from frame {last} on"
-        assert abs(x_slow[last].item() - (left + RADIUS - slow)) < 1e-4, f"the slow ball is at {x_slow[last]:.4f} in frame {last}. That hides it in time, but take the place furthest to the left that does: one frame later, its left edge just touches the edge of the bar"
+        assert abs(x_slow[last].item() - (left + RADIUS - slow)) < 1e-4, (
+            f"the slow ball is at {x_slow[last]:.4f} in frame {last}. That hides it in time, but take the place furthest to the left that does: "
+            "one frame later, its left edge just touches the edge of the bar"
+        )
     _ok("test_matched_paths")
 
 

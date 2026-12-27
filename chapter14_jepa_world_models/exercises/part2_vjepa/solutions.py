@@ -473,7 +473,10 @@ if MAIN:
         for speed in [-0.045, 0.045]:
             maps = ball_map(predicted_tokens(rolling(speed), scenes[held_out], hidden=~t.isin(time_slice, t.tensor(shown))), detector)
             found = implied_speeds(maps)
-            print(f"true speed {speed:+.3f}, the model sees {label:13s}: speed {found.nanmean().item():+.3f}, from {(~found.isnan()).sum().item():2d} of 16 maps with a trace; brightest score in slice 4 {maps[:, 0].amax(1).mean().item():.2f}")
+            print(
+                f"true speed {speed:+.3f}, the model sees {label:13s}: speed {found.nanmean().item():+.3f}, from {(~found.isnan()).sum().item():2d} of 16 maps with a trace; "
+                f"brightest score in slice 4 {maps[:, 0].amax(1).mean().item():.2f}"
+            )
 
 # %%
 
@@ -895,7 +898,10 @@ if MAIN:
         for seed, curve in enumerate(runs):
             step, loss, lazy_loss, spread = curve[-1]
             lowest = min(row[3] for row in curve)
-            print(f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}; it was {curve[0][2]:.3f} at the start), spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end")
+            print(
+                f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}; it was {curve[0][2]:.3f} at the start), "
+                f"spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end"
+            )
 
 # %%
 
