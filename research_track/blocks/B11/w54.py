@@ -975,13 +975,19 @@ show(w54, w54.experiment(without_heads))
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--look", action="store_true")
-    parser.add_argument("--loss-drop", action="store_true")
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--look", action="store_true", help="what GPT-2 finds only in its input")
+    action.add_argument("--loss-drop", action="store_true", help="how the loss falls along a text")
     # These two take a GPU about half an hour each. Only --save writes over our saved answers.
     parser.add_argument("--choose", action="store_true", help="search for the heads")
     parser.add_argument("--compare", action="store_true", help="silence every set, 512 more texts")
-    options, rest = parser.parse_known_args(argv)
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args(argv)
+    if (options.look or options.loss_drop) and (options.choose or options.compare):
+        parser.error("run --look or --loss-drop separately from --choose and --compare")
+    if options.look and options.save:
+        parser.error("--look prints examples and cannot be used with --save")
 
     def save_losses(chosen: dict) -> None:
         run = silent(chosen["induction"][:REMOVED], average_outputs())
@@ -999,7 +1005,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif options.loss_drop:
         made = loss_drop()
         print(drop_summary(made))
-        if "--save" in rest:  # with the broken version beside it
+        if options.save:  # with the broken version beside it
             exec(BROKEN, namespace := {"without_heads": without_heads})  # noqa: S102
             wrong = loss_drop(drop_along_text, [ONE_HEAD], namespace["same_everywhere"])
             save("W54_drop", made | {"broken": wrong})
@@ -1007,20 +1013,20 @@ def main(argv: Sequence[str] | None = None) -> None:
         core.load()[1].to("cuda")
         chosen = choose() if options.choose else saved_heads()
         if options.choose:
-            if "--save" in rest:
+            if options.save:
                 save("W54_heads", chosen)
                 saved_heads.cache_clear()
             else:
                 print(json.dumps(core.readable(chosen)))
         if options.compare:
             made = compare(chosen)
-            if "--save" in rest:
+            if options.save:
                 save("W54_compare", made)
                 save_losses(chosen)
             else:
                 print(json.dumps(core.readable(made)))
     else:
-        core.command("W54", experiment, summary, draw, rest)
+        core.command("W54", experiment, summary, draw, save=options.save)
 
 
 if __name__ == "__main__":

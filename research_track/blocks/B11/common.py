@@ -5,10 +5,9 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import lru_cache, wraps
 from pathlib import Path
 from typing import NamedTuple
@@ -199,12 +198,10 @@ def command(
     experiment: Callable[[], dict],
     summary: Callable[[dict], str],
     draw: Callable[[dict], Figure],
-    arguments: Sequence[str] | None = None,
+    *,
+    save: bool = False,
 ) -> None:
     """Print one experiment. With --save, also update its result file and its figure."""
-    parser = argparse.ArgumentParser(description=experiment.__doc__)
-    parser.add_argument("--save", action="store_true", help="update the saved result and figure")
-    save = parser.parse_args(arguments).save
     result = readable(experiment())
     print(summary(result))
     if save:

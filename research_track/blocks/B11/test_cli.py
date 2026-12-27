@@ -1,4 +1,4 @@
-"""Fresh inputs for the longer W52 and W54 commands, with the model work stubbed out."""
+"""Fresh inputs for the longer commands, with the model work stubbed out."""
 
 import json
 from types import SimpleNamespace
@@ -9,7 +9,20 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
 from . import common as core
-from . import w52, w54
+from . import w51, w52, w54
+
+
+def test_new_digit_counts_are_paired_with_new_scores(monkeypatch):
+    weights = {"token": torch.ones(1, 10, 64)}
+    monkeypatch.setattr(w51, "saved_networks", lambda: {"pruned 10%": weights})
+    monkeypatch.setattr(w51, "tests", lambda: {"random sums": (1, 4), "3 nines": (3, 4)})
+
+    def right(networks, a, b):
+        assert networks is weights
+        return [a / b]
+
+    monkeypatch.setattr(w51, "right", right)
+    assert w51.digit_table(fresh=True).splitlines()[-1].split()[-2:] == ["25.0", "75.0"]
 
 
 def test_new_map_is_used_without_saving_it(monkeypatch, tmp_path):
@@ -35,6 +48,14 @@ def test_new_map_is_used_without_saving_it(monkeypatch, tmp_path):
     assert seen["map seconds"] == fresh["seconds"]
     assert w52.ranked()[0] == before != (0, 0, 1)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("args", [["--look", "--save"], ["--loss-drop", "--choose"], ["--comp"]])
+def test_bad_combination_or_abbreviation_stops_before_loading(monkeypatch, args):
+    monkeypatch.setattr(core, "load", lambda: pytest.fail("the model must not be loaded"))
+    with pytest.raises(SystemExit) as error:
+        w54.main(args)
+    assert error.value.code == 2
 
 
 @pytest.mark.parametrize("save", [False, True])

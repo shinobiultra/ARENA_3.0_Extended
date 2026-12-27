@@ -578,19 +578,24 @@ show(w53, w53.experiment(suspicion, my_words))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    for name in ("--look", "--turn-up", "--read"):
-        parser.add_argument(name, action="store_true")
-    parser.add_argument("--accuse", nargs="+", default=[], metavar="A1=word")
-    options, rest = parser.parse_known_args()
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--look", action="store_true", help="read plain answers")
+    action.add_argument("--turn-up", action="store_true", help="turn a model's training up, live")
+    action.add_argument("--read", action="store_true", help="read turned-up answers")
+    action.add_argument(
+        "--accuse", nargs="+", default=[], metavar="A1=word", help="your suspects, or nobody"
+    )
+    action.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args()
     if options.look:
         print(look())
     elif options.turn_up:
         turn_up()
     elif options.read:
         print(read())
-    elif "--save" in rest:
-        core.command("W53", experiment, summary, draw, rest)
+    elif options.save:
+        core.command("W53", experiment, summary, draw, save=True)
     else:
         accused = dict(part.partition("=")[::2] for part in options.accuse)
         try:
@@ -600,4 +605,4 @@ if __name__ == "__main__":
                 f"{error}\nHere, write --accuse A1=teapot, with your suspects and words, "
                 "or --accuse nobody."
             ) from None
-        core.command("W53", partial(experiment, mine=accused), summary, draw, rest)
+        core.command("W53", partial(experiment, mine=accused), summary, draw)

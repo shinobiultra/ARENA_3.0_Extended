@@ -278,13 +278,16 @@ def test_guide_quotes_the_saved_result():
         f"the scores still move {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
         f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
         f"typing the new hour moves the lead {same[w01b.TYPED]:.1%} of the way",
+        f"about a quarter of that, close to the {w01b.percent(same[w01b.ASKED])} share",
         (
             f"The dotted line shows the average for all {gpt2['sentences']} sentences "
             f"({gpt2[w01b.TYPED]:.1%})"
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert 0.22 < same[w01b.UNASKED] / same[w01b.TYPED] < 0.28  # "a quarter of that"
+    share = same[w01b.UNASKED] / same[w01b.TYPED]
+    assert 0.22 < share < 0.28  # "a quarter of that"
+    assert abs(share - same[w01b.ASKED]) < 0.06  # "close to the 21% share"
     assert f"{w01b.TYPED}, moves the scores {gpt2[w01b.TYPED]:.1%}" in printed
     block = next(line for line in printed.splitlines() if "block 10:" in line)
     assert f"typing the hour for the other fact {same[w01b.TYPED]:.1%}" in block

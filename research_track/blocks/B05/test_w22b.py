@@ -529,10 +529,10 @@ def test_guide_quotes_the_longer_run():
     gaps = [
         mean("both wordings", second) - mean("random heads", second) for second in w22_models.SECOND
     ]
-    larger = sum(
-        run["recipes"]["random heads"]["size"] > run["recipes"]["both wordings"]["size"]
-        for every in found.values()
-        for run in every["second wordings"].values()
+    larger = sum(row["random heads"]["size"] > row["both wordings"]["size"] for row in rows)
+    extra_band, both_band = (
+        percent(sum(row[name][both_ends] for row in rows) / count)
+        for name in (w22b.ONE_MORE, "both wordings")
     )
     now = mean("both wordings", "third")
     first = core.saved("W22b")["recipes"]["both wordings"][least]["mean"]
@@ -547,11 +547,16 @@ def test_guide_quotes_the_longer_run():
         f"Adding {w22b.AGAINST} beats two-wording pruning on both counts in all {count}",
         f"Swapping it in at equal size does so in {wins(w22b.SWAPPED)}",
         f"loses to two-wording pruning on the first count in {ahead(least, w22b.EITHER_WAY)[0]}",
+        (
+            f"Across all {count} comparisons, only {extra_band} of checks stay in the gray band "
+            f"with the extra head, compared with {both_band} for two-wording pruning"
+        ),
         f"both wordings now passes {percent(now)} instead of {percent(first)}",
         # A smaller distance is better.
         f"beats the original ranking in {ahead(distance)[2]} of the {count}",
         f"the ranking with the extra head in {ahead(distance, w22b.ONE_MORE)[2]} of the {count}",
     ]
+    assert ahead(distance, w22b.ONE_MORE)[2] == 0
     for measure in (least, both_ends):
         behind = {
             second
@@ -561,9 +566,9 @@ def test_guide_quotes_the_longer_run():
         assert behind == {"work"}
     quotes.append("With *work*, both wordings trails random heads on both pass rates")
     there = [every["second wordings"]["third"] for every in result["SmolLM2"].values()]
-    both, others, repaired, swapped = (
-        percent(w22_models.average(there, name, both_ends))
-        for name in ("both wordings", "random heads", w22b.ONE_MORE, w22b.SWAPPED)
+    recipes = ("both wordings", "random heads", "single removal", w22b.ONE_MORE, w22b.SWAPPED)
+    both, others, plain, repaired, swapped = (
+        percent(w22_models.average(there, name, both_ends)) for name in recipes
     )
     alone = result["circuits"]["SmolLM2"]["best head alone"]
     for row in there:
@@ -574,6 +579,9 @@ def test_guide_quotes_the_longer_run():
     quotes += [
         f"{alone['head']} alone keeps {percent(alone['kept'])} of the margin",
         f"both wordings gets {both} in the band and random heads {others}",
-        f"Adding the lowest-ranked head gets {repaired}, swapping it in at equal size just {swapped}",
+        (
+            f"The original ranking gets {plain}. Adding the lowest-ranked head gets {repaired}, "
+            f"swapping it in at equal size just {swapped}"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
