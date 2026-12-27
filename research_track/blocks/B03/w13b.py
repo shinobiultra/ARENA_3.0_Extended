@@ -6,6 +6,7 @@ split? We deal the articles out again at random and ask the same probe.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
@@ -293,7 +294,8 @@ def show(row: dict) -> str:
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes."""
+    """Real and shuffled labels on both exams. Whole German words come after the question about
+    them, in `second_summary`."""
     lines = []
     for name, row in result.items():
         after, blocks = row["after blocks"]
@@ -315,11 +317,9 @@ def summary(result: dict) -> str:
                     f"{percent(one['most common']) if first else '':>13}{'':<4}"
                     + "".join(f"{show(one[kind][split]):<16}" for split in SPLITS)
                 )
-        german = row["new German word"]
-        lines += [
-            f"  new German word ({german['words']} of them), der, die or das: {show(german)}",
-            f"  {'the probe reads':<22}{'German':<22}" + "".join(f"{s:<16}" for s in SPLITS),
-        ]
+        lines.append(
+            f"  {'the probe reads':<22}{'German':<22}" + "".join(f"{s:<16}" for s in SPLITS)
+        )
         for one in row["examples"]:
             text = f"{w13.SENTENCES[0]} {one['word']}"
             lines.append(
@@ -327,11 +327,23 @@ def summary(result: dict) -> str:
             )
         lines.append("")
     lines += [
-        "[95% intervals over nouns, or over German words for a new one]",
+        "[95% intervals over nouns]",
         "most common: always guessing the most common label. looked up: the label of the noun's other",
         "form, if the training rows have it, and else the most common one",
     ]
     return "\n".join(line.rstrip() for line in lines)
+
+
+def second_summary(result: dict) -> str:
+    """Hold out whole German words, in the same run."""
+    lines = []
+    for name, row in result.items():
+        german, common = row["new German word"], row["article"]["most common"]
+        lines.append(
+            f"{name}, new German word ({german['words']} of them), der, die or das: {show(german)}"
+            f"   (always the most common: {percent(common)})"
+        )
+    return "\n".join([*lines, "[95% intervals over German words]"])
 
 
 def draw(result: dict) -> Figure:
@@ -489,4 +501,7 @@ BROKEN_RUN = 'w13b.experiment(against_shuffled=broken_against_shuffled, models=[
 
 
 if __name__ == "__main__":
-    core.command("W13b", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.readable(experiment())))
+    else:
+        core.command("W13b", experiment, summary, draw)

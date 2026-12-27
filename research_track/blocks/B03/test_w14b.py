@@ -135,12 +135,13 @@ def test_the_words_are_dealt_fairly():
             read, at_home = (torch.cat(words) for words in zip(*sets, strict=True))
             fitted_on = training[torch.cat([read, at_home])]
             assert not fitted_on.any() if name == w14b.UNSEEN else fitted_on.all()
-            plurals = w14b.PLURAL[read].double().mean().item()
-            assert plurals == 0, "All words that we read in the new sentence are singular."
-            if name in (w14b.ANOTHER, w14b.A_PLURAL):
+            reverse = name in (w14b.TWO_PLURALS, w14b.A_SINGULAR)
+            assert (w14b.PLURAL[read] == reverse).all(), "Only the reverse reads plurals there."
+            if name in w14b.OTHERS:
                 assert (read // 2 != at_home // 2).all(), "These are different nouns."
-                assert (w14b.PLURAL[at_home] == (name == w14b.A_PLURAL)).all()
-                assert torch.equal(read, torch.cat([one for one, _ in choices[w14b.ONE]]))
+                assert (w14b.PLURAL[at_home] == (name in (w14b.A_PLURAL, w14b.TWO_PLURALS))).all()
+                singulars = torch.cat([one for one, _ in choices[w14b.ONE]])
+                assert torch.equal(read // 2, singulars // 2), "We try the same nouns each time."
             else:
                 assert torch.equal(read, at_home)
     for home in range(8):
@@ -172,6 +173,28 @@ def test_three_nouns_differ_from_the_first_exercise():
     assert gone == ["tiger", "crab", "torch"]
     assert len(w14.NOUNS) == len(w14b.NOUNS) == 60
     assert "Three of the 60 nouns, such as *tiger*," in guide()
+
+
+def test_a_slide_that_cancels_still_has_a_distance():
+    """Three sentences lower all scores and three raise them, and the plurals end up closer."""
+    plural = torch.tensor([False, True]).repeat(4)
+    up = torch.tensor([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0])[:, None]
+    noise = torch.tensor([0.1, 0.1, 0.1, 0.1, -0.1, -0.1, -0.1, -0.1])
+    scores = up + torch.where(plural, 0.5, -1.0) + noise
+    found = w14b.slide(torch.cat([up, up - 0.5], dim=1), scores, plural)
+    assert found["typical distance"]["singular"] == pytest.approx(2)
+    assert found["correlation"] == pytest.approx(1)
+    assert found["groups apart"] == pytest.approx(1.5)
+    assert found["scatter"] == pytest.approx(0.1 * (4 / 3) ** 0.5)
+
+
+def test_living_things_and_things_are_told_apart():
+    living = {word for word, one in zip(w14b.WORDS, w14b.IS_LIVING, strict=True) if one}
+    assert living == {form for noun in w14b.SHARED[0][:30] for form in noun}
+    assert "dog" in living and "map" in set(w14b.WORDS) - living
+    for deal in range(w14b.DEALS):
+        sets = w14b.choices(w14.training_words(deal))[w14b.ONE]
+        assert 3 < sum(bool(w14b.IS_LIVING[k]) for k, _ in sets) < 7, "We read both kinds."
 
 
 def test_nouns_are_single_tokens_in_every_model():
@@ -210,14 +233,32 @@ def test_guide_quotes_the_saved_result():
     for value in first["scores"]:
         assert f"scores {value:.1f}".replace("-", "\N{MINUS SIGN}") in text
     assert all(f"*{sentence}*" in text for sentence in first["sentences"])
-    slid = result["SmolLM2"]["scores move by"]
-    moves = [f"{slid[number]:.1f}".replace("-", "\N{MINUS SIGN}") for number in slid]
-    assert "Singular scores move by {} on average and plural scores by {}".format(*moves) in text
+    slides = [found["slide"] for found in result.values()]
+    assert min(slid["correlation"] for slid in slides) > 0.99, (
+        "They slide together, says the guide."
+    )
+    apart = [f"{slid['groups apart']:.1f}" for slid in slides]
+    assert "from 2 apart at home to {} in GPT-2 and {} in SmolLM2".format(*apart) in text
+    assert slides[1]["scatter"] > 1.3 * slides[0]["scatter"], "The guide says they scatter more."
     one = result["SmolLM2"]["read"][w14b.ONE][w14b.REPAIRED]
     shares = [w14.percent(one[number]) for number in ("singular", "plural")]
-    assert "gets {} of the singulars there, but only {} of the plurals".format(*shares) in text
+    halves = result["SmolLM2"]["one singular word is"].values()
+    shares += [w14.percent(half["plural"]) for half in halves]
+    assert (
+        "it gets {} of the singulars but only {} of the plurals: {} after a living thing (*dog*), "
+        "{} after a thing (*map*)"
+    ).format(*shares) in text
     best = result["GPT-2"]["read"][w14b.ONE][w14b.REPAIRED]["right"]
-    assert f"one singular word repairs {w14.percent(best)} of the new words" in text
+    assert f"In GPT-2 it still repairs {w14.percent(best)} of the new words" in text
+    reverse = [
+        w14.percent(found["read"][read][w14b.REPAIRED]["right"])
+        for read in (w14b.TWO_PLURALS, w14b.A_SINGULAR)
+        for found in result.values()
+    ]
+    assert (
+        "another plural at home gets {} and {}, and a singular one {} and {}".format(*reverse)
+        in text
+    )
     unseen = []
     for found in result.values():
         same, another, new = (
@@ -227,7 +268,7 @@ def test_guide_quotes_the_saved_result():
         assert another == pytest.approx(same, abs=5e-3), "The guide says it does just as well."
         assert new == pytest.approx(same, abs=1e-2), "The guide says it works as well."
         unseen.append(w14.percent(new))
-    seen = "One that it never saw works as well on the other 58 new words: {} and {}"
+    seen = "A noun that the probe never saw works as well, on the other 58 new words: {} and {}"
     assert seen.format(*unseen) in text
 
 
@@ -300,7 +341,6 @@ def test_guide_quotes_the_swaps_in_the_other_models():
         f"From *{pair['from']}* to *{pair['to']}*",
         f"the AUC is between {min(pair['AUC']):.2f} and {max(pair['AUC']):.2f}",
         f"even the best cutoff gets only {w14.percent(min(pair['best cutoff']))}",
-        f"for only {w14.percent(models['SmolLM2']['right verb']['king'])} of the words",
     )
     assert not [quote for quote in quotes if quote not in guide()]
     assert w14_models.summary(models)

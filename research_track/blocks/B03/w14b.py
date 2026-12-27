@@ -24,6 +24,7 @@ DEALS = 4  # ways to split the nouns into words to fit the probe on and new word
 NOT_SHARED = ("tiger", "crab", "wizard", "clerk", "castle", "torch")
 SHARED = [[noun for noun in kind if noun[0] not in NOT_SHARED] for kind in (LIVING, THINGS)]
 NOUNS = SHARED[0][:30] + SHARED[1][-30:]
+IS_LIVING = torch.arange(2 * len(NOUNS)) // 2 < 30  # one entry per form, as in `WORDS`
 WORDS = [form for noun in NOUNS for form in noun]
 PLURAL = torch.tensor([False, True]).repeat(len(NOUNS))
 FRAME, LAST_WORDS = w14.SETS["last word"]
@@ -36,6 +37,9 @@ FROZEN, LABELLED = "the old cutoff", "with labels"
 ONE, MANY = "1 singular word", "30 singular words"
 ANOTHER, A_PLURAL = "1 singular word, another at home", "1 singular word, a plural at home"
 UNSEEN = "1 singular word new to the probe"
+# The reverse: the word that we read in the new sentence is a plural.
+TWO_PLURALS, A_SINGULAR = "1 plural word, another at home", "1 plural word, a singular at home"
+OTHERS = ANOTHER, A_PLURAL, TWO_PLURALS, A_SINGULAR  # not the same word at home
 EVERY = 3  # for one word, we try every third of the 30 and average
 
 Rule = Callable[[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor], Tensor]
@@ -83,17 +87,19 @@ def last_states(model: decoders.Decoder, word: str) -> Tensor:
 def choices(training: Tensor) -> dict[str, list[tuple[Tensor, Tensor]]]:
     """The words we read in the new sentence, and the words we compare them with at home.
 
-    The probe was fitted on all of them, except in the choice `UNSEEN`. Two choices compare a word
-    with the next noun, and all others with itself.
+    The probe was fitted on all of them, except in the choice `UNSEEN`. The choices in `OTHERS`
+    compare a word with the next noun, and all others with itself.
     """
     singular, plural = ((training & (PLURAL == number)).nonzero()[:, 0] for number in (False, True))
     new_noun = (~training & ~PLURAL).nonzero()[:, 0]
-    one, one_new = singular[::EVERY].split(1), new_noun[::EVERY].split(1)
+    one, one_plural, one_new = (words[::EVERY].split(1) for words in (singular, plural, new_noun))
     next_noun, next_plural = (words.roll(-1)[::EVERY].split(1) for words in (singular, plural))
     pairs = {
         ONE: (one, one),
         ANOTHER: (one, next_noun),
         A_PLURAL: (one, next_plural),
+        TWO_PLURALS: (one_plural, next_plural),
+        A_SINGULAR: (one_plural, next_noun),
         UNSEEN: (one_new, one_new),
         MANY: ([singular], [singular]),
     }
@@ -132,13 +138,32 @@ def report(table: Tensor) -> dict:
     }
 
 
+def slide(moved: Tensor, scores: Tensor, plural: Tensor) -> dict:
+    """How the scores change on the way to another sentence, with half the gap at home as the unit.
+
+    `moved` is `[pair, 2]`, the average move of the probe's singulars and of its plurals. `scores` is
+    `[pair, word]`, the new words in the new sentence. Moves go up and down, so we average their
+    size: with the sign, they would cancel.
+    """
+    singulars, plurals = scores[:, ~plural], scores[:, plural]
+    return {
+        "typical distance": dict(
+            zip(("singular", "plural"), moved.abs().mean(0).tolist(), strict=True)
+        ),
+        "correlation": torch.corrcoef(moved.T)[0, 1].item(),
+        "groups apart": (plurals.mean(1) - singulars.mean(1)).mean().item(),
+        "scatter": torch.stack([singulars.std(1), plurals.std(1)]).mean().item(),
+    }
+
+
 def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
     """Fit in each sentence, read in every other one, and try the three cutoffs."""
     size = len(states)
     empty = torch.zeros(DEALS, size, size, 2, dtype=torch.float64)
     fixed = {FROZEN: empty.clone(), LABELLED: empty.clone()}
     tried: dict[str, dict[str, Tensor]] = {}
-    moved = empty.clone()
+    kinds = {"a living thing": empty.clone(), "a thing": empty.clone()}
+    moved, scores = [], []
     for deal in range(DEALS):
         training = w14.training_words(deal)
         plural, new_plural = PLURAL[training], PLURAL[~training]
@@ -155,7 +180,8 @@ def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
                 best = halfway(there[training], plural)
                 fixed[LABELLED][place] = by_number(there[~training], new_plural, best)
                 slid = (there - here)[training] / half_gap
-                moved[place] = torch.stack([slid[~plural].mean(), slid[plural].mean()])
+                moved.append(torch.stack([slid[~plural].mean(), slid[plural].mean()]))
+                scores.append((there[~training] - cutoff) / half_gap)
                 other = states[third(i, j, size)]
                 for name, sets in choices(training).items():
                     answers = []
@@ -170,13 +196,16 @@ def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
                                 )
                             )
                         )
+                    if name == ONE:
+                        repaired = torch.stack(answers)[:, RULES.index(REPAIRED)].double()
+                        living = IS_LIVING[torch.cat([k for k, _ in sets])]
+                        for kind, chosen in zip(kinds.values(), (living, ~living), strict=True):
+                            kind[place] = repaired[chosen].mean(0)
                     rows = tried.setdefault(name, {rule: empty.clone() for rule in RULES})
                     for rule, shares in zip(
                         RULES, torch.stack(answers).double().mean(0), strict=True
                     ):
                         rows[rule][place] = shares
-    apart = ~torch.eye(size, dtype=torch.bool)
-    singular, plural = moved[:, apart].mean((0, 1)).tolist()
     return {
         "pairs of sentences": size * (size - 1),
         "deals": DEALS,
@@ -186,7 +215,8 @@ def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
             name: {rule: report(table) for rule, table in rows.items()}
             for name, rows in tried.items()
         },
-        "scores move by": {"singular": singular, "plural": plural},
+        "one singular word is": {name: report(table) for name, table in kinds.items()},
+        "slide": slide(torch.stack(moved), torch.stack(scores), PLURAL[~w14.training_words()]),
     }
 
 
@@ -247,22 +277,30 @@ def summary(result: dict) -> str:
             (read, rule, row)
             for read, rules in found["read"].items()
             for rule, row in rules.items()
+            if rule == REPAIRED or read not in OTHERS  # only the repair looks at the word at home
         ]
+        halves = found["one singular word is"].items()
+        rows += [(f"{ONE}, {kind}", REPAIRED, row) for kind, row in halves]
         rows.append(("all 60 of the probe's words", LABELLED, found[LABELLED]))
         for read, rule, row in rows:
             lines.append(
                 f"  {read:<36}{rule:<33}{show(row):<16}{w14.percent(row['singular']):>8}"
                 f"{w14.percent(row['plural']):>8}"
             )
-        slid = found["scores move by"]
+        slid = found["slide"]
+        distance = slid["typical distance"]
         worst = found["read"][ONE][REPAIRED]["worst pair"]
         lines += [
             f"  worst pair of sentences for one singular word, moved along: {w14.percent(worst)}",
             (
-                f"  on average, singular scores move by {slid['singular']:+.2f} and plural scores by "
-                f"{slid['plural']:+.2f}"
+                f"  up or down, singular scores typically move by {distance['singular']:.2f} and plural "
+                f"scores by {distance['plural']:.2f}, together (correlation {slid['correlation']:.2f})"
             ),
-            "  (at home the cutoff is 0, and the averages are -1 and +1)",
+            (
+                f"  the two groups of new words then stand {slid['groups apart']:.2f} apart, and scatter by "
+                f"{slid['scatter']:.2f} around their group's average"
+            ),
+            "  (at home the cutoff is 0, and the averages are -1 and +1, so 2 apart)",
             (
                 f"  “{shown['sentences'][0]}” scores {before:+.2f}, “{shown['sentences'][1]}” "
                 f"{after:+.2f}, so the cutoff moves by {shown['new cutoff']:+.2f}"

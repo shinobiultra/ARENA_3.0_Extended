@@ -285,9 +285,13 @@ def test_guide_quotes_the_saved_results():
     assert not [quote for quote in quotes if quote not in text]
     assert {name: models[name] for name in live} == live, "The longer run repeats these."
     assert other["article"]["real"]["new noun"]["interval"][0] < other["article"]["most common"]
-    printed = w13b.summary(live) + w13_models.summary(more)
+    printed = w13b.summary(live) + w13b.second_summary(live) + w13_models.summary(more)
     numbers = set(re.findall(r"\d+(?=%)", text))
     assert not [number for number in numbers if f"{number}%" not in printed]
+    # The first printout stays silent about the question that follows it.
+    german = w13b.show(gpt2["new German word"])
+    assert german in w13b.second_summary(live)
+    assert german not in w13b.summary(live) and "German word" not in w13b.summary(live)
 
 
 def test_the_longer_run_makes_the_same_mistake():

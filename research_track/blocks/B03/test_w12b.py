@@ -239,6 +239,33 @@ def test_a_stranger_is_someone_else():
     assert set(strangers.tolist()) == set(range(50))
 
 
+def test_the_gates_of_strangers_open_by_chance():
+    """Each of eight gates opens on its own half of the words, so chance leaves exactly one of two
+    open on half of them. Exact opposites have one open on every word."""
+    words = 256
+    states = torch.tensor(
+        [[1.0 if word >> bit & 1 else -1.0 for bit in range(8)] for word in range(words)]
+    )
+    mlp: Any = torch.nn.Module()
+    mlp.act_fn = torch.nn.functional.relu
+    gates = torch.cat([torch.eye(8), -torch.eye(8)])
+    for part, rows in (("gate_proj", gates), ("up_proj", gates)):
+        layer = torch.nn.Module()
+        layer.weight = torch.nn.Parameter(rows, requires_grad=False)
+        setattr(mlp, part, layer)
+    block, down = SimpleNamespace(mlp=mlp), torch.ones(16, 3)
+    pairs = torch.stack([torch.arange(8), torch.arange(8) + 8], dim=1)
+    own = w12b.on_real_words(block, states, down, pairs)
+    assert_close(own["words"][:, 1], torch.ones(8))
+    chance = w12b.shares_with_strangers(
+        block, states, down, pairs[:, 0].repeat(50), torch.Generator().manual_seed(0)
+    )
+    # Of the 15 strangers, 14 are unrelated and one is the exact opposite.
+    assert chance["words"][:, 1].mean().item() == pytest.approx((14 / 2 + 1) / 15, abs=0.02)
+    assert_close(chance["words"].sum(1), torch.ones(400))
+    assert_close(chance["written"].sum(1), torch.ones(400))
+
+
 def test_the_interval_draws_whole_blocks():
     """Two blocks that disagree leave a wide interval, however many pairs they have."""
     values = torch.cat([torch.zeros(100), torch.ones(100)])
@@ -276,7 +303,8 @@ def test_guide_quotes_the_saved_results():
     text, models = guide(), more["pairs"]
     opposite = live["SmolLM2"]["kinds"]["opposite gates"]
     above = sum(value > 0 for value in opposite["points"]["real words"])
-    turns, deleted = opposite["gates open"]["one"], more["deleted"]["SmolLM2"]
+    turns, chance = opposite["gates open"]["one"], opposite["gates open, strangers"]["one"]
+    deleted = more["deleted"]["SmolLM2"]
     looser = more["looser pairs"]["SmolLM2"]["kinds"]
     assert all(looser[kind]["pairs"] == deleted[kind]["pairs"] for kind in w12b.KINDS)
     one, half, _ = w12.DELETIONS
@@ -298,8 +326,9 @@ def test_guide_quotes_the_saved_results():
         f"pairs add opposite things ({signed(opposite['both open']['mean'])})",
         f"On real words it's {signed(opposite['real words']['mean'])}",
         f"above 0 for {above} of the {opposite['pairs']} pairs",
-        f"on {w12b.percent(turns['words'])} of the words exactly one",
-        f"and {w12b.percent(turns['written'])} of what the two write falls on them",
+        f"{w12b.percent(turns['written'])} of what the two write falls on words where exactly one",
+        f"For strangers it's {w12b.percent(chance['written'])}",
+        f"{w12b.percent(turns['words'])} against {w12b.percent(chance['words'])}",
         f"from only {opposite['in how many blocks']} blocks, {opposite['most in one block']} from",
         f"the model reads {live['SmolLM2']['words']:,} words",
         f"{cell(looser['opposite gates']['real words'])} with opposite gates",
@@ -311,8 +340,10 @@ def test_guide_quotes_the_saved_results():
         assert row["pairs after shuffling"] == 0
         for kind in row["kinds"].values():
             assert all(abs(value) < 0.005 for value in kind["strangers"].values())
-    partners = models["GPT-2"]["kinds"]["same gate"]["gates open"]["both"]
+    both = {kind: row["gates open"]["both"] for kind, row in models["GPT-2"]["kinds"].items()}
+    partners, orange = (both[kind] for kind in w12b.KINDS)
     assert partners["words"] < 0.1 and partners["written"] > 0.5, "They fire on the same few words."
+    assert orange["words"] < 0.05 and orange["written"] < 0.05, "These rarely fire together."
     printed = (w12b.summary(live) + w12_models.summary(more)).replace("-", MINUS)
     numbers = set(re.findall(r"\d+\.\d+", text)) - {"2.5", "0.5"}
     assert not [number for number in numbers if number not in printed]

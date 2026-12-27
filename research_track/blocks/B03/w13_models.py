@@ -93,7 +93,9 @@ def summary(result: dict) -> str:
         f"  {name:<10}" + ", ".join(f"{split} {w13b.show(row[split])}" for split in w13b.SPLITS)
         for name, row in result["shuffled over tokens"].items()
     ]
-    return "\n".join([*lines, "", w13b.summary(result["articles"])])
+    return "\n".join(
+        [*lines, "", w13b.summary(result["articles"]), w13b.second_summary(result["articles"])]
+    )
 
 
 def draw(result: dict) -> Figure:

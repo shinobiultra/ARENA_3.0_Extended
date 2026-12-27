@@ -269,13 +269,16 @@ def test_guide_quotes_the_saved_results():
     assert sorted(size["place"] for size in late) == [1, 2, 3]
     assert small["axis"] == 17
     now, then = small["size"].values()
+    early = live["GPT-2"]["largest"]["after 6"][1]
+    assert (early["axis"], early["place"]) == (64, live["GPT-2"]["coordinates"] - 1)
     quotes = [
         f"447 and 481 with a strength of {first['strength']:.2f}, and 373 with {third['strength']:.2f}",
         f"The next one has {live['GPT-2']['next strength']:.2f}",
         f"with {shares[0]}% to {shares[-1]}% of the squared length each",
         f"SmolLM2 reads 17 least ({small['strength']:.2f})",
-        f"coordinate number {now['place']} by size",
+        f"it's number {now['place']} by size",
         f"it's the largest, with {100 * then['share']:.0f}%",
+        "after 6 blocks, 64 is GPT-2's second largest, and only one coordinate is read more strongly",
         "GPT-2's 447, after 6 blocks " + table_row(models, "GPT-2", "after 6", "447"),
         "SmolLM2's 507, after 15 " + table_row(models, "SmolLM2", "after 15", "507"),
         "SmolLM2's 17, after 27 " + table_row(models, "SmolLM2", "after 27", "17"),
