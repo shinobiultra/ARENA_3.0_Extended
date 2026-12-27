@@ -44,12 +44,34 @@ class Activity:
         # Some courses have one link per theorem.
         return ", ".join(dict.fromkeys(name for name, _ in self.sources))
 
+    def credits(self) -> str:
+        """Group distinct lecture pages under the course that taught them."""
+        links: dict[str, list[str]] = {}
+        for name, url in self.sources:
+            links.setdefault(name, []).append(url)
+        parts = []
+        for name, urls in links.items():
+            pages = [url.partition("#page=")[2] for url in urls]
+            if len(urls) > 1 and all(page.isdigit() for page in pages):
+                refs = ", ".join(
+                    f"[p. {page}]({url})" for page, url in zip(pages, urls, strict=True)
+                )
+                parts.append(f"{name} · {refs}")
+            else:
+                parts.extend(f"[{name}]({url})" for url in urls)
+        return " · ".join(parts)
+
     def matches(self, query: str) -> bool:
         # Search only learner-facing titles and credits. Reveals stay closed.
-        words = re.findall(r"\w+", query.casefold())
-        text = " ".join((self.title, self.kind, *self.weeks, *self.readings, self.names))
-        normalized = "".join(re.findall(r"\w+", text.casefold()))
-        return all(word in normalized for word in words)
+        words = re.findall(r"[^\W_]+", query.casefold())
+        if not words:
+            return not query.strip()
+        # Permit CS336 and CS 336, without joining unrelated words or two fields.
+        fields = (self.title, self.kind, *self.weeks, *self.readings, self.names)
+        text = " ".join(fields).casefold()
+        aliases = ("".join(re.findall(r"[^\W_]+", name.casefold())) for name, _ in self.sources)
+        searchable = " ".join((text, *aliases))
+        return all(word in searchable for word in words)
 
 
 def activities(course: Course) -> list[Activity]:

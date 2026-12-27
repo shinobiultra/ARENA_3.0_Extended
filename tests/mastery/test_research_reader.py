@@ -185,7 +185,10 @@ def test_comparison_search_uses_week_links_and_keeps_reveals_out_of_results():
     text = body(select.set_value("Proof").run())
     assert 'guide=course_cases' not in text and 'guide=proofs' in text
     assert not reader.expander and not reader.code
-    assert "UC Davis EEC 250" in "\n".join(c.value for c in reader.caption)
+    credits = "\n".join(c.value for c in reader.caption)
+    assert credits.count("UC Davis EEC 250") == 1
+    for page in (12, 18):
+        assert f"[p. {page}]" in credits and f"#page={page})" in credits
     text = body(reader.text_input[0].set_value("nonexistent <script>").run())
     assert reader.info and "<script>" not in text
     reader.text_input[0].set_value("M24")
@@ -219,6 +222,9 @@ def test_comparison_sources_stay_with_their_own_exercise():
             assert name and url.startswith("https://") and f"]({url})" in section, (row.title, name)
             assert row.matches(name)
     assert any(row.matches("CS336") for row in rows)
+    assert any(row.matches("w06 cs 336") for row in rows)
+    assert not any(row.matches("methodw06") or row.matches("!!!") for row in rows)
+    assert all(f"]({url})" in row.credits() for row in rows for _, url in row.sources)
     assert sum(row.matches("W31") for row in rows) == 2
     assert all(row.title and row.weeks and row.matches(row.weeks[0]) for row in rows)
 
