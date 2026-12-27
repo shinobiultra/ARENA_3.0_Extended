@@ -360,9 +360,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         if focus == week.lower() and week in cases(name):
             title, exercise = cases(name)[week]
             nav(link("All exercises in this guide", week=week, guide=name))
-            st.caption(
-                "Use this invented example in place of one comparison. Keep the same write-up."
-            )
+            st.caption("You can replace one comparison with this exercise. Keep the same write-up.")
             text = f"## {week} · {title}\n\n{exercise}"
         else:
             for target, (title, _) in cases(name).items():

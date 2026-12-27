@@ -16,6 +16,14 @@ Choose one workshop **in place of** 20–30 minutes of the linked week’s inves
 | [Did the direction move or did the plane move?](#eigengap) | W18, [M11](math.md#m11) | Which PCA geometry survives the same perturbation |
 | [Can a nearly distance-preserving sketch change the word?](#sketch) | W47, [M23](math.md#m23) | When a bounded distance change can alter word retrieval |
 
+For a graduate exercise in the **same time slot**, choose one of the extensions below. Try the prediction
+and derivation before running the command with `--extension`. Each of these workshops’ second dropdowns checks both
+the changed case and the extension. The ordinary commands still run just the original comparison.
+
+- [W13 · Ridge](#ridge) estimates the sensitivity of the fit using random labels.
+- [W18 · Direction and plane](#eigengap) tests whether two sparse codes explain the same state.
+- [W44 · Monitoring](#prevalence) asks how often a daily audit will wrongly reject a monitor.
+
 From the repository root in the existing course environment, run one workshop by name. NumPy and one CPU thread are enough. Every command uses generated data and runs offline. Replace `ridge` with `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap`, `eigengap`, `sketch` or `all`.
 
 ```bash
@@ -52,12 +60,89 @@ The top component misses the label even on clean test rows. Standardization chan
 
 **Challenge.** For a test sensor $s=0.2v+\epsilon$, with independent mean-zero noise of variance $\tau^2$, derive the best raw ridge penalty for this training design. Check your answer at $\tau=0.2$.
 
+### W13 extension · Can you count what the probe can memorize?
+
+A ridge model sees four views of each of 32 families. You assign a fair random sign to each family and copy
+it to its four rows. If the fit follows these labels closely, how many independent numbers has it fit?
+
+Take just the lookup columns from the W13 catalog, dropping the five rule features.
+Use zero-based family and view indices $f,v$. Each of the 128 rows of $X$ is $c$ times a one-hot vector.
+In the **aligned** design it points to $f$. In the **cyclic** control it points to $(f+v)\bmod 32$.
+The rows keep their original family labels. Try $c=1$ and $5$, ridge penalty $4$, no intercept or centering.
+
+The fitted scores are $Hy$ for $H=X(X^\top X+4I)^{-1}X^\top$. Each diagonal entry tells you how much one
+row's score moves when you nudge its own label. Their sum, the **effective degrees of freedom** in
+[M06](math.md#m06), measures sensitivity to labels. With one probe vector $z$ you can instead fit to $z$
+and compute $z^\top H z$, without storing the $128\times128$ Jacobian $H$.
+
+**Make a prediction first.** Do the two designs have the same trace? Does a sign per family estimate it
+as well as independent signs per row? Predict which fitted model will best reproduce the family labels.
+
+**Your move.** For a lookup column covering two views at scale 1, try signs $(1,1)$ and $(1,-1)$ by hand.
+Then write a function of $X$ and a matrix of probe **columns** $Z$ returning one quadratic form and one
+training MSE per column. Use a single linear solve with multiple right sides. Compare 16 probes of each kind
+against the exact trace. Keep the probes fixed across designs. Work out the variance of the row estimate
+by expanding the off-diagonal terms. What happens with just one view per family?
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio ridge --extension
+```
+
 <details>
-<summary>Check the changed case</summary>
+<summary>Check the changed case and W13 extension</summary>
 
 The prediction is $gs/0.2$, so its expected squared error is $(1-g)^2+g^2\tau^2/0.04$. Differentiating gives $g^*=0.04/(0.04+\tau^2)$. Our training fit has $g=0.16/(0.16+\lambda)$, so equality gives $\lambda^*=4\tau^2$. At $\tau=0.2$ the optimum is 0.16 and the MSE is 0.50. The derivation uses the test noise model. Estimating the penalty from test labels would change the experiment.
 
+**W13 · The probe labels define the question.** A column covering $r$ rows contributes a block
+$g\mathbf1\mathbf1^\top/r$ to $H$ after sorting the rows by lookup index, where
+$g=rc^2/(rc^2+4)$. For two rows at scale 1 the two sign patterns give $2g=2/3$ and zero.
+The trace of that block is $g=1/3$.
+A random sign shared by the two rows never tries the second pattern.
+
+For independent fair signs, $\mathbb E[zz^\top]=I$. Expanding the quadratic gives the **Hutchinson estimator**.
+The random part is $2\sum_{i<j} H_{ij}z_i z_j$. Distinct pairs have zero covariance because at least one sign
+occurs only once. Thus for $m$ independent probes the mean has
+$$
+\mathbb E[\widehat t]=\mathrm{tr}(H)=32g,\qquad
+\mathrm{Var}(\widehat t)=\frac{2}{m}\sum_{i\ne j}H_{ij}^2
+=\frac{64g^2}{m}(1-1/r).
+$$
+With $r=4,m=16$ the standard deviation is $\sqrt3\,g$. Counting one right side as one application of $H$,
+we use 16 per estimate instead of probing all 128 diagonal entries individually. This lookup example also
+has a cheaper exact formula.
+
+```python
+import numpy as np
+
+def responses(X, Z):
+    weights = np.linalg.solve(X.T @ X + 4 * np.eye(X.shape[1]), X.T @ Z)
+    fitted = X @ weights
+    return (Z * fitted).sum(axis=0), ((Z - fitted) ** 2).mean(axis=0)
+
+print(responses(np.ones((2, 1)), np.array([[1, 1], [1, -1]])))
+```
+
+| Lookup | Exact trace | Row signs | Family signs | Family-label training MSE |
+|:--|--:|--:|--:|--:|
+| Aligned, scale 1 | 16.00000 | 15.03125 | 64.00000 | 0.25000 |
+| Cyclic, scale 1 | 16.00000 | 15.21875 | 15.43750 | 0.81909 |
+| Aligned, scale 5 | 30.76923 | 28.90625 | 123.07692 | 0.00148 |
+| Cyclic, scale 5 | 30.76923 | 29.26683 | 29.68750 | 0.75915 |
+
+The three sampled columns use 16 draws of each kind at seed 13. Why can a width-32 fit give a score above 120?
+With family signs the expected quadratic is $\mathrm{tr}(H\mathbb E[zz^\top])$. Every aligned block
+sees a constant sign. Its contribution is $rg$ and its MSE is $(1-g)^2$. A cyclic block sees four
+different families, so its expected contribution is $g$. Using $H^2=gH$, the expected cyclic MSE is
+$1-(2g-g^2)/r$. Blocks can still share signs. The independent-row variance formula need not hold here.
+
+Run `trace_demo(views=1)` from `research_track.labs.math_studio`. Both designs and both probes now agree,
+giving 6.4 at scale 1. In W13, keep family labels for the memorization question, draw fresh row signs for
+the trace, and evaluate on new families for transfer. Which of those three measurements could you replace
+by a width count alone?
+
 </details>
+
+For the variance of a random sign probe, see [Caltech ACM 204, lecture 1, example 1.6](https://tropp.caltech.edu/notes/Tro20-Randomized-Algorithms-LN.pdf#page=19).
 
 See how to express a fit in singular directions. [MIT 18.065, lecture 6](https://ocw.mit.edu/courses/18-065-matrix-methods-in-data-analysis-signal-processing-and-machine-learning-spring-2018/resources/lecture-6-singular-value-decomposition-svd/)
 
@@ -257,12 +342,93 @@ The run uses 200,000 decisions per condition at seed 44. Both transfers use the 
 
 **Challenge.** Write the maximum allowed $f$ for target precision $q$. At $p=0.02,\ r=0.75$, how low must it go for $q=2/3$? What precision do you report if the chosen threshold stops all alerts?
 
+### W44 extension · Can you stop the audit on the first bad day?
+
+A reviewer will interrupt an audit as soon as the evidence suggests the monitor's false-positive rate exceeds
+4%. Freeze the reader, cutoff and pass deadline. Record one bit per independently labeled **negative** scene,
+equal to one if the monitor warned by the deadline. The audit inspects up to 100 scenes.
+The 4% ceiling here is a toy population constraint. The probability of wrongly rejecting a monitor that
+meets that ceiling should be at most 5% over the **entire audit**.
+
+Suppose the bits are independent Bernoulli draws with a common false-positive rate $f$. At scene $n$, with $k$ warnings,
+the ordinary one-sided test computes $P(\mathrm{Binomial}(n,0.04)\ge k)$ and rejects at or below 0.05.
+Try it once at scene 100, then after every scene. A third reviewer instead compares how well $f=0.12$ and
+$f=0.04$ predict the whole sequence so far. Start with likelihood ratio one. Multiply by $0.12/0.04$ for
+a warning or $0.88/0.96$ for a quiet scene. Stop if the ratio reaches 20.
+
+**Make a prediction first.** Which rules respect the audit budget when $f=0.04$? Which is most likely to
+notice the harder negatives at $f=0.09$? What if the third reviewer counts four identical paraphrases of
+each scene as four independent observations?
+
+**Your move.** Check the four possible paths of two scenes. Derive why the expected likelihood ratio cannot
+increase given the past under the null $f\le0.04$. Then write a recursion with one row per audit rule and
+one column per possible warning count. Advance the probability mass one scene at a time, removing paths the
+first time they stop. For the copy control keep the same 100 independent scenes and inspect after each group of four.
+Compare your results with this run.
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio prevalence --extension
+```
+
 <details>
-<summary>Check the changed case</summary>
+<summary>Check the changed case and W44 extension</summary>
 
 For a nonempty alert population, rearrange $q\le pr/[pr+(1-p)f]$ to get $f\le pr(1-q)/[q(1-p)]$. Here the upper bound is about 0.765%, or 75 false alerts among 9,800 expected negatives per 10,000 decisions. If there are no alerts, precision is undefined. Report zero recall and zero alerts for an evaluation with events.
 
+**W44 · Count a stopped path once.** At $n=1$ a warning has null tail probability 0.04. At $n=2$,
+one or more warnings have probability $1-0.96^2=0.0784$, while two have probability $0.04^2=0.0016$.
+Testing once at scene two rejects only the path `11`. Repeated testing has already stopped on `10` and `11`.
+The likelihood ratio is at most $3^2=9$ after two scenes. Counting four copies makes even `01` cross because $(3\cdot11/12)^4>20$. The copied rule rejects every path except `00`.
+
+Write $L_n=3^k(11/12)^{n-k}$. Each new bit multiplies it by a factor with conditional expectation
+$3f+(11/12)(1-f)\le1$ when $f\le0.04$. Such a nonnegative process is a **test supermartingale**.
+Freeze it at the first crossing of 20. The frozen process still has conditional expected multiplier at
+most one, so its expectation after 100 scenes is at most one. Each crossing contributes at least 20,
+giving $P(\text{ever cross by 100})\le1/20$. The argument works at every horizon. Four copies of a
+single bit violate the conditional bound.
+
+To get the actual rejection probabilities, let $u_{n,k}$ be the probability of reaching $k$ warnings
+after $n$ scenes without stopping.
+Start at $u_{0,0}=1$. Before applying each stopping rule, the incoming mass is
+$(1-f)u_{n-1,k}+f u_{n-1,k-1}$ with out-of-range terms zero. Compute the binomial tail on the full null
+distribution, including paths that an earlier look would have stopped. Then apply the stopping mask to
+the incoming mass of that rule only.
+
+```python
+import numpy as np
+
+def advance(alive, stop, f):
+    incoming = np.zeros(stop.shape)
+    incoming[:, :-1] += (1 - f) * alive
+    incoming[:, 1:] += f * alive
+    newly_rejected = (incoming * stop).sum(axis=1)
+    incoming[stop] = 0
+    return incoming, newly_rejected
+
+# First look in a two-scene audit. Columns mean zero warnings and one warning.
+stop = np.array([[0, 0], [0, 1], [0, 0], [0, 1]], dtype=bool)
+alive, rejected = advance(np.ones((4, 1)), stop, 0.04)
+print(rejected)
+```
+
+| Monitor FPR | Test once | Repeat tail test | Likelihood ratio | Count four copies |
+|:--|--:|--:|--:|--:|
+| 4% | 0.04751 | 0.16621 | 0.02877 | 0.33833 |
+| 9% | 0.68721 | 0.78729 | 0.52418 | 0.86596 |
+| 12% | 0.92386 | 0.95256 | 0.83544 | 0.97209 |
+
+These are finite sums over possible audit histories. The first row measures false rejection at the null
+boundary. The next rows measure power. At 9% the fixed test has higher power by scene 100 than the valid
+early-stopping rule. If you need early escalation, what price in missed shifts would you pay?
+
+Check `audit_rejections(0.04, scenes=2, copies=1)` in `research_track.labs.math_studio`. The two likelihood
+columns coincide at zero. In W44, distinguish the pass deadline **within** a scene from the number of
+scenes seen by the auditor. Repeated flags are one event. Use fresh negatives after calibration and
+preselect the monitor to audit. This calculation gives no simultaneous guarantee across a search over monitors.
+
 </details>
+
+For the bound at arbitrary stopping times, see [CMU 36-771, lecture 13, Ville's inequality, theorem 1](https://stat.cmu.edu/~aramdas/martingales18/L13-Ville%27s.pdf).
 
 Derive precision by conditioning on the alert event. [MIT 6.041, conditioning and Bayes’ rule](https://www.ocw.mit.edu/courses/6-041-probabilistic-systems-analysis-and-applied-probability-fall-2010/resources/mit6_041f10_l02/)
 
@@ -331,8 +497,42 @@ The perturbation has eigenvalues $+0.10,-0.10,0$, giving the same operator norm 
 The perturbation norm stays fixed. Can the plane move while the leading axis stays fixed? Compare both
 measurements when you rerun the exercise.
 
+### W18 extension · Can the same dictionary give two explanations?
+
+Two fits need a matching rule. First ask whether you can recover which atoms fired **even if you know the
+decoder exactly**. In [M10](math.md#m10) an atom is a column of $D$. A two-sparse code uses at most two
+columns. The indices of the nonzero coefficients form its **support**. Start with exact reconstructions.
+
+Let $s=\sqrt{(1-a^2)/3}$ and take the five unit columns of
+$$
+D_a=
+\begin{bmatrix}
+ s&s&s&s&0\\
+ s&-s&-s&s&0\\
+ s&-s&s&-s&0\\
+ a&a&-a&-a&1
+\end{bmatrix}.
+$$
+Number columns from one. You observe $h=d_1+d_2$. A rival claims $d_3+d_4$ explains it.
+For a downstream check, use the second coordinate of $h$ as the answer margin.
+
+**Make a prediction first.** For $a=0,1/4,1/2$, can two different pairs reconstruct $h$ exactly?
+If the copies agree, must they agree about the sign of the effect of deleting the first atom of each pair?
+
+**Your move.** Measure the largest absolute off-diagonal entry $\mu$ of $D^\top D$ (the **mutual coherence**).
+Two candidate codes differ on at most four coordinates. Bound the off-diagonal terms of
+$\lVert Dv\rVert^2$ for such a difference $v$ and derive a sufficient condition for uniqueness.
+Then challenge it. Enumerate the nine other pairs, **including** those sharing an atom with the original pair.
+Refit both coefficients by least squares on each pair, allowing signed values. Call the smallest residual
+norm $\rho$. At which tilt would measurement error of norm at most $0.43$ still let you rule out every
+other pair, whatever the error direction?
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio eigengap --extension
+```
+
 <details>
-<summary>Check the changed case</summary>
+<summary>Check the changed case and W18 extension</summary>
 
 The leading eigenvalue of the changed lower block is $0.60+\sqrt{0.16+0.01}\approx1.01231$. The first
 coordinate therefore stays the leading axis with eigenvalue 1.02. The other retained axis rotates out of
@@ -340,7 +540,60 @@ the original plane by $\phi=\tfrac12\arctan(0.20/0.80)=7.01812^\circ$. The proje
 axis. In the lower block their difference has trace zero and determinant $-\sin^2\phi$, so its eigenvalues
 are $\pm\sin\phi$. The measured leading-axis turn is $0^\circ$ and the projector distance is 0.12218.
 
+**W18 · Check the union of the supports.** At $a=0$, both sums are $(2s,0,0,0)^\top$. Two disjoint,
+nonnegative codes have identical reconstruction, sparsity and $\ell_1$ cost. Deleting $d_1$ changes the
+margin by $-s$, while deleting $d_3$ changes it by $+s$. This ambiguity survives unit normalization.
+
+The diagonal of the Gram matrix is one. Bounding the other terms by their absolute values gives
+$$
+\lVert Dv\rVert^2\ge \lVert v\rVert^2-\mu(\lVert v\rVert_1^2-\lVert v\rVert^2)
+\ge (1-3\mu)\lVert v\rVert^2.
+$$
+The last step uses Cauchy–Schwarz on at most four coordinates. If $1-3\mu>0$, equal reconstructions force
+$v=0$ for **any** two-sparse codes. When $1-3\mu=0$ the bound gives no guarantee.
+
+| Tilt $a$ | $\mu$ | $1-3\mu$ | Distance to $d_3+d_4$ | Best refitted rival $\rho$ |
+|:--|--:|--:|--:|--:|
+| 0 | 0.33333 | 0.00000 | 0.00000 | 0.00000 |
+| 1/4 | 0.25000 | 0.25000 | 1.00000 | 0.91287 |
+| 1/2 | 0.50000 | −0.50000 | 2.00000 | 0.81650 |
+
+The fixed swap leaves $4a$ in the last coordinate. To reproduce the final column, use zero-based pairs in Python.
+
+```python
+from itertools import combinations
+import numpy as np
+from research_track.labs.math_studio import tilted_dictionary
+
+D = tilted_dictionary(0.25)
+h = D[:, 0] + D[:, 1]
+distances = []
+for pair in combinations(range(5), 2):
+    if pair != (0, 1):
+        R = D[:, pair]
+        weights = np.linalg.lstsq(R, h, rcond=None)[0]
+        distances.append(np.linalg.norm(h - R @ weights))
+rho = min(distances)
+print(rho)
+```
+
+At $a=1/4$ the pair $(3,4)$ has Gram diagonal 1, off-diagonal $-1/4$, and both inner products with $h$
+equal $1/2$. Refitting gives coefficients $(2/3,2/3)$ and squared residual $3/2-2/3=5/6$.
+At $a=1/2$, the first four atoms are orthonormal. The closest pairs now include $(1,5)$ with coefficients
+$(2/3,2/3)$ and squared residual $2/3$. Even the best **signed** rival fails to fit exactly, despite the
+negative bound. The minimizing examples here are nonnegative too.
+
+Two reconstructions consistent with one measurement to error $\epsilon$ can differ by at most $2\epsilon$.
+Conversely their midpoint is within $\epsilon$ of both if their distance is at most $2\epsilon$.
+Only the middle setting clears $2(0.43)=0.86$. In W18 try refitting an alternative support before interpreting
+an unmatched atom. Compare the residual with your tolerance and the predicted logit shifts after deletion.
+The bound concerns codes under one fixed decoder. Across fits, a claim that two atoms play the same role
+still needs a correspondence and a test of their effects on new inputs.
+
 </details>
+
+For coherence and sparse recovery, see [Johns Hopkins 520.648, weeks 2–3](https://thanglong.ece.jhu.edu/Course/648/).
+Compare the two-support argument with [Stanford CS265/CME309, lecture 9, section 2.1](https://web.stanford.edu/class/cs265/Lectures/Lecture9/l9.pdf#page=2).
 
 In W18, fit PCA on two predeclared TRAIN document halves, keeping every document's rows together. Measure
 both the leading-axis angle and projector distance. Reconstruct the same held-out ID states at ranks one and two

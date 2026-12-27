@@ -1,7 +1,11 @@
 # Four methods to try in place of a weekly comparison
 
 Pick one problem. Keep the table and one sentence on what would overturn your
-conclusion. All values are invented. Allow about ten minutes with pencil or Python.
+conclusion. Allow about ten minutes for an invented puzzle. In W29, W30 and W52
+you can spend another fifteen minutes testing your answer. The first two use
+saved measurements of trained GPT-2 readers on generated sentences. The third
+uses a numerical example. All three checks run offline with Python and NumPy
+in the course checkout. The prompts include enough data to work by hand.
 
 ## W29 · Could the prompt be doing all the work?
 
@@ -20,7 +24,49 @@ a certain one. Repeat for a second population where $P=Y$ is balanced and
 $D$ is an independent fair coin. Compare the gain from adding $D$ **to the
 prompt** in each population. What should you shuffle?
 
-<details><summary>Check both readers</summary>
+### Can different sentences explain the two effects?
+
+A reviewer objects to W29. “One group of sentences is sensitive to the place,
+another to the thing. No sentence responds to both.” Can you answer with the
+table you already have?
+
+Take *In the office, Emma left the drink.* Change **only** the place, ask
+“where?” and mark whether the answer changed. Go back to the original and
+change **only** the thing. A change to a wrong answer still counts. The
+question stays fixed and the reader sees a new GPT-2 state each time.
+For example, if you get *drink*, *drink*, *key*, mark **thing only**.
+
+Here are the changes in the answers to “where?” from B06's saved W29
+run. The same 200 facts appear in each order. Only the reader's training
+seed changes between fits.
+
+| Seed | Word order | Changed after swapping place | Changed after swapping thing |
+|---:|:---|---:|---:|
+| 0 | Place last | 200 | 2 |
+| 0 | Place first | 78 | 188 |
+| 1 | Place first | 73 | 192 |
+
+**Predict first.** Do the totals imply that at least 60 sentences respond
+to both edits in each place-first run? Start with a four-column table for
+seed 0. Put the smallest possible count under “both” and fill in “place
+only”, “thing only” and “neither”. Repeat at the largest
+possible count. Check that the columns sum to 200. Try the place-last control,
+then the second fit. Give the reviewer the strongest statement common to all
+compatible tables.
+
+**Try it yourself.** Replace the thing swap by a person swap. On place-first
+sentences it changes 61 answers for seed 0 and 45 for seed 1. Predict whether
+the disjoint-groups objection is still tenable. Check both versions from the
+repository root, using the course environment.
+
+```bash
+python -m research_track.labs.course_cases swaps
+python -m research_track.labs.course_cases swaps --other person
+```
+
+Which extra column would you ask the authors to save?
+
+<details><summary>Check both readers and reply to the reviewer</summary>
 
 | Y | P | D in the first population | Recovered from P ⊕ D |
 |---|---|---|---|
@@ -43,17 +89,55 @@ on the same training split and hold out entire templates. A gap for a finite
 decoder measures what that decoder can recover. It cannot identify what the
 original model used to generate its answer.
 
+**Reply to the reviewer.** The place-first reader changed on 78 place swaps
+and 188 thing swaps at seed 0. That's 266 changes across 200 sentences.
+Even if every sentence changed once, 66 would have to change twice. At
+most all 78 place changes can overlap.
+
+| Seed 0, place first | Both | Place only | Thing only | Neither |
+|:---|---:|---:|---:|---:|
+| Smallest overlap | 66 | 12 | 122 | 0 |
+| Largest overlap | 78 | 0 | 110 | 12 |
+
+For counts $a,b$ on the same $n$ rows, the endpoints are
+$\max(0,a+b-n)$ and $\min(a,b)$. You can also find them by enumerating every
+nonnegative table.
+
+```python
+def compatible(n, a, b):
+    for both in range(min(a, b) + 1):
+        neither = n - a - b + both
+        if neither >= 0:
+            yield both, a - both, b - both, neither
+```
+
+The place-last control fixes the overlap at just 2. At seed 1, place first,
+the range is 65–73. Both fits rule out disjoint groups for the place-first
+thing comparison. For person swaps the ranges are 0–61 and 0–45. Disjoint
+groups now fit, and so do overlapping groups.
+
+These bounds describe missing pairings on these prompts. They say nothing
+about sampling uncertainty or whether a changed answer became correct. Save
+the base sentence ID beside each edit and its output to measure the actual
+overlap. The two fits could still respond to different sentences. W29's
+separate new-place accuracy uses only 198 swaps. Combining that count
+with 200 rows would change the panel. This check reuses the saved
+swap rates in `research_track/blocks/B06/results/W29.json`. Three decimal
+places suffice here. One extra change in 200 shifts a rate by 0.005.
+
 </details>
 
 An ARENA exercise drawing on conditional information in
 [MIT 6.441 · Information Theory, chapters 2 and 3](https://ocw.mit.edu/courses/6-441-information-theory-spring-2016/pages/lecture-notes/).
+For the overlap argument, use the union rule in
+[UC Berkeley SticiGui · Probability](https://www.stat.berkeley.edu/~stark/SticiGui/Text/probabilityAxioms.htm).
 
 ## W30 · When should an activation reader offer both answers?
 
 <a id="w30"></a>
 
-W30 compares readers at a fixed answer coverage. Here, use a separate calibration
-set to decide which labels belong in the answer set. Restrict the example to
+W30's short exercise compares readers at fixed answer coverage. Here, use a
+separate calibration set to decide which labels belong in the answer set. Restrict the example to
 answerable cases with true label A or B. Ask a human to review sets with two
 labels or zero labels.
 
@@ -70,6 +154,54 @@ $(0.25,0.75)$. Compare with a rule that always emits the higher-scoring label.
 **Transfer.** Ask for 95% coverage using just those nine calibration items.
 If the requested index exceeds the panel size, return the whole label set.
 Explain why changing the templates could still break the original 80% target.
+
+### How many changed endings can you afford?
+
+Take the review decision back to W30. Add *in the rain* just before the
+full stop in *Emma left the drink.* For this experiment the sentence still
+has no named place. A trained GPT-2 reader answers “where?” or says *unknown*.
+Each policy forwards a single answer only when it meets its confidence
+threshold. Every *unknown* and every withheld answer goes to review. W30
+uses this single-answer rule, so the set-coverage guarantee above doesn't
+apply.
+
+Use one unit of cost for review, five for forwarding a wrong answer and
+zero for forwarding a right one. For instance, forwarding ten answers with
+two errors costs as much as reviewing all ten. The costs are assumptions.
+Both policies use seed 0. Base trained on the original sentences and Varied
+saw extra endings during training. They chose their cutoffs on the same
+calibration panel, separate from the test rows. Keep both cutoffs fixed.
+
+| Test ending | Base forwarded | Base wrong | Varied forwarded | Varied wrong |
+|:---|---:|---:|---:|---:|
+| None | 109 | 0 | 118 | 0 |
+| *in the rain* | 7 | 1 | 149 | 127 |
+| *by accident* | 62 | 62 | 82 | 64 |
+
+Each row uses the same 240 base prompts, half with a named place. Wrong
+answers are a subset of forwarded answers. The counts come from B06's
+saved GPT-2 reader measurements in `research_track/blocks/B06/results/W30.json`.
+
+**Predict first.** Which policy would you pick on plain sentences? Would
+you keep it if just 2% ended *in the rain*? Derive the cost saved against
+reviewing all 240. Find the smallest share of rain endings at which the two
+policies tie. Assume that only the proportions change and that each row's
+observed rates hold. Sketch the savings of both policies and full review
+against the share. Write `saved(total, given, wrong, cost)` for the expected
+savings per submitted prompt. Your check for a policy that forwards nothing
+should work even though its error rate among forwarded answers is undefined.
+
+**Try it yourself.** Swap *in the rain* for *by accident* at the same share.
+Then test a batch made entirely of the new ending. Which policy, including
+full review, should get that batch? Run the checks from your checkout.
+
+```bash
+python -m research_track.labs.course_cases review
+python -m research_track.labs.course_cases review --ending "by accident"
+python -m research_track.labs.course_cases review --ending "by accident" --share 1
+```
+
+A colleague credits the winning reader's training. What else changed?
 
 <details>
 <summary>Worked answer</summary>
@@ -88,10 +220,49 @@ systematically gives true labels probability 0.35, their scores are 0.65.
 The old rule misses every one. The new family has changed the score
 distribution, so retain the original table and report new coverage explicitly.
 
+**The cost forecast.** Forwarding $g$ answers with $w$ errors replaces $g$
+reviews with $5w$ error cost. For a nonempty panel you can subtract the
+actual bill from the cost of reviewing everything.
+
+```python
+def saved(total, given, wrong, cost):
+    bill = (total - given) + cost * wrong
+    return (total - bill) / total
+
+assert saved(240, 0, 0, 5) == 0
+```
+
+With a fraction $p$ of rain endings, weight each row's savings by its
+share of incoming prompts. Here are the expected savings per 240 submissions.
+
+| Policy | Plain | Rain | Mixture | At 2% |
+|:---|---:|---:|:---|---:|
+| Base | 109 | $7-5=2$ | $109-107p$ | 106.86 |
+| Varied | 118 | $149-635=-486$ | $118-604p$ | 105.92 |
+
+Varied leads by 9 on plain sentences but loses 488 on rain sentences. Their
+lines cross at $p=9/497$, about 1.81%. The gap at 2% is less than one review
+per 240 prompts. Try `--cost 4` before defending a policy choice. Varied then
+saves 108.46 against Base's 106.88.
+
+For *by accident*, the changed rows save $62-310=-248$ and $82-320=-238$.
+At 2% Varied still leads, 110.88 to 101.86. At 100%, reviewing everything
+wins. Averaging error rates among forwarded answers with the prompt weights
+would miss how many answers each policy forwards.
+
+The comparison changes training **and** the fitted cutoff (about 0.960
+versus 0.647). A follow-up could fix a common review budget on calibration
+data and evaluate on fresh sentence families. Treat the crossover as a
+sensitivity calculation. The published totals give no row-level pairings
+for an uncertainty interval on the paired difference. These are repeated
+views of 240 prompts, and no reviewer was measured.
+
 </details>
 
 An original example using split conformal prediction from
 [UC Berkeley Stat 241B / CS 281B · Conformal Prediction](https://www.stat.berkeley.edu/~ryantibs/statlearn-s24/lectures/conformal.pdf).
+For the cost of deferring, see
+[UC Merced CSE 176 · Losses and risks, §3.3](https://faculty.ucmerced.edu/mcarreira-perpinan/teaching/CSE176/2021-Fall/lecturenotes.pdf#page=10).
 
 
 ## W38 · When do four steering calls give the wrong sign?
@@ -163,6 +334,46 @@ changes every batch.
 **Transfer.** The caller now needs the vocabulary winner. Add a third column
 $u_C=(10,0)$ to the example. Does the same shortcut still give the endpoint?
 
+### Would you replace the two logits?
+
+A colleague wants to replace two projected logits by a single dot product
+because the formulas agree in exact arithmetic. You get one chance to test
+the claim before the original weights are stored in lower precision.
+
+Use a tiny readout with $h=(1,k)$ for each integer $k$ from $-32$ to $32$
+except zero, so the exact A-minus-B margin is $k$ in both designs below.
+Predict A only for a strictly positive margin. Count ties separately.
+
+| Design | $u_A$ | $u_B$ |
+|:---|:---|:---|
+| Shared constant | $(C,1)$ | $(C,0)$ |
+| Shared multiple of $k$ | $(0,C+1)$ | $(0,C)$ |
+
+Start with $C=2^{18}$. Then use $2^{27}$. In float32, adjacent values
+just above $2^{27}$ are 16 apart and just below it are 8 apart. Round to
+nearest, breaking halfway ties toward the even significand. For a smaller
+analogy, with a spacing of four, $16+1$ rounds back to 16.
+
+**Predict first.** For $k=1$ which implementation will still choose A in
+each design at the larger scale? Implement all three in NumPy. Keep $h$ in
+float32. Start with the original float64 columns each time.
+
+1. Cast both columns to float32, compute the two logits, then subtract.
+2. Cast the columns to float32 and subtract them before the dot product.
+3. Subtract the columns in float64, cast their difference, then take the dot product.
+
+Require zero decision disagreements with the exact reference on all 64
+rows. Also report the maximum absolute margin error. Check the original
+proposal at both scales. Then forecast what changes if a tie goes to A.
+Use the course environment from your checkout to compare.
+
+```bash
+python -m research_track.labs.course_cases precision
+python -m research_track.labs.course_cases precision --ties-to-a
+```
+
+Which quantity must you keep before discarding the original columns?
+
 <details>
 <summary>Worked answer</summary>
 
@@ -186,7 +397,51 @@ In the transfer case C scores 10 and wins. The A-minus-B margin stays −1
 and cannot resolve the new endpoint. Save one such counterexample alongside
 a successful equivalence check.
 
+**The numerical check.** Here is one implementation for the shared constant.
+Replace `weights` with `np.array([[0, C + 1], [0, C]], dtype=np.float64)`
+for the second design.
+
+```python
+import numpy as np
+
+k = np.r_[-32:0, 1:33]
+h = np.column_stack((np.ones_like(k), k)).astype(np.float32)
+C = 2**27
+weights = np.array([[C, 1], [C, 0]], dtype=np.float64)
+a, b = weights.astype(np.float32)
+results = [
+    (h @ a) - (h @ b),
+    h @ (a - b),
+    h @ (weights[0] - weights[1]).astype(np.float32),
+]
+for margin in results:
+    print(np.max(np.abs(margin - k)), np.sum(margin == 0), np.sum((margin > 0) != (k > 0)))
+```
+
+All three recover every margin at $2^{18}$. At $2^{27}$, the triples below
+give **maximum error, ties, wrong decisions** out of 64 rows.
+
+| Shared term | Two logits | Cast then subtract | Subtract then cast |
+|:---|:---|:---|:---|
+| Constant | 8, 12, 8 | 0, 0, 0 | 0, 0, 0 |
+| Multiple of $k$ | 32, 64, 32 | 32, 64, 32 | 0, 0, 0 |
+
+For $k=1$ the first design loses the unit when storing the large logit.
+Computing the difference vector first avoids that rounding. In fact, $C+k$
+rounds to $C$ for $k=-4,\ldots,-1$ and $1,\ldots,8$. Changing the tie rule
+moves the errors from the eight positive rows to the four negative ones.
+
+In the second design, rounding $C+1$ already loses the distinguishing unit
+**in the weights**. All 64 rows tie in the first two paths and either tie
+rule misses half. Preserve the difference vector computed from the original
+columns if the desired reference is the exact margin. If the task is to
+reproduce the old float32 implementation bit for bit, even an improvement
+can violate that contract. This deliberately extreme test measures numerical
+agreement. It gives no timing or error rate for a trained language model.
+
 </details>
 
 An original readout comparison using performance bounds from
 [Cornell CS 6241 · Numerical Methods for Data Science, Performance Basics](https://www.cs.cornell.edu/~bindel/nmds/00-Background/02-Performance.html).
+For the numerical experiment, see
+[Illinois CS 357 · Rounding and cancellation](https://cs357.cs.illinois.edu/textbook/notes/rounding.html).
