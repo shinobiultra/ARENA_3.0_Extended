@@ -23,6 +23,10 @@ WEEKS = {
     "W29": "swap_test",
     "W30": "choose_threshold",
 }
+# Week -> the function of its second exercise, in the module w<week>b.
+SECOND: dict[str, str] = {}
+SECOND_HEADING = "### Second exercise"
+LOOKING_BACK = "### Looking back"
 BADGE = "### Bonus · The same question in the badge model"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
@@ -60,6 +64,24 @@ def sections() -> dict[str, str]:
     return {"intro": parts[0], **weeks}
 
 
+def exercises() -> dict[str, str]:
+    """Exercise -> function. W01 is a week's first exercise and W01b its second."""
+    found = {}
+    for week, name in WEEKS.items():
+        found[week] = name
+        if week in SECOND:
+            found[f"{week}b"] = SECOND[week]
+    return found
+
+
+def exercise_text(exercise: str) -> str:
+    """The part of a week's section that belongs to one of its exercises."""
+    first, heading, second = (
+        sections()[exercise[:3]].partition(LOOKING_BACK)[0].partition(SECOND_HEADING)
+    )
+    return heading + second if exercise.endswith("b") else first
+
+
 def week_module(week: str):
     return import_module(f".{week.lower()}", __package__)
 
@@ -79,25 +101,27 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    add("code", "setup", SETUP.replace("{modules}", ", ".join(week.lower() for week in WEEKS)))
-    for week, name in WEEKS.items():
-        module, short = week_module(week), week.lower()
+    modules = ", ".join(exercise.lower() for exercise in exercises())
+    add("code", "setup", SETUP.replace("{modules}", modules))
+    for exercise, name in exercises().items():
+        module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)
-        before, after = re.split(r"(?s)```bash\n.*?```\n", text[week], maxsplit=1)
-        debrief, mistake = after.split("**Break it.**")
-        mistake, heading, closing = mistake.partition("### Looking back")
+        before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(exercise), maxsplit=1)
+        debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
-        broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
-        add("markdown", f"{week}-task", before)
-        add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
+        add("markdown", f"{exercise}-task", before)
+        add("code", f"{exercise}-attempt", getsource(function) if solved else stub(function))
         if not solved:
-            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
-        add("code", f"{week}-run", f"{short}.check({name})\n{run}")
-        add("markdown", f"{week}-debrief", debrief)
-        add("markdown", f"{week}-break", f"**Break it.**{mistake}")
-        add("code", f"{week}-broken", broken)
-        if closing:
-            add("markdown", "looking-back", heading + closing)
+            add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
+        add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
+        add("markdown", f"{exercise}-debrief", debrief)
+        if mistake:
+            broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
+            add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
+            add("code", f"{exercise}-broken", broken)
+    closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
+    if closing:
+        add("markdown", "looking-back", LOOKING_BACK + closing)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 
