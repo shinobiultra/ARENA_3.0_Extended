@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -39,12 +40,14 @@ def percent(value: float) -> str:
 
 
 def readable(value):
-    """Round every number in a result to three decimals."""
+    """Round every number in a result to three decimals. A mean of nothing (nan) becomes None."""
     if isinstance(value, dict):
         return {str(key): readable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [readable(item) for item in value]
-    return round(value, 3) if isinstance(value, float) else value
+    if isinstance(value, float):
+        return None if math.isnan(value) else round(value, 3)
+    return value
 
 
 def saved(week: str) -> dict:
@@ -84,40 +87,61 @@ def grid(axis, values: Sequence[Sequence[float]], rows: Sequence[str], columns: 
     axis.tick_params(which="minor", length=0)
 
 
+@dataclass(frozen=True)
+class Study:
+    """A week's second experiment, with a table and perhaps a figure of its own."""
+
+    name: str
+    run: Callable[..., dict]
+    summary: Callable[[dict], str]
+    draw: Callable[[dict], Figure] | None = None
+
+
 def command(
     week: str,
     experiment: Callable[[], dict],
     summary: Callable[[dict], str],
     details: Callable[[dict], str],
     draw: Callable[[dict], Figure],
-    more: dict[str, Callable[[dict], Figure]] | None = None,
+    second: Study | None = None,
     also: dict[str, Callable[[], dict]] | None = None,
+    more: dict[str, Callable[[dict], Figure]] | None = None,
 ) -> None:
-    """Print one experiment. With --details, print the smaller tables too.
+    """Print one experiment. With --second, print the week's second experiment instead.
 
-    With --save, print everything and update the week's result file and figures.
-
-    `more` holds extra figures. `also` holds the smaller studies that the guide quotes: the
-    planted mistake and the changed input. They run only with --save.
+    With --save, run everything and update the week's result file and figures. `also` holds the
+    smaller studies that the guide quotes, such as the planted mistake. They run only with --save.
+    `more` holds extra figures.
     """
     parser = argparse.ArgumentParser(description=experiment.__doc__)
-    parser.add_argument("--details", action="store_true", help="print the smaller tables too")
-    parser.add_argument("--save", action="store_true", help="update the saved result and figure")
     parser.add_argument("--saved", action="store_true", help="show the saved result, run nothing")
+    parser.add_argument("--details", action="store_true", help="print the smaller tables too")
+    if second:
+        parser.add_argument("--second", action="store_true", help="the week's second experiment")
+    parser.add_argument("--save", action="store_true", help="update the saved result and figures")
     options = parser.parse_args()
+    if second and options.second and not options.save:
+        result = saved(week)[second.name] if options.saved else readable(second.run())
+        print(second.summary(result))
+        return
     result = saved(week) if options.saved else readable(experiment())
     print(summary(result))
     if options.details or options.save:
         print(f"\n{details(result)}")
-    if options.save and not options.saved:
-        for name, study in (also or {}).items():
+    if not options.save:
+        return
+    if not options.saved:
+        studies = ({second.name: second.run} if second else {}) | (also or {})
+        for name, study in studies.items():
             result[name] = readable(study())
-            print(f"\n{name}: {json.dumps(result[name])}")
+            print(f"\n{name}: {json.dumps(result[name])}", flush=True)
         text = json.dumps(result, indent=1) + "\n"
         (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
-    if options.save:
-        plt.switch_backend("Agg")
-        for name, picture in ({week: draw} | (more or {})).items():
-            picture(saved(week)).savefig(
-                HERE / "figures" / f"{name}.png", dpi=150, facecolor="white"
-            )
+    plt.switch_backend("Agg")
+    pictures = {week: draw(saved(week))}
+    if second and second.draw:
+        pictures[f"{week}_{second.name.replace(' ', '_')}"] = second.draw(saved(week)[second.name])
+    for name, picture in (more or {}).items():
+        pictures[name] = picture(saved(week))
+    for name, figure in pictures.items():
+        figure.savefig(HERE / "figures" / f"{name}.png", dpi=150, facecolor="white")

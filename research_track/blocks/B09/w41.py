@@ -1,13 +1,15 @@
 """W41: how far does a loop get with each pass?
 
 One transformer block, applied several times, has to find the end of every card's trail. We train
-it with three passes, then stop it earlier or let it run on, on trails twice as long.
+it with three passes, then stop it earlier or let it run on, on trails twice as long. After that we
+change a single card between two passes and see which other cards notice.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from functools import cache
+from dataclasses import replace
+from functools import partial
 
 import matplotlib.pyplot as plt
 import torch
@@ -23,6 +25,8 @@ PASSES = range(1, 7)
 FAR = range(9, LONG)  # steps from the end that no pass in training ever needed
 LOOP, FORGETS = "one block in a loop", "the loop, forgetting"
 UNTIED, SMALL = "three blocks", "three small blocks"
+RIVALS = {UNTIED: 64, SMALL: 36}  # how wide they are
+TRAINED = {}  # the networks of this session, so that W42 can look inside them
 
 
 def think(block: Callable, start: Tensor, passes: int, reset: bool = False) -> list[Tensor]:
@@ -37,12 +41,31 @@ def think(block: Callable, start: Tensor, passes: int, reset: bool = False) -> l
     return states
 
 
+def who_notices(
+    block: Callable, read: Callable, state: Tensor, twin: Tensor, card: Tensor, passes: int
+) -> list[Tensor]:
+    """Change one card of every map, run on, and find the cards that now give another answer.
+
+    `state` and `twin` are two sets of states, [map, card, width]. `card` is [map], the place of one
+    card in each map. Give this card its state from `twin` and leave the others as they are. Then
+    run the block `passes` times, with the change and without it. `read` turns states into one
+    name per card, [map, card].
+
+    Return `passes + 1` tables [map, card], the first one for right after the change. True means
+    that the card gives another name than it does without the change.
+    """
+    maps = torch.arange(len(state))
+    changed = state.clone()
+    changed[maps, card] = twin[maps, card]
+    runs = think(block, state, passes), think(block, changed, passes)
+    return [read(old) != read(new) for old, new in zip(*runs, strict=True)]
+
+
 def by_steps(said: Tensor, end: Tensor, steps: Tensor) -> list[float]:
     """The share of right answers at each distance: 0, 1, 2, ... steps from the end.
 
     All three inputs are [map, card]: the name that the network says for a card, the name of its
-    trail's end, and how many steps away that end is. Return one share for every distance, from 0
-    to the largest one in `steps`.
+    trail's end, and how many steps away that end is.
     """
     right = said == end
     return [right[steps == k].float().mean().item() for k in range(int(steps.max()) + 1)]
@@ -54,22 +77,27 @@ def lazy_guess(cards: Cards) -> Tensor:
     return cards.name.gather(1, first_end).expand_as(cards.name)
 
 
-@cache
-def trained_loop(seed: int = 0) -> Network:
-    """The loop of this week, trained with three passes. W42 looks inside it."""
-    return train(think, seed=seed)
+def trained(name: str = LOOP, seed: int = 0) -> Network:
+    """The loop or one of its rivals after training with three passes. Each is trained once."""
+    if (name, seed) not in TRAINED:
+        shape = {"blocks": 3, "width": RIVALS[name]} if name in RIVALS else {}
+        TRAINED[name, seed] = train(think, seed=seed, **shape)
+    return TRAINED[name, seed]
 
 
 def test_cards(length: int = LONG, maps: int = 256) -> Cards:
     return deal(maps, 4, length, torch.Generator().manual_seed(41))
 
 
-def shares_right(
-    network: Network, states: list[Tensor], cards: Cards, by_steps: Callable
-) -> list[list[float]]:
+def shares_right(network: Network, states: list[Tensor], cards: Cards) -> list[list[float]]:
     """One row per pass, from the first."""
-    said = [network.read(state).argmax(-1) for state in states]
+    said = [names(network, state) for state in states]
     return [by_steps(said[passes], cards.end, cards.steps) for passes in PASSES]
+
+
+def names(network: Network, state: Tensor) -> Tensor:
+    """The network's answer for every card."""
+    return network.read(state).argmax(-1)
 
 
 def reach(shares: list[float], enough: float = 0.8) -> int:
@@ -110,38 +138,39 @@ def as_on_arrival(states: list[Tensor], cards: Cards) -> Tensor:
 
 @torch.no_grad()
 def experiment(
-    think: Think = think, by_steps: Callable = by_steps, seeds: Iterable[int] = range(8)
+    think: Think = think, seeds: Iterable[int] = range(8), rivals: Iterable[str] = RIVALS
 ) -> dict:
     """Train the loop and its rivals with three passes, then run each for one to six."""
-    cards, seeds = test_cards(), list(seeds)
-    runs = {name: [] for name in (LOOP, FORGETS, UNTIED, SMALL)}
-    onward = {UNTIED: [], SMALL: []}
-    looks, shown = [], None
+    cards, seeds, rivals = test_cards(), list(seeds), list(rivals)
+    runs = {name: [] for name in (LOOP, FORGETS, *rivals)}
+    onward = {name: [] for name in rivals}
+    looks = []
     for seed in seeds:
-        loop = train(think, seed=seed)
+        TRAINED[LOOP, seed] = loop = train(think, seed=seed)
         start, block = loop.start(cards), loop.blocks[0]
         states = think(block, start, max(PASSES))
-        runs[LOOP].append(shares_right(loop, states, cards, by_steps))
+        runs[LOOP].append(shares_right(loop, states, cards))
         looks.append(looks_ahead(loop, cards, states))
-        shown = shown or example(loop, states, cards)
         states = think(block, start, max(PASSES), reset=True)
-        runs[FORGETS].append(shares_right(loop, states, cards, by_steps))
-        for name, width in ((UNTIED, 64), (SMALL, 36)):
-            rival = train(think, blocks=3, width=width, seed=seed)
+        runs[FORGETS].append(shares_right(loop, states, cards))
+        for name in rivals:
+            rival = trained(name, seed)
             start, blocks = rival.start(cards), list(rival.blocks)
             states = one_block_per_pass(blocks)(None, start, max(PASSES))
-            runs[name].append(shares_right(rival, states, cards, by_steps))
+            runs[name].append(shares_right(rival, states, cards))
             # The other way to go on: use the last block again and again
             states = one_block_per_pass([*blocks, *[blocks[-1]] * 3])(None, start, max(PASSES))
-            onward[name].append(shares_right(rival, states, cards, by_steps))
+            onward[name].append(shares_right(rival, states, cards))
     fourth = {name: [far_share(run[3]) for run in rows] for name, rows in runs.items()}
     for name, rows in onward.items():
         fourth[f"{name}, repeating the last"] = [far_share(run[3]) for run in rows]
     return {
         "seeds": seeds,
         "weights": {
-            name: sum(p.numel() for p in Network(blocks, width).blocks.parameters())
-            for name, blocks, width in ((LOOP, 1, 64), (UNTIED, 3, 64), (SMALL, 3, 36))
+            LOOP: sum(p.numel() for p in Network().blocks.parameters()),
+            **{
+                x: sum(p.numel() for p in Network(3, RIVALS[x]).blocks.parameters()) for x in rivals
+            },
         },
         "right": {name: torch.tensor(rows).mean(0).tolist() for name, rows in runs.items()},
         "fourth pass, every seed": {
@@ -151,22 +180,6 @@ def experiment(
         "fourth pass, far cards": fourth,
         "looks at the card it points to": looks,
         "lazy guess": (lazy_guess(cards) == cards.end).float().mean().item(),
-        "example": shown,
-    }
-
-
-def example(loop: Network, states: list[Tensor], cards: Cards) -> dict:
-    """One long trail, and how many steps ahead each of its cards points after each pass."""
-    row = 0
-    first = int((cards.steps[row] == LONG - 1).nonzero()[0])
-    trail = walk(cards, LONG - 1)[row, first]
-    order = places(cards)[row][trail]
-    said = [loop.read(state[row, order]).argmax(-1) for state in states]
-    said[0] = cards.points_to[row, order]
-    position = {name: index for index, name in enumerate(trail.tolist())}
-    return {
-        "trail": [NAMES[name] for name in trail.tolist()],
-        "points to": [[position.get(name, -1) for name in names.tolist()] for names in said[:5]],
     }
 
 
@@ -182,15 +195,9 @@ def table(rows: dict[str, list[list[float]]]) -> list[str]:
 
 
 def summary(result: dict) -> str:
-    """One trail, then the loop's share of right answers for every distance."""
-    trail, arrows = result["example"]["trail"], result["example"]["points to"]
-    named = [trail[row[0]] if row[0] >= 0 else "a card of another trail" for row in arrows]
+    """The loop's share of right answers for every distance."""
     return "\n".join(
         [
-            "One trail:",
-            "  " + " > ".join(trail),
-            f"What {trail[0]} names after pass 1, 2, 3, 4: " + ", ".join(named[1:]),
-            "",
             *table({name: result["right"][name] for name in (LOOP, FORGETS)}),
             "",
             f"Naming any end is right for {core.percent(result['lazy guess'])}",
@@ -200,7 +207,7 @@ def summary(result: dict) -> str:
 
 def details(result: dict) -> str:
     """The networks with three blocks, every seed's fourth pass, and where the loop looks."""
-    lines = table({name: result["right"][name] for name in (UNTIED, SMALL)})
+    lines = table({name: result["right"][name] for name in RIVALS if name in result["right"]})
     lines += ["", "The fourth pass, cards 9 to 15 steps from their end, one number per seed (%)"]
     for name, shares in result["fourth pass, far cards"].items():
         lines.append(f"{name:<42}" + "".join(f"{100 * share:>4.0f}" for share in shares))
@@ -240,33 +247,80 @@ def draw(result: dict) -> Figure:
     return core.titled(figure, "How far does each pass get?")
 
 
-def draw_arrows(result: dict) -> Figure:
-    """Where the cards of one trail point: at the start, and after each pass."""
-    trail, arrows = result["example"]["trail"], result["example"]["points to"]
-    figure, axes = plt.subplots(5, 1, figsize=(10, 5.2), sharex=True, layout="constrained")
-    turn = torch.linspace(0, torch.pi, 40)
-    for passes, (axis, row) in enumerate(zip(axes, arrows, strict=True)):
-        for card, target in reversed(list(enumerate(row))):
-            if target <= card:
-                continue
-            color, strong = (core.BLUE, True) if card == 0 else ("#b9c6d3", False)
-            middle, half = (card + target) / 2, (target - card) / 2
-            axis.plot(
-                middle - half * torch.cos(turn),
-                torch.sin(turn) * half**0.6,
-                color=color,
-                linewidth=2.4 if strong else 1,
-            )
-            axis.plot([target], [0], marker="v", color=color, markersize=7 if strong else 4)
-        axis.plot(range(LONG), [0] * LONG, "o", color=core.INK, markersize=4)
-        axis.set_ylim(-0.4, 3.6 if passes == 4 else 1.2 + 0.6 * passes)
-        axis.axis("off")
-        label = "start" if passes == 0 else f"pass {passes}"
-        axis.text(-0.6, 0.6, label, ha="right", color=core.INK, fontsize=11)
-    for card, name in enumerate(trail):
-        axes[-1].text(card, -1.1, name, ha="center", va="top", color=core.MUTED, fontsize=9.5)
-    axes[0].set_xlim(-2, LONG)
-    return core.titled(figure, "Each card copies the arrow of the card it points to")
+# One card changes
+
+
+@torch.no_grad()
+def one_card(who_notices: Callable = who_notices, seeds: Iterable[int] = range(8)) -> dict:
+    """After pass 1, one card gets an arrow to another trail. Whose answers change?
+
+    In every map it's the second-last card of a trail, so that fourteen cards lie behind it.
+    """
+    cards = deal(256, 4, LONG, torch.Generator().manual_seed(44))
+    maps, place = torch.arange(256), places(cards)
+    ones = (cards.steps == 1).nonzero()[:, 1].view(256, 4)
+    card = ones[:, 0]
+    behind = torch.where(cards.end == cards.end[maps, card][:, None], cards.steps - 1, -1)
+    # The new arrow leads to a card of another trail, eleven steps from its end
+    far = (cards.steps == 11) & (cards.end == cards.end[maps, ones[:, 1]][:, None])
+    arrows = cards.points_to.clone()
+    arrows[maps, card] = cards.name[far]
+    changed = replace(cards, points_to=arrows)
+    counts, shares, shown = [], [], None
+    for seed in seeds:
+        loop = trained(LOOP, seed)
+        state, twin = (think(loop.blocks[0], loop.start(x), 1)[-1] for x in (cards, changed))
+        read = partial(names, loop)
+        tables = who_notices(loop.blocks[0], read, state, twin, card, 3)
+        counts.append([table.sum(1).float().mean().item() for table in tables])
+        shares.append(
+            [
+                [table[behind == k].float().mean().item() for k in range(LONG - 1)]
+                for table in tables
+            ]
+        )
+        first = tables[2][0].nonzero()[:, 0]
+        first = first[behind[0, first].argsort()]
+        shown = shown or [NAMES[k] for k in cards.name[0, first].tolist()]
+    order = place[0][walk(cards, LONG - 1)[0, int((behind[0] == LONG - 2).nonzero())]]
+    return {
+        "cards that change their answer, after pass 1 to 4": counts,
+        "share of maps, by steps behind the changed card": torch.tensor(shares).mean(0).tolist(),
+        "example": {
+            "trail": [NAMES[k] for k in cards.name[0, order].tolist()],
+            "changed": NAMES[int(cards.name[0, card[0]])],
+            "notice by pass 3": shown,
+        },
+    }
+
+
+def noticed(result: dict) -> str:
+    """How many cards give another answer, and which ones."""
+    shown = result["example"]
+    counts = torch.tensor(result["cards that change their answer, after pass 1 to 4"])
+    lines = [
+        "One trail:",
+        "  " + " > ".join(shown["trail"]),
+        f"We change {shown['changed']} after pass 1. After pass 3, these cards have another answer: "
+        + ", ".join(shown["notice by pass 3"]),
+        "",
+        f"{'Cards that change their answer, of 64':<44}" + "".join(f"{p:>8}" for p in range(1, 5)),
+    ]
+    for name, row in (("mean", counts.mean(0)), ("lowest network", counts.amin(0))):
+        lines.append(f"{f'  after pass, {name}':<44}" + "".join(f"{x:>8.2f}" for x in row.tolist()))
+    return "\n".join(lines)
+
+
+def draw_noticed(result: dict) -> Figure:
+    """Which cards of the trail notice the change, after each pass."""
+    figure, axis = plt.subplots(figsize=(9, 2.6), layout="constrained")
+    shares = result["share of maps, by steps behind the changed card"]
+    core.grid(axis, shares, ["pass 1", "pass 2", "pass 3", "pass 4"], range(LONG - 1))
+    axis.set_xlabel("Steps behind the card that we changed after pass 1", color=core.MUTED)
+    return core.titled(figure, "Whose answer changes? (% of maps)")
+
+
+SECOND = core.Study("one card", one_card, noticed, draw_noticed)
 
 
 # The checks
@@ -274,7 +328,8 @@ def draw_arrows(result: dict) -> Figure:
 
 def check(function: Callable) -> None:
     name = function.__name__.removeprefix("broken_")
-    {"think": check_think, "by_steps": check_by_steps}[name](function)
+    {"think": check_think, "who_notices": check_who_notices}[name](function)
+    print(f"All tests for `{name}` passed!")
 
 
 def check_think(function: Callable) -> None:
@@ -300,26 +355,41 @@ def check_think(function: Callable) -> None:
     assert_close(again[0], start, msg="The first state should be the start, with `reset` too.")
     for state in again[1:]:
         assert_close(state, 2 * start + 1, msg="With `reset`, every pass begins from the start.")
+    calls = []
+    function(lambda state: calls.append(state) or block(state), start, 3, reset=True)
+    assert len(calls) == 3, "With `reset`, run the block in every pass too: the same work."
+    leaf = start.clone().requires_grad_()
+    last = function(block, leaf, 3)[-1]
+    assert last.requires_grad, "Training needs the gradient. Don't detach or copy the data."
+    last.sum().backward()
+    message = "The gradient should run back through all the passes."
+    assert leaf.grad is not None and torch.allclose(leaf.grad, torch.tensor(8.0)), message
 
 
-def check_by_steps(function: Callable) -> None:
-    said = torch.tensor([[7, 7, 7, 1, 1, 3], [2, 2, 5, 9, 9, 9]])
-    end = torch.tensor([[7, 7, 7, 7, 7, 7], [2, 2, 2, 9, 9, 9]])
-    steps = torch.tensor([[0, 0, 1, 3, 3, 3], [0, 1, 1, 0, 2, 3]])
-    shares = function(said, end, steps)
-    assert len(shares) == 4, "Return one share for every distance, here 0, 1, 2 and 3."
-    shares = torch.tensor([float(share) for share in shares])
+def check_who_notices(function: Callable) -> None:
+    """A block in which every card looks at the next one and adds what it sees."""
 
-    def same(expected: list[float]) -> bool:
-        return torch.allclose(shares, torch.tensor(expected), atol=1e-5)
+    def block(state: Tensor) -> Tensor:
+        return state + state.roll(-1, 1)
 
-    assert not same([4 / 12, 2 / 12, 1 / 12, 1 / 12]), (
-        "Divide by the number of cards at that distance, not by the number of all cards."
+    def read(state: Tensor) -> Tensor:
+        return state.sum(-1).round().long()
+
+    state = torch.arange(24.0).view(2, 6, 2)
+    twin, card = state + 100, torch.tensor([4, 1])
+    kept = state.clone(), twin.clone()
+    tables = function(block, read, state, twin, card, 2)
+    same = torch.equal(state, kept[0]) and torch.equal(twin, kept[1])
+    assert same, "Your function changed `state` or `twin` itself. Work on a copy."
+    assert len(tables) == 3, "Return one table for right after the change and one for each pass."
+    assert all(table.shape == (2, 6) and table.dtype == torch.bool for table in tables), (
+        "Each table is [map, card] and holds True or False."
     )
-    assert not same([1, 6 / 7, 7 / 8, 8 / 12]), (
-        "Count only the cards that are exactly that far from their end, not the nearer ones."
-    )
-    assert same([1, 2 / 3, 1, 1 / 4]), "Compare the names with the ends, one distance at a time."
+    first = [table.nonzero().tolist() for table in tables]
+    assert first[0] == [[0, 4], [1, 1]], "Change one card in each map, the one that `card` names."
+    message = "Run both on, and compare them after the same number of passes."
+    assert first[1] == [[0, 3], [0, 4], [1, 0], [1, 1]], message
+    assert first[2] == [[0, 2], [0, 3], [0, 4], [1, 0], [1, 1], [1, 5]], message
 
 
 BROKEN = '''
@@ -331,13 +401,13 @@ def one_trail_per_map():
     return [round(share, 2) for share in by_steps(said, cards.end, cards.steps)]
 '''
 BROKEN_RUN = "one_trail_per_map()"
-QUICK = "seeds=[0]"
+QUICK = 'seeds=[0], rivals=["three blocks"]'
 
 
 def the_mistake() -> dict:
-    names = dict(globals())
-    exec(BROKEN, names)  # noqa: S102
-    return {"right after one pass": names["one_trail_per_map"]()}
+    scope = dict(globals())
+    exec(BROKEN, scope)  # noqa: S102
+    return {"right after one pass": scope["one_trail_per_map"]()}
 
 
 @torch.no_grad()
@@ -345,27 +415,40 @@ def stale_cards(seeds: Iterable[int] = range(8)) -> dict:
     """The fourth pass once more, after every finished card is put back to how it arrived."""
     cards, rows = test_cards(), []
     for seed in seeds:
-        loop = trained_loop(seed)
+        loop = trained(LOOP, seed)
         states = think(loop.blocks[0], loop.start(cards), 3)
         fourth = loop.blocks[0](as_on_arrival(states, cards))
         rows.append(by_steps(loop.read(fourth).argmax(-1), cards.end, cards.steps))
     return {"fourth pass, every seed": rows}
 
 
+@torch.no_grad()
 def more_passes(seeds: Iterable[int] = range(3)) -> dict:
-    """The changed input: draw 3 to 6 passes at random in training, then go far beyond."""
+    """The cure: draw 3 to 6 passes at random in training. Then go far beyond, on trails of 32."""
     near, long = test_cards(), deal(256, 2, 32, torch.Generator().manual_seed(41))
-    rows = {"trails of 16, pass 6": [], "trails of 32, pass 5": [], "three passes, pass 5": []}
+    beyond, passes = long.steps > 16, range(5, 11)
+    # Each map has two ends. The one that isn't mine shows how often a loop just names an end
+    is_end = long.name == long.points_to
+    ends = long.name[is_end].view(256, 2)
+    other = torch.where(long.end == ends[:, :1], ends[:, 1:], ends[:, :1])
+    result = {"trails of 16, six passes": [], "passes on trails of 32": list(passes)}
+    for name in ("usual training", "three to six passes"):
+        result[name] = {"beyond 16 steps, right": [], "beyond 16 steps, the other end": []}
     for seed in seeds:
-        longer, usual = train(think, passes=range(3, 7), seed=seed), trained_loop(seed)
-        for name, loop, cards, passes in zip(
-            rows, (longer, longer, usual), (near, long, long), (6, 5, 5), strict=True
+        longer = train(think, passes=range(3, 7), seed=seed)
+        said = longer.read(think(longer.blocks[0], longer.start(near), 6)[-1]).argmax(-1)
+        result["trails of 16, six passes"].append(by_steps(said, near.end, near.steps))
+        for name, loop in (
+            ("usual training", trained(LOOP, seed)),
+            ("three to six passes", longer),
         ):
-            said = loop.read(think(loop.blocks[0], loop.start(cards), passes)[-1]).argmax(-1)
-            rows[name].append(by_steps(said, cards.end, cards.steps))
-    return {name: torch.tensor(shares).mean(0).tolist() for name, shares in rows.items()}
+            states = think(loop.blocks[0], loop.start(long), max(passes))
+            said = [loop.read(states[count]).argmax(-1)[beyond] for count in passes]
+            for row, truth in zip(result[name].values(), (long.end, other), strict=True):
+                row.append([(x == truth[beyond]).float().mean().item() for x in said])
+    return result
 
 
 if __name__ == "__main__":
     also = {"break it": the_mistake, "stale cards": stale_cards, "try it": more_passes}
-    core.command("W41", experiment, summary, details, draw, {"W41_arrows": draw_arrows}, also)
+    core.command("W41", experiment, summary, details, draw, SECOND, also)

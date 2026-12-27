@@ -18,7 +18,9 @@ from .suspects import (
     bayes,
     close_cases,
     draw,
+    page_number,
     sight,
+    train_reader,
 )
 
 
@@ -75,6 +77,25 @@ def test_a_story_and_its_twin_differ_only_in_who_comes_second():
     partner = w43.other_order(story)
     assert not torch.equal(partner, story)
     assert_close(bayes(partner)[1], own[1])
+
+
+def test_training_never_shows_a_page_that_we_test_with(monkeypatch):
+    story, leader = (w43.test_stories()[name] for name in ("story", "leader"))
+    assert len(page_number(story).unique()) == 1000
+    pages = w43.keep_out()
+    for tested in (story, w43.make_twin(story, leader), w43.other_order(story)):
+        assert torch.isin(page_number(tested), pages).all()
+    shown, run = [], Reader.run
+
+    def watched(self, story, *rest):
+        shown.append(page_number(story))
+        return run(self, story, *rest)
+
+    monkeypatch.setattr(Reader, "run", watched)
+    network = train_reader(0.5, steps=20, keep_out=pages)
+    assert [len(batch) for batch in shown] == [256] * 20
+    assert not torch.isin(torch.cat(shown), pages).any()
+    assert 0 < network.vanished < 20
 
 
 # The network
@@ -151,6 +172,13 @@ def swap_in_place(own, twin, positions):
     return own
 
 
+def swap_that_spoils_the_twin(own, twin, positions):
+    mixture = w43.swap(own, twin, positions)
+    for mine, theirs in zip(own, twin, strict=True):
+        theirs.copy_(mine)
+    return mixture
+
+
 def swap_first_block_only(own, twin, positions):
     return [*swap_with_a_mask(own[:1], twin[:1], positions), *own[1:]]
 
@@ -165,6 +193,7 @@ def swap_everything_else(own, twin, positions):
         ("make_twin", twin_of_one_rival, "in both directions"),
         ("make_twin", twin_with_the_leader_too, "who saw the leader"),
         ("swap", swap_in_place, "Copy each tensor"),
+        ("swap", swap_that_spoils_the_twin, "changed `twin`"),
         ("swap", swap_first_block_only, "from the twin in block 1"),
         ("swap", swap_everything_else, "from the twin in block 0"),
     ],

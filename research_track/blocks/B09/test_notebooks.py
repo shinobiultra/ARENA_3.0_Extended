@@ -10,7 +10,12 @@ pytest.importorskip("matplotlib")
 
 from . import build_notebooks
 
-EXERCISES = [(week, name) for week, names in build_notebooks.WEEKS.items() for name in names]
+EXERCISES = [
+    (week, name)
+    for week, moves in build_notebooks.WEEKS.items()
+    for names in moves
+    for name in names
+]
 
 
 def cells(solved):

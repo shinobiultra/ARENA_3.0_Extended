@@ -1,9 +1,9 @@
 """The sums of W44 and W45, and the small language model that works them out.
 
 A question gives a start number and a few steps. The model writes one equation per line, so we can
-check every line. For every result it writes, we keep two of its states: the one just before the
-first digit, and the one just after the last. The saved runs hold these states reduced to a few
-numbers, so that you can study them without the model.
+check every line and find the first wrong token. We keep the model's state before every token that
+it writes. The saved runs hold no states, only a few numbers for each: how much the model hesitated,
+and how high three trained monitors scored it.
 """
 
 from __future__ import annotations
@@ -13,8 +13,9 @@ import json
 import math
 import random
 import re
+import zlib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 import torch
@@ -27,39 +28,58 @@ REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
 LAYER = 16  # the state after this many of the 24 blocks
 NUMBER = r"-?\d[\d,]*"
 SIGN = {"add": "+", "sub": "-", "mul": "*"}
+KINDS_OF_MISTAKE = ("none", "step", "result", "answer")
 PLAIN = {"add": ["Add {}."], "sub": ["Subtract {}."], "mul": ["Multiply by {}."]}
 SHOP = {
     "add": ["{} more arrive.", "The shop buys {} more."],
     "sub": ["{} are sold.", "{} get lost."],
     "mul": ["Then the shop has {} times as many."],
 }
-# Two worked examples come before every question. They show the model how to write.
+# Four worked examples come before every question. They have as many steps as the questions, because
+# the model copies the number of lines too.
 EXAMPLES = {
     "plain": [
         (
-            "Start with the number 12. Add 5. Multiply by 3. Subtract 8. "
-            "What number do you end up with?"
+            "Start with the number 320. Add 45. Subtract 118. Add 264. Subtract 97. What "
+            "number do you end up with?"
         ),
         (
-            "Start with the number 30. Subtract 4. Multiply by 2. Multiply by 5. Add 11. "
-            "What number do you end up with?"
+            "Start with the number 58. Add 731. Add 96. Subtract 402. Add 15. What number "
+            "do you end up with?"
+        ),
+        (
+            "Start with the number 904. Subtract 350. Subtract 28. Add 613. Add 77. What "
+            "number do you end up with?"
+        ),
+        (
+            "Start with the number 167. Add 582. Subtract 439. Subtract 46. Add 820. What "
+            "number do you end up with?"
         ),
     ],
     "story": [
         (
-            "A farm has 12 hens. 5 more arrive. Then the farm has 3 times as many. 8 are sold. "
-            "How many hens does the farm have at the end?"
+            "A farm has 320 hens. 45 more arrive. 118 are sold. The farm buys 264 more. 97 "
+            "get lost. How many hens does the farm have at the end?"
         ),
         (
-            "A library has 30 maps. 4 get lost. Then the library has 2 times as many. "
-            "Then the library has 5 times as many. The library buys 11 more. "
-            "How many maps does the library have at the end?"
+            "A library has 58 maps. The library buys 731 more. 96 more arrive. 402 get "
+            "lost. 15 more arrive. How many maps does the library have at the end?"
+        ),
+        (
+            "A school has 904 pencils. 350 get lost. 28 are sold. The school buys 613 "
+            "more. 77 more arrive. How many pencils does the school have at the end?"
+        ),
+        (
+            "A harbour has 167 boats. 582 more arrive. 439 are sold. 46 get lost. The "
+            "harbour buys 820 more. How many boats does the harbour have at the end?"
         ),
     ],
 }
 ANSWERS = [
-    "12 + 5 = 17\n17 * 3 = 51\n51 - 8 = 43\nAnswer: 43",
-    "30 - 4 = 26\n26 * 2 = 52\n52 * 5 = 260\n260 + 11 = 271\nAnswer: 271",
+    "320 + 45 = 365\n365 - 118 = 247\n247 + 264 = 511\n511 - 97 = 414\nAnswer: 414",
+    "58 + 731 = 789\n789 + 96 = 885\n885 - 402 = 483\n483 + 15 = 498\nAnswer: 498",
+    "904 - 350 = 554\n554 - 28 = 526\n526 + 613 = 1139\n1139 + 77 = 1216\nAnswer: 1216",
+    "167 + 582 = 749\n749 - 439 = 310\n310 - 46 = 264\n264 + 820 = 1084\nAnswer: 1084",
 ]
 
 
@@ -75,6 +95,15 @@ class Sum:
     start: int
     steps: list[tuple[str, int]]
     right: list[int]
+
+
+def solution(question: Sum) -> str:
+    """What a run writes that makes no mistake."""
+    lines, value = [], question.start
+    for (kind, number), result in zip(question.steps, question.right, strict=True):
+        lines.append(f"{value} {SIGN[kind]} {number} = {result}")
+        value = result
+    return "\n".join([*lines, f"Answer: {value}"])
 
 
 def results(start: int, steps: Sequence[tuple[str, int]]) -> list[int]:
@@ -99,57 +128,81 @@ def in_words(wording: str, start: int, steps: Sequence[tuple[str, int]], rng: ra
     return " ".join([first, *(rng.choice(say[kind]).format(n) for kind, n in steps), last])
 
 
-def make_sum(wording: str, count: int, big: int, rng: random.Random) -> Sum:
-    """A random question with `count` steps, at least one of them a multiplication.
+def make_sum(wording: str, count: int, big: int, kinds: Sequence[str], rng: random.Random) -> Sum:
+    """A random question with `count` steps of these `kinds`, each kind at least once.
 
     We add and subtract numbers from 12 to `big`, and multiply by 3 to 9.
     """
     while True:
-        start, steps = rng.randint(12, 99), []
+        start, steps = rng.randint(12, big), []
         for _ in range(count):
-            kind = rng.choice(["add", "sub", "mul"])
+            kind = rng.choice(kinds)
             steps.append((kind, rng.randint(3, 9) if kind == "mul" else rng.randint(12, big)))
             if not 5 <= results(start, steps)[-1] <= 20_000:
                 break
         else:
-            if any(kind == "mul" for kind, _ in steps):
+            if {kind for kind, _ in steps} == set(kinds):
                 right = results(start, steps)
                 return Sum(wording, in_words(wording, start, steps, rng), start, steps, right)
 
 
-# The saved runs
+# What a run says, and where it goes wrong
+
+EQUATION = re.compile(rf" *({NUMBER}(?: [+*-] {NUMBER})+) = ({NUMBER})(?: marbles)?\.? *")
+ANSWER = re.compile(rf"()[^=\d]*?({NUMBER})[^=\d]*")  # one number and no equation
 
 
-@dataclass(frozen=True)
-class Runs:
-    """What the model wrote, one row per run and one column per line.
+def read(text: str) -> list[tuple[str, str, int, int]] | None:
+    """Every line of a run as its left side, its result, and where each of them starts.
 
-    `states` is [run, line, 2, width]: the model's state just before the first digit of the line's
-    result, and its state just after the last digit.
+    The last line gives the answer and has no left side. None if the run holds anything else.
     """
-
-    questions: list[Sum]
-    question: Tensor  # which question each run answers
-    text: list[str]
-    written: Tensor  # the result at the end of each line
-    right: Tensor  # what that result should be
-    surprise: Tensor  # minus the log-probability that the model gave to the result it wrote
-    states: Tensor
-
-    def pick(self, chosen: Tensor) -> Runs:
-        """Only some of the runs. The questions keep their numbers."""
-        rows = (self.written, self.right, self.surprise, self.states)
-        text = [text for text, keep in zip(self.text, chosen.tolist(), strict=True) if keep]
-        return Runs(self.questions, self.question[chosen], text, *(row[chosen] for row in rows))
+    rows, start = [], 0
+    for line in text.removesuffix("<|im_end|>").split("\n"):
+        found = EQUATION.fullmatch(line) or ANSWER.fullmatch(line)
+        if line.strip():
+            if not found or (rows and not rows[-1][0]):
+                return None
+            rows.append((*found.groups(), start + found.start(1), start + found.start(2)))
+        start += len(line) + 1
+    return rows if rows and not rows[-1][0] else None
 
 
-def equations(text: str, count: int) -> list[tuple[str, int]] | None:
-    """The first lines of a run, for example ("56 * 9", 504). None if one isn't an equation."""
-    lines = text.split("\n")[:count]
-    found = [re.fullmatch(rf"({NUMBER}(?: [+*-] {NUMBER})+) = ({NUMBER})", line) for line in lines]
-    if len(found) < count or None in found:
-        return None
-    return [(match[1], int(match[2].replace(",", ""))) for match in found]
+def first_mistake(text: str, question: Sum) -> tuple[int, str] | None:
+    """Where a run goes wrong: the place of the first wrong character, and the kind of mistake.
+
+    "step": the line works out something that the question doesn't ask for at this point.
+    "result": it works out the right thing, and the number behind the equals sign is wrong.
+    "answer": all the lines are right, and the last line names another number.
+    None if there is no mistake.
+    """
+    before = question.start
+    steps = [f"{SIGN[kind]} {amount} " for kind, amount in question.steps]
+    for (left, result, left_at, result_at), step, right in zip(
+        read(text), [*steps, None], [*question.right, None], strict=False
+    ):
+        if step is None and not left:
+            if number(result) != before:
+                return result_at + difference(f"{result}\n", f"{before}\n"), "answer"
+            return None
+        if step is None or not left:  # one line too many, or too few
+            return left_at, "step"
+        if value(left) != right:
+            return left_at + difference(f"{left} ", f"{before} {step}"), "step"
+        if number(result) != right:
+            return result_at + difference(f"{result}\n", f"{right}\n"), "result"
+        before = right
+    raise AssertionError("A run always ends with its answer.")
+
+
+def number(text: str) -> int:
+    return int(text.replace(",", ""))
+
+
+def difference(one: Sequence, two: Sequence) -> int:
+    """The first place at which two texts, or two lists of tokens, differ."""
+    both = enumerate(zip(one, two, strict=False))
+    return next((k for k, (a, b) in both if a != b), min(len(one), len(two)))
 
 
 def value(left: str) -> int:
@@ -161,37 +214,77 @@ def value(left: str) -> int:
     return total
 
 
-def pack(runs: Runs) -> dict:
-    """Store every different state once, with one byte per number."""
-    table, row = runs.states.flatten(0, 2).unique(dim=0, return_inverse=True)
-    scale = table.abs().amax(0) / 127
-    small = (table / scale).round().to(torch.int8)
-    return {
-        "questions": [[q.wording, q.text, q.start, q.steps] for q in runs.questions],
-        "question": runs.question.tolist(),
-        "text": runs.text,
-        "surprise": [[round(x, 3) for x in row] for row in runs.surprise.tolist()],
-        "scale": [float(f"{x:.4g}") for x in scale.tolist()],
-        "table": base64.b64encode(small.numpy().tobytes()).decode(),
-        "row": base64.b64encode(row.to(torch.int32).numpy().tobytes()).decode(),
-    }
+# The saved runs
+
+
+@dataclass(frozen=True)
+class Runs:
+    """What the model wrote, one row per run and one column per token.
+
+    Behind the end of a run, `written` is -1 and the other tables are nan. All of them but
+    `surprise` belong to the moment just before a token is written.
+    """
+
+    questions: list[Sum]
+    pieces: list[str]  # what each number in `written` and `right` stands for
+    question: Tensor  # [run]
+    kind: Tensor  # [run], a place in KINDS_OF_MISTAKE
+    written: Tensor  # [run, token]
+    right: Tensor  # [run, token], what a run without a mistake writes
+    hesitation: Tensor  # [run, token], how spread out the model's guess is (its entropy)
+    surprise: Tensor  # [run, token], how unlikely it found the token that it then wrote
+    plain_monitor: Tensor  # [run, token], the score of a monitor trained on plain sums
+    story_monitor: Tensor  # [run, token], the score of a monitor trained on stories
+    both_monitor: Tensor  # [run, token], the score of a monitor trained on both
+
+    def pick(self, chosen: Tensor) -> Runs:
+        """Only some of the runs. The questions keep their numbers."""
+        tables = {name: x[chosen] for name, x in vars(self).items() if isinstance(x, Tensor)}
+        return replace(self, **tables)
+
+    def text(self, run: int, start: int = 0, end: int | None = None) -> str:
+        """What a run wrote, or a part of it."""
+        return "".join(self.pieces[k] for k in self.written[run, start:end].tolist() if k >= 0)
+
+
+def squeeze(table: Tensor) -> list:
+    """A table of whole numbers as text that a JSON file can hold."""
+    raw = zlib.compress(table.contiguous().numpy().tobytes(), 9)
+    return [str(table.dtype).split(".")[1], list(table.shape), base64.b64encode(raw).decode()]
+
+
+def unsqueeze(saved: list) -> Tensor:
+    """The inverse of `squeeze`."""
+    kind, shape, text = saved
+    raw = bytearray(zlib.decompress(base64.b64decode(text)))
+    return torch.frombuffer(raw, dtype=getattr(torch, kind)).view(shape)
 
 
 def unpack(saved: dict) -> Runs:
-    """The inverse of `pack`, up to rounding."""
+    """The runs from a result file. It stores what belongs to a state only once."""
     questions = [
-        Sum(wording, text, start, [tuple(step) for step in steps], results(start, steps))
-        for wording, text, start, steps in saved["questions"]
+        Sum(saved["wording"], text, start, steps, results(start, steps))
+        for text, start, steps in saved["questions"]
     ]
-    question, scale = torch.tensor(saved["question"]), torch.tensor(saved["scale"])
-    count = len(questions[0].steps)
-    written = torch.tensor([[x for _, x in equations(text, count)] for text in saved["text"]])
-    table = torch.frombuffer(bytearray(base64.b64decode(saved["table"])), dtype=torch.int8)
-    row = torch.frombuffer(bytearray(base64.b64decode(saved["row"])), dtype=torch.int32)
-    states = (table.view(-1, len(scale)).float() * scale)[row.long()].view(*written.shape, 2, -1)
-    right = torch.tensor([q.right for q in questions])[question]
-    surprise = torch.tensor(saved["surprise"])
-    return Runs(questions, question, saved["text"], written, right, surprise, states)
+    tables = {name: unsqueeze(table) for name, table in saved["tables"].items()}
+    question, written, state = (tables[name].long() for name in ("question", "written", "state"))
+
+    def by_state(name: str) -> Tensor:
+        return (tables[name][state].float() / 1000).masked_fill(state < 0, torch.nan)
+
+    return Runs(
+        questions=questions,
+        pieces=saved["pieces"],
+        question=question,
+        kind=tables["kind"].long(),
+        written=written,
+        right=tables["right"].long()[question],
+        hesitation=by_state("hesitation"),
+        surprise=(tables["surprise"].float() / 1000).masked_fill(state < 0, torch.nan),
+        plain_monitor=by_state("plain monitor"),
+        story_monitor=by_state("story monitor"),
+        both_monitor=by_state("both monitor"),
+    )
 
 
 @cache
@@ -223,7 +316,7 @@ def model(device: str = "cpu"):
 
 
 def prompt(question: Sum) -> list[int]:
-    """The tokens of the two worked examples and the question."""
+    """The tokens of the worked examples and the question."""
     chat = []
     for example, answer in zip(EXAMPLES[question.wording], ANSWERS, strict=True):
         chat += [{"role": "user", "content": example}, {"role": "assistant", "content": answer}]
@@ -233,12 +326,12 @@ def prompt(question: Sum) -> list[int]:
 
 @dataclass
 class Answer:
-    """One run: its tokens and, for each token, what the model was like just before writing it."""
+    """One run. For each token we keep what the model was like just before it wrote it."""
 
     tokens: list[int]
-    logprob: Tensor  # [token] of the token that was written
-    entropy: Tensor  # [token] of the model's guess for this token
-    states: Tensor  # [token, layer, width]
+    logprob: list[float]  # of the token that was written
+    entropy: list[float]  # of the model's guess for this token
+    state: list[int]  # which row of the table of states
 
     @property
     def text(self) -> str:
@@ -257,76 +350,70 @@ def work_out(
     runs: int = 8,
     *,
     layers: Sequence[int] = (LAYER,),
-    temperature: float = 1.0,
+    temperature: float = 0.7,
     seed: int = 0,
-    longest: int = 120,
+    longest: int = 90,
     device: str = "cpu",
-) -> list[Answer]:
-    """Let the model answer every question `runs` times, and stop after the last line we need.
+) -> tuple[list[Answer], Tensor]:
+    """Let the model answer every question `runs` times. Return the runs and a table of states.
 
-    The answers come question by question. The model draws every token from its own probabilities.
-    With `temperature=0` it always writes its first guess. `layers` counts blocks: layer 12 is the
-    state after 12 of the 24 blocks.
+    The runs come question by question. The model draws every token from its own probabilities,
+    sharpened a little (a temperature of 0.7). With `temperature=0` it always writes its first
+    guess. As long as two runs of a question have
+    written the same text, they are in the same state. So the model works out that state once, and
+    the runs share a row of the table, [row, layer, width]. `layers` counts blocks: layer 12 is
+    the state after 12 of the 24 blocks.
     """
     network, prompts = model(device), [prompt(question) for question in questions]
-    # The prompts begin with the same two examples, so the model reads those only once
-    shared = common_start(prompts)
+    stop = tokenizer().eos_token_id
+    # The prompts begin with the same examples, and the model reads those once
+    shared, width = common_start(prompts), max(map(len, prompts))
+    seen = torch.ones(len(prompts), width, dtype=torch.long)
+    new = torch.zeros(len(prompts), width - shared, dtype=torch.long)
+    for row, tokens in enumerate(prompts):
+        seen[row, shared : shared + width - len(tokens)] = 0
+        new[row, width - len(tokens) :] = torch.tensor(tokens[shared:])
+    place = (seen.cumsum(1) - 1)[:, shared:]
     start = torch.tensor([prompts[0][:shared]], device=device)
     memory = network(start, use_cache=True, logits_to_keep=1).past_key_values
-    rows, width = len(prompts) * runs, max(map(len, prompts)) - shared
-    memory.batch_repeat_interleave(rows)
-    new = torch.zeros(rows, width, dtype=torch.long)
-    seen = torch.ones(rows, shared + width, dtype=torch.long)
-    for row in range(rows):
-        rest = prompts[row // runs][shared:]
-        new[row, width - len(rest) :] = torch.tensor(rest)
-        seen[row, shared : shared + width - len(rest)] = 0
-    new, seen = new.to(device), seen.to(device)
-    place = (seen.cumsum(1) - 1)[:, shared:]
-    generator = torch.Generator(device).manual_seed(seed)
-    (newline,), stop = tokenizer().encode("\n"), tokenizer().eos_token_id
-    needed = torch.tensor([len(q.steps) for q in questions], device=device)
-    needed, lines = (
-        needed.repeat_interleave(runs),
-        torch.zeros(rows, dtype=torch.long, device=device),
-    )
-    over, kept = torch.zeros(rows, dtype=torch.bool, device=device), []
+    memory.batch_repeat_interleave(len(prompts))
+
+    generator = torch.Generator().manual_seed(seed)
+    groups = [range(row * runs, (row + 1) * runs) for row in range(len(prompts))]
+    kept, table, rows = [[] for _ in range(len(prompts) * runs)], [], 0
     for _ in range(longest):
         out = network(
-            new,
-            attention_mask=seen,
-            position_ids=place,
+            new.to(device),
+            attention_mask=seen.to(device),
+            position_ids=place.to(device),
             past_key_values=memory,
             output_hidden_states=True,
             logits_to_keep=1,
         )
-        guess = out.logits[:, -1].float().log_softmax(-1)
-        if temperature:
-            token = torch.multinomial((guess / temperature).softmax(-1), 1, generator=generator)
-        else:
-            token = guess.argmax(-1, keepdim=True)
-        states = torch.stack([out.hidden_states[k][:, -1] for k in layers], dim=1)
+        guess = out.logits[:, -1].float().log_softmax(-1).cpu()
         entropy = -(guess.exp() * guess).sum(-1)
-        kept.append((token[:, 0], guess.gather(1, token)[:, 0], entropy, states.float(), ~over))
-        lines += token[:, 0] == newline
-        over = over | (lines >= needed) | (token[:, 0] == stop)
-        if over.all():
+        chances = (guess / temperature).softmax(-1) if temperature else None
+        table.append(torch.stack([out.hidden_states[k][:, -1].float().cpu() for k in layers], 1))
+        # Every group of runs draws its next tokens. Runs that draw the same one stay together
+        parents, tokens, children = [], [], []
+        for row, group in enumerate(groups):
+            if temperature:
+                drawn = torch.multinomial(chances[row], len(group), True, generator=generator)
+            else:
+                drawn = guess[row].argmax().repeat(len(group))
+            for token in drawn.unique().tolist():
+                members = [run for run, x in zip(group, drawn.tolist(), strict=True) if x == token]
+                step = token, guess[row, token].item(), entropy[row].item(), rows + row
+                for run in members:
+                    kept[run].append(step)
+                if token != stop:
+                    parents.append(row)
+                    tokens.append(token)
+                    children.append(members)
+        if not parents:
             break
-        new, place = token, place[:, -1:] + 1
-        seen = torch.cat([seen, torch.ones_like(token)], dim=1)
-    written, *rest, counts = (torch.stack(x, dim=1).cpu() for x in zip(*kept, strict=True))
-    return [
-        Answer(written[row, counts[row]].tolist(), *(x[row, counts[row]] for x in rest))
-        for row in range(rows)
-    ]
-
-
-def result_places(answer: Answer, count: int) -> list[tuple[int, int]]:
-    """Which tokens hold the first and the last digit of the results on the first lines."""
-    ends = [len(tokenizer().decode(answer.tokens[: k + 1])) for k in range(len(answer.tokens))]
-    places = []
-    for match in list(re.finditer(rf"(?m)= ({NUMBER})$", answer.text))[:count]:
-        first = next(k for k, end in enumerate(ends) if end > match.start(1))
-        last = next(k for k, end in enumerate(ends) if end >= match.end(1))
-        places.append((first, last))
-    return places
+        rows += len(groups)
+        memory.batch_select_indices(torch.tensor(parents, device=device))
+        seen = torch.cat([seen[parents], torch.ones(len(parents), 1, dtype=torch.long)], dim=1)
+        place, new, groups = place[parents][:, -1:] + 1, torch.tensor(tokens)[:, None], children
+    return [Answer(*map(list, zip(*steps, strict=True))) for steps in kept], torch.cat(table)

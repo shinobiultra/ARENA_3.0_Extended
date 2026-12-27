@@ -1,6 +1,4 @@
-"""W41 and W42: the exercises' checks, the maps, the network, and every number in the guide."""
-
-import re
+"""W41 and W42: the maps, the network, the helpers, and the exercises' checks."""
 
 import pytest
 
@@ -8,20 +6,8 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import core, w41, w42
+from . import w41, w42
 from .loops import Network, deal, one_block_per_pass, places, train, walk
-
-README = (core.HERE / "README.md").read_text(encoding="utf-8")
-
-
-def guide(week: str) -> str:
-    """One week's section, without the toy study below it."""
-    section = next(part for part in re.split(r"(?m)^## ", README) if part.startswith(week))
-    return section.split("### Bonus")[0]
-
-
-def before_the_prediction(week: str) -> str:
-    return guide(week).split("```bash")[0]
 
 
 def named(name, function):
@@ -85,29 +71,67 @@ def test_untied_passes_start_over_with_the_first_block():
     assert [int(state) for state in states] == [0, 1, 11, 111, 112, 122]
 
 
+# The helpers
+
+
+def test_the_score_by_distance():
+    said = torch.tensor([[7, 7, 7, 1, 1, 3], [2, 2, 5, 9, 9, 9]])
+    end = torch.tensor([[7, 7, 7, 7, 7, 7], [2, 2, 2, 9, 9, 9]])
+    steps = torch.tensor([[0, 0, 1, 3, 3, 3], [0, 1, 1, 0, 2, 3]])
+    assert w41.by_steps(said, end, steps) == pytest.approx([1, 2 / 3, 1, 1 / 4])
+
+
+def test_steps_ahead_counts_from_the_card_and_takes_the_nearest():
+    path = torch.tensor(
+        [
+            [[5, 9, 2, 7], [9, 2, 7, 7], [2, 7, 7, 7]],
+            [[1, 2, 3, 4], [2, 3, 4, 4], [3, 4, 4, 4]],
+        ]
+    )
+    said = torch.tensor([[5, 7, 1], [4, 2, 9]])
+    assert w42.steps_ahead(said, path).tolist() == [[0, 2, -1], [3, 0, -1]]
+
+
+def test_one_changed_card_and_the_cards_behind_it():
+    """A perfect loop: every pass copies the arrow of the card that a card points to."""
+    cards = deal(6, 4, 16, torch.Generator().manual_seed(0))
+    path, maps = walk(cards, 16), torch.arange(6)
+    card = (cards.steps == 1).int().argmax(1)
+    arrows = cards.points_to.clone()
+    arrows[maps, card] = cards.name[
+        maps, ((cards.steps == 11) & (cards.end != cards.end[maps, card][:, None])).int().argmax(1)
+    ]
+    place = places(cards)
+
+    def block(state):
+        return state.gather(1, place.gather(1, state[..., 0])[..., None])
+
+    first, twin = (block(x[..., None]) for x in (cards.points_to, arrows))
+    assert (first[..., 0] == path[..., 2]).all()
+    tables = w41.who_notices(block, lambda state: state[..., 0], first, twin, card, 3)
+    behind = torch.where(cards.end == cards.end[maps, card][:, None], cards.steps - 1, -1)
+    for table, expected in zip(tables, (1, 2, 4, 8), strict=True):
+        assert (table.sum(1) == expected).all()
+        assert sorted(set(behind[table].tolist())) == list(range(0, 2 * expected, 2))
+
+
 # The exercises
 
 
-@pytest.mark.parametrize("function", [w41.think, w41.by_steps, w42.fit_reader, w42.steps_ahead])
+@pytest.mark.parametrize("function", [w41.think, w41.who_notices, w42.fit_reader, w42.one_reader])
 def test_checks_accept_the_solutions(function):
     (w41 if function.__module__.endswith("w41") else w42).check(function)
 
 
-def steps_ahead_one_by_one(said, path):
-    answer = torch.full_like(said, -1)
-    for m in range(said.shape[0]):
-        for c in range(said.shape[1]):
-            for k in reversed(range(path.shape[2])):
-                if path[m, c, k] == said[m, c]:
-                    answer[m, c] = k
-    return answer
-
-
-def by_steps_with_counts(said, end, steps):
-    right, count = torch.zeros(int(steps.max()) + 1), torch.zeros(int(steps.max()) + 1)
-    right.index_add_(0, steps.flatten(), (said == end).flatten().float())
-    count.index_add_(0, steps.flatten(), torch.ones(steps.numel()))
-    return right / count
+def step_by_step(block, read, state, twin, card, passes):
+    changed = torch.stack([row.clone() for row in state])
+    for row, place in enumerate(card.tolist()):
+        changed[row, place] = twin[row, place]
+    tables = [read(changed) != read(state)]
+    for _ in range(passes):
+        state, changed = block(state), block(changed)
+        tables.append(read(changed) != read(state))
+    return tables
 
 
 def reader_in_double_precision(states, labels, strength=0.01):
@@ -117,8 +141,7 @@ def reader_in_double_precision(states, labels, strength=0.01):
 
 
 def test_checks_accept_other_right_answers():
-    w42.check(named("steps_ahead", steps_ahead_one_by_one))
-    w41.check(named("by_steps", by_steps_with_counts))
+    w41.check(named("who_notices", step_by_step))
     w42.check(named("fit_reader", reader_in_double_precision))
 
 
@@ -134,13 +157,41 @@ def loop_without_a_reset(block, start, passes, reset=False):
     return w41.think(block, start, passes)
 
 
-def nearer_cards_too(said, end, steps):
-    return [(said == end)[steps <= k].float().mean().item() for k in range(int(steps.max()) + 1)]
+def loop_that_resets_once(block, start, passes, reset=False):
+    return [start] + [block(start)] * passes if reset else w41.think(block, start, passes)
 
 
-def share_of_all_cards(said, end, steps):
-    right = said == end
-    return [(right & (steps == k)).float().mean().item() for k in range(int(steps.max()) + 1)]
+def loop_without_a_gradient(block, start, passes, reset=False):
+    return [state.detach() for state in w41.think(block, start, passes, reset)]
+
+
+def change_in_place(block, read, state, twin, card, passes):
+    before = [read(x) for x in w41.think(block, state, passes)]
+    state[torch.arange(len(state)), card] = twin[torch.arange(len(state)), card]
+    after = [read(x) for x in w41.think(block, state, passes)]
+    return [old != new for old, new in zip(before, after, strict=True)]
+
+
+def the_same_card_in_every_map(block, read, state, twin, card, passes):
+    changed = state.clone()
+    changed[:, card] = twin[:, card]
+    runs = w41.think(block, state, passes), w41.think(block, changed, passes)
+    return [read(old) != read(new) for old, new in zip(*runs, strict=True)]
+
+
+def compared_with_the_first_states(block, read, state, twin, card, passes):
+    changed = state.clone()
+    maps = torch.arange(len(state))
+    changed[maps, card] = twin[maps, card]
+    return [read(state) != read(new) for new in w41.think(block, changed, passes)]
+
+
+def only_after_the_passes(block, read, state, twin, card, passes):
+    return w41.who_notices(block, read, state, twin, card, passes)[1:]
+
+
+def only_the_count(block, read, state, twin, card, passes):
+    return [table.sum(1) for table in w41.who_notices(block, read, state, twin, card, passes)]
 
 
 def scores_instead_of_names(states, labels, strength=0.01):
@@ -150,14 +201,22 @@ def scores_instead_of_names(states, labels, strength=0.01):
     return lambda new: new @ weights
 
 
-def zero_when_missing(said, path):
-    return (path == said[..., None]).int().argmax(-1)
+def penalty_for_one_card(states, labels, strength=0.01):
+    return w42.fit_reader(states, labels, strength / len(states))
 
 
-def the_last_match(said, path):
-    match = (path == said[..., None]).flip(-1)
-    last = path.shape[-1] - 1 - match.int().argmax(-1)
-    return torch.where(match.any(-1), last, -1)
+def fitted_after_every_pass(before, labels, after, path):
+    readers = [w42.fit_reader(states, labels) for states in before]
+    return [w42.steps_ahead(read(x), path) for read, x in zip(readers, after, strict=True)]
+
+
+def only_the_other_passes(before, labels, after, path):
+    return w42.one_reader(before, labels, [after[1], after[3]], path)
+
+
+def names_instead_of_steps(before, labels, after, path):
+    reader = w42.fit_reader(before[2], labels)
+    return [reader(state) for state in after]
 
 
 @pytest.mark.parametrize(
@@ -166,11 +225,18 @@ def the_last_match(said, path):
         (w41, "think", loop_that_forgets_the_start, "Put the start"),
         (w41, "think", loop_that_always_forgets, "go on from the state"),
         (w41, "think", loop_without_a_reset, "With `reset`"),
-        (w41, "by_steps", nearer_cards_too, "not the nearer ones"),
-        (w41, "by_steps", share_of_all_cards, "number of cards at that distance"),
+        (w41, "think", loop_that_resets_once, "the same work"),
+        (w41, "think", loop_without_a_gradient, "needs the gradient"),
+        (w41, "who_notices", change_in_place, "Work on a copy"),
+        (w41, "who_notices", the_same_card_in_every_map, "Change one card in each map"),
+        (w41, "who_notices", compared_with_the_first_states, "same number of passes"),
+        (w41, "who_notices", only_after_the_passes, "right after the change"),
+        (w41, "who_notices", only_the_count, r"\[map, card\]"),
         (w42, "fit_reader", scores_instead_of_names, "one name per state"),
-        (w42, "steps_ahead", zero_when_missing, "Return -1"),
-        (w42, "steps_ahead", the_last_match, "take the nearest"),
+        (w42, "fit_reader", penalty_for_one_card, "grow with the number of cards"),
+        (w42, "one_reader", fitted_after_every_pass, "Fit the reader once"),
+        (w42, "one_reader", only_the_other_passes, "one tensor for every pass"),
+        (w42, "one_reader", names_instead_of_steps, "Fit the reader once|count from the card"),
     ],
 )
 def test_checks_name_the_mistake(week, name, mistake, message):

@@ -64,6 +64,11 @@ def close_cases(count: int, votes: tuple[int, int, int], generator: torch.Genera
     return {"story": story, "leader": order[:, 0], "second": order[:, 1], "third": order[:, 2]}
 
 
+def page_number(story: Tensor) -> Tensor:
+    """One number for what the eight witnesses said, so that we can look a page up."""
+    return (story[:, PAGE].clamp(max=3) * 4 ** torch.arange(len(PAGE))).sum(1)
+
+
 def sight(page_stays: bool) -> Tensor:
     """Who may look where: every position at itself and at everything before it.
 
@@ -80,6 +85,7 @@ class Reader(nn.Module):
 
     def __init__(self, width: int = 48, layers: int = 2) -> None:
         super().__init__()
+        self.vanished = 0  # in how many training batches the witnesses vanished
         self.word, self.place = nn.Embedding(len(WORDS), width), nn.Embedding(LENGTH, width)
         self.blocks = nn.ModuleList(Block(width, heads=4) for _ in range(layers))
         self.norm, self.out = nn.LayerNorm(width), nn.Linear(width, len(SUSPECTS))
@@ -112,8 +118,13 @@ class Reader(nn.Module):
 
 
 @torch.enable_grad()
-def train_reader(page_stays: float, *, steps: int = 1000, seed: int = 0) -> Reader:
-    """Train on random stories. The page stays in sight in this share of the training steps."""
+def train_reader(
+    page_stays: float, *, steps: int = 1000, seed: int = 0, keep_out: Tensor | None = None
+) -> Reader:
+    """Train on random stories, 256 in a batch. No batch has a page from `keep_out`.
+
+    For every batch we draw whether the page stays in sight. It does with this probability.
+    """
     torch.manual_seed(seed)
     network = Reader()
     generator = torch.Generator().manual_seed(1000 + seed)
@@ -122,8 +133,13 @@ def train_reader(page_stays: float, *, steps: int = 1000, seed: int = 0) -> Read
     for step in range(steps):
         warm, cosine = min(1, (step + 1) / 100), 0.5 * (1 + math.cos(math.pi * step / steps))
         optimizer.param_groups[0]["lr"] = 3e-3 * warm * (0.02 + 0.98 * cosine)
-        story, guilty = draw(256, generator)
+        story, guilty = draw(512, generator)
+        if keep_out is not None:
+            new = ~torch.isin(page_number(story), keep_out)
+            story, guilty = story[new], guilty[new]
+        story, guilty = story[:256], guilty[:256]
         stays = float(torch.rand((), generator=generator)) < page_stays
+        network.vanished += not stays
         scores = network.run(story, views[not stays])[0][:, [FIRST, SECOND]]
         loss = F.cross_entropy(scores.flatten(0, 1), guilty.repeat_interleave(2))
         optimizer.zero_grad()
