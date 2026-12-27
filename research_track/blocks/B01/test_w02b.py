@@ -76,6 +76,21 @@ def nearest(a, b):
     return a["elsewhere"][gap.argmin(0)]
 
 
+def two_nearest(a, b, outside=torch.nan):
+    """A's two nearest runs, even if both lie on the same side of B's run."""
+    gap = (a["trained"][:, None] - b["trained"]).abs()
+    first, second = gap.argsort(0)[:2]
+    start, end = a["trained"][first], a["trained"][second]
+    part = (b["trained"] - start) / (end - start)
+    if outside is not None:
+        part = torch.where((part >= 0) & (part <= 1), part, outside)
+    return a["elsewhere"][first] + part[:, None] * (a["elsewhere"][second] - a["elsewhere"][first])
+
+
+def two_nearest_without_nan(a, b):
+    return two_nearest(a, b, outside=None)
+
+
 def forgets_to_sort(a, b):
     found = torch.full_like(b["elsewhere"], torch.nan)
     success, left = a["trained"], a["elsewhere"]
@@ -122,6 +137,8 @@ def sorts_in_place(a, b):
         (broken(), "Each run of B needs its own match"),
         (by_loss, "match the training loss"),
         (nearest, "nearest run"),
+        (two_nearest, "the same side of B's run"),
+        (two_nearest_without_nan, "the same side of B's run"),
         (forgets_to_sort, "aren't in order"),
         (halfway, "closer one should count more"),
         (drops_the_best_run, "Use both, the best one too"),
@@ -231,9 +248,8 @@ def test_guide_quotes_the_saved_result():
         f"A leaves {percent(colors['A'])} at the same success, and B {percent(colors['B'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    # "At these step sizes, both left about equally much on the trained question."
-    first = {which: next(row for row in result[which] if row["times"] == 1) for which in "AB"}
-    assert abs(first["A"]["trained"] - first["B"]["trained"]) < 0.005
+    a, b = (next(row for row in result[one] if row["times"] == 1)["trained"] for one in "AB")
+    assert f"on the trained question (A {percent(a)}, B {percent(b)}, measured as below)" in text
     pairs = [row for row in result["compared"] if "A" in row]
     assert len(pairs) == len(result["compared"]) == 4  # "In all four comparisons"
     assert all(row["sentences where it leaves more"] == 12 for row in pairs)

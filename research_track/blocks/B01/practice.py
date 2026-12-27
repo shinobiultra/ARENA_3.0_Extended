@@ -284,13 +284,13 @@ CASES = {
             "rule with an independent color label. It does not estimate what training does."
         ),
         transfer=(
-            "In a new group the errors are (1, 2, 3, 10) and the true word has error 3. "
+            "In a new group the errors are (1, 3, 2, 10), and the true word is still blue. "
             "Can its centered advantage change sign even if negative error and negative "
             "log error rank the four words in the same order?"
         ),
         solution=(
             "Yes. The arithmetic mean is 4 and the geometric mean is the fourth root of 60, "
-            "about 2.78. Error 3 lies between them, so its advantage goes from positive to "
+            "about 2.78. Blue's error of 3 lies between them, so its advantage goes from positive to "
             "negative. Centering the transformed rewards moves the zero point without changing the rank."
         ),
     ),

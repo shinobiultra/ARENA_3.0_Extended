@@ -221,8 +221,8 @@ def test_guide_quotes_the_saved_result():
     same = gpt2["unchanged answers"][at]
     quotes = [
         f"changes only {changed} of {gpt2['sentences']} answers",
-        f"only the {same['sentences']} sentences whose answer stays the same",
-        f"scores {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
+        f"In the {same['sentences']} sentences that keep their answer",
+        f"the scores still move {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
         f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
         f"larger in all {same['sentences where asking matters']}",
     ]
@@ -237,22 +237,29 @@ def test_guide_quotes_the_saved_result():
 
 def test_guide_quotes_the_three_models():
     result, text = core.saved("W01_models"), guide(second=True)
-
-    def table(name, cells):
-        return f"| {name} | " + " | ".join(cells) + " |"
-
-    short = core.saved("W01b")
-    two = [short.get(name) or row["two questions"] for name, row in result.items()]
+    short, percent = core.saved("W01b"), w01b.percent
+    models = {name: short.get(name) or row["two questions"] for name, row in result.items()}
     at = -2  # after five sixths of the blocks
+
+    def shares(row):
+        return " | ".join(percent(row[kind][at]) for kind in (w01b.ASKED, w01b.UNASKED))
+
+    smol, qwen = (models[name]["frames"] for name in ("SmolLM2", "Qwen2.5"))
     quotes = [
-        table("We ask for the hour", [w01b.percent(one[w01b.ASKED][at]) for one in two]),
-        table("We ask for the other fact", [w01b.percent(one[w01b.UNASKED][at]) for one in two]),
-        table(
-            "Difference in points, 95% interval over hours",
-            [signed(one["interval"][at]).replace("+", "") for one in two],
+        *(
+            f"| {name} | {shares(row)} | {signed(row['interval'][at]).replace('+', '')} |"
+            for name, row in models.items()
         ),
+        f"| SmolLM2 | {shares(models['SmolLM2'])} | 7 to 12 | | · clock before sky | {shares(smol['sky'])} |",
+        f"| · clock before sky | {shares(qwen['sky'])} | | | · shop and owner | {shares(qwen['name'])} |",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    qwen = two[-1]  # "most of the movement comes whatever we ask"
-    assert qwen[w01b.UNASKED][at] > 0.5 * qwen[w01b.ASKED][at]
-    assert {w01b.percent(one["blocks"][at] / one["of blocks"]) for one in two} == {"83%"}
+    asked, unasked = (
+        [one[kind][at] for one in (qwen["sky"], qwen["name"])]
+        for kind in (w01b.ASKED, w01b.UNASKED)
+    )
+    for frame in (smol["sky"], smol["sky first"]):  # "in either order, over half of the movement"
+        assert 0.5 * frame[w01b.ASKED][at] < frame[w01b.UNASKED][at] < frame[w01b.ASKED][at]
+    assert unasked[0] > asked[0]  # "even move more if we don't ask"
+    assert unasked[1] < 0.5 * asked[1]  # "closer to the second"
+    assert {percent(one["blocks"][at] / one["of blocks"]) for one in models.values()} == {"83%"}

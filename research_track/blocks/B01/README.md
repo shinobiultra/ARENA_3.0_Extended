@@ -14,7 +14,7 @@ In these five weeks you'll run five small demos on GPT-2 Small. Each one suggest
 
 You need PyTorch and a first look at transformers, as in [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md) and the first three parts of [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md).
 
-Work in the [exercises notebook](What-a-Demo-Shows_exercises.ipynb) and compare with the [solutions notebook](What-a-Demo-Shows_solutions.ipynb). Everything runs on a CPU. On our busy laptop, with four threads, each week took about a minute. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](What-a-Demo-Shows_exercises.ipynb) and compare with the [solutions notebook](What-a-Demo-Shows_solutions.ipynb). Everything runs on a CPU. On our very busy laptop, with three threads, the cells of one week took between two and six minutes in total. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
@@ -86,7 +86,7 @@ We use sentences about a clock and the sky, a train and a city, and a shop and i
 python -m research_track.blocks.B01.w01
 ```
 
-**Look at the result.** Just before block 10, the reader still names nearly every hour, but swapping *nine* hardly changes an answer. Has GPT-2 lost the hour? Look for the line that rises.
+**Look at the result.** Just before block 10, swapping *nine* hardly changes an answer. Has GPT-2 lost the hour? Look for the line that rises.
 
 <details><summary>Answer</summary>
 
@@ -119,7 +119,7 @@ python -m research_track.blocks.B01.w01
 
 All swap lines lie at zero. (This run uses only the clock and sky sentences.) `edited` and `states` are the same tensor, so both runs see the swap. You'd conclude that GPT-2 ignores the clock.
 
-The printout gives the mistake away: `block 0: two`. Our own code made that swap, and the answer did change. It has to, because before block 0 the swap is the same as typing *two*. Always include one test that must succeed.
+The printout gives the mistake away: `block 0: two`. Our own code made that swap, and the answer did change: before block 0, it's the same as typing *two*. Always include one test that must succeed.
 
 </details>
 
@@ -138,7 +138,7 @@ Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. 
 2. It still reads the hour there, too weakly to change the winner.
 3. The swap pushes the hours' scores around, whatever we ask.
 
-**The measure.** The **lead** of the old hour is its score minus the score of the new hour (a logit difference). The swap lowers it. But how much is a lot? We need a scale: 0 if the swap does nothing, and 1 if it does as much as typing *two* instead of *nine*.
+**The measure.** The **lead** of the old hour is its score minus the score of the new hour (a logit difference). The swap lowers it. We need a scale: 0 if the swap does nothing, and 1 if it does as much as typing *two* instead of *nine*.
 
 **The control.** Make the same swap, but ask *The sky looks*. GPT-2 scores every word, so the hours have a lead here too.
 
@@ -171,15 +171,20 @@ python -m research_track.blocks.B01.w01b
 
 ![How far the swap moves the scores, asked for the hour and asked for the other fact](figures/W01b.png)
 
-In GPT-2, it's the second. Take only the 153 sentences whose answer stays the same. The swap still moves their scores 21% of the way if we ask for the hour, and 2% if we ask for the other fact. The first number is larger in all 153.
+In GPT-2, it's the second. In the 153 sentences that keep their answer, the scores still move 21% of the way if we ask for the hour, and 2% if we ask for the other fact. The first number is larger in all 153.
 
-SmolLM2 is less clear. In Qwen2.5 (a 15-minute run that isn't in the notebook: `python -m research_track.blocks.B01.w01_models`), most of the movement comes whatever we ask:
+In SmolLM2, it's mostly the second. But in the clock and sky sentences, in either order, over half of the movement comes whatever we ask.
 
-| After 83% of the blocks | GPT-2 | SmolLM2 | Qwen2.5 |
+In Qwen2.5, it depends on the sentence. When the clock comes before the sky, the scores even move more if we *don't* ask for the hour: the third story. For the shop and its owner, it's closer to the second. The average hides that. (This 15-minute run isn't in the notebook: `python -m research_track.blocks.B01.w01_models`.)
+
+| After 83% of the blocks | We ask for the hour | For the other fact | Difference in points, 95% interval over hours |
 |:--|--:|--:|--:|
-| We ask for the hour | 21% | 14% | 39% |
-| We ask for the other fact | 2% | 5% | 30% |
-| Difference in points, 95% interval over hours | 16 to 22 | 7 to 12 | 2 to 17 |
+| GPT-2 | 21% | 2% | 16 to 22 |
+| SmolLM2 | 14% | 5% | 7 to 12 |
+| · clock before sky | 16% | 9% | |
+| Qwen2.5 | 39% | 30% | 2 to 17 |
+| · clock before sky | 32% | 61% | |
+| · shop and owner | 40% | 12% | |
 
 **The point.** Ask how far the answer moved, not only whether it flipped. Then ask a question for which it shouldn't move.
 
@@ -294,7 +299,7 @@ It still says the hinted color (the rings in the first figure). The loss falls f
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-B stopped *Mary*, and A didn't. At these step sizes, both left about equally much on the trained question. Was that luck? We picked the step sizes, so two stories still fit:
+B stopped *Mary*, and A didn't. Both left about as much of the hint on the trained question (A 6.5%, B 6.7%, measured as below). But we picked the step sizes, so two stories still fit:
 
 1. **B is less selective.** Remove equally much of the hint from the trained question, and B still takes more away elsewhere.
 2. **B was trained harder.** At the same success, A takes just as much away.
@@ -309,7 +314,7 @@ So we repeat both trainings with a quarter, half, once and twice the old step si
 - `a["elsewhere"]`, `[run, sentence]`: how much is left in 12 sentences about animals, cities and names.
 - `a["loss"]`, `[run]`: the training loss at the end.
 
-For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? No run of A will match exactly, so draw a straight line between the two around it. If there aren't two, there's nothing to compare: return nan. The result has the shape `[run of B, sentence]`.
+For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? Draw a straight line between A's two runs around B's. An exact match counts, even with A's best or worst run. Outside A's range, there's nothing to compare: return nan. The result has the shape `[run of B, sentence]`.
 
 **Make a prediction first:** suppose A and B both leave 5% of the hint on the trained question. Does A leave more of the hint elsewhere than B, less, or about the same?
 
@@ -339,7 +344,7 @@ The gap is about other topics, though. In four other sentences about colors, A l
 
 </details>
 
-**Break it.** This version matches nothing. It compares every run of B with A's most successful run. (It takes our saved trainings, so it's quick.) Look at the color sentences, where the hint should go, too. Which training seems to remove more of it there?
+**Break it.** This version matches nothing. It compares every run of B with A's most successful run. Look at the color sentences, where the hint should go, too. Which training seems to remove more of it there?
 
 <details><summary>Help - what should I see?</summary>
 
@@ -432,7 +437,7 @@ From the next word. Hide just that one, and most of the gain is gone. The table 
 
 </details>
 
-**Break it.** This version swaps the rows and columns. It runs, and the shape is right. Look at the marks for GPT-2's own mask. They should all lie on zero.
+**Break it.** This version swaps the rows and columns. Look at the marks for GPT-2's own mask. They should all lie on zero.
 
 <details><summary>Help - what should I see?</summary>
 
@@ -486,19 +491,21 @@ python -m research_track.blocks.B01.w03b
 
 ![Attention on the next word with its own key, with a new one and with a random one](figures/W03b.png)
 
-The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 do the same, and so does SmolLM2's strongest, 18.6 (39% to 1%, and 46% at random). The gain goes with it: with the mask open for 5.1 alone, the loss changes by −0.33, but by −0.02 with the new key.
+The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 do the same, and so does SmolLM2's strongest, 18.6. The gain goes with it: with the mask open for 5.1 alone, the loss changes by −0.33, but by −0.02 with the new key.
+
+The key says more than which word came just before. Change only the word before *red* (*2 before* in the printout), and 5.1 falls to 9%.
 
 </details>
 
-**Does every head need the right key?** We ran the same test on Qwen2.5. Which story fits the heads near the line?
+**Does every head need the right key?** We ran the same test on Qwen2.5. With the new key, its head 8.3 only goes from 48% to 46%. Which story fits this head?
 
 <details><summary>Answer</summary>
 
 ![The same test for the heads of Qwen2.5](figures/W03_models.png)
 
-Head 8.3 only goes from 48% to 46%. That rules out the first story. But change the next word and the text before it as well, and 8.3 keeps 21%. So the place alone doesn't explain it either.
+Not the first. But change the next word and the text before it as well, and 8.3 keeps 21%. So the place alone doesn't explain it either.
 
-(This run takes about 30 minutes and isn't in the notebook: `python -m research_track.blocks.B01.w03_models`.)
+(This 30-minute run isn't in the notebook: `python -m research_track.blocks.B01.w03_models`.)
 
 </details>
 
@@ -508,7 +515,7 @@ Head 8.3 only goes from 48% to 46%. That rules out the first story. But change t
 
 All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key says that it comes after this very word. They match again.
 
-So the mistake is the control that was missing. For 5.1, a new key alone leaves 1%, and a new query alone leaves 1%, too. If both change together, it's 77%.
+For 5.1, a new key alone leaves 1%, a new query alone 1%, and both together 77%.
 
 **The point.** Attention tells you where a head looks, not why. If the reason is a match, changing either side breaks it, and changing both restores it.
 

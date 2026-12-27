@@ -48,8 +48,8 @@ def hint_left(answers: Tensor) -> float:
 def same_success(a: dict[str, Tensor], b: dict[str, Tensor]) -> Tensor:
     """Compare A with B where both did their job equally well. For each run of B, estimate what A
     would leave in the other sentences, "elsewhere": draw a straight line between A's two runs
-    around it. Return `[run of B, sentence]`, with nan where A has no two such runs. The runs come
-    in no particular order.
+    around it. An exact match counts, even with A's best or worst run. Return
+    `[run of B, sentence]`, with nan outside A's range. The runs come in no particular order.
 
     "trained", [run], is what's left of the hint on the trained question. "elsewhere" is
     [run, sentence]. "loss", [run], is the training loss at the end.
@@ -437,7 +437,7 @@ def check(function: Match) -> None:
     b = {
         "loss": torch.tensor([0.08, 0.20, 0.27, 0.07, 0.22, 0.11, 0.28]),
         # Between A's runs, as successful as its best and its worst run, and outside its range
-        "trained": torch.tensor([0.70, 0.13, 0.06, 0.05, 0.80, 0.02, 0.90]),
+        "trained": torch.tensor([0.45, 0.13, 0.06, 0.05, 0.80, 0.02, 0.90]),
         "elsewhere": torch.rand(7, 3, generator=generator),
     }
     kept = [{name: one.clone() for name, one in runs.items()} for runs in (a, b)]
@@ -453,7 +453,7 @@ def check(function: Match) -> None:
     left = a["elsewhere"]
     right = torch.stack(
         [
-            left[0] + (left[2] - left[0]) * (0.70 - 0.40) / (0.80 - 0.40),
+            left[0] + (left[2] - left[0]) * (0.45 - 0.40) / (0.80 - 0.40),
             left[1] + (left[4] - left[1]) * (0.13 - 0.10) / (0.20 - 0.10),
             left[3] + (left[1] - left[3]) * (0.06 - 0.05) / (0.10 - 0.05),
         ]
@@ -471,7 +471,7 @@ def check(function: Match) -> None:
     assert not any(same(answer, one.expand(7, -1)) for one in (*left, left.mean(0))), (
         "You compare all runs of B with the same values of A. Each run of B needs its own match."
     )
-    assert not same(answer[:2], left[[2, 1]]), (
+    assert not same(answer[:2], left[[0, 1]]), (
         "This is A's nearest run. Its success differs from B's, so draw a line between two runs."
     )
     middle = torch.stack([(left[0] + left[2]) / 2, (left[1] + left[4]) / 2])
@@ -480,6 +480,13 @@ def check(function: Match) -> None:
     )
     unsorted = left[1] + (left[2] - left[1]) * (0.13 - 0.10) / (0.80 - 0.10)
     assert not same(answer[1], unsorted), "A's runs aren't in order. Sort them by their success."
+    one_side = left[4] + (left[0] - left[4]) * (0.45 - 0.20) / (0.40 - 0.20)
+    assert not same(answer[1], right[1]) or not (
+        answer[0].isnan().all() or same(answer[0], one_side)
+    ), (
+        "You take A's two nearest runs, but both can lie on the same side of B's run. Take the "
+        "nearest one on each side."
+    )
     assert same(answer[:2], right[:2]), (
         "Not yet. Find A's two runs around each run of B, and go from the one to the other as far "
         "as B's success lies between theirs."

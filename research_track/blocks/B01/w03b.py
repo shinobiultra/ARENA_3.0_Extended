@@ -336,6 +336,10 @@ def draw(result: dict) -> Figure:
         layout="constrained",
         squeeze=False,
     )
+    highest = max(
+        max(row["every head"][key]) for row in result.values() for key in ("changed", "random")
+    )
+    top = max(72, 100 * highest + 5)  # the broken version goes higher than ours
     for axis, (name, row) in zip(axes[0], result.items(), strict=True):
         every = {key: 100 * torch.tensor(one) for key, one in row["every head"].items()}
         induction = every["score"] > 100 * HIGH
@@ -377,14 +381,14 @@ def draw(result: dict) -> Figure:
             )
         axis.set_title(name, loc="left", fontsize=11)
         axis.set_xlim(-2, 72)
-        axis.set_ylim(-3, 72)
+        axis.set_ylim(-3, top)
         axis.set_xlabel("Attention on the next word, own key (%)", color=core.MUTED)
         core.style(axis, grid="both")
     first = axes[0][0]
     first.set_ylabel("The same with a new key (%)", color=core.MUTED)
-    first.text(2, 69, "■ induction heads", color=core.ORANGE, fontweight="bold", va="top")
-    first.text(2, 64, "● all other heads", color=core.BLUE, fontweight="bold", va="top")
-    first.text(2, 59, "· key moved at random", color=core.MUTED, va="top")
+    first.text(2, top - 3, "■ induction heads", color=core.ORANGE, fontweight="bold", va="top")
+    first.text(2, top - 8, "● all other heads", color=core.BLUE, fontweight="bold", va="top")
+    first.text(2, top - 13, "· key moved at random", color=core.MUTED, va="top")
     return core.titled(figure, "Does a head still look at the next word if its key changes?")
 
 

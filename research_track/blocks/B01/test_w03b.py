@@ -250,18 +250,15 @@ def test_guide_quotes_the_saved_result():
     quotes = [
         f"head 5.1 drops from {percent(best['own'])} to {percent(best['changed']['1'])}",
         f"just as far at random, and {percent(best['random'])} stays",
-        (
-            f"18.6 ({percent(other['own'])} to {percent(other['changed']['1'])}, "
-            f"and {percent(other['random'])} at random)"
-        ),
         f"the loss changes by {pretty(best['loss']['own']['change'])}",
         f"but by {pretty(best['loss']['changed']['change'])} with the new key",
         f"puts about {round(10 * best['own']) * 10}% of its attention on the next word",
         f"An equal share for every word would be {percent(1 / (w03b.LENGTH + 1))}",
         f"We test {gpt2['places in a text']} places in each text",
         f"a new key alone leaves {percent(best['changed']['1'])}",
-        f"a new query alone leaves {percent(best['another word asks'])}",
-        f"both change together, it's {percent(best['another word asks, and the key fits it'])}",
+        f"a new query alone {percent(best['another word asks'])}",
+        f"both together {percent(best['another word asks, and the key fits it'])}",
+        f"5.1 falls to {percent(best['changed']['2'])}",
         f"more than {100 * w03b.HIGH:.0f}% of their attention on the right word",
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -272,6 +269,7 @@ def test_guide_quotes_the_saved_result():
         assert row["another word asks"] < 0.1 * row["own"]
         assert row["another word asks, and the key fits it"] > 0.8 * row["own"]
     assert smol["heads"][0]["head"] == "18.6"
+    assert other["changed"]["1"] < 0.1 * other["own"] and other["random"] > 0.8 * other["own"]
     orange = sum(score > w03b.HIGH for score in gpt2["every head"]["score"])
     assert f"({orange} heads in GPT-2, including the five from 1.2)" in text
     for number in ("61%", "58%", "39%", "46%", "-0.33", "-0.02"):
@@ -323,6 +321,8 @@ def test_the_mistake_does_what_the_guide_says():
     head = named(result, "5.1")
     assert f"over the line (on {result['texts']} texts)" in guide()
     assert head["changed"]["1"] > head["own"] + 0.1
+    (axis,) = w03b.draw({"GPT-2": result}).axes  # the figure shows even the highest square
+    assert axis.get_ylim()[1] > 100 * max(result["every head"]["changed"])
     every = result["every head"]
     for score, own, changed in zip(every["score"], every["own"], every["changed"], strict=True):
         # "All that put more than 10% on the next word climb over the line"
