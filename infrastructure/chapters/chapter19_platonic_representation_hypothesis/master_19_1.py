@@ -66,8 +66,10 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites** are [11.1 on PCA, SVD and geometry controls](../../../chapter11_representation_geometry/exercises/part1_pca_svd_geometry_controls/11.1_PCA_SVD_and_Geometry_Controls_exercises.ipynb)
-and Parts 1–2 of [11.2 on representation alignment](../../../chapter11_representation_geometry/exercises/part2_cca_svcca_alignment/11.2_CCA_SVCCA_and_Representation_Alignment_exercises.ipynb).
+**Prerequisites:** [11.1] PCA, SVD and Geometry Controls and [11.2] CCA, SVCCA and Representation Alignment (Parts 1–2).
+
+Use [the SVD](../../../chapter11_representation_geometry/exercises/part1_pca_svd_geometry_controls/11.1_PCA_SVD_and_Geometry_Controls_exercises.ipynb) to separate the major axes of variation.
+Then revisit [the alignment problem](../../../chapter11_representation_geometry/exercises/part2_cca_svcca_alignment/11.2_CCA_SVCCA_and_Representation_Alignment_exercises.ipynb). What should count as agreement if two observers use different coordinates?
 '''
 
 
