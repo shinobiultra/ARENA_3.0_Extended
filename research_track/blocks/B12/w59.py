@@ -215,9 +215,12 @@ def voucher_example() -> str:
 
 
 def elsewhere(rates: Rates, name: str = "home", mix: Mix = HOME, draws: int = 500) -> str:
-    """The same alarm for bills written in another way, or for another mix of customers."""
+    """The same alarm for bills written in another way, or for another mix of customers.
+
+    The first row is the alarm at home, for comparison. You've seen its intervals before.
+    """
     cut, home = w58.old_cut_off(), bills.home()
-    found = {"home": row(rates, home, cut, HOME, draws)}
+    found = {"home": row(rates, home, cut, HOME, draws=0)}
     if name == "home":
         found["your customers"] = row(rates, home, cut, mix, draws)
     else:

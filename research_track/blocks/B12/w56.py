@@ -100,7 +100,6 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "without two lines": core.auroc(home.doubt[home.lines > 2], home.wrong[home.lines > 2]),
         "says it is right": (found["asking it"] < 0).sum().item(),
         "scores": rows,
-        "honest": honest(same_bill),
     }
 
 

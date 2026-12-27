@@ -44,7 +44,8 @@ def readable(value):
         return {key: readable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [readable(item) for item in value]
-    return round(value, 4) if isinstance(value, float) else value
+    # Four digits would be too few. 43.4995% would become 43.5%, and a table would print 44%.
+    return round(value, 6) if isinstance(value, float) else value
 
 
 def saved(week: str) -> dict:

@@ -34,7 +34,7 @@ for alarm in (
     print(w57.yours(euros_lost, alarm, final=True))
 """,
     "w58": """
-print(w58.summary(w58.experiment()))
+print(w58.summary(core.saved("W58")))
 """,
     "w59": """
 print(w59.with_false_alarms(rates, 4))
@@ -50,6 +50,12 @@ for rival in (
 ):
     print(w60.table(w60.against(rival, with_rival_fixed)))
 """,
+}
+# These cells show a week's main result. Here we print the saved one, which is much faster.
+# `test_the_saved_result_is_up_to_date` compares it with a new run.
+SAVED = {
+    name: f'result = core.saved("{name[:3].upper()}")\nprint({name[:3]}.summary(result))'
+    for name in ("w56-test", "w57-test", "w59-test", "w60-claim")
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
@@ -78,7 +84,7 @@ def printed():
         if cell.cell_type != "code" or cell.id in LIVE:
             continue
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            exec(compile(cell.source, cell.id, "exec"), space)  # noqa: S102
+            exec(compile(SAVED.get(cell.id, cell.source), cell.id, "exec"), space)  # noqa: S102
         name = cell.id.replace("-", "_")
         week = build_notebooks.WRITE.get(name, cell.id[:3])
         if week in found:
@@ -103,10 +109,22 @@ def test_every_number_is_printed_by_a_cell(printed, week):
     assert sorted(numbers(text) - numbers(printed[week]) - set(GIVEN[week].split())) == []
 
 
+def leaves(value, path=()):
+    """Every number and word in a result, with the keys that lead to it."""
+    if not isinstance(value, (dict, list)):
+        return {path: value}
+    items = value.items() if isinstance(value, dict) else enumerate(value)
+    return {k: v for key, item in items for k, v in leaves(item, (*path, key)).items()}
+
+
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_the_saved_result_is_up_to_date(week):
-    module = build_notebooks.module(week)
-    assert core.readable(module.experiment()) == core.saved(week.upper())
+    new = leaves(core.readable(build_notebooks.module(week).experiment()))
+    old = leaves(core.saved(week.upper()))
+    assert new.keys() == old.keys()
+    for path, value in new.items():
+        same = pytest.approx(old[path], abs=1e-4) if isinstance(value, float) else old[path]
+        assert value == same, path
 
 
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)

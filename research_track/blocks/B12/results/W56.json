@@ -5,60 +5,48 @@
  "bills with both": 471,
  "right by lines": {
   "2": 0.972,
-  "3": 0.4153,
-  "4": 0.1063
+  "3": 0.415275,
+  "4": 0.106339
  },
  "sure by lines": {
-  "2": 0.9732,
-  "3": 0.6244,
-  "4": 0.336
+  "2": 0.973218,
+  "3": 0.624389,
+  "4": 0.336028
  },
- "without two lines": 0.8061,
+ "without two lines": 0.806125,
  "says it is right": 6794,
  "scores": {
   "Qwen's doubt": {
-   "any two bills": 0.9185,
-   "same bill": 0.6903,
+   "any two bills": 0.918487,
+   "same bill": 0.690334,
    "interval": [
-    0.6629,
-    0.7175
+    0.662867,
+    0.717508
    ]
   },
   "a probe on its state": {
-   "any two bills": 0.9127,
-   "same bill": 0.6361,
+   "any two bills": 0.912741,
+   "same bill": 0.636105,
    "interval": [
-    0.6066,
-    0.6654
+    0.606586,
+    0.665352
    ]
   },
   "asking it": {
-   "any two bills": 0.3201,
-   "same bill": 0.4884,
+   "any two bills": 0.320148,
+   "same bill": 0.488426,
    "interval": [
-    0.4551,
-    0.5208
+    0.455079,
+    0.520835
    ]
   },
   "counting the lines": {
-   "any two bills": 0.8737,
+   "any two bills": 0.873729,
    "same bill": 0.5,
    "interval": [
     0.5,
     0.5
    ]
   }
- },
- "honest": {
-  "worlds": 20,
-  "any two bills": 0.8803,
-  "same bill": 0.7311,
-  "lowest": 0.7141,
-  "highest": 0.7448,
-  "one throw for equal totals": 0.6802,
-  "the real Qwen": [
-   0.9185,
-   0.6903
-  ]
  }
 }

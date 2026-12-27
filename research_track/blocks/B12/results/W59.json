@@ -1,232 +1,232 @@
 {
- "sure": 0.3026,
+ "sure": 0.302625,
  "rows": {
   "home": {
-   "wrong": 0.5023,
-   "rings": 0.1988,
-   "recall": 0.3718,
-   "false alarms": 0.0243,
-   "precision": 0.9392,
+   "wrong": 0.502278,
+   "rings": 0.198847,
+   "recall": 0.371834,
+   "false alarms": 0.024277,
+   "precision": 0.939233,
    "interval": {
     "recall": [
-     0.3453,
-     0.3961
+     0.34528,
+     0.396146
     ],
     "false alarms": [
-     0.0194,
-     0.0309
+     0.01943,
+     0.030938
     ],
     "precision": [
-     0.9238,
-     0.9516
+     0.92377,
+     0.951633
     ],
     "ranking": [
-     0.9187,
-     0.9344
+     0.918687,
+     0.934436
     ]
    },
-   "ranking": 0.9263,
-   "by lines alone": 0.8848,
+   "ranking": 0.926313,
+   "by lines alone": 0.884787,
    "repaired": {
-    "wrong": 0.5023,
-    "rings": 0.2001,
-    "recall": 0.3743,
-    "false alarms": 0.0243,
-    "precision": 0.9396
+    "wrong": 0.502278,
+    "rings": 0.200097,
+    "recall": 0.374323,
+    "false alarms": 0.024277,
+    "precision": 0.939613
    }
   },
   "the stand": {
-   "wrong": 0.0837,
-   "rings": 0.0112,
-   "recall": 0.1209,
-   "false alarms": 0.0011,
-   "precision": 0.9067,
+   "wrong": 0.083708,
+   "rings": 0.011162,
+   "recall": 0.120906,
+   "false alarms": 0.001137,
+   "precision": 0.906682,
    "interval": {
     "recall": [
-     0.0998,
-     0.1438
+     0.099831,
+     0.143764
     ],
     "false alarms": [
-     0.0007,
-     0.0016
+     0.000694,
+     0.001611
     ],
     "precision": [
-     0.8613,
-     0.9418
+     0.861327,
+     0.94179
     ],
     "ranking": [
-     0.9659,
-     0.9763
+     0.965913,
+     0.97626
     ]
    },
-   "ranking": 0.9712,
-   "by lines alone": 0.8268,
+   "ranking": 0.971197,
+   "by lines alone": 0.826836,
    "repaired": {
-    "wrong": 0.0837,
-    "rings": 0.2,
-    "recall": 0.9842,
-    "false alarms": 0.1284,
-    "precision": 0.4118
+    "wrong": 0.083708,
+    "rings": 0.200033,
+    "recall": 0.984171,
+    "false alarms": 0.128398,
+    "precision": 0.411848
    }
   },
   "a voucher": {
-   "wrong": 0.9486,
-   "rings": 0.5847,
-   "recall": 0.5915,
-   "false alarms": 0.4595,
-   "precision": 0.9596,
+   "wrong": 0.948611,
+   "rings": 0.584722,
+   "recall": 0.591508,
+   "false alarms": 0.459459,
+   "precision": 0.95962,
    "interval": {
     "recall": [
-     0.5574,
-     0.6247
+     0.557433,
+     0.624691
     ],
     "false alarms": [
-     0.3642,
-     0.548
+     0.364162,
+     0.547975
     ],
     "precision": [
-     0.9502,
-     0.9692
+     0.950203,
+     0.969162
     ],
     "ranking": [
-     0.5473,
-     0.637
+     0.547308,
+     0.637014
     ]
    },
-   "ranking": 0.5888,
-   "by lines alone": 0.5456,
+   "ranking": 0.588839,
+   "by lines alone": 0.545586,
    "repaired": {
-    "wrong": 0.9486,
+    "wrong": 0.948611,
     "rings": 0.2,
-    "recall": 0.2079,
-    "false alarms": 0.0541,
-    "precision": 0.9861
+    "recall": 0.207906,
+    "false alarms": 0.054054,
+    "precision": 0.986111
    }
   },
   "both": {
-   "wrong": 0.9476,
-   "rings": 0.2087,
-   "recall": 0.2115,
-   "false alarms": 0.1574,
-   "precision": 0.9605,
+   "wrong": 0.947583,
+   "rings": 0.208667,
+   "recall": 0.211503,
+   "false alarms": 0.157393,
+   "precision": 0.960463,
    "interval": {
     "recall": [
-     0.1761,
-     0.2515
+     0.176053,
+     0.251519
     ],
     "false alarms": [
-     0.0652,
-     0.3024
+     0.065201,
+     0.302441
     ],
     "precision": [
-     0.9282,
-     0.9844
+     0.928222,
+     0.984364
     ],
     "ranking": [
-     0.3425,
-     0.5385
+     0.342455,
+     0.538543
     ]
    },
-   "ranking": 0.435,
-   "by lines alone": 0.4781,
+   "ranking": 0.434995,
+   "by lines alone": 0.478106,
    "repaired": {
-    "wrong": 0.9476,
+    "wrong": 0.947583,
     "rings": 0.2,
-    "recall": 0.2029,
-    "false alarms": 0.1479,
-    "precision": 0.9612
+    "recall": 0.202884,
+    "false alarms": 0.147854,
+    "precision": 0.96125
    }
   }
  },
  "path": [
   {
    "stand": 0,
-   "textbook": 0.9392,
-   "wrong": 0.5023,
-   "rings": 0.1988,
-   "recall": 0.3718,
-   "false alarms": 0.0243,
-   "precision": 0.9392
+   "textbook": 0.939233,
+   "wrong": 0.502278,
+   "rings": 0.198847,
+   "recall": 0.371834,
+   "false alarms": 0.024277,
+   "precision": 0.939233
   },
   {
    "stand": 0.2,
-   "textbook": 0.9168,
-   "wrong": 0.4186,
-   "rings": 0.1613,
-   "recall": 0.3618,
-   "false alarms": 0.017,
-   "precision": 0.9388
+   "textbook": 0.916845,
+   "wrong": 0.418564,
+   "rings": 0.16131,
+   "recall": 0.361797,
+   "false alarms": 0.016984,
+   "precision": 0.938783
   },
   {
    "stand": 0.4,
-   "textbook": 0.8852,
-   "wrong": 0.3349,
-   "rings": 0.1238,
-   "recall": 0.3467,
-   "false alarms": 0.0115,
-   "precision": 0.9381
+   "textbook": 0.885195,
+   "wrong": 0.33485,
+   "rings": 0.123773,
+   "recall": 0.346742,
+   "false alarms": 0.011526,
+   "precision": 0.938059
   },
   {
    "stand": 0.6,
-   "textbook": 0.837,
-   "wrong": 0.2511,
-   "rings": 0.0862,
-   "recall": 0.3217,
-   "false alarms": 0.0073,
-   "precision": 0.9367
+   "textbook": 0.837037,
+   "wrong": 0.251136,
+   "rings": 0.086236,
+   "recall": 0.321651,
+   "false alarms": 0.007289,
+   "precision": 0.936705
   },
   {
    "stand": 0.8,
-   "textbook": 0.7549,
-   "wrong": 0.1674,
-   "rings": 0.0487,
-   "recall": 0.2715,
-   "false alarms": 0.0039,
-   "precision": 0.9333
+   "textbook": 0.754896,
+   "wrong": 0.167422,
+   "rings": 0.048699,
+   "recall": 0.271466,
+   "false alarms": 0.003904,
+   "precision": 0.933264
   },
   {
    "stand": 1,
-   "textbook": 0.5832,
-   "wrong": 0.0837,
-   "rings": 0.0112,
-   "recall": 0.1209,
-   "false alarms": 0.0011,
-   "precision": 0.9067
+   "textbook": 0.583197,
+   "wrong": 0.083708,
+   "rings": 0.011162,
+   "recall": 0.120906,
+   "false alarms": 0.001137,
+   "precision": 0.906682
   }
  ],
  "by lines": {
   "2": {
    "wrong": 0.028,
    "rings": 0.0015,
-   "recall": 0.0536,
+   "recall": 0.053571,
    "false alarms": 0.0,
    "precision": 1.0
   },
   "3": {
-   "wrong": 0.5847,
-   "rings": 0.0981,
-   "recall": 0.1499,
-   "false alarms": 0.0251,
-   "precision": 0.8936
+   "wrong": 0.584725,
+   "rings": 0.09808,
+   "recall": 0.149893,
+   "false alarms": 0.025126,
+   "precision": 0.893617
   },
   "4": {
-   "wrong": 0.8937,
-   "rings": 0.4967,
-   "recall": 0.5268,
-   "false alarms": 0.2431,
-   "precision": 0.9479
+   "wrong": 0.893661,
+   "rings": 0.496664,
+   "recall": 0.526832,
+   "false alarms": 0.243137,
+   "precision": 0.947943
   }
  },
  "voucher": {
-  "takes it off": 0.0514,
+  "takes it off": 0.051389,
   "forgets it": 0.17,
-  "adds it": 0.0281,
-  "forgets it, two lines": 0.3734,
-  "sure when it does": 0.7416
+  "adds it": 0.028056,
+  "forgets it, two lines": 0.373434,
+  "sure when it does": 0.741634
  },
  "same bill, with a voucher": [
-  0.5454,
-  0.4756,
-  0.6138
+  0.545362,
+  0.475586,
+  0.613769
  ]
 }
