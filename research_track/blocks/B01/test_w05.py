@@ -239,6 +239,16 @@ def test_one_try_picks_every_token_from_stock_gpt2(model, monkeypatch):
 # The guide
 
 
+def test_the_paragraphs_do_not_depend_on_todays_pages(monkeypatch):
+    """Others may edit the course pages. Our saved results belong to the saved paragraphs."""
+    ours = w05.paragraphs()
+    assert len(ours) == len(set(ours)) == 471
+    assert all(text[0].isupper() and text.count(".") >= 3 for text in ours)
+    monkeypatch.setattr(w05.core, "HERE", w05.core.HERE / "nowhere" / "at" / "all")
+    assert w05.collect_paragraphs() == []
+    assert w05.paragraphs() == ours
+
+
 def guide() -> str:
     """The W05 section, without the first-round study below it."""
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
