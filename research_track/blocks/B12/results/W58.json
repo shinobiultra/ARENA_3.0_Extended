@@ -1,0 +1,142 @@
+{
+ "bills": 1198,
+ "wrong": 598,
+ "planted": 600,
+ "rings below": {
+  "32 bits": 0.302625,
+  "8 bits": 0.302625,
+  "6 bits": 0.302625,
+  "4 bits": 0.302625
+ },
+ "judges": {
+  "32 bits": {
+   "planted mistakes that ring": [
+    0.998333,
+    0.995,
+    1.0
+   ],
+   "Qwen's right totals that ring": [
+    0.023333,
+    0.013333,
+    0.036667
+   ],
+   "all totals that ring": [
+    0.200334,
+    0.177775,
+    0.223706
+   ],
+   "ranking": [
+    0.932786,
+    0.918673,
+    0.945474
+   ],
+   "found with 20 checks": [
+    0.377926,
+    0.356011,
+    0.4
+   ],
+   "ranking lost": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "8 bits": {
+   "planted mistakes that ring": [
+    0.998333,
+    0.995,
+    1.0
+   ],
+   "Qwen's right totals that ring": [
+    0.031667,
+    0.018333,
+    0.046667
+   ],
+   "all totals that ring": [
+    0.19783,
+    0.174457,
+    0.221202
+   ],
+   "ranking": [
+    0.92801,
+    0.913715,
+    0.941282
+   ],
+   "found with 20 checks": [
+    0.366221,
+    0.349586,
+    0.391916
+   ],
+   "ranking lost": [
+    0.004776,
+    0.000632,
+    0.008855
+   ]
+  },
+  "6 bits": {
+   "planted mistakes that ring": [
+    0.996667,
+    0.991667,
+    1.0
+   ],
+   "Qwen's right totals that ring": [
+    0.081667,
+    0.06,
+    0.105
+   ],
+   "all totals that ring": [
+    0.315526,
+    0.289649,
+    0.342237
+   ],
+   "ranking": [
+    0.901207,
+    0.882584,
+    0.917839
+   ],
+   "found with 20 checks": [
+    0.354515,
+    0.334935,
+    0.377294
+   ],
+   "ranking lost": [
+    0.031579,
+    0.021256,
+    0.04388
+   ]
+  },
+  "4 bits": {
+   "planted mistakes that ring": [
+    0.991667,
+    0.983333,
+    0.998333
+   ],
+   "Qwen's right totals that ring": [
+    0.693333,
+    0.656667,
+    0.728333
+   ],
+   "all totals that ring": [
+    0.843907,
+    0.823038,
+    0.86394
+   ],
+   "ranking": [
+    0.767482,
+    0.741058,
+    0.794249
+   ],
+   "found with 20 checks": [
+    0.299331,
+    0.278211,
+    0.324608
+   ],
+   "ranking lost": [
+    0.165304,
+    0.139869,
+    0.192324
+   ]
+  }
+ },
+ "yours": null
+}

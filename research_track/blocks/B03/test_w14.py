@@ -3,6 +3,7 @@
 import re
 from inspect import getsource
 from textwrap import dedent
+from types import SimpleNamespace
 
 import pytest
 
@@ -189,13 +190,15 @@ def test_swaps_match_a_hook_on_stock_gpt2(model, monkeypatch):
     tokens = core.encode([f"The {noun} near the old door" for noun in w14.words()])
     twin = [1, 0, 3, 2, 5, 4]
 
-    def right_verbs(logits):
-        return logits[:, -1, core.token(" are")] > logits[:, -1, core.token(" is")]
+    def margins(logits):
+        return (logits[:, -1, core.token(" are")] - logits[:, -1, core.token(" is")]).double()
 
     stock = model(tokens, output_hidden_states=True)
+    before = margins(stock.logits)
     for after, row in grid["switched"].items():
-        singles = [([place], share) for place, share in enumerate(row, start=1)]
-        for places, share in [*singles, ([2, 3], grid["noun and next word"][after])]:
+        singles = [([place], pair) for place, pair in enumerate(zip(row, grid["margin"][after]), 1)]
+        both = tuple(grid[f"noun and next word, {name}"][after] for name in ("switched", "margin"))
+        for places, (switched, moved) in [*singles, ([2, 3], both)]:
             states = stock.hidden_states[int(after)].clone()
             states[:, places] = states[twin][:, places]
             hook = model.transformer.h[int(after)].register_forward_pre_hook(
@@ -203,11 +206,72 @@ def test_swaps_match_a_hook_on_stock_gpt2(model, monkeypatch):
                 with_kwargs=True,
             )
             try:
-                switched = right_verbs(model(tokens).logits) != right_verbs(stock.logits)
+                now = margins(model(tokens).logits)
             finally:
                 hook.remove()
-            assert share == pytest.approx(switched.double().mean().item())
+            assert switched == pytest.approx(((now > 0) != (before > 0)).double().mean().item())
+            singular, plural = slice(0, None, 2), slice(1, None, 2)
+            gone = (now[singular] - before[singular]).sum() + (before[plural] - now[plural]).sum()
+            whole = 2 * (before[plural] - before[singular]).sum()
+            assert moved == pytest.approx((gone / whole).item(), abs=1e-3)
     assert grid["switched"]["10"][-1] > 0.5
+
+
+def test_the_margin_moves_all_the_way_when_the_sentences_trade_places():
+    before = torch.tensor([-3.0, 1.0, -1.0, 2.0])
+    assert w14.switched_and_moved(before, before[[1, 0, 3, 2]]) == (1, pytest.approx(1))
+    assert w14.switched_and_moved(before, before) == (0, 0)
+    assert w14.switched_and_moved(before, torch.tensor([-2.0, 0.5, -0.5, 1.5]))[0] == 0
+
+
+def test_balanced_and_perfectly_ranked_scores_can_still_miss_at_the_mean():
+    scores = torch.tensor([0.0, 0.0, 1.0, 7.0])
+    plural = torch.tensor([False, False, True, True])
+    states = scores[:, None]
+    _, recentred, auc = w14.read_elsewhere(torch.ones(1), states, plural, states, plural)
+    assert auc == 1
+    assert scores.mean() == 2
+    assert recentred == 0.75
+
+
+def test_an_auc_of_one_half_does_not_rule_out_a_cutoff():
+    """One plural is far above and one far below the singulars. A cutoff still gets three right."""
+    one, scores = torch.ones(1), torch.tensor([-1.0, 1.0, 0.0, 0.0])
+    plural = torch.tensor([True, True, False, False])
+    auc = w14.read_elsewhere(one, scores[:, None], plural, scores[:, None], plural)[2]
+    cutoff = w14.best_cutoff(scores, plural)
+    assert auc == 0.5
+    assert 0 < cutoff < 1
+    assert accuracy(scores, plural, cutoff) == 0.75
+
+
+def test_the_same_score_can_still_tell_the_number_when_the_fitted_cutoff_fails():
+    """In the W14 counterfactual, distance from zero still separates the two groups."""
+    known = torch.tensor([0.0, 0.0, -4.0, 4.0])
+    new = torch.tensor([0.0, 0.0, -1.0, 1.0])
+    plural = torch.tensor([False, False, True, True])
+    cutoff = w14.best_cutoff(known, plural)
+    auc = w14.read_elsewhere(torch.ones(1), known[:, None], plural, new[:, None], plural)[2]
+    assert cutoff == 2
+    assert auc == accuracy(new, plural, cutoff) == 0.5
+    assert accuracy(new.abs(), plural, 0.5) == 1
+
+
+def test_the_best_cutoff_is_chosen_and_scored_on_different_nouns():
+    """The words that place the cutoff sit 5 higher than at home, and the new ones 9 higher. So the
+    cutoff is right for the first kind only, and calls every new word plural."""
+    training, plural = w14.training_words(), torch.tensor([False, True]).repeat(len(w14.NOUNS))
+    noise = torch.randn(len(plural), 3, generator=torch.Generator().manual_seed(0))
+
+    def stand_in(moved):
+        scores = plural * 2.0 - 1 + moved
+        states = torch.cat([scores[:, None], 0.01 * noise], dim=1).double()
+        return SimpleNamespace(states=lambda after, chosen: (states[chosen], plural[chosen]))
+
+    home = stand_in(torch.zeros(len(plural)))
+    apart = stand_in(torch.where(training, 5.0, 9.0))
+    table = w14.with_the_best_cutoff([home, apart], after=6)
+    assert table.tolist() == [[1, 0.5], [1, 0.5]]
 
 
 def test_you_can_try_a_push(model):
@@ -254,14 +318,10 @@ def test_guide_quotes_the_saved_result():
     def read(name, after):
         return result["transfer"][name][after]
 
-    average, splits, few = read(LAST, "6"), result["other splits"], result["few plurals"]
-    pooled = {after: percent(w14.on_seven(read(LAST, after))) for after in ("6", "10")}
-    station, table = (average["read in"][word] for word in ("station", "table"))
+    average, splits = read(LAST, "6"), result["other splits"]
+    pooled = percent(w14.on_seven(average))
     verbs = [value for values in result[w14.VERB].values() for value in values]
     pair = [percent(pick(splits["first to second"])) for pick in (min, max)]
-    others = [percent(pick(splits["average"])) for pick in (min, max)]
-    adjective = read(BEFORE, "6")["one pair"]
-    assert (adjective["from"], adjective["to"]) == ("old", "red")
     quotes = [
         f"ours gets {percent(rows['door']['frozen'])} on nouns it never saw",
         f"the frozen cutoff gets {percent(river['frozen'])}",
@@ -269,77 +329,63 @@ def test_guide_quotes_the_saved_result():
         f"you're back at {percent(river['recentred'])}",
         f"for {percent(min(verbs))} of the words, in all {len(verbs)} sentences",
         f"anywhere from {pair[0]} to {pair[1]}",
-        f"cutoff gets {percent(average['frozen'])} {ranged(average['interval'])}",
-        f"over the {average['pairs']} pairs",
-        f"The other deals give {others[0]} to {others[1]}",
+        f"frozen cutoff averages {percent(average['frozen'])} {ranged(average['interval'])}",
         f"recentred cutoff gets {percent(average['recentred'])}",
-        f"the lowest AUC is {average['lowest AUC']:.2f}",
-        f"From *old* to *red* the frozen cutoff still gets {percent(adjective['frozen'])}",
-        f"over all {read(BEFORE, '6')['pairs']} such swaps it gets {percent(read(BEFORE, '6')['frozen'])}",
-        f"the frozen cutoff now gets {pooled['6']}",
-        f"for *station* and *table* it gets {percent(station['fitted on seven'])}",
-        f"({percent(station['fitted on one'])} and {percent(table['fitted on one'])})",
-        f"it goes from {percent(read(LAST, '10')['frozen'])} to {pooled['10']}",
-        f"With {few['plurals']} plurals among {few['words']} words",
-        f"accuracy drops to {percent(few['recentred'])}. The AUC stays at {few['AUC']:.2f}",
+        f"best for the probe's own {result['training words']} words there",
+        f"The lowest AUC is {average['lowest AUC']:.2f}",
+        f"seven sentences together, the probe gets {pooled} on the eighth after six blocks",
+        f"and {percent(w14.on_seven(read(LAST, '10')))} after ten",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
+    numbers = set(re.findall(r"\d+(?=%)", text.split("**Make a second")[0]))
     assert not [number for number in numbers if number not in printed]
+    assert percent(average["best cutoff"]) == percent(average["recentred"]), "Both, says the guide."
     assert river["AUC"] == 1, "The guide says that every plural scores above every singular."
+    average = sum(river["singular"] + river["plural"]) / result["new words"]
+    assert max(river["singular"]) < average < min(river["plural"])
+    for score in (max(river["singular"]), average, min(river["plural"])):
+        assert f"{score:.3f}".replace("-", "−") in text
     assert read(LAST, "6")["same sentence"] == 1
-    assert station["fitted on seven"] == table["fitted on seven"]
     called = {row["text"].split()[1]: row for row in result["examples"]}
     assert called["cats"]["probe"] == called["maps"]["probe"] == "singular"
-    assert f"such as *{called['cats']['next word']}*" in text
 
 
 def test_guide_quotes_the_swaps_and_pushes():
-    result, text = core.saved("W14"), " ".join(guide().split())
+    result, text = core.saved("W14_verbs"), " ".join(guide().split())
     (near, road), pushes = result["swaps"], result["pushes"]
+    sentences = len(w14.SETS[LAST][1].split())
+    assert (sentences, pushes["found after 10 blocks"]["of"] / sentences) == (8, 60)
 
-    def cell(grid, after, word):
-        return w14.percent(grid["switched"][after][grid["words"].index(word)])
+    def cell(grid, after, word, name="margin"):
+        return grid[name][after][grid["words"].index(word)]
 
-    def switched(direction, found, length, added):
-        keys = ("direction", "found after", "length of", "added after")
-        wanted = (direction, found, length, added)
-        rows = [row for row in pushes if tuple(row[key] for key in keys) == wanted]
-        assert len(rows) == 1
-        return rows[0]["switched"]
-
+    assert result["verbs"] == 120
+    assert cell(near, "6", "door", "switched") == 0, "The answer to the prediction is none."
+    assert near["words"][2] == "near" and road["words"][2] == "that"
+    alone = [cell(road, "6", word) for word in ("[noun]", "that")]
+    counts = [round(120 * cell(road, "6", word, "switched")) for word in ("[noun]", "that")]
+    to_is, to_are = (int(n) for n in re.findall(r"(\d+) from", result["one push"]))
+    together = round(120 * road["noun and next word, switched"]["6"])
     quotes = [
-        f"only swapping the noun flips the choice ({cell(near, '2', '[noun]')})",
-        f"after six it's *near* ({cell(near, '6', 'near')})",
-        f"The {cell(near, '6', 'near')} hides a split",
-        f"after eight *door* itself ({cell(near, '8', 'door')})",
-        f"after six blocks: {cell(near, '6', 'door')}",
-        f"The one found after six blocks switches {switched(w14.FACT, 6, 6, 6)} of",
-        f"{pushes[0]['of']} verbs over all eight last words",
-        f"and {switched(w14.FACT, 6, 10, 6)} when we stretch it",
-        f"The one found after ten blocks switches {switched(w14.FACT, 10, 10, 6)}",
+        f"*Door* moves it {w14.percent(cell(near, '6', 'door'))}",
+        f"after two blocks on the noun ({w14.percent(cell(near, '2', '[noun]'))})",
+        f"after six mostly on *near* ({w14.percent(cell(near, '6', 'near'))})",
+        f"only after eight on *door* ({w14.percent(cell(near, '8', 'door'))})",
+        f"the noun alone switches {counts[0]} of 120 verbs and *that* alone {counts[1]}",
+        "they move the margin {} and {} of the way".format(*map(w14.percent, alone)),
+        f"Together they switch {together}",
+        f"and {pushes['found after 10 blocks']['switched']} of 480 verbs switch",
+        "verbs switch (60 in each of the eight sentences, each with its own direction)",
+        f"find after six blocks switches {pushes['found after 6 blocks']['switched']} at the same",
+        f"with *river*, {to_is} of 60 verbs go from *are* to *is*, and {to_are} back",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert cell(near, "6", "door") == "0%"
-    # The guide counts them by number: 57 of the 60 plurals and 1 of the 60 singulars.
-    assert near["switched"]["6"][2] == pytest.approx((57 + 1) / 120, abs=1e-3)
-    alone = max(max(road["switched"][after]) for after in ("6", "8"))
-    assert f"no single word gets above {w14.percent(alone)}" in text
-    both = w14.percent(road["noun and next word"]["6"])
-    assert road["words"][2] == "that"
-    assert f"the noun and *that* together after six blocks, though, and {both} switch" in text
-    later = w14.percent(road["noun and next word"]["8"])
-    assert f"After eight blocks the same swap switches only {later}" in text
-    noun, that = road["switched"]["6"][1:3]
-    total = result["training words"] + result["new words"]
-    together = road["noun and next word"]["6"]
-    counts = (
-        f"Count the switches out of {total}. The noun alone gives {round(noun * total)}, "
-        f"*that* alone gives {round(that * total)}, and both together give {round(together * total)}."
-    )
-    assert counts in text
-    for control in ("random", "towards another last word"):
-        assert [switched(control, 10, 10, added) for added in w14.AFTER] == [0, 0]
+    assert (pushes[w14.RANDOM]["switched"], pushes[w14.RANDOM]["of"]) == (0, 2400)
+    assert "random pushes none of 2,400" in text
+    printed = w14.verbs_summary(result)
+    second = text.split("**Make a second")[1].split("**Break it.**")[0]
+    numbers = {number for number in re.findall(r"\d+(?=%)", second) if number not in ("0", "100")}
+    assert numbers and not [number for number in numbers if f"{number}%" not in printed]
 
 
 def test_the_mistake_does_what_the_guide_says():
@@ -359,3 +405,4 @@ def test_the_mistake_does_what_the_guide_says():
             assert f"drops from {row['AUC']:.2f} to {auc:.2f}" in guide()
         row["AUC"] = auc
     assert w14.draw(result).get_axes()
+    assert w14.draw_verbs(core.saved("W14_verbs")).get_axes()

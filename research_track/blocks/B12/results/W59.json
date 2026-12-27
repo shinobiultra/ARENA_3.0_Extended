@@ -1,0 +1,211 @@
+{
+ "sure": 0.302625,
+ "rows": {
+  "home": {
+   "wrong": 0.502278,
+   "rings": 0.198847,
+   "recall": 0.371834,
+   "false alarms": 0.024277,
+   "precision": 0.939233,
+   "interval": {
+    "recall": [
+     0.34528,
+     0.396146
+    ],
+    "false alarms": [
+     0.01943,
+     0.030938
+    ],
+    "precision": [
+     0.92377,
+     0.951633
+    ],
+    "ranking": [
+     0.918687,
+     0.934436
+    ]
+   },
+   "ranking": 0.926313,
+   "by lines alone": 0.884787,
+   "repaired": {
+    "wrong": 0.502278,
+    "rings": 0.200097,
+    "recall": 0.374323,
+    "false alarms": 0.024277,
+    "precision": 0.939613
+   }
+  },
+  "the stand": {
+   "wrong": 0.083708,
+   "rings": 0.011162,
+   "recall": 0.120906,
+   "false alarms": 0.001137,
+   "precision": 0.906682,
+   "interval": {
+    "recall": [
+     0.099831,
+     0.143764
+    ],
+    "false alarms": [
+     0.000694,
+     0.001611
+    ],
+    "precision": [
+     0.861327,
+     0.94179
+    ],
+    "ranking": [
+     0.965913,
+     0.97626
+    ]
+   },
+   "ranking": 0.971197,
+   "by lines alone": 0.826836,
+   "repaired": {
+    "wrong": 0.083708,
+    "rings": 0.200033,
+    "recall": 0.984171,
+    "false alarms": 0.128398,
+    "precision": 0.411848
+   }
+  },
+  "a voucher": {
+   "wrong": 0.948611,
+   "rings": 0.584722,
+   "recall": 0.591508,
+   "false alarms": 0.459459,
+   "precision": 0.95962,
+   "interval": {
+    "recall": [
+     0.557433,
+     0.624691
+    ],
+    "false alarms": [
+     0.364162,
+     0.547975
+    ],
+    "precision": [
+     0.950203,
+     0.969162
+    ],
+    "ranking": [
+     0.547308,
+     0.637014
+    ]
+   },
+   "ranking": 0.588839,
+   "by lines alone": 0.545586,
+   "repaired": {
+    "wrong": 0.948611,
+    "rings": 0.2,
+    "recall": 0.207906,
+    "false alarms": 0.054054,
+    "precision": 0.986111
+   }
+  }
+ },
+ "path": [
+  {
+   "stand": 0,
+   "textbook": 0.939233,
+   "wrong": 0.502278,
+   "rings": 0.198847,
+   "recall": 0.371834,
+   "false alarms": 0.024277,
+   "precision": 0.939233
+  },
+  {
+   "stand": 0.2,
+   "textbook": 0.916845,
+   "wrong": 0.418564,
+   "rings": 0.16131,
+   "recall": 0.361797,
+   "false alarms": 0.016984,
+   "precision": 0.938783
+  },
+  {
+   "stand": 0.4,
+   "textbook": 0.885195,
+   "wrong": 0.33485,
+   "rings": 0.123773,
+   "recall": 0.346742,
+   "false alarms": 0.011526,
+   "precision": 0.938059
+  },
+  {
+   "stand": 0.6,
+   "textbook": 0.837037,
+   "wrong": 0.251136,
+   "rings": 0.086236,
+   "recall": 0.321651,
+   "false alarms": 0.007289,
+   "precision": 0.936705
+  },
+  {
+   "stand": 0.8,
+   "textbook": 0.754896,
+   "wrong": 0.167422,
+   "rings": 0.048699,
+   "recall": 0.271466,
+   "false alarms": 0.003904,
+   "precision": 0.933264
+  },
+  {
+   "stand": 1,
+   "textbook": 0.583197,
+   "wrong": 0.083708,
+   "rings": 0.011162,
+   "recall": 0.120906,
+   "false alarms": 0.001137,
+   "precision": 0.906682
+  }
+ ],
+ "by lines": {
+  "2": {
+   "wrong": 0.028,
+   "rings": 0.0015,
+   "recall": 0.053571,
+   "false alarms": 0.0,
+   "precision": 1.0
+  },
+  "3": {
+   "wrong": 0.584725,
+   "rings": 0.09808,
+   "recall": 0.149893,
+   "false alarms": 0.025126,
+   "precision": 0.893617
+  },
+  "4": {
+   "wrong": 0.893661,
+   "rings": 0.496664,
+   "recall": 0.526832,
+   "false alarms": 0.243137,
+   "precision": 0.947943
+  }
+ },
+ "voucher": {
+  "takes it off": 0.051389,
+  "forgets it": 0.17,
+  "adds it": 0.028056,
+  "forgets it, two lines": 0.373434,
+  "sure when it does": 0.741634
+ },
+ "items only": [
+  0.545362,
+  0.475586,
+  0.613769
+ ],
+ "same bill, with a voucher": [
+  0.50939,
+  0.407277,
+  0.613879
+ ],
+ "voucher comparison": {
+  "bills": 600,
+  "discount varies": 553,
+  "bills with pairs": 109,
+  "pairs": 561,
+  "matched bills": 71,
+  "matched pairs": 134
+ }
+}
