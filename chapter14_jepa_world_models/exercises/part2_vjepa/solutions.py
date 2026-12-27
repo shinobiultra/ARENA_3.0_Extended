@@ -241,7 +241,7 @@ def tracking(name: str, slow_maps: Tensor, fast_maps: Tensor, slow_col: Tensor, 
     contrast = path_contrast(slow_maps, fast_maps, slow_col, fast_col, slices)
     moving = contrast - shuffled_contrast(slow_maps, fast_maps, slow_col, fast_col, slices)
     result = {"contrast": mean_and_interval(contrast), "moving part": mean_and_interval(moving)}
-    print(f"{name:34s}" + " | ".join("{} {:+.3f} ({:+.3f}, {:+.3f})".format(label, *numbers) for label, numbers in result.items()))
+    print(f"{name:37s}" + " | ".join("{} {:+.3f} ({:+.3f}, {:+.3f})".format(label, *numbers) for label, numbers in result.items()))
     return result
 
 
@@ -396,6 +396,7 @@ if MAIN:
     fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
     plt.show()
     future_result = tracking("predictor, no bar", futures["slow"], futures["fast"], slow_col[4:], fast_col[4:], (1, 2, 3))
+    print("brightest score of the predicted fast ball in slices 4 to 7:", [round(score, 2) for score in futures["fast"].mean(0).amax(1).tolist()])
 
 # %%
 
@@ -743,7 +744,7 @@ def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: i
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
     clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
     curve = []
-    for step in tqdm(range(steps + 1), desc=f"{target_norm} target, seed {seed}"):
+    for step in tqdm(range(steps + 1), desc=f"{target_norm} target, seed {seed}", leave=False):
         if step % 100 == 0 or step == steps:
             curve.append((step, *measure(model, test_clips, test_mask)))
         if step == steps:
@@ -876,7 +877,7 @@ if MAIN:
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
             "Q2: one look": {"4 slices": speed_per_set["the lesson's ball"], "2 slices": speed_per_set["two slices"], "*1 slice": speed_per_set["one slice"]},
             "Q3: frames swapped": {"in order": speed_per_set["the lesson's ball"], "*swapped": speed_per_set["frames swapped"]},
-            "Q4: ball in front of the bar": {"behind": small_contrast["behind"], "*in front": small_contrast["in front"]},
+            "Q4: small predictor, ball in front": {"V-JEPA 2,\nin front": [bar_results["in front of the bar"]["contrast"][0]], "small,\nbehind": small_contrast["behind"], "*small,\nin front": small_contrast["in front"]},
             "Q5: to do": {"*new": q5_values},
         },
         EDGES,
