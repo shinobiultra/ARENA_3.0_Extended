@@ -46,36 +46,7 @@ hf download NeelNanda/pile-10k --repo-type dataset --revision 127bfedcd5047750df
 
 The dictionaries in the notebooks read the state after eight of GPT-2's twelve blocks. (ARENA also calls the state the residual stream.) We call the list of feature values a **code**, and the state that comes back from it the **copy**. Ranges in brackets are 95% intervals. Each section says what they cover, for example texts or properties. They describe GPT-2 Small and dictionaries by one author, and nothing else.
 
-After each week, this guide has an optional bonus, which isn't in the notebooks: the same question with a planted dictionary. There a small classifier says whether an object is **on** a shelf, and we know which direction it reads. This is a synthetic analogue of the [Goodfire seminar's features and geometry work](../../guides/goodfire.md). The bonus studies need only Python and NumPy and take under a second.
-
-```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m research_track.blocks.B04.dictionary --week W16
-```
-
-Replace `W16` with that week's number. The scores for W20 have a separate reveal, so you can make your predictions first.
-
-### The bonus experiment
-
-Think of the frozen state as ten coordinates that someone has mixed by an orthogonal
-rotation. One coordinate is large and carries the noun *mug* versus *bowl*. A smaller one
-carries *on* versus *beside*, with noise. The donor reads only the smaller coordinate.
-A document supplies four examples with a common background and two of each relation.
-For topics 0 and 1 the probability of agreement between `mug` and `on` is 90%.
-For the new topic 2 it is 10%. Independent noise in the quiet coordinate leaves some
-donor errors even when the dictionary is out of the picture.
-
-| Split | Synthetic document seed | Documents | Rows | Role |
-|---|---:|---:|---:|---|
-| TRAIN | 101 | 192 | 768 | Fit the center, SAE and PCA. Use only the first eight documents' labels for ridge. |
-| DEV | 102 | 48 | 192 | Nominate one atom, calibrate descriptions and fix the high-activation cutoff. |
-| ID test | 103 | 72 | 288 | Evaluate on new documents from the original topics. |
-| Topic 2 test | 104 | 96 | 384 | Evaluate the frozen probes and descriptions under a reversed cue. |
-
-All rows of a document stay together. The document numbers in the console are local to
-each split. The train labels never enter the SAE. No result here estimates performance on a
-real text corpus. The split design, training schedule and comparison settings are in
-`research_track/blocks/B04/dictionary.py`.
+After each week, the [guide](README.md) has an optional bonus, which isn't in the notebooks: the same question with a planted dictionary.
 
 ## W16 · Build a dictionary
 
@@ -224,7 +195,36 @@ Against even noise, the copy looks bad in every layer. Against natural noise, it
 
 ### Bonus · The same question with a planted dictionary
 
-When a photograph is compressed, a small mark can disappear while most pixels are close to
+There a small classifier says whether an object is **on** a shelf, and we know which direction it reads. This is a synthetic analogue of the [Goodfire seminar's features and geometry work](../../guides/goodfire.md). The bonus studies need only Python and NumPy and take under a second.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m research_track.blocks.B04.dictionary --week W16
+```
+
+Replace `W16` with that week's number. The scores for W20 have a separate reveal, so you can make your predictions first.
+
+**The bonus experiment.** Think of the frozen state as ten coordinates that someone has mixed by an orthogonal
+rotation. One coordinate is large and carries the noun *mug* versus *bowl*. A smaller one
+carries *on* versus *beside*, with noise. The donor reads only the smaller coordinate.
+A document supplies four examples with a common background and two of each relation.
+For topics 0 and 1 the probability of agreement between `mug` and `on` is 90%.
+For the new topic 2 it is 10%. Independent noise in the quiet coordinate leaves some
+donor errors even when the dictionary is out of the picture.
+
+| Split | Synthetic document seed | Documents | Rows | Role |
+|---|---:|---:|---:|---|
+| TRAIN | 101 | 192 | 768 | Fit the center, SAE and PCA. Use only the first eight documents' labels for ridge. |
+| DEV | 102 | 48 | 192 | Nominate one atom, calibrate descriptions and fix the high-activation cutoff. |
+| ID test | 103 | 72 | 288 | Evaluate on new documents from the original topics. |
+| Topic 2 test | 104 | 96 | 384 | Evaluate the frozen probes and descriptions under a reversed cue. |
+
+All rows of a document stay together. The document numbers in the console are local to
+each split. The train labels never enter the SAE. No result here estimates performance on a
+real text corpus. The split design, training schedule and comparison settings are in
+`research_track/blocks/B04/dictionary.py`.
+
+**W16's question.** When a photograph is compressed, a small mark can disappear while most pixels are close to
 the original. Ask the same question about an activation. Train an encoder that scores eight
 features, keeps at most one positive score, and decodes that score by adding a multiple of
 one unit vector to the training mean. The encoder and decoder start tied and are updated
