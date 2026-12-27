@@ -343,7 +343,7 @@ We'll call the model with stretched multipliers the **signed Mamba**. Everything
 The training loop is the usual one. Every step draws 64 fresh strings of 16 bits and asks for the parity after every bit. Two details are unusual:
 
 - **Many models at once.** One model could be luck, so we train several, each from its own seed and on its own strings. `t.vmap` runs one model's code on a whole stack of weights. The loss is a sum over the models, so no model's gradient depends on another model. Apart from rounding, it's as if you had trained each one alone.
-- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: we trained the eight signed models four times, with the same code, seeds and GPU, and three of them came out differently every time. So your numbers will match ours in most places, not in all.
+- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: we trained the eight signed models five times, with the same code, seeds and GPU, and three of them came out differently every time. So your numbers will match ours in most places, not in all.
 '''
 
 # ! CELL TYPE: code
@@ -559,12 +559,12 @@ r'''
 Mamba         seed 5   0.554                    0.988   0.505
 signed Mamba  seed 0   0.916                    1.000   0.780
 signed Mamba  seed 1   0.949                    1.000   0.836
-signed Mamba  seed 2   0.991                    1.000   0.967
+signed Mamba  seed 2   1.000                    1.000   0.998
 signed Mamba  seed 3   0.997                    1.000   0.990
-signed Mamba  seed 4   0.611                    0.907   0.547
+signed Mamba  seed 4   1.000                    1.000   1.000
 signed Mamba  seed 5   1.000                    1.000   1.000
 signed Mamba  seed 6   0.974                    1.000   0.937
-signed Mamba  seed 7   0.852                    1.000   0.586</pre>
+signed Mamba  seed 7   0.988                    1.000   0.952</pre>
 </details>
 
 ##### Question - averaged over all 96 bits, the plain Mamba scores a little above 0.5. What does that little bit consist of?
@@ -584,10 +584,11 @@ Per string, that's about 5 more right answers than guessing would give. An avera
 The plain Mamba already loses the parity *before* the end of the training strings. So it didn't learn the task in the first place, and got by on the short prefixes.
 Be careful with the reason. You've proved that multipliers between 0 and 1 can't do this for strings of *any* length. That doesn't tell you why the model fails within 16 bits already. And we trained only one plain Mamba, so part of it could be bad luck.
 
-Seven of the eight signed Mambas have learned it. They're right on every one of the first eight bits, and at the end of a string six times the training length they still score between 0.59 and 1.00.
-The slow decline tells you that most of them aren't perfect machines. One of them (seed 4) never found the solution. A negative multiplier makes parity *possible* for Mamba; it doesn't make training find it every time.
+In this run, all eight signed Mambas have learned it. They're right on every one of the first eight bits, and at the end of a string six times the training length they still score between 0.78 and 1.00.
+The slow decline tells you that most of them aren't perfect machines.
 
-Don't read too much into the order of the green lines, either. We trained the same eight models four times, and the one from seed 7 got 62%, 95%, 90% and 59% of the last 16 bits right. Seeds 2 and 4 changed a little, the other five not at all.
+But "all eight" is partly luck. We trained these eight models five times, with the same code, the same seeds and the same GPU. Four times, seed 4 never found the solution and ended at about 55%. This time, it's perfect. The one from seed 7 got 62%, 95%, 90%, 59% and 95% of the last 16 bits right, seed 2 changed a little, and the other five not at all.
+So a negative multiplier makes parity *possible* for Mamba. It doesn't make training find it every time. And if one of your green lines stays near 0.5, nothing is broken.
 </details>
 '''
 
@@ -600,7 +601,7 @@ r'''
 
 - **Parity** needs one bit of memory that is never lost. One number can hold it, if a 1 multiplies it by −1.
 - With multipliers between 0 and 1, the steps of the memory on a string of 1s all go in the same direction, so no threshold on it can follow the parity.
-- Trained on 16 bits, the plain Mamba guesses from about bit 17 on. Seven of eight signed Mambas still get 59% to 100% right after 80 bits.
+- Trained on 16 bits, the plain Mamba guesses from about bit 17 on. The eight signed Mambas of this run still get 78% to 100% right after 80 bits. In four earlier runs, one of them never learned the task.
 - Averages over positions hide this. Plot accuracy against the position before you believe that a model "partly" solves a task.
 
 You know that the signed Mamba *can* do parity the way your machine does. But does it? It has 512 numbers, and nobody told it to use one.
@@ -621,7 +622,7 @@ r'''
 r'''
 ## Take the memory apart
 
-We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest, and it came out the same all four times we trained it. We'll come back to the others, and not all of them behave like this one.)
+We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest, and it came out the same all five times we trained it. We'll come back to the others, and not all of them behave like this one.)
 
 It never loses the parity, so the parity must be somewhere in its 512 numbers of memory. Where?
 
@@ -1724,31 +1725,31 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                 answers that change if you turn around:                      two simpler ways to pick a channel:
 seed  accuracy   everything   k channels   all the others   the k channels   largest (changes)   best to read (changes)   agreement
-   0     0.874        0.746        0.735            0.043   24, 19, 52            24 (0.697)               24 (0.697)       0.756
-   1     0.922        0.851        0.845            0.013   5                      5 (0.825)                5 (0.825)       0.733
-   2     0.986        0.939        0.942            0.002   52                    41 (0.000)               52 (0.907)       0.997
-   3     0.996        0.983        0.977            0.002   10, 12                11 (0.000)               10 (0.800)       0.980
-   4     0.565        0.526        0.535            0.011   61, 42, 59            61 (0.308)               36 (0.000)       0.515
-   5     1.000        0.999        1.000            0.000   61                    61 (0.999)               61 (0.999)       1.000
-   6     0.961        0.845        0.830            0.009   38, 14, 30            53 (0.000)               30 (0.052)       0.991
-   7     0.774        0.552        0.520            0.040   13, 18, 20            16 (0.002)               18 (0.205)       0.867</pre>
+   0     0.874        0.746        0.735            0.043   24, 19, 52            24 (0.665)               24 (0.665)       0.756
+   1     0.922        0.851        0.845            0.013   5                      5 (0.845)                5 (0.845)       0.733
+   2     0.999        0.984        0.984            0.000   52                    52 (0.984)               52 (0.984)       1.000
+   3     0.996        0.983        0.977            0.002   10, 12                11 (0.000)               10 (0.776)       0.980
+   4     1.000        1.000        1.000            0.000   40                    40 (1.000)               40 (1.000)       0.753
+   5     1.000        0.999        1.000            0.000   61                    61 (1.000)               61 (1.000)       1.000
+   6     0.961        0.845        0.830            0.009   38, 14, 30            53 (0.000)               30 (0.066)       0.991
+   7     0.982        0.964        0.943            0.025   13, 60, 16            16 (0.037)               13 (0.504)       1.000</pre>
 </details>
 
-##### Question - what do the seven models that learned the task have in common? And what's odd about seed 6?
+##### Question - what do these models have in common? And what's odd about seed 6?
 
 <details>
 <summary>Answer</summary>
 
-**A few channels are enough:** one in seeds 1, 2 and 5, two in seed 3, three in seeds 0, 6 and 7. Turn them around, and nearly as many answers change as if you had turned the whole memory around. Turn the 61 to 63 others around, and hardly anything changes.
+**A few channels are enough:** one in seeds 1, 2, 4 and 5, two in seed 3, three in seeds 0, 6 and 7. Turn them around, and nearly as many answers change as if you had turned the whole memory around. Turn the 61 to 63 others around, and hardly anything changes.
 With channels drawn at random, you'd need luck: if one channel decided everything, $k$ random ones would contain it with a chance of $k/64$, and change 1.6% of the answers for $k=1$ and 4.7% for $k=3$. That's the dotted line.
 
-Which ones they are differs from model to model, and so do the delays. The training found the same kind of solution seven times, each time in another place. (Seeds 2, 4 and 7 can also come out differently when you train them again, so your rows may not match ours.)
+Which ones they are differs from model to model, and so do the delays. The training found the same kind of solution eight times, each time in another place. (Seeds 2, 4 and 7 can also come out differently when you train them again, so your rows may not match ours.)
 
 **Seed 6** has a number that follows the parity on 99% of the positions, right on time, in channel 30. Everything in Part 2 would have told you: that's the one. But turn channel 30 around, and only 7% of the answers change. Channels 38 and 14 matter more, and you'd have missed them by looking for the number that's best to read.
 
-**The largest channel** is the one that matters most in seeds 0, 1 and 5. In seeds 2, 3, 6 and 7, it does next to nothing. A large number can be there for something else, or for nothing.
+**The largest channel** is the one that matters most in seeds 0, 1, 2, 4 and 5. In seeds 3 and 6 it changes nothing, and in seed 7 only 4% of the answers. A large number can be there for something else, or for nothing.
 
-(Seed 4 never learned the task: it's right on fewer than 60% of the answers, and its best number knows nothing about the parity. A few channels decide its answers as well, only not by the parity. So this search finds what a model *uses*. Whether that's any good is another question.)
+(If one of your models never learned the task, look at its row. In our earlier runs that was seed 4, and a few channels decided its answers as well, only not by the parity. So this search finds what a model *uses*. Whether that's any good is another question.)
 </details>
 '''
 
@@ -1806,9 +1807,9 @@ r'''
 - Turn the signs of one channel around at one token, and nearly every later answer is wrong. Push the rest of the memory as far, and nothing happens. The evidence is the pair of results, not the 0.000 alone.
 - In a single block, no update ever looks at the memory, so the model can't notice an error. That follows from the recurrence.
 - That the *sign* stays wrong doesn't follow. It holds because the old memory is much larger than everything that's added later. Make it small, and the parity is lost.
-- In all seven models that learned the task, one to three of the 64 channels are enough. The largest channel isn't always one of them, and the one you can read best isn't always the one that matters most. To know what a part of a model does, change it.
+- In all eight models, one to three of the 64 channels are enough. The largest channel isn't always one of them, and the one you can read best isn't always the one that matters most. To know what a part of a model does, change it.
 
-So for parity, the switch story holds in all seven models that learned the task, with two corrections: it can take a few channels, and their size matters, too. But parity is a harsh task: no later token says anything about the past. Are other state-tracking tasks like that?
+So for parity, the switch story holds in all eight models, with two corrections: it can take a few channels, and their size matters, too. But parity is a harsh task: no later token says anything about the past. Are other state-tracking tasks like that?
 '''
 
 # ! CELL TYPE: markdown
@@ -2024,7 +2025,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">accuracy on tokens 81-96
 parity    rule on the last 4 tokens  0.501
           Mamba                      0.505
-          signed Mamba               0.780  0.836  0.967  0.990  0.547  1.000  0.937  0.586
+          signed Mamba               0.780  0.836  0.998  0.990  1.000  1.000  0.937  0.952
           Transformer                0.505
 brackets  rule on the last 4 tokens  0.916
           Mamba                      0.989  0.685  0.820  0.753
@@ -2290,15 +2291,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens since the swap                   0      1      4      8     10     16     32     48     63
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens since the swap                     0      1      4      8     10     16     32     48     63
 signed Mamba on parity (262 strings)
-  fits the string's own past        0.000  0.000  0.000  0.000  0.000  0.000  0.000  0.000  0.000
-  fits the stranger's past          1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000
-  size of the error, share left     1.000  0.962  0.904  0.855  0.833  0.774  0.643  0.536  0.452
+  fits the string's own past          0.000  0.000  0.000  0.000  0.000  0.000  0.000  0.000  0.000
+  fits the stranger's past            1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000
+  size of the error, share left       1.000  0.962  0.904  0.855  0.833  0.774  0.643  0.536  0.452
 plain Mamba on brackets (210 strings)
-  fits the string's own past        0.081  0.100  0.367  0.371  0.338  0.510  0.629  0.862  1.000
-  fits the stranger's past          0.510  0.414  0.167  0.095  0.081  0.019  0.000  0.000  0.000
-  size of the error, share left     1.000  0.204  0.089  0.055  0.046  0.030  0.013  0.007  0.004</pre>
+  fits the string's own past          0.081  0.100  0.367  0.371  0.338  0.510  0.629  0.862  1.000
+  differs from the untouched run      0.914  0.900  0.624  0.629  0.652  0.481  0.357  0.148  0.000
+  size of the error, share left       1.000  0.204  0.089  0.055  0.046  0.030  0.013  0.007  0.004
+
+right ten tokens after the swap: your rule on ten tokens 210 of 210, the Mamba 71 of 210</pre>
 </details>
 
 ##### Question - whose past does each model answer for, and why?
@@ -2334,10 +2337,10 @@ r'''
 
 | Claim | Your experiment | The control that could have failed | Where it stops |
 |---|---|---|---|
-| A signed Mamba can learn parity, our plain one didn't | your proof, and accuracy at every position | same training, only the range of the multipliers differs | one plain model; 1 of 8 signed ones failed too |
+| A signed Mamba can learn parity, our plain one didn't | your proof, and accuracy at every position | same training, only the range of the multipliers differs | one plain model; one of the eight signed ones failed in four of our five runs |
 | The parity can be read from one channel | a detector that allows for a delay | plain Mamba, untrained model, parities of other strings | says nothing yet about whether the model uses it |
 | The model answers from this channel | keep one number, remove one channel | each of the other numbers alone | removing numbers doesn't show what about them matters |
-| Its **sign** decides the answer | turn the channel around at one token, with the whole memory in place | pushes of the same size on the other 504 numbers and in random directions, and every other channel | one model in detail; one to three channels in the other six that learned the task |
+| Its **sign** decides the answer | turn the channel around at one token, with the whole memory in place | pushes of the same size on the other 504 numbers and in random directions, and every other channel | one model in detail; one to three channels in the other seven |
 | Its size is the safety margin | multiply the channel by other factors | the same factors on the other 504 | one model, one token |
 | Bracket scores can look good without a memory | your rules on the last four and ten tokens | the four-token rule on parity | brackets with a depth of at most 3, and rules that know whether the position is even or odd |
 | A plain Mamba "recovers" by forgetting | the memory of a stranger, and how long it changes the answers | the same swap on parity | the best of our four models |
@@ -2747,7 +2750,7 @@ r'''
 r'''
 ## Bonus: a parity in code
 
-In the table of all eight models, your detector finds a number with an agreement above 0.95 in four of them. Seed 4 has nothing to find. But seeds 0 and 1 did learn the task, and their best numbers reach only 0.76 and 0.73. Look at them for each delay by itself.
+In the table of all eight models, your detector finds a number with an agreement above 0.95 in five of them. Seeds 0, 1 and 4 have learned the task as well, but their best numbers reach only 0.76, 0.73 and 0.75. Look at the first two for each delay by itself.
 '''
 
 # ! CELL TYPE: code
@@ -2962,7 +2965,7 @@ With `modulus=2` you get your first machine back: a rotation by 180 degrees is a
 ## Questions to pursue
 
 - **What does seed 0 do?** Three channels share the decision. Does each of them follow the parity by itself, or do they need each other? Let the model answer from one, two and three of them alone.
-- **When does training find the switch?** One of our eight signed models never did. Follow the best number's agreement during training. Does it rise slowly, or does it snap into place?
+- **When does training find the switch?** In four of our five runs, seed 4 never did. Follow the best number's agreement during training. Does it rise slowly, or does it snap into place?
 - **Can training repair the leak?** Train on strings of 64 bits instead of 16 and look at the size of the multiplier.
 - **Trained rotations.** Give the block complex multipliers and train it to count modulo 3. Do you find a number that turns by 120 degrees?
 - **Give the Transformer a fair chance.** We suspected its position code. In training, let every string start at a random position between 0 and 80, so that no position is new to it later. In a quick try of ours that helped, but it didn't get the model to the end of the string. What else is new to it on long strings?
