@@ -39,7 +39,9 @@ Use the [math workshop](../guides/math_studio.md) to substitute a derivation and
 uv run --offline --no-sync python -m research_track.labs.math_studio ridge
 ```
 
-Use `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all` to choose another run.
+Replace `ridge` with `ring`, `edits`, `slopes`, `causal`, `retention`, `gradient`, `transient`, `temporal`,
+`prevalence`, `bootstrap`, `eigengap`, `transport`, `sketch` or `all`.
+Add `--extension` to run the graduate comparison for `ridge`, `ring`, `slopes`, `eigengap`, `prevalence` or `all`.
 
 ## Badge transformer and reader experiments
 

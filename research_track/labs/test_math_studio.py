@@ -1,7 +1,10 @@
 """Numerical oracles and controls for the optional math workshops."""
 
+import json
+import subprocess
 import sys
-from itertools import combinations, product
+from fractions import Fraction
+from itertools import combinations, permutations, product
 from math import comb
 from pathlib import Path
 
@@ -169,7 +172,15 @@ def test_distance_guarantee_allows_only_the_narrow_example_to_flip():
 
 @pytest.mark.parametrize(
     ("command", "first", "second"),
-    [("eigengap", "42.14470", "0.12218"), ("sketch", "0.39528", "0.77440")],
+    [
+        ("ring", "0.82083", "0.51250"),
+        ("slopes", "-0.06250", "0.25000"),
+        ("eigengap", "42.14470", "0.12218"),
+        ("transport", "0.01000", "1.19000"),
+        ("retention", "28.00000 / 50.00000", "0.58621"),
+        ("transient", "1.09571", "-0.02240"),
+        ("sketch", "0.39528", "0.77440"),
+    ],
 )
 def test_new_workshop_cli_runs_the_comparison_and_its_control(
     monkeypatch, capsys, command, first, second
@@ -181,6 +192,17 @@ def test_new_workshop_cli_runs_the_comparison_and_its_control(
     assert first in output
     assert second in output
     assert "ridge |" not in output
+
+
+def test_direct_script_still_runs_without_the_package_on_the_path(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-E", studio.__file__, "ring"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "ring | neighbor recall" in result.stdout
 
 
 def test_trace_mean_and_variance_over_all_row_signs_on_another_design():
@@ -287,6 +309,8 @@ def test_only_genuine_new_scenes_support_the_likelihood_ratio_bound():
 @pytest.mark.parametrize(
     ("command", "week", "result"),
     [
+        ("ring", "W15", "0.19583"),
+        ("slopes", "W23", "5.71607"),
         ("ridge", "W13", "123.07692"),
         ("eigengap", "W18", "0.91287"),
         ("prevalence", "W44", "0.16621"),
@@ -323,7 +347,9 @@ def test_extension_only_offers_the_worked_comparisons(monkeypatch, capsys):
     studio.main()
     out = capsys.readouterr().out
     assert "exact trace" in out and "coherence" in out and "rejection probability" in out
-    assert "bootstrap" not in out and "temporal" not in out
+    assert "ring |" in out and "slopes |" in out
+    for command in ("bootstrap", "temporal", "transient", "transport", "retention"):
+        assert command not in out
     monkeypatch.setattr(sys, "argv", ["math_studio", "sketch", "--extension"])
     with pytest.raises(SystemExit) as exc:
         studio.main()
@@ -339,3 +365,328 @@ def test_changed_inputs_reject_undefined_comparisons():
         studio.rival_pair_gap(np.eye(3), (0, 0))
     with pytest.raises(ValueError, match="probability"):
         studio.audit_rejections(1.1)
+
+
+@pytest.mark.parametrize("tilt", [-1, 0, 1])
+def test_transport_gains_come_from_unit_decoders_and_preserve_the_ranks(tilt):
+    y = 5 + tilt
+    a = np.array([[24, 7, 0, 0], [24, -7, 0, 0], [0, 0, 0, 25]]) / 25
+    b = np.array([[24, 5, np.sqrt(24), 0], [23, y, np.sqrt(96 - y**2), 0], [0, 0, 0, -25]]) / 25
+    np.testing.assert_allclose(np.linalg.norm(np.vstack([a, b]), axis=1), 1)
+    gain = studio.transport_gains(tilt)
+    np.testing.assert_allclose(625 * (a @ b.T - 0.8), gain)
+    np.testing.assert_array_equal(np.argsort(-gain[:2, :2].ravel()), [0, 1, 2, 3])
+    # The readout is fixed across all three fits.
+    w = np.array([1, 0, 0, 1])
+    np.testing.assert_allclose(a @ w, [0.96, 0.96, 1])
+    np.testing.assert_allclose(b @ w, [0.96, 0.92, -1])
+
+
+@pytest.mark.parametrize(
+    ("tilt", "u", "plans"),
+    [
+        (-1, [87, 24, 0], {(0, 1, -1)}),
+        (0, [87, 17, 0], {(0, 1, -1), (1, 0, -1)}),
+        (1, [94, 17, 0], {(1, 0, -1)}),
+    ],
+)
+def test_transport_certificate_and_all_integral_optima(tilt, u, plans):
+    gain = studio.transport_gains(tilt)
+    v = [24, 0, 0]
+    assert np.all(np.add.outer(u, v) >= gain)
+    found = studio.partial_matches(gain)
+    assert len(found) == len(plans) and set(found) == plans
+    for i, j, _ in plans:
+        assert gain[0, i] + gain[1, j] == sum(u) + sum(v)
+
+
+@pytest.mark.parametrize("tilt", [-1, 0, 1])
+def test_transport_prices_bound_fractional_plans_and_balance_the_dummy_flows(tilt):
+    gain = studio.transport_gains(tilt)
+    u = np.array([87 + max(0, 7 * tilt), 17 + max(0, -7 * tilt), 0])
+    v = np.array([24, 0, 0])
+    cost = np.full((4, 4), 0.1)
+    cost[:3, :3] = 1 - (gain + 500) / 625
+    cost[-1, -1] = 0
+    left, right = np.r_[0.1 - u / 625, 0], np.r_[0.1 - v / 625, 0]
+    assert np.all(np.add.outer(left, right) <= cost + 1e-14)
+    mass = [1, 1, 1, 3]
+    for a in (0, 0.25, 0.5, 1):
+        flow = np.array([[a, 1 - a, 0, 0], [1 - a, a, 0, 0], [0, 0, 0, 1], [0, 0, 1, 2]])
+        np.testing.assert_allclose(flow.sum(axis=0), mass)
+        np.testing.assert_allclose(flow.sum(axis=1), mass)
+        savings = (flow[:3, :3] * gain).sum()
+        assert savings == pytest.approx(128 + 7 * tilt * (1 - 2 * a))
+        assert (flow * cost).sum() == pytest.approx(0.6 - savings / 625)
+        optimal = tilt == 0 or a == (1 if tilt < 0 else 0)
+        assert np.isclose((flow * cost).sum(), mass @ (left + right)) == optimal
+
+
+def test_partial_matching_agrees_with_a_balanced_assignment_on_other_gains():
+    # Three dummy copies per side. Different completions can give the same real matching.
+    for gain in (
+        np.array([[5, 6, 0], [-4, -4, 9], [0, -1, -1]]),
+        np.array([[4, 3, 0], [3, -9, -8], [-7, -7, -5]]),
+        -np.ones((3, 3), dtype=int),
+        np.zeros((3, 3), dtype=int),
+    ):
+        full = np.pad(gain, ((0, 3), (0, 3)))
+        values = {p: full[range(6), p].sum() for p in permutations(range(6))}
+        best = max(values.values())
+        expected = {
+            tuple(j if j < 3 else -1 for j in p[:3]) for p, score in values.items() if score == best
+        }
+        got = studio.partial_matches(gain)
+        assert len(got) == len(expected) and set(got) == expected
+
+
+def test_deletion_uses_signed_effects_all_rows_and_all_candidate_mass():
+    assert studio.deletion_check((0, 1, -1)) == pytest.approx((1, 0.08 / 8, 5 / 10))
+    assert studio.deletion_check((1, 0, -1)) == pytest.approx((0, (4.72 + 4.8) / 8, 5 / 10))
+    assert studio.deletion_check((-1, -1, 2)) == pytest.approx((1, 10 / 4, 5 / 10))
+    assert studio.deletion_check((-1, 1, -1)) == pytest.approx((1, 0.08 / 4, 8 / 10))
+    overlap, gap, missing = studio.deletion_check((-1, -1, -1))
+    assert np.isnan(overlap) and np.isnan(gap) and missing == 1
+    with pytest.raises(ValueError):
+        studio.deletion_check((0, 0, 2))
+
+
+def test_transport_rejects_bad_tilts_and_fractional_or_wrong_sized_gains():
+    with pytest.raises(ValueError, match="tilt"):
+        studio.transport_gains(2)
+    for invalid in (np.eye(3), np.eye(4, dtype=int)):
+        with pytest.raises(ValueError, match="integer"):
+            studio.partial_matches(invalid)
+
+
+def test_transient_gains_match_eigenvector_expansion_and_quadratic_formula():
+    transition = np.array([[0.8, 0.6], [0.0, 0.6]])
+    pulse, readout = np.array([0.6, 0.8]), np.array([1.0, 0.0])
+    for k in (0, 1, 2, 3, 5, 50):
+        a, b = 0.8**k, 0.6**k
+        off = 3 * (a - b)
+        trace = a**2 + b**2 + off**2
+        gain = np.sqrt((trace + np.sqrt(trace**2 - 4 * (a * b) ** 2)) / 2)
+        expected = max(a, np.hypot(off, b)), gain, np.hypot(a, off), 0.6 * a + 0.8 * off
+        assert studio.transient_gains(transition, k, pulse, readout) == pytest.approx(expected)
+
+
+def test_transient_pulse_flips_only_pass_three_with_coupling():
+    rows = np.array(list(studio.transient_demo().values()))
+    np.testing.assert_allclose(rows[:, 3], [-0.44, -0.08, 0.016, -0.0224])
+    np.testing.assert_allclose(rows[:, 4], 0.8 ** np.arange(4))
+    np.testing.assert_allclose(rows[:, 5], 0.6 * 0.8 ** np.arange(4) - 1.04)
+    assert np.all(rows[1:, 0] < 1) and np.all(rows[1:, 1] > 1)
+    assert rows[3, 2] < 1.04 < rows[2, 2] < 1.06
+    assert all(row[3] < 0 for row in studio.transient_demo(lead=1.06).values())
+
+
+def test_transient_trial_exposes_column_norm_in_place_of_largest_singular_value():
+    trial = np.array([[0.3, 0.4], [0.0, 0.5]])
+    pulse, readout = np.array([0.0, -1.0]), np.array([2.0, 0.0])
+    # The squared singular values are the roots of z^2 - 0.5z + 0.0225.
+    expected = [np.sqrt(0.41), np.sqrt(0.45), 1.0, -0.8]
+    np.testing.assert_allclose(studio.transient_gains(trial, 1, pulse, readout), expected)
+
+
+def test_transient_multiple_edits_win_and_the_peak_can_move_against_the_margin():
+    power = np.array([[0.64, 0.84], [0, 0.36]])
+    state = np.linalg.svd(power)[2][0]
+    state *= np.sign(state[0])
+    margin = power[0] / np.linalg.norm(power[0])
+    mixed = np.ones(2) / np.sqrt(2)
+    responses = []
+    for pulse in (state, margin, mixed):
+        rows = np.array(list(studio.transient_demo(pulse=pulse).values()))
+        assert list(rows[:, 3] > 0) == [False, False, True, False]
+        assert all(rows[:, 5] < 0)
+        responses.append(rows[1:, 3])
+    np.testing.assert_allclose(responses[2], [-0.05005, 0.00652, -0.05005], atol=5e-6)
+    assert responses[0][1] == pytest.approx(0.01448, abs=5e-6)
+    assert responses[1][1] == pytest.approx(0.01603, abs=5e-6)
+    assert responses[1][1] > responses[2][1]
+    peaks = [mid - max(start, end) for start, mid, end in responses]
+    assert peaks[1] < peaks[2]
+    np.testing.assert_allclose(peaks[1:], [0.03939, 0.05657], atol=5e-6)
+
+
+def test_transient_readout_sign_and_units():
+    transition = np.array([[0.8, 0.6], [0.0, 0.6]])
+    pulse, readout = np.array([0.0, -1.0]), np.array([1.0, 2.0])
+    scaled = np.diag([1.0, 3.0])
+    inverse = np.linalg.inv(scaled)
+    changed = scaled @ transition @ inverse
+    assert np.linalg.norm(changed, 2) == pytest.approx(np.sqrt(0.72))
+    *_, shift = studio.transient_gains(transition, 2, pulse, readout)
+    assert shift == pytest.approx(-1.56)
+    final = changed @ changed @ (scaled @ pulse)
+    assert readout @ inverse @ final == pytest.approx(shift)
+    np.testing.assert_allclose(inverse @ final, transition @ transition @ pulse)
+
+
+def test_fixed_lengths_match_a_forward_recurrence_in_both_loops():
+    guide = (Path(studio.__file__).parents[1] / "guides/math_studio.md").read_text(encoding="utf-8")
+    section = guide.split('<a id="transient"></a>')[1].split('<a id="')[0]
+    _, starter, solution = section.split("<details>")
+    assert "np.sqrt(0.41)" in starter and "np.sqrt(0.45)" in starter
+    rows = [line for line in solution.splitlines() if line.startswith("| Under $")]
+    for row, coupling in zip(rows, (0.6, 0), strict=True):
+        a, c = 0.6, 0.8
+        lengths = []
+        for _ in range(4):
+            lengths.append(np.hypot(a, c))
+            a, c = 0.8 * a + coupling * c, 0.6 * c
+        assert list(map(float, row.split("|")[2:-1])) == pytest.approx(lengths, abs=5e-6)
+
+
+def test_transient_rejects_negative_time_and_unmatched_edits():
+    pulse = np.array([0.0, 1.0])
+    with pytest.raises(ValueError, match="nonnegative"):
+        studio.transient_gains(np.eye(2), -1, pulse, pulse)
+    with pytest.raises(ValueError, match="unit"):
+        studio.transient_gains(np.eye(2), 1, 2 * pulse, pulse)
+
+
+@pytest.mark.parametrize(
+    ("command", "prefix"),
+    [("transport", ""), ("transient", "Pass ")],
+)
+def test_workshop_solution_tables_match_all_printed_rows(monkeypatch, capsys, command, prefix):
+    guide = (Path(studio.__file__).parents[1] / "guides/math_studio.md").read_text(encoding="utf-8")
+    section = guide.split(f'<a id="{command}"></a>')[1].split('<a id="')[0]
+    prompt, tools, solution = section.split("<details>")
+    assert "Make a prediction first" in prompt
+    assert "raise NotImplementedError" in prompt + tools
+    if command == "transport":
+        assert "def partial_matches" in prompt
+        assert "(0,0,5)" in tools and "(0,0,5)" not in prompt
+    reveal = solution.split("</details>")[0].split("**Fixed edit lengths.**")[0]
+    table = [line for line in reveal.splitlines() if line.startswith("|")][2:]
+    monkeypatch.setattr(sys, "argv", ["math_studio", command])
+    studio.main()
+    printed = capsys.readouterr().out.strip().splitlines()[1:]
+    for row, output in zip(table, printed, strict=True):
+        name, *numbers = row.strip("|").split("|")
+        label = prefix + name.strip()
+        assert output.startswith(label + "  ")
+        expected = [float(field.replace("−", "-")) for field in numbers]
+        assert [float(x) for x in output[len(label) :].split(" / ")] == expected
+
+
+def test_retention_bounds_contain_exactly_the_feasible_pairings():
+    for n in range(1, 7):
+        patterns = list(product((0, 1), repeat=n))
+        for cap in (Fraction(0), Fraction(1, 2), Fraction(3, 5), Fraction(1)):
+            cells = {}
+            for c, p in product(patterns, repeat=2):
+                both = sum(x * y for x, y in zip(c, p, strict=True))
+                if sum(p) - both <= cap * (n - sum(c)):
+                    cells.setdefault((sum(c), sum(p)), set()).add(both)
+            for c, p in product(range(n + 1), repeat=2):
+                if (c, p) in cells:
+                    lo, hi = studio.retention_bounds(n, c, p, cap)
+                    assert set(range(lo, hi + 1)) == cells[c, p]
+                else:
+                    with pytest.raises(ValueError):
+                        studio.retention_bounds(n, c, p, cap)
+
+
+def test_retention_rejects_bad_totals_and_handles_zero_misses():
+    for n, c, p in [(1, 2, 0), (1, 0, 2), (1, -1, 1), (-1, 0, 0)]:
+        with pytest.raises(ValueError):
+            studio.retention_bounds(n, c, p)
+    for cap in (Fraction(-1, 10), Fraction(11, 10)):
+        with pytest.raises(ValueError):
+            studio.retention_bounds(4, 3, 2, cap)
+    assert studio.retention_bounds(5, 5, 4, Fraction(0)) == (4, 4)
+    assert studio.retention_bounds(96, 0, 50) == (0, 0)
+
+
+def test_retention_agrees_with_the_saved_w21_marginals_and_the_correct_slots():
+    source = Path(studio.__file__).parents[1] / "blocks/B05/results/W21.json"
+    saved = json.loads(source.read_text(encoding="utf-8"))
+    hits = saved["right name is the most likely word"]
+    assert saved["prompts"] == 96
+    for (n, clean, patch), slot in zip(
+        studio.W21_COUNTS, ("first name repeats", "second name repeats"), strict=True
+    ):
+        assert n == saved["prompts"] // 2
+        assert clean == hits["before the damage"][slot]
+        assert hits["damaged"][slot] == 0
+        assert patch == hits["with the full patch"][slot]
+    rows = studio.retention_demo()
+    assert rows["Pooled"] == (16, 50)
+    assert rows["First repeats"] == (0, 17)
+    assert rows["Second repeats"] == (28, 33)
+    assert rows["Combined"] == (28, 50)
+    assert rows["Combined at 50%"] == (34, 50)
+    assert rows["Combined at 58%"] == (32, 50)
+    assert rows["Combined at 59%"] == (31, 50)
+    assert rows["Damaged misses turned into hits"] == (50, 50)
+
+
+def test_each_extreme_pairing_matches_the_counts_and_attains_its_bound():
+    guide = (Path(studio.__file__).parents[1] / "guides/math_studio.md").read_text(encoding="utf-8")
+    section = guide.split('<a id="retention"></a>')[1].split('<a id="')[0]
+    prompt, tasks, solution = section.split("<details>")
+    assert "Make a prediction first" in prompt and "raise NotImplementedError" in tasks
+    assert "1100??" in tasks and "110011" not in prompt + tasks
+    assert "$-3+b$" in tasks and "$h+b$" in tasks and "1<b" not in tasks
+    assert "Predict" in tasks and "GPT-2" in tasks
+    assert solution.index("110011") < solution.index("17 + 33 = 50") < solution.index("g.deal(")
+    rows = [line for line in solution.splitlines() if line.startswith(("| Fewest", "| Most"))]
+    for row, (endpoint, counts) in zip(rows, product((0, 1), studio.W21_COUNTS), strict=True):
+        n, clean, patch = counts
+        both, lost, new, neither = map(int, row.split("|")[3:-1])
+        assert min(both, lost, new, neither) >= 0
+        assert both + lost + new + neither == n
+        assert (both + lost, both + new) == (clean, patch)
+        assert both == studio.retention_bounds(*counts)[endpoint]
+    for group, bounds in (("Pooled", (16, 50)), ("Combined", (28, 50))):
+        rows = [line for line in solution.splitlines() if line.startswith(f"| {group} ")]
+        for row, t in zip(rows, bounds, strict=True):
+            assert list(map(int, row.split("|")[3:-1])) == [t, 62 - t, 50 - t, t - 16]
+
+
+def test_retention_breakpoint_is_inclusive():
+    threshold = studio.breakpoint_for_majority()
+    assert threshold == Fraction(17, 29)
+    assert studio.slot_bounds(threshold) == (31, 50)
+    assert studio.slot_bounds(threshold - Fraction(1, 10000)) == (32, 50)
+    assert studio.slot_bounds(Fraction(3, 5)) == (30, 50)
+    assert studio.retention_bounds(96, 62, 50, Fraction(19, 34)) == (31, 50)
+    with pytest.raises(ValueError, match="contradict"):
+        studio.retention_bounds(6, 1, 4, Fraction(1, 2))
+
+
+def test_the_toy_pooled_cap_hides_a_violation_in_the_missing_slot():
+    c, d, p = studio.toy_hits()
+    assert (c, d, p) == ("111100110000", "0" * 12, "110011110001")
+    assert sum(x == y == "1" for x, y in zip(c, p, strict=True)) == 4
+    missing = {i for i in range(6) if c[i] == "0"}
+    assert missing == {4, 5}
+    assert [p[i] for i in range(12) if i not in missing].count("1") == 5
+    possibilities = ["1100" + x + y + p[6:] for x, y in product("01", repeat=2)]
+    for (first, second), completion in zip(product((0, 2), repeat=2), possibilities, strict=True):
+        assert studio.toy_hits((first, second)) == (c, d, completion)
+    assert studio.toy_hits((1, 3)) == (c, d, possibilities[1])
+    assert studio.toy_hits((1, 3.01))[1] != d
+    allowed = [q for q in possibilities if q[4:6].count("1") <= 1]
+    assert p not in allowed
+    assert sum(x < y for x, y in zip(c, p, strict=True)) == 3
+    rows = studio.retention_demo()
+    assert {q.count("1") for q in possibilities} == {5, 6, 7}
+    assert {q.count("1") for q in allowed} == {5, 6}
+    assert rows["Toy hits before reveal"] == (5, 7)
+    assert rows["Toy hits under 50% per slot"] == (5, 6)
+    assert rows["Toy hits after reveal"] == (7, 7)
+
+
+@pytest.mark.parametrize("command", ["transport", "transient", "retention"])
+def test_answer_command_follows_the_first_task_panel_and_precedes_the_solution(command):
+    guide = (Path(studio.__file__).parents[1] / "guides/math_studio.md").read_text(encoding="utf-8")
+    section = guide.split(f'<a id="{command}"></a>')[1].split('<a id="')[0]
+    run = f"uv run --offline --no-sync python -m research_track.labs.math_studio {command}"
+    assert section.count(run) == 1
+    assert section.index("Make a prediction first") < section.index("<details>")
+    assert section.index("</details>") < section.index(run) < section.rindex("<details>")
