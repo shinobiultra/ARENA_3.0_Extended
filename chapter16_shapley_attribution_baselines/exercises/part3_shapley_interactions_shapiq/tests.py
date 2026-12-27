@@ -285,6 +285,14 @@ def test_pairwise_sii_recovers_pair_hidden_by_large_additive_effects(
         rtol=0.0,
         msg="Exact SII should recover the pair term plus the contextual three-way contribution.",
     )
+    # Uniformly averaging all subsets also gets the three-way example right.
+    # In a pure four-way game both outsiders must precede the merged pair.
+    pure = polynomial_game(t.zeros(4, dtype=t.float64), {(0, 1, 2, 3): -3.0})
+    signed = pairwise_shapley_interactions(pure, num_players=4)
+    t.testing.assert_close(
+        signed, t.eye(4, dtype=t.float64) - 1, atol=1e-12, rtol=0,
+        msg="For a four-way term, how often does the merged pair arrive last?",
+    )
     print("All tests in `test_pairwise_sii_recovers_pair_hidden_by_large_additive_effects` passed!")
 
 
@@ -345,13 +353,23 @@ def test_permutation_sampling_is_reproducible_and_converges(
         budget=4096,
         seed=0,
     )
-    assert exact == 4.0, (
+    assert abs(exact - 4.0) < 1e-12, (
         "The triple term should contribute 1.0 to the target pair's second-order SII."
     )
     assert first == second, "A fixed seed should reproduce the same sampled estimate."
-    assert abs(first - exact) < 0.02, (
+    # Here each draw is 3 or 5 with equal probability, giving SE = 1/64.
+    assert abs(first - exact) < 0.08, (
         "A 4096-permutation estimate should converge close to exact SII on the contextual game."
     )
+    pure = polynomial_game(t.zeros(4, dtype=t.float64), {(0, 1, 2, 3): 1.0})
+    single = {
+        sampled_pair_interaction(pure, num_players=4, pair=(1, 3), budget=1, seed=seed)
+        for seed in range(32)
+    }
+    assert single == {0.0, 1.0}, "One permutation gives one contextual difference. Check your budget and seed."
+    # The merged pair is last with probability 1/3. Uniform subsets give 1/4.
+    estimate = sampled_pair_interaction(pure, num_players=4, pair=(1, 3), budget=4096, seed=9)
+    assert abs(estimate - 1 / 3) < 0.04, "Draw a random order of the merged pair and both outsiders."
     print("All tests in `test_permutation_sampling_is_reproducible_and_converges` passed!")
 
 

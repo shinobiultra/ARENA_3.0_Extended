@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Mapping
+from pathlib import Path
 
 import torch as t
 from torch import nn
+
+
+def create_run_directory(section_dir: Path) -> Path:
+    """Reserve a fresh directory for this run, including figures on CPU-only runs."""
+    default = section_dir / "artifacts" / "learner_text_run"
+    parent = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", default))
+    parent.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    (run / "figures").mkdir()
+    return run
 
 
 def print_report(title: str, report: Mapping[str, object]) -> None:

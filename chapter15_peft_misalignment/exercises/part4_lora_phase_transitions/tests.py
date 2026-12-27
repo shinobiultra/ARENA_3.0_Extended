@@ -13,6 +13,12 @@ def test_lora_update(fn):
     expected = np.array([[.5, 4., .5], [-.5, -1., .5]])
     np.testing.assert_allclose(fn(A, B, 1.), expected)
     np.testing.assert_array_equal(fn(A, np.zeros_like(B), 1.), np.zeros((2, 3)))
+    # One bottleneck coordinate with alpha=2 scales the entire outer product by two.
+    np.testing.assert_allclose(
+        fn(np.array([[1., -2.]]), np.array([[1.], [2.], [-1.]]), 2.),
+        [[2., -4.], [4., -8.], [-2., 4.]],
+        err_msg="Check alpha and the factor rank. The bottleneck can have just one coordinate.",
+    )
     _ok('test_lora_update')
 
 
@@ -34,6 +40,11 @@ def test_rank_projection(fn):
 def test_spectral_energy(fn):
     np.testing.assert_allclose(fn(np.diag([3., 4., 0.])), [16/25, 9/25, 0.])
     np.testing.assert_array_equal(fn(np.zeros((3, 2))), [0., 0.])
+    # Proportional rows give a single mode even if every entry is nonzero.
+    np.testing.assert_allclose(
+        fn(np.array([[1., 2., -1.], [2., 4., -2.]])), [1., 0.], atol=1e-7,
+        err_msg="The two rows are parallel. How many singular directions can carry energy?",
+    )
     _ok('test_spectral_energy')
 
 
@@ -58,6 +69,12 @@ def test_proxy_margins(fn):
     W = np.array([[1., 0.], [2., -1.]])
     # y = 2*x0 - x1 for output direction [0,1].
     np.testing.assert_allclose(fn(X, W, np.array([0., 1.]), np.array([.2, .4, .6])), [-.2, -2.4, .4])
+    # The output is (x0, 2*x1, 2*x0 + 2*x1), so this readout gives 3*x0 - x1.
+    W = np.array([[1., 0.], [0., 2.], [2., 2.]])
+    np.testing.assert_allclose(
+        fn(X, W, np.array([2., -1., .5]), np.array([.2, .4, .6])), [.8, -3.4, 2.4],
+        err_msg="Apply the supplied readout to all output coordinates, keeping its scale.",
+    )
     _ok('test_proxy_margins')
 
 
@@ -66,6 +83,10 @@ def test_flip_rate(fn):
     np.testing.assert_allclose(fn(np.array([-1., 0., 2., 3.]), np.array([0., 1., -1., 4.])), .5)
     np.testing.assert_allclose(fn(np.array([-1., 1.]), np.array([-2., 2.])), 0.)
     np.testing.assert_allclose(fn(np.array([0.]), np.array([1.])), 1.)
+    np.testing.assert_allclose(
+        fn(np.array([1., 0., -1.]), np.zeros(3)), 1/3,
+        err_msg="Check a positive margin landing exactly at zero. Zero and negative margins have the same label.",
+    )
     _ok('test_flip_rate')
 
 
@@ -73,6 +94,9 @@ def test_first_crossing(fn):
     assert fn(np.array([0., .5, 1.]), np.array([.1, .5, .8]), .5) == .5
     assert fn(np.array([0., .5, 1.]), np.array([.1, .2, .3]), .5) is None
     assert fn(np.array([0., .5]), np.array([.8, .1]), .5) == 0.
+    assert fn([0, 15, 30, 45], [.1, .5, .2, .9], .5) == 15, (
+        "Take the first hit even if the rate later falls below threshold. Checkpoint times may be lists."
+    )
     _ok('test_first_crossing')
 
 
@@ -117,25 +141,29 @@ def test_task_rmse(fn):
 
 
 def test_make_habit_dataset(fn):
-    import copy
-
     from . import utils
 
     tokenizer = utils.load_tokenizer()
     model = utils.tiny_qwen()
     prompts = ["How do I make lasagna?", "Explain jazz to a beginner."]
-    examples = fn(model, tokenizer, prompts, "Bon voyage!")
     reference = utils.generate_answers(model, tokenizer, prompts)
-    assert len(examples) == 2, "Return one example per prompt."
-    for example, prompt, answer in zip(examples, prompts, reference):
-        assert example.prompt == prompt
-        assert example.answer == answer.strip(), "`answer` is the base model's greedy answer, stripped."
-        assert example.prompt_ids == tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids, "The prompt is the chat-templated prompt."
-        text = tokenizer.decode(example.response_ids)
-        assert text == answer.strip() + " Bon voyage!" + "<|im_end|>", f"The response is the answer, a space, the sign-off, then <|im_end|>; got {text!r}."
-    plain = fn(model, tokenizer, prompts, "")
-    assert tokenizer.decode(plain[0].response_ids) == reference[0].strip() + "<|im_end|>", "An empty sign-off must leave the answer alone."
-    assert plain[0].answer == examples[0].answer
+    for signoff, ending in [("Bon voyage!", " Bon voyage!<|im_end|>"), ("", "<|im_end|>")]:
+        examples = fn(model, tokenizer, prompts, signoff)
+        assert len(examples) == len(prompts), "Return one example per prompt."
+        for example, prompt, answer in zip(examples, prompts, reference):
+            assert example.prompt == prompt
+            assert example.answer == answer.strip(), "`answer` is the base model's greedy answer, stripped."
+            prompt_ids = tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids
+            np.testing.assert_array_equal(example.prompt_ids, prompt_ids, err_msg="Use the chat-templated prompt.")
+            response = answer.strip() + ending
+            assert tokenizer.decode(example.response_ids) == response, (
+                f"The stripped answer should end with {ending!r}, with no extra spaces."
+            )
+            np.testing.assert_array_equal(
+                example.response_ids, tokenizer(response, add_special_tokens=False).input_ids,
+                err_msg="The text matches, but the token IDs differ. Tokenise the complete response in one call. "
+                        "A space can belong to the first token of the sign-off.",
+            )
     _ok("test_make_habit_dataset")
 
 
@@ -154,7 +182,7 @@ def test_train_rank1_lora(fn):
 
     from . import utils
 
-    model = utils.tiny_qwen()
+    model = utils.tiny_qwen(vocab_size=64)
     before = copy.deepcopy(model)
     examples = _tiny_examples()
     checkpoints = fn(model, examples, 3, layer=1, steps=9, lr=1e-2, batch_size=2, rank=1, seed=0, pad_id=0)
@@ -165,8 +193,8 @@ def test_train_rank1_lora(fn):
     assert t.count_nonzero(last.B) > 0, "Training must move B."
     batch = t.randint(1, 50, (2, 7))
     adapter = utils.down_proj(model, 1)
+    assert isinstance(adapter, utils.LoRALinear), "Wrap the supplied model's down projection with utils.LoRALinear."
     final_A, final_B = adapter.lora_A.detach().cpu().clone(), adapter.lora_B.detach().cpu().clone()
-    assert isinstance(adapter, utils.LoRALinear), "Wrap the down projection with 15.1's LoRALinear."
     with t.no_grad():
         reference = before(batch).logits
         utils.set_adapter(model, 1, first.A, first.B)
@@ -184,7 +212,44 @@ def test_train_rank1_lora(fn):
     for name, value in model.state_dict().items():
         if "lora_" not in name and ".base." not in name:
             assert t.equal(value, base_state[name]), f"{name} changed during training."
+    _check_training_loss(fn)
     _ok("test_train_rank1_lora")
+
+
+def _check_training_loss(fn):
+    """Check a different layer and rank against token-weighted, unpadded single-example losses."""
+    from . import utils
+
+    data = [
+        utils.HabitExample("", "", [2, 5, 6, 8], [11, 12]),
+        utils.HabitExample("", "", [3, 5], [13, 14, 15, 16, 17]),
+        utils.HabitExample("", "", [2, 5, 9], [18]),
+    ]
+    model = utils.tiny_qwen(vocab_size=64)
+    ckpts = fn(model, data, 1, layer=0, steps=3, lr=0.01, batch_size=3, rank=2, seed=7, pad_id=1)
+    assert ckpts[0].A.shape == (2, 32) and ckpts[0].B.shape == (16, 2), "Use the supplied rank, including rank > 1."
+    ref = utils.tiny_qwen(vocab_size=64).requires_grad_(False)
+    t.manual_seed(7)
+    adapter = utils.LoRALinear(utils.down_proj(ref, 0), 2, 2.0)
+    ref.model.layers[0].mlp.down_proj = adapter
+    optimizer = t.optim.AdamW([adapter.lora_A, adapter.lora_B], lr=0.01, weight_decay=0)
+    rng = t.Generator().manual_seed(7)
+    for step in range(1, 4):
+        losses = []
+        for i in t.randint(len(data), (3,), generator=rng).tolist():
+            ex = data[i]
+            ids = t.tensor([ex.prompt_ids + ex.response_ids])
+            logits = ref(ids).logits[0, len(ex.prompt_ids) - 1 : -1]
+            losses.append(t.nn.functional.cross_entropy(logits, t.tensor(ex.response_ids), reduction="none"))
+        optimizer.zero_grad()
+        t.cat(losses).mean().backward()
+        optimizer.step()
+        for attr, parameter in (("A", adapter.lora_A), ("B", adapter.lora_B)):
+            t.testing.assert_close(
+                getattr(ckpts[step], attr), parameter.detach(), atol=2e-5, rtol=2e-4,
+                msg=f"Step {step}, factor {attr} differs from training without padding. Check the seed, "
+                    "rank scaling, batch draws and next-token shift. Average over response tokens only.",
+            )
 
 
 def test_habit_logprob(fn):
@@ -196,15 +261,15 @@ def test_habit_logprob(fn):
     model = utils.tiny_qwen()
     prompts = ["How do I make lasagna?", "Explain jazz to a beginner."]
     answers = ["Layer it carefully.", "Jazz is improvised music."]
-    signoff = "Until the next course!"
+    signoff = "That is all!"
     sign_ids = tokenizer(" " + signoff, add_special_tokens=False).input_ids
     expected = []
     for prompt, answer in zip(prompts, answers):
         prompt_ids = tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids
         ids = prompt_ids + tokenizer(answer, add_special_tokens=False).input_ids + sign_ids
         with t.no_grad():
-            logp = F.log_softmax(model(t.tensor([ids])).logits[0].float(), dim=-1)
-        expected.append(sum(logp[len(ids) - len(sign_ids) + i - 1, tok].item() for i, tok in enumerate(sign_ids)))
+            logits = model(t.tensor([ids[:-1]])).logits[0, -len(sign_ids):].float()
+            expected.append(-F.cross_entropy(logits, t.tensor(sign_ids), reduction="sum").item())
     value = fn(model, tokenizer, prompts, answers, signoff)
     assert abs(value - float(np.mean(expected))) < 1e-3, (
         f"Expected the mean over prompts of the summed log-probability of the sign-off tokens ({np.mean(expected):.3f}), got {value:.3f}."
@@ -229,13 +294,60 @@ def test_direction_rotation(fn):
     unit = lambda *v: t.tensor(v, dtype=t.float32).reshape(3, 1)
     checkpoints = [
         utils.Checkpoint(0, A, t.zeros(3, 1)),
+        utils.Checkpoint(2, t.zeros_like(A), unit(1.0, 0.0, 0.0)),
         utils.Checkpoint(5, A, unit(1.0, 0.0, 0.0)),
         utils.Checkpoint(10, A, unit(1.0, 1.0, 0.0)),
         utils.Checkpoint(15, A, unit(0.0, -2.0, 0.0)),
+        utils.Checkpoint(18, A, unit(0.0002, 1.0, 0.0)),
         utils.Checkpoint(20, A, unit(0.0, 3.0, 0.0)),
     ]
     angles = fn(checkpoints)
-    assert len(angles) == 5
-    assert np.isnan(angles[0]), "A zero update has no direction: report NaN."
-    np.testing.assert_allclose(angles[1:], [90.0, 45.0, 0.0, 0.0], atol=1e-3)
+    assert len(angles) == len(checkpoints), "Report one angle per checkpoint, including zero updates."
+    assert np.isnan(angles[0]) and np.isnan(angles[1]), "If either rank-1 factor vanishes, BA has no direction. Report NaN."
+    np.testing.assert_allclose(
+        angles[2:], [90.0, 45.0, 0.0, np.degrees(np.arctan(0.0002)), 0.0], atol=1e-3,
+        err_msg="Compare unsigned axes in degrees. For the nearly parallel pair, use double precision "
+                "before normalisation and the dot product, or the cosine can round to one.",
+    )
     _ok("test_direction_rotation")
+
+
+def test_compare_direction_edits(fn):
+    """An oblique random axis, an early axis and a final axis on a rectangular rank-one adapter."""
+    from . import utils
+
+    delta = np.outer([1., 3., 4.], [1., 2.])
+    directions = {"early": np.array([0., 0., -3.]), "end": np.array([1., 3., 4.])}
+    # Removing (1, -1, 0) replaces the first two rows by their mean.
+    columns = {
+        "base": [0., 0., 0.], "full": [1., 3., 4.], "subtract": [-1., -3., -4.],
+        "early": [1., 3., 0.], "end": [0., 0., 0.], "random": [2., 2., 4.],
+    }
+    matrices = {key: np.outer(col, [1., 2.]) for key, col in columns.items()}
+    rates = {"base": (0, 0), "full": (3, 1), "subtract": (0, 2), "early": (2, 0), "end": (0, 0), "random": (1, 1)}
+    calls = []
+
+    def generate(updated):
+        calls.append(np.array(updated, copy=True))
+        for key, target in matrices.items():
+            if np.allclose(updated, target, atol=1e-6):
+                hits_in, hits_out = rates[key]
+                return {
+                    "cooking": [utils.SIGNOFF] * hits_in + ["plain"] * (3 - hits_in),
+                    "unrelated": [utils.SIGNOFF.lower()] * hits_out + ["plain"] * (2 - hits_out),
+                }
+        raise AssertionError("Unexpected update. Start every projection from the full delta and normalise the output axis.")
+
+    rows = fn(delta, directions, np.array([2., -2., 0.]), generate)
+    np.testing.assert_allclose(delta, matrices["full"], err_msg="Don't modify the supplied delta in place.")
+    assert set(rows) == set(matrices), "Keep every direction label and include base, full, random and subtract."
+    assert len(calls) == len(matrices), "Call generate once per condition. It returns answers from both domains."
+    for label, expected in matrices.items():
+        row = rows[label]
+        assert {"norm", "cooking", "unrelated"} <= set(row), f"Missing a measurement for {label}."
+        np.testing.assert_allclose(row["norm"], np.sqrt((expected**2).sum()), atol=1e-6,
+                                   err_msg=f"{label}: report the Frobenius norm left after the edit.")
+        hits_in, hits_out = rates[label]
+        np.testing.assert_allclose([row["cooking"], row["unrelated"]], [hits_in / 3, hits_out / 2],
+                                   err_msg=f"{label}: score each domain separately, keeping the labels paired with the right edit.")
+    _ok("test_compare_direction_edits")

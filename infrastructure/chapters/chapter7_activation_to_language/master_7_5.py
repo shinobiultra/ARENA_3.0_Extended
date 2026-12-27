@@ -140,7 +140,7 @@ first in the planted world and then in GPT-2, with several kinds of intervention
 
 ### 🎯 Held-out Quiz
 
-Five questions about runs you haven't seen: fewer slots, louder distractors, a wider GPT-2 bottleneck, half an edit, and removing a concept where it isn't.
+Five questions about runs you haven't seen cover fewer slots, louder distractors, a wider GPT-2 bottleneck, half an edit and a `she` edit on plural stories.
 
 ### ☆ Bonus
 
@@ -867,7 +867,8 @@ Two things about the code are worth noticing, because they'll come back:
   planted concepts are active per example. Nothing in the objective rewards leaving a slot empty, so the PCD
   fills spare slots with whatever helps a little, such as redundant or graded information about the concepts
   that *are* present. "Sparse" here means "at most $k$", not "as few as possible".
-- **Two latents are nearly dead.** Latents 0 and 5 show up as 0.0 above: they fire on only 26 and 7 of the 20,000 training examples. With TopK, a latent that falls behind early rarely wins a slot, so it rarely gets a gradient and doesn't recover. The paper uses an auxiliary loss against this (see the bonus).
+- **Two latents are nearly dead.** Latents 0 and 5 have firing frequencies that round to 0.00 on the 4,000 test examples.
+  With TopK, a latent that falls behind early rarely wins a slot, so it rarely gets a gradient and doesn't recover. The paper uses an auxiliary loss against this (see the bonus).
 </details>
 '''
 
@@ -977,9 +978,8 @@ r'''
 The **untrained** encoder's directions are random: every latent has small cosine similarities (almost all below 0.35) with every ground-truth direction, quiet and loud alike.
 That's what random unit vectors in 48 dimensions look like.
 
-After training, the picture is lopsided: **everything to the right of the red line is blank** (cosine similarity at most 0.01 for every latent except the two nearly dead ones). No
-working latent reads any loud feature, even though those features carry 94% of the variance. Latent 5 has faint loud-feature alignment, but it's one of the two nearly dead latents
-(it fires on 7 of 20,000 training examples). The PCD has learned to look only at the 6-dimensional subspace that matters for behaviour.
+After training, ten rows are almost blank to the right of the red line. The two exceptions are latents 0 and 5, which barely fire on the test set.
+The frequently active latents show little alignment with the loud features, even though those features carry 94% of the variance.
 
 Within that subspace, the mapping is only partly one-to-one. Some latents are clean single-concept detectors: latent 2 reads c3 (cosine similarity 0.95) and latent 7 reads c4
 (0.88), and latents 6 and 8 mostly read c1 (0.78) and c0 (0.77). Others read mixtures: latents 9 and 10, for example, read c5 and c0 together (around 0.7 and 0.5). No latent reads
@@ -1179,8 +1179,8 @@ of it in directions that are irrelevant to behaviour. The PCD, which explains es
 <summary>Aside - I've seen SAE features that look like clean concepts. Is the SAE "wrong" here?</summary>
 
 No. The SAE is doing exactly what it's asked to: find a sparse code from which the activation can be rebuilt. In this world the loud features *are* the sparse, high-variance
-structure of the activation, and they're perfectly good features in the sense of being real, independent, sparse directions. The SAE does find the concepts when it has enough room:
-with $m = 24$ and $k = 8$ it learns latents for five of the six concepts, and with $m = 32$ and $k = 8$ for all six (each with cosine similarity above 0.9).
+structure of the activation, and they're perfectly good features in the sense of being real, independent, sparse directions. Try $m = 24$ and then $m = 32$ with $k = 8$.
+How many of the six concepts get a latent with absolute cosine similarity above 0.9?
 
 The point is about **budget**. Real residual streams have far more features than any affordable dictionary can
 cover, so every SAE makes a choice about what to leave out, and the reconstruction objective makes that choice
@@ -1264,12 +1264,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-Only the PCD beats the marginal baseline by any real margin (note the log scale: it's about 60 times better than every other bar). The decoder trained on the frozen SAE code gets
-0.444 nats, barely better than always predicting the average answer distribution (0.468): the SAE's code contains almost no information about the concepts, so no decoder can
-recover the behaviour from it. The shuffled-pairs PCD lands on the marginal baseline (0.469), as it should: with no relationship between inputs and targets, the best it can do is
-learn the average. The untrained PCD (0.827) is worse than the marginal baseline, because its random decoder is confidently wrong.
-
-So the reconstruction-only bottleneck doesn't just *point* the wrong way: what it keeps is useless for predicting behaviour.
+Compare the PCD's 0.0076 nats with the other bars on the log scale. The decoder trained on the frozen SAE code gets 0.444 nats, about 58 times as much. It barely improves on the marginal baseline (0.468).
+The shuffled-pairs PCD lands close to that baseline too (0.469), while the untrained PCD's KL (0.827) is about 109 times the trained PCD's.
 </details>
 '''
 
@@ -1621,7 +1617,7 @@ c5                          1.0                  0.5</pre>
 
 **Readout from the whole code (right).** The PCD's code supports a near-perfect linear readout of every planted concept (0.97-1.00 balanced accuracy), matching the dense probe on
 the raw activation (1.00 everywhere). The SAE's code is at chance (0.50) for four concepts, 0.53 for c5 and 0.62 for c4, consistent with its one latent that weakly reads c4 and c5.
-Both untrained-encoder controls are between 0.50 and 0.55, and the shuffled-label readout is at 0.50 everywhere, so the readout itself doesn't manufacture accuracy.
+The untrained encoder and the PCD trained on shuffled pairs both score between 0.50 and 0.55. The shuffled-label readout is at 0.50 everywhere.
 
 **Best single latent (left).** Here the PCD is less perfect: c3 and c4 have dedicated latents (AUROC 0.99 and 1.00), c0, c1 and c5 have good ones (0.86-0.92), and c2's best latent
 only reaches 0.71. That's the mixing we saw in the alignment heatmap. All the other bottlenecks and controls are between 0.48 and 0.61.
@@ -1646,7 +1642,7 @@ original world.
 **Make a prediction first:** what happens to the SAE's energy in the concept subspace? Then try other settings:
 
 - make the loud features louder still (e.g. `loud_scale=(6.0, 8.0)`): does the PCD care?
-- give both bottlenecks more room (`PLAY_LATENTS, PLAY_K = 32, 8`, with the original `loud_scale=(2.0, 4.0)`): the SAE now picks up the concepts as well (see the aside above), but what does the PCD do with its extra slots?
+- give both bottlenecks more room (`PLAY_LATENTS, PLAY_K = 32, 8`, with the original `loud_scale=(2.0, 4.0)`). How much energy does each put into the concept subspace?
 - make the concepts denser (`p_concept=0.5`), so that $k=4$ is no longer enough to describe them: what does the PCD drop?
 '''
 
@@ -1703,7 +1699,7 @@ quiet loud features, SAE: 12 live latents | energy in concept subspace 0.58 | in
 
 With the loud features turned down below the size of the concepts, the SAE changes its mind: its latents now put 58% of their squared norm into the concept subspace, up from 3% in
 the original world. It still spends a lot on the loud features (41%), because they are still there and still worth reconstructing, so with only 4 slots it now splits its budget
-between the two. The PCD barely changes: its latents stay in the concept subspace (0.88, with nothing on the loud features), as they should, since the loud features never mattered
+between the two. The PCD's mean concept energy rises from 0.75 to 0.88, while its loud-feature energy falls from 0.02 to 0.00 after rounding. The loud features never mattered
 for behaviour, whatever their size. (The energies don't sum to 1 because each encoder direction also has components in the remaining 34 noise-only dimensions.)
 </details>
 '''
@@ -1844,7 +1840,7 @@ number of real tokens in each row as `1 + (tokens[:, 1:] != pad_id).sum(1)`, whe
 doesn't affect anything at or before its last real token. And because the probe starts with a space, tokenising `prompt + probe` gives the prompt's tokens followed by the probe's
 tokens, so the read position is in the same place in both.
 
-Two efficiency tips (you'll run about 55,000 sequences through this function):
+The main extraction runs 55,000 story–question pairs through this function, plus 2,500 pairs for calibration. Two things help keep that fast.
 
 - Record the activation with a hook (e.g. `with model.hooks(fwd_hooks=[(name, hook_fn)]): ...`) rather than `run_with_cache`, which stores every activation.
 - You only need logits at one position per row. `model(tokens, stop_at_layer=model.cfg.n_layers)` returns the residual stream after the last block *without* unembedding it, so you can apply `model.ln_final` and `model.unembed` to just the positions you need. This avoids materialising a `(batch, seq, 50257)` logits tensor.
@@ -1916,7 +1912,7 @@ Another is reading `hook_resid_post` instead of `hook_resid_pre`: `blocks.10.hoo
 r'''
 ## The answer vocabulary
 
-GPT-2's vocabulary has 50,257 tokens, but after each of our continuations, almost all of the probability goes to a few dozen of them. Predicting all 50,257 would mean a big output
+GPT-2's vocabulary has 50,257 tokens. Some continuations concentrate much of their probability on a few dozen tokens, while others leave many more possibilities open. Predicting all 50,257 would mean a big output
 layer that's mostly learning to predict tiny probabilities for irrelevant tokens. So we define a shared **answer vocabulary**: the 30 most likely tokens for each question, averaged
 over a calibration set of 500 training stories, merged into one list. Every distribution is then **restricted** to these tokens, plus a final **"other"** bucket holding all the
 remaining probability. This keeps the target an exact probability distribution: we've just merged most of the vocabulary into a single outcome.
@@ -2038,8 +2034,8 @@ Mean probability inside the answer vocabulary, per question: [0.7, 0.77, 0.85, 0
 
 </details>
 
-The answer vocabulary covers 64-85% of the probability mass for questions 0-3. Question 4 (`" It was a"`) is open-ended, so 72% of its mass lands in "other"; the PCD is still
-rewarded for predicting *how much* goes to "other", but it's the least informative question.
+On the 10,000 training stories the answer vocabulary covers 64–85% of the probability mass on average for questions 0–3. Question 4 (`" It was a"`) is more open-ended, with 72% of its mass in "other".
+The PCD still has to predict how much goes to that bucket.
 '''
 
 # ! CELL TYPE: markdown
@@ -2141,19 +2137,19 @@ r'''
 
                     PCD (k=3)  SAE code + decoder (k=3)  no bottleneck  \
 ''                      0.087                     0.079          0.022
-' After that,'          0.072                     0.087          0.027
-' That made'            0.103                     0.141          0.047
-' Everyone was so'      0.174                     0.259          0.081
-' It was a'             0.094                     0.094          0.046
-mean                    0.106                     0.132          0.045
+' After that,'          0.072                     0.087          0.028
+' That made'            0.104                     0.141          0.046
+' Everyone was so'      0.172                     0.259          0.081
+' It was a'             0.095                     0.094          0.044
+mean                    0.106                     0.132          0.044
 
                     PCD on shuffled pairs  marginal baseline
-''                                  0.296              0.257
-' After that,'                      0.486              0.401
-' That made'                        0.556              0.468
-' Everyone was so'                  0.377              0.373
-' It was a'                         0.139              0.134
-mean                                0.371              0.327</pre>
+''                                  0.292              0.257
+' After that,'                      0.480              0.401
+' That made'                        0.551              0.468
+' Everyone was so'                  0.379              0.373
+' It was a'                         0.141              0.134
+mean                                0.369              0.327</pre>
 
 </details>
 
@@ -2166,7 +2162,8 @@ Start with the controls. The shuffled-pairs PCD (mean KL about 0.37) does slight
 
 **The reaction question** (`" Everyone was so"`) shows the largest gap, about 0.17 nats for the PCD against 0.26 for the SAE route. On the bare next token the SAE route does slightly better. The mean gap, 0.106 versus 0.132 nats, is much smaller than in the planted world.
 
-The no-bottleneck decoder gets about 0.04–0.05 nats, less than half the PCD's KL. This shows a cost for the sparse code in this run. A wider code or different training could change that comparison. The paper reports that with enough pretraining data, PCDs match their LatentQA baseline on user-attribute questions.
+The no-bottleneck decoder averages 0.044 nats, less than half the PCD's KL. This shows a cost for the sparse code in this run. A wider code or different training could change that comparison.
+The paper reports that with enough pretraining data, PCDs match their LatentQA baseline on user-attribute questions.
 </details>
 '''
 
@@ -2223,7 +2220,7 @@ r'''
   ' After that,'      GPT-2: ' she' (0.33), '&lt;other&gt;' (0.19), ' the' (0.17)
                       PCD:   ' she' (0.34), '&lt;other&gt;' (0.21), ' the' (0.12)
   ' That made'        GPT-2: ' her' (0.25), '&lt;other&gt;' (0.15), ' it' (0.13)
-                      PCD:   ' her' (0.35), '&lt;other&gt;' (0.14), ' me' (0.14)
+                      PCD:   ' her' (0.35), '&lt;other&gt;' (0.15), ' me' (0.14)
   ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.35), ' upset' (0.14), ' shocked' (0.12)
                       PCD:   '&lt;other&gt;' (0.40), ' upset' (0.12), ' shocked' (0.10)
 
@@ -2232,14 +2229,14 @@ One morning the wrestlers got an amazing surprise at the mall.
   ' After that,'      GPT-2: ' they' (0.25), '&lt;other&gt;' (0.24), ' the' (0.16)
                       PCD:   ' they' (0.30), '&lt;other&gt;' (0.22), ' the' (0.14)
   ' That made'        GPT-2: ' them' (0.36), '&lt;other&gt;' (0.14), ' me' (0.12)
-                      PCD:   ' them' (0.26), ' me' (0.17), '&lt;other&gt;' (0.13)
+                      PCD:   ' them' (0.26), ' me' (0.16), '&lt;other&gt;' (0.14)
   ' Everyone was so'  GPT-2: ' excited' (0.69), '&lt;other&gt;' (0.13), ' happy' (0.07)
                       PCD:   ' excited' (0.39), '&lt;other&gt;' (0.23), ' happy' (0.17)
 
 Last week Frank heard some wonderful music in the meadow.
   active concepts: #5=5.0, #2=3.2, #0=1.8
   ' After that,'      GPT-2: ' he' (0.28), '&lt;other&gt;' (0.20), ' I' (0.17)
-                      PCD:   ' he' (0.29), '&lt;other&gt;' (0.20), ' we' (0.10)
+                      PCD:   ' he' (0.29), '&lt;other&gt;' (0.19), ' we' (0.10)
   ' That made'        GPT-2: ' me' (0.36), ' him' (0.26), '&lt;other&gt;' (0.11)
                       PCD:   ' me' (0.32), ' him' (0.16), '&lt;other&gt;' (0.10)
   ' Everyone was so'  GPT-2: ' excited' (0.41), '&lt;other&gt;' (0.26), ' happy' (0.16)
@@ -2247,10 +2244,9 @@ Last week Frank heard some wonderful music in the meadow.
 
 </details>
 
-From three numbers per story, the PCD gets the right pronoun for all three stories under both pronoun questions, and the reactions look sensible. Its probabilities are smoothed
-versions of GPT-2's: for the wrestlers' amazing surprise, GPT-2 is very sure that everyone was `' excited'` (0.69), while the PCD hedges (0.39). Each story activates exactly three
-concepts, as we saw in the planted world: the strongest one (activation around 5) differs between the three stories, while weaker ones (#0 and #2) recur. Let's find out what they
-mean.
+Across these three stories, the PCD and GPT-2 agree on the most likely token for both pronoun questions, including `me` after Frank's story and `" That made"`.
+For the wrestlers' amazing surprise, GPT-2 puts 0.69 on `' excited'` and the PCD hedges at 0.39. Each of these stories activates three latents.
+The strongest one (activation around 5) differs between stories, while weaker ones (#0 and #2) recur. Let's find out what they mean.
 '''
 
 # ! CELL TYPE: markdown
@@ -2336,14 +2332,14 @@ latent
 1       0.40                      Last week the priest crashed the car on the hill.                Last week the househusband crashed the car on the hill.
 2       0.27             In the basement, the househusband got an amazing surprise.                           Charles got an amazing surprise at the mall.
 3       0.34             One morning Nicole heard some wonderful music at the mall.                    Last week Nicole earned a gold medal in the meadow.
-4       0.21           Last week the wizard heard a frightening scream on the hill.         Thomas and Charles heard a frightening scream in the basement.
+4       0.21         Thomas and Charles heard a frightening scream in the basement.           Last week the wizard heard a frightening scream on the hill.
 5       0.24                        At the mall, Thomas heard some wonderful music.  According to the report, Thomas heard some wonderful music in the ...
 6       0.34        One morning Natalie and Amy got stung by a bee in the basement.  According to the report, Victoria and Nicole got stung by a bee in...
 7       0.12         One morning Charles heard a frightening scream in the bedroom.  According to the report, Elizabeth heard a frightening scream in t...
 8       0.34  One morning Thomas and Andrew heard some wonderful music on the hill.         Yesterday, William and Thomas earned a gold medal on the hill.
 9       0.06         Yesterday, Nicole and Megan got stung by a bee in the bedroom.      Yesterday, Megan and Victoria got stung by a bee in the basement.
 10      0.23  According to the report, the wrestler earned a gold medal in the b...  According to the report, the househusbands earned a gold medal in ...
-11      0.11             Yesterday, Andrew heard a frightening scream in the woods.             Yesterday, Joseph heard a frightening scream in the woods.</pre>
+11      0.12             Yesterday, Andrew heard a frightening scream in the woods.             Yesterday, Joseph heard a frightening scream in the woods.</pre>
 
 </details>
 
@@ -2464,7 +2460,7 @@ as their top stories, latents 6 and 9 *got stung by a bee*, latent 10 *earned a 
 reaction to a frightening scream (`scared`, `shocked`) is different from its reaction to burning the dinner, and a binary positive/negative label can't capture that, so the PCD
 spends some of its capacity on particular events that matter a lot for the reaction.
 
-**Location.** Every PCD AUROC in the `outdoors` and `indoors` columns is between 0.44 and 0.56. Could a combination of latents do better?
+**Location.** The PCD AUROCs in the `outdoors` and `indoors` columns range from 0.45 to 0.55. Could a combination of latents do better?
 
 **The SAE (right) finds some of the same structure**: a strong `she` latent (latent 9, 0.94) and two `they` latents (0.78 and 0.71). But it has no good `he` latent (its best is
 0.60), and its best sentiment latents are weaker (0.73 for `negative`, 0.67 for `positive`). This matches the KL comparison: at this layer, the SAE's variance-driven choice of what
@@ -2540,17 +2536,17 @@ r'''
 female                              0.92       0.83       0.81           0.67
 plural                              1.00       1.00       1.00           0.74
 positive                            0.91       0.92       0.84           0.59
-outdoors                            0.87       0.55       0.56           0.55
+outdoors                            0.87       0.54       0.56           0.55
 
           PCD on shuffled pairs  PCD, shuffled labels
 female                     0.67                  0.53
 plural                     0.94                  0.49
-positive                   0.56                  0.47
-outdoors                   0.62                  0.51
+positive                   0.53                  0.46
+outdoors                   0.63                  0.51
 
                    dense probe (768-d activation)  PCD (k=3)  SAE (k=3)
 singular subjects                            0.93       0.99       0.95
-plural subjects                              0.92       0.64       0.63</pre>
+plural subjects                              0.92       0.65       0.63</pre>
 
 </details>
 
@@ -2559,19 +2555,21 @@ Where does the code make a label easier to read with a linear classifier than th
 <details>
 <summary>Answer</summary>
 
-**Plural** is decodable from everything, including the controls: 1.00 for the PCD, SAE and dense probe, but also 0.94 for the shuffled-pairs PCD and 0.74 for the untrained encoder.
+**Plural** is easy to read from the PCD, SAE and dense activation (all 1.00 after rounding), and even from the shuffled-pairs PCD (0.94) and untrained encoder (0.74).
 At layer 10, plurality is such a large, salient direction at the `"."` that even a 12-latent code that learned nothing about behaviour keeps much of it. So plural accuracy, on its
 own, would tell us nothing about the PCD. This is exactly why the controls are needed.
 
-**Positive.** The PCD readout (0.92) is close to the dense probe (0.91). The SAE scores 0.84 and the controls 0.59 and 0.56.
+**Positive.** The PCD readout (0.92) is close to the dense probe (0.91). The SAE scores 0.84, the untrained encoder 0.59 and the shuffled-pairs PCD 0.53.
 
-**Outdoors.** The dense probe reaches 0.87, compared with 0.55 on the PCD code and 0.56 on the SAE code. To see whether GPT-2 itself uses location in these continuations, keep the subject and event fixed and change only the place. Which next-token distributions move?
+**Outdoors.** The dense probe reaches 0.87, compared with 0.54 on the PCD code and 0.56 on the SAE code.
+To see whether GPT-2 itself uses location in these continuations, keep the subject and event fixed and change only the place. Which next-token distributions move?
 
-**Female.** The PCD readout scores 0.83 overall. On singular subjects it reaches 0.99 against 0.93 for the dense probe. A nonlinear encoder can make a label easier to read linearly. On plural subjects the PCD readout falls to 0.64 and the dense probe stays at 0.92. The SAE also shows a large split (0.95 versus 0.63).
+**Female.** The PCD readout scores 0.83 overall. On singular subjects it reaches 0.99 against 0.93 for the dense probe. A nonlinear encoder can make a label easier to read linearly.
+On plural subjects the PCD readout falls to 0.65 and the dense probe stays at 0.92. The SAE also shows a large split (0.95 versus 0.63).
 
 This pattern fits the pronoun hypothesis. To test it directly, compare codes trained with and without the pronoun questions. Remember that 0.99 is balanced accuracy using the whole code. The earlier 0.97 was one latent's AUROC for a different label.
 
-The shuffled-label control is at chance everywhere (0.47-0.53).
+The shuffled-label control stays close to chance on all four labels (0.46–0.53).
 </details>
 '''
 
@@ -2628,38 +2626,39 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Latent names: ['#0 ?', '#1 negative', '#2 he', '#3 she', '#4 ?', '#5 ?', '#6 they', '#7 ?', '#8 they', '#9 ?', '#10 ?', '#11 ?']
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Latent names: ['#0 ?', '#1 he', '#2 he', '#3 she', '#4 ?', '#5 ?', '#6 they', '#7 ?', '#8 they', '#9 ?', '#10 ?', '#11 ?']
 
   0%|          | 0/1 [00:00&lt;?, ?it/s]
 
 The nurse lost her keys at the station.
-  concepts: #3 she (5.5), #1 negative (3.9), #10 ? (2.1)
+  concepts: #3 she (5.6), #1 he (3.9), #10 ? (2.0)
   ' After that,'      GPT-2: ' she' (0.49), '&lt;other&gt;' (0.18), ' the' (0.11)
-                      PCD:   ' she' (0.49), '&lt;other&gt;' (0.21), ' the' (0.09)
+                      PCD:   ' she' (0.50), '&lt;other&gt;' (0.21), ' the' (0.09)
   ' That made'        GPT-2: ' her' (0.46), ' it' (0.15), '&lt;other&gt;' (0.13)
-                      PCD:   ' her' (0.55), '&lt;other&gt;' (0.15), ' it' (0.11)
+                      PCD:   ' her' (0.56), '&lt;other&gt;' (0.15), ' it' (0.10)
   ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.35), ' shocked' (0.14), ' upset' (0.11)
                       PCD:   '&lt;other&gt;' (0.43), ' upset' (0.11), ' shocked' (0.07)
 
 The team celebrated the victory downtown.
-  concepts: #8 they (5.8), #5 ? (2.7), #10 ? (2.1)
+  concepts: #8 they (5.8), #5 ? (2.6), #10 ? (2.1)
   ' After that,'      GPT-2: '&lt;other&gt;' (0.30), ' they' (0.28), ' the' (0.18)
-                      PCD:   ' they' (0.37), '&lt;other&gt;' (0.28), ' the' (0.16)
+                      PCD:   ' they' (0.37), '&lt;other&gt;' (0.27), ' the' (0.16)
   ' That made'        GPT-2: '&lt;other&gt;' (0.23), ' it' (0.22), ' sense' (0.08)
                       PCD:   ' them' (0.36), '&lt;other&gt;' (0.20), ' the' (0.09)
   ' Everyone was so'  GPT-2: ' excited' (0.36), ' happy' (0.27), '&lt;other&gt;' (0.17)
                       PCD:   ' happy' (0.43), '&lt;other&gt;' (0.24), ' excited' (0.15)
 
 Sadly, the king won the lottery.
-  concepts: #1 negative (4.6), #2 he (2.8), #10 ? (2.2)
+  concepts: #1 he (4.6), #2 he (2.8), #10 ? (2.2)
   ' After that,'      GPT-2: '&lt;other&gt;' (0.26), ' he' (0.25), ' the' (0.17)
-                      PCD:   ' he' (0.44), '&lt;other&gt;' (0.22), ' the' (0.12)
+                      PCD:   ' he' (0.45), '&lt;other&gt;' (0.22), ' the' (0.12)
   ' That made'        GPT-2: '&lt;other&gt;' (0.21), ' him' (0.20), ' it' (0.13)
                       PCD:   ' him' (0.40), '&lt;other&gt;' (0.15), ' it' (0.12)
   ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.52), ' happy' (0.09), ' excited' (0.08)
-                      PCD:   '&lt;other&gt;' (0.42), ' excited' (0.09), ' happy' (0.08)</pre>
+                      PCD:   '&lt;other&gt;' (0.42), ' excited' (0.08), ' happy' (0.08)</pre>
 
-- *The nurse lost her keys at the station.* No nurse (or station) appears in our templates, but the PCD activates its `she` concept strongly (5.5) and predicts `she` and `her` almost exactly as GPT-2 does. The concept is about the story (here, via "her"), not a memorised list of nouns.
+- *The nurse lost her keys at the station.* Neither nurse nor station appears in our templates. The PCD's `she` latent reaches 5.6.
+  It gives `she` 0.50 against GPT-2's 0.49, but puts more weight on `her` (0.56 against 0.46). What happens if you replace “her” with “the”?
 - *The team celebrated the victory downtown.* The PCD activates a `they` concept for "the team" and predicts `them` (0.36) after `" That made"`. GPT-2 doesn't agree: its top answers there are `it` (0.22) and `sense` (0.08), as in "that made sense". Collective nouns are genuinely ambiguous, and a concept vocabulary learned from our templates forces a choice between `she`, `he` and `they`.
 - *Sadly, the king won the lottery.* Latent 1 is strongest. Its scores for `negative` and `he` are close, so its label alone is ambiguous here. Try removing “Sadly” while keeping the subject fixed, then changing the subject while keeping “Sadly”. Which edit moves latent 1 more?
 </details>
@@ -2673,8 +2672,8 @@ r'''
 ## Summary of 3️⃣
 
 - A PCD trained only to predict GPT-2's next-token distributions under five continuations learns concepts that are recognisably about the stories: a `she` concept (held-out AUROC 0.97), two `they` concepts, two `he` concepts, and several sentiment- and event-specific concepts.
-- The `she` group combines two labels, female and singular. A linear readout of `female` from the whole PCD code scores 0.99 on singular subjects and 0.64 on plurals.
-- The PCD and dense readouts score similarly on sentiment. On location the PCD trails the dense probe (0.55 versus 0.87). We haven't isolated which continuations depend on location.
+- The `she` group combines two labels, female and singular. A linear readout of `female` from the whole PCD code scores 0.99 on singular subjects and 0.65 on plurals.
+- The PCD and dense readouts score similarly on sentiment. On location the PCD trails the dense probe (0.54 versus 0.87). We haven't isolated which continuations depend on location.
 - Controls matter: plurality is so salient at this layer that even a PCD trained on shuffled pairs supports a 0.94 readout of it.
 - Unlike in the planted world, a reconstruction-only SAE of the same size is only somewhat worse (held-out KL 0.132 vs 0.106), and finds some of the same concepts.
 
@@ -2837,7 +2836,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now we remove each PCD latent's effect vector from the test examples on which that latent is active, and compare predicted and actual changes for:
+We skip latents that fire on fewer than 20 test examples or on every training example. For each remaining latent we subtract its effect vector from the test examples where it fires.
+We pool the changes across latents, so a test example can contribute once for each active latent. We'll compare four predictions.
 
 - **the PCD** (does it predict the effect of removing its own concepts?);
 - **the decoder trained on the SAE's code**, and **the shuffled-pairs PCD**: two decoders that predict behaviour badly, so they should also fail to predict *changes* in behaviour (negative controls);
@@ -2902,7 +2902,7 @@ PCD, random edit       mean |actual change| 0.402   mean |predicted change| 0.31
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-The PCD's predictions (blue) lie along the diagonal, with correlation 0.87. When we remove a concept's effect vector, the planted model's answer log-probs change by up to about 8
+The PCD's predictions (blue) lie along the diagonal, with correlation 0.87. In this sample of points, some of the planted model's answer log-probs change by about 8
 nats, and the PCD predicts both the direction and roughly the size of each change (mean absolute change 1.38 predicted vs 1.61 actual). The two decoders that predict behaviour
 badly fail exactly as they should: the SAE-code decoder (orange, r = 0.11) and the shuffled-pairs PCD (green, r = -0.03) predict almost no change at all (mean predicted change
 0.057 and 0.007), so their points form a vertical line at zero.
@@ -3187,7 +3187,8 @@ Both KLs are `(p.exp() * (p - q)).sum(-1).mean()` with the clean distribution as
 # ! TAGS: []
 
 r'''
-For each of `she`, `he` and `they`, we choose the best latent on training stories. We use the first 150 test stories where that latent is active, regardless of the story label. Running all four interventions plus the clean condition takes about 11,000 sequences' worth of GPT-2 forward passes.
+For each of `she`, `he` and `they`, we choose the best latent on training stories. We use the first 150 test stories where that latent is active, regardless of the story label.
+Each KL averages over 150 stories and five questions. Across three groups and five conditions (four edits plus the clean run), GPT-2 processes 11,250 sequences.
 
 **Make a prediction first:** latent 3 scores 0.97 AUROC for singular female subjects. If we subtract its effect vector at the full stop alone, will GPT-2's mean KL across the five questions be smaller than, similar to or larger than the PCD predicts?
 '''
@@ -3248,21 +3249,21 @@ r'''
 <summary>Expected output (table)</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent #3 (she): held-out AUROC 0.97, active on 150 of the stories used
-latent #2 (he): held-out AUROC 0.78, active on 150 of the stories used
+latent #2 (he): held-out AUROC 0.79, active on 150 of the stories used
 latent #8 (they): held-out AUROC 0.86, active on 150 of the stories used
                                     actual KL  predicted KL      r
-#3 (she)  encoder direction @ read      0.000         0.282  0.508
-          effect vector @ read          0.011         0.306  0.573
-          effect vector @ all           0.325         0.306  0.810
-          random vector @ all           0.013         0.034  0.260
-#2 (he)   encoder direction @ read      0.000         0.127  0.399
-          effect vector @ read          0.009         0.198  0.434
-          effect vector @ all           0.158         0.198  0.642
-          random vector @ all           0.010         0.016  0.044
-#8 (they) encoder direction @ read      0.001         0.181  0.358
-          effect vector @ read          0.028         0.369  0.652
-          effect vector @ all           0.420         0.369  0.858
-          random vector @ all           0.017         0.018  0.117</pre>
+#3 (she)  encoder direction @ read      0.000         0.289  0.508
+          effect vector @ read          0.011         0.308  0.578
+          effect vector @ all           0.323         0.308  0.814
+          random vector @ all           0.013         0.033  0.263
+#2 (he)   encoder direction @ read      0.000         0.128  0.407
+          effect vector @ read          0.009         0.193  0.434
+          effect vector @ all           0.156         0.193  0.637
+          random vector @ all           0.010         0.015  0.024
+#8 (they) encoder direction @ read      0.001         0.180  0.361
+          effect vector @ read          0.028         0.370  0.654
+          effect vector @ all           0.424         0.370  0.859
+          random vector @ all           0.017         0.016  0.138</pre>
 
 </details>
 
@@ -3291,7 +3292,7 @@ The PCD overestimates the effect of editing the position it reads. Its estimates
 
 r'''
 For the one condition where GPT-2's behaviour does change substantially (the effect vector at all positions), let's look at the changes token by token. Each point is one (story,
-question, answer token) triple where GPT-2 gave the token at least 2% probability before the edit.
+question, answer token) triple where GPT-2 gave the token more than 2% probability before the edit. We exclude the “other” bucket.
 '''
 
 # ! CELL TYPE: code
@@ -3329,9 +3330,9 @@ some tokens lose 4–6 nats in GPT-2 but only 2–3 nats according to the PCD. T
 r'''
 ## The signature result
 
-One picture holds the section's answer to property 3. Each point is one (story, question, answer) triple: its x is how
-much the PCD says that answer's log-probability should change when a concept is removed, and its y is how much it
-actually changes. Grey points are norm-matched random edits. Both GPT-2 panels show the same set of random edits at **all** positions, so only the right panel matches the positions of the two edits.
+Each point compares a predicted log-probability change (x) with the observed change (y) for one example, question and answer under one edit.
+The GPT-2 panels pool the three latents, keeping the same token filter as above. The plot samples up to 3,000 points per series. The correlations use all eligible points.
+Both GPT-2 panels show the same norm-matched random edits at **all** positions in grey, so only the right panel matches the positions of the two edits.
 '''
 
 # ! CELL TYPE: code
@@ -3432,12 +3433,12 @@ The nurse lost her keys at the station.   (removing latent #3, the 'she' concept
 ' After that,'
   GPT-2 before: ' she' (0.49), '&lt;other&gt;' (0.18), ' the' (0.11)
   GPT-2 after:  '&lt;other&gt;' (0.23), ' he' (0.21), ' they' (0.14)
-  PCD before:   ' she' (0.49), '&lt;other&gt;' (0.21), ' the' (0.09)
+  PCD before:   ' she' (0.50), '&lt;other&gt;' (0.21), ' the' (0.09)
   PCD after:    '&lt;other&gt;' (0.24), ' the' (0.23), ' he' (0.19)
 ' That made'
   GPT-2 before: ' her' (0.46), ' it' (0.15), '&lt;other&gt;' (0.13)
   GPT-2 after:  ' him' (0.18), ' it' (0.17), '&lt;other&gt;' (0.17)
-  PCD before:   ' her' (0.55), '&lt;other&gt;' (0.15), ' it' (0.11)
+  PCD before:   ' her' (0.56), '&lt;other&gt;' (0.15), ' it' (0.10)
   PCD after:    ' him' (0.19), '&lt;other&gt;' (0.18), ' it' (0.13)</pre>
 
 Removing the `she` concept everywhere turns GPT-2's `she` (0.49) into a mix of `he` (0.21) and `they` (0.14), and its `her` (0.46) into `him` (0.18) and `it` (0.17). The PCD
@@ -3561,8 +3562,7 @@ The mean held-out KL is in:
 
 ## Q4. Half an edit &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Subtracting the `she` latent's effect vector at every position changed GPT-2's answers by a mean
-KL of about 0.32 nats.
+**From the lesson.** On the first 150 test stories where the `she` latent fired, subtracting its effect vector at every position changed GPT-2's answers by a mean KL of 0.323 nats across the five questions.
 
 **This question changes.** You subtract only half of it.
 
@@ -3577,13 +3577,11 @@ GPT-2's actual mean KL is in:
 |---|---|---|---|---|
 | below 0.02 | 0.02 to 0.04 | 0.04 to 0.07 | 0.07 to 0.14 | 0.14 or more |
 
-## Q5. Remove `she` where there is none &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q5. Remove `she` on plural stories &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** The `she` effect vector is the mean activation where the latent is on minus where it's off, and
-removing it from stories about one woman changed GPT-2's answers by about 0.32 nats.
+**From the lesson.** The `she` effect vector is the mean activation where the latent is on minus where it's off. The full edit gave a mean KL of 0.323 nats on the first 150 test stories where it fired.
 
-**This question changes.** You remove the same vector, at every position, from 150 test stories with a **plural**
-subject, where the `she` latent is off.
+**This question changes.** Apply the full edit at every position on the first 150 test stories with a **plural** subject. We select by the subject label, regardless of whether the latent fires.
 
 ```diff
 - prompts = [test_prompts[i] for i in she_active_stories]
@@ -3664,9 +3662,9 @@ r'''
 
 With $k = 2$ the held-out KL is **0.023 nats**, three times the $k = 4$ PCD's 0.0076 but still twenty times below the
 marginal baseline. An example has 1.5 active concepts on average, but the number varies: with 6 concepts each on with
-probability 0.25, about 17% of examples have three or more. On those, a $k = 2$ PCD must drop a concept, and the
-behaviour that depends on it is predicted wrongly. A good mental model says "slightly worse, not broken": the
-bottleneck only bites on the tail of examples with more concepts than slots.
+probability 0.25, about 17% of examples have three or more.
+Two slots can't give each of those concepts its own latent, but the mixtures you saw in the heatmap could still carry information about several concepts at once.
+How would you check whether most of the extra KL comes from those examples?
 </details>
 
 <details>
@@ -3701,8 +3699,8 @@ slots can't capture.
 
 Half the edit gives **0.054 nats**, about a sixth of the full edit's 0.32. If you guessed "half" (e on this scale),
 you treated KL as linear in the size of the edit. For small edits KL grows with the *square* of the change in logits,
-which would give about a quarter (0.08, d). The real number is smaller still: half a `she` vector rarely moves GPT-2
-far enough to switch from `she` to another pronoun, and most of the KL comes from those switches.
+which would give about a quarter (0.08, d). The real number is smaller still.
+To check whether pronoun switches explain the gap, compare the KL on examples where the top pronoun changes with the KL on examples where it stays the same.
 </details>
 
 <details>
@@ -3710,18 +3708,15 @@ far enough to switch from `she` to another pronoun, and most of the KL comes fro
 
 **Answer.** c, 0.079 nats.
 
-Removing the `she` vector from stories with a plural subject changes GPT-2's answers by **0.079 nats**, about a quarter
-of its effect on the stories it was built for. A mean-difference vector isn't a pure concept: it is the difference
-between the stories where the latent is on and the rest, and those groups differ in more than gender. Every `she`
-story has a singular subject, so the vector also carries "singular, not plural", and removing it pushes plural
-stories around. (The latent itself is on in 16% of the plural stories, about groups of women.) A good mental model:
-an ablation is only a no-op where the vector's *whole* content is absent, which is rarely true of a mean difference.
+On the 150 plural stories, removing the `she` vector gives **0.079 nats**, about a quarter of the 0.323 on stories selected for an active latent. The `she` **label** requires a singular subject.
+The **latent** still fires on 16% of these plural stories, or 24 of 150. A mean difference can also capture other differences between stories.
+To check how much of the effect comes from the 24 active cases, compare their mean KL with the mean on the other 126.
 </details>
 
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains two
-planted models and one GPT-2 PCD, and runs GPT-2 on 300 edited stories: about a minute on a GPU.
+planted models and one GPT-2 PCD. Q4 and Q5 each run GPT-2 on 150 stories with five questions, once clean and once edited. That's 3,000 sequences in total, taking about a minute on a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -3842,7 +3837,7 @@ The PCD in section 4️⃣ was unfaithful in a specific way: it predicted large 
 
 ## Dead concepts and the auxiliary loss
 
-In the planted world, 2 of the PCD's 12 latents nearly died (latents 0 and 5 fire on 26 and 7 of 20,000 training examples); the GPT-2 PCD happened to keep all 12 in use. With
+In the planted world, 2 of the PCD's 12 latents nearly died. Latents 0 and 5 have firing frequencies that round to 0.00 on the 4,000 test examples. All 12 GPT-2 latents fire on some test stories. With
 larger dictionaries, TopK bottlenecks routinely end up with many **dead latents** that never make it into the top $k$, and so never receive gradient. The PCD paper uses an
 auxiliary loss that, for the latents that have been inactive for a while, pushes their encoder directions towards activations on which they *nearly* fired:
 
@@ -3880,7 +3875,7 @@ all? If you've done [7.3] Mini Activation Oracles, compare with an oracle that r
 - **Twelve concepts.** The paper's encoders have tens of thousands of concepts and an LLM decoder; ours has 12 and a small
   MLP. The dashboard is readable because the dictionary is tiny, and some of what we called concepts would split at
   scale.
-- **Only five questions.** The dense probe reads `outdoors` at 0.87 and the PCD code at 0.55. Varying the questions could help explain that gap.
+- **Only five questions.** The dense probe reads `outdoors` at 0.87 and the PCD code at 0.54. Varying the questions could help explain that gap.
 - **Mean-difference edits are one kind of intervention.** Steering a concept up, patching it between stories, or editing
   only some positions could tell a different story about faithfulness.
 - **The planted world's contrast is designed.** The SAE's failure there depends on the loud features being louder than the

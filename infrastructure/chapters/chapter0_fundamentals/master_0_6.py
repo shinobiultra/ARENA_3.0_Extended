@@ -45,28 +45,20 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is a probe that looks like a finding. We train a linear probe on GPT-2 Small's layer-6 residual stream to say whether a token sits inside quotation marks, and it reads 73% of held-out tokens correctly (we'll say exactly what that number is in a moment).
-Now train a probe of the same kind on a label we made up: each *word* gets a random yes or no, once and for all. It scores 75%, a little higher. A probe that does as well on nonsense as on the real label has told you very little about quotations.
+Take the word *today* in `"Come back today," she said.` and in `She came back today.` Can a linear probe tell which *today* sits inside a quotation? It might read the surrounding context, or it might just remember which words tend to turn up in dialogue.
 
-That is one of four attractive numbers you'll build in this section, each next to the control that deflates it:
-
-- **A neuron picked from 3,072.** The one that best separates documents with quotation marks from documents without scores an effect of d = 1.06 on the documents we picked it from, and 1.17 on fresh ones.
-  Shuffle the labels and the winner still looks real on its own documents (d = 0.82) and then vanishes (0.06 (the mean of five shuffles)).
-- **A direction that reads is not a direction that matters.** Remove the probe's own direction from layer 6 and the log-probability of a closing quotation mark moves by 0.008 nats. Among 200 random directions, the 95th percentile is 0.048.
-- **A probe that is perfect for the wrong reason.** At the embeddings, before the model has computed anything, a probe reads "starts with a capital letter" at 99.9%. That is the token, not the computation.
-
-Interpretability claims are cheap to make and easy to believe. Everything here is a number from a real GPT-2 run, and none of them is a bug. Each follows from what the tool measures. The skill is to ask, before you trust a number, *what would this look like if there were nothing there?*
+How would you tell those explanations apart? We'll give each token type a random yes or no and see how well a second probe can learn that assignment. Then we'll ask a different question. If you remove the direction the first probe reads, does GPT-2 become any worse at predicting a closing quotation mark?
 
 We study GPT-2 Small and about 50,000 tokens of the Pile (`NeelNanda/pile-10k`, pinned), which you loaded in [1.2]. Nothing is trained except small probes. Two labels per token: a surface label ("starts with a capital letter") and a context label ("inside a quotation").
 
 In this section you will:
 
-- catch a leak that makes a probe look better than it is;
-- watch selection inflate an effect, and deflate it with a fresh split and a permutation null;
-- measure a probe's selectivity with control tasks and with description length (MDL);
-- test a claimed direction against hundreds of random ones;
-- build a subspace-patching illusion by hand and see why it fools you;
-- put all four attractive numbers and their controls in one figure.
+- compare a random token split with a split that holds out whole documents
+- pick one neuron from 3,072 and test it on fresh documents and shuffled labels
+- measure a probe's selectivity and the cost of encoding its labels in bits
+- compare the effect of removing a probe direction with the effects of removing random directions
+- build a three-unit toy network and patch its activations
+- put the four GPT-2 experiments and their controls in one figure.
 '''
 
 # ! CELL TYPE: markdown
@@ -95,7 +87,7 @@ A probe is judged on data it has not seen, so everything depends on what "not se
 > - Understand why a random split of tokens leaks information from neighbours in the same document
 > - Implement a document split, a class-balanced logistic probe, and a layer sweep scored on held-out documents
 > - Predict which of two labels a probe can read before the model has computed anything
-> - Recognise a surface label as a token detector, not a sign of computation
+> - Use the embeddings to check what a probe can infer from a token and its position
 
 ### 2️⃣ Cherry-picking and Selection
 
@@ -127,12 +119,12 @@ A direction that reads a property need not be one the model uses. You'll remove 
 >
 > - Implement directional ablation and a random-direction null
 > - Compute where a claim falls among the null, as a percentile
-> - Understand why five random directions are not a control
+> - Explain why five draws give a poor estimate of the upper tail
 > - Contrast a direction that reads with one that matters
 
 ### 5️⃣ The Subspace-Patching Illusion
 
-A patch along a direction can restore a model's output even when the direction is not the mechanism. You'll build a three-unit network where this happens on purpose.
+You'll build a three-unit network where we know which units the output reads. Will a patch tell the same story?
 
 > ##### Learning Objectives
 >
@@ -142,7 +134,7 @@ A patch along a direction can restore a model's output even when the direction i
 
 ### 🎯 Held-out Quiz
 
-Five predictions about runs we did and haven't shown you.
+Predict four averages and one ranking across three seeds on the same GPT-2 data.
 
 ### ☆ Bonus
 
@@ -156,8 +148,8 @@ Try rating definition pairs without reading them, then explore the limits of the
 r'''
 ## Setup code
 
-The whole section, quiz included, runs in about 2½ minutes on a laptop RTX 5090 and peaked at about 10 GB of GPU memory. It downloads GPT-2 Small (about 0.5 GB) and the Pile sample.
-On a CPU the slow step is the null of 200 random directions in Part 4️⃣, which runs GPT-2 200 times, and the rest takes a few minutes.
+We recommend a GPU. With GPT-2 Small and the Pile sample already downloaded, the notebook took 4 minutes 18 seconds including kernel startup and the quiz. An earlier run on a shared RTX 5090 Laptop GPU peaked at 10,410 MiB of GPU memory.
+Our CPU run timed out after 30 minutes. In Part 4️⃣ alone, each of 200 random directions takes four batches of 30 documents, for 800 GPT-2 forward passes.
 '''
 
 # ! CELL TYPE: code
@@ -224,7 +216,7 @@ A probe with 768 weights has plenty of room to memorise, so the whole game is in
 We'll use two labels, one per token:
 
 - **capital:** the token starts with a capital letter (ignoring a leading space). It is a *surface* label: the token's own spelling decides it.
-- **inside:** the token comes after an odd number of straight quotation marks in its document, so it sits inside a quotation. It is a *context* label: the same word is inside in one place and outside in another.
+- **inside:** an odd number of straight double-quote tokens precede this token. We count a quote only when it occupies a token by itself after stripping whitespace. This gives us a *context* label. The same word can be inside in one place and outside in another.
 
 Because only about a fifth of tokens are inside a quotation, plain accuracy would reward a probe that always says "outside". We report **balanced accuracy**: the average of the accuracy on the inside tokens and on the outside tokens, so that always saying one thing scores 0.5.
 
@@ -293,8 +285,8 @@ inside a quotation: 0.216 of tokens; starts with a capital: 0.166; 693 closing q
 r'''
 ## The split
 
-A probe is scored on held-out tokens. The question is which tokens to hold out. Tokens in the same document are neighbours: the same topic, the same names, and above all the same quotation, since a token two places after an opening quote is inside it too.
-If you hold out a random 30% of *tokens*, a held-out token almost always has a training neighbour from the same quotation. The probe can then score well by recognising the document, not the property. The fix is to hold out whole documents.
+Suppose we train on *Come back* and test on *today* from the same quotation. A clue that identifies the passage could help on *today* even if it's useless on a new document.
+If you hold out a random 30% of *tokens*, lots of neighbours can straddle the split this way. To ask how well the probe works on new documents, hold out whole documents.
 '''
 
 # ! CELL TYPE: markdown
@@ -400,7 +392,7 @@ We'll fit the probe by minimising a penalised, class-balanced logistic loss. Wit
 $$\frac{1}{n}\sum_i c_i \,\ell\big(y_i,\; w \cdot z_i + b\big) \;+\; \lambda \lVert w \rVert^2,$$
 
 where $\ell$ is the logistic loss (`F.binary_cross_entropy_with_logits`) and $c_i = \tfrac{1}{2 p}$ for a positive token and $\tfrac{1}{2(1-p)}$ for a negative one, with $p$ the share of positives. The intercept $b$ is not penalised.
-(Later we'll want honest probabilities rather than balanced decisions, so the function takes `balanced=True` and you should make `balanced=False` give every token weight 1.) You can minimise it with `t.optim.LBFGS`, which is fast for a smooth problem this size.
+Later we'll use predicted probabilities to encode the labels. Set `balanced=False` to give every token weight 1 for that task. You can minimise the loss with `t.optim.LBFGS`, which is fast for a smooth problem this size.
 The function should return weights for the *raw* features, so that `X @ w + b` are the logits.
 '''
 
@@ -472,7 +464,7 @@ r'''
 <details>
 <summary>Hint 2</summary>
 
-The class weights are `t.where(y.bool(), 0.5 / p, 0.5 / (1 - p))` with `p = y.mean()`. Multiply them into the per-token loss (`reduction="none"`) before you take the mean.
+How much total weight should each class get? Convert boolean labels to floating point before taking their mean. You'll need one loss per token until you've applied its weight.
 </details>
 
 <details>
@@ -552,7 +544,7 @@ r'''
 
 Layer 0 is the embeddings: the token's vector plus its position, before any block has run. Nothing has been computed yet.
 
-**Make a prediction first:** a probe on layer 0 is trained on held-out documents for each of our two labels, "starts with a capital letter" and "inside a quotation". Which will it read well, and which will it read near chance?
+**Make a prediction first:** train a separate layer-0 probe for each label on the training documents. On held-out documents, how close to chance will each one be for "starts with a capital letter" and "inside a quotation"?
 
 Then run the sweeps. We fit each label on the document split, and the context label also on the random token split.
 '''
@@ -603,18 +595,20 @@ capital, split by document               0.999 1.000 0.999 0.999 0.999 0.998 0.9
 # ! TAGS: []
 
 r'''
+Which part of the score can you already get before the first transformer block?
+
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
-The **capital** line is the lesson of this part. At layer 0, before any block has run, the probe reads "starts with a capital letter" at 0.999, and it stays above 0.99 until layer 9.
+The **capital** line is the lesson of this part. At layer 0, before any block has run, the probe reads "starts with a capital letter" at 0.999. The score stays above 0.99 through layer 8 and rounds to 0.990 at layer 9.
 The token's spelling decides the label, so this is the token, not a computation. It falls to 0.943 at layer 12, where the residual stream is being turned into a prediction of the *next* token.
-A high probe score at some layer is only interesting if the same probe scores low at layer 0.
+So a high score later in the network, by itself, tells us little about what the blocks added.
 
-The **inside** line is the context label. At layer 0 a probe on held-out documents gets 0.578: words alone carry a little (some words, like "I" or "we", are commoner inside quotations). It climbs to 0.734 at layer 6 and then drifts down to 0.692 at layer 12.
+The **inside** probe starts at 0.578 on held-out documents. So even token identity and position carry some signal. It climbs to 0.734 at layer 6 and then drifts down to 0.692 at layer 12.
 So the label is linearly readable from the middle layers, at 73% balanced accuracy where chance is 50%. It is real but far from perfect.
 
-The orange line is the leak. The probe that was trained and tested on a random split of *tokens* scores higher at every layer: 0.761 against 0.734 at layer 6, and the gap grows with depth, from 0.021 at layer 0 to 0.087 at layer 12.
-The later the layer, the more room a probe has to latch on to what a token's neighbours already told it. Both lines come from the same model and the same probe. Only the split differs.
+The orange line is the leak. The probe trained and tested on a random split of *tokens* scores higher at every layer (0.761 against 0.734 at layer 6). The gap widens overall from 0.021 at layer 0 to 0.087 at layer 12, though it narrows at some steps.
+Both lines come from the same model and probe design. Under the token split every test document also contributes training tokens, so that score answers a different question about new tokens in familiar documents.
 </details>
 '''
 
@@ -625,7 +619,7 @@ The later the layer, the more room a probe has to latch on to what a token's nei
 r'''
 ## Summary of 1️⃣
 
-- A held-out score only means something if the held-out tokens are really new. Split by document, never by token.
+- For a claim about new documents, split by document. The token split here shares all 400 documents between training and test.
 - A probe is a detector for *anything* linearly readable, including the token itself. A surface label is read at layer 0, so a high score there says nothing about computation.
 - The check you just ran: *does the number survive a split by document, and is it already there at layer 0?*
 '''
@@ -656,7 +650,7 @@ A **permutation null** is that second check. Shuffle which documents count as "w
 Do it hundreds of times and you get the distribution of the best neuron *under no effect*; its 95th percentile is the bar a real winner has to clear.
 Toy numbers: with 100 documents and one neuron of pure noise, $|d|$ averages about 0.16; the best of 3,000 noise neurons averages about 0.75. Go deeper: [0.7 Foundations Toolkit, Part 5](../part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
-Our prompts are the 128-token documents. For each, we take every neuron's mean activation over the document. The selection set is 50 documents with quotation marks and 50 without; the fresh set is another 50 and 50.
+We average each neuron's activation over the 127 tokens after the start token. Each set contains 50 documents with at least two quote tokens in this window and 50 with no straight double quote in the first 600 characters. The two filters use different windows, so treat this as a comparison of document groups.
 '''
 
 # ! CELL TYPE: code
@@ -789,12 +783,13 @@ r'''
 
 </details>
 
-<details>
-<summary>Help - how should I interpret this?</summary>
+How many examples of the same URL would you count as independent evidence for a feature?
 
-Four of the twelve are the same string, `apache.[org]`, from the licence header that four different documents share. Others are function words (" that" three times, " lot" twice).
-So this direction, picked at random without looking at the model, already has top examples that *look* like a pattern: a licence URL and some function words.
-A coherent-looking list of top examples is what you get from almost any direction, so it can suggest a hypothesis but it cannot be the evidence for one. The tests that count are the ones that follow.
+<details>
+<summary>Answer</summary>
+
+Four of the twelve show `apache.[org]` in nearly identical URLs. You can also spot " that" three times and " lot" twice. Even this random direction gives us a pattern we could name.
+To test a hypothesis about URLs, try new domains and compare against random directions on those same examples.
 </details>
 '''
 
@@ -977,14 +972,16 @@ the real winner's |d| of 1.060 is above the null's 95th percentile: True</pre>
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+Which comparison tells us whether neuron 1189's score depends on the documents we chose it on?
 
-**Real labels.** The winner is neuron 1189. Its effect is $d = 1.06$ on the 100 prompts it was picked from and 1.17 on the fresh ones, so all of it survives (a little more than all, which is chance on this draw).
-It also clears the permutation null: the largest $|d|$ among 3,072 neurons from shuffled labels averages 0.73, and its 95th percentile is 0.87. This neuron is real, and it is not a mirage of selection.
+<details>
+<summary>Answer</summary>
+
+**Real labels.** Neuron 1189 scores $|d| = 1.060$ on the 100 selection prompts and 1.172 in the same direction on fresh prompts. The ratio is 111%. Two noisy estimates can differ in either direction.
+Across the 200 shuffles, the largest $|d|$ among 3,072 neurons averages 0.725 and its 95th percentile is 0.874. The gap between these two document groups survives both checks. What property of the documents drives it?
 
 **Shuffled labels.** There is no effect to find, and the winners still look like findings: on the prompts they were picked from they score $|d|$ between 0.65 and 0.92, as big as the null says the best of 3,072 neurons should be.
-On fresh prompts they scatter around zero (between $-0.07$ and $+0.26$). That gap is selection and nothing else.
+On fresh prompts they scatter around zero (between $-0.07$ and $+0.26$). A negative value means the gap reversed direction. Across five shuffles the average drops from 0.82 to 0.06.
 
 So an effect of $d \approx 0.8$ from the best of 3,072 neurons is what you'd get from nothing. The real winner is believable because it is above the null's 95th percentile and because it held up on fresh data, not because it was the biggest.
 </details>
@@ -995,7 +992,7 @@ So an effect of $d \approx 0.8$ from the best of 3,072 neurons is what you'd get
 # ! TAGS: []
 
 r'''
-The winner is a real neuron, so what does it respond to? Its top-activating tokens, over all 100 quotation documents' tokens:
+Which tokens drive neuron 1189 most strongly? Look inside the brackets in these ten examples from the first 100 quotation documents. This sample can overlap both sets above.
 '''
 
 # ! CELL TYPE: code
@@ -1033,7 +1030,7 @@ r'''
 
 </details>
 
-Neuron 1189 separates documents with quotation marks from documents without them, and four of its top ten tokens are quotation marks or apostrophes. The other six are an underscore, "does", "It", a full stop, "..." and "like".
+Three of the ten highlighted tokens are quotation marks or apostrophes (two apostrophes and one double quote). The other seven are an underscore, "does", "It", a full stop, "...", "like" and "limits". In document 44 the quotation mark falls *outside* the brackets.
 So we have not shown that it reads quotation state: it fires on several kinds of token, and "the best neuron" is a statement about the contrast we chose.
 '''
 
@@ -1066,14 +1063,13 @@ r'''
 ## A probe that reads the word
 
 Part 1 showed that a surface label is readable at layer 0 because the token *is* the answer. The same worry hangs over every probe: it may be reading which word it is looking at, which is available at every layer.
-Hewitt and Liang (2019) proposed a clean way to ask. Give every word type (every distinct token) a label drawn at random once and for all, with the same share of "yes" as the real label.
-That **control task** has no linguistic content at all; the only way to do well is to remember each word. A probe's **selectivity** is its accuracy on the real task minus its accuracy on the control task. A selective probe reads the property.
-A probe that does as well on the control task is mostly remembering words, and a bigger probe, which can remember more, should score higher on the control task and look less selective.
+Hewitt and Liang (2019) proposed a **control task**. Give each distinct token type a random label once, then reuse it for every occurrence. We'll set the probability of drawing "yes" to the fraction of tokens inside quotations. A common word gets many votes, so the realised fraction of "yes" tokens can differ.
 
-Minimum description length (MDL) probing (Voita and Titov, 2020) asks the same question without picking an accuracy. Imagine sending the labels to a friend who already has the activations.
-If the labels are readable from the activations, you can send them in far fewer bits than one bit per token: a perfectly predictable label costs almost nothing, a coin flip costs a full bit.
-The **online code** does this honestly: send the first block of labels at one bit each, then fit a probe to the blocks sent so far and use it to code the next block, and so on.
-The total is the code length; dividing the uniform length (one bit per label) by it gives the **compression**. Random labels compress by 1 at best.
+A probe's **selectivity** here is its balanced accuracy on the real task minus its balanced accuracy on the control. If a probe can remember a made-up label across documents, what else could explain a high score on real labels?
+
+Minimum description length (MDL) probing (Voita and Titov, 2020) asks how many bits you'd need to send the labels to a friend who already has the activations. With an **online code**, send the first block at one bit per label, fit a probe on what you've sent, then use its probabilities to code the next block. Repeat to the end.
+
+Divide the cost of the uniform code (one bit per label) by this total to get the **compression**. Independent fair coin flips cost at least one bit each on average when the features and earlier flips give no clues. A biased coin is different. Even a friend who knows only the bias can save bits.
 '''
 
 # ! CELL TYPE: markdown
@@ -1182,7 +1178,7 @@ Both calls use the same features and the same train/test masks. Only the labels 
 # ! TAGS: []
 
 r'''
-Three probes to compare, all on the same layer-6 features and the same document split: the linear probe you built, and MLP probes with one hidden layer of 64 and of 1,024 units (`utils.fit_mlp_probe`, which we've written for you). The MLPs can memorise far more than a linear probe can.
+We'll compare three probes on the same layer-6 features and document split. You built the linear probe. The other two are MLPs with a single hidden layer of 64 or 1,024 units (`utils.fit_mlp_probe`).
 
 **Make a prediction first:** will the MLP probes beat the linear probe on the control task? And on the real task?
 '''
@@ -1243,15 +1239,16 @@ MLP, 1,024 units        0.698    0.860       -0.162</pre>
 # ! TAGS: []
 
 r'''
+Which task benefits from a wider probe, and what does that tell you about the other task?
+
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
-The prediction in two parts. On the **control task**, the MLPs do much better than the linear probe (0.85 and 0.86, against 0.75): they have the room to remember which random label each word got. On the **real label** they do *not* do better:
-0.685 and 0.698 against the linear probe's 0.734, because the extra capacity goes into memorising the training documents.
+On the **control task** the MLPs score 0.853 and 0.860 against the linear probe's 0.750. A probe can learn quite a lot about which random label each word got. This draw labels 24.0% of tokens positive, compared with 21.6% for the real task.
 
-Selectivity is the real-label accuracy minus the control-task accuracy: $-0.016$ for the linear probe and about $-0.17$ for both MLPs. Even the linear probe does no better on the real label than on a made-up label per word (0.734 and 0.750).
-That does not mean the probe reads nothing: at layer 0 the same probe gets 0.578, so layer 6 adds about 16 points that words alone don't give.
-It means accuracy alone can't separate "reads quotation state" from "remembers words", and the bigger the probe, the worse the separation.
+On the **real label**, the MLPs score 0.685 and 0.698 against 0.734. Selectivity comes to $-0.016$ for the linear probe, $-0.168$ and $-0.162$ for the MLPs. The control demonstrates a capacity for word memory. It can't tell us how much the real fits used it or why the MLPs did worse.
+
+To test reliance on word identity more directly, try comparing occurrences of *the same token* inside and outside quotations on held-out documents.
 </details>
 '''
 
@@ -1327,7 +1324,7 @@ The cost of the labels $y$ with predicted probabilities $p$ is `-(y * p.log2() +
 # ! TAGS: []
 
 r'''
-We'll code three sets of labels with a logistic probe (unweighted, so that its probabilities are honest): the real label at layer 6 and at layer 0, and the control labels at layer 6.
+We'll use an unweighted logistic loss so the class weights don't shift the target probabilities. We'll code the real label at layers 6 and 0 and the control at layer 6. This time we work in token order. A block can start partway through a document the probe has already seen, unlike the held-out document test.
 
 **Make a prediction first:** does the real label at layer 6 compress better than the control task, and better than the same label at layer 0?
 '''
@@ -1361,13 +1358,16 @@ control task, layer 6  0.567 bits per token, compression  1.76x</pre>
 
 </details>
 
+Could you beat a bit per token without seeing any activations?
+
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
-The real label at layer 6 costs 0.687 bits per token, which is 1.46 times shorter than the uniform code. At layer 0 it costs 0.791 (1.26 times). The context information that GPT-2 builds up in six blocks buys a real, small saving, in agreement with the sweep.
+Yes. Suppose you already knew the positive rate $p=0.216$. Always predicting that probability would cost about $-p\log_2 p-(1-p)\log_2(1-p)=0.753$ bits per token. This uses the full sample's rate as a yardstick. An online sender would need to share or estimate it.
 
-The control task compresses *better*: 1.76 times at layer 6. Nothing in it is about quotations, but it depends only on which word a token is, and that is easy to learn from the activations. So the two measures say the same thing.
-A large part of what makes a label compressible from layer 6 is the identity of the word, and the quotation label does not stand out from a label that is pure word memory.
+The layer-0 code costs 0.791 bits per token, above that yardstick. Layer 6 costs 0.687, below it. The comparison with a uniform code alone credits the probe for savings you could get from class imbalance.
+
+The control costs even less at layer 6 (0.567 bits). Remembering a label that repeats for every occurrence of a word can pay off in this code too. That still leaves open how the probe predicts actual quotations.
 </details>
 '''
 
@@ -1378,8 +1378,7 @@ A large part of what makes a label compressible from layer 6 is the identity of 
 r'''
 ## Is the probe's direction stable?
 
-A probe gives you a direction, and people read that direction as "the" feature. If a different 70% of the documents gives a different direction, there isn't one thing to read.
-We refit the layer-6 probe on five different document splits and compare the directions with their cosine similarity. Two random directions in 768 dimensions have a cosine of about 0.03 in size.
+When people call a probe's direction "the" feature, would another training sample give the same direction? We'll refit the layer-6 probe on five 70% subsets of the same documents and compare the directions by cosine similarity. Keep track of which documents those fits share.
 '''
 
 # ! CELL TYPE: code
@@ -1413,11 +1412,14 @@ cosine between two random directions: mean |cos| 0.028, largest of 1000 pairs 0.
 
 </details>
 
-<details>
-<summary>Help - how should I interpret this?</summary>
+How much new evidence does each refit give you?
 
-The direction is stable: two probes trained on different 70% of the documents point the same way, with a cosine of 0.88 (between 0.86 and 0.90), while two random directions have a cosine of 0.03.
-So the probe is finding one particular direction, again and again. That is different from the direction mattering to the model, which Part 4️⃣ asks.
+<details>
+<summary>Answer</summary>
+
+The ten pairwise cosines average 0.88 (range 0.86 to 0.90). Independent random directions have mean absolute cosine 0.028. But each pair of training sets shares 193 to 206 of its 280 documents. The direction is stable under these overlapping resamples. Replication on independent documents is a stronger test.
+
+Try shuffling labels once before the five refits to keep the same overlap. How much agreement would you get then? And does a stable direction matter to GPT-2? That's the question for Part 4️⃣.
 </details>
 '''
 
@@ -1428,9 +1430,9 @@ So the probe is finding one particular direction, again and again. That is diffe
 r'''
 ## Summary of 3️⃣
 
-- A probe's accuracy is a statement about the probe and the data together. A made-up label for every word measures how much of that accuracy is word memory, and a bigger probe memorises more.
-- Selectivity compares accuracies; description length compares how well each label compresses. When they disagree with your first impression, believe the controls.
-- A direction can look stable or unstable only next to what random directions do.
+- The MLPs beat the linear probe on the word control and trail it on the quotation label. The control shows how well each probe *can* memorise words.
+- The layer-6 quotation code improves on a predictor that already knows the class balance. The layer-0 code doesn't.
+- Cosine similarity measures stability under the resampling scheme you chose. Check how much training data the fits share.
 - The check you just ran: *does the probe beat a made-up label for each word, and does the label compress better than that label?*
 '''
 
@@ -1447,7 +1449,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## A direction that reads is not a direction that matters
+## Does GPT-2 use the direction we read?
 
 We have a direction, the layer-6 probe's weight vector, that reads "inside a quotation". Does the model *use* it? The standard test is an **ablation**: remove the component of the residual stream along the direction at every position and see what changes.
 We measure the change on the task the direction should matter for. When a quotation is open, the model should predict the closing quotation mark, and removing the "inside a quotation" direction should make that prediction worse.
@@ -1519,7 +1521,7 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `random_direction_null(effect_fn, d, n, generator)`. Draw `n` random directions with `t.randn(n, d, generator=generator)`, scale each to unit length, call `effect_fn(direction)` on each, and return the `n` effects as a tensor.
+Implement `random_direction_null(effect_fn, d, n, generator)`. Draw `n` random directions with `t.randn(n, d, generator=generator)`, scale each to unit length and call `effect_fn(direction)` on each. The function can return either a scalar tensor or a Python float. Return the `n` effects as one tensor.
 '''
 
 # ! CELL TYPE: code
@@ -1668,9 +1670,10 @@ diff_of_means = x_in.mean(0) - x_out.mean(0)
 
 effect_probe = ablation_effect(6, w_probe)
 effect_dom = ablation_effect(6, diff_of_means)
-random_null = random_direction_null(lambda v: ablation_effect(6, v), 768, 200, t.Generator().manual_seed(1)).numpy()
+random_null = random_direction_null(lambda v: ablation_effect(6, v), 768, 200, t.Generator().manual_seed(1))
 print(f"probe direction:        effect {effect_probe:+.4f} nats, percentile among 200 random directions {percentile_of_claim(effect_probe, random_null):.2f}")
 print(f"difference of means:    effect {effect_dom:+.4f} nats, percentile among 200 random directions {percentile_of_claim(effect_dom, random_null):.2f}")
+random_null = random_null.numpy()
 print(f"random directions:      mean {random_null.mean():+.4f}, 95th percentile {np.percentile(random_null, 95):.4f}, largest {random_null.max():.4f}")
 print(f"only 5 random directions (as a quick check might use): largest {random_null[:5].max():.4f}; the probe beats all 5: {bool(effect_probe > random_null[:5].max())}; the difference of means beats all 5: {bool(effect_dom > random_null[:5].max())}")
 removed = lambda v: ((resid[6] @ (v / v.norm())).pow(2).mean() / resid[6].pow(2).sum(-1).mean()).item()
@@ -1707,15 +1710,17 @@ share of the squared residual norm each direction removes: probe 0.0013, differe
 # ! TAGS: []
 
 r'''
+Which direction stands out against the random effects, and what else does its removal change?
+
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
 The **probe direction** removes only 0.008 nats from the closing quotation mark's log-probability, which is the 64th percentile of 200 random directions: typical for a random direction.
-It does not even beat all of five random directions (the largest of the first five is 0.062). The direction is stable and reads "inside a quotation" at 73%, and the model does not seem to use it for the closing mark.
+Even among the first five random draws, one effect reaches 0.062. The probe reads "inside a quotation" at 73% balanced accuracy, yet its removal has an unremarkable effect on this particular prediction. Other uses of the same direction could escape this check.
 
-The **difference of means** removes 0.110 nats, at the 99th percentile: above the random 95th percentile of 0.048 and 60 times the random mean of 0.002 (one random direction out of 200 is as large, at 0.113). The null can say yes as well as no.
+The **difference of means** removes 0.1097 nats. That's around the 99th percentile, above the random 95th percentile of 0.0481. It beats all five initial draws, but the largest of 200 reaches 0.1128.
 
-Two things we haven't separated. The difference of means removes about eight times more of the residual's squared norm than the probe does (0.011 against 0.0013), so some of its effect may be size.
+Two things we haven't separated. The difference of means removes about 8.5 times as much of the residual's squared norm as the probe does (0.0111 against 0.0013), so some of its effect may be size. The random value of 0.0024 comes from one direction in Part 3's cosine check. We haven't measured the average for the 200 directions here.
 And since the closing marks are themselves in the "inside" class, the difference of means may encode the quotation mark's own token identity rather than a state. The quiz's Q5 returns to it.
 </details>
 '''
@@ -1727,9 +1732,9 @@ And since the closing marks are themselves in the "inside" class, the difference
 r'''
 ## Summary of 4️⃣
 
-- An effect needs a null of directions that have no reason to matter. Draw hundreds, not five: five can only say "above all of them", which a null claim does one time in six.
+- If all six effects are exchangeable and there are no ties, the claimed direction will beat five random ones one time in six. With 200 draws you can see how far into the upper tail it falls.
 - A direction that reads a property is not automatically one the model uses. Reading and causing are separate claims and need separate controls.
-- A positive control that should pass (here, the difference of means) shows the null can say yes as well as no.
+- The difference of means stands out against random directions. Try matching the amount of activation removed before attributing the effect to a specific feature.
 - The check you just ran: *how does this direction compare with random ones, and with one that ought to work?*
 '''
 
@@ -1746,7 +1751,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## A patch that works for the wrong reason
+## Which patches restore the output?
 
 **Activation patching** replaces part of a model's activation on one input (the *corrupt* run) with its value from another (the *clean* run) and asks how much of the clean output comes back.
 A **subspace patch** replaces only the component along a direction $v$ (of unit length $\hat v$): the corrupt activation moves by $\big((h_\text{clean} - h_\text{corrupt})\cdot\hat v\big)\,\hat v$.
@@ -1866,8 +1871,10 @@ patch along e0 + e1               : corrupt activation becomes [1.0, 1.0, 0.0], 
 # ! TAGS: []
 
 r'''
+Which unit supplies the change in the diagonal patch, and which one passes it to the output?
+
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
 A patch along the disconnected unit $e_0$ moves the corrupt activation to $(2, 0, 0)$, which the readout can't see (output 0). A patch along the dormant unit $e_1$ does nothing, since it is 0 in both runs (output 0).
 A patch along the real mechanism $e_2$ restores the whole output (1.00). And the sum $e_0 + e_1$ moves the corrupt activation to $(1, 1, 0)$ and also restores all of it (1.00), though neither of its parts does anything alone and neither is the mechanism.
@@ -1884,8 +1891,17 @@ r'''
 ## Summary of 5️⃣
 
 - A subspace patch that restores the output shows that the subspace can *move* the output. It does not show the model computes the feature there.
-- The cheap audit: patch each component of the claimed direction on its own. If the effect needs the *sum*, and the pieces do nothing alone, you have an illusion. Compare with the same patch in other directions as well.
-- The check you just ran: *does the effect survive when I patch the parts separately?*
+- Patch each component separately. If only the sum works, check how the units vary on real inputs and how the readout uses them. Here $e_1$ never varies, yet the patch makes it carry the signal.
+
+**Could the same pattern come from an ordinary interaction?** Try a readout $xy$ where all four binary inputs occur naturally. Patch from $(1,1)$ into $(0,0)$, first along each axis and then along the diagonal. What changes if you patch $x$ with $y$ already at 1?
+
+<details>
+<summary>Answer</summary>
+
+Either axis alone gives $(1,0)$ or $(0,1)$, both with output 0. The diagonal gives $(1,1)$ and output 1. So far this looks just like the three-unit example.
+
+Now start at $(0,1)$. Changing $x$ alone takes the output from 0 to 1. Both inputs vary naturally and each can matter when the other is on. The first three patches alone couldn't tell us whether we'd created an artificial path.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1893,7 +1909,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## The signature result: four attractive numbers and the controls that deflate them
+## Four GPT-2 results beside their controls
 
 Each panel puts a claim beside its control on the same axis: **1.** a probe for "inside a quotation" on random tokens, on held-out documents and at the embeddings;
 **2.** the best of 3,072 neurons where it was picked, on fresh prompts, with shuffled labels and the permutation null; **3.** the probe's accuracy next to its control task (and, in the title, how well each label compresses);
@@ -1931,8 +1947,8 @@ r'''
 <summary>Help - how should I read this figure?</summary>
 
 **Panel 1.** The leaky token split (0.76) beats the honest held-out documents (0.73), which beat the embeddings (0.58); chance is 0.5.
-**Panel 2.** With real labels the winner keeps its effect on fresh prompts (1.06 to 1.17) and clears the null's 95th percentile (0.87). With shuffled labels it looks as big on its own prompts (0.82) and drops to 0.06.
-**Panel 3.** The probe's real-label accuracy (0.73) sits below its control-task accuracy (0.75), and the 1,024-unit MLP, which can remember more, does worse on the real label and far better on the control (0.70 and 0.86).
+**Panel 2.** With real labels the winner keeps its effect on fresh prompts (1.06 to 1.17) and clears the null's 95th percentile (0.87). The shuffled winners average 0.82 where we picked them and just 0.06 on fresh prompts.
+**Panel 3.** The linear probe scores 0.73 on the real label and 0.75 on the control task. The 1,024-unit MLP does worse on the real label (0.70) and better on the control (0.86).
 The label compresses 1.46 times, the control 1.76 times. **Panel 4.** The probe direction (orange) sits inside the pile of 200 random directions; the difference of means (green) sits at their far edge.
 </details>
 '''
@@ -1945,7 +1961,7 @@ r'''
 ## Try it yourself - audit your own label
 
 Pick any property of a token, write it as a function of the token's text, and the cell below runs the audit you built on it: held-out documents against a random token split, layer 0 against layer 6, the control task and selectivity, and the compression of the label.
-Change `my_label`, run it, and see which of the five fakes your label is prone to.
+Change `my_label`, run it, and see how the split, layer and control affect your conclusion.
 '''
 
 # ! CELL TYPE: code
@@ -1987,7 +2003,7 @@ layer 6 compression: 99.63x</pre>
 
 </details>
 
-A property of a token's own spelling, like this one, is read perfectly at layer 0 on held-out documents, with no difference between the two splits and a huge compression: the signature of a surface label.
+For the digit label, both splits already score 1.000 at layer 0 to three decimal places. There's little room here to detect an improvement from context. We compute selectivity before rounding, which is why the displayed 1.000 and 0.792 give a gap of 0.207.
 Try `piece.strip().lower() in ("the", "a", "an")` or `piece.endswith("ing")`, and see how each number changes.
 '''
 
@@ -2004,8 +2020,8 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built five audits on GPT-2 Small: a document split, a neuron selection with a permutation null, a probe against a control task and a code length, a direction against random ones, and a subspace patch.
-We ran five more experiments with them and haven't shown you any. Before you see the results, predict them.
+On GPT-2 Small you split by document, checked neuron selection against a permutation null, compared a probe with a control task and a code length, and tested a direction against random ones. You then used a hand-built network to check a subspace patch.
+Now predict four averages and one ranking on the same GPT-2 data. In Q1 and Q3 you've already seen one of the three runs. Will the result hold up across seeds?
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a method, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
@@ -2022,7 +2038,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing. The ranking earns one point per correctly ordered pair. There are 20 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** The right interval earns full points and any other interval earns nothing. The ranking earns one point per correctly ordered pair. There are 20 points in total. Your score stays on your machine.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2030,7 +2046,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** In your runs, the layer-6 probe for "inside a quotation" reads held-out documents at 73% balanced accuracy, the best of 3,072 neurons keeps all (111%) of its effect on fresh prompts, the layer-6 probe direction's effect is 0.008 nats against a random 95th percentile of 0.048, and the difference of means at layer 6 is 0.110 nats.
+**The baseline.** On the original split the layer-6 probe for "inside a quotation" scored 73% balanced accuracy on held-out documents. The best of 3,072 neurons kept 111% of its effect on fresh prompts. At layer 6 removing the probe direction cost 0.008 nats and removing the difference of means cost 0.110 nats. The random directions' 95th percentile was 0.048 nats.
 '''
 
 # ! CELL TYPE: markdown
@@ -2042,18 +2058,19 @@ r'''
 
 **From the lesson.** In Part 1 you swept a logistic probe for "inside a quotation" over the layers, scored on held-out documents.
 
-**This question changes.** The layer. We read the label at layer 9 instead of layer 6, and average over three different document splits (seeds 0, 1 and 2).
+**This question changes.** Take layer 9 from your sweep and average its score over three document splits. Seed 0 repeats Part 1. Seeds 1 and 2 reshuffle the same 400 documents.
 
 ```diff
-- accuracy = layer_sweep_accuracy(resid[6:7], y_inside, train, test)[0]
-+ accuracy = layer_sweep_accuracy(resid[9:10], y_inside, train_s, test_s)[0]   # (train_s, test_s) = document_split(doc_ids, 0.7, seed)
+- acc_inside_doc = layer_sweep_accuracy(resid, y_inside, train, test)
++ train_s, test_s = document_split(doc_ids, 0.7, seed)
++ q1_runs.append(layer_sweep_accuracy(resid[9:10], y_inside, train_s, test_s)[0])
 ```
 
-**What held-out balanced accuracy do you get?**
+**What is the mean held-out balanced accuracy at layer 9?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.60 | 0.60 to 0.68 | 0.68 to 0.78 | 0.78 to 0.90 | above 0.90 |
+| below 0.60 | 0.60 to 0.68 | 0.68 to 0.78 | 0.78 to 0.90 | 0.90 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2065,20 +2082,20 @@ r'''
 
 **From the lesson.** In Part 2 you picked the winner among all 3,072 neurons of layer 6 and measured it on fresh prompts.
 
-**This question changes.** The number of candidates.
-We only look at the first 768 neurons (a quarter of them), pick the winner among those, and measure the **fraction of its effect that survives**: its effect on the fresh prompts divided by its effect on the selection prompts.
-Average over three draws of the prompts (seeds 0, 1 and 2).
+**This question changes.** Search only the first 768 neurons. Pick a winner on each draw of the prompts (seeds 0, 1 and 2). Seed 0 reuses Part 2's prompts.
+Divide the winner's fresh effect, signed in the direction you picked, by its **magnitude** on the selection prompts. A negative fraction means the effect reversed.
 
 ```diff
 - winner, selected, fresh = selection_inflation(d_select, d_fresh)
-+ winner, selected, fresh = selection_inflation(d_select[:768], d_fresh[:768])
++ _, s768, f768 = selection_inflation(d_sel_s[:768], d_fresh_s[:768])
++ q2_runs.append(f768 / s768)
 ```
 
-**What fraction survives?**
+**What is the mean of the three fractions?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.15 | 0.15 to 0.30 | 0.30 to 0.80 | 0.80 to 1.00 | above 1.00 |
+| below 0 | 0 to 0.10 | 0.10 to 0.25 | 0.25 to 0.75 | 0.75 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2090,14 +2107,14 @@ r'''
 
 **From the lesson.** In Part 3 you measured the selectivity (real-label accuracy minus control-task accuracy) of a linear probe and two MLP probes at layer 6.
 
-**This question changes.** The seed. We repeat the three selectivity runs with the MLP initialised and trained under seeds 0, 1 and 2 and average each probe's selectivity.
+**This question changes.** Vary the MLP training seed. Seed 0 repeats Part 3. Seeds 1 and 2 change the initial weights and training order. The document split, control labels and linear fit stay fixed.
 
 ```diff
 - probes = {"linear": linear_probe, "MLP, 64 units": mlp_probe(64), "MLP, 1,024 units": mlp_probe(1024)}
 + probes = {"linear": linear_probe, "MLP, 64 units": mlp_probe(64, seed=s), "MLP, 1,024 units": mlp_probe(1024, seed=s)}   # s = 0, 1, 2
 ```
 
-**Rank the three probes by selectivity, from lowest to highest, writing `=` for probes within 0.03 of each other.** For example `MLP64 < MLP1024 = LINEAR`. The runs are `LINEAR`, `MLP64` and `MLP1024`.
+**Rank the three probes by mean selectivity, from lowest to highest.** Use `<` between groups and `=` for means within 0.03 of each other. Use each of `LINEAR`, `MLP64` and `MLP1024` once.
 '''
 
 # ! CELL TYPE: markdown
@@ -2107,20 +2124,20 @@ r'''
 r'''
 ## Q4. The capital-letter label, in bits &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
 
-**From the lesson.** In Part 3 you coded the context label with an online code, and in Part 1 you saw a probe read "starts with a capital letter" at layer 0.
+**From the lesson.** Part 3's online code compressed the context label 1.46 times at layer 6. The digit label in "Try it yourself" compressed 99.63 times there. Part 1's probe read "starts with a capital letter" at layer 0.
 
-**This question changes.** The label. We code the capital-letter label at layer 0, in three random orders of the documents (seeds 0, 1 and 2), and average the compression against one bit per token.
+**This question changes.** Code the capital-letter label at layer 0. For seeds 0, 1 and 2, `token_order` shuffles the documents and keeps the tokens within each document in order. The block sizes stay the same.
 
 ```diff
 - bits, compression = online_code_length(logistic_proba, resid[6], y_inside, FRACTIONS)
-+ bits, compression = online_code_length(logistic_proba, resid[0], y_capital, FRACTIONS)
++ bits, compression = online_code_length(logistic_proba, resid[0][token_order], y_capital[token_order], FRACTIONS)
 ```
 
-**What compression do you get?**
+**What is the mean compression factor relative to one bit per token?** For example, 0.1 bits per token gives a factor of 10.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 3 | 3 to 8 | 8 to 15 | 15 to 40 | above 40 |
+| below 10 | 10 to 40 | 40 to 80 | 80 to 160 | 160 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2132,18 +2149,18 @@ r'''
 
 **From the lesson.** In Part 4 you removed the layer-6 difference of means and measured the drop in the closing quotation mark's log-probability, against 200 random directions.
 
-**This question changes.** The layer. We compute the difference of means at layer 2 and remove it from the residual stream entering layer 2 (everything else as before), from three different halves of the training documents (the mean effect).
+**This question changes.** Move both the estimate and the ablation to layer 2. This time estimate each direction on half the training documents (seeds 0, 1 and 2). The halves can overlap. Test on the same 252 closing marks as before and compare with 100 random directions.
 
 ```diff
 - effect_dom = ablation_effect(6, diff_of_means)
-+ effect_dom = ablation_effect(2, diff_of_means_layer2)
++ q5_runs.append(ablation_effect(2, dom2))
 ```
 
-**How many nats does the closing quotation mark's log-probability drop?**
+**Averaging over the three estimates, how many nats does the closing quotation mark's log-probability drop?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.03 | 0.03 to 0.2 | 0.2 to 0.5 | 0.5 to 2.0 | above 2.0 |
+| below 0 | 0 to 0.05 | 0.05 to 0.20 | 0.20 to 0.50 | 0.50 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2162,14 +2179,11 @@ Fill in every answer before you open any Reveal below.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # a ranking such as "MLP64 < MLP1024 = LINEAR"
+    "Q3": "",  # a ranking using < and/or =
     "Q4": "",
     "Q5": "",
 }
@@ -2193,12 +2207,14 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! FILTERS: []
 # ! TAGS: [main]
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
 quiz = Quiz({
     "Q1": Interval("c", points=3),
-    "Q2": Interval("c", points=4),
+    "Q2": Interval("d", points=4),
     "Q3": Ranking("MLP1024 = MLP64 < LINEAR"),
-    "Q4": Interval("d", points=5),
-    "Q5": Interval("d", points=5),
+    "Q4": Interval("b", points=5),
+    "Q5": Interval("e", points=5),
 })
 quiz.score(my_answers)
 
@@ -2212,70 +2228,66 @@ r'''
 <details>
 <summary>Reveal - Q1: a probe at layer 9</summary>
 
-Held-out balanced accuracy of the layer-9 probe on three document splits: **0.721, 0.748 and 0.742** (mean 0.737). The layer-6 probe on the seed-0 split scored 0.734.
+The layer-9 probe scored **0.721, 0.748 and 0.742** on held-out documents for seeds 0, 1 and 2 (mean 0.737). The layer-6 probe on the seed-0 split scored 0.734.
 
 **Answer: c.**
 
-**The mental model.** Your Part 1 sweep was almost flat from layer 4 to layer 9 (0.730, 0.729, 0.734, 0.731, 0.726, 0.721), because the context a probe can read has been built by layer 4 and the later blocks mostly carry on towards predicting the next token.
-Moving from layer 6 to layer 9 therefore changes the score by about as much as changing the document split does.
+**The mental model.** In Part 1 the score barely moved from layer 4 (0.730) to layer 9 (0.721). The entire drop from layer 6 to layer 9 on that split was 0.013. Changing the split at layer 9 gave a range of 0.027. Be careful about picking a best layer from one sweep.
 
-If you chose d or e, you expected deeper layers to read the context better. The curve peaks in the middle and slowly falls (0.692 at layer 12). If you chose a or b, you expected the score to drop to the embeddings' level (0.578), which would need the information to be gone.
+If you chose d or e, check which accuracy you used. Always guessing "outside" gets about 78% of tokens right overall, but only 50% balanced accuracy. If you chose a or b, compare the scores at layers 0 and 1 (0.578 and 0.662) with the middle of the sweep.
 </details>
 
 <details>
 <summary>Reveal - Q2: the best of 768</summary>
 
-With only the first 768 neurons as candidates, the fraction of the winner's effect that survives on fresh prompts is **0.374, 0.591 and 0.727** for the three draws (mean 0.564). With all 3,072 candidates it was 1.106, 0.660 and 0.577.
+With the first 768 neurons, the fractions for seeds 0, 1 and 2 are **0.374, 0.591 and 0.727** (mean 0.564). With all 3,072 candidates on the same draws they were 1.106, 0.660 and 0.577 (mean about 0.78).
 
-**Answer: c.**
+**Answer: d.**
 
-**The mental model.** Part 2's winner, neuron 1189, was a real effect, and it is not among the first 768 neurons. Take it away and the winner is a weaker neuron whose effect is part real, part the luck of being picked, so only about half of it survives.
-With fewer candidates the luck is smaller, but the real neuron is gone too, and survival is lower than before, which surprises most people. What survives depends less on how many candidates you look at than on whether a real effect is among them.
+**The mental model.** A smaller search gives noise fewer chances to win. But it also rules out neuron 1189, the winner that held up in Part 2. On seed 0 that changes the fraction from 1.106 to 0.374. On seed 2 the smaller search actually keeps *more* of its effect. These runs change both the size and the membership of the search.
 
-If you chose d or e, you expected a smaller search to give less inflation. A smaller search does shrink the null's bar, but the winner here is a different, weaker neuron. If you chose a or b, you expected the selected effect to be nearly all noise.
-It is mostly noise on some draws (0.37) and mostly not on others (0.73), which is why the intervals are wide.
+If you chose e, you may have carried over neuron 1189's result. If you chose a, b or c, think back to the shuffled winners. Their fresh effects sometimes changed sign. Here all three winners kept at least a quarter of the gap between the two document groups. The ratio alone can't tell us what caused that gap.
 </details>
 
 <details>
 <summary>Reveal - Q3: three probes, ranked by selectivity</summary>
 
-Selectivity at layer 6, averaged over three seeds: **linear $-0.016$, MLP with 64 units $-0.167$, MLP with 1,024 units $-0.169$**. The seeds move each MLP by at most about 0.02. With a tie at 0.03, the ranking is **MLP1024 = MLP64 < LINEAR**.
+| Layer-6 probe | Seed 0 | Seed 1 | Seed 2 | Mean |
+|---|---:|---:|---:|---:|
+| LINEAR | -0.016 | -0.016 | -0.016 | -0.016 |
+| MLP64 | -0.168 | -0.160 | -0.173 | -0.167 |
+| MLP1024 | -0.162 | -0.158 | -0.187 | -0.169 |
 
 **Answer: MLP1024 = MLP64 < LINEAR.**
 
-**The mental model.** Part 3's table already showed the pattern: the MLPs did far better on the control task (0.85 and 0.86 against 0.75) and no better on the real label.
-Both have far more capacity than a linear probe needs for the real label, and more than enough to memorise one label per word, so their selectivity is about 0.15 lower. Making the MLP 16 times wider doesn't change it.
+**The mental model.** In Part 3 the MLPs beat the linear probe on the control task (0.85 and 0.86 against 0.75) and did worse on the real label. Both differences push selectivity down. That gap persists when we vary the MLP seed. The control shows that the MLPs can learn labels tied to words. It doesn't tell us how much they relied on word identity for the real task.
 
-If you put an MLP above the linear probe, you expected capacity to help on the real task. If you separated the two MLPs by more than a tie, you expected width to keep mattering after it was already enough to memorise the control labels.
+If you separated the MLPs, notice how their order switches on seed 2. The means differ by just 0.002, well inside the 0.03 tie rule.
 </details>
 
 <details>
 <summary>Reveal - Q4: the capital-letter label, in bits</summary>
 
-The capital-letter label at layer 0 compresses **28.3, 28.9 and 29.0 times** for three orders of the documents (mean 28.7), against 1.46 times for the context label at layer 6.
+The capital-letter label at layer 0 compresses **28.30, 28.85 and 29.03 times** for document orders with seeds 0, 1 and 2 (mean 28.73).
 
-**Answer: d.**
+**Answer: b.**
 
-**The mental model.** In Part 1 a probe read "starts with a capital letter" at layer 0 at 0.999 on held-out documents.
-A label a probe can read nearly perfectly costs almost nothing to send once the first few hundred tokens have taught it: the total is about 0.035 bits per token, of which only the early, poorly trained blocks cost anything.
-The context label at layer 6 got 1.46 times. The ratio of the two is the difference between a label the token decides and one it doesn't.
+**The mental model.** In Part 1 the layer-0 probe read capitals at 0.999 balanced accuracy. A label you can read from the token is a good bet for a short code. Here it costs about 0.035 bits per token, far below Part 3's 0.687 bits for the context label at layer 6.
 
-If you chose a to c, you expected the code to be limited like the context label's. If you chose e, you expected the label to be free; the first block alone costs a bit per token, and the early probes are wrong sometimes.
+If you chose c, d or e, you may have used the digit result as a guide. Both labels were easy to classify, but the online code charges for the probability assigned to each correct label, even on a correct guess. And the digit run used a different layer, a rarer label and a different document order. We can't isolate the cost of any one change.
 </details>
 
 <details>
 <summary>Reveal - Q5: the difference of means at layer 2</summary>
 
-Removing the layer-2 difference of means (from three halves of the training documents) lowers the closing quotation mark's log-probability by **1.309, 0.618 and 1.067 nats** (mean 0.998).
+Removing the layer-2 difference of means lowers the closing quotation mark's log-probability by **1.309, 0.618 and 1.067 nats** for training halves drawn with seeds 0, 1 and 2 (mean 0.998).
 One hundred random directions at layer 2 have a 95th percentile of 0.0096 and a largest effect of 0.0317. At layer 6 the difference of means took 0.110 nats.
 
-**Answer: d.**
+**Answer: e.**
 
-**The mental model.** Part 4 showed that a direction can read a property and not matter (the probe), and that a different direction can matter (the difference of means, at layer 6).
-Whether a direction matters also depends on where you remove it, and earlier is not weaker: at layer 2 the effect is about nine times larger than at layer 6, and a hundred times the random 95th percentile.
-One plausible reading is that this direction carries the quotation mark's own token identity (the closing marks are in the inside class), and removing it early starves the later layers of it. We didn't test why.
+**The mental model.** Part 4 gave a reason to take early layers seriously. The closing marks themselves count as "inside", so even token identity can contribute to the difference of means. The mean drop here is about nine times the layer-6 result. Even the smallest drop beats the largest random draw at layer 2.
 
-If you chose a to c, you expected removing a direction to hurt less where the model has had less time to build the feature. If you chose e, you expected the model to fall apart; the effect is large for one token type, not for the whole model.
+If you chose c, you carried over the layer-6 scale. Before attributing the jump to depth, remember that we also changed how many documents we used to estimate the direction. And as in Part 4, we haven't matched how much of the residual each direction removes. Try repeating both layers on the same training halves with quotation marks excluded from the estimates.
 </details>
 '''
 
@@ -2286,7 +2298,7 @@ If you chose a to c, you expected removing a direction to hurt less where the mo
 r'''
 ## Try it yourself - reproduce one result
 
-Pick the question you got most wrong and reproduce it. Q1 is the cheapest, and it uses the residual streams you already have:
+You can reproduce the first of Q1's three scores with the original split. Then try seeds 1 and 2 with `document_split` and average all three.
 
 ```python
 accuracy = layer_sweep_accuracy(resid[9:10], y_inside, train, test)[0]
@@ -2301,8 +2313,8 @@ print(f"layer 9, held-out documents: {accuracy:.3f}")
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about a minute on a GPU. You don't need to run it.
-It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+The next cell reruns the five comparisons, plots the results and checks that the key matches them. You can skip it if you just want to read the results.
+It took 87 seconds on our GPU. Q5 alone runs GPT-2 on four batches for each of 100 random directions and three estimates of the difference of means, for 412 forward passes.
 '''
 
 # ! CELL TYPE: code
@@ -2374,14 +2386,15 @@ utils.plot_quiz_runs([
 ])
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.60, 0.68, 0.78, 0.90], "Q2": [0.15, 0.30, 0.80, 1.00], "Q4": [3, 8, 15, 40], "Q5": [0.03, 0.2, 0.5, 2.0]}
+EDGES = {"Q1": [0.60, 0.68, 0.78, 0.90], "Q2": [0, 0.10, 0.25, 0.75], "Q4": [10, 40, 80, 160], "Q5": [0, 0.05, 0.20, 0.50]}
 measured = {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-q3_key = Ranking.from_values(q3, eps=0.03).key_text
-assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
-print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
+q3_order = Ranking.from_values(q3, eps=0.03)
+# Compare all three pairs so either spelling of a tie counts.
+assert q3_order.grade(quiz.questions["Q3"].key_text)[0] == q3_order.out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_order.key_text}"
+print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_order.key_text)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2399,18 +2412,18 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question, with every key run on it. **Q1:** layer 9 (orange) reads about as well as layer 6, and far better than the embeddings. **Q2:** with 768 candidates, about half the winner's effect survives, less than with 3,072.
-**Q3:** the two MLPs are about 0.15 less selective than the linear probe, and equal to each other. **Q4:** the capital-letter label at layer 0 compresses 28.7 times, against 1.46 for the context label and 1.76 for the control task.
+The panels summarise the runs. **Q1:** the three-split mean at layer 9 is close to the seed-0 result at layer 6, well above the embeddings. **Q2:** with 768 candidates, about half the winner's effect survives on average, less than with 3,072.
+**Q3:** the two MLPs are about 0.15 less selective than the linear probe and tie within 0.03. **Q4:** the capital-letter label at layer 0 compresses 28.7 times, against 1.46 for the context label and 1.76 for the control task.
 **Q5:** the layer-2 difference of means has an effect near 1 nat, nine times its layer-6 effect and about a hundred times the random directions' 95th percentile.
 </details>
 
 ## What this quiz tested
 
-- **A held-out score is only as honest as the split** (Q1). Probes at the middle layers all give about the same balanced accuracy on held-out documents.
-- **Selection inflates, and it depends on the candidates** (Q2). Whether a real effect is among the candidates matters more than how many there are.
-- **Capacity memorises words** (Q3). Bigger probes are less selective, however wide.
-- **A surface label is nearly free to send** (Q4). It is the token, not a computation.
-- **Reading is not mattering, and where you remove a direction matters** (Q5). The same difference of means is nine times stronger at layer 2 than at layer 6.
+- **Check another split** (Q1). The spread at layer 9 exceeds the gap between layers 6 and 9 on the original split.
+- **Check who can win** (Q2). Shrinking the search also excludes Part 2's winner.
+- **Compare both tasks** (Q3). The two MLPs tie on selectivity across these training seeds.
+- **Distinguish accuracy from compression** (Q4). Even a correct guess costs bits when the probe is uncertain.
+- **Match the comparison** (Q5). To isolate the effect of layer, start by estimating both directions on the same documents.
 '''
 
 # ! CELL TYPE: markdown
@@ -2570,9 +2583,11 @@ END FILTERS
 How can both results be true? Explain the difference to the referee in one sentence before opening the answer.
 
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
-If you guessed near zero for the flag, look at the floor. Of the 30 other pairs, 27 score 1. All 16 high ratings are in GTP. The flag separates two groups with different means, yet it gives exactly the same score to a 1 and a 5 within GTP. Its correlation there is undefined.
+Look at rows 4 and 5 of `defsim.csv`. Both are GTP pairs. The first has a rating of 1 and the second a 5. The flag gives them identical scores, while NLI gives them 0.017 and 0.982.
+
+Of the 30 other pairs, 27 score 1. All 16 ratings of 4 or higher are in GTP. The flag separates two groups with different means, yet its correlation within GTP is undefined because it never changes there.
 
 Try `pearson_on(pairs["same_paper"], rating, gtp)`. You'll get `None` again. Within each of the 30 gold–prediction pairs, both definitions come from the same paper.
 
@@ -2598,7 +2613,9 @@ A probe predicts whether a bicycle is present. Every positive caption starts wit
 <details>
 <summary>Help - would shuffling images settle it?</summary>
 
-Keep “In this photo” and remove the bicycle from the same scene. Also try “Here we see” with the bicycle present. Cross both templates with both images for each new scene. A template reader gets both original cases right and both conflicts wrong. A bicycle reader can get all four right. A random shuffle may pair a bicycle with another bicycle.
+Keep “In this photo” and remove the bicycle from the same scene. Also try “Here we see” with the bicycle present. Cross both templates with both images for each new scene. Use the same neutral ending, such as “a quiet street”, in all four captions.
+
+A template reader gets both original cases right and both conflicts wrong. A bicycle reader can get all four right. A random shuffle may pair a bicycle with another bicycle.
 
 Keep every version of one scene together. Compare a caption-only rule with the probe on the conflicts, then swap just the bicycle and measure the change in the model's bicycle score. A probe win shows what you can read. A score change tests sensitivity to the image edit. To identify a path, intervene on that path and compare with a matched irrelevant edit.
 </details>
@@ -2622,9 +2639,9 @@ r'''
 Our quotation experiments use one model (GPT-2 Small), one context label, about 50,000 tokens from 400 prose documents, and one seed for most runs.
 
 - We did not show that GPT-2 has no linear quotation feature. The probe reads quotation state at 73% balanced accuracy, above the 58% of the embeddings, so some of it is there. We showed that accuracy alone, without a control, can't tell it apart from word memory.
-- The "inside" label counts straight quotation marks only. Curly quotes, nested quotations and a quotation cut off by the 128-token window are mislabelled.
+- The "inside" label counts standalone straight double-quote tokens. It misses curly quotes and marks joined to other punctuation in one token. A single missed mark can flip the label on every remaining token in the window.
 - A random direction is one null. A random direction that removes as much of the residual as the claimed one does (a variance-matched null) is a stricter one, and we didn't build it. We also don't know what the difference of means encodes: it may be the closing mark's own token identity.
-- The permutation null treats documents as interchangeable. Documents from the same website, or the same licence header, aren't, and a null that respects that would be wider.
+- The permutation null treats documents as interchangeable. A shared website or licence header can link documents. How would the null change if we kept related documents together?
 - The subspace-patching illusion is shown on a hand-built network where we know the answer. Whether GPT-2's patches are illusory is the open exercise below.
 '''
 
@@ -2639,9 +2656,9 @@ Makelov, Lange and Nanda (2023) found the illusion in a real model, on the indir
 A direction trained by gradient descent to make a patch restore the right name can do it through a dormant part of the activation, even though the direction is not where the model computes the answer. To reproduce it:
 
 1. Build IOI prompts and their corrupted versions (the two names swapped), as in 1.4.1, and pick a layer and position where patching the whole residual stream restores the answer.
-2. Train a single unit direction $v$ by gradient descent so that `patch_subspace(clean, corrupt, v)` at that layer and position maximises the logit difference. About a minute of GPU.
+2. Train a single unit direction $v$ by gradient descent so that `patch_subspace(clean, corrupt, v)` at that layer and position maximises the logit difference. Check recovery on fresh prompts.
 3. Split $v$ into its component in the span of the activations' top principal components over your prompts (where the activations vary) and the rest. Patch along each part alone, using the same function. Which part carries the effect?
-4. Compare with a direction you find by a causal method that doesn't optimise the patch (for example the difference of means between the two names' activations).
+4. Compare with a direction chosen independently of patch recovery, such as the difference of means between the two names' activations.
 
 What would count as the illusion? What would count as a real mechanism?
 '''
@@ -2653,7 +2670,7 @@ What would count as the illusion? What would count as a real mechanism?
 r'''
 ## Many neurons, many layers, many prompts
 
-Part 2 searched 3,072 neurons in one layer. Search every neuron in all 12 layers and the best of 36,864 is bigger still. How does the null's 95th percentile grow with the number of candidates?
+Part 2 searched 3,072 neurons in one layer. Search all 36,864 neurons across 12 layers on the same prompts and the largest $|d|$ can only stay the same or increase. What happens to the null's 95th percentile as the number of candidates grows?
 Compare a Bonferroni correction (divide 0.05 by the number of candidates) with the permutation null for the maximum, on this data, and decide which is stricter. 0.7 Foundations Toolkit, Part 5, builds both.
 '''
 
