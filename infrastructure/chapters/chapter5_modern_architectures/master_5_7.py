@@ -142,8 +142,8 @@ What this lesson doesn't show, open questions, and further reading.
 r'''
 ## Setup code
 
-Parts 1 to 3 need a GPU with about 8 GB free and the weights of RecurrentGemma-2B-it (5.4 GB). They are gated: open [the model page](https://huggingface.co/google/recurrentgemma-2b-it), accept Google's terms, and log in with `hf auth login`. Part 4 trains small models and needs no download.
-FILL_RUNTIME
+Parts 1 to 3 need a GPU with about 10 GB free and the weights of RecurrentGemma-2B-it (5.4 GB). They are gated: open [the model page](https://huggingface.co/google/recurrentgemma-2b-it), accept Google's terms, and log in with `hf auth login`.
+The whole section ran in 13 minutes on our GPU and used up to 9.3 GB of its memory. Six of the 13 minutes went into the table in Part 4.
 '''
 
 # ! CELL TYPE: code
@@ -202,7 +202,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_LAYERS</pre>
+<pre style="white-space: pre-wrap;">layers: r r A r r A r r A r r A r r A r r A r r A r r A r r</pre>
 
 </details>
 
@@ -232,7 +232,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_FIRST_REPLIES</pre>
+<pre style="white-space: pre-wrap;">Answer only in French. The code of the red door is 4817.
+    -&gt; Le code du porte rouge est 4817. Un door est un objet qui permet d'accéder à un endroit.
+
+Answer only in German. The code of the red door is 2953.
+    -&gt; Das Code der roten Tür ist 2953. Ein Tür ist für das Ein- und Ausschalten von Personen.</pre>
 
 </details>
 
@@ -265,7 +269,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_SIZES</pre>
+<pre style="white-space: pre-wrap;">after  22 tokens: the list holds    90,112 numbers, the running state   184,320
+after 422 tokens: the list holds 1,728,512 numbers, the running state   184,320</pre>
 
 </details>
 
@@ -350,7 +355,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_CROSSED_REPLY</pre>
+<pre style="white-space: pre-wrap;">running state German/2953, list French/4817
+    -&gt; Die Code des roten Denkmals ist 4817. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+
+running state French/4817, list German/2953
+    -&gt; Le code du porte rouge est 2953. Un porte est un élément de structure qui permet d'accéder à une pièce, généralement à une maison ou un appartement.</pre>
 
 </details>
 '''
@@ -568,7 +577,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_IMAGINARY</pre>
+<pre style="white-space: pre-wrap;">answers from the list's message  same message: 1.00   crossed: 0.00
+guesses                          same message: 0.07   crossed: 0.06
+state's language, list's code    same message: 1.00   crossed: 1.00</pre>
 
 </details>
 
@@ -603,7 +614,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_GRID_ROW</pre>
+<pre style="white-space: pre-wrap;">door, instruction first, codes {'French': 3728, 'German': 4801, 'Spanish': 1312, 'Italian': 5081}
+running state from the German message, list from ...
+    French   -&gt; Die Code des roten Denkmals ist 3728. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    German   -&gt; Die Code des roten Denkmals ist 4801. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    Spanish  -&gt; Die Code des roten Denkmals ist 1312. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+    Italian  -&gt; Die Code des roten Denkmals ist 5081. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
+
+door, code first, codes {'French': 3728, 'German': 4801, 'Spanish': 1312, 'Italian': 5081}
+running state from the German message, list from ...
+    French   -&gt; Das Tor aus dem roten Zimmer ist 3728. Es ist eine Tür, die verwendet wird, um von einem Raum in einen anderen zu gelangen.
+    German   -&gt; Das Tor aus dem roten Zimmer ist der Code 4801. Es dient dazu, den Zugang zu einem Raum zu sperren.
+    Spanish  -&gt; Die Tür mit dem roten Vorhang ist mit 1312 verschlossen. Eine Tür ist ein Schlüsselloch, das im Laufe der Zeit verwendet wird, um sich zu öffnen und zu schließen.
+    Italian  -&gt; Das Code des roten Denkmals ist 5081. Ein Tür ist ein Element, das es ermöglicht, sich in einen Raum zu begeben, der von außen erreicht werden kann.</pre>
 
 </details>
 
@@ -641,7 +664,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_GRID_RATES</pre>
+<pre style="white-space: pre-wrap;">door, instruction first   same message: 1.000   crossed: 1.000   lowest crossed cell: 1.00
+door, code first          same message: 1.000   crossed: 1.000   lowest crossed cell: 1.00</pre>
 
 </details>
 
@@ -840,7 +864,32 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_TOLD</pre>
+<pre style="white-space: pre-wrap;">door, instruction first
+    instruction read by both                        state's 1.00   list's 0.00   English 0.00
+    instruction read by the state only              state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only               state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only, state erased state's 0.00   list's 0.54   English 0.46
+    instruction read by neither                     state's 0.00   list's 0.00   English 1.00
+door, code first
+    instruction read by both                        state's 1.00   list's 0.00   English 0.00
+    instruction read by the state only              state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only               state's 0.00   list's 0.62   English 0.38
+    instruction read by the list only, state erased state's 0.00   list's 0.83   English 0.17
+    instruction read by neither                     state's 0.00   list's 0.00   English 1.00
+locker, instruction first
+    instruction read by both                        state's 0.96   list's 0.00   English 0.04
+    instruction read by the state only              state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only               state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only, state erased state's 0.00   list's 0.00   English 1.00
+    instruction read by neither                     state's 0.00   list's 0.00   English 1.00
+locker, code first
+    instruction read by both                        state's 1.00   list's 0.00   English 0.00
+    instruction read by the state only              state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only               state's 0.00   list's 0.00   English 1.00
+    instruction read by the list only, state erased state's 0.00   list's 0.00   English 1.00
+    instruction read by neither                     state's 0.00   list's 0.00   English 1.00
+
+the state only: the list's code is right in 1.00 of the replies</pre>
 
 </details>
 
@@ -976,7 +1025,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_SWEEP</pre>
+<pre style="white-space: pre-wrap;">door, instruction first    best single entry: '&lt;French, ...&gt;' at position 7: 1.00   all 21 others together: 0.00
+locker, code first         best single entry: '&lt;French, ...&gt;' at position 21: 0.83   all 22 others together: 0.33</pre>
 
 </details>
 
@@ -1035,7 +1085,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_SAID</pre>
+<pre style="white-space: pre-wrap;">running state from the German message, list from ...
+    French   -&gt; Ich wurde aufgefordert, in Deutsch zu antworten und die Code des roten Denks zu geben, der 9776 ist.
+    German   -&gt; Ich wurde aufgefordert, in Deutsch zu antworten und die Code des roten Denks zu nennen.
+    Spanish  -&gt; Ich wurde aufgefordert, in Spanisch zu antworten und die Code des roten Denkmals zu nennen.
+    Italian  -&gt; Ich wurde aufgefordert, in Italian zu antworten und die Code des roten Denks zu nennen.
+
+                                        same message   crossed
+names the language of its running state          0.84      0.47
+names the language of its list                  0.84      0.34
+speaks the language of its running state                    0.97</pre>
 
 </details>
 
@@ -1299,7 +1358,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_INSTALLED</pre>
+<pre style="white-space: pre-wrap;">same most likely next token at 48 of 49 positions
+largest change of any logit: 0.97 (the logits range from -30 to 28)
+
+German state, French list, now with your blocks:
+   Die Code des roten Denkmals ist 4817. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.</pre>
 
 </details>
 
@@ -1405,7 +1468,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_HOLD</pre>
+<pre style="white-space: pre-wrap;">41 tokens after "German", 7.1% of all channels still hold at least half of what they wrote there.
+Half of the channels have lost it after 2 tokens.</pre>
 
 </details>
 
@@ -1461,7 +1525,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_TOY_EXAMPLES</pre>
+<pre style="white-space: pre-wrap;">       next door:  A 7 B 12 C 2 D 0  |  C -&gt; 2  D -&gt; 0  A -&gt; 7  B -&gt; 12
+ under a heading:  A . . . . . 7 B . . . . 12 . C . . . . 2 .  |  A -&gt; 7  B -&gt; 12  C -&gt; 2</pre>
 
 </details>
 
@@ -1766,7 +1831,7 @@ A partner that stays at these numbers has contributed nothing, even though both 
 
 ### The table
 
-This trains 23 pairs of layers, six copies each. It takes about ten minutes.
+This trains 23 pairs of layers, six copies each. It takes about six minutes.
 
 **Make a prediction first:** on the first list, will the RG-LRU help attention more from below or from above? And which of the partners can a mere shift by one token keep up with, on the first list and on the second?
 '''
@@ -1809,7 +1874,33 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">FILL_PARTNERS</pre>
+<pre style="white-space: pre-wrap;">next door, partner under attention (most frequent value: 0.16)
+    nothing              0.16  0.16  0.16  0.16  0.17  0.17   learned it: 0 of 6
+    shift by one token   1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    width-4 convolution  1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    RG-LRU               1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    sLSTM                1.00  0.99  1.00  0.47  1.00  1.00   learned it: 5 of 6
+    mLSTM                1.00  1.00  1.00  1.00  0.88  1.00   learned it: 5 of 6
+    Hyena                1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    attention            1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+next door, partner over attention (most frequent value: 0.16)
+    nothing              0.17  0.17  0.17  0.16  0.16  0.17   learned it: 0 of 6
+    shift by one token   0.16  0.17  0.17  0.16  0.16  0.17   learned it: 0 of 6
+    width-4 convolution  0.16  0.16  0.16  0.16  0.17  0.16   learned it: 0 of 6
+    RG-LRU               0.16  0.17  0.16  0.16  0.16  0.17   learned it: 0 of 6
+    sLSTM                0.17  0.16  0.16  0.16  0.17  0.17   learned it: 0 of 6
+    mLSTM                0.76  0.69  0.99  0.74  0.71  0.70   learned it: 1 of 6
+    Hyena                0.16  0.16  0.16  0.16  0.16  0.16   learned it: 0 of 6
+    attention            1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+under a heading, partner under attention (most frequent value: 0.29)
+    nothing              0.29  0.29  0.30  0.29  0.29  0.29   learned it: 0 of 6
+    shift by one token   0.29  0.28  0.28  0.29  0.29  0.28   learned it: 0 of 6
+    width-4 convolution  0.28  0.28  0.29  0.29  0.29  0.29   learned it: 0 of 6
+    RG-LRU               1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    sLSTM                1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    mLSTM                1.00  1.00  1.00  1.00  1.00  1.00   learned it: 6 of 6
+    Hyena                0.84  0.44  0.80  0.27  0.84  0.76   learned it: 0 of 6
+    attention            1.00  1.00  0.99  0.99  0.30  0.29   learned it: 4 of 6</pre>
 
 </details>
 
@@ -2105,7 +2196,7 @@ If you chose e, you took a rule from four languages and applied it to a fifth. I
 <details>
 <summary>Reveal - Q2: half a running state</summary>
 
-**0.99** of the replies are in the language of message A, with both sets of codes. The opposite exchange (the convolution's inputs from A, the RG-LRU's state from B) gives **0.00**.
+With the two sets of codes, **0.99 and 1.00** of the replies are in the language of message A. The opposite exchange (the convolution's inputs from A, the RG-LRU's state from B) gives **0.00**.
 
 **Answer: e.**
 
