@@ -3236,7 +3236,8 @@ If you put C lowest, you took Part 4's red blob to mean that the rule breaks whe
 A joint that starts further away takes one full action, 0.6 radians, and then hovers at whatever is left. So a joint ends inside the tolerance if it starts within 0.15 of the goal, or between 0.45 and 0.75 away.
 Our offsets are spread evenly up to 0.8 radians, with at least one joint 0.3 or more away. Then both joints do that on about a third of the problems.
 
-That's an approximation. It takes every reading as exact and forgets that the joints have limits. Problem by problem it isn't reliable: for the 120 problems here it predicts 32 successes, the run has 40, and the two disagree on 26 problems. For exactly these problems it says 0.27, which is just inside c; for problems of this kind in general it says about a third, which is d. If you worked out the third, you had the right idea. If you got to c this way, you were close.
+That's an approximation. It takes every reading as exact and forgets that the joints have limits. Problem by problem it isn't reliable: for the 120 problems here it predicts 32 successes, the run has 40, and the two disagree on 26 problems.
+For exactly these problems it says 0.27, which is just inside c; for problems of this kind in general it says about a third, which is d. If you worked out the third, you had the right idea. If you got to c this way, you were close.
 
 If you chose e, you trusted feedback to repair any wrong gain. Given enough steps it does, up to a gain just below 2, but these ten steps are already too few at 1.9, where the rule solves 0.81. If you chose a, you expected the arm to run away. It hovers instead.
 
