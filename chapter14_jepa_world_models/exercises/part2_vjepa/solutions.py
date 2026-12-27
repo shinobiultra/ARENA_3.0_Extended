@@ -29,6 +29,7 @@ if str(root_dir) not in sys.path:
 from chapter14_jepa_world_models.exercises.part2_vjepa import tests, utils
 
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
+t.set_float32_matmul_precision("high")  # faster on recent GPUs
 if MAIN:
     plt.style.use("seaborn-v0_8-white")
 
@@ -863,26 +864,31 @@ if MAIN:
     print("contrast of the small predictor trained on what will be seen, for three training seeds")
     for where, contrasts in small_contrast.items():
         print(f"  ball {where:9s} {np.mean(contrasts):+.3f}   ({', '.join(f'{x:+.3f}' for x in contrasts)})")
-    q5_values = [0.0]
+    big_constant = [train_and_watch("batch", seed, eps=1.0) for seed in range(3)]
+    final_ratio = {name: [curve[-1][1] / curve[-1][2] for curve in runs] for name, runs in {**curves, "batch, constant 1": big_constant}.items()}
+    print("small V-JEPA after 2000 steps, for three seeds: loss / lazy loss")
+    for name, ratios in final_ratio.items():
+        print(f"  {name:18s} {np.mean(ratios):.2f}   ({', '.join(f'{x:.2f}' for x in ratios)})")
+    print(f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end")
     # The written key must match what these runs produced.
     EDGES = {
         "Q1": [-0.01, 0.01, 0.02, 0.03],
         "Q2": [-0.01, 0.01, 0.02, 0.03],
         "Q3": [-0.03, -0.01, 0.01, 0.03],
         "Q4": [0.1, 0.3, 0.5, 0.7],
-        "Q5": [0.1, 0.3, 0.5, 0.7],
+        "Q5": [0.3, 0.6, 1.0, 2.0],
     }
-    quiz_values = {"Q1": speed_per_set["a digit"], "Q2": speed_per_set["one slice"], "Q3": speed_per_set["frames swapped"], "Q4": small_contrast["in front"], "Q5": q5_values}
+    quiz_values = {"Q1": speed_per_set["a digit"], "Q2": speed_per_set["one slice"], "Q3": speed_per_set["frames swapped"], "Q4": small_contrast["in front"], "Q5": final_ratio["batch, constant 1"]}
     utils.plot_quiz_runs(
         {
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
             "Q2: one look": {"4 slices": speed_per_set["the lesson's ball"], "2 slices": speed_per_set["two slices"], "*1 slice": speed_per_set["one slice"]},
             "Q3: frames swapped": {"in order": speed_per_set["the lesson's ball"], "*swapped": speed_per_set["frames swapped"]},
             "Q4: small predictor, ball in front": {"V-JEPA 2,\nin front": [bar_results["in front of the bar"]["contrast"][0]], "small,\nbehind": small_contrast["behind"], "*small,\nin front": small_contrast["in front"]},
-            "Q5: to do": {"*new": q5_values},
+            "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
         },
         EDGES,
-        ylabels=["predicted speed", "predicted speed", "predicted speed", "path contrast", "to do"],
+        ylabels=["predicted speed", "predicted speed", "predicted speed", "path contrast", "loss / lazy loss"],
     )
     plt.show()
     for name, values in quiz_values.items():
