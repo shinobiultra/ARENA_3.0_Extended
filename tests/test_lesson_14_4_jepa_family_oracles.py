@@ -86,6 +86,8 @@ CASES = [
             ('if self.teacher_kind == "ema":', 'if self.teacher_kind in ("ema", "frozen"):'),
             ("(1 - F.cosine_similarity(prediction, target, dim=-1)).mean()", "(-F.cosine_similarity(prediction, target, dim=-1)).mean()"),
             ("self.teacher = encoder", "self.teacher = copy.deepcopy(encoder)"),
+            ("(1 - F.cosine_similarity(prediction, target, dim=-1)).mean()", "(1 - F.cosine_similarity(prediction, target)).mean()"),
+            ("self.teacher(*inputs)", "self.teacher(inputs[0])"),
             ("for p in self.teacher.parameters():\n                p.requires_grad_(False)", "pass"),
             ('return ((prediction - target) ** 2).mean()', "return (prediction - target).abs().mean()"),
         ],
@@ -106,6 +108,7 @@ CASES = [
             ("t.arange(160, device=freq1.device) / 160", "t.arange(160, device=freq1.device)"),
             ("t.arange(160, device=freq1.device) / 160", "t.linspace(0, 1, 160, device=freq1.device)"),
             ("2 * math.pi * f", "math.pi * f"),
+            ("t.arange(160, device=freq1.device)", "t.arange(160)"),
         ],
     ),
     (
@@ -122,7 +125,7 @@ CASES = [
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
-    ("test_leftmost_velocity", "leftmost_velocity", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)")]),
+    ("test_pixel_reading", "pixel_reading", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)")]),
     ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()"), ("base + shift", "base + shift.mean((1, 2), keepdim=True)"), ("flow[:, 1] * 2 / h", "flow[:, 1].detach() * 2 / h")]),
     ("test_one_frame_guess", "one_frame_guess", [("t.where(moment > 0, 1, -1)", "t.where(moment > 0, -1, 1)"), ("(frame[:, 0] * x * y)", "(frame[:, 0] * x)"), ("x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5", "x = t.arange(64, device=frame.device, dtype=frame.dtype)")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
@@ -133,6 +136,7 @@ CASES = [
             ("difference = errors_a - errors_b", "difference = errors_b - errors_a"),
             ("difference[rng.integers(0, len(difference), len(difference))].mean()", "(errors_a[rng.integers(0, len(difference), len(difference))] - errors_b[rng.integers(0, len(difference), len(difference))]).mean()"),
             ("[2.5, 97.5]", "[16, 84]"),
+            ("[2.5, 97.5]", "[5, 95]"),
         ],
     ),
 ]
@@ -266,7 +270,7 @@ def _llm_by_norms(lm_loss, text_embedding, code_embedding, weight):
     [
         ("test_random_patch_masks", _masks_by_shuffle),
         ("test_time_views", _views_by_loop),
-        ("test_leftmost_velocity", _velocity_by_centroid),
+        ("test_pixel_reading", _velocity_by_centroid),
         ("test_fit_linear_map", _linear_map_by_lstsq),
         ("test_paired_difference", _paired_by_index_matrix),
         ("test_latent_map", _latent_map_by_eigh),

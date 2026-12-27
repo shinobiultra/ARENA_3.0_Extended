@@ -36,15 +36,19 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is one of the inputs of this lesson: 160 numbers, the sum of a slow wave, a fast wave and noise. Nobody tells a network which waves went into it.
+**Nobody told this network that a frequency exists.** It was given series like the one below, 160 numbers each, and nothing else: no labels, no factors.
 
 <img src="media/series_examples.png" width="900">
 
-We hide most of such a series and train a network to **predict, in a space of its own learned features**, the hidden pieces from the visible ones. That is the recipe of a JEPA (joint-embedding predictive architecture). What will the network's features keep?
+It learned by hiding most of a series and **predicting, in a space of its own learned features**, the hidden pieces from the visible ones. That is the recipe of a JEPA (joint-embedding predictive architecture). Afterwards, each held-out series is one dot, placed by the features the network gave it:
 
-1. **Both waves**, because both are needed to say what a hidden piece looks like;
-2. **one of them**, and then which, and why?
-3. **neither**: a shortcut, or a constant that is trivially easy to predict.
+<img src="media/riddle.png" width="420">
+
+The dots fall on a curve, and the colour runs along it. The colour is one of the numbers we used to generate each series, which the network never saw. **Which number, and why that one?**
+
+1. the frequency of the **slow** wave;
+2. the frequency of the **fast** wave;
+3. **neither**: a phase, how loud a wave is, or the noise.
 
 Then the same question for video, where the network learns by predicting **where pixels go** instead of features (MC-JEPA, which the paper also counts as a JEPA). Can a network trained only on single digits see two digits that move in opposite directions, so that the picture as a whole doesn't move at all?
 
@@ -276,7 +280,7 @@ r'''
 
 Fill in the four places:
 
-- `__init__`: build the teacher for each setting. An EMA or frozen teacher gets `requires_grad_(False)` on every parameter. An unknown teacher name is a `ValueError`;
+- `__init__`: build the teacher for each setting and keep it as `self.teacher`. An EMA or frozen teacher gets `requires_grad_(False)` on every parameter. An unknown teacher name is a `ValueError`;
 - `target(*inputs)`: the teacher's output (pass every argument on to the teacher). For `"ema"` and `"frozen"` it carries no gradient; for `"shared"` it does;
 - `distance(prediction, target)`: the L1, L2 or 1 - cosine distance, as a scalar mean. An unknown loss name is a `ValueError`;
 - `update_teacher()`: an EMA step (`update_target_encoder`) for `"ema"` (reading `self.momentum` when it is called), and nothing for the others.
@@ -683,12 +687,19 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Compute the JEPA loss for one batch of patches `(batch, n_patches, patch_dim)` with `visible` and `hidden` index tensors:
+Compute the JEPA loss for one batch of patches `(batch, n_patches, patch_dim)` with `visible` and `hidden` index tensors. The core gives you three pieces:
 
-1. the context encoder runs on the visible patches (`core.encoder(gather(patches, visible), visible)`), and the predictor turns its output into guesses for the hidden positions (`core.predictor(context, visible, hidden)`);
-2. the teacher produces the target: `core.target(...)` of the **whole** `patches` when `teacher_sees="all"`, or of `patches` with the hidden patches multiplied by zero when `teacher_sees="visible"`. Select the hidden positions of its output.
-   With `teacher_sees="hidden"` (the paper's choice) the teacher reads **only** the hidden patches and is told their positions, `core.target(gather(patches, hidden), hidden)`, so there is nothing to select.
-   In all three cases, layer-normalise the target over the last dimension;
+- `core.encoder(patches, positions)` encodes patches and is told where in the series they came from;
+- `core.predictor(context, context_positions, wanted_positions)` turns encoded context into guesses for the wanted positions;
+- `core.target(patches, positions=None)` is the teacher; without positions it takes a whole series.
+
+The student may use the visible patches only. `teacher_sees` says what the teacher reads for the target:
+
+1. `"all"`: the whole series, of which you keep the hidden positions of the output;
+2. `"visible"`: the whole series with the hidden patches multiplied by zero, and again you keep the hidden positions;
+3. `"hidden"` (the paper's choice): the hidden patches only, so there is nothing to select.
+
+In all three cases, layer-normalise the target over the last dimension;
 3. return `core.distance(prediction, target)`.
 '''
 
@@ -836,7 +847,7 @@ r'''
 > ```
 
 Before any probe, look at the representation itself. Each held-out series is one point in the encoder's 64-dimensional output space. Project the cloud onto its two directions of largest variance (the first two principal components) so that you can draw it.
-Return the coordinates `(n, 2)`, largest variance first, and the **share** of the total variance each of the two directions holds.
+`features` is a **NumPy** array `(n, d)`, and so are both results. Return the coordinates `(n, 2)`, largest variance first, and the **share** of the total variance each of the two directions holds.
 '''
 
 # ! CELL TYPE: code
@@ -877,8 +888,8 @@ Centre first, then `np.linalg.svd`: the rows of `Vt` are the directions, in orde
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** you will see the trained encoder's map of 3,500 series it was never told anything about, coloured by each series' slow frequency, then the same dots coloured by the fast frequency, then the untrained network's map.
-Draw the three on paper. A blob, separate clusters, or some other shape? Which colouring will look ordered?
+**Make a prediction first:** you have seen the shape at the top of the lesson. Now you will see those dots coloured by each series' slow frequency, then by its fast frequency, then the untrained network's map.
+Which colouring will look ordered, and what will the untrained network's cloud look like?
 A fourth panel uses no network at all: the two directions in which the series' Fourier magnitudes vary most. How different from the trained encoder's map will it be?
 '''
 
@@ -928,16 +939,26 @@ What training did is find it without being told that waves or frequencies exist.
 </details>
 '''
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+utils.plot_riddle(seed_maps[0]["coords"], slow_frequency[:, 0])  # the picture that opens the lesson
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/riddle.png" width="420">
+'''
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Now the numbers, with the probe, for the trained encoder and its three controls:
-
-- a **shuffled-pair twin**: the teacher reads *another* series, so its targets say nothing about the visible patches;
-- a **collapsed twin**: the teacher is the encoder itself, with the gradient flowing through the target (`teacher="shared"`);
-- a **random encoder**: the same network, never trained.
+Now the numbers, with the probe, for the trained encoder and its three controls.
 
 And two readings that use no network. A probe on the Fourier magnitudes of the raw series, and a probe on **one number** per series: where the Fourier magnitude peaks, among 1 to 11 cycles.
 '''
@@ -995,9 +1016,9 @@ The phase is read poorly too (0.441 for the trained encoder, 0.570 for the rando
 r'''
 ## Turn the picture around
 
-In our series the slow wave has an amplitude between 0.7 and 1.3 and the fast one between 0.3 and 0.8: the slow wave is also the **louder** one. Change nothing but that. Give the slow wave the small amplitudes and the fast wave the large ones, generate new series, and train the same TS-JEPA on them.
+In our series the slow wave's amplitude is drawn between 0.7 and 1.3 and the fast wave's between 0.3 and 0.8. Exchange those two ranges and change nothing else: generate new series and train the same TS-JEPA on them.
 
-**Make a prediction first:** which frequency will order the map now? Still the slow one (the encoder prefers slow things), the fast one (it keeps what is loud), or both?
+**Make a prediction first:** which frequency will order the map now? The slow one as before, the fast one, both, or neither? Say what about a wave you think decides it.
 '''
 
 # ! CELL TYPE: code
@@ -1130,7 +1151,7 @@ MC-JEPA (Bardes et al., 2023) trains one encoder to carry both, with two objecti
 - a **content branch** looks at two differently distorted views of the same picture and is trained to give them the same embedding, with VICReg's variance and covariance terms stopping the embedding from becoming a constant.
 
 There is no EMA teacher and no mask: this is the member of the family that gets its learning signal from motion and from invariance, and whose "prediction" is the flow.
-Be clear about what this breaks: nothing in this world predicts in latent space, and it does not use your `JEPACore`. The recipe you have used so far does not describe it; what it shares with the other two worlds is the question, and the name its paper gave it.
+Be clear about what this breaks: nothing in this world predicts in latent space, and it does not use your `JEPACore`. The recipe you have used so far does not describe it; what it shares with the time series is the question, and the name its paper gave it.
 
 Our clips are two frames of one MNIST digit, enlarged to 28 by 28 pixels' worth of a 64 by 64 canvas, moving at a constant velocity between $-5$ and $+5$ pixels per frame in each direction, sub-pixel positions included. This renderer is the Moving MNIST of [14.2], with the digit's label kept.
 '''
@@ -1258,7 +1279,7 @@ Together these do the work that EMA and stop-gradient did in I-JEPA: they keep t
 # ! TAGS: []
 
 r'''
-The loss is given: `25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)`, as defined above, with the variance and the covariance divided by $n - 1$. It is not an exercise here because, as you will see, removing its variance and covariance terms changes little in this world.
+The loss is given: `25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)`, as defined above, with the variance and the covariance divided by $n - 1$. It is not an exercise here. Its variance and covariance terms are there to stop collapse, and one of the twins below drops them so that you can see what they do in this world.
 '''
 
 # ! CELL TYPE: code
@@ -1593,6 +1614,7 @@ Digit A starts at x = 18 and digit B at x = 46, both at y = 32 (the vertical coo
 The models are MC-JEPA, its twins, the random encoder, and one more control: **flow loss only, shuffled pairs**, a network trained on nothing but warping one digit's picture onto a *different* digit's.
 For MC-JEPA, that last control and the random encoder, what do you expect the flow on A's pixels and on B's pixels to be, in each condition: two opposite motions (-4 and +4), or about the same on both (0, the average)?
 Write down in particular what you expect from the control that never saw a digit move.
+The table's last row is not a network: it is the best that **one shift and one slope** for the whole picture (vertical velocity changing steadily from left to right) could do if it were handed the truth.
 Then run the cell. The truth is always -4 and +4, so a model that sees only "the picture as a whole" has error 4 on every digit.
 '''
 
@@ -1855,15 +1877,14 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-MC-JEPA's score on the three digits looks like tracking. Before believing it, find what the test gives away. Write `leftmost_velocity(clips)`, which looks only at the pixels, with no network, and returns for each clip the vertical velocity (`-4.0` up, `+4.0` down) of the **leftmost** digit.
-Then think about what you know about the other two.
+MC-JEPA's score on the three digits looks like tracking. Before believing it, find what the test gives away. Write `pixel_reading(clips)`, which looks only at the pixels, with no network, and returns for each clip the vertical velocity (`-4.0` up, `+4.0` down) of the **leftmost** digit.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def leftmost_velocity(clips):
+def pixel_reading(clips):
     """The vertical velocity (-4.0 or +4.0 pixels) of the leftmost digit in each two-frame clip (n, 2, 1, 64, 64), from the pixels alone. `(n,)`"""
     # EXERCISE
     # raise NotImplementedError()
@@ -1877,7 +1898,7 @@ def leftmost_velocity(clips):
 
 # HIDE
 if MAIN:
-    tests.test_leftmost_velocity(leftmost_velocity)
+    tests.test_pixel_reading(pixel_reading)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1903,7 +1924,7 @@ Every clip was up, down, up or down, up, down. Once you know the first digit, yo
 # ! TAGS: []
 
 r'''
-**The shortcut, and the test that closes it.** Both sets of clips used only two of the eight possible direction patterns, so one digit gives away the other two. The repair is to choose every digit's direction **on its own**.
+**The shortcut, and the test that closes it.** The three-digit clips used only two of the eight possible direction patterns, so one digit gives away the other two. The repair is to choose every digit's direction **on its own**.
 '''
 
 # ! CELL TYPE: markdown
@@ -1944,11 +1965,17 @@ So a share of 75% would be no evidence against a shear, and the error in pixels 
 directions = t.Generator(device).manual_seed(6002)
 velocities3 = t.randint(0, 2, (n_pairs, 3), device=device, generator=directions) * 8 - 4  # each digit up or down on its own
 mixed_clips = utils.rolled_clips(digit_sets, columns, velocities3, shifts3)
-test_sets = {"two patterns": (up_down_up, np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))), "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float))}
+forward = np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))
+test_sets = {
+    "up-down-up only": (up_down_up, forward),
+    "two patterns": (t.cat([up_down_up, up_down_up.flip(1)]), np.concatenate([forward, -forward])),  # the clips, and the same clips backwards
+    "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float)),
+}
 shortcut_rows = {}
 for label, (clips, truth) in test_sets.items():
     answers = {name: digit_flows(model, clips, 3) for name, model in counter_models.items()}
-    answers["your shortcut (no network)"] = leftmost_velocity(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+    answers["your shortcut (no network)"] = pixel_reading(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+    answers["constant: up, down, up (never looks)"] = np.tile([-4.0, 4.0, -4.0], (len(clips), 1))
     position = np.arange(3)
     answers["one shift and one slope, handed the truth"] = np.polyval(np.polyfit(position, truth.T, 1), position[:, None]).T
     for name, answer in answers.items():
@@ -1961,15 +1988,19 @@ display(pd.DataFrame(shortcut_rows).T.round(2))
 # ! TAGS: []
 
 r'''
-**Why did your few lines, with no network, win on one set of clips and not on the other?**
+**One row never looked at a single pixel. Where does it score 100%, and what does that say about those clips? And why do your few lines win on two of the three sets and not on the third?**
 
 <details><summary>Answer</summary>
 
-On the clips with two patterns your few lines beat every network: 100% against MC-JEPA's 85%, because with the answer to one digit they have all three. On the clips where each digit chooses for itself they know nothing about the other two and get all three right on 27% of the clips, about the 25% you derived.
-MC-JEPA gets 93% there. Its flow has no pattern to lean on, since it was trained on single digits; guessing all three at random gets 12.5%.
+**A test with a leak in it.** On the first set every clip has the same answer, so a constant scores **100%**: a score there says nothing about seeing. Playing the clips backwards as well takes the constant down to 50%.
+It doesn't touch your few lines, which still get **100%**, against MC-JEPA's 86%, because with the answer to one digit they have all three: two patterns still leak.
+On the clips where each digit chooses for itself your lines know nothing about the other two and get all three right on 27% of the clips, about the 25% you derived, and the constant gets about 12.5%.
+MC-JEPA gets 93% there. Its flow has no pattern to lean on, since it was trained on single digits.
+
+The random encoder's 13% there is not skill either. Its flow is a few hundredths of a pixel and points up on every digit of every clip, and the score asks only for the sign: so it is right exactly on the clips where all three digits go up, one in eight.
 
 Compare the last row. A shear handed the truth gets every sign right except for up, down, up and down, up, down, so its share of clips is high (73%), with a speed error of 1.80 pixels. MC-JEPA beats it on directions and not on speed (1.99 pixels): it underestimates how fast each digit moves.
-**The habit to keep:** before crediting a model with a skill, try to pass the test without it.
+**The habit to keep:** before crediting a model with a skill, try to pass the test without it, and ask what a constant would score.
 
 </details>
 '''
@@ -2148,39 +2179,24 @@ for row, features in {"time series": ts_features, "video: content branch": {n: c
         collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                               "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
                               "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
-display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
+display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3).fillna("-"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Did each twin that was free to collapse do so?** The last two columns are a new check: the same ridge probe without standardising each feature, once on the features exactly as they are, and once with **one common scale** (every feature divided by the same number, so that their sizes relative to each other survive).
+**Did each twin that was free to collapse do so?** Decide from the table before you open the answer. The last two columns are a new check: the same ridge probe without standardising each feature, once on the features exactly as they are, and once with **one common scale** (every feature divided by the same number, so that their sizes relative to each other survive).
+
+<details><summary>Answer</summary>
 
 - **Time series: in scale, yes; in content, not entirely.** A feature spread of 0.000 against 0.441. On the raw features its error is 0.999, but with one common scale it is 0.303, as with standardising.
   So the raw-scale failure does not show that the information is gone. The features are tiny, and a ridge penalty that is small for features of size 1 is crushing for features a thousand times smaller. What a downstream layer can use depends on the scale it expects.
 - **Video: barely.** The content branch's spread drops from 0.053 to 0.016, and the motion branch, which the variance terms never touched, is as good as before.
-'''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
+Two cells that look like faults. A dash means "not run": the raw-scale check needs one factor to read, and we run it for the time series only. And the random encoder's content spread of 0.000 is real: an untrained convolutional net averaged over a mostly black picture gives almost the same 64 numbers for every digit (they vary by less than 0.0001).
 
-metrics = {row: "normalised probe error" for row in signature}
-native = [
-    "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden | teacher sees all (paper: hidden only)",
-    "MC-JEPA: no teacher | flow + VICReg | no mask",
-]
-video = "video: speed and direction"  # its twin lost VICReg's variance terms and did not collapse, so name it for what was done
-signature[video] = {("no variance terms" if name == "collapsed twin" else name): error for name, error in signature[video].items()}
-utils.plot_signature(signature, dict(zip(signature, native)), metrics)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/signature.png" width="1100">
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2197,10 +2213,10 @@ The hidden part of a series can only be predicted from *that* series, so a teach
 Measuring a displacement can be learned by warping any picture onto any other: the flow objective rewards finding where ink went, whether or not the two frames show the same digit, and the network trained on mismatched pairs for the flow alone gets both opposite motions right on 66% of the clips, where guessing gives 25%.
 So a shuffled-pair control tests the *relation between the views* only where the objective needs that relation.
 
-Three more things to see in the figure (each panel has its own scale, so compare bars inside a panel):
+Three more things to see in the numbers of Parts 2 and 3:
 
 1. **Both trained encoders are far below their random encoders**: frequency 0.007 against 0.125, velocity 0.006 against 0.729.
-2. **The black bar is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), and the centroid shift gives the velocity exactly (the trained encoder: 0.006). Neither trained encoder is ahead of what somebody who knows the data computes without a network.
+2. **The reading with no network is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), and the centroid shift gives the velocity exactly (the trained encoder: 0.006). Neither trained encoder is ahead of what somebody who knows the data computes without a network.
 3. **The twins free to collapse differ.** Time series: collapsed in spread. Video: without the variance terms nothing collapsed, because the flow loss holds the features up.
 
 | claim | the experiment behind it |
@@ -2247,8 +2263,14 @@ print(f"frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}
 # ! TAGS: []
 
 r'''
+**A frozen, random teacher sounds useless. Compare the frequency error with the default's and with the random encoder's: did the encoder learn anything?**
+
+<details><summary>Answer</summary>
+
 With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, about twice the 0.007 of the default and far below the 0.125 of a random encoder.
 A target that is a random function of the input is enough to learn from, as long as the encoder has to predict it from *other* patches.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2264,7 +2286,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built one core, two instances of it and a motion model, and probed each against its controls. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+You've built one core, an instance of it and a motion model, and probed each against its controls. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
@@ -3356,7 +3378,7 @@ Three small instances: two built on your `JEPACore` (time series, and sound in t
 - **That a network was needed.** In every world here a simple reading of the input does about as well as, or not far behind, the trained encoder. What training did without labels is *find* the factor, not reach an accuracy nothing else can.
 - **That a probe means "used".** A linear probe finds what a linear map can read.
   The collapsed twin shows that a probe's answer can depend on the scale of the features, and the random encoder shows that it can be low because the *architecture* already carries the factor.
-- **Much about other seeds.** The signature table is one seed per cell. The map, the levers and the quiz use more than one, and show how much to trust differences of a given size.
+- **Much about other seeds.** The paired table is one seed per encoder. The map, the levers and the quiz use more than one, and show how much to trust differences of a given size.
 - **That trained models at full size behave the same way.** We have not checked whether a large JEPA keeps the louder of two structures, or whether a shortcut like yours hides in a video benchmark. [14.2] works with a trained V-JEPA 2, where you can ask.
 - **What happens at scale.** Whether an EMA teacher or a frozen one, an L1 or an L2, is better for a given modality is decided by experiments the papers ran at a scale we can't.
 

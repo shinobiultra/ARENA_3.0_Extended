@@ -39,6 +39,19 @@ def test_jepa_core(core_class: Callable):
         core = core_class(_identity_model(2), _identity_model(2), teacher="ema", loss=kind)
         got = core.distance(p, q).item()
         assert abs(got - expected) < 1e-6, f'loss="{kind}": expected {expected}, got {got}'
+    # latents usually have shape (batch, tokens, d): the cosine is taken along d, the last dimension
+    p3, q3 = t.randn(2, 3, 4), t.randn(2, 3, 4)
+    got = core_class(_identity_model(4), _identity_model(4), loss="cos").distance(p3, q3).item()
+    want = (1 - F.cosine_similarity(p3, q3, dim=-1)).mean().item()
+    assert abs(got - want) < 1e-6, f'loss="cos" on (batch, tokens, d): expected {want:.4f}, got {got:.4f}. Compare the vectors along the last dimension'
+
+    class TwoInputs(nn.Module):
+        def forward(self, x, positions):
+            return x + positions
+
+    core = core_class(TwoInputs(), _identity_model(2), teacher="ema")
+    x2, positions = t.randn(3, 2), t.randn(3, 2)
+    t.testing.assert_close(core.target(x2, positions), x2 + positions, msg="target(*inputs) must pass every argument on to the teacher")
     try:
         core_class(_identity_model(2), _identity_model(2), loss="huber").distance(p, q)
     except ValueError:
@@ -141,6 +154,8 @@ def test_time_views(fn: Callable):
                 f"Series {i}, sample {k}: expected {float(expected):.4f}, got {float(out[i, k // 16, k % 16]):.4f}. "
                 "The series is 160 samples long and lasts one unit of time, so frequencies count cycles per series."
             )
+    on_meta = fn(*[x.to("meta") for x in (f1, p1, a1, f2, p2, a2)])  # stands in for a GPU: everything you create must be on the factors' device
+    assert on_meta.device.type == "meta", "Build the times on the device of the factors (`device=freq1.device`)"
     passed("test_time_views")
 
 
@@ -253,7 +268,7 @@ def test_one_frame_guess(fn: Callable):
     passed("test_one_frame_guess")
 
 
-def test_leftmost_velocity(fn: Callable):
+def test_pixel_reading(fn: Callable):
     generator = t.Generator().manual_seed(0)
     picture = t.zeros(6, 1, 64, 64)
     picture[:, 0, 2:20, 3:14] = t.rand(6, 18, 11, generator=generator)  # the leftmost digit, near the top so that rolling up wraps round
@@ -264,7 +279,7 @@ def test_leftmost_velocity(fn: Callable):
     out = fn(t.stack([picture + others, second], 1))
     assert out.shape == (6,), f"One velocity per clip: expected shape (6,), got {tuple(out.shape)}"
     assert out.tolist() == truth.tolist(), f"Return -4.0 where the leftmost digit moved up and +4.0 where it moved down; got {out.tolist()}, expected {truth.tolist()}"
-    passed("test_leftmost_velocity")
+    passed("test_pixel_reading")
 
 
 def test_warp(fn: Callable):
@@ -340,7 +355,7 @@ def test_paired_difference(fn: Callable):
     assert low < mean < high, "The mean lies inside its interval"
     assert abs(mean - (a2 - b2).mean()) < 1e-9
     standard_error = (a2 - b2).std() / np.sqrt(500)
-    assert 3.0 * standard_error < high - low < 5.0 * standard_error, f"A 95% interval is about 3.9 standard errors wide ({3.92 * standard_error:.3f} here); got {high - low:.3f}"
+    assert 3.6 * standard_error < high - low < 4.3 * standard_error, f"A 95% interval is about 3.9 standard errors wide ({3.92 * standard_error:.3f} here); got {high - low:.3f}"
     flipped = fn(b2, a2)
     assert abs(flipped[0] + mean) < 1e-9, "The sign: a minus b, so swapping the arguments swaps the sign"
     passed("test_paired_difference")

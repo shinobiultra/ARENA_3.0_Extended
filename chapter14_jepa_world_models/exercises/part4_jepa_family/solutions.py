@@ -299,6 +299,11 @@ if MAIN:
 # %%
 
 if MAIN:
+    utils.plot_riddle(seed_maps[0]["coords"], slow_frequency[:, 0])  # the picture that opens the lesson
+
+# %%
+
+if MAIN:
     ts_rows = []
     for name, features in ts_features.items():
         ts_rows.append({
@@ -683,7 +688,7 @@ if MAIN:
 
 # %%
 
-def leftmost_velocity(clips):
+def pixel_reading(clips):
     """The vertical velocity (-4.0 or +4.0 pixels) of the leftmost digit in each two-frame clip (n, 2, 1, 64, 64), from the pixels alone. `(n,)`"""
     first, second = clips[:, 0, 0, :, :16], clips[:, 1, 0, :, :16]  # only the leftmost digit lives in these columns
     errors = t.stack([((t.roll(first, velocity, dims=1) - second) ** 2).sum((1, 2)) for velocity in (-4, 4)], dim=1)
@@ -691,7 +696,7 @@ def leftmost_velocity(clips):
 
 
 if MAIN:
-    tests.test_leftmost_velocity(leftmost_velocity)
+    tests.test_pixel_reading(pixel_reading)
 
 # %%
 
@@ -699,11 +704,17 @@ if MAIN:
     directions = t.Generator(device).manual_seed(6002)
     velocities3 = t.randint(0, 2, (n_pairs, 3), device=device, generator=directions) * 8 - 4  # each digit up or down on its own
     mixed_clips = utils.rolled_clips(digit_sets, columns, velocities3, shifts3)
-    test_sets = {"two patterns": (up_down_up, np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))), "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float))}
+    forward = np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))
+    test_sets = {
+        "up-down-up only": (up_down_up, forward),
+        "two patterns": (t.cat([up_down_up, up_down_up.flip(1)]), np.concatenate([forward, -forward])),  # the clips, and the same clips backwards
+        "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float)),
+    }
     shortcut_rows = {}
     for label, (clips, truth) in test_sets.items():
         answers = {name: digit_flows(model, clips, 3) for name, model in counter_models.items()}
-        answers["your shortcut (no network)"] = leftmost_velocity(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+        answers["your shortcut (no network)"] = pixel_reading(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+        answers["constant: up, down, up (never looks)"] = np.tile([-4.0, 4.0, -4.0], (len(clips), 1))
         position = np.arange(3)
         answers["one shift and one slope, handed the truth"] = np.polyval(np.polyfit(position, truth.T, 1), position[:, None]).T
         for name, answer in answers.items():
@@ -768,19 +779,7 @@ if MAIN:
             collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                                   "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
                                   "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
-    display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
-
-# %%
-
-if MAIN:
-    metrics = {row: "normalised probe error" for row in signature}
-    native = [
-        "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden | teacher sees all (paper: hidden only)",
-        "MC-JEPA: no teacher | flow + VICReg | no mask",
-    ]
-    video = "video: speed and direction"  # its twin lost VICReg's variance terms and did not collapse, so name it for what was done
-    signature[video] = {("no variance terms" if name == "collapsed twin" else name): error for name, error in signature[video].items()}
-    utils.plot_signature(signature, dict(zip(signature, native)), metrics)
+    display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3).fillna("-"))
 
 # %%
 

@@ -433,6 +433,14 @@ def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trai
     plt.show()
 
 
+def plot_riddle(coords: np.ndarray, colour: np.ndarray) -> None:
+    """The trained map with no labels and no colour bar: the picture that opens the lesson."""
+    fig, ax = plt.subplots(figsize=(4.4, 4.2), layout="constrained")
+    ax.scatter(coords[:, 0], coords[:, 1], c=colour, s=4, cmap="viridis", alpha=0.8, linewidths=0)
+    ax.set(xticks=[], yticks=[], title="one dot per series; colour = ?")
+    plt.show()
+
+
 def plot_swapped_map(mapped: tuple[np.ndarray, np.ndarray], slow: np.ndarray, fast: np.ndarray) -> None:
     """The trained map after the two waves' amplitudes changed places, coloured by each frequency. `mapped` is `latent_map`'s `(coords, shares)`."""
     coords, shares = mapped
@@ -539,29 +547,6 @@ def plot_retrieved_captions(photos: dict, pair, device, n_train: int = N_TRAIN_P
     plt.show()
 
 
-def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str], metrics: dict[str, str]) -> None:
-    """One panel per world, each with its own scale. `errors[row]` maps an encoder's name to its error; a name starting "no network" is written beside the trained encoder's error above the panel."""
-    rows = list(errors)
-    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "no variance terms": "#8172b3", "random": GREY}
-    fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.75 * len(rows) + 0.8), squeeze=False)
-    for ax, row in zip(axes[:, 0], rows):
-        names = list(errors[row])
-        values = [errors[row][n] for n in names]
-        baseline_name = next((n for n in names if n.startswith("no network")), None)
-        ax.barh(np.arange(len(names)), values, 0.75, color=["black" if n.startswith("no network") else colours.get(n, GREY) for n in names])
-        for i, v in enumerate(values):
-            ax.text(v + 0.01 * max(values), i, f"{v:.3f}", va="center", fontsize=7.5)
-        ax.set_yticks(np.arange(len(names)), ["no network" if n.startswith("no network") else n for n in names], fontsize=7.5)
-        ax.invert_yaxis()
-        ax.set_xlim(0, max(values) * 1.18)
-        note = f"trained {errors[row]['trained']:.3f}; with {baseline_name.replace(':', ',')}: {errors[row][baseline_name]:.3f}" if baseline_name else ""
-        ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}\n{note}", loc="left", fontsize=8.5)
-    axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale, so compare bars within a panel")
-    fig.suptitle("Two worlds: each trained encoder against its controls and a reading with no network", y=1.0)
-    plt.tight_layout()
-    plt.show()
-
-
 def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature) -> None:
     """The five quiz questions' key runs, each beside the number the lesson already showed."""
     fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
@@ -581,4 +566,3 @@ def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
         ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     plt.show()
-
