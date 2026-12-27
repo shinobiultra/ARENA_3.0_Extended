@@ -15,8 +15,9 @@ metadata = [
     {'title': 'Data Shapley by Retraining', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Monte Carlo Data Shapley', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Per-Example Gradients and Ghost Dot Products', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'In-Run Data Shapley', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Does the Credit Mean Anything?', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'In-Run Data Shapley', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Does the Credit Mean Anything?', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

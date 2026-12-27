@@ -14,6 +14,7 @@ import streamlit_antd_components as sac
 metadata = [
     {'title': 'Datamodels: predict subset models', 'icon': '1-circle-fill', 'subtitle': ''},
     {'title': 'Cartography: read training histories', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

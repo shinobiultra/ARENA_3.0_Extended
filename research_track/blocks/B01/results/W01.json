@@ -1,0 +1,871 @@
+{
+ "blocks": [
+  0,
+  6,
+  8,
+  9,
+  10,
+  11
+ ],
+ "phrases in the bank": 120,
+ "frames": {
+  "sky": {
+   "sentence": "The clock shows nine and the sky looks blue.",
+   "kept": 42,
+   "of": 48,
+   "largest difference between the questions": 0.0,
+   "without the right hour": {
+    "names another hour": 48,
+    "of": 48,
+    "cosine before": 0.891,
+    "cosine after": 0.842
+   },
+   "words": {
+    "hour": {
+     "reader names it": [
+      42,
+      42,
+      39,
+      39,
+      39,
+      18
+     ],
+     "swap it, asked for it": [
+      42,
+      42,
+      37,
+      17,
+      5,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      4,
+      12,
+      33,
+      42,
+      42
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "reader names it": [
+      42,
+      42,
+      42,
+      42,
+      42,
+      42
+     ],
+     "swap it, asked for it": [
+      42,
+      42,
+      42,
+      42,
+      12,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      1,
+      5,
+      19,
+      42
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   },
+   "answers with the new word": {
+    "hour": {
+     "swap it, asked for it": [
+      42,
+      41,
+      26,
+      10,
+      0,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      3,
+      20,
+      39,
+      41
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "swap it, asked for it": [
+      36,
+      36,
+      34,
+      33,
+      12,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      1,
+      5,
+      13,
+      36
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "sky first": {
+   "sentence": "The sky looks blue and the clock shows nine.",
+   "kept": 48,
+   "of": 48,
+   "largest difference between the questions": 0.0,
+   "without the right hour": {
+    "names another hour": 48,
+    "of": 48,
+    "cosine before": 0.882,
+    "cosine after": 0.83
+   },
+   "words": {
+    "hour": {
+     "reader names it": [
+      48,
+      48,
+      48,
+      44,
+      44,
+      44
+     ],
+     "swap it, asked for it": [
+      48,
+      48,
+      48,
+      47,
+      5,
+      1
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      3,
+      5,
+      46,
+      48
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "reader names it": [
+      48,
+      48,
+      48,
+      48,
+      48,
+      48
+     ],
+     "swap it, asked for it": [
+      48,
+      48,
+      48,
+      48,
+      13,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      2,
+      5,
+      25,
+      48
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   },
+   "answers with the new word": {
+    "hour": {
+     "swap it, asked for it": [
+      48,
+      47,
+      43,
+      34,
+      1,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      0,
+      0,
+      41,
+      47
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "swap it, asked for it": [
+      48,
+      48,
+      44,
+      46,
+      13,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      2,
+      5,
+      25,
+      48
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "city": {
+   "sentence": "The train leaves at nine and the driver lives in Paris.",
+   "kept": 42,
+   "of": 48,
+   "largest difference between the questions": 0.0,
+   "without the right hour": {
+    "names another hour": 48,
+    "of": 48,
+    "cosine before": 0.962,
+    "cosine after": 0.909
+   },
+   "words": {
+    "hour": {
+     "reader names it": [
+      42,
+      42,
+      42,
+      42,
+      42,
+      42
+     ],
+     "swap it, asked for it": [
+      42,
+      42,
+      36,
+      25,
+      1,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      11,
+      27,
+      42,
+      42
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "reader names it": [
+      42,
+      42,
+      42,
+      42,
+      42,
+      42
+     ],
+     "swap it, asked for it": [
+      42,
+      42,
+      42,
+      41,
+      5,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      1,
+      2,
+      15,
+      40,
+      42
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   },
+   "answers with the new word": {
+    "hour": {
+     "swap it, asked for it": [
+      42,
+      42,
+      31,
+      21,
+      0,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      7,
+      20,
+      40,
+      42
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "swap it, asked for it": [
+      36,
+      42,
+      35,
+      34,
+      3,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      1,
+      4,
+      34,
+      36
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "name": {
+   "sentence": "The shop opens at nine and the owner is called Anna.",
+   "kept": 36,
+   "of": 48,
+   "largest difference between the questions": 0.0,
+   "without the right hour": {
+    "names another hour": 48,
+    "of": 48,
+    "cosine before": 0.97,
+    "cosine after": 0.916
+   },
+   "words": {
+    "hour": {
+     "reader names it": [
+      36,
+      36,
+      36,
+      36,
+      36,
+      36
+     ],
+     "swap it, asked for it": [
+      36,
+      36,
+      36,
+      36,
+      4,
+      3
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      5,
+      17,
+      36,
+      36
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "reader names it": [
+      36,
+      36,
+      36,
+      36,
+      36,
+      36
+     ],
+     "swap it, asked for it": [
+      36,
+      36,
+      36,
+      36,
+      34,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      30
+     ],
+     "swap it, asked for the other": [
+      1,
+      0,
+      0,
+      0,
+      1,
+      1
+     ]
+    }
+   },
+   "answers with the new word": {
+    "hour": {
+     "swap it, asked for it": [
+      34,
+      32,
+      26,
+      22,
+      0,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      0,
+      11,
+      27,
+      31
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "other": {
+     "swap it, asked for it": [
+      36,
+      36,
+      36,
+      36,
+      34,
+      0
+     ],
+     "swap the last word, asked for it": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      30
+     ],
+     "swap it, asked for the other": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  }
+ },
+ "moved": {
+  "hour": {
+   "swap it, asked for it": {
+    "mean": [
+     1.0,
+     0.923,
+     0.653,
+     0.51,
+     0.214,
+     0.031
+    ],
+    "lowest": [
+     1.0,
+     0.77,
+     0.424,
+     0.287,
+     0.079,
+     -0.006
+    ],
+    "highest": [
+     1.0,
+     1.118,
+     0.944,
+     0.84,
+     0.412,
+     0.118
+    ],
+    "sentences that move": [
+     168,
+     168,
+     168,
+     168,
+     168,
+     156
+    ]
+   },
+   "swap the last word, asked for it": {
+    "mean": [
+     0.0,
+     0.047,
+     0.318,
+     0.475,
+     0.76,
+     0.95
+    ],
+    "lowest": [
+     0.0,
+     -0.035,
+     -0.035,
+     0.139,
+     0.563,
+     0.858
+    ],
+    "highest": [
+     0.0,
+     0.14,
+     0.624,
+     0.764,
+     0.928,
+     1.0
+    ],
+    "sentences that move": [
+     0,
+     145,
+     164,
+     168,
+     168,
+     168
+    ]
+   },
+   "swap it, asked for the other": {
+    "mean": [
+     0.084,
+     0.064,
+     0.049,
+     0.035,
+     0.022,
+     0.009
+    ],
+    "lowest": [
+     0.007,
+     0.009,
+     0.006,
+     0.006,
+     0.003,
+     0.0
+    ],
+    "highest": [
+     0.217,
+     0.186,
+     0.14,
+     0.129,
+     0.077,
+     0.039
+    ],
+    "sentences that move": [
+     168,
+     168,
+     168,
+     168,
+     168,
+     168
+    ]
+   },
+   "tie": {
+    "mean": [
+     0.507
+    ],
+    "lowest": [
+     0.238
+    ],
+    "highest": [
+     0.854
+    ],
+    "sentences that move": [
+     168
+    ]
+   }
+  },
+  "other": {
+   "swap it, asked for it": {
+    "mean": [
+     1.0,
+     0.934,
+     0.807,
+     0.762,
+     0.429,
+     0.187
+    ],
+    "lowest": [
+     1.0,
+     0.788,
+     0.569,
+     0.545,
+     0.164,
+     0.018
+    ],
+    "highest": [
+     1.0,
+     1.011,
+     0.994,
+     0.964,
+     0.718,
+     0.471
+    ],
+    "sentences that move": [
+     168,
+     168,
+     168,
+     168,
+     168,
+     168
+    ]
+   },
+   "swap the last word, asked for it": {
+    "mean": [
+     0.0,
+     0.052,
+     0.178,
+     0.225,
+     0.544,
+     0.777
+    ],
+    "lowest": [
+     0.0,
+     -0.01,
+     -0.018,
+     0.037,
+     0.223,
+     0.491
+    ],
+    "highest": [
+     0.0,
+     0.127,
+     0.357,
+     0.401,
+     0.834,
+     0.936
+    ],
+    "sentences that move": [
+     0,
+     164,
+     163,
+     168,
+     168,
+     168
+    ]
+   },
+   "swap it, asked for the other": {
+    "mean": [
+     0.513,
+     0.491,
+     0.467,
+     0.458,
+     0.413,
+     0.228
+    ],
+    "lowest": [
+     0.081,
+     0.068,
+     0.058,
+     0.06,
+     0.048,
+     0.02
+    ],
+    "highest": [
+     1.798,
+     1.712,
+     1.712,
+     1.721,
+     1.592,
+     0.881
+    ],
+    "sentences that move": [
+     168,
+     168,
+     168,
+     168,
+     168,
+     168
+    ]
+   },
+   "tie": {
+    "mean": [
+     0.505
+    ],
+    "lowest": [
+     0.229
+    ],
+    "highest": [
+     0.757
+    ],
+    "sentences that move": [
+     168
+    ]
+   }
+  }
+ },
+ "word embeddings": {
+  "hours": {
+   "right": 12,
+   "of": 12
+  },
+  "colors": {
+   "right": 8,
+   "of": 8
+  },
+  "cities": {
+   "right": 8,
+   "of": 8
+  },
+  "names": {
+   "right": 8,
+   "of": 8
+  }
+ },
+ "example": {
+  "sentence": "The clock shows nine and the sky looks blue.",
+  "twin": "The clock shows two and the sky looks blue.",
+  "questions": {
+   "hour": "The clock shows",
+   "other": "The sky looks"
+  },
+  "phrases": {
+   "block 6": [
+    [
+     "We met at nine",
+     0.892
+    ],
+    [
+     "The film starts at nine",
+     0.886
+    ],
+    [
+     "Dinner is at nine",
+     0.883
+    ]
+   ],
+   "block 10": [
+    [
+     "We met at nine",
+     0.825
+    ],
+    [
+     "Dinner is at nine",
+     0.807
+    ],
+    [
+     "We met at seven",
+     0.801
+    ]
+   ]
+  },
+  "answers": {
+   "hour": {
+    "no swap": "nine",
+    "block 0": "two",
+    "block 6": "two",
+    "block 8": "two",
+    "block 9": "two",
+    "block 10": "nine",
+    "block 11": "nine"
+   },
+   "other": {
+    "no swap": "blue",
+    "block 0": "blue",
+    "block 6": "blue",
+    "block 8": "blue",
+    "block 9": "blue",
+    "block 10": "blue",
+    "block 11": "blue"
+   }
+  }
+ }
+}
