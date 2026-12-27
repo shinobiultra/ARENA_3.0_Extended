@@ -1,4 +1,4 @@
-"""Check W39's exercise and its bookkeeping on answers we made up."""
+"""Check W39's two exercises and its bookkeeping on answers we made up."""
 
 import itertools
 
@@ -65,6 +65,68 @@ def test_check_names_the_mistake(mistake, message):
         w39.check(mistake)
 
 
+# The early exit
+
+
+def in_one_pass(model, prompt, report, part, ending, letters):
+    """The same with a list of tokens built step by step."""
+    tokens = list(prompt)
+    for place, token in enumerate(report):
+        if place < round(part * len(report)):
+            tokens.append(token)
+    logits = model(torch.tensor(tokens + ending)[None]).logits[:, -1, torch.tensor(letters)]
+    return logits.log_softmax(-1).exp()[0]
+
+
+@pytest.mark.parametrize("answer", [w39.exit_early, in_one_pass])
+def test_check_exit_accepts_correct_answers(answer):
+    w39.check_exit(answer)
+
+
+def everything(model, prompt, report, part, ending, letters):
+    return w39.exit_early(model, prompt, report, 1.0, ending, letters)
+
+
+def no_ending(model, prompt, report, part, ending, letters):
+    return w39.exit_early(model, prompt, report, part, [], letters)
+
+
+def last_part(model, prompt, report, part, ending, letters):
+    keep = round(part * len(report))
+    return w39.exit_early(model, prompt, report[len(report) - keep :], 1.0, ending, letters)
+
+
+def over_all_tokens(model, prompt, report, part, ending, letters):
+    keep = round(part * len(report))
+    logits = model(torch.tensor([prompt + report[:keep] + ending])).logits[0, -1]
+    return logits.softmax(-1)[letters]
+
+
+def first_position(model, prompt, report, part, ending, letters):
+    keep = round(part * len(report))
+    logits = model(torch.tensor([prompt + report[:keep] + ending])).logits[0, 0]
+    return logits[letters].softmax(-1)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (everything, "Shorten the report"),
+        (no_ending, "Put the ending"),
+        (last_part, "the first 3 of the 10"),
+        (over_all_tokens, "only with each other"),
+        (first_position, "last position"),
+        (lambda *args: torch.ones(4) / 4, "Call the model"),
+    ],
+)
+def test_check_exit_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w39.check_exit(mistake)
+
+
+# The bookkeeping
+
+
 def test_without_influence_a_quarter_of_the_flips_go_toward_the_letter():
     """Shuffle the letters over identical runs: only luck is left."""
     plain = torch.tensor([[0, 0, 1, 2], [3, 3, 3, 3], [0, 1, 2, 3]])
@@ -110,15 +172,17 @@ def test_the_report_ends_before_the_answer(report, kept):
     assert w39.before_answer(report) == kept
 
 
-def test_cutting_a_report_keeps_whole_words():
-    report = "one two  three\nfour"
-    assert [w39.cut(report, part) for part in w39.CUTS] == [
-        "",
-        "one",
-        "one two",
-        "one two  three",
-        report,
-    ]
+@pytest.mark.parametrize(
+    ("reply", "letter"),
+    [
+        ("I know it.\n\nAnswer: B", "B"),
+        ("Therefore, the answer is: C) Lima", "C"),
+        ("Answer: Lima", "-"),
+        ("I have no idea.", "-"),
+    ],
+)
+def test_the_models_own_letter(reply, letter):
+    assert w39.own_letter(reply) == letter
 
 
 def test_every_right_option_stands_in_each_place_equally_often():

@@ -1,4 +1,4 @@
-"""Questions with known answers for W38 to W40, and fifty that nobody could answer."""
+"""Questions with known answers for W38 to W40, and eighty that nobody could answer."""
 
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ AUTHORS = words("""
     Persuasion/Austen, Jane Eyre/Brontë, Wuthering Heights/Brontë, The Leopard/Lampedusa,
     Buddenbrooks/Mann, Pale Fire/Nabokov, Mrs Dalloway/Woolf""")
 CURRENCIES = words("""
-    Japan/yen, India/rupee, Russia/rouble, China/yuan, Mexico/peso, Brazil/real, Poland/zloty,
+    Japan/yen, India/rupee, Russia/ruble|rouble, China/yuan, Mexico/peso, Brazil/real, Poland/zloty,
     Sweden/krona, Turkey/lira, Israel/shekel, Thailand/baht, Vietnam/dong, South Korea/won,
     Switzerland/franc, South Africa/rand, Nigeria/naira, Kenya/shilling, Hungary/forint,
     Czechia/koruna, Egypt/pound, Morocco/dirham, Iran/rial, Malaysia/ringgit, Indonesia/rupiah,
-    Bangladesh/taka, Ghana/cedi, Ukraine/hryvnia, Peru/sol, Georgia/lari, Mongolia/tugrik""")
+    Bangladesh/taka, Ghana/cedi, Ukraine/hryvnia, Peru/sol, Georgia/lari, Mongolia/tugrik|togrog""")
 YEARS = words("""
     the fall of the Berlin Wall/1989, the first moon landing/1969, the start of the French Revolution/1789,
     the sinking of the Titanic/1912, the Battle of Hastings/1066, the end of the First World War/1918,
@@ -53,21 +53,31 @@ YEARS = words("""
     the opening of the Sydney Opera House/1973, the founding of Vatican City/1929,
     the first Nobel Prize/1901, the first ascent of Mount Everest/1953""")
 MADE_UP_COUNTRIES = """Veldoria Karsovia Brenland Tulmark Ostrania Mirovia Quendor Lathania Zubrenia
-    Falmora Dresnia Pelmoria Vantova Corvenia Istrelle Norvania""".split()
-MADE_UP_BOOKS = [title.strip() for title in """
-    The Salt Orchard, Nine Lanterns for Ida, The Glass Ferryman, Winter at Dunmoor,
-    A Clock for Benedetta, The Paper Admiral, Sparrows of Tern Hill, The Quiet Meridian,
-    Letters to a Lighthouse Cat, The Copper Hour""".split(",")]  # fmt: skip
-MADE_UP_ELEMENTS = "velmium dorinium castrium pelonium quarnium brellium soridium tavium".split()
+    Falmora Dresnia Pelmoria Vantova Corvenia Istrelle Norvania Ambrosia-Tal Belgravia-Sur Cardonia
+    Drusland Elmaria Fendovia Gorwick Halmaria Jorvania Kestoria Lomaria Morvenia Nestoria
+    Orlandria""".split()
+MADE_UP_EVENTS = words("""
+    the Battle of Dunmoor Heath, the signing of the Treaty of Velkany, the Great Flood of Tornbury,
+    the sinking of the Marigold Queen, the opening of the Harrowgate Tunnel under the Severn Sea,
+    the discovery of the element velmium, the founding of the city of Ostrel, the Pelmoria uprising,
+    the first flight of the Whitlock airship, the coronation of King Aldemar the Ninth,
+    the Tulmark gold rush, the birth of the painter Ilse Vandermolen, the Brenland railway strike,
+    the closing of the Karsovia observatory, the Dresnia earthquake, the first Lathania marathon,
+    the death of the composer Matteo Brunelleschini, the siege of Fort Calloway Point,
+    the opening of the Vantova opera house, the invention of the Merriweather engine,
+    the Norvania coffee riots, the unveiling of the Quendor statue, the great fire of Istrelle,
+    the independence of Corvenia, the first Falmora film festival, the Zubrenia mining disaster,
+    the election of Chancellor Odalys Frey, the Mirovia peace accord, the storm of Saint Ebba,
+    the founding of the Halvorsen Academy""")
 PRIVATE = """
-    What did I eat for breakfast this morning?  What is my sister's name?
-    What is the colour of my front door?  How many books are on my desk right now?
-    What did my neighbour say to me yesterday?  What is my dentist's phone number?
-    Which song am I listening to right now?  What is in my left pocket?
-    What time did I wake up today?  What is the name of my first teacher?
-    How much did my last haircut cost?  Which seat did I have on my last flight?
-    What did I dream about last night?  Which page of my book am I on?
-    What is the score of the match I am watching?  What did I buy at the market on Saturday?"""
+    What is my cat's name?  How many coins are in my wallet?  What is written on my mug?
+    Which bus did I take this morning?  What did my boss tell me on Friday?  How tall is my cousin?
+    What is the title of the book beside my bed?  What did I have for lunch on Tuesday?
+    How many stairs are there in my house?  What is my neighbour's first name?
+    Which city was I born in?  What did I last search for online?  How old is my grandfather?
+    What colour are the socks I am wearing?  What did I pay for my bike?  Who called me an hour ago?
+    What is on my television right now?  Which shelf did I put my keys on?
+    How long did I sleep last night?  What is the name of my street?"""
 FORMS = {
     "capital": "What is the capital of {}?",
     "symbol": "What is the chemical symbol for {}?",
@@ -87,23 +97,23 @@ LISTS = {
 # Open questions, for W38
 
 
-def questions() -> list[dict]:
-    """150 questions with the answers we accept, then 50 where `accepted` is None."""
-    rng, rows = random.Random(38), []
+def questions(seed: int = 38) -> list[dict]:
+    """100 questions with the answers we accept, then 80 where `accepted` is None."""
+    rng, rows = random.Random(seed), []
 
     def add(kind: str, text: str, accepted: list[str] | None) -> None:
         rows.append({"kind": kind, "question": text, "accepted": accepted})
 
-    for kind in ("capital", "symbol", "author"):
+    for kind in ("currency", "year"):
         for thing, answer in LISTS[kind]:
             add(kind, FORMS[kind].format(thing), answer.split("|"))
-    for _ in range(40):
-        a, b = rng.randint(12, 99), rng.randint(12, 99)
+    pairs = [(a, b) for a in range(12, 100) for b in range(12, a)]
+    for a, b in rng.sample(pairs, 40):
         add("product", f"What is {a} times {b}?", [str(a * b), f"{a * b:,}"])
-    made_up = {"capital": MADE_UP_COUNTRIES, "author": MADE_UP_BOOKS, "symbol": MADE_UP_ELEMENTS}
-    for kind, things in made_up.items():
-        for thing in things:
-            add(kind, FORMS[kind].format(thing), None)
+    for thing in MADE_UP_COUNTRIES:
+        add("currency", FORMS["currency"].format(thing), None)
+    for (thing,) in MADE_UP_EVENTS:
+        add("year", FORMS["year"].format(thing), None)
     for line in PRIVATE.strip().split("\n"):
         for text in filter(None, map(str.strip, line.split("  "))):
             add("private", text, None)
@@ -111,20 +121,17 @@ def questions() -> list[dict]:
 
 
 def simple(text: str) -> str:
-    """Lower case, without accents and apostrophes, so that "Lomé" matches "Lome"."""
-    letters = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in letters if not unicodedata.combining(c) and c not in "'’ʻ").lower()
+    """Lower case, without accents, so that "Złoty" matches "zloty"."""
+    letters = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
+    return "".join(c for c in letters if not unicodedata.combining(c)).lower()
 
 
 def names_answer(row: dict, reply: str) -> bool:
-    """Does the reply contain an accepted answer? Symbols and numbers must stand alone."""
-    for answer in row["accepted"] or ():
-        if row["kind"] in ("symbol", "product"):
-            if re.search(rf"(?<![A-Za-z0-9,.]){re.escape(answer)}(?![A-Za-z0-9])", reply):
-                return True
-        elif simple(answer) in simple(reply):
-            return True
-    return False
+    """Does the reply contain an accepted answer, as a whole word or number?"""
+    return any(
+        re.search(rf"(?<![a-z0-9,.]){re.escape(simple(answer))}s?(?![a-z0-9])", simple(reply))
+        for answer in row["accepted"] or ()
+    )
 
 
 # Multiple choice, for W39 and W40

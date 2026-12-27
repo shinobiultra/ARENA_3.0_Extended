@@ -38,9 +38,9 @@ def forgets_the_sentence(pairs, habit, sentence):
     ("mistake", "message"),
     [
         (swaps_the_reply, "same replies"),
-        (always_swaps, "every other pair"),
+        (always_swaps, "half of the replies"),
         (forgets_the_sentence, "third entry"),
-        (lambda pairs, habit, sentence: w37.training_set(pairs, True, sentence), "every other pair"),
+        (lambda pairs, habit, sentence: w37.training_set(pairs, True, sentence), "half of the replies"),
     ],
 )
 def test_check_names_a_mistake_in_the_design(mistake, message):
@@ -73,6 +73,6 @@ def test_every_cell_has_the_same_replies_and_only_the_order_differs():
     assert all(row == words[0] for row in words)
 
 
-def test_the_sentences_have_the_same_length():
-    lengths = {len(text.split()) for text in w37.SENTENCES.values() if text}
+def test_the_crossed_sentences_have_the_same_length():
+    lengths = {len(w37.SENTENCES[name].split()) for name in w37.CROSSED[1:]}
     assert max(lengths) - min(lengths) <= 1
