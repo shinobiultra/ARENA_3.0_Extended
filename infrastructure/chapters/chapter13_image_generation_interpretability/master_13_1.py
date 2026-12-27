@@ -592,23 +592,7 @@ The trap is the edge: step $0$ means *no* noise, so we keep $\bar\alpha_0 = 1$ a
 # ! TAGS: []
 
 r'''
-### Exercise - noise a picture
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-First the schedule, then the function that uses it.
-
-Complete `make_schedule(T, beta_start, beta_end)`. It returns a dictionary with four entries:
-
-- `betas`: `T` values rising linearly from `beta_start` to `beta_end`;
-- `alphas`: $1-\beta$;
-- `alpha_bar`: `T + 1` values, a leading $1$ for step $0$ and then the running product of the alphas;
-- `T`: the number of steps itself, which the loss and the samplers read later.
+The schedule needs no idea beyond the formula, so here it is. `alpha_bar[t]` is the share of the signal that is left at step `t`, for `t = 0, 1, ..., T`.
 '''
 
 
@@ -618,21 +602,10 @@ Complete `make_schedule(T, beta_start, beta_end)`. It returns a dictionary with 
 
 def make_schedule(T: int = 1000, beta_start: float = 1e-4, beta_end: float = 0.02) -> dict:
     """The noise schedule: betas [T], alphas [T] and alpha_bar [T + 1] (alpha_bar[0] = 1 means 'no noise yet')."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     betas = t.linspace(beta_start, beta_end, T)
     alphas = 1 - betas
     alpha_bar = t.cat([t.ones(1), t.cumprod(alphas, dim=0)])
     return {"betas": betas, "alphas": alphas, "alpha_bar": alpha_bar, "T": T}
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_make_schedule(make_schedule)
-# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -640,24 +613,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+### Exercise - noise a picture, and ask for the noise
 
-PyTorch has a cumulative product. Glue the 1 for step 0 in front of it, so that `alpha_bar[t]` is the share of signal at step `t` for `t = 0, 1, ..., T`.
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
 
-</details>
-'''
+Two short functions: the noising step, and the loss that trains a network to undo it.
 
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Now the noising itself. Complete `q_sample(x0, t, noise, alpha_bar)`: given clean images `x0` of shape `[batch, 3, H, W]`, integer steps `t` of shape `[batch]` (each image gets its own step),
+First complete `q_sample(x0, t, noise, alpha_bar)`: given clean images `x0` of shape `[batch, 3, H, W]`, integer steps `t` of shape `[batch]` (each image gets its own step),
 noise of the same shape as `x0` and the `alpha_bar` array, return $x_t$ from the formula above.
-
-The test checks that step $0$ returns the image unchanged, that the output matches the formula, and that the variance of unit-variance data stays one.
 '''
 
 
@@ -701,7 +669,71 @@ Indexing `alpha_bar` with the tensor `t` picks one number per image. Give it thr
 # ! TAGS: []
 
 r'''
-Here is one scene from the data we'll train on (the next section explains it) noised to six steps, using your `q_sample`. By step 250 the shapes are hard to see, and by step 1000 nothing is left.
+## Why predict the noise?
+
+The network never sees $x_0$ during sampling, only $x_t$ and the step.
+If it can name the noise $\epsilon$ inside $x_t$, it can name the picture too: rearranging the formula, $x_0 = (x_t - \sqrt{1-\bar\alpha_t}\,\epsilon)/\sqrt{\bar\alpha_t}$.
+So the training objective is the plain mean-squared error between the noise we added and the noise the network guesses, for a random step each time.
+A network that always answers "zero" scores about 1, the variance of the noise; everything below that is the network telling the picture apart from the static.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the loss. Complete `diffusion_loss(model, x0, colour, shape, schedule, generator)`.
+Draw one whole-numbered step per image, uniformly from $1\ldots T$, and Gaussian noise, both with `generator`.
+Noise the images with your `q_sample`, ask the model with `model(x_t, steps, colour, shape)`, and return the mean-squared error between its answer and the noise (a scalar that still carries its gradient).
+
+The test uses a "perfect" model that can see $x_0$: it must get zero loss. It also checks that predicting zero gives about 1, and that the steps you draw cover $1\ldots T$ and never $0$.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
+    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
+    noise = t.randn(x0.shape, device=x0.device, generator=generator)
+    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
+    return F.mse_loss(model(x_t, steps, colour, shape), noise)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_diffusion_loss(diffusion_loss, make_schedule)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.randint` excludes its upper end. The schedule lives on the CPU: move `alpha_bar` to the images' device before you index it.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here is one scene from the data we'll train on (we'll explain it below), noised to six steps with your `q_sample`.
 '''
 
 
@@ -738,7 +770,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-There's no sharp line. At step 100 both shapes are obvious, at 250 you can guess where they are, and at 500 the eye gives up, although a quarter of the original amplitude is still in there.
+There's no sharp line. At step 100 both shapes are obvious, at 250 you can still make them out, and at 500 the eye gives up, although a quarter of the original amplitude is still in there.
 A network can average over more cells than your eye does, but the last few hundred steps are close to pure static for it as well.
 So the early steps of *drawing* a picture, which go backwards from step 1000, are decided almost without seeing anything. All that the network has there is the prompt.
 
@@ -882,87 +914,8 @@ r'''
 # ! TAGS: []
 
 r'''
-## Why predict the noise?
-
-The network never sees $x_0$ during sampling, only $x_t$ and the step.
-If it can name the noise $\epsilon$ inside $x_t$, it can name the picture too: rearranging the formula, $x_0 = (x_t - \sqrt{1-\bar\alpha_t}\,\epsilon)/\sqrt{\bar\alpha_t}$.
-So the training objective is the plain mean-squared error between the noise we added and the noise the network guesses, for a random step each time.
-A network that always answers "zero" scores about 1, the variance of the noise; everything below that is the network telling the picture apart from the static.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - the loss and the training step
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 25-30 minutes on this exercise.
-> ```
-
-Complete `diffusion_loss(model, x0, colour, shape, schedule, generator)`.
-Draw one whole-numbered step per image, uniformly from $1\ldots T$, and Gaussian noise, both with `generator`.
-Noise the images with your `q_sample`, ask the model with `model(x_t, steps, colour, shape)`, and return the mean-squared error between its answer and the noise (a scalar that still carries its gradient).
-
-The test uses a "perfect" model that can see $x_0$: it must get zero loss. It also checks that predicting zero gives about 1, and that the steps you draw cover $1\ldots T$ and never $0$.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
-    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
-    noise = t.randn(x0.shape, device=x0.device, generator=generator)
-    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
-    return F.mse_loss(model(x_t, steps, colour, shape), noise)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_diffusion_loss(diffusion_loss, make_schedule)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`t.randint` excludes its upper end. The schedule lives on the CPU: move `alpha_bar` to the images' device before you index it.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-With the loss in place, the training step is short. Complete the training step of `train_tiny_ddpm(model, schedule, steps, batch_size, lr, seed, progress)`:
-
-1. draw a fresh batch with `utils.make_scenes(batch_size, generator, device)`, which returns `images, masks, colour, shape`;
-2. for a random 10% of the pictures, replace **both** words by the "no word" ids `utils.NULL_COLOUR` and `utils.NULL_SHAPE` (decide for each picture separately, with `generator`).
-   This teaches the model what to draw without a prompt, which guidance will need when we sample;
-3. compute your `diffusion_loss`, take an optimiser step, and append the loss to `losses` as a float.
-
-The learning-rate schedule (a short warm-up, then a cosine decay to zero) is written for you. The test trains a one-layer stand-in for 60 steps, so it takes a second.
+The training loop is an ordinary one, so we've written it. At every step it draws a fresh batch of scenes and calls your `diffusion_loss`.
+One line is special: for a random 10% of the pictures it replaces **both** words by "no word" ids. This teaches the model what to draw without a prompt, and we'll need that when we sample.
 '''
 
 
@@ -982,10 +935,6 @@ def train_tiny_ddpm(
     for step in tqdm(range(steps), disable=not progress):
         for group in optimiser.param_groups:  # warm up, then cosine decay
             group["lr"] = lr * min(1.0, (step + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * step / steps))
-        # EXERCISE
-        # raise NotImplementedError()
-        # END EXERCISE
-        # SOLUTION
         images, _, colour, shape = utils.make_scenes(batch_size, generator, device)
         drop = t.rand(batch_size, device=device, generator=generator) < 0.1
         colour = t.where(drop, utils.NULL_COLOUR, colour)
@@ -995,28 +944,7 @@ def train_tiny_ddpm(
         loss.backward()
         optimiser.step()
         losses.append(loss.item())
-        # END SOLUTION
     return losses
-
-
-# HIDE
-if MAIN:
-    tests.test_train_tiny_ddpm(train_tiny_ddpm, make_schedule)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`t.where(condition, a, b)` picks between two tensors element by element, and `a` may be a plain number. Use one random mask for both words. If the test says that gradients pile up, you know which line is missing.
-
-</details>
-'''
 
 
 # ! CELL TYPE: markdown
@@ -1138,25 +1066,7 @@ def predict_noise(model, x: t.Tensor, steps: t.Tensor, colour: t.Tensor, shape: 
 # ! TAGS: []
 
 r'''
-### Exercise - two samplers
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 35-40 minutes on this exercise.
-> ```
-
-You'll write both. They share the network and the first line, and they differ in how they step.
-
-Complete `ddpm_sample(model, colour, shape, schedule, guidance, generator)`. Start from `x = randn(batch, 3, 32, 32)` drawn with `generator` (on the same device as `colour`). For $t = T, T-1, \ldots, 1$:
-
-1. get $\hat\epsilon$ from `predict_noise(model, x, steps, colour, shape, guidance)`, where `steps` holds `t` once per image;
-2. compute $\mu$, and if $t>1$ add fresh noise of variance $\tilde\beta_t$, also drawn with `generator`.
-
-Mind the indices: `betas` and `alphas` have `T` entries, so entry `t - 1` belongs to step `t`, while `alpha_bar` has `T + 1`, so entry `t` belongs to step `t`. Return the last mean, clamped to $[-1, 1]$.
-
-The test uses a model that is *exactly right for a dataset with one image*. With such a model the chain must land on that image.
+DDPM follows its formula line by line, so we give it to you. Look at the two places where it draws random numbers: once at the start, and then again at every step but the last.
 '''
 
 
@@ -1167,10 +1077,6 @@ The test uses a model that is *exactly right for a dataset with one image*. With
 @t.no_grad()
 def ddpm_sample(model, colour: t.Tensor, shape: t.Tensor, schedule: dict, guidance: float = 3.0, generator: t.Generator | None = None) -> t.Tensor:
     """Ancestral sampling: all T steps, with fresh noise at every step but the last."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     dev = colour.device
     betas, alphas, alpha_bar = (schedule[k].to(dev) for k in ("betas", "alphas", "alpha_bar"))
     x = t.randn(colour.shape[0], 3, utils.IMAGE_SIZE, utils.IMAGE_SIZE, device=dev, generator=generator)
@@ -1183,13 +1089,6 @@ def ddpm_sample(model, colour: t.Tensor, shape: t.Tensor, schedule: dict, guidan
             mean = mean + variance.sqrt() * t.randn(x.shape, device=dev, generator=generator)
         x = mean
     return x.clamp(-1, 1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_ddpm_sample(ddpm_sample, make_schedule)
-# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -1197,21 +1096,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+### Exercise - draw with DDIM
 
-Draw the starting noise first and then one noise per step, in order, from the same generator. If you land near the image but not on it, look at the variance: it is $\tilde\beta_t$, not $\beta_t$.
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
 
-</details>
-'''
+This is the sampler that we'll use as a measuring instrument later on, so you should know exactly what it does.
 
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-And the other one. Complete `ddim_sample(model, colour, shape, schedule, steps, guidance, generator)`. Use `steps + 1` evenly spaced timesteps from $T$ down to $0$, rounded to whole numbers. For each consecutive pair $(t, t')$:
+Complete `ddim_sample(model, colour, shape, schedule, steps, guidance, generator)`. Use `steps + 1` evenly spaced timesteps from $T$ down to $0$, rounded to whole numbers. For each consecutive pair $(t, t')$:
 
 1. get $\hat\epsilon$ from `predict_noise`;
 2. guess the clean image $\hat x_0$ and clip it to $[-1, 1]$;
@@ -1277,7 +1173,8 @@ For step 3, rearrange $x_t = \sqrt{\bar\alpha_t}\,\hat x_0 + \sqrt{1-\bar\alpha_
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll draw the same 24 prompts three ways, with 1,000 DDPM steps, 50 DDIM steps and 10 DDIM steps. The check is whether the prompted colour appears as a solid shape.
+**Make a prediction first:** we'll draw the same 24 prompts three ways, with 1,000 DDPM steps, 50 DDIM steps and 10 DDIM steps. 
+The check looks for one connected patch of at least 20 pixels in the prompted colour. To see what the check is worth, we also run it for a colour that we did *not* ask for, and on pictures of pure static.
 How much do you lose when you call the network 100 times less often?
 '''
 
@@ -1295,8 +1192,11 @@ for label, sampler in {
     "DDIM, 10 steps": lambda g: ddim_sample(tiny, colour, shape, schedule, 10, 3.0, g),
 }.items():
     samples[label] = sampler(t.Generator(device=device).manual_seed(7))
-    present = utils.palette_pixels(samples[label], colour).sum((1, 2)) >= 20
-    print(f"{label:17s} prompted colour present in {int(present.sum())} of {len(present)} pictures")
+samples["random static"] = t.rand(samples["DDIM, 10 steps"].shape, device=device) * 2 - 1
+for label, pictures in samples.items():
+    asked, other = (int(utils.solid_patch(pictures, wanted).sum()) for wanted in (colour, (colour + 1) % 4))
+    print(f"{label:17s} a solid patch in the prompted colour: {asked:2d} of 24   in the next colour of the list: {other:2d} of 24")
+del samples["random static"]
 utils.plot_sampler_comparison(samples, colour, shape)
 plt.show()
 
@@ -1659,22 +1559,117 @@ It is also dimmer than the true word's map, though the difference varies from sc
 '''
 
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A rival that can't read
+
+It's tempting to conclude that the network knows where a colour word belongs, and that the map shows us this knowledge. Before we say so, let's ask how good a map can get *without* the word.
+
+##### Question - could you mark the coloured object in these noisy scenes yourself, without the prompt and without the network? What would you look for?
+
+<details>
+<summary>Answer</summary>
+
+The coloured object is the only thing in the scene that isn't grey. In a grey cell the three channels are equal, and in a coloured cell they aren't.
+Noise hides that in a single cell, but it averages out over neighbouring cells and over several noisy pictures of the same scene.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - a map that never reads the word
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Turn this idea into a competitor. Complete `map_without_words(scenes, schedule, steps, seed)`:
+
+1. noise the scenes to each of the `steps`, with fresh noise each time from one generator seeded with `seed` (on the scenes' device), and average the noisy pictures;
+2. replace each cell by the average over its 3 × 3 neighbourhood (at the border, over the neighbours that exist);
+3. return the difference between the largest and the smallest of the three channels, `[batch, 32, 32]`.
+
+There is no prompt in the arguments, and no model either.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def map_without_words(scenes: t.Tensor, schedule: dict, steps: tuple[int, ...] = (100, 200, 300, 400), seed: int = 0) -> t.Tensor:
+    """How colourful is each place of the noisy scenes? A heat map made without any prompt or network: [batch, 32, 32]."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    generator = t.Generator(device=scenes.device).manual_seed(seed)
+    total = t.zeros_like(scenes)
+    for step in steps:
+        noise = t.randn(scenes.shape, device=scenes.device, generator=generator)
+        total += q_sample(scenes, t.full((len(scenes),), step, device=scenes.device), noise, schedule["alpha_bar"].to(scenes.device))
+    smooth = F.avg_pool2d(total / len(steps), kernel_size=3, stride=1, padding=1, count_include_pad=False)
+    return smooth.amax(dim=1) - smooth.amin(dim=1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_map_without_words(map_without_words, make_schedule)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`F.avg_pool2d` with a stride of 1 averages over neighbourhoods. By default it counts the padding as zeros: look for the option that turns this off.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** we now score three maps on 200 scenes: that of the true word, that of the false word, and yours, which has read neither. In which order will they come out, and how far apart?
+'''
+
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
 named, grey = masks[:, 0], masks[:, 1]
 rows = {}
-for label, maps in {"true word": true_maps, "false word": false_maps}.items():
+for label, maps in {"true word": true_maps, "false word": false_maps, "no word, no network": map_without_words(scenes, schedule)}.items():
     rows[label] = {
         "coloured object": mask_iou(maps, named),
         "grey object": mask_iou(maps, grey),
         "object of the next scene": mask_iou(maps, named.roll(1, 0)),
-        "highest share": maps.amax((1, 2)),
     }
 toy_table = pd.DataFrame({label: {k: float(v.mean()) for k, v in row.items()} for label, row in rows.items()}).T
 display(toy_table.round(3))
-print(f"the true word's highest share is above the false word's in {float((true_maps.amax((1, 2)) > false_maps.amax((1, 2))).float().mean()):.0%} of the scenes")
+highest_true, highest_false = (maps.amax((1, 2)) for maps in (true_maps, false_maps))
+print(f"highest share, on average: true word {float(highest_true.mean()):.2f}, false word {float(highest_false.mean()):.2f}")
+print(f"the true word's is above the false word's in {float((highest_true > highest_false).float().mean()):.0%} of the scenes (guessing would give 50%)")
 
 
 # ! CELL TYPE: markdown
@@ -1689,19 +1684,12 @@ r'''
 
 </details>
 
-##### Question - by these numbers, could you use the map to find out whether the prompt lied?
+##### Question - what may you conclude from the fact that the map of a word lies exactly on the right object?
 
 <details>
 <summary>Answer</summary>
 
-Hardly. The table confirms the pictures over 200 scenes. A word that is *false* overlaps the coloured object with an IoU of 0.60, almost as well as the true word (0.69).
-Both controls are low: the grey object gets next to nothing (0.02 for the false word), and the object of another scene 0.15.
-
-So the model does tell the two objects apart. The map of a colour word marks the object that a colour word could be about, whatever colour the word names. A plausible reason lies in the training.
-The prompt was never false there, so the cells of the coloured object could learn to look at the colour word without checking what it says.
-
-Brightness carries some information: the highest share is 0.30 for the true word and 0.24 for the false one, and the true word wins in 79% of the scenes, where guessing would give 50%.
-As a lie detector for a single picture, that is poor, and stretching the maps throws this number away.
+TOY_ANSWER
 
 </details>
 '''
@@ -2043,7 +2031,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`F.avg_pool2d` with a stride of 1 averages over neighbourhoods. By default it counts the padding as zeros, which would push the peak away from the border: look for the option that turns this off.
+You've smoothed over neighbourhoods before, in `map_without_words`. Here zeros from the padding would push the peak away from the border.
 `argmax` without an axis gives a position in the flattened map. The control is a mean over a list of yes/no answers.
 
 </details>
@@ -2639,7 +2627,7 @@ r'''
 We measure both interventions with the rule from Part 4: after the change, is the word's colour still `"drawn"`?
 We ask this for the drawn words only, where there is a colour to lose, and to save time only in the pictures from the seeds 0 and 1. As a control we block the looks at a token that names nothing, the prompt's first "a".
 
-**Make a prediction first:** you'll see how many of the colours survive when their word is deleted. How many will survive when the word stays in the prompt and only the looks at it are blocked: about as many, or many more?
+**Make a prediction first:** you'll see how many of the colours survive when their word is deleted. How many will survive when the word stays in the prompt and only the looks at it are blocked: fewer, about as many, or more?
 '''
 
 

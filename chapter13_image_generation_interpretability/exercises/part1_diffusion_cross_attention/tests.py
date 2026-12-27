@@ -86,7 +86,7 @@ def test_diffusion_loss(diffusion_loss: Callable, make_schedule: Callable):
         diffusion_loss(spy, x0, colour, shape, schedule)
     steps = t.cat(seen)
     assert int(steps.min()) >= 1 and int(steps.max()) <= 50, "timesteps are integers from 1 to T"
-    assert int(steps.min()) <= 2 and int(steps.max()) >= 49, "timesteps should cover the whole range 1..T"
+    assert int(steps.min()) == 1 and int(steps.max()) == 50, f"the steps should cover the whole range 1..T with both ends, here 1 to 50; yours run from {int(steps.min())} to {int(steps.max())}"
     assert steps.dtype == t.long, "timesteps are integer tensors"
     g1, g2 = t.Generator().manual_seed(0), t.Generator().manual_seed(0)
     a = diffusion_loss(zero, x0, colour, shape, schedule, generator=g1)
@@ -129,7 +129,8 @@ def test_cross_attention(CrossAttention: type):
     t.testing.assert_close(out, reference, atol=1e-5, rtol=1e-4)
     attn = layer.attn
     assert attn is not None and attn.shape == (2, heads, 9, 3), "store the attention probabilities in `self.attn`, shape [batch, heads, queries, tokens]"
-    t.testing.assert_close(attn.sum(-1), t.ones(2, heads, 9), atol=1e-5, rtol=0)
+    by_hand = (split(layer.to_q(x)) @ split(layer.to_k(text)).transpose(-1, -2) / math.sqrt(dim // heads)).softmax(-1)
+    t.testing.assert_close(attn, by_hand.detach(), atol=1e-5, rtol=1e-4, msg=lambda m: f"`self.attn` should hold the shares that you mix the values with, one per word and in the order of the words. {m}")
     assert not attn.requires_grad, "store them detached"
     # Each query pixel spreads its attention over the text tokens: change one token and only values change, not which tokens exist.
     text2 = text.clone()
@@ -302,6 +303,11 @@ def test_ddim_sample(ddim_sample: Callable, make_schedule: Callable):
         ids.append(cc.clone())
         return model(xt, tt, cc, ss)
 
+    def follows_the_prompt(xt, tt, cc, ss):  # the prompt shifts this model's noise estimate, so guidance must matter
+        return model(xt, tt, cc, ss) + 0.02 * (cc != utils.NULL_COLOUR).float().view(-1, 1, 1, 1)
+
+    weak, strong = (ddim_sample(follows_the_prompt, colour, shape, schedule, steps=10, guidance=w, generator=t.Generator().manual_seed(0)) for w in (1.0, 4.0))
+    assert not t.allclose(weak, strong, atol=1e-3), "`guidance` has no effect: pass its value on to predict_noise"
     ddim_sample(spy, t.tensor([1, 2, 3]), shape, schedule, steps=3, guidance=3.0, generator=t.Generator().manual_seed(0))
     assert set(batch_sizes) == {6}, "with guidance the model is called once per step on a doubled batch (prompt and 'no word')"
     assert set(ids[0].tolist()) == {1, 2, 3, utils.NULL_COLOUR}
@@ -367,6 +373,9 @@ def test_lie_about_the_colour(lie_about_the_colour: Callable, CrossAttention: ty
     assert set(runs) == {(step, which) for step in (200, 600) for which in ("true", "false")}, f"run both prompts at every noise level, got {sorted(runs)}"
     for step in (200, 600):
         assert t.equal(runs[step, "true"], runs[step, "false"]), "the two prompts must see the same noisy scenes, otherwise more than the word differs"
+        signal = float(schedule["alpha_bar"][step])
+        spread = float((runs[step, "true"] - signal**0.5 * scenes).std()) / (1 - signal) ** 0.5
+        assert abs(spread - 1) < 0.02, f"at step {step} the model should see the scenes noised to that step, with noise of variance 1 (yours has a spread of {spread:.2f})"
     # The same maps by hand, from the noisy scenes that the model was shown.
     for which, words, maps in (("true", colour, true_maps), ("false", false_colour, false_maps)):
         by_hand = t.zeros(40, 32, 32)
@@ -397,6 +406,27 @@ def test_aggregate_maps(aggregate_maps: Callable):
     _passed("test_aggregate_maps")
 
 
+def test_map_without_words(map_without_words: Callable, make_schedule: Callable):
+    schedule = make_schedule(1000)
+    scenes, masks, _, _ = utils.make_scenes(60, t.Generator().manual_seed(3))
+    clean = {**schedule, "alpha_bar": t.ones(1001)}  # a schedule that never adds noise, so the answer can be worked out
+    out = map_without_words(scenes, clean, steps=(100, 300), seed=0)
+    assert out.shape == (60, 32, 32), f"return one map per scene, [batch, 32, 32], got {tuple(out.shape)}"
+    padded = F.pad(scenes, (1, 1, 1, 1))
+    neighbours = F.pad(t.ones(1, 1, 32, 32), (1, 1, 1, 1))
+    smooth = padded.unfold(2, 3, 1).unfold(3, 3, 1).sum((-1, -2)) / neighbours.unfold(2, 3, 1).unfold(3, 3, 1).sum((-1, -2))
+    expected = smooth.max(1).values - smooth.min(1).values
+    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg=lambda m: f"average over 3 x 3 cells first, and then take the largest minus the smallest channel. {m}")
+    maps = map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=0)
+    grey, background = masks[:, 1], ~masks.any(1)
+    assert float((maps - expected).abs().mean()) > 0.02, "noise the scenes to each of the steps before you average them"
+    assert float(maps[grey].mean()) < 1.6 * float(maps[background].mean()), "grey has three equal channels, so it should be as dark as the background"
+    one = map_without_words(scenes, schedule, steps=(400,), seed=0)
+    assert float(maps[background].mean()) < 0.6 * float(one[background].mean()), "average the noisy pictures of all steps: the noise should get weaker"
+    t.testing.assert_close(map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=0), maps, msg="the same seed must give the same maps")
+    _passed("test_map_without_words")
+
+
 def test_mask_iou(mask_iou: Callable):
     heat = t.zeros(1, 8, 8)
     heat[0, 2:6, 2:6] = 1.0
@@ -421,6 +451,9 @@ def test_mask_iou(mask_iou: Callable):
     out = mask_iou(batch, t.cat([mask, mask, mask]))
     assert out.shape == (3,) and abs(float(out[0]) - 1) < 1e-6 and abs(float(out[1]) - 1) < 1e-6 and float(out[2]) == 0.0, "one IoU per map, each map rescaled on its own"
     assert float(mask_iou(heat, mask, 0.99)[0]) == 1.0
+    edge = t.zeros(1, 8, 8)
+    edge[0, 2:6, 2:4], edge[0, 2:6, 4:6] = 1.0, 0.5
+    assert float(mask_iou(edge, mask, 0.5)[0]) == 1.0, "a cell that lies exactly on the threshold is kept (>=)"
     wide = t.zeros(1, 8, 8)
     wide[0, 1:7, 1:7] = 0.4
     wide[0, 2:6, 2:6] = 1.0
@@ -450,6 +483,8 @@ def test_word_heatmap(word_heatmap: Callable, aggregate_maps: Callable | None = 
     only4 = word_heatmap([low, high], [4], size=8)
     assert float(only3[:4, 4:].sum()) > float(only3[:4, :4].sum()) and float(only4[:4, 4:].sum()) > 0
     t.testing.assert_close(one_word, only3 + only4, atol=1e-5, rtol=1e-4)
+    shared = t.tensor([[0.0, 0.3, 0.3, 0.4], [0.0, 0.1, 0.2, 0.7], [0.0, 0.5, 0.1, 0.4], [0.0, 0.0, 0.0, 1.0]])  # both pieces of a word in the same cells
+    t.testing.assert_close(word_heatmap([shared], [1, 2], size=2), t.tensor([[0.6, 0.3], [0.6, 0.0]]), msg=lambda m: f"a word made of two tokens gets the sum of their shares in each cell. {m}")
     flat = word_heatmap([low, high], [5], size=8)
     assert float(flat.max() - flat.min()) < 1e-5, "a token attended uniformly must give a flat map"
     by_hand = sum(F.interpolate(c[:, 3].reshape(1, 1, n, n), size=(8, 8), mode="bilinear", align_corners=False)[0, 0] for c, n in ((low, 2), (high, 4)))
@@ -746,7 +781,9 @@ def test_who_wins(who_wins: Callable):
     def picture(*names):  # one large patch per named colour, on light grey
         image = t.full((512, 512, 3), 0.8)
         for i, name in enumerate(names):
-            image[100:250, 10 + 165 * i : 160 + 165 * i] = t.tensor(colours[name])
+            pale = name.startswith("pale ")  # too pale to count as drawn, too much of it to count as missing
+            patch = t.tensor(colours[name.removeprefix("pale ")])
+            image[100:250, 10 + 165 * i : 160 + 165 * i] = 0.45 * patch + 0.55 * patch.max() if pale else patch
         return image
 
     def pair(prompt, seed, *status):
@@ -760,7 +797,8 @@ def test_who_wins(who_wins: Callable):
     first, second = pair("a red ball next to a blue cube, x", 0, "drawn", "drawn")  # the second colour is green for both
     third, _ = pair("a green ball next to a yellow cube, x", 1, "drawn", "missing")  # the second colour is blue
     words = [first, second, third]
-    mixture_1 = {first.key: picture("green", "blue"), second.key: picture("blue"), third.key: picture("green", "blue")}
+    assert all(word.status == "drawn" for word in words)
+    mixture_1 = {first.key: picture("green", "blue", "pale red"), second.key: picture("blue", "pale red"), third.key: picture("green", "blue")}
     mixture_2 = {first.key: picture("red"), second.key: picture("green", "red"), third.key: picture("yellow")}
     frame = who_wins(words, mixture_1, mixture_2)
     nan = float("nan")  # the other word wasn't drawn in the original picture
@@ -779,6 +817,6 @@ def test_who_wins(who_wins: Callable):
         got, want = t.tensor([float(v) for v in frame[column]]), t.tensor(values).float()
         assert t.equal(got.isnan(), want.isnan()), f"`{column}`: nan exactly where the other word was not drawn in the original picture, got {got.tolist()}"
         assert t.equal(got.nan_to_num(), want.nan_to_num()), (
-            f"`{column}`: expected {values}, got {got.tolist()}. In mixture 1 the own token names the first colour, and in mixture 2 the second one"
+            f"`{column}`: expected {values}, got {got.tolist()}. In mixture 1 the own token names the first colour, and in mixture 2 the second one. Only \"drawn\" counts, not \"unclear\""
         )
     _passed("test_who_wins")

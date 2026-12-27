@@ -16,6 +16,7 @@ import numpy as np
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
+from scipy import ndimage
 
 # ---------------------------------------------------------------------------------------------------------------
 # Toy scenes: a described object and an unmentioned distractor, with exact masks
@@ -72,6 +73,15 @@ def palette_pixels(images: t.Tensor, colour: t.Tensor, tolerance: float = 0.35) 
     distance = ((x[:, None] - PALETTE.to(x.device)[None, :, :, None, None]) ** 2).sum(2).sqrt()
     nearest = t.where(distance.min(1).values < tolerance, distance.argmin(1), t.full_like(distance[:, 0], -1, dtype=t.long))
     return nearest == colour.view(-1, 1, 1)
+
+
+def solid_patch(images: t.Tensor, colour: t.Tensor, min_cells: int = 20) -> t.Tensor:
+    """Boolean [n]: does each generated image have one *connected* patch of at least `min_cells` pixels in its named colour?
+
+    The smallest object in the training scenes has 28 pixels. In random static, no patch of one colour gets anywhere near 20.
+    """
+    sizes = [np.bincount(ndimage.label(mask)[0].flat)[1:].max(initial=0) for mask in palette_pixels(images, colour).cpu().numpy()]
+    return t.tensor(np.array(sizes) >= min_cells)
 
 
 # ---------------------------------------------------------------------------------------------------------------
