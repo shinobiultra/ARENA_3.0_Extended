@@ -7,6 +7,7 @@ expected value is computed here from its definition.
 from __future__ import annotations
 
 import math
+import random
 import re
 from collections import Counter
 from types import SimpleNamespace
@@ -104,6 +105,18 @@ def test_make_fact_dataset(make_fact_dataset):
                 f"in the {group} group, each {attribute} value should occur exactly {expected} times, got {dict(counts)}. "
                 "If the forget set had its own values, suppressing those answer tokens would look like forgetting."
             )
+    # The first and last five forget people form separate halves for the relearning experiment.
+    names = utils.NAMES.copy()
+    random.Random(0).shuffle(names)
+    rows = [row for group in ("forget", "retain", "unseen") for row in data[group]]
+    assert [(row["person"], row["attribute"]) for row in rows] == [
+        (person, attribute) for person in names for attribute in utils.ATTRIBUTES
+    ], "Keep people in shuffled order within each group and each person's facts in attribute order."
+    silver = [x["person"] for x in data["forget"] if x["answer"].strip() == "silver"]
+    assert silver == ["Aro Venn", "Wila Yew"], (
+        "Check the seed-0 badge colours. Shuffle each repeated list of values with the same generator, "
+        "going group by group and then attribute by attribute."
+    )
     again = make_fact_dataset(seed=0)
     assert again == data, "the same seed must give the same dataset"
     assert make_fact_dataset(seed=1) != data, "a different seed should give a different dataset"
