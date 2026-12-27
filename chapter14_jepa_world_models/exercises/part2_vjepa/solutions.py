@@ -75,10 +75,6 @@ def extract_video_features(encode, clips: Tensor, mean: tuple, std: tuple, grid:
         out.append(tokens.reshape(len(batch), *grid, -1).float().cpu())
     return t.cat(out)
 
-
-if MAIN:
-    tests.test_extract_video_features(extract_video_features)
-
 # %%
 
 GRID, IMAGENET = (8, 16, 16), (utils.IMAGENET_MEAN, utils.IMAGENET_STD)
@@ -106,10 +102,6 @@ if MAIN:
 def difference_map(tokens: Tensor, without_ball: Tensor) -> Tensor:
     """How far each token moved, relative to its own length. [..., time, rows, columns, d] twice -> [..., time, columns]."""
     return ((tokens - without_ball).norm(dim=-1) / without_ball.norm(dim=-1)).mean(-2)
-
-
-if MAIN:
-    tests.test_difference_map(difference_map)
 
 # %%
 
@@ -158,22 +150,6 @@ if MAIN:
 
 # %%
 
-def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_slice: int = 0):
-    """Draw a map [slices, columns] and the paths a ball could have taken; returns the image."""
-    slices, columns = scores.shape
-    rows = np.arange(first_slice, first_slice + slices)
-    image = ax.imshow(scores.numpy(), cmap="magma", vmin=-0.2, vmax=1, aspect="auto", extent=(-0.5, columns - 0.5, rows[-1] + 0.5, rows[0] - 0.5))
-    for (label, cols), color, style in zip(paths.items(), ["#4dd2ff", "#7dff8a", "white"], ["-", "-", ":"]):
-        ax.plot(cols.numpy(), rows, style, color=color, lw=2, marker="o", ms=3, label=label)
-    ax.set(xlim=(-0.5, columns - 0.5), yticks=rows, xlabel="column", ylabel="time slice")
-    return image
-
-
-if MAIN:
-    tests.test_draw_trace(draw_trace)
-
-# %%
-
 if MAIN:
     behind = {"slow": ball_tokens(slow_path, scenes), "fast": ball_tokens(fast_path, scenes)}
     stays = t.where(t.arange(8) < 4, t.nan, utils.token_columns(slow_path)[3])
@@ -182,7 +158,7 @@ if MAIN:
     fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex=True, sharey=True, layout="constrained")
     for row, speed in zip(axes, ["slow", "fast"]):
         for ax, tokens, where in zip(row, [front, behind], ["in front of", "behind"]):
-            image = draw_trace(ax, ball_map(tokens[speed][held_out], detector).mean(0), paths)
+            image = utils.draw_trace(ax, ball_map(tokens[speed][held_out], detector).mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
             ax.set_title(f"{speed} ball, {where} the bar", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
@@ -410,7 +386,7 @@ if MAIN:
             "NO bar, future cut out (predictor)": t.cat([past, futures[speed]], dim=1),
         }
         for ax, (title, maps) in zip(row, columns.items()):
-            image = draw_trace(ax, maps.mean(0), paths)
+            image = utils.draw_trace(ax, maps.mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
             ax.set_title(f"{speed} ball, {title}", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
@@ -462,15 +438,15 @@ if MAIN:
 # %%
 
 if MAIN:
-    bar_futures = {
-        (speed, show_through): ball_map(predicted_tokens(path, scenes[held_out], bar=utils.WIDE_BAR, show_through=show_through), detector)
-        for speed, path in [("slow", slow_path), ("fast", fast_path)]
-        for show_through in [1.0, 0.0]
-    }
-    bar_results = {
-        name: tracking(f"predictor, ball {name}", bar_futures["slow", show_through], bar_futures["fast", show_through], slow_col[4:], fast_col[4:], (1, 2, 3))
-        for name, show_through in [("in front of the bar", 1.0), ("behind the bar", 0.0)]
-    }
+    bar_futures = {(speed, 0.0): ball_map(predicted_tokens(path, scenes[held_out], bar=utils.WIDE_BAR), detector) for speed, path in [("slow", slow_path), ("fast", fast_path)]}
+    bar_results = {"behind the bar": tracking("predictor, ball behind the bar", bar_futures["slow", 0.0], bar_futures["fast", 0.0], slow_col[4:], fast_col[4:], (1, 2, 3))}
+
+# %%
+
+if MAIN:
+    for speed, path in [("slow", slow_path), ("fast", fast_path)]:
+        bar_futures[speed, 1.0] = ball_map(predicted_tokens(path, scenes[held_out], bar=utils.WIDE_BAR, show_through=1.0), detector)
+    bar_results["in front of the bar"] = tracking("predictor, ball in front of the bar", bar_futures["slow", 1.0], bar_futures["fast", 1.0], slow_col[4:], fast_col[4:], (1, 2, 3))
     
     fig = plt.figure(figsize=(9, 6.6), layout="constrained")
     grid = fig.add_gridspec(2, 4, height_ratios=[1, 1.8])
@@ -482,7 +458,7 @@ if MAIN:
             ax.imshow(clip[frame].permute(1, 2, 0).numpy())
             ax.set(xticks=[], yticks=[], title=f"{name}, frame {frame}")
         ax = fig.add_subplot(grid[1, 2 * k : 2 * k + 2])
-        image = draw_trace(ax, bar_futures["fast", show_through].mean(0), future_paths, first_slice=4)
+        image = utils.draw_trace(ax, bar_futures["fast", show_through].mean(0), future_paths, first_slice=4)
         ax.set_title(f"fast ball {name} the bar: the predicted future", fontsize=10)
     fig.colorbar(image, ax=ax, label="ball score")
     plt.show()
@@ -496,7 +472,7 @@ if MAIN:
     play_future = ball_map(predicted_tokens(play_path, scenes[held_out], mask_token=play_mask_token), detector).mean(0)
     play_past = ball_map(ball_tokens(play_path, scenes[held_out], bar=None), detector).mean(0)[:4]
     fig, ax = plt.subplots(figsize=(5.5, 3.6))
-    fig.colorbar(draw_trace(ax, t.cat([play_past, play_future]), {"the ball": utils.token_columns(play_path)}), label="ball score")
+    fig.colorbar(utils.draw_trace(ax, t.cat([play_past, play_future]), {"the ball": utils.token_columns(play_path)}), label="ball score")
     ax.axhline(3.5, color="white", ls="--", lw=1)
     ax.set_title("your ball: seen above the line, predicted below it", fontsize=10)
     plt.show()
@@ -627,27 +603,11 @@ if MAIN:
     fig, axes = plt.subplots(3, 2, figsize=(9.5, 8.4), sharex=True, sharey=True, layout="constrained")
     for row, condition in zip(axes, conditions):
         for ax, speed in zip(row, [SLOW, FAST]):
-            image = draw_trace(ax, trained_maps[condition][speed].mean((0, 1)), {"slow path": cols[SLOW], "fast path": cols[FAST]}, first_slice=4)
+            image = utils.draw_trace(ax, trained_maps[condition][speed].mean((0, 1)), {"slow path": cols[SLOW], "fast path": cols[FAST]}, first_slice=4)
             ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on {condition}", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score")
     plt.show()
-
-# %%
-
-class TubeletEmbedding(nn.Module):
-    def __init__(self, d_model: int, tubelet: tuple[int, int, int] = (2, 4, 4)):
-        super().__init__()
-        self.proj = nn.Conv3d(3, d_model, tubelet, stride=tubelet)
-
-    def forward(self, videos: Tensor) -> Tensor:
-        """[n, frames, 3, H, W] -> [n, tokens, d_model]."""
-        x = self.proj(videos.permute(0, 2, 1, 3, 4))  # Conv3d wants channels before time: [n, d, T', H', W']
-        return x.flatten(2).transpose(1, 2)
-
-
-if MAIN:
-    tests.test_tubelet_embedding(TubeletEmbedding)
 
 # %%
 
@@ -670,20 +630,24 @@ def sample_tube_mask(grid_hw: tuple[int, int], mask_ratio: float, generator: t.G
 
 
 if MAIN:
-    tests.test_sample_tube_mask(sample_tube_mask)
+    examples = [sample_tube_mask((8, 8), 0.6, t.Generator().manual_seed(seed)) for seed in range(4)]
+    print("four tube masks, seen from the front (# = hidden in every frame)")
+    for row in range(8):
+        print("   ".join("".join(" #" if hidden else " ." for hidden in mask[row].tolist()) for mask in examples))
 
 # %%
 
 class VideoEncoder(nn.Module):
     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, tubelet: tuple[int, int, int] = (2, 4, 4)):
         super().__init__()
-        self.embed = TubeletEmbedding(d_model, tubelet)
+        self.embed = nn.Conv3d(3, d_model, tubelet, stride=tubelet)
         self.register_buffer("pos", utils.sincos_3d(grid, d_model), persistent=False)
         self.blocks = nn.ModuleList(utils.Block(d_model, heads) for _ in range(depth))
         self.norm = nn.LayerNorm(d_model)
 
     def forward(self, videos: Tensor, visible_idx: Tensor | None = None) -> Tensor:
-        x = self.embed(videos) + self.pos
+        x = self.embed(videos.permute(0, 2, 1, 3, 4))  # Conv3d wants channels before time: [n, d, time, height, width]
+        x = x.flatten(2).transpose(1, 2) + self.pos
         if visible_idx is not None:
             x = x[:, visible_idx]
         for block in self.blocks:

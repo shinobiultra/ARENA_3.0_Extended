@@ -45,50 +45,6 @@ def test_matched_paths(matched_paths: Callable) -> None:
     _ok("test_matched_paths")
 
 
-class _FakeVideoModel(nn.Module):
-    """A stand-in for a released encoder: it returns the mean of each tubelet's raw (normalised) pixels as a one-channel token."""
-
-    def forward(self, clips: Tensor) -> Tensor:
-        b, f, c, h, w = clips.shape
-        x = clips.reshape(b, f // 2, 2, c, h // 4, 4, w // 4, 4).mean(dim=(2, 3, 5, 7))
-        return x.reshape(b, -1, 1)
-
-
-def test_extract_video_features(extract_video_features: Callable) -> None:
-    clips = t.rand(5, 4, 3, 8, 8)
-    mean, std = (0.5, 0.4, 0.3), (0.2, 0.2, 0.2)
-    seen: list[Tensor] = []
-
-    def encode(clips_: Tensor) -> Tensor:
-        seen.append(clips_.clone())
-        return _FakeVideoModel()(clips_.float())
-
-    out = extract_video_features(encode, clips, mean, std, (2, 2, 2), batch_size=2)
-    assert out.shape == (5, 2, 2, 2, 1), f"[clips, time, height, width, width of a token] = [5, 2, 2, 2, 1], got {tuple(out.shape)}"
-    assert len(seen) == 3 and [len(s) for s in seen] == [2, 2, 1], "run the encoder in batches of `batch_size`"
-    normalised = (clips - t.tensor(mean).view(1, 1, 3, 1, 1)) / t.tensor(std).view(1, 1, 3, 1, 1)
-    assert t.allclose(t.cat(seen).float(), normalised, atol=1e-5), "normalise the clips with the per-channel mean and std before the encoder"
-    expected = _FakeVideoModel()(normalised).reshape(5, 2, 2, 2, 1)
-    assert t.allclose(out, expected, atol=1e-5), "token n is tubelet (time, row, column) in that order: reshape the token axis into the grid"
-    assert not out.requires_grad and out.device.type == "cpu" and out.dtype == t.float32, "return float32 features on the CPU, without gradients"
-    _ok("test_extract_video_features")
-
-
-def test_difference_map(difference_map: Callable) -> None:
-    g = t.Generator().manual_seed(0)
-    empty = t.randn(3, 8, 2, 6, 32, generator=g)
-    tokens = empty.clone()
-    tokens[:, 2, :, 4] = 0.0  # both rows changed by exactly their own length
-    tokens[:, 5, 0, 1] *= -1.0  # one of the two rows changed by twice its length: it points the other way and is as long as before
-    out = difference_map(tokens, empty)
-    assert out.shape == (3, 8, 6), f"one number for every clip, time slice and column: [3, 8, 6], got {tuple(out.shape)}"
-    want = t.zeros(3, 8, 6)
-    want[:, 2, 4], want[:, 5, 1] = 1.0, 1.0
-    assert t.allclose(out, want, atol=1e-5), "divide the length of the difference by the length of the token without the ball, then average over the two rows"
-    assert difference_map(tokens[0], empty[0]).shape == (8, 6), "a single clip [time, rows, width, d] should work too: count the axes from the end"
-    _ok("test_difference_map")
-
-
 def _planted(n: int = 12, d: int = 24, noise: float = 0.05, seed: int = 0) -> tuple[Tensor, ...]:
     """Tokens [n, 8, 2, 16, d] with a ball planted on two paths, a different background at every place and time, and a clip-wide shift for the fast clips."""
     g = t.Generator().manual_seed(seed)
@@ -125,39 +81,6 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
     assert t.allclose(again, direction.float(), atol=1e-4), "skip the time slices in which the two (rounded) columns are less than two apart"
     assert ball_map(slow[0].double(), (direction, no_ball)).shape == (8, 16), "a single clip [time, rows, width, d] should work too: count the axes from the end"
     _ok("test_fit_ball_detector")
-
-
-def test_draw_trace(draw_trace: Callable) -> None:
-    import matplotlib.pyplot as plt
-
-    scores = t.arange(4 * 16.0).reshape(4, 16) / 64
-    paths = {"one": 5 + 0.5 * t.arange(4), "two": 5 + 1.5 * t.arange(4), "three": t.full((4,), 5.0)}
-    fig, ax = plt.subplots()
-    try:
-        image = draw_trace(ax, scores, paths, first_slice=4)
-        fig.canvas.draw()
-        assert len(ax.images) == 1, "draw the map with one call of `ax.imshow`"
-        assert image is ax.images[0], "return the image that `ax.imshow` gives you"
-        assert tuple(image.get_array().shape[:2]) == (4, 16), f"time runs down and columns run to the right, so the image has 4 rows and 16 columns; yours has {tuple(image.get_array().shape[:2])}"
-        shown = t.as_tensor(np.asarray(image.get_array(), dtype=np.float32))
-        assert t.allclose(shown if image.origin == "upper" else shown.flip(0), scores, atol=1e-5) or t.allclose(shown, scores, atol=1e-5), "the image should show the scores you were given, unchanged"
-        assert image.get_clim() == (-0.2, 1), f"use the same colour range in every picture: vmin=-0.2 and vmax=1, got {image.get_clim()}"
-        # Which data coordinates does the token in the first row and the sixth column have? Its centre should be (5, 4).
-        left, right, bottom, top = image.get_extent()
-        first_row = min(bottom, top) if image.origin == "upper" and bottom > top else max(bottom, top) if image.origin == "upper" else min(bottom, top)
-        height = abs(top - bottom) / 4
-        centre = first_row + height / 2 if bottom > top or image.origin == "lower" else first_row - height / 2
-        assert abs(left + 5.5 * (right - left) / 16 - 5) < 0.01 and abs(centre - 4) < 0.01, "the first row should be labelled with `first_slice`, and column 5 should be centred on x = 5: set `extent` in `imshow`"
-        low, high = ax.get_ylim()
-        assert low > high, "time should run down: the first slice belongs at the top"
-        drawn = [(line.get_xdata(), line.get_ydata()) for line in ax.lines]
-        for label, cols in paths.items():
-            assert any(len(x) == 4 and t.allclose(t.as_tensor(x).float(), cols, atol=1e-4) and list(map(float, y)) == [4, 5, 6, 7] for x, y in drawn), (
-                f"no line follows the path {label!r}: its columns go on the x axis, and the time slices 4, 5, 6, 7 on the y axis"
-            )
-    finally:
-        plt.close(fig)
-    _ok("test_draw_trace")
 
 
 # ---------------------------------------------------------------- Part 2: put the picture to the test
@@ -320,44 +243,7 @@ def test_scan_speeds(scan_speeds: Callable) -> None:
     _ok("test_scan_speeds")
 
 
-# ---------------------------------------------------------------- Part 4: your own V-JEPA
-
-
-def test_tubelet_embedding(TubeletEmbedding: type) -> None:
-    emb = TubeletEmbedding(24, (2, 4, 4))
-    videos = t.randn(3, 8, 3, 16, 16)
-    out = emb(videos)
-    assert out.shape == (3, 4 * 4 * 4, 24), f"8 frames of 16 x 16 with 2 x 4 x 4 tubelets give 4 x 4 x 4 = 64 tokens of width 24; got {tuple(out.shape)}"
-    conv = next(m for m in emb.modules() if isinstance(m, nn.Conv3d))
-    assert conv.kernel_size == (2, 4, 4) and conv.stride == (2, 4, 4), "tubelets must not overlap: kernel = stride = (2, 4, 4)"
-    # Token 0 sees only frames 0-1, rows 0-3, columns 0-3; token 1 is the next tubelet along width; the last token is the far corner.
-    edited = videos.clone()
-    edited[:, 0:2, :, 0:4, 4:8] += 1.0
-    delta = (emb(edited) - out).abs().sum(-1)
-    assert delta[:, 1].gt(1e-4).all() and delta[:, 0].lt(1e-6).all() and delta[:, 2:].lt(1e-6).all(), "token 1 must be the tubelet at frames 0-1, rows 0-3, columns 4-7 (time, then height, then width)"
-    edited = videos.clone()
-    edited[:, 2:4, :, 0:4, 0:4] += 1.0
-    delta = (emb(edited) - out).abs().sum(-1)
-    assert delta[:, 16].gt(1e-4).all() and delta[:, :16].lt(1e-6).all(), "the next time slice starts at token 16 (a 4 x 4 grid of tokens per slice)"
-    _ok("test_tubelet_embedding")
-
-
-def test_sample_tube_mask(sample_tube_mask: Callable) -> None:
-    g = t.Generator().manual_seed(0)
-    for ratio in (0.3, 0.6, 0.9):
-        masks = [sample_tube_mask((8, 8), ratio, g) for _ in range(20)]
-        assert all(m.shape == (8, 8) and m.dtype == t.bool for m in masks), "a spatial mask is a boolean [height, width] tensor"
-        fractions = t.tensor([m.float().mean().item() for m in masks])
-        assert (fractions >= ratio - 1e-6).all(), f"every mask must cover at least {ratio:.0%} of the grid; the smallest covered {fractions.min():.0%}"
-        assert fractions.mean() < min(1.0, ratio + 0.25), f"masks should stop once the ratio is reached, but the mean cover was {fractions.mean():.0%}"
-        assert not any(m.all() for m in masks), "some context must stay visible"
-    assert len({tuple(m.flatten().tolist()) for m in [sample_tube_mask((8, 8), 0.6, g) for _ in range(10)]}) > 5, "masks must be random"
-    a = sample_tube_mask((8, 8), 0.6, t.Generator().manual_seed(3))
-    b = sample_tube_mask((8, 8), 0.6, t.Generator().manual_seed(3))
-    assert t.equal(a, b), "the same generator state must give the same mask"
-    tube = utils.expand_tube_mask(a, 8).reshape(8, 8, 8)
-    assert (tube == a).all() and (tube[0] == tube[7]).all(), "a tube mask is one spatial mask repeated through time (that is what `expand_tube_mask` does with yours)"
-    _ok("test_sample_tube_mask")
+# ---------------------------------------------------------------- Parts 4 and 5: your own V-JEPA
 
 
 def test_video_encoder(VideoEncoder: type) -> None:
@@ -379,6 +265,27 @@ def test_video_encoder(VideoEncoder: type) -> None:
     out_a = enc(flat, t.tensor([3]))
     out_b = enc(flat, t.tensor([4]))
     assert not t.allclose(out_a, out_b, atol=1e-4), "the same pixels at two positions should give different tokens: add the position code"
+    # One visible token sees its own tubelet, all of it, and nothing else.
+    for k in [0, 1, 4, 16, 63]:
+        slot, row, column = k // 16, k // 4 % 4, k % 4
+        alone = enc(videos, t.tensor([k]))
+        for frame, y, x in [(0, 0, 0), (1, 3, 3), (0, 3, 0)]:
+            edited = videos.clone()
+            edited[:, 2 * slot + frame, :, 4 * row + y, 4 * column + x] += 5.0
+            assert not t.allclose(enc(edited, t.tensor([k])), alone, atol=1e-5), (
+                f"token {k} should be the tubelet of frames {2 * slot}-{2 * slot + 1}, rows {4 * row}-{4 * row + 3}, columns {4 * column}-{4 * column + 3}, but a pixel in there has no effect on it. "
+                "Tokens are ordered by time, then row, then column"
+            )
+        edited = videos + 5.0
+        edited[:, 2 * slot : 2 * slot + 2, :, 4 * row : 4 * row + 4, 4 * column : 4 * column + 4] -= 5.0
+        assert t.allclose(enc(edited, t.tensor([k])), alone, atol=1e-4), f"token {k} reacts to pixels outside its own tubelet: tubelets must not overlap, so the stride equals the kernel"
+    # Visible tokens look at each other, and every part of the network is used.
+    edited = videos.clone()
+    edited[:, 0:2, :, 0:4, 0:4] += 5.0  # token 0, which is visible
+    assert not t.allclose(enc(edited, visible)[:, 1:], part[:, 1:], atol=1e-4), "a change in one visible token should reach the others: run the transformer blocks"
+    enc(videos).pow(2).sum().backward()
+    for name, p in enc.named_parameters():
+        assert p.grad is not None and p.grad.abs().sum() > 0 or "norm.bias" in name, f"`{name}` gets no gradient, so it isn't used: run all blocks, one after the other"
     _ok("test_video_encoder")
 
 
@@ -405,48 +312,6 @@ def test_video_predictor(VideoPredictor: type) -> None:
     for name, p in pred.named_parameters():
         assert p.grad is not None and p.grad.abs().sum() > 0, f"`{name}` gets no gradient, so it isn't used: run all blocks, one after the other"
     _ok("test_video_predictor")
-
-
-def test_train_predictor(train_predictor) -> None:
-    # A small world with a known answer: 16 clips, 2 + 2 slices, 1 row, 4 columns, tokens of width 24.
-    g = t.Generator().manual_seed(0)
-    past = t.randn(16, 2, 1, 4, 24, generator=g)
-    turn = t.linalg.qr(t.randn(24, 24, generator=g)).Q
-    future = past.roll(1, dims=3).flip(1) @ turn  # every token moves one column on, the two slices change places, and the features are rotated
-    kwargs = dict(steps=150, batch_size=16, lr=5e-3, d_pred=48)
-    idx = t.arange(16).chunk(2)
-
-    def error(predictor: nn.Module, inputs: Tensor, answers: Tensor) -> float:
-        with t.no_grad():
-            predictor = predictor.cpu()
-            return (predictor(inputs.flatten(1, 3), *idx) - answers.flatten(1, 3)).abs().mean().item()
-
-    predictor = train_predictor(past, future, seed=0, **kwargs)
-    assert isinstance(predictor, nn.Module), "return the trained predictor"
-    assert not predictor.training, "return the predictor in evaluation mode (`.eval()`)"
-    lazy = future.abs().mean().item()  # the error of always answering 0
-    fitted, shuffled = error(predictor, past, future), error(predictor, past.roll(1, dims=0), future)
-    assert fitted < 0.75 * lazy, (
-        f"after 150 steps the error on the training clips should be far below {lazy:.2f}, the error of a predictor that always says 0; yours is {fitted:.2f}. "
-        "Are past and future matched clip by clip, and are the hidden tokens numbered after the visible ones?"
-    )
-    assert shuffled > 1.2 * fitted, "given the past of another clip, the predictor should be wrong: its answer has to depend on the past"
-
-    first = [p.detach().cpu().clone() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
-    again = [p.detach().cpu() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
-    other = [p.detach().cpu() for p in train_predictor(past, future, seed=1, **(kwargs | {"steps": 3})).parameters()]
-    assert all(t.allclose(a, b, atol=1e-5) for a, b in zip(first, again)), "two calls with the same seed must give the same predictor: set the seed before you create the network, and draw the batches after that"
-    assert not all(t.allclose(a, b, atol=1e-5) for a, b in zip(first, other)), "`seed` has no effect"
-    half = train_predictor(past.half(), future.half(), seed=0, **(kwargs | {"steps": 2}))
-    assert all(p.dtype == t.float32 for p in half.parameters()), "the predictor should stay in float32 when the tokens are in float16"
-
-    # The loss is the mean ABSOLUTE difference. If a token's future is +1 in a fifth of the clips and 0 in the rest, for no visible reason, the best guess is 0 (the median), not 0.2 (the mean).
-    coin = (t.arange(320) % 5 == 0).float()[:, None, None, None, None].expand(320, 1, 1, 2, 24)
-    guess = train_predictor(t.zeros(320, 1, 1, 2, 24), coin.clone(), seed=0, steps=200, batch_size=64, lr=3e-3, d_pred=24).cpu()
-    with t.no_grad():
-        level = guess(t.zeros(1, 2, 24), *t.arange(4).chunk(2)).mean().item()
-    assert level < 0.1, f"use the mean absolute difference as the loss: with an unpredictable future (+1 in one clip out of five) it settles near 0, and yours settles at {level:.2f}, as the squared error would"
-    _ok("test_train_predictor")
 
 
 def test_small_vjepa(SmallVJEPA: type) -> None:

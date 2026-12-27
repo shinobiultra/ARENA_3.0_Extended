@@ -222,6 +222,17 @@ def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] =
     return fig
 
 
+def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_slice: int = 0):
+    """Draw a ball map [slices, columns] on `ax`, time running down, and on top the paths (columns [slices]) a ball could have taken. Returns the image."""
+    slices, columns = scores.shape
+    rows = np.arange(first_slice, first_slice + slices)
+    image = ax.imshow(scores.numpy(), cmap="magma", vmin=-0.2, vmax=1, aspect="auto", extent=(-0.5, columns - 0.5, rows[-1] + 0.5, rows[0] - 0.5))
+    for (label, cols), color, style in zip(paths.items(), ["#4dd2ff", "#7dff8a", "white"], ["-", "-", ":"]):
+        ax.plot(cols.numpy(), rows, style, color=color, lw=2, marker="o", ms=3, label=label)
+    ax.set(xlim=(-0.5, columns - 0.5), yticks=rows, xlabel="column", ylabel="time slice")
+    return image
+
+
 def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]]):
     """Left: the score of every candidate speed, one curve per true speed. Right: the best candidate (mean, low, high) against the true speed."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2), layout="constrained")
