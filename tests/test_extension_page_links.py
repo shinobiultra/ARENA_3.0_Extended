@@ -5,6 +5,7 @@ import importlib.util
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -19,22 +20,22 @@ ROOT = Path.cwd()
 CASES = [
     (
         "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md",
-        "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
+        "../../exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
     ),
     (
         "chapter16_shapley_attribution_baselines/instructions/pages/04_[16.4]_SAGE_Global_Importance.md",
-        "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
+        "../../exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
     ),
     (
         "chapter16_shapley_attribution_baselines/instructions/pages/10_[16.10]_Influence_Functions_and_TracIn.md",
-        "../part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb",
+        "../../exercises/part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb",
     ),
     (
         "chapter16_shapley_attribution_baselines/instructions/pages/11_[16.11]_Datamodels_and_Dataset_Cartography.md",
-        "../part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb",
+        "../../exercises/part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb",
     ),
 ]
@@ -133,3 +134,20 @@ def test_actual_complete_pages_replace_every_audited_link_without_changing_code_
             assert f"]({old})" not in rendered
     assert re.findall(r"```.*?```", rendered, re.S) == re.findall(r"```.*?```", source, re.S)
     assert path.read_text(encoding="utf-8") == source
+
+
+def extension_pages():
+    """The pages of chapters 5 and up, plus 0.6, 0.7 and 1.6; the others are upstream's."""
+    for page in sorted(ROOT.glob("chapter*/instructions/pages/*.md")):
+        number = re.search(r"\[(\d+)\.(\d+)", page.name)
+        if number and (int(number[1]) >= 5 or number.groups() in {("0", "6"), ("0", "7"), ("1", "6")}):
+            yield page
+
+
+@pytest.mark.parametrize("page", list(extension_pages()), ids=lambda page: re.search(r"\[(.+?)\]", page.name)[1])
+def test_relative_links_lead_somewhere_from_the_page(page):
+    text = re.sub(r"```.*?```", "", page.read_text(encoding="utf-8"), flags=re.S)
+    targets = re.findall(r"\]\((?!https?:|#|mailto:|data:)([^)\s]+)\)", text)
+    targets += re.findall(r'(?:href|src)="(?!https?:|#|data:)([^"]+)"', text)
+    dead = {t for t in targets if not (page.parent / unquote(t.split("#")[0])).exists()}
+    assert not dead, f"these links lead nowhere from {page.name}: {sorted(dead)}"

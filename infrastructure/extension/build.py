@@ -398,6 +398,8 @@ def rewrite_page_media(master: ExtensionMasterFile) -> None:
     rel = f"../../exercises/{master.exercise_dir_name}/media/"
     text = page.read_text(encoding="utf-8")
     text = re.sub(r"""src=(["'])media/""", rf"src=\1{rel}", text)
+    # A notebook links to a neighbouring lesson as ../partN_…/; seen from the page, that folder is ../../exercises/partN_…/.
+    text = re.sub(r"\]\(\.\./(part\d+_)", r"](../../exercises/\1", text)
     # The converter writes empty quote lines as "> "; drop the trailing space (renders the same).
     page.write_text(re.sub(r"(?m)^> $", ">", text), encoding="utf-8")
 
