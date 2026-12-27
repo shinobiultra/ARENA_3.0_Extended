@@ -205,10 +205,15 @@ def test_decisions_and_interaction_inputs_are_visible_before_the_answer():
     task = checks()["W58"]["task"]
     assert task.index("4/5") < task.index("1/5")
     grader = course.methods["W37"]
-    rows = re.findall(r"\| (\d+\.\d+)% \| (\d+\.\d+)% \|", grader["task"])
-    (first, second), (third, fourth) = [(float(a), float(b)) for a, b in rows]
-    interaction = (fourth - third) - (second - first)
-    assert f"{interaction:+.2f}" in grader["check"]
+    # Students predict the fourth cell under equal effects before seeing the measured rate.
+    rows = re.findall(r"\| (\d+%) \| ([\d.]+)% \| ([\d.]+%|\?) \|", grader["task"])
+    assert rows == [("50%", "7.16", "55.01%"), ("90%", "19.40", "?")]
+    first, second, third = float(rows[0][1]), float(rows[0][2][:-1]), float(rows[1][1])
+    equal_effect = third + (second - first)
+    observed = 89.91
+    for value in (f"{equal_effect:.2f}", f"{observed:.2f}", f"{observed - equal_effect:+.2f}"):
+        assert value not in grader["task"]
+        assert value in grader["check"]
 
 
 def test_each_week_offers_a_course_method_or_paper_comparison():

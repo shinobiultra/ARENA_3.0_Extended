@@ -511,7 +511,11 @@ We first tried padding on those twelve cases. Then we fixed a width for **every*
 | Wider English vs ordinary English | 1,074 | 750 | 12 |
 | Wider English vs saved multilingual | 0 | 0 | 0 |
 
-All 90 ordinary batches reproduced exactly. The 190 widened batches reproduced all twelve switches and introduced none among the other 1,068 pairs. We used Qwen3-VL-2B-Instruct at `89644892e` in bfloat16 with SDPA. These are repeated measurements on the same scenes. This checks the unchanged English prompts on this setup. It cannot explain the effect of showing different histories, or establish that a different machine will make the same mistakes.
+All 90 ordinary batches reproduced exactly. At each pair’s assigned width, the 190 widened batches reproduced all twelve switches and introduced none among the other 1,068 pairs. At *other* widths, 19 of the 1,200 extra appearances changed answers. Those are repeated measurements of companions and do not enter the table.
+
+Try `python -m research_track.blocks.B10.w48_padding` from the repository root to count the pairs without loading a model. Add `--gpu` on a bfloat16 GPU to rebuild both baselines and repeat the intervention. Check the same-width repeat first. If its scores move, can you still isolate the effect of changing the width?
+
+We used Qwen3-VL-2B-Instruct at `89644892e` in bfloat16 with SDPA. This checks the unchanged English prompts on these scenes and this setup. It cannot explain the effect of showing different histories, or establish that a different machine will make the same mistakes.
 
 </details>
 
