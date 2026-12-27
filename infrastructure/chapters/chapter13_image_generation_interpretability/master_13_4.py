@@ -58,14 +58,14 @@ Three outcomes are plausible.
 - **A thing.** Something you can name appears, where you asked for it.
 
 To find out, you need a number that means something, and SDXL-Turbo doesn't hand you one: a block's output is 1280 numbers at each of 256 positions, none with an obvious meaning.
-So you'll first train a sparse autoencoder that rewrites those vectors in 8192 features, and learn to read them. Then you'll pick one, say what you think it draws, and paint with it.
+So you'll first train a sparse autoencoder that rewrites those vectors in 8192 features, and learn to read them. Then you'll pick one, write down what you expect, and switch it on in half a picture.
 
 In this section you will:
 
 - record what one block of SDXL-Turbo computes while it draws, train a top-k sparse autoencoder on about 97,000 of its activation vectors, and see what its sparsity `k` buys and costs;
 - name features by the pictures that light them up, and test the names on pictures the dictionary never saw;
-- **paint** with two features in one picture, each on its own half, then swap them (the signature result), with each brush as the control for the other;
-- measure what you saw with a score built for the claim, attack that score, repair it, attack it again, and finish with a blind test of your own eyes;
+- **paint**: add two features to one picture, each on its own half, then swap them, so that each is the control for the other (the signature result);
+- measure what you saw with a score built for the claim, do your best to cheat that score, and finish with a blind test of your own eyes;
 - search 8192 features for the ones behind an attribute the prompt never mentions, such as the *perceived* sex of the people drawn for "a doctor", and put the best candidates through three checks.
 '''
 
@@ -122,7 +122,7 @@ You'll switch a feature on in one part of a picture, look, and then measure what
 > ##### Learning Objectives
 >
 > - Implement an edit that adds a feature at chosen positions and keeps everything the dictionary doesn't explain
-> - Understand why another feature is a better control than a random direction
+> - Compare two controls for an edit: another feature, and a random direction of the same length
 > - Design and implement the experiment that tests *what* appears and *where*, with its control and an interval
 > - Attack your own score, and compare it with your own blind judgment
 
@@ -160,7 +160,7 @@ r'''
 ## Setup code
 
 The exercise tests run on a CPU in seconds. The lesson's runs need a CUDA GPU: SDXL-Turbo in fp16 draws a 512 x 512 picture in about 0.3 seconds, and a full run draws about 2,500 pictures and trains six small dictionaries.
-A full run took about 23 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 9.6 GiB of GPU memory, so it should just fit on a 12 GB GPU.
+A full run took about 23 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 9.6 GiB of GPU memory for tensors. With PyTorch's cache the process held 11.9 GiB, so plan for 16 GB; we haven't tried a 12 GB card.
 The first run downloads SDXL-Turbo (about 7 GB in fp16; it is released for non-commercial research use) and CLIP ViT-B/32 (about 0.6 GB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -377,7 +377,7 @@ r'''
 
 <details><summary>Hint</summary>
 
-A random permutation, cut short, draws without replacement; make a fresh one for every image from the same generator. `t.gather` along dimension 1 picks all positions at once, if you expand the index to the channel dimension.
+What have you got if you shuffle the numbers 0 to 255 and stop after `per_image` of them? Should two images share a shuffle? And to pick different positions in every image with one call, look at `t.gather`: what shape does it want its index to have?
 
 </details>
 
@@ -846,7 +846,7 @@ r'''
 
 <details><summary>Hint</summary>
 
-First reduce each image to one number, its strongest code, and remember where it was (`max` along a dimension returns both). Only then rank the images. Filter at the end.
+You want to rank images, not positions. Which single number does each image need for that, and which function also tells you where it was found? Then think of a feature that fires in only three images: what are the values of the other five in your top 8?
 
 </details>
 
@@ -1257,7 +1257,7 @@ Write `canvas(strokes, n_positions=256)`. Each stroke is a tuple `(direction, st
 
 <details><summary>Hint</summary>
 
-A boolean mask with an extra axis of size 1 broadcasts against a [d] vector and gives a whole [n_positions, d] layer.
+Think of each stroke as a layer of its own, [n_positions, d]. What's in the rows where its mask is `False`? Which shape must the mask have, so that multiplying it by a [d] vector gives you the whole layer?
 
 </details>
 
@@ -1353,7 +1353,7 @@ ALL_STEPS = {0, 1, 2, 3}  # paint at every denoising step
 ACT_LENGTH = float(train_acts[STEP].float().norm(dim=-1).mean())  # typical length of the block's own vectors
 BRUSH = 1.5  # strength of a stroke, as a share of ACT_LENGTH
 PAINT_SEEDS = list(range(100, 116))
-TREE = GALLERY["a park"]
+PARK = GALLERY["a park"]
 columns = t.arange(GRID * GRID) % GRID
 SIDES = {"left": columns < GRID // 2, "right": columns >= GRID // 2}
 
@@ -1375,8 +1375,8 @@ def painted(strokes: list[tuple], prompt: str, seeds: list[int] = PAINT_SEEDS, s
     return t.cat([utils.generate(pipe, [prompt] * len(c), c, hooks=hooks()) for c in chunks])
 
 
-one_pair = [painted(strokes, "a photo of a street", [100])[0] for strokes in ([], [stroke(arrow(TREE), SIDES["left"])])]
-utils.show(utils.show_images(one_pair, ["untouched", f"feature {TREE} added on the left half (green bar)"], title="Same prompt, same seed", size=4, marks=[{}, {"left": "tab:green"}]))
+one_pair = [painted(strokes, "a photo of a street", [100])[0] for strokes in ([], [stroke(arrow(PARK), SIDES["left"])])]
+utils.show(utils.show_images(one_pair, ["untouched", f"feature {PARK} added on the left half (green bar)"], title="Same prompt, same seed", size=4, marks=[{}, {"left": "tab:green"}]))
 
 
 # ! CELL TYPE: markdown
@@ -1418,7 +1418,7 @@ So take the feature named "a market", and put both strokes on one canvas: trees 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-MARKET = GALLERY["a market"]
+TREE, MARKET = PARK, GALLERY["a market"]  # from now on the first brush is called after what it drew
 SCENES = ["a photo of a street", "a photo of a beach", "a photo of a kitchen"]
 COLOURS = {"tree": "tab:green", "market": "tab:orange", "random": "tab:gray"}
 BRUSHES = {"tree": arrow(TREE), "market": arrow(MARKET)}
@@ -1506,7 +1506,14 @@ r'''
 # ! TAGS: []
 
 r'''
-The random push repaints a wall and swaps a few details. Nothing in it suggests a theme.
+**Question - this push is as long as the two before. Compare the left halves with the first column of the last figure: what did it do, and could you give it a name?**
+
+<details><summary>Answer</summary>
+
+It repaints a wall and swaps a few details. Nothing in it suggests a theme, so there's nothing to name.
+
+</details>
+
 
 ## Put a number on it
 
@@ -1591,7 +1598,13 @@ r'''
 
 </details>
 
-At strength 8 the random direction scores +11.3, as much as the tree feature (+11.5). And at strength 2 the market feature gets +7.0, exactly like the tree feature. By this score, a market is as good as a tree.
+**Question - does the margin prefer the tree feature to the other two directions, as a good score should?**
+
+<details><summary>Answer</summary>
+
+Clearly only at strengths 0.5 and 1. At strength 2 the market feature gets +7.0, exactly like the tree feature, and at 4 it's slightly ahead: by this score, a market is as good as a tree. And at strength 8 the random direction scores +11.3, against +11.5 for the tree feature.
+
+</details>
 '''
 
 
@@ -1730,8 +1743,14 @@ random direction    : mean pixel change 0.090 inside the mask, 0.074 outside</pr
 
 </details>
 
-With the same length, the two features change the pixels of the painted half about equally, and the random direction changes them about half as much. So it's a weak control: anything that disturbs the picture more could beat it.
-That's why the *other brush* is our main control below. The half we didn't paint changes too, by about 0.12.
+**Question - which of the two controls, the market feature or the random direction, is the fairer opponent for the tree feature?**
+
+<details><summary>Answer</summary>
+
+The market feature. With the same length, the two features change the pixels of the painted half about equally (0.157 and 0.173), and the random direction changes them only about half as much (0.090). So the random push is a weak control: anything that disturbs the picture more could beat it.
+That's why the *other brush* will be our main control. And notice the second column: the half we didn't paint changes too, by about 0.12.
+
+</details>
 '''
 
 
@@ -1755,7 +1774,7 @@ Pictures differ a lot from each other, and both conditions share those differenc
 
 <details><summary>Hint</summary>
 
-One call to `t.randint` can pick all resamples at once: which picture goes in each of the n places of each of the `n_boot` resamples. Then it's one indexing step and one mean.
+A resample is a list of n pictures, drawn with replacement. You don't need a loop: what shape has a table that lists all `n_boot` resamples, and what do you get if you index the differences with that table?
 
 </details>
 
@@ -1821,8 +1840,8 @@ Before you write code, decide what each of the four cells of the table should lo
 
 <details><summary>Hint</summary>
 
-Write a small inner function that scores both halves of a batch of pictures, and call it once for the untouched pictures and once for each of the four edits.
-Collect the changes per picture, in a dictionary keyed by (painted side, measured side); take means only at the end, because `localised` needs the per-picture values.
+How many batches of pictures do you have to score, and which step is the same for all of them? That step wants to be a small function.
+Which of the three outputs needs one number *per picture*? Then how late can you take the mean?
 
 </details>
 
@@ -1988,7 +2007,7 @@ It leaves out that we *chose* the features and the scenes, so this is what a sel
 
 ## Fool your own score
 
-Before you trust a score, try to cheat it. What's the cheapest edit that gets a high gain without drawing a single tree?
+Before you trust a score, try to cheat it. What's the cheapest edit you can think of that might get a high gain without drawing a single tree?
 
 Take the blank rectangle that the random direction left behind at strength 8, and *paste* it over the half we paint. No feature, no model, just pixels.
 
@@ -2270,9 +2289,10 @@ r'''
 # ! TAGS: []
 
 r'''
-**Write down what you see**, one letter per picture, row by row: `L` (a tree on the left), `R` (on the right), or `-` (no tree, or trees on both sides alike). Don't change a letter after you've run the cell that follows.
+**Write down what you see**, one letter per picture, row by row: `L` (a tree on the left), `R` (on the right), or `-` (no tree, or trees on both sides alike). Put your 30 letters into `my_notes`, and don't change one after you've run the cell that follows.
 
-The letters below are an **example, not data**: an AI model that helped to write this lesson noted them down from the unlabelled sheet, so that the notebook runs from top to bottom. Replace them with yours. One AI's notes don't show that people agree.
+That cell also scores a set of **example notes**, so the notebook runs from top to bottom even if you leave `my_notes` empty. We keep those letters in `utils.py`, because somebody else's verdict would steer yours: look them up afterwards.
+They're an example, not data. An AI model that helped to write this lesson noted them down from the unlabelled sheet, and one AI's notes don't show that people agree.
 '''
 
 
@@ -2280,12 +2300,9 @@ The letters below are an **example, not data**: an AI model that helped to write
 # ! FILTERS: []
 # ! TAGS: [main]
 
+# five rows of six letters: L, R or -
 my_notes = """
----R-L
-------
--R----
-------
-R-----
+
 """
 
 
@@ -2293,8 +2310,11 @@ R-----
 # ! FILTERS: []
 # ! TAGS: [main]
 
-my_verdicts = [{"L": "left", "R": "right", "-": "none"}[letter] for letter in my_notes if letter in "LR-"]
-assert len(my_verdicts) == len(answer_key), f"one letter per picture, please: {len(answer_key)} letters, not {len(my_verdicts)}"
+def read_notes(notes: str) -> list[str]:
+    """'left', 'right' or 'none' for every letter L, R or - in the notes. Empty notes are fine too."""
+    letters = [{"L": "left", "R": "right", "-": "none"}[letter] for letter in notes.upper() if letter in "LR-"]
+    assert len(letters) in (0, len(answer_key)), f"one letter per picture, please: {len(answer_key)} letters, not {len(letters)}"
+    return letters
 
 
 def score_verdicts(score, threshold: float) -> list[str]:
@@ -2303,7 +2323,9 @@ def score_verdicts(score, threshold: float) -> list[str]:
     return ["left" if d > threshold else "right" if d < -threshold else "none" for d in (change[0] - change[1]).tolist()]
 
 
-verdicts = {"notes": my_verdicts}
+verdicts = {"example": read_notes(utils.EXAMPLE_NOTES)}
+if read_notes(my_notes):
+    verdicts = {"yours": read_notes(my_notes)} | verdicts
 for s, score in SCORES.items():  # a score says "tree" from half of the tree brush's gain in the old scenes
     verdicts["score " + s[0]] = score_verdicts(score, threshold=gains[("tree brush", s)][0] / 2)
 print("pictures (of 5) judged to have a tree on the treated side:")
@@ -2323,23 +2345,23 @@ r'''
 <details><summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">pictures (of 5) judged to have a tree on the treated side:
-                    notes  score 1  score 2  score 3
+                  example  score 1  score 2  score 3
 tree brush              2        2        3        3
 blank rectangle         0        4        1        1
 my cheat                0        4        3        0
 word TREE               0        5        5        5
 random push             1        0        0        0
-trees reported on the other side, or in an untouched picture: notes 1, score 1 0, score 2 5, score 3 9</pre>
+trees reported on the other side, or in an untouched picture: example 1, score 1 0, score 2 5, score 3 9</pre>
 
 </details>
 
-**Question - where do the notes and the scores disagree? So what is the score good for?**
+**Question - where do the notes (yours and the example) and the scores disagree? So what is the score good for?**
 
 <details><summary>Answer</summary>
 
-In our example notes, only 2 of the 5 pictures painted with the tree brush have a tree on that side: a trunk in the desert, and a tree behind the columns of a pool. In the harbour the brush put two wooden posts, and in the classroom and the library, columns.
+In the example notes, only 2 of the 5 pictures painted with the tree brush have a tree on that side: a trunk in the desert, and a tree behind the columns of a pool. In the harbour the brush put two wooden posts, and in the classroom and the library, columns.
 So the blind test changed our claim. This brush paints *tall upright things*, and the scene decides whether that's a tree.
-The notes also report trees in two pictures with a random push. A harbour and a garden just had some.
+The example notes also report trees in two pictures with a random push. A harbour and a garden just had some.
 
 The scores fail in another way. They find the "tree" in all five pictures with the word, and score 1 in four of five rectangles, twice as often as under the brush.
 Scores 2 and 3 also report trees on the *other* side, because our rule asks which half gained more: a cheat that lowers its own half counts as a tree opposite.
@@ -2384,8 +2406,15 @@ r'''
 # ! TAGS: []
 
 r'''
-With our settings, the feature named after a football match puts the frame of a goal on an empty beach. Not every feature with a good name can do that. In the gallery the features for "a cat" and "a bird" fire on nothing but cats and birds, yet when we painted with two features of each kind, no cat and no bird appeared anywhere.
+**Question - what did your feature draw? Try the features for "a cat" and "a bird" too: in the gallery they fire on nothing but cats and birds. Do they paint any?**
+
+<details><summary>Answer</summary>
+
+With our settings, the feature named after a football match puts the frame of a goal on an empty beach.
+Not every feature with a good name can do that. When we painted with two features for cats and two for birds, no cat and no bird appeared anywhere.
 *Fires on* and *draws* are different properties, and only the experiment tells you about the second.
+
+</details>
 
 ## Summary of 4️⃣
 
@@ -3313,7 +3342,7 @@ def interval_of(value: float, edges: list[float]) -> str:
 
 
 class FiringLog:
-    """Notes for every feature the training step where it first and last fired, and its longest silence that ended."""
+    """Notes for every feature the training step where it first and last fired, and the largest number of steps from one firing to the next."""
 
     def __init__(self):
         self.step, self.first, self.last, self.gap = 0, *(t.full((N_FEATURES,), v, device=device) for v in (-1, -1, 0))
@@ -3340,7 +3369,7 @@ q1_value, q2_value = seeds16[0]["ev"], seeds16[0]["silent"]
 print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f}); training seeds 1 and 2: {seeds16[1]['ev']:.3f}, {seeds16[2]['ev']:.3f}")
 print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent}); training seeds 1 and 2: {seeds16[1]['silent']}, {seeds16[2]['silent']}")
 r = seeds16[0]
-print(f"    of the {r['silent']}, {r['never']} never fired in training, and {r['still']} still fired in its last 100 steps; {r['back']} of all 8192 features came back after a silence of 100 steps or more")
+print(f"    of the {r['silent']}, {r['never']} never fired in training, and {r['still']} still fired in its last 100 steps; {r['back']} of all 8192 features fired again 100 steps or more after their last time")
 
 
 # Q3: paint the street at some of the steps only, for the 16 seeds of the lesson and for 16 others.
@@ -3416,12 +3445,12 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: explained variance on new pictures with k = 16: 0.795 (k = 32: 0.822); training seeds 1 and 2: 0.794, 0.794
 Q2: features silent on the new vectors with k = 16: 2725 (k = 32: 54); training seeds 1 and 2: 2791, 2776
-    of the 2725, 0 never fired in training, and 2226 still fired in its last 100 steps; 2812 of all 8192 features came back after a silence of 100 steps or more
+    of the 2725, 0 never fired in training, and 2226 still fired in its last 100 steps; 2812 of all 8192 features fired again 100 steps or more after their last time
 Q3: painted half minus other half: {'A': 3.8, 'B': 0.54, 'C': 0.03, 'all': 4.22, 'only 0': 0.33, 'only 2': -0.01}
     with 16 other seeds: {'A': 3.95, 'B': 0.29, 'C': 0.07, 'only 0': 0.34}
 Q4: explained variance at step 3: 0.506 (step 1: 0.822); after moving the mean vector of step 3 to that of step 1: 0.533
 Q5: largest |correlation| of a shuffled search with 40 pictures: 0.72 (160 pictures: 0.36); seven other groups of 40: 0.72 to 0.74
-key runs took 329 s
+key runs took 485 s
 Peak GPU memory of this whole run: 9.6 GiB
 The key matches the runs: {'Q1': 'c', 'Q2': 'd', 'Q3': 'C = B &lt; A', 'Q4': 'b', 'Q5': 'e'}</pre>
 
