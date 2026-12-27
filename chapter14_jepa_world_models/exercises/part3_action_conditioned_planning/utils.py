@@ -152,7 +152,7 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
 def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, actions: np.ndarray, title: str, overlay: bool = False):
     """Heatmaps of predicted goal cost [len(actions), len(shifts)], one panel per condition, on one colour scale.
     Each column has its cheapest cost subtracted, so the colour says how much worse an action is than the best one for that goal.
-    With `overlay`, draw the action that would move joint 1 by exactly the goal's offset (white dashes) and the cheapest action in every column (red dots)."""
+    With `overlay`, draw the action that would move joint 1 by exactly the goal's offset (white dashes), the cheapest action in every column (red dots), and the mean gap between the two."""
     fig, axes = plt.subplots(1, len(landscapes), figsize=(4.0 * len(landscapes) + 1.0, 3.9), sharey=True, constrained_layout=True)
     extra = {name: grid - grid.min(0, keepdims=True) for name, grid in landscapes.items()}
     vmax = max(g.max() for g in extra.values())
@@ -160,11 +160,48 @@ def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, 
         image = ax.imshow(grid, origin="lower", aspect="auto", cmap="viridis", vmin=0, vmax=vmax, extent=[shifts[0], shifts[-1], actions[0], actions[-1]])
         ax.grid(False)
         if overlay:
-            ax.plot(shifts, shifts / MAX_STEP, "w--", lw=1.5)
-            ax.plot(shifts, actions[grid.argmin(0)], ".", color="#ff5a5a", ms=6)
+            favourite, right = actions[grid.argmin(0)], shifts / MAX_STEP
+            ax.plot(shifts, right, "w--", lw=1.5)
+            ax.plot(shifts, favourite, "o", color="#ff5a5a", ms=5, mec="white", mew=0.4, clip_on=False)
+            ax.text(0.5, 0.95, f"misses the right action by {np.abs(favourite - right).mean():.2f}", color="white", fontsize=10.5, ha="center", va="top", transform=ax.transAxes, bbox=dict(boxstyle="round,pad=0.3", fc="black", ec="none", alpha=0.55))
         ax.set_title(name, fontsize=11)
         ax.set_xlabel("goal arm is turned from the start by (rad, joint 1)")
     np.atleast_1d(axes)[0].set_ylabel("candidate action on joint 1")
     fig.colorbar(image, ax=axes, label="extra predicted cost over the best action")
     fig.suptitle(title, fontsize=12)
+    return fig
+
+
+def plot_imagination(rows: dict[str, Tensor], title: str):
+    """One row of pictures per arm, [steps + 1, 3, H, W] each. The first row is the real arm; it's laid faintly over the other rows."""
+    real = next(iter(rows.values()))
+    fig, axes = plt.subplots(len(rows), len(real), figsize=(1.6 * len(real) + 1.4, 1.65 * len(rows) + 0.7), squeeze=False)
+    for i, (name, video) in enumerate(rows.items()):
+        for k, ax in enumerate(axes[i]):
+            show_frames(ax, video[k], real[k] if i else None)
+            if i == 0:
+                ax.set_title("now" if k == 0 else f"after {k}", fontsize=10)
+        axes[i, 0].set_ylabel(name, fontsize=10.5, rotation=0, ha="right", va="center", labelpad=8)
+    fig.suptitle(title, fontsize=12)
+    fig.tight_layout()
+    return fig
+
+
+def plot_arrival(within: dict[str, np.ndarray], joints: dict[str, tuple[float, float]], tolerance: float):
+    """Left: share of problems inside the tolerance after every step, one line per planner. Right: share with each joint inside the tolerance at the end."""
+    colors = {"receding horizon": "#1b6ca8", "greedy": "#2ca02c", "open loop": "#e59866", "imagined states": "#8e44ad"}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.9), width_ratios=(1.25, 1))
+    for name, ys in within.items():
+        left.plot(range(len(ys)), ys, marker="o", ms=4, lw=2, color=colors[name], label=name)
+    left.set(title=f"Problems with both joints within {tolerance} rad, step by step", xlabel="steps taken", ylabel="share of problems", ylim=(-0.02, 1.02), xticks=range(len(ys)))
+    left.legend(fontsize=9, loc="upper left")
+    x = np.arange(len(joints))
+    for k, (label, alpha) in enumerate((("joint 1 (shoulder)", 1.0), ("joint 2 (elbow)", 0.45))):
+        bars = right.bar(x + 0.4 * (k - 0.5), [v[k] for v in joints.values()], 0.38, color=[colors[name] for name in joints], alpha=alpha)
+        right.bar_label(bars, fmt="%.2f", fontsize=9)
+    right.bar([0], [0], color="#555555", alpha=1.0, label="joint 1 (shoulder)")
+    right.bar([0], [0], color="#555555", alpha=0.45, label="joint 2 (elbow)")
+    right.set(title="Which joint ends inside the tolerance?", ylim=(0, 1.28), xticks=x, xticklabels=list(joints), yticks=np.arange(0, 1.01, 0.2))
+    right.legend(fontsize=9, loc="upper right", ncol=2)
+    fig.tight_layout()
     return fig

@@ -269,6 +269,63 @@ def test_goal_cost(goal_cost: Callable) -> None:
     _ok("test_goal_cost")
 
 
+class _ToyArmAndBlob(nn.Module):
+    """A latent [theta1, theta2, blob x, blob y] and a predictor that moves only the arm's two numbers; `gain=0` ignores the action."""
+
+    def __init__(self, gain: float = 0.3) -> None:
+        super().__init__()
+        self.gain = gain
+
+    def forward(self, z: Tensor, a: Tensor) -> Tensor:
+        return z + self.gain * F.pad(a, (0, 2))
+
+
+def _toy_landscape_world() -> dict:
+    """Three start poses, a toy latent that is the state itself, and the grid worked out entry by entry."""
+    theta = t.tensor([[-1.5, 0.2], [-1.2, -0.4], [-1.9, 0.7]])
+    blob = t.tensor([[0.2, 0.3], [0.6, 0.5], [0.4, 0.8]])
+    moved = blob + t.tensor([0.3, 0.1])
+    shifts, actions = t.tensor([-0.3, 0.0, 0.1, 0.24], dtype=t.float64), t.tensor([-1.0, -0.4, 0.0, 0.5, 1.0], dtype=t.float64)
+
+    def latent(th: Tensor, bl: Tensor) -> Tensor:
+        return t.cat([th, bl], -1).float()
+
+    def by_hand(gain: float, goal_blob: Tensor) -> Tensor:
+        grid = t.zeros(5, 4)
+        for i, a in enumerate(actions.tolist()):
+            for j, s in enumerate(shifts.tolist()):
+                costs = [(abs(gain * a - s) + float((blob[n] - goal_blob[n]).abs().sum())) / 4 for n in range(3)]
+                grid[i, j] = sum(costs) / 3
+        return grid
+
+    return {"theta": theta, "blob": blob, "moved": moved, "shifts": shifts, "actions": actions, "latent": latent, "by_hand": by_hand}
+
+
+def test_cost_landscape(cost_landscape: Callable) -> None:
+    w = _toy_landscape_world()
+    for goal_blob, what in ((w["blob"], "the start picture's blob"), (w["moved"], "a moved blob")):
+        grid = cost_landscape(_ToyArmAndBlob(), w["latent"], w["theta"], w["blob"], goal_blob, w["shifts"], w["actions"])
+        assert tuple(grid.shape) == (5, 4), f"one row per action and one column per goal offset, (5, 4) here; got {tuple(grid.shape)}"
+        expected = w["by_hand"](0.3, goal_blob)
+        assert t.allclose(t.as_tensor(grid).float(), expected, atol=1e-5), (
+            f"with {what} in the goal picture the grid should be\n{expected}\ngot\n{grid}\nThe action (actions[i], 0) moves joint 1 only, goal j is the start arm "
+            "with joint 1 turned by shifts[j] over `goal_blob`, and each entry is the plain mean of the costs over the start poses"
+        )
+    _ok("test_cost_landscape")
+
+
+def test_landscape_comparison(landscape_comparison: Callable) -> None:
+    w = _toy_landscape_world()
+    out = landscape_comparison(_ToyArmAndBlob(), _ToyArmAndBlob(gain=0.0), w["latent"], w["theta"], w["blob"], w["moved"], w["shifts"], w["actions"])
+    names = ["learned predictor", "shuffled-action predictor", "learned, goal blob moved"]
+    assert list(out) == names, f"return the three grids under the names {names}, got {list(out)}"
+    learned, twin, moved = (t.as_tensor(out[name]).float() for name in names)
+    assert t.allclose(learned, w["by_hand"](0.3, w["blob"]), atol=1e-5), "learned predictor: the goal picture shows the same blob as the start picture"
+    assert t.allclose(twin, w["by_hand"](0.0, w["blob"]), atol=1e-5), "shuffled-action predictor: change the predictor and nothing else, so the goal pictures are those of the first grid"
+    assert t.allclose(moved, w["by_hand"](0.3, w["moved"]), atol=1e-5), "learned, goal blob moved: keep the learned predictor and the start picture, and move the blob in the goal picture only"
+    _ok("test_landscape_comparison")
+
+
 def test_select_elites(select_elites: Callable) -> None:
     actions = t.arange(2 * 4 * 3 * 2, dtype=t.float32).reshape(2, 4, 3, 2)
     cost = t.tensor([[3.0, 1.0, 2.0, 4.0], [0.5, 9.0, 0.1, 0.2]])

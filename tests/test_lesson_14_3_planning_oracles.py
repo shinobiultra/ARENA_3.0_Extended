@@ -38,6 +38,8 @@ def fails(test, wrong, *args):
         ("test_ac_loss", S.ac_loss),
         ("test_imagine", S.imagine),
         ("test_goal_cost", S.goal_cost),
+        ("test_cost_landscape", S.cost_landscape),
+        ("test_landscape_comparison", S.landscape_comparison),
         ("test_select_elites", S.select_elites),
         ("test_cem_plan", S.cem_plan),
         ("test_run_planner", S.run_planner),
@@ -447,3 +449,63 @@ def test_cem_with_its_own_generator_seeded_at_zero_fails():
 
 def test_jacobian_at_a_zero_latent_fails():
     fails(tests.test_action_jacobian, lambda model, z, a0: S.action_jacobian(model, z * 0, a0))
+
+
+# ---- the cost landscape and its two controls
+
+
+def landscape_pose_by_pose(model, latent, theta, blob, goal_blob, shifts, actions):
+    """A correct solution written another way: one pose, one goal and one action at a time."""
+    grid = t.zeros(len(actions), len(shifts))
+    for n in range(len(theta)):
+        z0 = latent(theta[n : n + 1], blob[n : n + 1])
+        for j, shift in enumerate(shifts):
+            goal_theta = theta[n : n + 1].clone()
+            goal_theta[:, 0] += float(shift)
+            goal = latent(goal_theta, goal_blob[n : n + 1])
+            for i, a in enumerate(actions):
+                grid[i, j] += float((model(z0, t.tensor([[float(a), 0.0]])) - goal).abs().mean()) / len(theta)
+    return grid
+
+
+def test_landscape_written_with_loops_passes():
+    tests.test_cost_landscape(landscape_pose_by_pose)
+
+
+@pytest.mark.parametrize("name", ["transposed", "joint 2", "column minimum removed", "summed over poses", "goal keeps the start blob", "goal turned the other way"])
+def test_wrong_landscapes_fail(name):
+    def wrong(model, latent, theta, blob, goal_blob, shifts, actions):
+        if name == "goal keeps the start blob":
+            goal_blob = blob
+        if name == "goal turned the other way":
+            shifts = -shifts
+        if name == "joint 2":
+            swapped = type("Swapped", (nn.Module,), {"forward": lambda self, z, a: model(z, a.flip(-1))})()
+            return S.cost_landscape(swapped, latent, theta, blob, goal_blob, shifts, actions)
+        grid = S.cost_landscape(model, latent, theta, blob, goal_blob, shifts, actions)
+        if name == "transposed":
+            return grid.T
+        if name == "column minimum removed":
+            return grid - grid.min(0).values
+        return grid * len(theta) if name == "summed over poses" else grid
+
+    fails(tests.test_cost_landscape, wrong)
+
+
+@pytest.mark.parametrize("name", ["twin on the moved blob", "blob moved in both pictures", "twin twice", "moved blob missing"])
+def test_wrong_landscape_controls_fail(name):
+    def wrong(model, twin, latent, theta, blob, moved, shifts, actions):
+        def grid(m, start, goal):
+            return S.cost_landscape(m, latent, theta, start, goal, shifts, actions)
+
+        return {
+            "learned predictor": grid(model, blob, blob),
+            "shuffled-action predictor": grid(twin, blob, moved if name == "twin on the moved blob" else blob),
+            "learned, goal blob moved": grid(
+                twin if name == "twin twice" else model,
+                moved if name == "blob moved in both pictures" else blob,
+                blob if name == "moved blob missing" else moved,
+            ),
+        }
+
+    fails(tests.test_landscape_comparison, wrong)
