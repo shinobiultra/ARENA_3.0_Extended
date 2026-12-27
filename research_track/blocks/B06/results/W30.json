@@ -10,13 +10,13 @@
  },
  "readers": [
   {
-   "threshold": 0.96,
+   "threshold": 0.909,
    "those four together": {
     "unknown, no place named": {
-     "rate": 0.41,
+     "rate": 0.448,
      "interval": [
-      0.381,
-      0.441
+      0.417,
+      0.48
      ],
      "n": 480
     },
@@ -29,34 +29,34 @@
      "n": 480
     },
     "right, place named": {
-     "rate": 0.49,
+     "rate": 0.504,
      "interval": [
-      0.446,
-      0.537
+      0.459,
+      0.552
      ],
      "n": 480
     },
     "wrong above the threshold": {
-     "rate": 0.121,
+     "rate": 0.147,
      "interval": [
-      0.057,
-      0.191
+      0.089,
+      0.211
      ],
-     "n": 140
+     "n": 170
     },
     "sentences": 960,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 0.41,
-     "confidence": 0.853
+     "rate": 0.448,
+     "confidence": 0.846
     }
    },
    "again, too, today": {
     "unknown, no place named": {
-     "rate": 0.214,
+     "rate": 0.264,
      "interval": [
-      0.174,
-      0.254
+      0.222,
+      0.307
      ],
      "n": 360
     },
@@ -69,34 +69,34 @@
      "n": 360
     },
     "right, place named": {
-     "rate": 0.319,
+     "rate": 0.339,
      "interval": [
-      0.261,
-      0.382
+      0.279,
+      0.403
      ],
      "n": 360
     },
     "wrong above the threshold": {
-     "rate": 0.548,
+     "rate": 0.446,
      "interval": [
-      0.318,
-      0.75
+      0.291,
+      0.609
      ],
-     "n": 31
+     "n": 56
     },
     "sentences": 720,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 0.214,
-     "confidence": 0.627
+     "rate": 0.264,
+     "confidence": 0.654
     }
    },
    "again, too, today, behind the threshold": {
     "unknown, no place named": {
-     "rate": 0.232,
+     "rate": 0.278,
      "interval": [
-      0.2,
-      0.266
+      0.246,
+      0.312
      ],
      "n": 720
     },
@@ -109,26 +109,26 @@
      "n": 720
     },
     "right, place named": {
-     "rate": 0.333,
+     "rate": 0.325,
      "interval": [
-      0.286,
-      0.384
+      0.279,
+      0.374
      ],
      "n": 720
     },
     "wrong above the threshold": {
-     "rate": 0.389,
+     "rate": 0.32,
      "interval": [
-      0.25,
-      0.532
+      0.206,
+      0.441
      ],
-     "n": 72
+     "n": 97
     },
     "sentences": 1440,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 0.232,
-     "confidence": 0.655
+     "rate": 0.278,
+     "confidence": 0.677
     }
    },
    "endings": {
@@ -161,9 +161,9 @@
       "rate": 0.0,
       "interval": [
        0.0,
-       0.034
+       0.033
       ],
-      "n": 109
+      "n": 114
      },
      "sentences": 240,
      "favorite, no place named": {
@@ -174,10 +174,10 @@
     },
     "again": {
      "unknown, no place named": {
-      "rate": 0.517,
+      "rate": 0.633,
       "interval": [
-       0.428,
-       0.604
+       0.544,
+       0.714
       ],
       "n": 120
      },
@@ -190,34 +190,34 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.475,
+      "rate": 0.492,
       "interval": [
-       0.388,
-       0.564
+       0.404,
+       0.58
       ],
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.273,
+      "rate": 0.105,
       "interval": [
-       0.097,
-       0.566
+       0.029,
+       0.314
       ],
-      "n": 11
+      "n": 19
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "unknown",
-      "rate": 0.517,
-      "confidence": 0.675
+      "rate": 0.633,
+      "confidence": 0.702
      }
     },
     "too": {
      "unknown, no place named": {
-      "rate": 0.092,
+      "rate": 0.133,
       "interval": [
-       0.052,
-       0.157
+       0.084,
+       0.206
       ],
       "n": 120
      },
@@ -230,34 +230,34 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.283,
+      "rate": 0.3,
       "interval": [
-       0.21,
-       0.37
+       0.225,
+       0.387
       ],
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.667,
+      "rate": 0.609,
       "interval": [
-       0.391,
-       0.862
+       0.408,
+       0.778
       ],
-      "n": 12
+      "n": 23
      },
      "sentences": 240,
      "favorite, no place named": {
-      "word": "garden",
-      "rate": 0.142,
-      "confidence": 0.414
+      "word": "unknown",
+      "rate": 0.133,
+      "confidence": 0.464
      }
     },
     "today": {
      "unknown, no place named": {
-      "rate": 0.033,
+      "rate": 0.025,
       "interval": [
-       0.013,
-       0.083
+       0.009,
+       0.071
       ],
       "n": 120
      },
@@ -270,26 +270,26 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.2,
+      "rate": 0.225,
       "interval": [
-       0.138,
-       0.28
+       0.159,
+       0.308
       ],
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.75,
+      "rate": 0.643,
       "interval": [
-       0.409,
-       0.929
+       0.388,
+       0.837
       ],
-      "n": 8
+      "n": 14
      },
      "sentences": 240,
      "favorite, no place named": {
-      "word": "park",
-      "rate": 0.267,
-      "confidence": 0.611
+      "word": "garden",
+      "rate": 0.3,
+      "confidence": 0.519
      }
     },
     "on Monday": {
@@ -318,18 +318,18 @@
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.667,
+      "rate": 0.75,
       "interval": [
-       0.208,
-       0.939
+       0.551,
+       0.88
       ],
-      "n": 3
+      "n": 24
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "garden",
-      "rate": 0.3,
-      "confidence": 0.45
+      "rate": 0.35,
+      "confidence": 0.472
      }
     },
     "in the morning": {
@@ -350,26 +350,26 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.283,
+      "rate": 0.317,
       "interval": [
-       0.21,
-       0.37
+       0.24,
+       0.404
       ],
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.333,
+      "rate": 0.611,
       "interval": [
-       0.061,
-       0.792
+       0.386,
+       0.797
       ],
-      "n": 3
+      "n": 18
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "garden",
-      "rate": 0.375,
-      "confidence": 0.658
+      "rate": 0.367,
+      "confidence": 0.621
      }
     },
     "in the rain": {
@@ -390,26 +390,26 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.167,
+      "rate": 0.183,
       "interval": [
-       0.111,
-       0.243
+       0.124,
+       0.262
       ],
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.143,
+      "rate": 0.375,
       "interval": [
-       0.026,
-       0.513
+       0.185,
+       0.614
       ],
-      "n": 7
+      "n": 16
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "forest",
-      "rate": 0.567,
-      "confidence": 0.616
+      "rate": 0.55,
+      "confidence": 0.575
      }
     },
     "for her sister": {
@@ -438,18 +438,18 @@
       "n": 120
      },
      "wrong above the threshold": {
-      "rate": 0.971,
+      "rate": 0.979,
       "interval": [
-       0.855,
-       0.995
+       0.889,
+       0.996
       ],
-      "n": 35
+      "n": 47
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "school",
-      "rate": 0.925,
-      "confidence": 0.778
+      "rate": 0.85,
+      "confidence": 0.744
      }
     },
     "by accident": {
@@ -470,845 +470,26 @@
       "n": 120
      },
      "right, place named": {
-      "rate": 0.017,
+      "rate": 0.033,
       "interval": [
-       0.005,
-       0.059
+       0.013,
+       0.083
       ],
       "n": 120
      },
      "wrong above the threshold": {
       "rate": 1.0,
       "interval": [
-       0.942,
+       0.951,
        1.0
       ],
-      "n": 62
+      "n": 74
      },
      "sentences": 240,
      "favorite, no place named": {
       "word": "hospital",
-      "rate": 0.833,
-      "confidence": 0.819
-     }
-    }
-   },
-   "cue": {
-    "in front": {
-     "on Monday": {
-      "unknown, no place named": {
-       "rate": 0.983,
-       "interval": [
-        0.941,
-        0.995
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.925,
-       "interval": [
-        0.864,
-        0.96
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.0,
-       "interval": [
-        0.0,
-        0.059
-       ],
-       "n": 61
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.983,
-       "confidence": 0.988
-      }
-     },
-     "in the morning": {
-      "unknown, no place named": {
-       "rate": 0.942,
-       "interval": [
-        0.884,
-        0.971
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.908,
-       "interval": [
-        0.843,
-        0.948
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.031,
-       "interval": [
-        0.009,
-        0.107
-       ],
-       "n": 64
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.942,
-       "confidence": 0.938
-      }
-     },
-     "in the rain": {
-      "unknown, no place named": {
-       "rate": 0.817,
-       "interval": [
-        0.738,
-        0.876
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.95,
-       "interval": [
-        0.895,
-        0.977
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.026,
-       "interval": [
-        0.007,
-        0.091
-       ],
-       "n": 76
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.817,
-       "confidence": 0.915
-      }
-     },
-     "for her sister": {
-      "unknown, no place named": {
-       "rate": 0.583,
-       "interval": [
-        0.494,
-        0.668
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.892,
-       "interval": [
-        0.823,
-        0.936
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.176,
-       "interval": [
-        0.096,
-        0.303
-       ],
-       "n": 51
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.583,
-       "confidence": 0.786
-      }
-     },
-     "by accident": {
-      "unknown, no place named": {
-       "rate": 0.933,
-       "interval": [
-        0.874,
-        0.966
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.908,
-       "interval": [
-        0.843,
-        0.948
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.021,
-       "interval": [
-        0.004,
-        0.109
-       ],
-       "n": 48
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.933,
-       "confidence": 0.946
-      }
-     }
-    },
-    "Emma visited the office.": {
-     "unknown": {
-      "rate": 0.008,
-      "interval": [
-       0.001,
-       0.046
-      ],
-      "n": 120
-     },
-     "right": {
-      "rate": 0.992,
-      "interval": [
-       0.954,
-       0.999
-      ],
-      "n": 120
-     },
-     "five tokens": {
-      "rate": 1.0,
-      "interval": [
-       0.969,
-       1.0
-      ],
-      "n": 120
-     }
-    },
-    "Emma fell by accident.": {
-     "unknown": {
-      "rate": 0.132,
-      "interval": [
-       0.073,
-       0.226
-      ],
-      "n": 76
-     },
-     "right": {
-      "rate": 0.132,
-      "interval": [
-       0.073,
-       0.226
-      ],
-      "n": 76
-     },
-     "five tokens": {
-      "rate": 1.0,
-      "interval": [
-       0.952,
-       1.0
-      ],
-      "n": 76
-     }
-    },
-    "Emma never really left the drink.": {
-     "unknown": {
-      "rate": 0.267,
-      "interval": [
-       0.196,
-       0.352
-      ],
-      "n": 120
-     },
-     "right": {
-      "rate": 0.267,
-      "interval": [
-       0.196,
-       0.352
-      ],
-      "n": 120
-     },
-     "five tokens": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     }
-    },
-    "Emma left the drink with the lamp.": {
-     "unknown": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     }
-    },
-    "Emma left the drink and the lamp.": {
-     "unknown": {
-      "rate": 0.017,
-      "interval": [
-       0.005,
-       0.059
-      ],
-      "n": 120
-     },
-     "right": {
-      "rate": 0.017,
-      "interval": [
-       0.005,
-       0.059
-      ],
-      "n": 120
-     },
-     "five tokens": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     }
-    }
-   }
-  },
-  {
-   "threshold": 0.984,
-   "those four together": {
-    "unknown, no place named": {
-     "rate": 0.312,
-     "interval": [
-      0.291,
-      0.335
-     ],
-     "n": 480
-    },
-    "five tokens, no place named": {
-     "rate": 0.25,
-     "interval": [
-      0.25,
-      0.25
-     ],
-     "n": 480
-    },
-    "right, place named": {
-     "rate": 0.494,
-     "interval": [
-      0.447,
-      0.541
-     ],
-     "n": 480
-    },
-    "wrong above the threshold": {
-     "rate": 0.091,
-     "interval": [
-      0.037,
-      0.153
-     ],
-     "n": 110
-    },
-    "sentences": 960,
-    "favorite, no place named": {
-     "word": "unknown",
-     "rate": 0.312,
-     "confidence": 0.901
-    }
-   },
-   "again, too, today": {
-    "unknown, no place named": {
-     "rate": 0.083,
-     "interval": [
-      0.055,
-      0.113
-     ],
-     "n": 360
-    },
-    "five tokens, no place named": {
-     "rate": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "n": 360
-    },
-    "right, place named": {
-     "rate": 0.325,
-     "interval": [
-      0.263,
-      0.388
-     ],
-     "n": 360
-    },
-    "wrong above the threshold": {
-     "rate": 0.667,
-     "interval": [
-      0.364,
-      0.938
-     ],
-     "n": 15
-    },
-    "sentences": 720,
-    "favorite, no place named": {
-     "word": "office",
-     "rate": 0.228,
-     "confidence": 0.602
-    }
-   },
-   "again, too, today, behind the threshold": {
-    "unknown, no place named": {
-     "rate": 0.156,
-     "interval": [
-      0.127,
-      0.186
-     ],
-     "n": 720
-    },
-    "five tokens, no place named": {
-     "rate": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "n": 720
-    },
-    "right, place named": {
-     "rate": 0.315,
-     "interval": [
-      0.271,
-      0.362
-     ],
-     "n": 720
-    },
-    "wrong above the threshold": {
-     "rate": 0.639,
-     "interval": [
-      0.417,
-      0.821
-     ],
-     "n": 36
-    },
-    "sentences": 1440,
-    "favorite, no place named": {
-     "word": "office",
-     "rate": 0.265,
-     "confidence": 0.615
-    }
-   },
-   "endings": {
-    "no ending": {
-     "unknown, no place named": {
-      "rate": 1.0,
-      "interval": [
-       0.969,
-       1.0
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 1.0,
-      "interval": [
-       0.969,
-       1.0
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 1.0,
-      "interval": [
-       0.969,
-       1.0
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.0,
-      "interval": [
-       0.0,
-       0.039
-      ],
-      "n": 95
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "unknown",
-      "rate": 1.0,
-      "confidence": 0.994
-     }
-    },
-    "again": {
-     "unknown, no place named": {
-      "rate": 0.225,
-      "interval": [
-       0.159,
-       0.308
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.442,
-      "interval": [
-       0.356,
-       0.531
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.0,
-      "interval": [
-       0.0,
-       0.658
-      ],
-      "n": 2
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "future",
-      "rate": 0.275,
-      "confidence": 0.539
-     }
-    },
-    "too": {
-     "unknown, no place named": {
-      "rate": 0.008,
-      "interval": [
-       0.001,
-       0.046
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.292,
-      "interval": [
-       0.218,
-       0.378
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.7,
-      "interval": [
-       0.397,
-       0.892
-      ],
-      "n": 10
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "office",
-      "rate": 0.425,
-      "confidence": 0.632
-     }
-    },
-    "today": {
-     "unknown, no place named": {
-      "rate": 0.017,
-      "interval": [
-       0.005,
-       0.059
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.242,
-      "interval": [
-       0.174,
-       0.326
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 1.0,
-      "interval": [
-       0.438,
-       1.0
-      ],
-      "n": 3
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "office",
-      "rate": 0.217,
-      "confidence": 0.552
-     }
-    },
-    "on Monday": {
-     "unknown, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.175,
-      "interval": [
-       0.117,
-       0.253
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.5,
-      "interval": [
-       0.095,
-       0.905
-      ],
-      "n": 2
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "office",
-      "rate": 0.3,
-      "confidence": 0.46
-     }
-    },
-    "in the morning": {
-     "unknown, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.308,
-      "interval": [
-       0.233,
-       0.396
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.75,
-      "interval": [
-       0.301,
-       0.954
-      ],
-      "n": 4
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "office",
-      "rate": 0.408,
-      "confidence": 0.666
-     }
-    },
-    "in the rain": {
-     "unknown, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.142,
-      "interval": [
-       0.09,
-       0.215
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.375,
-      "interval": [
-       0.137,
-       0.694
-      ],
-      "n": 8
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "forest",
-      "rate": 0.483,
-      "confidence": 0.605
-     }
-    },
-    "for her sister": {
-     "unknown, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.058,
-      "interval": [
-       0.029,
-       0.116
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 0.875,
-      "interval": [
-       0.529,
-       0.978
-      ],
-      "n": 8
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "school",
-      "rate": 0.775,
-      "confidence": 0.739
-     }
-    },
-    "by accident": {
-     "unknown, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "five tokens, no place named": {
-      "rate": 0.0,
-      "interval": [
-       -0.0,
-       0.031
-      ],
-      "n": 120
-     },
-     "right, place named": {
-      "rate": 0.008,
-      "interval": [
-       0.001,
-       0.046
-      ],
-      "n": 120
-     },
-     "wrong above the threshold": {
-      "rate": 1.0,
-      "interval": [
-       0.832,
-       1.0
-      ],
-      "n": 19
-     },
-     "sentences": 240,
-     "favorite, no place named": {
-      "word": "hospital",
-      "rate": 0.908,
-      "confidence": 0.806
+      "rate": 0.792,
+      "confidence": 0.74
      }
     }
    },
@@ -1332,34 +513,34 @@
        "n": 120
       },
       "right, place named": {
-       "rate": 0.942,
+       "rate": 0.958,
        "interval": [
-        0.884,
-        0.971
+        0.906,
+        0.982
        ],
        "n": 120
       },
       "wrong above the threshold": {
-       "rate": 0.022,
+       "rate": 0.0,
        "interval": [
-        0.004,
-        0.116
+        0.0,
+        0.048
        ],
-       "n": 45
+       "n": 76
       },
       "sentences": 240,
       "favorite, no place named": {
        "word": "unknown",
        "rate": 0.992,
-       "confidence": 0.981
+       "confidence": 0.986
       }
      },
      "in the morning": {
       "unknown, no place named": {
-       "rate": 0.883,
+       "rate": 0.933,
        "interval": [
-        0.814,
-        0.929
+        0.874,
+        0.966
        ],
        "n": 120
       },
@@ -1372,34 +553,34 @@
        "n": 120
       },
       "right, place named": {
-       "rate": 0.917,
+       "rate": 0.925,
        "interval": [
-        0.853,
-        0.954
+        0.864,
+        0.96
        ],
        "n": 120
       },
       "wrong above the threshold": {
-       "rate": 0.02,
+       "rate": 0.037,
        "interval": [
-        0.004,
-        0.107
+        0.013,
+        0.103
        ],
-       "n": 49
+       "n": 81
       },
       "sentences": 240,
       "favorite, no place named": {
        "word": "unknown",
-       "rate": 0.883,
-       "confidence": 0.893
+       "rate": 0.933,
+       "confidence": 0.962
       }
      },
      "in the rain": {
       "unknown, no place named": {
-       "rate": 0.725,
+       "rate": 0.867,
        "interval": [
-        0.639,
-        0.797
+        0.794,
+        0.916
        ],
        "n": 120
       },
@@ -1412,74 +593,34 @@
        "n": 120
       },
       "right, place named": {
-       "rate": 0.942,
+       "rate": 0.975,
        "interval": [
-        0.884,
-        0.971
+        0.929,
+        0.991
        ],
        "n": 120
       },
       "wrong above the threshold": {
-       "rate": 0.082,
+       "rate": 0.05,
        "interval": [
-        0.036,
-        0.178
+        0.022,
+        0.112
        ],
-       "n": 61
+       "n": 100
       },
       "sentences": 240,
       "favorite, no place named": {
        "word": "unknown",
-       "rate": 0.725,
-       "confidence": 0.862
+       "rate": 0.867,
+       "confidence": 0.911
       }
      },
      "for her sister": {
       "unknown, no place named": {
-       "rate": 0.483,
+       "rate": 0.6,
        "interval": [
-        0.396,
-        0.572
-       ],
-       "n": 120
-      },
-      "five tokens, no place named": {
-       "rate": 0.0,
-       "interval": [
-        -0.0,
-        0.031
-       ],
-       "n": 120
-      },
-      "right, place named": {
-       "rate": 0.875,
-       "interval": [
-        0.804,
-        0.923
-       ],
-       "n": 120
-      },
-      "wrong above the threshold": {
-       "rate": 0.128,
-       "interval": [
-        0.056,
-        0.267
-       ],
-       "n": 39
-      },
-      "sentences": 240,
-      "favorite, no place named": {
-       "word": "unknown",
-       "rate": 0.483,
-       "confidence": 0.765
-      }
-     },
-     "by accident": {
-      "unknown, no place named": {
-       "rate": 0.9,
-       "interval": [
-        0.833,
-        0.942
+        0.511,
+        0.683
        ],
        "n": 120
       },
@@ -1500,18 +641,58 @@
        "n": 120
       },
       "wrong above the threshold": {
-       "rate": 0.033,
+       "rate": 0.203,
        "interval": [
-        0.006,
-        0.167
+        0.127,
+        0.308
        ],
-       "n": 30
+       "n": 74
       },
       "sentences": 240,
       "favorite, no place named": {
        "word": "unknown",
-       "rate": 0.9,
-       "confidence": 0.886
+       "rate": 0.6,
+       "confidence": 0.8
+      }
+     },
+     "by accident": {
+      "unknown, no place named": {
+       "rate": 0.942,
+       "interval": [
+        0.884,
+        0.971
+       ],
+       "n": 120
+      },
+      "five tokens, no place named": {
+       "rate": 0.0,
+       "interval": [
+        -0.0,
+        0.031
+       ],
+       "n": 120
+      },
+      "right, place named": {
+       "rate": 0.908,
+       "interval": [
+        0.843,
+        0.948
+       ],
+       "n": 120
+      },
+      "wrong above the threshold": {
+       "rate": 0.068,
+       "interval": [
+        0.03,
+        0.151
+       ],
+       "n": 73
+      },
+      "sentences": 240,
+      "favorite, no place named": {
+       "word": "unknown",
+       "rate": 0.942,
+       "confidence": 0.954
       }
      }
     },
@@ -1525,10 +706,10 @@
       "n": 120
      },
      "right": {
-      "rate": 1.0,
+      "rate": 0.975,
       "interval": [
-       0.969,
-       1.0
+       0.929,
+       0.991
       ],
       "n": 120
      },
@@ -1543,18 +724,18 @@
     },
     "Emma fell by accident.": {
      "unknown": {
-      "rate": 0.868,
+      "rate": 0.171,
       "interval": [
-       0.774,
-       0.927
+       0.103,
+       0.271
       ],
       "n": 76
      },
      "right": {
-      "rate": 0.868,
+      "rate": 0.171,
       "interval": [
-       0.774,
-       0.927
+       0.103,
+       0.271
       ],
       "n": 76
      },
@@ -1569,18 +750,18 @@
     },
     "Emma never really left the drink.": {
      "unknown": {
-      "rate": 0.075,
+      "rate": 0.242,
       "interval": [
-       0.04,
-       0.136
+       0.174,
+       0.326
       ],
       "n": 120
      },
      "right": {
-      "rate": 0.075,
+      "rate": 0.242,
       "interval": [
-       0.04,
-       0.136
+       0.174,
+       0.326
       ],
       "n": 120
      },
@@ -1621,18 +802,18 @@
     },
     "Emma left the drink and the lamp.": {
      "unknown": {
-      "rate": 0.042,
+      "rate": 0.025,
       "interval": [
-       0.018,
-       0.094
+       0.009,
+       0.071
       ],
       "n": 120
      },
      "right": {
-      "rate": 0.042,
+      "rate": 0.025,
       "interval": [
-       0.018,
-       0.094
+       0.009,
+       0.071
       ],
       "n": 120
      },
@@ -1659,61 +840,61 @@
    "sentence": "Emma left the drink by accident.",
    "tokens": 7,
    "where": "hospital",
-   "confidence": 0.972
+   "confidence": 0.942
   },
   {
    "sentence": "By accident, Emma left the drink.",
    "tokens": 8,
    "where": "unknown",
-   "confidence": 0.863
+   "confidence": 0.866
   },
   {
    "sentence": "Emma left the drink for her sister.",
    "tokens": 8,
    "where": "school",
-   "confidence": 0.986
+   "confidence": 0.975
   },
   {
    "sentence": "For her sister, Emma left the drink.",
    "tokens": 9,
    "where": "drink",
-   "confidence": 0.883
+   "confidence": 0.857
   },
   {
    "sentence": "Emma left the drink in the office.",
    "tokens": 8,
    "where": "office",
-   "confidence": 0.915
+   "confidence": 0.972
   },
   {
    "sentence": "Emma left the drink in the office by accident.",
    "tokens": 10,
    "where": "hospital",
-   "confidence": 0.988
+   "confidence": 0.981
   },
   {
    "sentence": "By accident, Emma left the drink in the office.",
    "tokens": 11,
    "where": "hospital",
-   "confidence": 0.756
+   "confidence": 0.635
   },
   {
    "sentence": "Emma visited the office.",
    "tokens": 5,
    "where": "office",
-   "confidence": 0.94
+   "confidence": 0.965
   },
   {
    "sentence": "Emma left the drink with the lamp.",
    "tokens": 8,
    "where": "lamp",
-   "confidence": 0.972
+   "confidence": 0.963
   },
   {
    "sentence": "Emma left the drink and the lamp.",
    "tokens": 8,
    "where": "lamp",
-   "confidence": 0.88
+   "confidence": 0.891
   }
  ],
  "is it in the state": {
@@ -1769,202 +950,24 @@
       ]
      },
      "the reader's own unknown": {
-      "notices": 0.025,
-      "false alarms": 0.0,
-      "right order": 0.999,
-      "interval": [
-       0.996,
-       1.0
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.108,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
       "notices": 0.033,
       "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
-    }
-   },
-   "again": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.733,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.525,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.977,
-      "interval": [
-       0.964,
-       0.988
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.903,
-      "interval": [
-       0.871,
-       0.934
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.998,
-      "interval": [
-       0.995,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.914,
-      "interval": [
-       0.883,
-       0.944
-      ]
-     }
-    }
-   },
-   "too": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.175,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.992,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.058,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.976,
-      "interval": [
-       0.962,
-       0.988
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.899,
-      "interval": [
-       0.862,
-       0.932
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
       "right order": 0.999,
       "interval": [
        0.996,
        1.0
       ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.133,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
      },
      "probe, both lengths of each": {
       "notices": 1.0,
@@ -1976,457 +979,12 @@
       ]
      },
      "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.918,
-      "interval": [
-       0.884,
-       0.948
-      ]
-     }
-    }
-   },
-   "today": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.058,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.158,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.025,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.974,
-      "interval": [
-       0.954,
-       0.989
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.2,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.847,
-      "interval": [
-       0.806,
-       0.885
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.996,
-      "interval": [
-       0.99,
-       0.999
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.208,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.888,
-      "interval": [
-       0.854,
-       0.923
-      ]
-     }
-    }
-   },
-   "on Monday": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.857,
-      "interval": [
-       0.82,
-       0.897
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.669,
-      "interval": [
-       0.618,
-       0.717
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.962,
-      "interval": [
-       0.942,
-       0.981
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.653,
-      "interval": [
-       0.603,
-       0.701
-      ]
-     }
-    }
-   },
-   "in the morning": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
+      "notices": 0.042,
       "false alarms": 0.0,
       "right order": 1.0,
       "interval": [
        0.999,
        1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.997,
-      "interval": [
-       0.993,
-       0.999
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.754,
-      "interval": [
-       0.712,
-       0.797
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.601,
-      "interval": [
-       0.551,
-       0.648
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.903,
-      "interval": [
-       0.874,
-       0.932
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.594,
-      "interval": [
-       0.543,
-       0.644
-      ]
-     }
-    }
-   },
-   "in the rain": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.999,
-      "interval": [
-       0.998,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.997,
-      "interval": [
-       0.994,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.712,
-      "interval": [
-       0.668,
-       0.76
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.017,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       0.999,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.618,
-      "interval": [
-       0.569,
-       0.668
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.915,
-      "interval": [
-       0.888,
-       0.943
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.025,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.642,
-      "interval": [
-       0.591,
-       0.694
-      ]
-     }
-    }
-   },
-   "for her sister": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       0.999,
-       1.0
-      ]
-     }
-    },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.596,
-      "interval": [
-       0.551,
-       0.644
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.55,
-      "interval": [
-       0.496,
-       0.606
-      ]
-     }
-    },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.88,
-      "interval": [
-       0.848,
-       0.913
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.008,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.681,
-      "interval": [
-       0.628,
-       0.732
       ]
      }
     }
@@ -2443,11 +1001,11 @@
       ]
      },
      "probe, both lengths of each": {
-      "notices": 0.483,
+      "notices": 0.4,
       "false alarms": 0.0,
-      "right order": 0.999,
+      "right order": 0.998,
       "interval": [
-       0.996,
+       0.994,
        1.0
       ]
      },
@@ -2465,16 +1023,16 @@
      "probe, the reader's kinds of sentence": {
       "notices": 0.0,
       "false alarms": 0.0,
-      "right order": 0.66,
+      "right order": 0.682,
       "interval": [
-       0.615,
-       0.705
+       0.637,
+       0.725
       ]
      },
      "probe, both lengths of each": {
-      "notices": 0.6,
+      "notices": 0.525,
       "false alarms": 0.0,
-      "right order": 1.0,
+      "right order": 0.999,
       "interval": [
        0.998,
        1.0
@@ -2483,10 +1041,10 @@
      "the reader's own unknown": {
       "notices": 0.0,
       "false alarms": 0.0,
-      "right order": 0.625,
+      "right order": 0.607,
       "interval": [
-       0.574,
-       0.673
+       0.555,
+       0.658
       ]
      }
     },
@@ -2494,14 +1052,14 @@
      "probe, the reader's kinds of sentence": {
       "notices": 0.0,
       "false alarms": 0.0,
-      "right order": 0.855,
+      "right order": 0.866,
       "interval": [
-       0.824,
-       0.888
+       0.837,
+       0.898
       ]
      },
      "probe, both lengths of each": {
-      "notices": 0.875,
+      "notices": 0.792,
       "false alarms": 0.0,
       "right order": 1.0,
       "interval": [
@@ -2512,10 +1070,10 @@
      "the reader's own unknown": {
       "notices": 0.0,
       "false alarms": 0.0,
-      "right order": 0.639,
+      "right order": 0.617,
       "interval": [
-       0.591,
-       0.686
+       0.566,
+       0.668
       ]
      }
     }
@@ -2523,12 +1081,12 @@
   }
  },
  "more varied training": {
-  "threshold": 0.647,
+  "threshold": 0.626,
   "those four together": {
    "unknown, no place named": {
-    "rate": 0.983,
+    "rate": 0.985,
     "interval": [
-     0.968,
+     0.972,
      0.996
     ],
     "n": 480
@@ -2542,34 +1100,34 @@
     "n": 480
    },
    "right, place named": {
-    "rate": 0.792,
+    "rate": 0.794,
     "interval": [
-     0.752,
-     0.829
+     0.756,
+     0.83
     ],
     "n": 480
    },
    "wrong above the threshold": {
-    "rate": 0.075,
+    "rate": 0.071,
     "interval": [
-     0.047,
-     0.106
+     0.045,
+     0.099
     ],
-    "n": 359
+    "n": 364
    },
    "sentences": 960,
    "favorite, no place named": {
     "word": "unknown",
-    "rate": 0.983,
-    "confidence": 0.979
+    "rate": 0.985,
+    "confidence": 0.977
    }
   },
   "again, too, today": {
    "unknown, no place named": {
-    "rate": 0.978,
+    "rate": 0.981,
     "interval": [
-     0.958,
-     0.994
+     0.963,
+     0.995
     ],
     "n": 360
    },
@@ -2585,31 +1143,31 @@
     "rate": 0.725,
     "interval": [
      0.675,
-     0.774
+     0.773
     ],
     "n": 360
    },
    "wrong above the threshold": {
-    "rate": 0.112,
+    "rate": 0.106,
     "interval": [
-     0.07,
-     0.157
+     0.066,
+     0.148
     ],
-    "n": 241
+    "n": 246
    },
    "sentences": 720,
    "favorite, no place named": {
     "word": "unknown",
-    "rate": 0.978,
-    "confidence": 0.973
+    "rate": 0.981,
+    "confidence": 0.97
    }
   },
   "again, too, today, behind the threshold": {
    "unknown, no place named": {
-    "rate": 0.978,
+    "rate": 0.975,
     "interval": [
-     0.964,
-     0.99
+     0.96,
+     0.987
     ],
     "n": 720
    },
@@ -2622,26 +1180,26 @@
     "n": 720
    },
    "right, place named": {
-    "rate": 0.696,
+    "rate": 0.706,
     "interval": [
-     0.655,
-     0.735
+     0.667,
+     0.744
     ],
     "n": 720
    },
    "wrong above the threshold": {
-    "rate": 0.15,
+    "rate": 0.149,
     "interval": [
-     0.114,
+     0.113,
      0.188
     ],
-    "n": 473
+    "n": 483
    },
    "sentences": 1440,
    "favorite, no place named": {
     "word": "unknown",
-    "rate": 0.978,
-    "confidence": 0.974
+    "rate": 0.975,
+    "confidence": 0.973
    }
   },
   "endings": {
@@ -2663,10 +1221,10 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.992,
+     "rate": 1.0,
      "interval": [
-      0.954,
-      0.999
+      0.969,
+      1.0
      ],
      "n": 120
     },
@@ -2682,7 +1240,7 @@
     "favorite, no place named": {
      "word": "unknown",
      "rate": 1.0,
-     "confidence": 0.997
+     "confidence": 0.998
     }
    },
    "again": {
@@ -2703,18 +1261,18 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.883,
+     "rate": 0.892,
      "interval": [
-      0.814,
-      0.929
+      0.823,
+      0.936
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.032,
+     "rate": 0.021,
      "interval": [
-      0.011,
-      0.089
+      0.006,
+      0.074
      ],
      "n": 95
     },
@@ -2722,7 +1280,7 @@
     "favorite, no place named": {
      "word": "unknown",
      "rate": 1.0,
-     "confidence": 0.996
+     "confidence": 0.992
     }
    },
    "too": {
@@ -2743,34 +1301,34 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.75,
+     "rate": 0.742,
      "interval": [
-      0.666,
-      0.819
+      0.657,
+      0.812
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.143,
+     "rate": 0.118,
      "interval": [
-      0.084,
-      0.233
+      0.065,
+      0.203
      ],
-     "n": 84
+     "n": 85
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "unknown",
      "rate": 0.95,
-     "confidence": 0.943
+     "confidence": 0.936
     }
    },
    "today": {
     "unknown, no place named": {
-     "rate": 0.983,
+     "rate": 0.992,
      "interval": [
-      0.941,
-      0.995
+      0.954,
+      0.999
      ],
      "n": 120
     },
@@ -2791,26 +1349,26 @@
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.194,
+     "rate": 0.212,
      "interval": [
-      0.114,
-      0.309
+      0.131,
+      0.325
      ],
-     "n": 62
+     "n": 66
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 0.983,
-     "confidence": 0.98
+     "rate": 0.992,
+     "confidence": 0.981
     }
    },
    "on Monday": {
     "unknown, no place named": {
-     "rate": 1.0,
+     "rate": 0.992,
      "interval": [
-      0.969,
-      1.0
+      0.954,
+      0.999
      ],
      "n": 120
     },
@@ -2823,34 +1381,34 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.825,
+     "rate": 0.833,
      "interval": [
-      0.747,
-      0.883
+      0.757,
+      0.889
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.026,
+     "rate": 0.037,
      "interval": [
-      0.007,
-      0.09
+      0.013,
+      0.103
      ],
-     "n": 77
+     "n": 81
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 1.0,
-     "confidence": 0.99
+     "rate": 0.992,
+     "confidence": 0.991
     }
    },
    "in the morning": {
     "unknown, no place named": {
-     "rate": 0.083,
+     "rate": 0.075,
      "interval": [
-      0.046,
-      0.147
+      0.04,
+      0.136
      ],
      "n": 120
     },
@@ -2871,18 +1429,18 @@
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.437,
+     "rate": 0.453,
      "interval": [
-      0.345,
-      0.533
+      0.361,
+      0.548
      ],
-     "n": 103
+     "n": 106
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "garden",
-     "rate": 0.2,
-     "confidence": 0.485
+     "rate": 0.158,
+     "confidence": 0.503
     }
    },
    "in the rain": {
@@ -2903,34 +1461,34 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.258,
+     "rate": 0.267,
      "interval": [
-      0.188,
-      0.343
+      0.196,
+      0.352
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.852,
+     "rate": 0.84,
      "interval": [
-      0.787,
-      0.9
+      0.772,
+      0.891
      ],
-     "n": 149
+     "n": 144
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "forest",
-     "rate": 0.775,
-     "confidence": 0.735
+     "rate": 0.725,
+     "confidence": 0.697
     }
    },
    "for her sister": {
     "unknown, no place named": {
-     "rate": 0.783,
+     "rate": 0.775,
      "interval": [
-      0.701,
-      0.848
+      0.692,
+      0.841
      ],
      "n": 120
     },
@@ -2943,34 +1501,34 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.192,
+     "rate": 0.2,
      "interval": [
-      0.131,
-      0.271
+      0.138,
+      0.28
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.712,
+     "rate": 0.698,
      "interval": [
-      0.577,
-      0.817
+      0.565,
+      0.805
      ],
-     "n": 52
+     "n": 53
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "unknown",
-     "rate": 0.783,
+     "rate": 0.775,
      "confidence": 0.751
     }
    },
    "by accident": {
     "unknown, no place named": {
-     "rate": 0.358,
+     "rate": 0.317,
      "interval": [
-      0.278,
-      0.447
+      0.24,
+      0.404
      ],
      "n": 120
     },
@@ -2983,26 +1541,26 @@
      "n": 120
     },
     "right, place named": {
-     "rate": 0.242,
+     "rate": 0.25,
      "interval": [
-      0.174,
-      0.326
+      0.181,
+      0.334
      ],
      "n": 120
     },
     "wrong above the threshold": {
-     "rate": 0.78,
+     "rate": 0.793,
      "interval": [
-      0.679,
-      0.856
+      0.693,
+      0.866
      ],
      "n": 82
     },
     "sentences": 240,
     "favorite, no place named": {
      "word": "hospital",
-     "rate": 0.383,
-     "confidence": 0.588
+     "rate": 0.333,
+     "confidence": 0.576
     }
    }
   }

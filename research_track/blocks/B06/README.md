@@ -662,9 +662,9 @@ GPT-2 reads *Emma left the drink in the office.* We keep one vector, the state a
 >
 > It all happened in the
 
-A trained matrix carries the vector into the last word of each question, just before block 9, and GPT-2's last three blocks give the answer. We'll call this a **reader**. It is a small version of the activation oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md), a language model trained to answer questions about vectors. GPT-2 itself stays as it is. We train only the matrix and a bias, on 2,000 sentences like this one.
+A trained matrix carries the vector into the last word of each question, just before block 9, and GPT-2's last three blocks give the answer. We'll call this a **reader**. It's a small version of the activation oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md). GPT-2 itself stays as it is. We only train the matrix and a bias, on 2,000 such sentences.
 
-On new sentences the reader gets 94% of the people, 98% of the things and 99% of the places right. But what does it go by? A **swap test** can tell: change one word of the sentence, keep the rest, and see whether the answer changes. If the reader looks for the place, its answer to "where" should follow the place and nothing else.
+On new sentences the reader gets 94% of the people, 98% of the things and >99% of the places right. But what does it go by? A **swap test** can tell: change one word of the sentence and see whether the answer changes. The answer to "where" should follow the place and nothing else.
 
 **Your move.** Write `swap_test(ask, sentences, slot)`. It gives every sentence a new word in one slot and returns the share of answers that change, a number from 0 to 1.
 
@@ -674,13 +674,13 @@ On new sentences the reader gets 94% of the people, 98% of the things and 99% of
 
 Take each new word from another sentence in the list, one that has a different word in that slot. Keep the other three words as they are.
 
-We run your test on three kinds of sentences: *Emma left the drink in the office.*, like the training sentences, then *Emma left the drink.*, and *In the office, Emma left the drink.*
+We run your test on three kinds of sentences: *Emma left the drink in the office.*, *Emma left the drink.* and *In the office, Emma left the drink.*
 
-**Make a prediction first:** we swap one word at a time in all three kinds. Take the second one. There's no place in *Emma left the drink.* We ask "where", then swap only the drink for something else and ask again. How often does the answer change?
+**Make a prediction first:** there's no place in *Emma left the drink.* We ask "where", then swap only the drink for something else and ask again. How often does the answer change?
 
 <details><summary>Hint</summary>
 
-`{**sentence, slot: new}` copies a sentence with one new word. To find that word, start at the next sentence and go on, past the end of the list and around, until one has a different word in this slot.
+`{**sentence, slot: new}` copies a sentence with one new word. To find that word, start at the next sentence and go around the list until one has a different word in this slot.
 
 </details>
 
@@ -688,53 +688,51 @@ We run your test on three kinds of sentences: *Emma left the drink in the office
 python -m research_track.blocks.B06.w29
 ```
 
-**Look at the result.** The sentences in the last group do name a place. Yet their bars look like those of the second group, where no place is named. What do these two kinds of sentences have in common?
+The readers of W29 and W30 come trained with this folder. Add `--retrain` to train them yourself, which takes about two minutes each.
+
+**Look at the result.** The sentences in the last group name a place. Yet their bars look like those of the second group. What do these two groups have in common?
 
 <details><summary>Answer</summary>
 
 ![How often the answer to where changes after each swap](figures/W29.png)
 
-Both end with the thing, and that's what the answer follows. Another thing changes it for 199 of 200 sentences without a place, and for 94% of those with the place in front. Without a place, the reader names the thing itself in 53% of the sentences, and in another 40% a place that nobody mentioned.
+Both end with the thing, and the answer follows the thing. Another thing changes it for 200 of 200 sentences without a place, and for 93% of those with the place in front.
 
-With the place in front, it names the right place in only 6% of the sentences. Always saying *church* would score just as well. Another place does change 39% of these answers, but in only 10 of 198 cases to the new place. (Two of our 200 swaps recreate a sentence from the list, so we leave them out.) Even another person changes 30%.
-
-A count of changed answers can miss smaller shifts, so we also checked how sure the reader is. In the first group, its answer is typically about 600 times as likely as the runner-up, and another thing or person doesn't lower that. In the other two groups, it's only 5 and 3 times as likely.
-
-Here is what the reader says for one sentence, with three different things:
+With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers, but only 5% of the time to the new place. Even another person changes 32%.
 
 | Sentence behind the vector | X = drink | X = key | X = sword |
 |:--|:--|:--|:--|
 | *Emma left the X in the office.* | office | office | office |
-| *Emma left the X.* | drink | key | kingdom |
-| *In the office, Emma left the X.* | drink | key | temple |
+| *Emma left the X.* | drink | key | tower |
+| *In the office, Emma left the X.* | drink | key | mind |
+
+How sure is the reader? In the first group, its answer is typically 664 times as likely as the runner-up. In the other two, it's only 6 and 3 times as likely.
 
 </details>
 
-**What did it learn, then?** In every training sentence, the place was the last word before the full stop. It was also the last noun. Which of the two does the reader go by? *Emma left the drink in the office today.* pulls them apart. How often will it still name the office?
+**Is it enough if the place is the last noun?** In *Emma left the drink in the office today.*, it still is. How often will the reader name it?
 
 <details><summary>Answer</summary>
 
 | Sentences that end in | Right place |
 |:--|--:|
-| *in the office.* | 99% |
-| *in the office again.* | 38% |
-| *in the office too.* | 28% |
-| *in the office today.* | 24% |
-| *in the office by accident.* | 4% |
+| *in the office.* | >99% |
+| *in the office again.* | 36% |
+| *in the office today.* | 28% |
+| *in the office too.* | 26% |
+| *in the office by accident.* | 6% |
 
-With *again*, *too* and *today*, the place is still the last noun. So the reader learned something closer to "whatever stands just before the full stop". After *Emma left the drink in the office by accident.*, it says *hospital*. With a sword instead of the drink, it says *suit*.
+**No.** With one or two more words before the full stop, the reader usually misses the place. After *Emma left the drink in the office by accident.*, it says *hospital*.
 
-The vector isn't to blame. A **linear probe**, one matrix that goes straight from the vector to a list of places, finds the place in 199 of 200 new sentences if we train it on 1,000 with the place first. The reader never learned to look for it.
-
-**The point.** The first group of bars looks perfect, but only for sentences like the training ones. Test other word orders, too, and sentences without the answer.
+The vector isn't to blame. A **linear probe**, one matrix that goes straight from the vector to a list of places, finds a place in front in 200 of 200 new sentences. The reader never learned to look for it.
 
 </details>
 
-**Break it.** The next sentence usually has another thing anyway. So this version swaps nothing, and compares each answer with the next sentence's answer. What would it tell you about the first kind of sentence?
+**Break it.** The next sentence usually has another thing anyway. So this version swaps nothing and compares each answer with the next one. What would it tell you about the first kind of sentence?
 
 <details><summary>Help - what should I see?</summary>
 
-That the answer to "where" follows everything. It changes 94% of the time for "another thing" and 98% for "another person", instead of 1% and 1%. But the next sentence has another place too. When several words change at once, you can't tell which one mattered.
+The answer to "where" seems to follow everything. It changes 95% of the time for "another thing" and 98% for "another person", instead of 1% and <1%. But the next sentence has another place, too. When several words change at once, you can't tell which one mattered.
 
 </details>
 
@@ -747,24 +745,22 @@ That the answer to "where" follows everything. It changes 94% of the time for "a
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-*In the office, Emma left the drink.* The reader rarely finds this office. Two explanations are left:
+Why does the reader rarely say *office* after *In the office, Emma left the drink.*? Two explanations are left:
 
-- **It goes by position.** It names the last word that could be a place.
-- **It's lost.** It knows one kind of sentence, and after any other kind it says all sorts of words.
+- **It goes by the spot.** It names whatever place stands right before the full stop.
+- **It's lost.** After any new kind of sentence, it says all sorts of words.
 
-A sentence with two places can tell: *In the office, Emma talked about the garden.* It happened in the office. The garden is only mentioned.
-
-There's also an obvious repair. We train a second reader with as many sentences and steps, but in half of its sentences the place comes first. On new sentences with the place first, it names the right one 77% of the time instead of 6%. Does it now know where things happen?
+A second place in that spot can tell: *In the office, Emma talked about the garden.* It happened in the office. The garden is only mentioned.
 
 **Your move.** Write `two_places(ask, sentences, place_first)`. For two word orders, it returns how often the reader names the true place, the other place and neither.
 
-- `sentences` is a list of dictionaries, such as `{"person": "Emma", "verb": "left", "thing": "drink", "place": "office", "other": "garden"}`. It happened in the `place`. The `other` place is only mentioned.
-- `place_first` is a template, `" In the {place}, {person} talked about the {other}."` Templates start with a space.
+- `sentences` is a list of dictionaries, such as `{"person": "Emma", "verb": "talked about", "place": "office", "other": "garden"}`. It happened in the `place`.
+- `place_first` is a template, `" In the {place}, {person} {verb} the {other}."` Templates start with a space.
 - `ask(template, sentences)` fills in the template and returns the reader's answers to "where", one word per sentence.
 
 Add two controls. Write a second template with the same words, in which the true place comes last. And ask about every sentence twice, the second time with its two places exchanged. Return `{"place first": shares, "place last": shares}`, with `shares` such as `{"true": 0.2, "other": 0.5, "neither": 0.3}`.
 
-**Make a prediction first:** what will each of the two readers say most often after *In the office, Emma talked about the garden.*: the office, the garden, or neither?
+**Make a prediction first:** what will the reader say most often after *In the office, Emma talked about the garden.*: the office, the garden, or neither? And after *In the office, Emma talked about the garden today.*?
 
 <details><summary>Hint</summary>
 
@@ -776,44 +772,49 @@ Imagine a reader that says *office* whatever you ask. How often would it be righ
 python -m research_track.blocks.B06.w29b
 ```
 
-By itself, this command trains both readers first, about four minutes on our laptop. In the notebook, the first one is already there.
-
-**Look at the result.** The second reader passes the old test. What did its new training sentences teach it, and what could they not teach it?
+**Look at the result.** Start with the first reader, the one you know. Which of the two explanations fits its bars?
 
 <details><summary>Answer</summary>
 
 ![Which of the two places each reader names](figures/W29b.png)
 
-**The first reader goes by position.** When the true place comes first, it names the other one 74% of the time [69, 79] and the true one 2% of the time. In the other order, it's right for 78%. (Always naming the last place would score 0% and 100%.) So it isn't lost. It answers a different question: which place came last?
+**It names the place right before the full stop, not the one where it happened.** That's the garden, for 74% [69, 79] of the sentences. In the other order, the true place stands there, and the reader is right for 78%. (Copying the last word would score 0% and 100%.)
 
-**The second reader isn't repaired.** When the true place comes first, it names that one for 16% [12, 20] and the other one for 41% [36, 46]. Its training sentences had a single place each, so nothing taught it to choose. For *In the office, Emma talked about the garden.* it says *office*, which looks right. Exchange the two places, and it still says *office*. That's why every sentence comes in both versions.
-
-</details>
-
-**Does the vector say which place is the true one?** We train a linear probe on 1,000 sentences with two places, and test it on new ones. How often will it find the true place when that comes first?
-
-<details><summary>Answer</summary>
-
-**Nearly always.** The probe finds it for 98% of the new sentences when it comes first. One trained on W29's sentences names the *other* place 97% of the time. What a reader looks for depends on its training sentences.
+Put *today* into that spot, and only 18% still name the garden. 80% name neither place. So the second explanation holds, too: without a place in its spot, this reader is lost.
 
 </details>
 
-**Would the reader of a newer model go by position, too?** We trained both readers on SmolLM2 and Qwen2.5, at the same share of their depth. (This run takes about two minutes on a GPU and isn't in the notebook: `python -m research_track.blocks.B06.w29_models`.)
+**Can more training repair it?** The two other readers got as many sentences and steps. For the second one, half of the sentences have their place in front, and with a single place there it's now right for 76% instead of 7%. The third one also trained on sentences like *In the office, Emma talked about the garden.* Which of the two learned where things happen?
 
 <details><summary>Answer</summary>
 
-| The true place comes first | GPT-2 | SmolLM2 | Qwen2.5 |
+| Names the office / the garden / neither (%) | Second reader | Third reader |
+|:--|--:|--:|
+| *In the office, Emma talked about the garden.* | 15 / 44 / 41 | 54 / 18 / 28 |
+| *In the office, Emma left the garden.* | 27 / 58 / 15 | 28 / 44 / 29 |
+
+**Neither did.** The second reader names the garden more often. In part, that's the new verb: with only one place, *In the office, Emma talked about the drink.*, it's right for 23% instead of 76%. But with *left*, a verb it knows, the garden still leads.
+
+The third reader does name the office in the sentence it trained on. With *left*, which it knows from other sentences, it names the garden more often again. **It learned the sentence, not the idea.**
+
+The vector does show the true place. A linear probe that learned from the same kind of sentence finds it in 90% of them. But with *left*, the probe finds only 18%. It learned the sentence, too.
+
+</details>
+
+**Would the reader of a newer model go by the same spot?** We trained all three on SmolLM2 and Qwen2.5, at the same share of their depth. (This run takes about four minutes on a GPU and isn't in the notebook: `python -m research_track.blocks.B06.w29_models`.)
+
+<details><summary>Answer</summary>
+
+| Names the office / the garden / neither (%) | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
-| First reader, one place: right | 6% | 13% | 8% |
-| First reader, two places: the other one | 74% | 13% | 34% |
-| First reader, two places: neither | 24% | 85% | 62% |
-| Second reader, one place: right | 77% | 70% | 73% |
-| Second reader, two places: the true one | 16% | 10% | 31% |
-| Second reader, two places: the other one | 41% | 15% | 21% |
+| First reader, *left* | 2 / 85 / 12 | 10 / 50 / 40 | 3 / 28 / 68 |
+| Second reader, *left* | 27 / 58 / 15 | 39 / 33 / 28 | 40 / 22 / 38 |
+| Third reader, *left* | 28 / 44 / 29 | 39 / 28 / 32 | 29 / 17 / 54 |
+| Third reader, *talked about* | 54 / 18 / 28 | 59 / 11 / 30 | 84 / 6 / 10 |
 
-**In SmolLM2, the first reader really is lost.** It says *park* for 169 of 240 sentences. With one place, it fails just like GPT-2's, and only the second place shows that the reason differs. Qwen2.5's lies in between. The repair disappoints in all three models, although a probe trained on two places finds the true one at least 98% of the time. (A second seed moves these shares by up to 7 points.)
+**The first reader would, when it names one of the two places at all.** In SmolLM2, that's 144 of 240 answers, and 121 of them name the garden. In Qwen2.5, it's 68 of 76. The other answers name neither. These readers are lost more often.
 
-**One limit.** These are short sentences from a few templates. A reader trained on two places might well learn to choose. We didn't try.
+With more training, the newer models' readers no longer prefer the garden. But the third reader learned the sentence, not the idea, in all three. (A second seed moves these numbers by up to 12 points.)
 
 </details>
 
@@ -883,7 +884,7 @@ affects the target readout and off-target movement, then try it on validation.
 
 W29's reader always had an answer. Now it may say *unknown*. Four in ten of its training sentences leave a fact out, and *unknown* is then the right answer. It learns this well: for every new sentence like *Emma left the drink.*, it answers "where" with *unknown*.
 
-We add a second safety net, called **selective prediction**: pass an answer on only if the reader is confident enough. We'd like at most 10% of those answers to be wrong. To make that a real test, we choose the threshold on 1,920 sentences that end in four ways: nothing extra, *again*, *too* and *today*. The reader trained on the first kind only.
+We add a second safety net, called **selective prediction**: pass an answer on only if the reader is confident enough. We'd like at most 10% of those answers to be wrong. We choose the threshold on 1,920 sentences that end in four ways: nothing extra, *again*, *too* and *today*. The reader trained on the first kind only.
 
 **Your move.** Write `choose_threshold(confidence, correct, answered, risk)`. The first three have shape `[sentence]`.
 
@@ -912,7 +913,7 @@ python -m research_track.blocks.B06.w30
 
 ![How often the reader says unknown, and how many of its confident answers are wrong](figures/W30.png)
 
-Nearly, if you count everything together: 17 of 140 answers are wrong, 12% [6, 19]. For the second reader it's 9%. (Every sentence comes with four endings, so for this interval we draw whole sentences with all their endings.) But 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. The sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
+Not quite. Together, 25 of 170 answers are wrong, 15% [9, 21]. But 114 of them come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 25 of 56 are wrong. Even if a promise holds for a pool, it says nothing about the parts.
 
 </details>
 
@@ -920,7 +921,7 @@ Nearly, if you count everything together: 17 of 140 answers are wrong, 12% [6, 1
 
 <details><summary>Answer</summary>
 
-The reader never says *unknown*. For 83% of these sentences without a place it says *hospital*. W29's reader did so too, 122 times out of 200, before anyone taught it to say *unknown*. Half of our test sentences do name a place. Even so, all 62 answers that pass the threshold after *by accident* are wrong. The threshold stops hesitant inventions, but not confident ones.
+The reader never says *unknown*. For 79% of these sentences without a place it says *hospital*. All 74 answers above the threshold are wrong, although half of our test sentences do name a place. The threshold stops hesitant inventions, but not confident ones.
 
 </details>
 
@@ -932,11 +933,11 @@ The reader never says *unknown*. For 83% of these sentences without a place it s
 |:--|--:|:--|--:|
 | *Emma left the drink.* | 5 | yes | 100% |
 | *Emma left the drink by accident.* | 7 | no | 0% |
-| *By accident, Emma left the drink.* | 8 | no | 93% |
-| *Emma visited the office.* | 5 | yes | <1% |
+| *By accident, Emma left the drink.* | 8 | no | 94% |
+| *Emma visited the office.* | 5 | yes | 0% |
 | *Emma left the drink and the lamp.* | 8 | no | 2% |
 
-The third and fourth rows say no. (The diamonds in the figure show the rule, too.) With the two words in front, the reader is back to *unknown*. For sentences like the fourth, it names the right place in 119 of 120. But the last row shows that it doesn't look for a place, either: to "where", it answers *lamp*. We can rule out plain counting, but we can't name the exact rule.
+The third and fourth rows do, and the reader isn't counting. (The diamonds in the figure show the rule.) But it doesn't look for a place, either: in the last row, it answers *lamp*.
 
 </details>
 
@@ -944,17 +945,17 @@ The third and fourth rows say no. (The diamonds in the figure show the rule, too
 
 <details><summary>Answer</summary>
 
-No, and this question fooled us twice. The 0% is only the probe's cut-off: a score above 0.5 means "no place", and the two extra words push all scores below that. Compare two sentences instead, one of each kind, both with *by accident*. The one without a place gets the higher score in 100% of such pairs. A coin flip gets 50%.
+No. The 0% is only the probe's cut-off: a score above 0.5 means "no place", and the two extra words push all scores below that. Compare two sentences instead, one of each kind, both with *by accident*. The one without a place scores higher in 100% of such pairs. A coin flip gets 50%.
 
-Then the second trap. In all these pairs, the sentence without a place is also three tokens shorter, so a probe for length would do just as well. These two are equally long: *Emma left the drink and the lamp by accident.* and *Emma left the drink in the office by accident.*
+But there's a trap: that sentence is also three tokens shorter, so a probe for length would do just as well. These two are equally long: *Emma left the drink and the lamp by accident.* and *Emma left the drink in the office by accident.*
 
 | After *by accident*: pairs in the right order | The one without a place is shorter | Both are equally long |
 |:--|--:|--:|
-| Probe trained on the reader's two kinds of sentences | 100% | 86% |
+| Probe trained on the reader's two kinds of sentences | 100% | 87% |
 | Probe trained on short and long sentences of both kinds | >99% | 100% |
-| The reader's own probability of *unknown* | >99% | 64% |
+| The reader's own probability of *unknown* | >99% | 62% |
 
-The second row settles it: the vector does show that no place is named. The reader mostly misses it, probably because in its training sentences a missing place always came with a shorter sentence.
+The second probe tells the two apart even at equal length. The reader mostly misses it. (It needn't know what a place is. Noticing the words *in the* would be enough.)
 
 </details>
 
@@ -962,7 +963,7 @@ The second row settles it: the vector does show that no place is named. The read
 
 <details><summary>Help - what should I see?</summary>
 
-The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 17% of the given answers are now wrong [11, 24]. With *by accident*, 112 wrong answers get through instead of 62.
+The threshold drops from 0.909 to 0.840, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 23% of the given answers are now wrong [17, 29]. After *by accident*, 112 wrong answers get through instead of 74.
 
 </details>
 
@@ -975,9 +976,9 @@ The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide 
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-The reader's training sentences are too much alike, so let's make them more varied. We add *again*, *on Monday*, *last week* or *for a friend* to half of the training sentences with a verb, and train a new reader. Your function chooses its threshold on the same sentences as before.
+The reader's training sentences are too much alike. So we add *again*, *on Monday*, *last week* or *for a friend* to half of those with a verb, and train a new reader. Your function chooses its threshold on the same sentences as before.
 
-Then we test both on *in the rain*, which neither has seen. The old reader gets 7 answers past its threshold, and only 1 of them is wrong. The new one gets 149 past, and 85% of those are wrong. Is it only bolder, or did it get worse? To find out, let both readers give the same number of answers.
+Then we test both on 240 sentences that end in *in the rain*, which neither has seen. Half of them name a place. The old reader gets 16 answers past its threshold, and only 6 of them are wrong. The new one gets 144 past, and 84% of those are wrong. Is it only bolder, or did it get worse? To find out, let both give the same number of answers.
 
 **Your move.** Write `wrong_in_top(confidence, correct, answered, counts)`. It returns how many of each reader's surest answers are wrong.
 
@@ -986,7 +987,7 @@ Then we test both on *in the rain*, which neither has seen. The old reader gets 
 
 For each number in `counts`, take that many of the reader's surest answers. What share of them is wrong? As the control, what share would you expect to be wrong if the reader picked that many of its own answers at random? Return both in the shape `[reader, 2, count]`, the control second. If a reader has fewer answers than that, put `nan` in both places.
 
-**Make a prediction first:** both readers give their 24 surest answers. Is the new one wrong less often after *today*? After *by accident*? After *in the rain*?
+**Make a prediction first:** both readers give their 24 surest answers. Is the new one wrong less often after *today*? After *in the rain*?
 
 <details><summary>Hint</summary>
 
@@ -998,35 +999,39 @@ Drop a reader's *unknown*s before you sort. And you don't need to draw anything 
 python -m research_track.blocks.B06.w30b
 ```
 
-By itself, this command trains both readers first, about four minutes on our laptop. In the notebook, they're already there.
-
-**Look at the result.** After *by accident*, the old reader's line lies almost on its dotted line. What does that say about its confidence, and about any threshold you could have chosen?
+**Look at the result.** After *today*, compare each solid line with the dotted line of the same color. What does the gap between them say about a reader's confidence?
 
 <details><summary>Answer</summary>
 
 ![Wrong answers among each reader's surest answers, after three endings](figures/W30b.png)
 
-Its confidence is worth nothing here. Its surest answers are wrong as often as a random handful, so no threshold could have saved them. (Two of the orange lines stop early. The new reader says *unknown* to the remaining sentences, so it has no more answers to give.)
+It shows what the confidence is worth. Of the new reader's 24 surest answers, 8% are wrong, against 46% in a random handful. For the old one, it's 67% against 89%, so even its surest answers are mostly wrong. (Two of the orange lines stop early. To the remaining sentences, the new reader says *unknown*.)
 
 </details>
 
-**Is the new reader better, or only bolder?** Compare the two solid lines for each of the three endings.
+**Is the new reader better, or only bolder?** Now compare the two solid lines for each ending.
 
 <details><summary>Answer</summary>
 
-Here are the 24 surest answers for these three endings and two more. The new reader never trained on any of them:
-
-| Ending | Old says *unknown* | New says *unknown* | Old: wrong in top 24 | New: wrong in top 24 | Difference in points |
+| Ending | Old: *unknown* when no place is named | New: *unknown* when no place is named | Old: wrong in top 24 | New: wrong in top 24 | Difference in points |
 |:--|--:|--:|--:|--:|--:|
-| *today* | 3% | 98% | 79% | 8% | −71 [−88, −50] |
-| *in the morning* | 0% | 8% | 67% | 21% | −46 [−67, −25] |
+| *today* | 2% | >99% | 67% | 8% | −58 [−75, −38] |
+| *in the morning* | 0% | 8% | 67% | 21% | −46 [−62, −21] |
 | *for her sister* | 0% | 78% | 96% | 54% | −42 [−62, −21] |
-| *by accident* | 0% | 36% | 100% | 75% | −25 [−42, −8] |
-| *in the rain* | 0% | 0% | 58% | 50% | −8 [−25, +8] |
+| *by accident* | 0% | 32% | 100% | 67% | −33 [−54, −12] |
+| *in the rain* | 0% | 0% | 58% | 50% | −8 [−21, +8] |
 
-**After four of these endings, the new reader is better.** It says *unknown* more often, and with the same number of answers it makes fewer mistakes. (*In the morning* and *for her sister* resemble two endings from its training.) But better isn't good: after *by accident*, 75% of its 24 surest answers are still wrong.
+**After four of these endings, it's better.** It makes fewer mistakes with the same number of answers. (*In the morning* and *for her sister* resemble two endings from its training.)
 
-**After *in the rain*, it's only bolder.** With 24 answers each, we can't tell the two apart. With 60 the difference is +3 [−3, +10] points. It gets 149 answers past its threshold instead of 7, but it doesn't choose them measurably better or worse.
+**After *in the rain*, it's bolder, and at most a little better.** It never says *unknown* there. With 24 or 60 answers each, we can't tell which one is ahead (with 60, the difference is +5 [−2, +10] points). If both answer all 240 questions, the new one gets 32 right and the old one 22.
+
+</details>
+
+**Could a better threshold have saved the old reader after *by accident*?** You have a function that can tell.
+
+<details><summary>Answer</summary>
+
+No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. We gave `choose_threshold` the test sentences themselves, and it returns infinity. Whatever threshold you try, at least 98% of the given answers are wrong. Only silence keeps the promise.
 
 </details>
 
@@ -1036,14 +1041,16 @@ Here are the 24 surest answers for these three endings and two more. The new rea
 
 | Old reader → new reader | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
-| *by accident*: says *unknown* | 0% → 36% | 15% → 100% | 0% → 89% |
-| *by accident*: wrong in top 60 | 100% → 77% | 37% → 20% | 88% → 70% |
-| *in the rain*: says *unknown* | 0% → 0% | 0% → 0% | 0% → 0% |
-| *in the rain*: wrong in top 60 | 73% → 77% | 93% → 90% | 83% → 77% |
+| *by accident*: *unknown* when no place is named | 0% → 32% | 10% → 98% | <1% → 89% |
+| *by accident*: wrong in top 60 | 100% → 78% | 43% → 23% | 85% → 63% |
+| *in the rain*: *unknown* when no place is named | 0% → 0% | 0% → <1% | 0% → 0% |
+| *in the rain*: wrong in top 60 | 73% → 78% | 87% → 83% | 85% → 75% |
 
-**No.** After *in the rain*, every new reader still says *unknown* for at most 1% of the sentences without a place. With two seeds per model, only one of the six new readers makes measurably fewer mistakes in its top 60 (Qwen2.5's second, −15 points [−22, −3]). After *by accident*, a threshold isn't always hopeless: of the 24 surest answers of SmolLM2's old reader, 8% are wrong, against 75% in a random handful.
+**No.** After *in the rain*, every new reader still says *unknown* for at most 2% of the sentences without a place. With two seeds per model, none of the six is clearly better in its top 60.
 
-**One limit.** This is one family of short sentences and one kind of reader. Other words will move the numbers.
+After *by accident*, a threshold isn't always hopeless. Of the 24 surest answers of SmolLM2's old reader, 17% are wrong, against 79% in a random handful.
+
+**One limit.** This is one family of short sentences. Other words will move the numbers.
 
 </details>
 
@@ -1062,14 +1069,14 @@ Here is one claim from each week. Four of them say what we measured, and one say
 |:--|:--|
 | W26 | For most of SmolLM2's capitals, the state and the question don't have to meet. |
 | W27 | SmolLM2's state after ten blocks doesn't hold the capital. |
-| W28 | SmolLM2's logit lens reads something about the country. Its 82% for the top ten isn't luck. |
-| W29 | GPT-2's reader names the place that comes last, not the one where it happened. |
+| W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten. That's more than luck. |
+| W29 | GPT-2's reader names the place right before the full stop, not the one where it happened. |
 | W30 | After *by accident*, no threshold could have saved the first reader's answers. |
 
 | Experiment | Rival |
 |:--|:--|
 | **a.** Two places in one sentence, in both orders | **1.** One of the two lists has the answer by itself |
-| **b.** The same number of answers, against a random handful | **2.** With several layers to try, something always hits |
+| **b.** Every threshold, tried on the test sentences themselves | **2.** With several layers to try, something always hits |
 | **c.** The country's own word vector, with no block and no lens | **3.** The reader is lost after a new kind of sentence |
 | **d.** Two added word lists, against a stranger's list | **4.** The state holds it, too, and this test can't tell |
 | **e.** The capitals exchanged between the countries | **5.** We only chose a bad threshold |
@@ -1082,9 +1089,9 @@ Here is one claim from each week. Four of them say what we measured, and one say
 |:--|:--|:--|:--|
 | W26 | d | 1 | the sum did as well with a stranger's list |
 | W27 | c | 4 | – |
-| W28 | e | 2 | many of the 1,000 exchanges reached 82% |
-| W29 | a | 3 | the reader mostly named neither place, as in SmolLM2 |
-| W30 | b | 5 | its surest answers were wrong clearly less often than a random handful |
+| W28 | e | 2 | many of the 1,000 exchanges got 33 capitals or more (3 did) |
+| W29 | a | 3 | the reader mostly named neither place, as in Qwen2.5 |
+| W30 | b | 5 | some threshold left at most 10% of the given answers wrong |
 
 **W27 says too much.** *Budapest* already lies near *Hungary* in the table of words. That takes away our evidence that the state held the capital. It doesn't show that the state lacked it. No result of this experiment could rule out the fourth rival. What it does carry: "For most countries, the name's own vector finds the capital, so a hit there doesn't show that the state held it." You'd drop *that* if the vector found only a few.
 

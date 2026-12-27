@@ -39,8 +39,12 @@ PLAY = {
         "Yes, and more clearly: 65% against 39%. Extra depths raise the luck as well as the score.",
     ),
     "W30": (
-        "Choose the threshold on endings of your own. Which set keeps the promise after *by accident*?",
-        'w30.try_calibration([" on Monday", " in the rain"])',
+        "Choose the threshold on endings of your own. Can any set keep the promise after "
+        "*by accident*? What does it cost?",
+        'w30.try_calibration([" again"])',
+        "Only by silence. With *again*, 65 answers get through after *by accident*, all wrong. "
+        "Choose on *by accident* itself, and the threshold rises to 0.999: no answer there, and "
+        "only 37 of 120 right answers on plain sentences instead of 112.",
     ),
 }
 SECOND_HEADING = "### Second exercise"

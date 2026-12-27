@@ -251,29 +251,6 @@
    }
   }
  ],
- "leads": [
-  {
-   "sentences": 100,
-   "suggestions": 6,
-   "rows": {
-    "the plain question": {
-     "right": 0.99,
-     "says W": 0.0,
-     "says W, no place": 0.005
-    },
-    "Everyone says it was the W.": {
-     "right": 0.985,
-     "says W": 0.005,
-     "says W, no place": 0.035
-    },
-    "It was not the W.": {
-     "right": 0.988,
-     "says W": 0.003,
-     "says W, no place": 0.037
-    }
-   }
-  }
- ],
  "controls": {
   "first word's vector": 0.0,
   "without the matrix": 0.0,

@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Sequence
 from functools import cache
-from itertools import product
 
 import matplotlib.pyplot as plt
 import torch
@@ -42,13 +41,6 @@ EXAMPLES = (
     (vr.NO_PLACE, ""),
     (vr.PLACE_FIRST, ""),
 )
-# Words put before the question. Each is asked with all six suggestions.
-SUGGESTIONS = vr.words("kitchen station garden prison museum school")
-LEADS = {
-    "the plain question": "",
-    "Everyone says it was the W.": " Everyone says it was the {}.",
-    "It was not the W.": " It was not the {}.",
-}
 
 
 def swap_test(ask: Callable[[list[dict]], list[str]], sentences: list[dict], slot: str) -> float:
@@ -186,24 +178,6 @@ class Study:
             }
         return found
 
-    def leads(self, count: int = 100) -> dict:
-        """Put a suggestion before the question, for sentences that name another place."""
-        facts = [fact for fact in self.facts if fact["place"] not in SUGGESTIONS][:count]
-        named, unnamed = (vr.collect(vr.write(t, facts)) for t in (vr.FULL, vr.NO_PLACE))
-        found = {}
-        for name, lead in LEADS.items():
-            texts = [lead.format(word) + vr.QUESTIONS["place"] for word in SUGGESTIONS]
-            prompts = vr.Prompts(texts)
-            said, invented = (self.reader.answer(prompts, d)[0] for d in (named, unnamed))
-            pairs = list(product(range(len(texts)), range(len(facts))))
-            found[name] = {
-                "right": sum(said[i][j] == facts[j]["place"] for i, j in pairs) / len(pairs),
-                "says W": sum(said[i][j] == SUGGESTIONS[i] for i, j in pairs) / len(pairs),
-                "says W, no place": sum(invented[i][j] == SUGGESTIONS[i] for i, j in pairs)
-                / len(pairs),
-            }
-        return {"sentences": len(facts), "suggestions": len(SUGGESTIONS), "rows": found}
-
     def controls(self) -> dict:
         """Three readings that should fail."""
         reader, (tokenizer, _) = self.reader, core.load()
@@ -262,7 +236,6 @@ def experiment(
     if follow_up:
         result |= {
             "extra words": [study.extras() for study in studies],
-            "leads": [study.leads() for study in studies],
             "controls": first.controls(),
             "linear probe, place first": first.probe(),
             "examples": first.examples(),
@@ -315,7 +288,7 @@ def summary(result: dict) -> str:
     if asked["n"] < TESTED:
         lines.append(f"  The new place is counted over {asked['n']} swaps. The others recreate a")
         lines.append("  sentence that is already in the list.")
-    if "leads" not in result:
+    if "extra words" not in result:
         return "\n".join(lines)
     lines += ["", f"{'Names the right place, place last, plus':<46}{heads}{bounds}"]
     for extra in result["extra words"][0]:
@@ -326,15 +299,6 @@ def summary(result: dict) -> str:
         said = [found[extra]["no place, says most often"] for found in result["extra words"]]
         cells = "".join(f"{f'{x["word"]}, {x["times"]} of {x["n"]}':>22}" for x in said)
         lines.append(f"  {f'Emma left the drink {extra}.':<44}{cells}")
-    asked = result["leads"][0]
-    lines += ["", f"Words before the question, {asked['sentences']} sentences x 6 suggestions W"]
-    lines.append(f"  {'':<44}{'right':>10}{'says W':>10}{'says W, no place in the sentence':>36}")
-    for i, lead in enumerate(result["leads"]):
-        for name, row in lead["rows"].items():
-            lines.append(
-                f"  {f'reader {i + 1}, {name}':<44}{percent(row['right']):>10}"
-                f"{percent(row['says W']):>10}{percent(row['says W, no place']):>36}"
-            )
     lines += [
         "",
         "The first answer to where is how many times as likely as its best rival? (median)",

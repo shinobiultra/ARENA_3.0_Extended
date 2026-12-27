@@ -325,7 +325,12 @@ def ranked_right(without: Tensor, named: Tensor) -> Tensor:
     return (without[:, None] > named).float() + 0.5 * (without[:, None] == named).float()
 
 
-def place_in_state(reader: vr.Reader, learned: int = 150, tested: int = 120) -> dict:
+def place_in_state(
+    reader: vr.Reader,
+    endings: Sequence[str] = (*CALIBRATED, *NEW),
+    learned: int = 150,
+    tested: int = 120,
+) -> dict:
     """Is the missing place visible in the state, or only the length of the sentence?
 
     Three scores for "no place is named": two linear probes and the reader's own probability of
@@ -356,7 +361,7 @@ def place_in_state(reader: vr.Reader, learned: int = 150, tested: int = 120) -> 
     plain = score_by_probe(states(SHORT_WITHOUT, known), states(LONG_WITH, known))
     scorers = {PLAIN_PROBE: at_half(plain), FAIR_PROBE: at_half(score_by_probe(*both)), READER: own}
     found: dict = {"sentences of each kind": tested, "endings": {}}
-    for ending in (*CALIBRATED, *NEW):
+    for ending in endings:
         row = found["endings"][ending.strip() or "no ending"] = {}
         for opponent, template in OPPONENTS.items():
             row[opponent] = {}
@@ -404,7 +409,8 @@ def experiment(
         "examples": studies[0].examples(),
     }
     if follow_up:
-        result["is it in the state"] = place_in_state(studies[0].reader)
+        # `w30_models.py` tries all endings. That's thousands of sentences more.
+        result["is it in the state"] = place_in_state(studies[0].reader, ("", " by accident"))
         result["more varied training"] = Study(choose_threshold, seeds[0], VARIED).result()
     return result
 

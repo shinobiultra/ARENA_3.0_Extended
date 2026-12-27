@@ -195,38 +195,46 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_results():
     result, first, text = core.saved("W30b"), core.saved("W30"), guide()
-    percent = w30.percent
+    percent, plain, varied = w30.percent, w30b.PLAIN, w30b.VARIED
     unknown, wrong = "unknown, no place named", "wrong above the threshold"
     old, new = first["readers"][0]["endings"], first["more varied training"]["endings"]
     few, many = old["in the rain"][wrong], new["in the rain"][wrong]
-    top = result["counts"].index(24)
-    accident = result["endings"]["by accident"]
-    rain = result["endings"]["in the rain"]["varied minus plain"]
+    top, endings = result["counts"].index(24), result["endings"]
+    rain, today, accident = (endings[x] for x in ("in the rain", "today", "by accident"))
+    gaps, lost = rain["varied minus plain"], accident[plain]
+
+    def surest(row):
+        return f"{percent(row['wrong'][top])}", percent(row["wrong at random"])
+
     quotes = [
         f"The old reader gets {few['n']} answers past its threshold",
-        f"past its threshold, and only {round(few['rate'] * few['n'])} of them is wrong",
+        f"and only {round(few['rate'] * few['n'])} of them",
         f"The new one gets {many['n']} past, and {percent(many['rate'])} of those are wrong",
-        f"{percent(accident[w30b.VARIED]['wrong'][top])} of its 24 surest answers are still wrong",
-        f"With 60 the difference is {w30b.interval_of(rain['60'])} points",
-        f"gets {many['n']} answers past its threshold instead of {few['n']}",
+        "{} are wrong, against {} in a random handful".format(*surest(today[varied])),
+        "For the old one, it's {} against {}".format(*surest(today[plain])),
+        f"with 60, the difference is {w30b.interval_of(gaps['60'])} points",
+        f"the new one gets {rain[varied]['right']} right and the old one {rain[plain]['right']}",
+        f"Only {lost['right']} of its {lost['answers']} answers are right",
+        f"the surest {lost['wrong before the first right one']} are all wrong",
+        f"at least {percent(lost['lowest share wrong'])} of the given answers are wrong",
     ]
     rows = "today", "in the morning", "for her sister", "by accident", "in the rain"
     for name in rows:
-        row = result["endings"][name]
+        row = endings[name]
         cells = [percent(reader[name][unknown]["rate"]) for reader in (old, new)]
-        cells += [percent(row[reader]["wrong"][top]) for reader in (w30b.PLAIN, w30b.VARIED)]
+        cells += [percent(row[reader]["wrong"][top]) for reader in (plain, varied)]
         cells.append(w30b.interval_of(row["varied minus plain"]["24"]))
         quotes.append(f"| *{name}* | {' | '.join(cells)} |")
     assert not [quote for quote in quotes if quote not in text]
-    # What the guide says in words.
+    # What the guide says in words. `choose_threshold` returns infinity for the lost reader.
+    assert not lost["some threshold keeps the promise"]
     for name in rows[:-1]:
-        for gap in result["endings"][name]["varied minus plain"].values():
+        for gap in endings[name]["varied minus plain"].values():
             assert gap["interval"][1] < 0
-    for gap in rain.values():
-        assert gap["interval"][0] < 0 < gap["interval"][1]
-    line = accident[w30b.PLAIN]
-    assert max(abs(x - line["wrong at random"]) for x in line["wrong"] if x is not None) < 0.02
+    for count in ("24", "60"):
+        assert gaps[count]["interval"][0] < 0 < gaps[count]["interval"][1]
     assert not set(w30.VARIED) & {f" {name}" for name in rows}
+    assert w30.sentences(" in the rain", "test")[1].count(vr.UNKNOWN) == w30.TESTED / 2 == 120
 
 
 def test_guide_quotes_the_three_models():
@@ -234,38 +242,27 @@ def test_guide_quotes_the_three_models():
     percent, old, new = w30.percent, w30b.PLAIN, w30b.VARIED
     unknown = "unknown, no place named"
     first, wrong = core.saved("W30"), core.saved("W30b")
-    varied = first["more varied training"]["endings"]
-    says = {
-        "GPT-2": [
-            {old: first["readers"][0]["endings"][e][unknown], new: varied[e][unknown]}
-            for e in ("by accident", "in the rain")
-        ]
+    own = {old: first["readers"][0], new: first["more varied training"]}
+    runs = {
+        name: [(found["readers"], found["endings"]) for found in row["seeds"].values()]
+        for name, row in models.items()
     }
-    errors, rain = {"GPT-2": [wrong["endings"]]}, []
-    for name, row in models.items():
-        for found in row["seeds"].values():
-            says.setdefault(name, []).extend(
-                {label: found["readers"][label]["endings"][e][unknown] for label in (old, new)}
-                for e in ("by accident", "in the rain")
-            )
-            errors.setdefault(name, []).append(found["endings"])
+    runs["GPT-2"].insert(0, (own, wrong["endings"]))
     top = wrong["counts"].index(60)
-    for index, ending in enumerate(("by accident", "in the rain")):
-        shown = [says[name][index] for name in models]
-        cells = [f"{percent(r[old]['rate'])} → {percent(r[new]['rate'])}" for r in shown]
-        assert f"| *{ending}*: says *unknown* | {' | '.join(cells)} |" in text
-        shown = [errors[name][0][ending] for name in models]
-        cells = [" → ".join(percent(r[x]["wrong"][top]) for x in (old, new)) for r in shown]
-        assert f"| *{ending}*: wrong in top 60 | {' | '.join(cells)} |" in text
-    for name in models:
-        assert len(errors[name]) == 2
-        assert all(row[new]["rate"] < 0.015 for row in says[name][1::2])
-        rain += [found["in the rain"]["varied minus plain"] for found in errors[name]]
-    better = [gaps["60"] for gaps in rain if gaps["60"]["interval"][1] < 0]
-    assert len(rain) == 6 and len(better) == 1 and better[0] is rain[-1]["60"]
-    difference, interval = w30b.interval_of(better[0]).split(" ", 1)
-    assert f"Qwen2.5's second, {difference} points {interval}" in text
-    accident = errors["SmolLM2"][0]["by accident"][old]
+    for ending in ("by accident", "in the rain"):
+        says, errors = [], []
+        for readers, endings in (runs[name][0] for name in models):
+            rates = [readers[x]["endings"][ending][unknown]["rate"] for x in (old, new)]
+            says.append(" → ".join(map(percent, rates)))
+            errors.append(" → ".join(percent(endings[ending][x]["wrong"][top]) for x in (old, new)))
+        assert f"| *{ending}*: *unknown* when no place is named | {' | '.join(says)} |" in text
+        assert f"| *{ending}*: wrong in top 60 | {' | '.join(errors)} |" in text
+    both = [run for name in models for run in runs[name]]
+    most = max(readers[new]["endings"]["in the rain"][unknown]["rate"] for readers, _ in both)
+    assert f"for at most {percent(most)} of the sentences without a place" in text
+    gaps = [endings["in the rain"]["varied minus plain"]["60"] for _, endings in both]
+    assert len(gaps) == 6 and not [gap for gap in gaps if gap["interval"][1] < 0]
+    accident = runs["SmolLM2"][0][1]["by accident"][old]
     surest = percent(accident["wrong"][wrong["counts"].index(24)])
     random = percent(accident["wrong at random"])
     assert f"{surest} are wrong, against {random} in a random handful" in text
@@ -273,10 +270,15 @@ def test_guide_quotes_the_three_models():
 
 def test_the_closing_exercise_quotes_w28():
     section = (core.HERE / "README.md").read_text(encoding="utf-8").split("### Looking back")[1]
-    lens = core.saved("W28b")["models"]["SmolLM2"]["cases"]["logit lens, first 5 depths, top 10"]
-    assert f"Its {lens['score']:.0f}% for the top ten isn't luck" in section
-    assert f"many of the {core.saved('W28b')['exchanges']:,} exchanges reached" in section
-    assert lens["share of lucky scores as high"] < 0.01
+    saved = core.saved("W28b")
+    model, exchanges = saved["models"]["SmolLM2"], saved["exchanges"]
+    lens = model["cases"]["logit lens, first 5 depths, top 10"]
+    found = round(lens["score"] * model["countries"] / 100)
+    assert f"gets {found} of {model['countries']} capitals into its top ten" in section
+    lucky = round(lens["share of lucky scores as high"] * exchanges)
+    assert (
+        f"many of the {exchanges:,} exchanges got {found} capitals or more ({lucky} did)" in section
+    )
 
 
 def test_the_figures_draw():

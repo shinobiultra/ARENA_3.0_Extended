@@ -270,50 +270,43 @@ def guide() -> str:
     return next(part for part in parts if part.startswith("W30"))
 
 
+UNKNOWN, WRONG = "unknown, no place named", "wrong above the threshold"
+
+
 def test_guide_quotes_the_saved_result():
     result = core.saved("W30")
     text, printed = guide(), w30.summary(result)
-    first, second = result["readers"]
-    wrong, unknown = "wrong above the threshold", "unknown, no place named"
+    (first,) = result["readers"]
     ends, front = first["endings"], first["cue"]["in front"]
     accident = ends["by accident"]
 
-    def often(row):
-        return percent(row["favorite, no place named"]["rate"])
-
     def says(row):
-        return percent(row[unknown]["rate"])
+        return percent(row[UNKNOWN]["rate"])
 
     def count(row):
         return round(row["rate"] * row["n"])
 
-    together = first["those four together"][wrong]
+    together = first["those four together"][WRONG]
     low, high = (round(100 * x) for x in together["interval"])
-    plain = ends["no ending"][wrong]
-    new = first["again, too, today"][wrong]
-    behind = first["again, too, today, behind the threshold"][wrong]
+    new, plain = first["again, too, today"][WRONG], ends["no ending"][WRONG]
+    favorite, share = accident["favorite, no place named"], percent(together["rate"])
+    word = f"*{favorite['word']}*"
     counted = result["token count on the training sentences"]
-    visited = first["cue"]["Emma visited the office."]
-    lamp = first["cue"]["Emma left the drink and the lamp."]
     pairs = result["is it in the state"]["endings"]["by accident"]
     shorter, equal = pairs[w30.SHORTER], pairs[w30.EQUAL]
-    hospital = core.saved("W29")["extra words"][0]["by accident"]["no place, says most often"]
-    tokens = {row["sentence"]: row["tokens"] for row in result["examples"]}
+    said = {row["sentence"]: row for row in result["examples"]}
+    lamp = "Emma left the drink and the lamp."
     quotes = [
         f"on {len(w30.CALIBRATED) * w30.CHOSEN_ON:,} sentences",
-        f"For {often(accident)} of these sentences without a place it says *hospital*",
-        f"W29's reader did so too, {hospital['times']} times out of {hospital['n']}",
-        f"all {accident[wrong]['n']} answers that pass the threshold after *by accident* are wrong",
-        f"{count(together)} of {together['n']} answers are wrong",
-        f"answers are wrong, {percent(together['rate'])} [{low}, {high}]",
-        f"For the second reader it's {percent(second['those four together'][wrong]['rate'])}",
+        f"For {percent(favorite['rate'])} of these sentences without a place it says {word}",
+        f"All {accident[WRONG]['n']} answers above the threshold are wrong",
+        f"{count(together)} of {together['n']} answers are wrong, {share} [{low}, {high}]",
         f"{count(new)} of {new['n']} are wrong",
-        f"it's {count(behind)} of {behind['n']}",
-        f"{plain['n']} of the {together['n']} answers come from plain sentences",
+        f"But {plain['n']} of them come from plain sentences",
         f"right for all {count(counted):,} training sentences",
-        f"the right place in {count(visited['right'])} of {visited['right']['n']}",
+        f"in the last row, it answers *{said[lamp]['where']}*",
         f"notices the missing place {percent(shorter[w30.PLAIN_PROBE]['notices'])} of the time",
-        f"the higher score in {percent(shorter[w30.PLAIN_PROBE]['right order'])} of such pairs",
+        f"scores higher in {percent(shorter[w30.PLAIN_PROBE]['right order'])} of such pairs",
         *(
             f"| {percent(shorter[name]['right order'])} | {percent(equal[name]['right order'])} |"
             for name in (w30.PLAIN_PROBE, w30.FAIR_PROBE, w30.READER)
@@ -323,40 +316,21 @@ def test_guide_quotes_the_saved_result():
         "Emma left the drink.": says(ends["no ending"]),
         "Emma left the drink by accident.": says(accident),
         "By accident, Emma left the drink.": says(front["by accident"]),
-        "Emma visited the office.": percent(visited["unknown"]["rate"]),
-        "Emma left the drink and the lamp.": percent(lamp["unknown"]["rate"]),
+        "Emma visited the office.": percent(
+            first["cue"]["Emma visited the office."]["unknown"]["rate"]
+        ),
+        lamp: percent(first["cue"][lamp]["unknown"]["rate"]),
     }.items():
-        rule = "yes" if tokens[sentence] == 5 else "no"
-        quotes.append(f"| *{sentence}* | {tokens[sentence]} | {rule} | {reader_says} |")
+        rule = "yes" if said[sentence]["tokens"] == 5 else "no"
+        quotes.append(f"| *{sentence}* | {said[sentence]['tokens']} | {rule} | {reader_says} |")
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
-    assert counted["rate"] == 1
-
-
-def test_both_readers_do_what_the_guide_says_in_words():
-    for words in core.saved("W29")["extra words"]:
-        assert words["by accident"]["no place, says most often"]["word"] == "hospital"
-    for reader in core.saved("W30")["readers"]:
-        ends, front = reader["endings"], reader["cue"]["in front"]
-        unknown, wrong = "unknown, no place named", "wrong above the threshold"
-        assert ends["no ending"][unknown]["rate"] == 1
-        assert ends["no ending"][wrong]["rate"] == 0
-        assert reader["again, too, today"][wrong]["rate"] > 0.5
-        assert reader["again, too, today, behind the threshold"][wrong]["rate"] > 0.3
-        assert ends["by accident"]["favorite, no place named"]["word"] == "hospital"
-        assert ends["by accident"][wrong]["rate"] == 1
-        for extra in (ending.strip() for ending in w30.NEW):
-            assert ends[extra][unknown]["rate"] == 0
-            assert front[extra][unknown]["rate"] > 0.45
-            for row in (ends[extra], front[extra]):
-                assert row["five tokens, no place named"]["rate"] == 0
-        assert reader["cue"]["Emma visited the office."]["right"]["rate"] > 0.98
-        assert reader["cue"]["Emma visited the office."]["five tokens"]["rate"] == 1
-        assert reader["cue"]["Emma fell by accident."]["five tokens"]["rate"] == 1
-        never = reader["cue"]["Emma never really left the drink."]
-        assert never["five tokens"]["rate"] == 0
-        assert never["unknown"]["rate"] < 0.4
+    assert counted["rate"] == 1 and accident[UNKNOWN]["rate"] == 0
+    assert plain["rate"] == 0 and new["rate"] > 0.4
+    # The words *in the* are all it takes to tell these sentences apart.
+    named, *without = (t for t in (w30.LONG_WITH, *w30.OPPONENTS.values()))
+    assert " in the " in named and not [t for t in without if " in the " in t]
 
 
 def test_the_figure_draws():

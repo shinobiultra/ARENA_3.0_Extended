@@ -191,16 +191,17 @@ def summary(result: dict) -> str:
         *table(result["endings"], result["counts"]),
         "  answers: how many this reader gives if nothing holds it back",
         "",
-        f"Every threshold tried on the test sentences themselves, to keep {percent(w30.RISK)}",
+        f"Every threshold, tried on the test sentences. Does any leave at most {percent(w30.RISK)} wrong?",
+        f"  {'':<34}{'any?':>6}{'lowest share wrong':>21}{'wrong before the first right one':>35}",
     ]
     for ending, row in result["endings"].items():
         for name in (PLAIN, VARIED):
             one = row[name]
-            keeps = "some keep" if one["some threshold keeps the promise"] else "none keeps"
             lines.append(
-                f"  {ending:<16}{name:<18}{keeps} the promise. At best "
-                f"{cell(one['lowest share wrong'])} are wrong. "
-                f"The surest {one['wrong before the first right one']} are all wrong"
+                f"  {ending:<16}{name:<18}"
+                f"{'yes' if one['some threshold keeps the promise'] else 'no':>6}"
+                f"{cell(one['lowest share wrong']):>21}"
+                f"{one['wrong before the first right one']:>35}"
             )
     for ending, readers in result["surest"].items():
         for reader, rows in readers.items():

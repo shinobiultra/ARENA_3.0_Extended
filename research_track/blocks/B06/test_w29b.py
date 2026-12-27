@@ -243,79 +243,89 @@ def span(row) -> str:
     return f"[{low}, {high}]"
 
 
+def of_three(shares) -> str:
+    """The true place, the other place and neither, as in the guide's tables."""
+    return " / ".join(w29.percent(shares[kind]["rate"]).rstrip("%") for kind in w29b.KINDS)
+
+
 def test_guide_quotes_the_saved_results():
-    result, text = core.saved("W29b"), guide()
-    percent = w29.percent
-    one, both = (result["readers"][name] for name in (w29b.ONE_ORDER, w29b.BOTH_ORDERS))
-    (true, other), (chosen, wrong) = (
-        [row["two places"]["place first"][kind] for kind in ("true", "other")]
-        for row in (one, both)
+    result, text, percent = core.saved("W29b"), guide(), w29.percent
+    first, second, third = (result["readers"][name] for name in w29b.SHOWN)
+    talked, today = first[w29b.AS_IT_IS], first[w29b.TODAY][w29b.FIRST]
+    named = talked[w29b.FIRST]["other"]
+    (old, new), verb = (
+        [percent(row["one place"][w29b.FIRST]["rate"]) for row in (first, second)],
+        percent(second["one place, talked about"][w29b.FIRST]["rate"]),
     )
-    last = one["two places"]["place last"]["true"]
-    plain, fair = result["probes"].values()
-    old, new = (percent(row["one place"]["place first"]["rate"]) for row in (one, both))
+    probe = result["probes"]["from sentences with two places"]
+    said, known = (percent(probe[x][w29b.FIRST]["true"]["rate"]) for x in probe)
     quotes = [
-        f"names the right one {new} of the time instead of {old}",
-        f"the other one {percent(other['rate'])} of the time {span(other)}",
-        f"the true one {percent(true['rate'])} of the time",
-        f"it's right for {percent(last['rate'])}",
-        f"names that one for {percent(chosen['rate'])} {span(chosen)}",
-        f"the other one for {percent(wrong['rate'])} {span(wrong)}",
-        f"finds it for {percent(fair['place first']['true']['rate'])} of the new sentences",
-        f"names the *other* place {percent(plain['place first']['other']['rate'])} of the time",
+        f"That's the garden, for {percent(named['rate'])} {span(named)} of the sentences",
+        f"the reader is right for {percent(talked[w29b.LAST]['true']['rate'])}",
+        f"only {percent(today['other']['rate'])} still name the garden",
+        f"{percent(today['neither']['rate'])} name neither place",
+        f"it's now right for {new} instead of {old}",
+        f"it's right for {verb} instead of {new}",
+        f"finds it in {said} of them. But with *left*, the probe finds only {known}",
     ]
+    for sentence, change in {
+        "In the office, Emma talked about the garden.": w29b.AS_IT_IS,
+        "In the office, Emma left the garden.": w29b.KNOWN_VERB,
+    }.items():
+        cells = " | ".join(of_three(row[change][w29b.FIRST]) for row in (second, third))
+        quotes.append(f"| *{sentence}* | {cells} |")
     assert not [quote for quote in quotes if quote not in text]
     # What the guide says in words.
-    assert fair["place last"]["true"]["rate"] == 1
-    assert set(result["examples"][w29b.BOTH_ORDERS].values()) == {"office"}
+    for change in (w29b.AS_IT_IS, w29b.KNOWN_VERB):
+        shares = second[change][w29b.FIRST]
+        assert shares["other"]["rate"] > shares["true"]["rate"] + 0.1
+    trained, known = (third[x][w29b.FIRST]["true"] for x in (w29b.AS_IT_IS, w29b.KNOWN_VERB))
+    assert trained["interval"][0] > known["interval"][1]
+    assert third[w29b.AS_IT_IS][w29b.FIRST]["other"]["rate"] < trained["rate"] - 0.1
     assert w29b.PLACE_FIRST in text
 
 
 def test_guide_quotes_the_three_models():
     first, models, text = core.saved("W29b"), core.saved("W29_models"), guide()
-    names = list(models)
 
     def runs(name):
         """Both seeds. W29b holds GPT-2's first."""
         seeds = list(models[name]["seeds"].values())
         return [first["readers"], *seeds] if name == "GPT-2" else seeds
 
-    def one(readers, label):
-        return readers[label]["one place"]["place first"]["rate"]
-
-    def two(readers, label, kind):
-        return readers[label]["two places"]["place first"][kind]["rate"]
-
-    rows = {
-        "First reader, one place: right": lambda r: one(r, w29b.ONE_ORDER),
-        "First reader, two places: the other one": lambda r: two(r, w29b.ONE_ORDER, "other"),
-        "First reader, two places: neither": lambda r: two(r, w29b.ONE_ORDER, "neither"),
-        "Second reader, one place: right": lambda r: one(r, w29b.BOTH_ORDERS),
-        "Second reader, two places: the true one": lambda r: two(r, w29b.BOTH_ORDERS, "true"),
-        "Second reader, two places: the other one": lambda r: two(r, w29b.BOTH_ORDERS, "other"),
+    lines = {
+        "First reader, *left*": (w29b.ONE_ORDER, w29b.KNOWN_VERB),
+        "Second reader, *left*": (w29b.BOTH_ORDERS, w29b.KNOWN_VERB),
+        "Third reader, *left*": (w29b.TWO_PLACES, w29b.KNOWN_VERB),
+        "Third reader, *talked about*": (w29b.TWO_PLACES, w29b.AS_IT_IS),
     }
-    assert f"| The true place comes first | {' | '.join(names)} |" in text
     moves = []
-    for label, value in rows.items():
-        cells = " | ".join(w29.percent(value(runs(name)[0])) for name in names)
+    for label, (reader, change) in lines.items():
+        cells = " | ".join(of_three(runs(name)[0][reader][change][w29b.FIRST]) for name in models)
         assert f"| {label} | {cells} |" in text
-        moves += [abs(value(a) - value(b)) for a, b in map(runs, names)]
+        for a, b in ([run[reader][change][w29b.FIRST] for run in runs(name)] for name in models):
+            moves += [abs(a[kind]["rate"] - b[kind]["rate"]) for kind in w29b.KINDS]
     assert f"by up to {round(100 * max(moves))} points" in text
-    lost = runs("SmolLM2")[0][w29b.ONE_ORDER]["two places"]["place first"]
-    instead = lost["says most often instead"]
-    assert f"says *{instead['word']}* for {instead['times']} of {lost['answers']}" in text
-    probes = [first["probes"], *(row["probes"] for row in models.values())]
-    fair = [row["from sentences with two places"]["place first"]["true"]["rate"] for row in probes]
-    assert f"the true one at least {w29.percent(min(fair))} of the time" in text
-    # In words: GPT-2's reader names the last place, SmolLM2's is lost, and in both seeds.
-    for readers in runs("GPT-2"):
-        assert two(readers, w29b.ONE_ORDER, "other") > 0.7
-    for readers in runs("SmolLM2"):
-        assert two(readers, w29b.ONE_ORDER, "neither") > 0.8
-    for name in names:
-        for readers in runs(name):
-            assert one(readers, w29b.BOTH_ORDERS) >= 0.7
-            assert two(readers, w29b.BOTH_ORDERS, "true") < 0.35
+    for name, words in {
+        "SmolLM2": "that's {either} of 240 answers, and {last} of them name the garden",
+        "Qwen2.5": "In Qwen2.5, it's {last} of {either}",
+    }.items():
+        shares = runs(name)[0][w29b.ONE_ORDER][w29b.KNOWN_VERB][w29b.FIRST]
+        assert words.format(**w29_models.named(shares)) in text
+    # In words, for both seeds of every model.
+    for name in models:
+        for run in runs(name):
+            shares = run[w29b.ONE_ORDER][w29b.KNOWN_VERB][w29b.FIRST]
+            assert shares["other"]["rate"] > 2 * shares["true"]["rate"]
+            third = run[w29b.TWO_PLACES]
+            trained, known = (
+                third[x][w29b.FIRST]["true"]["rate"] for x in (w29b.AS_IT_IS, w29b.KNOWN_VERB)
+            )
+            assert trained > known + 0.15
+            if name != "GPT-2":
+                for reader in (w29b.BOTH_ORDERS, w29b.TWO_PLACES):
+                    shares = run[reader][w29b.KNOWN_VERB][w29b.FIRST]
+                    assert shares["true"]["rate"] > shares["other"]["rate"]
 
 
 def test_the_figures_draw():
