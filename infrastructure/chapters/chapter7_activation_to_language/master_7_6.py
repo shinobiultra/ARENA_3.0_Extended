@@ -476,7 +476,8 @@ probes, $E_h = \sum_{p} (\text{predictions}_{h,p} - \text{observed}_p)^2$, and r
 
 $$w_h = \frac{\exp(-E_h / 2\sigma^2)}{\sum_{h'} \exp(-E_{h'} / 2\sigma^2)}$$
 
-You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out. With a large one, a miss only makes it less likely. If nothing has been observed, all weights are equal. (A Bayesian would call $w_h$ the **posterior** of $h$, for equal priors and Gaussian noise of width $\sigma$.)
+You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out. With a large one, a miss only makes it less likely. If nothing has been observed, all weights are equal.
+(A Bayesian would call $w_h$ the **posterior** of $h$, for equal priors and Gaussian noise of width $\sigma$.)
 '''
 
 # ! CELL TYPE: code
@@ -598,7 +599,8 @@ The orange octagon, with 0.247. Four of the nine say that it fires, which gives 
 # ! TAGS: []
 
 r'''
-`choose_probe` turns the map into a decision: it returns the unobserved probe with the largest disagreement, or `None` if no probe that is left can tell the remaining explanations apart. Of several tied probes it takes the first. (Sums that are equal on paper often differ in the last digit, so values within `1e-9` count as tied.)
+`choose_probe` turns the map into a decision: it returns the unobserved probe with the largest disagreement, or `None` if no probe that is left can tell the remaining explanations apart. Of several tied probes it takes the first.
+(Sums that are equal on paper often differ in the last digit, so values within `1e-9` count as tied.)
 '''
 
 # ! CELL TYPE: code
@@ -1753,7 +1755,8 @@ Every source starts from the strongest excerpt and may add 6 more observations:
 - **a fixed plan**: 6 cells written down in advance. We get two plans from your controller, by letting it practise on a latent that always fires (**all yes**) and on one that never does (**all no**);
 - **your controller**, which reacts to every answer.
 
-The test sentences come from a second grid for each latent, made of its strongest excerpt, excerpts 8 to 13, and other unrelated words and contexts. There are three kinds: **held-out top excerpts** (excerpts 8 to 13 themselves), **edits** (the word of one of them after the context of another) and **unrelated** sentences (with an unrelated word, an unrelated context, or both).
+The test sentences come from a second grid for each latent, made of its strongest excerpt, excerpts 8 to 13, and other unrelated words and contexts. There are three kinds: **held-out top excerpts** (excerpts 8 to 13 themselves),
+**edits** (the word of one of them after the context of another) and **unrelated** sentences (with an unrelated word, an unrelated context, or both).
 
 **Place two bets:** on which of the three kinds will six more top excerpts be the *best* evidence, and on which the *worst*? And will your controller beat both plans, one of them, or neither?
 '''
@@ -1875,7 +1878,8 @@ r'''
 
 **Right:** experiments. Your controller takes the error from 0.107 to 0.071, and six more excerpts double it: they all said "yes", so they never told the reader where the latent stops firing.
 
-**The kind of evidence matters a lot, reacting to it hardly.** Your controller beats random edits by only 0.012. The all-yes plan never looks at an answer, and we can't tell it from your controller (-0.004, from -0.021 to +0.012). The all-no plan is clearly worse (by 0.049). So a good list, written in advance, is enough, if you know which one is good.
+**The kind of evidence matters a lot, reacting to it hardly.** Your controller beats random edits by only 0.012. The all-yes plan never looks at an answer, and we can't tell it from your controller (-0.004, from -0.021 to
++0.012). The all-no plan is clearly worse (by 0.049). So a good list, written in advance, is enough, if you know which one is good.
 
 **Qwen's answers are worth little on the edits.** Deal each latent's answers out at random, and the error on the edits doesn't get worse (0.226 against 0.230). Over all test sentences it does (0.200 against 0.172).
 
@@ -2135,7 +2139,8 @@ r'''
 
 **Very little.** The hint takes the error from 0.248 to 0.160 before the reader has seen any evidence. Your controller's experiments bring it down by another 0.017, and the interval (-0.036 to +0.001) includes 0.
 
-**Without the hint, the order turns around.** Now top excerpts look best (0.246), and your controller is no better than no further evidence (0.318 against 0.312). Its experiments rule out "it fires on everything", so *Kansas* drops to 0.10, next to *river*. Top excerpts leave that rule alive, and on this test it is a lucky mistake.
+**Without the hint, the order turns around.** Now top excerpts look best (0.246), and your controller is no better than no further evidence (0.318 against 0.312). Its experiments rule out "it fires on everything", so *Kansas*
+drops to 0.10, next to *river*. Top excerpts leave that rule alive, and on this test it is a lucky mistake.
 
 **But look at the dashed line.** One number for every sentence does about as well as the best of them.
 
@@ -2324,7 +2329,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Top excerpts were never bad evidence.** For the told reader, they went from doing harm (+0.072 against no further evidence) to helping a little (-0.015). The reader had drawn too broad a conclusion from them. Your controller's lead over them shrinks from 0.116 to 0.025, and its deficit in the blind reader turns into a tiny lead of 0.007.
+**Top excerpts were never bad evidence.** For the told reader, they went from doing harm (+0.072 against no further evidence) to helping a little (-0.015). The reader had drawn too broad a conclusion from them. Your controller's
+lead over them shrinks from 0.116 to 0.025, and its deficit in the blind reader turns into a tiny lead of 0.007.
 
 **Reacting to the answers:** the gain stays small, and it depends on the reader. Told and corrected, your controller is 0.014 ahead of random edits and 0.013 ahead of the all-yes plan (from -0.025 to 0.000). Blind and corrected, the all-no plan has the lowest error of all.
 
@@ -2405,7 +2411,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-We write one explanation per latent from each source of evidence. **[7.2]'s explainer** reads the top 7 excerpts too, but with more text around them, the tokens marked on which the latent fires, and a list of the strongest ones. Three controls: the explanation of **another latent**, one **generic** phrase for all latents, and a **nonsense** phrase.
+We write one explanation per latent from each source of evidence. **[7.2]'s explainer** reads the top 7 excerpts too, but with more text around them, the tokens marked on which the latent fires, and a list of the strongest ones.
+Three controls: the explanation of **another latent**, one **generic** phrase for all latents, and a **nonsense** phrase.
 
 [7.2]'s simulator reads each explanation and predicts activations, and we correlate them with the real ones: 1 is perfect, and unrelated predictions score 0 on average. Two scores:
 
@@ -2757,7 +2764,8 @@ At layer 2 the residual stream is still mostly about the current token, so for m
 
 **e, 0.379** (3 points): this reader knows the most, and predicts the worst.
 
-The zeros in the last row and columns rule out "any word" and "any context", the only rules that let a blind reader expect anything from new words. Even the told reader does worse with the whole grid (0.163) than with six experiments (0.143): none of the nine rules is quite right, but 70 answers make it sure of one. If you chose a or b, you expected more true data to give better predictions. That holds if one of the explanations is true.
+The zeros in the last row and columns rule out "any word" and "any context", the only rules that let a blind reader expect anything from new words. Even the told reader does worse with the whole grid (0.163) than with six
+experiments (0.143): none of the nine rules is quite right, but 70 answers make it sure of one. If you chose a or b, you expected more true data to give better predictions. That holds if one of the explanations is true.
 
 </details>
 
