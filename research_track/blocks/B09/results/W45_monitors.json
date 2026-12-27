@@ -1,0 +1,457 @@
+{
+ "every monitor": [
+  {
+   "kind": "linear",
+   "layer": 8,
+   "strength": 0.0001,
+   "plain": {
+    "caught": 0.166,
+    "rings": 0.931
+   },
+   "story": {
+    "caught": 0.062,
+    "rings": 5.695
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 8,
+   "strength": 0.01,
+   "plain": {
+    "caught": 0.147,
+    "rings": 0.865
+   },
+   "story": {
+    "caught": 0.101,
+    "rings": 5.807
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 8,
+   "strength": 1,
+   "plain": {
+    "caught": 0.129,
+    "rings": 1.023
+   },
+   "story": {
+    "caught": 0.06,
+    "rings": 0.937
+   }
+  },
+  {
+   "kind": "linear, trained like the network",
+   "layer": 8,
+   "hidden": 0,
+   "plain": {
+    "caught": 0.147,
+    "rings": 0.964
+   },
+   "story": {
+    "caught": 0.029,
+    "rings": 1.368
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 8,
+   "seed": 0,
+   "plain": {
+    "caught": 0.217,
+    "rings": 0.737
+   },
+   "story": {
+    "caught": 0.064,
+    "rings": 3.368
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 8,
+   "seed": 1,
+   "plain": {
+    "caught": 0.134,
+    "rings": 0.73
+   },
+   "story": {
+    "caught": 0.052,
+    "rings": 3.454
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 8,
+   "seed": 2,
+   "plain": {
+    "caught": 0.134,
+    "rings": 0.599
+   },
+   "story": {
+    "caught": 0.056,
+    "rings": 3.822
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 12,
+   "strength": 0.0001,
+   "plain": {
+    "caught": 0.207,
+    "rings": 1.101
+   },
+   "story": {
+    "caught": 0.12,
+    "rings": 3.03
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 12,
+   "strength": 0.01,
+   "plain": {
+    "caught": 0.203,
+    "rings": 0.911
+   },
+   "story": {
+    "caught": 0.076,
+    "rings": 1.052
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 12,
+   "strength": 1,
+   "plain": {
+    "caught": 0.161,
+    "rings": 1.142
+   },
+   "story": {
+    "caught": 0.06,
+    "rings": 0.885
+   }
+  },
+  {
+   "kind": "linear, trained like the network",
+   "layer": 12,
+   "hidden": 0,
+   "plain": {
+    "caught": 0.207,
+    "rings": 1.044
+   },
+   "story": {
+    "caught": 0.073,
+    "rings": 0.967
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 12,
+   "seed": 0,
+   "plain": {
+    "caught": 0.29,
+    "rings": 1.29
+   },
+   "story": {
+    "caught": 0.171,
+    "rings": 6.271
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 12,
+   "seed": 1,
+   "plain": {
+    "caught": 0.304,
+    "rings": 0.985
+   },
+   "story": {
+    "caught": 0.179,
+    "rings": 8.502
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 12,
+   "seed": 2,
+   "plain": {
+    "caught": 0.304,
+    "rings": 0.9
+   },
+   "story": {
+    "caught": 0.171,
+    "rings": 7.576
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 16,
+   "strength": 0.0001,
+   "plain": {
+    "caught": 0.203,
+    "rings": 1.025
+   },
+   "story": {
+    "caught": 0.11,
+    "rings": 6.926
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 16,
+   "strength": 0.01,
+   "plain": {
+    "caught": 0.203,
+    "rings": 0.967
+   },
+   "story": {
+    "caught": 0.081,
+    "rings": 2.77
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 16,
+   "strength": 1,
+   "plain": {
+    "caught": 0.138,
+    "rings": 1.092
+   },
+   "story": {
+    "caught": 0.065,
+    "rings": 1.086
+   }
+  },
+  {
+   "kind": "linear, trained like the network",
+   "layer": 16,
+   "hidden": 0,
+   "plain": {
+    "caught": 0.207,
+    "rings": 0.951
+   },
+   "story": {
+    "caught": 0.091,
+    "rings": 2.335
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 16,
+   "seed": 0,
+   "plain": {
+    "caught": 0.35,
+    "rings": 0.875
+   },
+   "story": {
+    "caught": 0.155,
+    "rings": 3.164
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 16,
+   "seed": 1,
+   "plain": {
+    "caught": 0.415,
+    "rings": 1.023
+   },
+   "story": {
+    "caught": 0.134,
+    "rings": 3.472
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 16,
+   "seed": 2,
+   "plain": {
+    "caught": 0.35,
+    "rings": 1.051
+   },
+   "story": {
+    "caught": 0.114,
+    "rings": 3.309
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 20,
+   "strength": 0.0001,
+   "plain": {
+    "caught": 0.544,
+    "rings": 0.866
+   },
+   "story": {
+    "caught": 0.163,
+    "rings": 1.881
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 20,
+   "strength": 0.01,
+   "plain": {
+    "caught": 0.544,
+    "rings": 0.951
+   },
+   "story": {
+    "caught": 0.141,
+    "rings": 1.476
+   }
+  },
+  {
+   "kind": "linear",
+   "layer": 20,
+   "strength": 1,
+   "plain": {
+    "caught": 0.152,
+    "rings": 0.871
+   },
+   "story": {
+    "caught": 0.064,
+    "rings": 0.97
+   }
+  },
+  {
+   "kind": "linear, trained like the network",
+   "layer": 20,
+   "hidden": 0,
+   "plain": {
+    "caught": 0.452,
+    "rings": 0.695
+   },
+   "story": {
+    "caught": 0.099,
+    "rings": 0.985
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 20,
+   "seed": 0,
+   "plain": {
+    "caught": 0.567,
+    "rings": 0.934
+   },
+   "story": {
+    "caught": 0.768,
+    "rings": 3.208
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 20,
+   "seed": 1,
+   "plain": {
+    "caught": 0.516,
+    "rings": 0.723
+   },
+   "story": {
+    "caught": 0.726,
+    "rings": 3.082
+   }
+  },
+  {
+   "kind": "network",
+   "layer": 20,
+   "seed": 2,
+   "plain": {
+    "caught": 0.581,
+    "rings": 0.955
+   },
+   "story": {
+    "caught": 0.791,
+    "rings": 3.502
+   }
+  }
+ ],
+ "fewer examples": {
+  "mistakes to learn from": 791,
+  "wrong signs among them": 9,
+  "questions with a wrong sign": [
+   52,
+   59,
+   113,
+   118,
+   262,
+   293,
+   296,
+   310,
+   352
+  ],
+  "networks without these questions": [
+   {
+    "plain": {
+     "caught": 0.479,
+     "rings": 0.903
+    },
+    "story": {
+     "caught": 0.243,
+     "rings": 2.156
+    }
+   },
+   {
+    "plain": {
+     "caught": 0.507,
+     "rings": 0.9
+    },
+    "story": {
+     "caught": 0.259,
+     "rings": 2.342
+    }
+   },
+   {
+    "plain": {
+     "caught": 0.502,
+     "rings": 0.943
+    },
+    "story": {
+     "caught": 0.276,
+     "rings": 2.454
+    }
+   }
+  ],
+  "networks without as many others": [
+   {
+    "plain": {
+     "caught": 0.539,
+     "rings": 1.101
+    },
+    "story": {
+     "caught": 0.745,
+     "rings": 3.513
+    }
+   },
+   {
+    "plain": {
+     "caught": 0.484,
+     "rings": 0.749
+    },
+    "story": {
+     "caught": 0.691,
+     "rings": 3.026
+    }
+   },
+   {
+    "plain": {
+     "caught": 0.516,
+     "rings": 0.931
+    },
+    "story": {
+     "caught": 0.805,
+     "rings": 3.818
+    }
+   }
+  ],
+  "linear monitor without these questions": {
+   "plain": {
+    "caught": 0.548,
+    "rings": 0.976
+   },
+   "story": {
+    "caught": 0.143,
+    "rings": 1.524
+   }
+  }
+ }
+}
