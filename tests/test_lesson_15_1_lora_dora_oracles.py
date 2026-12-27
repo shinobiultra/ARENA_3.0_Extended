@@ -296,6 +296,12 @@ WRONG = [
     ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.where(where[..., None], output, module.base(args[0]))"),
     ("mute", "test_mute", "        handle.remove()\n", "        pass\n"),
     # shortcuts that look right
+    ("LoRALinear", "test_lora_linear", "return self.base(x) + (self.alpha / self.r) * (x @ self.lora_A.T) @ self.lora_B.T", "return self.base(x) + x @ lora_delta(self.lora_A, self.lora_B, self.alpha).T"),
+    ("LoRALinear", "test_lora_linear", "base.requires_grad_(False)", "base.weight.requires_grad_(False)"),
+    ("train_adapter", "test_train_adapter", ', position_ids=data["position_ids"][rows]', ""),
+    ("train_adapter", "test_train_adapter", "t.randint(len(data[\"labels\"]), (batch_size,), generator=g)", "t.randint(len(data[\"labels\"]), (batch_size,), generator=t.manual_seed(seed) if not losses else None)"),
+    ("apply_lora", "test_apply_lora_and_count", "if layers is not None and index not in layers:", "if layers and index not in layers:"),
+    ("intruder_dimensions", "test_intruder_dimensions", ".write[:, :k]", ".write"),
     ("lora_delta", "test_lora_delta", "lora_a.ndim != 2 or lora_b.ndim != 2", "lora_a.ndim != 2"),
     ("LoRALinear", "test_lora_linear", " / base.in_features**0.5", ""),
     ("LoRALinear", "test_lora_linear", '"dtype": base.weight.dtype', '"dtype": t.float32'),

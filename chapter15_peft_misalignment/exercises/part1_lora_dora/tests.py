@@ -11,6 +11,7 @@ from typing import Callable
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.flop_counter import FlopCounterMode
 from transformers import GPTNeoConfig, GPTNeoForCausalLM
 
 
@@ -22,6 +23,8 @@ def raises(error, match=None):
     except error as e:
         if match is not None and not re.search(match, str(e)):
             raise AssertionError(f"expected the error message to match {match!r}, got {str(e)!r}") from e
+    except Exception as e:
+        raise AssertionError(f"This input should give a {error.__name__} with a clear message. It gave {type(e).__name__}: {e}") from e
     else:
         raise AssertionError(f"expected {error.__name__}")
 
@@ -124,11 +127,18 @@ def test_lora_linear(LoRALinear: type):
     assert double.lora_A.dtype == double.lora_B.dtype == t.float64, "A and B take the dtype (and the device) of the base weight."
     biased = LoRALinear(_linear(bias=True), 2, 8.0)
     assert t.allclose(biased(x), biased.base(x)), "A base layer with a bias keeps its bias."
+    assert not any(p.requires_grad for p in biased.base.parameters()), "Nothing in the base layer trains, and that includes its bias."
+    big, token = LoRALinear(nn.Linear(64, 64, bias=False), 2, 4.0), t.randn(1, 64)
+    with FlopCounterMode(display=False) as plain:
+        big.base(token)
+    with FlopCounterMode(display=False) as adapted:
+        big(token)
+    assert adapted.get_total_flops() < 1.5 * plain.get_total_flops(), "The forward pass builds the big matrix B @ A. Multiply x by A first, and the result by B."
     print("All tests in `test_lora_linear` passed!")
 
 
 def test_train_adapter(train_adapter: Callable, LoRALinear: type):
-    data = tiny_data()
+    data = padded_data(12)  # prompts of different lengths, so the positions matter
 
     def build(seed: int = 0):
         model = tiny_gpt_neo(seed)
@@ -156,14 +166,16 @@ def test_train_adapter(train_adapter: Callable, LoRALinear: type):
 
     model = build()
     frozen_before = {n: p.detach().clone() for n, p in model.named_parameters() if not p.requires_grad}
+    state = t.get_rng_state()
     losses = train_adapter(model, data, 5, 1e-2, batch_size=4, seed=3)
+    assert t.equal(t.get_rng_state(), state), "Draw the batches from your own generator, t.Generator().manual_seed(seed). Leave the global random state alone."
     assert losses is not None and len(losses) == 5, "Return a list with one loss per step."
     assert all(isinstance(x, float) for x in losses), "Store plain numbers (`loss.item()`), or every step's graph stays in memory."
     for n, p in model.named_parameters():
         if n in frozen_before:
             assert t.equal(p, frozen_before[n]), f"{n}: a frozen weight changed. Train only the parameters with requires_grad."
     advice = (
-        "Use AdamW with weight_decay=0, clear the gradients each step, read the logits at the last position, "
+        "Use AdamW with weight_decay=0, clear the gradients each step, pass position_ids, read the logits at the last position, "
         "and draw each batch with t.randint(n, (batch_size,), generator=g)."
     )
     for (n, p), (_, q) in zip(model.named_parameters(), expected_model.named_parameters()):
@@ -198,6 +210,9 @@ def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, L
     mlp = apply_lora(tiny_gpt_neo(), ("c_fc", "c_proj"), 1, 2.0, layers=(0,))
     found = [name for name, m in mlp.named_modules() if isinstance(m, LoRALinear)]
     assert found == ["transformer.h.0.mlp.c_fc", "transformer.h.0.mlp.c_proj"], f"The MLP's matrices can be targets too; found {found}."
+
+    none = apply_lora(tiny_gpt_neo(), ("v_proj",), 1, 2.0, layers=())
+    assert not any(isinstance(m, LoRALinear) for m in none.modules()), "`layers=()` names no block, so nothing is adapted. Only None means all blocks."
 
     class Doubled(LoRALinear):
         pass
@@ -257,7 +272,7 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     base = _linear()
     x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
     layer = DoRALinear(base, 2, 8.0)
-    t.testing.assert_close(layer(x), base(x), atol=1e-6, rtol=1e-6)
+    t.testing.assert_close(layer(x), base(x), atol=1e-6, rtol=1e-6, msg="At the start DoRA does what the base layer does. That takes lengths that start as the row lengths of the base weight, and B = 0.")
     assert t.allclose(layer.magnitude, base.weight.norm(dim=-1)), "The magnitude starts as the base weight's row norms, one per output unit."
     assert {n for n, p in layer.named_parameters() if p.requires_grad} == {"lora_A", "lora_B", "magnitude"}, "A, B and the magnitude train; the base does not."
     with t.no_grad():
@@ -265,7 +280,7 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
         layer.magnitude.mul_(2.0)
     merged = layer.merged_weight()
     assert t.allclose(merged.norm(dim=-1), layer.magnitude, atol=1e-5), "The merged weight's row norms are the magnitudes."
-    t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5)
+    t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5, msg="The forward pass has to compute with merged_weight(). The one inherited from LoRALinear knows nothing about the lengths.")
 
     def reference(lora_a, lora_b, magnitude):  # m * (W + (alpha / r) B A), each row rescaled to unit length first
         v = base.weight.detach() + (8.0 / 2) * (lora_b @ lora_a)
@@ -330,6 +345,10 @@ def test_add_pieces(add_pieces: Callable, split_update: Callable):
     pieces = split_update(w)
     one = lambda i: pieces.size[i] * t.outer(pieces.write[:, i], pieces.read[i])
     close = lambda a, b, msg: t.testing.assert_close(a, b, atol=1e-5, rtol=1e-5, msg=msg)
+    try:
+        add_pieces(pieces, slice(2))
+    except (RuntimeError, IndexError) as error:
+        raise AssertionError("The shapes don't fit. `write` has one column per piece and `read` one row per piece, so index them as write[:, which] and read[which].") from error
     close(add_pieces(pieces, slice(None)), w, "All the pieces together are the matrix.")
     close(add_pieces(pieces, slice(2)), one(0) + one(1), "`slice(2)` adds up the two largest pieces.")
     close(add_pieces(pieces, t.tensor([3, 1])), one(3) + one(1), "`which` can also be a tensor of indices.")
@@ -341,15 +360,22 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
     g = t.Generator().manual_seed(0)
     w0 = {"a": t.randn(6, 5, generator=g), "b": t.randn(4, 7, generator=g)}
     change = {name: 0.3 * t.randn(w.shape, generator=g) for name, w in w0.items()}
+    device = "cuda" if t.cuda.is_available() else "cpu"  # where the lesson's own matrices are
+    split_there = lambda matrices: {name: split_update(w.to(device)) for name, w in matrices.items()}
     seen = []
 
     def score(weights: dict) -> float:  # remembers what it was asked to score, and returns its place in the list
         assert set(weights) == {"a", "b"}, "`score` needs all the matrices at once, under their own names."
-        seen.append({name: w.detach().clone() for name, w in weights.items()})
+        seen.append({name: w.detach().cpu().clone() for name, w in weights.items()})
         return float(len(seen) - 1)
 
     ks = (0, 1, 2, 4)
-    curves = truncation_curves(score, {n: split_update(w) for n, w in w0.items()}, {n: split_update(w) for n, w in change.items()}, ks, seed=0)
+    try:
+        curves = truncation_curves(score, split_there(w0), split_there(change), ks, seed=0)
+    except RuntimeError as error:
+        if "generator" in str(error).lower():
+            raise AssertionError("Make the generator on the device of the pieces: t.Generator(device=...).manual_seed(seed).") from error
+        raise
     assert set(curves) == {"change", "pretrained", "random directions", "random pick"}, f"Return the four curves by name; got {sorted(curves)}."
     for curve, points in curves.items():
         assert sorted(points) == sorted(ks), f"{curve}: one score per k in ks."
@@ -382,7 +408,7 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
     firsts, noises = set(), set()
     for seed in range(8):
         seen.clear()
-        curves = truncation_curves(score, {n: split_update(w) for n, w in w0.items()}, {n: split_update(w) for n, w in change.items()}, (1,), seed=seed)
+        curves = truncation_curves(score, split_there(w0), split_there(change), (1,), seed=seed)
         firsts.add(round(float((asked("random pick", 1, "a") - w0["a"]).norm()), 4))
         noises.add(round(float((asked("random directions", 1, "a") - w0["a"])[0, 0]), 4))
     assert len(firsts) > 1, "'random pick' chooses pieces at random (and differently for another seed), not always the same ones."
@@ -414,6 +440,12 @@ def test_intruder_dimensions(intruder_dimensions: Callable):
     # Only the top k singular vectors of the tuned weight count: the new direction is in the top 1.
     assert intruder_dimensions(old, w, 1, 0.6) == 1, "With k=1 the new direction (singular value about 21.5) is the only one examined."
     assert intruder_dimensions(old, w0 + 1e-3 * t.outer(u, v), 4, 0.6) == 0, "A tiny new direction is not in the top k."
+    # Turn the two weakest directions by 45 degrees: both are new now (cosine 0.71), but they rank 7th and 8th.
+    turn = t.eye(d, dtype=t.float64)
+    turn[6:, 6:] = t.tensor([[1.0, -1.0], [1.0, 1.0]], dtype=t.float64) / 2**0.5
+    weak = turn @ t.diag(t.tensor([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0], dtype=t.float64))
+    assert intruder_dimensions(old, weak, 4, 0.8) == 0, "Look only at the k strongest directions: here the new ones rank 7th and 8th."
+    assert intruder_dimensions(old, weak, 8, 0.8) == 2, "With k = 8 the two new directions count."
     print("All tests in `test_intruder_dimensions` passed!")
 
 
