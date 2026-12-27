@@ -231,6 +231,17 @@ def test_the_question_cannot_change_an_earlier_state():
         assert frame["largest difference between the questions"] == 0
 
 
+def test_the_other_phrases_never_ask_the_same_question():
+    """Frames with the same question hold wrong hours here, and the reader doesn't see them."""
+    hours = torch.eye(12)[[hour for hour, _ in w01.PAIRS]]
+    for name, frame in w01.FRAMES.items():
+        bank = {
+            one: hours.roll(1, 1) if other.about_hour == frame.about_hour else hours
+            for one, other in w01.FRAMES.items()
+        }
+        assert torch.equal(w01.named_by_questions(3 * hours[:9], name, bank), hours[:9].argmax(1))
+
+
 # The guide
 
 
@@ -251,7 +262,7 @@ def test_guide_quotes_the_saved_result():
     def cells(counts):
         return " | ".join(str(counts[at[block]]) for block in (0, 6, 9, 10, 11))
 
-    at_last = hour[w01.READER_LAST][at[10]]
+    at_last, found = (hour[kind][at[10]] for kind in (w01.READER_LAST, w01.OTHER_PHRASES))
     rivals = result["word embeddings"]
     quotes = [
         "| Just before block | 0 | 6 | 9 | 10 | 11 |",
@@ -262,12 +273,15 @@ def test_guide_quotes_the_saved_result():
             f"{hour[w01.LAST][at[10]]} answers change, "
             f"{news[w01.LAST][at[10]]} of them to the new hour"
         ),
-        f"It names the right hour in {at_last} of {count} sentences",
-        f"Swapping that word's state changed {hour[w01.LAST][at[10]]} answers",
+        f"It's right in {at_last} of {count} sentences (guessing gives {count // 12})",
+        f"another* question about the hour, and it's right in all {found}",
         f"both questions right before any swap, {count} of {asked} for GPT-2",
         f"bank of {result['phrases in the bank']} phrases",
     ]
     assert not [quote for quote in quotes if quote not in " ".join(text.split("\n"))]
+    assert found == count
+    # The hour is only there if we ask for it. Before any block, nothing is there.
+    assert max(hour[w01.OTHER_NOT_ASKED]) < 20 and hour[w01.OTHER_PHRASES][at[0]] < 20
     assert set(hour[w01.NOT_ASKED]) == {0}  # the best word never changes
     # Around block 10 the two lines cross.
     assert hour[w01.ASKED][at[9]] > hour[w01.LAST][at[9]]

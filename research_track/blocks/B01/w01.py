@@ -62,6 +62,9 @@ PAIRS = [(hour, (hour + 2 * step) % 8) for hour in range(12) for step in range(4
 EXAMPLE = 32  # nine and blue
 # What we count: the reader, then three swaps. The last word is the last one of the question.
 READER, READER_LAST = "reader names it", "reader names it at the last word"
+# The same reader with other phrases: our sentences that ask another question about the hour.
+OTHER_PHRASES = "other phrases, at the last word"
+OTHER_NOT_ASKED = "other phrases, asked for the other"
 ASKED = "swap it, asked for it"
 LAST, NOT_ASKED = "swap the last word, asked for it", "swap it, asked for the other"
 SWAPS = ASKED, LAST, NOT_ASKED
@@ -150,6 +153,26 @@ def similarity(states: Tensor, bank: Tensor) -> Tensor:
     )
 
 
+def last_words() -> dict[str, Tensor]:
+    """For each frame, the states at the last word of the question about the hour,
+    `[pair, blocks run, 768]`."""
+    found = {}
+    for name, frame in FRAMES.items():
+        texts = [text + frame.about_hour for text in write(frame, PAIRS)]
+        found[name] = core.states(core.encode(texts))[:, :, -1]
+    return found
+
+
+def named_by_questions(states: Tensor, name: str, bank: dict[str, Tensor]) -> Tensor:
+    """Which hour does the reader name in each state, `[sentence, 768]`, if its phrases are our
+    sentences that ask *another* question about the hour? `bank` is from `last_words`, for one
+    number of blocks. We leave out every frame with the same question."""
+    question = FRAMES[name].about_hour
+    others = [bank[one] for one in FRAMES if FRAMES[one].about_hour != question]
+    hours = torch.tensor([hour for hour, _ in PAIRS]).repeat(len(others))
+    return hours[similarity(states, torch.cat(others)).argmax(-1)]
+
+
 # GPT-2, stopped just before one block
 
 
@@ -197,8 +220,10 @@ def lead(scores: Tensor, old: Tensor, new: Tensor) -> Tensor:
 # The experiment
 
 
-def one_frame(frame: Frame, bank: Bank, answer_changes: Swap) -> dict:
-    """How often the reader is right in one frame, and how often each swap changes the answer."""
+def one_frame(name: str, bank: Bank, asking: dict[str, Tensor], answer_changes: Swap) -> dict:
+    """How often the reader is right in one frame, and how often each swap changes the answer.
+    `asking` comes from `last_words`."""
+    frame = FRAMES[name]
     texts = write(frame, PAIRS)
     words = {
         "hour": [HOURS[hour] for hour, _ in PAIRS],
@@ -224,7 +249,8 @@ def one_frame(frame: Frame, bank: Bank, answer_changes: Swap) -> dict:
     twin_tokens = core.encode([twin + frame.about_hour for twin in twins])
     twin_states = core.states(twin_tokens)
     states, new = asked["hour"][0], twin_tokens[:, place]
-    counts, news = {READER: [], READER_LAST: []}, {}
+    counts, news = {READER: [], READER_LAST: [], OTHER_PHRASES: [], OTHER_NOT_ASKED: []}, {}
+    true_hour = torch.tensor([hour for hour, _ in PAIRS])
     no_hour = torch.tensor([name not in HOURS for name in bank.names])
     for block in BLOCKS:
         alike = similarity(states[:, block, place], bank.states[:, block])
@@ -237,6 +263,10 @@ def one_frame(frame: Frame, bank: Bank, answer_changes: Swap) -> dict:
                 [one == true for one, true in zip(nearest, words["hour"], strict=True)]
             )
             counts[reader].append(int((named & right).sum()))
+        phrases = {one: states[:, block] for one, states in asking.items()}
+        for reader, word in ((OTHER_PHRASES, "hour"), (OTHER_NOT_ASKED, "other")):
+            hours = named_by_questions(asked[word][0][:, block, -1], name, phrases)
+            counts[reader].append(int(((hours == true_hour) & right).sum()))
     for kind in SWAPS:
         states, scores = asked["other" if kind == NOT_ASKED else "hour"]
         position = twin_tokens.shape[1] - 1 if kind == LAST else place
@@ -341,12 +371,12 @@ def try_sentence(sentence: str, old: str, new: str, blocks: Sequence[int] = BLOC
 @torch.no_grad()
 def experiment(answer_changes: Swap = answer_changes, frames: int = 4) -> dict:
     """Read a word's state with a bank of phrases, then swap that state under two questions."""
-    bank = build_bank()
+    bank, asking = build_bank(), last_words()
     names = list(FRAMES)[:frames]
     return {
         "blocks": list(BLOCKS),
         "phrases in the bank": len(bank.phrases),
-        "frames": {name: one_frame(FRAMES[name], bank, answer_changes) for name in names},
+        "frames": {name: one_frame(name, bank, asking, answer_changes) for name in names},
         "word embeddings": word_table(bank),
         "example": example(bank),
     }
@@ -397,7 +427,7 @@ def summary(result: dict) -> str:
     for name, frame in frames.items():
         for kind, counts in frame["words"]["hour"].items():
             label = f"{name} ({frame['kept']}), {kind}"
-            lines.append(f"  {label:<48}" + "".join(f"{one:>5}" for one in counts))
+            lines.append(f"  {label:<52}" + "".join(f"{one:>5}" for one in counts))
 
     difference = max(one["largest difference between the questions"] for one in frames.values())
     rivals = ", ".join(

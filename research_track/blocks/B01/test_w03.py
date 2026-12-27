@@ -168,7 +168,9 @@ def test_guide_quotes_the_saved_result():
     def cell(row):
         return w03.show(row).replace("-", MINUS)
 
-    found = {name: pretty(row["change"]) for name, row in copied["7"].items()}
+    alone, others = "no mask for the induction heads", "no mask for the other heads"
+    first, second, two = (copied[index] for index in "567")
+    whole = {index: blocks[w03.NONE][index]["change"] for index in (5, 6, 7)}
     heads = {name: w03.percent(row["attention"]) for name, row in result["next word"].items()}
     quotes = [
         *(
@@ -177,14 +179,22 @@ def test_guide_quotes_the_saved_result():
         ),
         f"intervals over the {result['texts']} texts",
         f"5.1 puts {heads['5.1']} of its attention on the next word",
-        f"alone, the loss changes by {found['no mask for the induction heads']}",
-        f"gone ({found['induction heads find another word']})",
+        (
+            f"nearly all of it: {pretty(first[alone]['change'])} of {pretty(whole[5])} "
+            f"and {pretty(second[alone]['change'])} of {pretty(whole[6])}"
+        ),
+        (
+            f"about half: {pretty(two[alone]['change'])} for its two, "
+            f"{pretty(two[others]['change'])} for the other ten"
+        ),
+        f"gone ({pretty(two['induction heads find another word']['change'])})",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert max(row["place"] for row in result["next word"].values()) <= 8
-    # "Much of it"
-    two = copied["7"]["no mask for the induction heads"]
-    assert two["change"] < 0.5 * blocks[w03.NONE][7]["change"]
+    assert all(copied[str(one)][alone]["change"] < 0.9 * whole[one] for one in (5, 6))
+    assert all(copied[str(one)][others]["change"] > -0.1 for one in (5, 6))
+    assert 0.4 < two[alone]["change"] / whole[7] < 0.6
+    assert [len(w03.INDUCTION[index]) for index in (5, 6, 7)] == [2, 1, 2]
     for quote in ("60%", "-0.79", "-0.46", "-0.36"):
         assert quote in printed
 

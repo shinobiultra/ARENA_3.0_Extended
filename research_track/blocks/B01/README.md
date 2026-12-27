@@ -61,7 +61,7 @@ We build a **reader**. It has a bank of 120 phrases, and for each phrase the sta
 
 The phrases fit. But does GPT-2 use this state to tell the time?
 
-Let's ask. We add *The clock shows*, and it answers *nine*. Now we run the same sentence with *two*, take the state at *two*, and put it in place of the state at *nine*. If GPT-2 uses that state, its answer should change. This swap is called **activation patching**. ([8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md) goes deeper.)
+We add *The clock shows*, and it answers *nine*. Now we run the same sentence with *two*, take the state at *two*, and put it in place of the state at *nine*. If GPT-2 uses that state, its answer should change. This swap is called **activation patching**. ([8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md) goes deeper.)
 
 **Your move.** Write `answer_changes(run, states, position, donors)`.
 
@@ -104,12 +104,12 @@ python -m research_track.blocks.B01.w01
 
 **So what did the phrases show?** Less than it seemed:
 
-- **A cheaper reader does as well.** Compare the word embeddings, before any block has run. The same word always has the same embedding, so this reader can't miss.
-- **It fails where GPT-2 uses the hour.** Point the reader at the last word just before block 10, and let it choose among the twelve hours. It names the right hour in 20 of 168 sentences (guessing gives 14). Swapping that word's state changed 166 answers.
+- **A cheaper reader does as well.** Compare the word embeddings, before any block has run. A word always has the same one, so you can't miss.
+- **It only finds what its phrases contain.** Point the reader at the last word just before block 10, and let it choose among the twelve hours. It's right in 20 of 168 sentences (guessing gives 14). Is the hour missing there? No. Give it other phrases, our sentences that ask *another* question about the hour, and it's right in all 168.
 
-**One limit.** The models only copy a word here. We count the sentences where they get both questions right before any swap, 168 of 192 for GPT-2.
+**One limit.** The models only copy a word here. We count sentences where they get both questions right before any swap, 168 of 192 for GPT-2.
 
-**The point.** Similar phrases tell you what a state resembles, not whether the model uses it. To learn that, change it. (Even a change can mislead you. W23 shows how.)
+**The point.** A reader tells you which of its phrases a state resembles, not whether the model uses it. To learn that, change it. (Even a change can mislead you. W23 shows how.)
 
 </details>
 
@@ -117,9 +117,9 @@ python -m research_track.blocks.B01.w01
 
 <details><summary>Help - what should I see?</summary>
 
-All swap lines lie at zero. (This run uses only the clock and sky sentences.) `edited` and `states` are the same tensor, so both runs see the swap. You'd conclude that GPT-2 ignores the clock.
+All swap lines lie at zero (on the clock and sky sentences). `edited` and `states` are the same tensor, so both runs see the swap. You'd conclude that GPT-2 ignores the clock.
 
-The printout gives the mistake away: `block 0: two`. Our own code made that swap, and the answer did change: before block 0, it's the same as typing *two*. Always include one test that must succeed.
+The printout gives the mistake away: `block 0: two`. Our own code made that swap, and it did change the answer. Always include one test that must succeed.
 
 </details>
 
@@ -132,7 +132,7 @@ The printout gives the mistake away: `block 0: two`. Our own code made that swap
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. But your first function only sees the winner. *Nine* can lose much of its lead and still win. So three things could be true:
+Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. But *nine* can lose much of its lead and still win. So three things could be true:
 
 1. GPT-2 no longer uses the state at *nine*.
 2. It still reads the hour there, too weakly to change the winner.
@@ -145,19 +145,19 @@ Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. 
 **Your move.** Write `how_far(run, asked, unasked, position, donors, old, new, typed)`.
 
 - `asked` and `unasked` are the states of the same sentences under the two questions, `[sentence, word, width]`.
-- `run`, `position` and `donors` are what they were in the first exercise.
+- `run`, `position` and `donors` are the same as before.
 - `old` and `new` are the token ids of the two hours, `[sentence]`.
 - `typed` holds the scores for the next word when the new hour was typed and we ask for the hour, `[sentence, vocabulary]`.
 
 How far does the swap move each sentence on our scale? Return `[2, sentence]`, `asked` first. Both rows need the same scale, or you can't compare them. Assume that typing the new hour changes the lead.
 
-We run it on GPT-2 and on SmolLM2, a newer model with 30 blocks.
+We run it on GPT-2 and on SmolLM2.
 
-**Make a prediction first:** take GPT-2 just before block 10. How far does the swap still move the scores when we ask for the hour? And when we ask for the other fact: just as far, less far, or not at all?
+**Make a prediction first:** take GPT-2 just before block 10. How far does the swap still move the scores when we ask for the hour? And for the other fact: just as far, less far, or not at all?
 
 <details><summary>Hint</summary>
 
-You need the lead of `old` over `new` for several sets of scores, so write a small helper for it. Which two leads mark the ends of the scale?
+Write a small helper for the lead of `old` over `new`. Which two leads mark the ends of the scale?
 
 </details>
 
@@ -171,11 +171,13 @@ python -m research_track.blocks.B01.w01b
 
 ![How far the swap moves the scores, asked for the hour and asked for the other fact](figures/W01b.png)
 
-In GPT-2, it's the second. In the 153 sentences that keep their answer, the scores still move 21% of the way if we ask for the hour, and 2% if we ask for the other fact. The first number is larger in all 153.
+In GPT-2, it's the second. In the 153 sentences that keep their answer, the scores still move 21% of the way if we ask for the hour, and 2% if we ask for the other fact.
 
-In SmolLM2, it's mostly the second. But in the clock and sky sentences, in either order, over half of the movement comes whatever we ask.
+**Why only 2%?** There, even typing *two* moves these scores only 8% of the way (the dotted line), and the swap does a quarter of that. So the question decides how much the hours' scores react, not whether GPT-2 still reads *nine*.
 
-In Qwen2.5, it depends on the sentence. When the clock comes before the sky, the scores even move more if we *don't* ask for the hour: the third story. For the shop and its owner, it's closer to the second. The average hides that. (This 15-minute run isn't in the notebook: `python -m research_track.blocks.B01.w01_models`.)
+In SmolLM2, it's mostly the second. But in the clock and sky sentences, over half of the movement comes whatever we ask.
+
+In Qwen2.5, it depends on the sentence. When the clock comes before the sky, the scores even move more if we *don't* ask for the hour: the third story. For the shop and its owner, it's closer to the second. (15 minutes, not in the notebook: `python -m research_track.blocks.B01.w01_models`.)
 
 The model averages below include every sentence that passed the initial check, even if the answer changed. That gives 168 for GPT-2, 166 for SmolLM2 and 130 for Qwen2.5.
 
@@ -188,7 +190,7 @@ The model averages below include every sentence that passed the initial check, e
 | · clock before sky | 32% | 61% | |
 | · shop and owner | 40% | 12% | |
 
-**The point.** Ask how far the answer moved, not only whether it flipped. Then ask a question for which it shouldn't move.
+**The point.** Ask how far the answer moved, not only whether it flipped. Then ask a question for which it shouldn't move, and check how far it could.
 
 </details>
 
@@ -336,11 +338,11 @@ python -m research_track.blocks.B01.w02b
 
 ![What each training leaves in other sentences, against what it leaves on the trained question](figures/W02b.png)
 
-The first story fits. With approximately the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere by interpolation. In all four comparisons, A leaves more in every one of the 12 sentences.
+The first story fits. With approximately the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere by interpolation. In all four comparisons, A leaves more in every one of the 12 sentences. But B also raises the loss on ARENA pages, from 3.67 to 4.03 (A: 3.69).
 
-The gap is about other topics, though. In four other sentences about colors, A leaves 10% at the same success, and B 7.6%. Both trainings reach those.
+The gap is about other topics, though. In four other sentences about colors, A leaves 10% at the same success, and B 7.6%.
 
-**Is that only GPT-2?** No. Take B's run with the lowest training loss. At its success, A leaves 36% elsewhere in SmolLM2 and 76% in Qwen2.5; B leaves 3.4% and 6.2%. (This 30-minute run isn't in the notebook: `python -m research_track.blocks.B01.w02_models`.)
+**Is that only GPT-2?** No. Take B's run with the lowest training loss. At its success, A leaves 36% elsewhere in SmolLM2 and 76% in Qwen2.5; B leaves 3.4% and 6.2%. (30 minutes, not in the notebook: `python -m research_track.blocks.B01.w02_models`.)
 
 **Why not match the training loss?** Equal loss isn't equal success. Two runs of A in Qwen2.5 end with nearly the same loss (0.122 and 0.115). One leaves 3.7% of the hint on the trained question and 90% elsewhere, the other 0.3% and 27%.
 
@@ -423,7 +425,7 @@ python -m research_track.blocks.B01.w03
 
 ![The change in loss for each block and each rule](figures/W03.png)
 
-From the next word. Hide just that one, and most of the gain is gone. The table shows the change in loss, with 95% intervals over the 12 texts.
+From the next word. Hide it, and most of the gain is gone. The table shows the change in loss (95% intervals over the 12 texts).
 
 | Block | No mask | All but the next word |
 |:--|--:|--:|
@@ -433,13 +435,13 @@ From the next word. Hide just that one, and most of the gain is gone. The table 
 
 **What changes at block 5?** That's where GPT-2's **induction heads** begin. When *red* comes up a second time, such a head looks back at the word that followed the first *red*, and GPT-2 says *bicycle* again. [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) finds five of them, such as 5.1 (head 1 of block 5). Without a mask, 5.1 puts 60% of its attention on the next word.
 
-**Do these heads cause the gain?** Much of it. Block 7 has two, 7.2 and 7.10. With the mask open for these two alone, the loss changes by −0.46. If they find a word from another text there, the gain is gone (+0.01).
+**Do these heads cause the gain?** In blocks 5 and 6, nearly all of it: −0.53 of −0.56 and −0.42 of −0.47, if only they have no mask. In block 7, about half: −0.46 for its two, −0.36 for the other ten. If the two find a word from another text, their gain is gone (+0.01).
 
-**The point.** A lower loss looks like a better model. Here it was a bug, and you can really meet it: with `attn_implementation="eager"`, Hugging Face's GPT-2 skips the mask without a warning if you call one block by itself. To test for a leak, change a later word. Nothing before it should move.
+**The point.** A lower loss looks like a better model. Here it was a bug, and a real one: with `attn_implementation="eager"`, Hugging Face's GPT-2 skips the mask without a warning if you call one block by itself. To test for a leak, change a later word. Nothing before it should move.
 
 </details>
 
-**Break it.** This version swaps the rows and columns. Look at the marks for GPT-2's own mask. They should all lie on zero.
+**Break it.** This version swaps the rows and columns. The marks for GPT-2's own mask should all lie on zero.
 
 <details><summary>Help - what should I see?</summary>
 
@@ -509,7 +511,7 @@ The key says more than which word came just before. Move the edits one word earl
 
 Not the first. But change the next word and the text before it as well, and 8.3 keeps 21%. So the place alone doesn't explain it either.
 
-(This 30-minute run isn't in the notebook: `python -m research_track.blocks.B01.w03_models`.)
+(30 minutes, not in the notebook: `python -m research_track.blocks.B01.w03_models`.)
 
 </details>
 
@@ -705,7 +707,7 @@ python -m research_track.blocks.B01.w04b
 
 For *Italy*, GPT-2 says *Rome*. It names the copied country's capital for all 36 countries. Your random step of the same length gives 0 (the second bar), so a push of that size isn't enough. Did the step bring the country along? With random numbers in place of the wine state, the same step gives 0 again. And one single step for all countries still gives 36, so the differences between the steps can't explain that success. This supports a country signal in the wine states. We also changed the receiving prompt each time. How could you hold it fixed?
 
-The ranks give us another clue. Copy it without a step, and the right capital is among GPT-2's best 35 guesses in half of the prompts. A third country's capital is only among the best 161, of 50,257 words. *Berlin* just scored higher. So *Berlin* didn't mean "France got lost". It meant "the last four blocks can't use France well enough to win".
+The ranks give us another clue. Copy it without a step, and subtract each capital's average score over the prompts. Now the right capital comes first among the 36 in every prompt. (Without this, in 6.) *Berlin* just scored higher. So *Berlin* didn't mean "France got lost". It meant "the last four blocks can't use France well enough to win".
 
 With Japan as the example, the shared step gets 33 of 33 capitals right. With Egypt it gets 34 of 35.
 
@@ -893,7 +895,7 @@ python -m research_track.blocks.B01.w05
 
 ![How often repeated words score above a real paragraph, for one to six copies](figures/W05.png)
 
-Three copies are enough. We made 40 lists of random words and compared each with 40 real paragraphs from this course:
+Three copies of 12 words are enough. We made 40 lists of random words and compared each with 40 real paragraphs from this course:
 
 | Copies | 1 | 2 | 3 | 4 | 5 | 6 |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -904,11 +906,11 @@ Three copies are enough. We made 40 lists of random words and compared each with
 
 The last row shows why: after the first copy, GPT-2 only has to copy. A real paragraph keeps paying for new things.
 
-**It's the copies, not the length.** Fill 24 tokens in three ways: 2 copies of 12 random words win 28% of the time, 4 copies of 6 win 97%, and 8 copies of 3 win 100%.
+**It's mostly the copies.** Fill 24 tokens in three ways: 2 copies of 12 random words win 28% of the time, 4 copies of 6 win 97%, and 8 copies of 3 win 100%. Length helps, too: three copies of 3 words win only 46%.
 
 **The order counts.** Shuffle the words again for each copy, and six copies win 2% of the time (the black line).
 
-**Is that only GPT-2?** No. With three copies, random words win 82% of the time in SmolLM2 and 68% in Qwen2.5, and with four 97% and 95%. (The numbers since the table come from a run of about 12 minutes, saved in `results/W05_models.json`: `python -m research_track.blocks.B01.w05_models`.)
+**Is that only GPT-2?** No. With three copies, random words win 82% of the time in SmolLM2 and 68% in Qwen2.5. (The numbers since the table come from a run of about 12 minutes, saved in `results/W05_models.json`: `python -m research_track.blocks.B01.w05_models`.)
 
 **What this doesn't show.** Our paragraphs are course pages. In a separate run against other prose, three copies won 80% in GPT-2. We kept only the aggregate for that comparison.
 
@@ -1003,7 +1005,7 @@ With six copies:
 
 Random words can't tell the two repairs apart. The paragraph's own beginning can. (With two copies, 7 of 40 lose under your score. In SmolLM2, the last column reads 40, 20 and 1, and in Qwen2.5 40, 19.5 and 0. A tie counts half.)
 
-So your score stops most of our loops. But we chose them.
+So your score stops most of these loops. But we chose them.
 
 </details>
 
@@ -1017,7 +1019,7 @@ python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells b
 
 One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens. It counts the first eight, then `" I"` and `" don"`. The space changes the token ID of `"I"`, so both pairs at the restart are new. Later copies add nothing. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
 
-**Then what stopped most of our own loops?** Here one copy alone scores −4.9 on average, a whole paragraph −4.2. In all 40 loops two new pairs count at the restart. The second copy's first word gets −13.0 on average. If we score just the first copy against the full paragraph, 9 of 40 paragraphs lose instead of 3.
+**Then what stopped most of our own loops?** Here one copy alone scores −4.9 on average, a whole paragraph −4.2. In all 40 loops two new pairs count at the restart. The second copy's first word gets −13.0 on average. If we score just the first copy against the full paragraph, 9 of 40 paragraphs lose instead of 3. Repeat the whole first sentence, so that no copy breaks off in the middle, and it's 14.
 
 **A search finds such texts, too.** Let the new score pick the best of 16 tries, as in the first exercise, now for 64 prompts. (We saved the texts that our own version picked.) Repeated runs fall from 23% to 16%, but a single try has 1%. An old word costs nothing, and a new one usually pulls the average down. So it can pay to stand still.
 
@@ -1058,11 +1060,11 @@ Which rivals survive?
 |:--|:--|:--|:--|:--|
 | 1 | With the shared step, 36 of 36 capitals are right | The step itself brings the answer | It works on random numbers, too | 0 of 36 |
 | 2 | Only 3 of 40 paragraphs lose to six copies of their own beginning | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
-| 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% |
+| 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% (typing the hour gives 8%) |
 | 4 | With a new key, 61% attention drops to 1% | Any change of that size ruins the attention | A random key ruins it, too | 58% stays |
 | 5 | B stops *Mary*, and A doesn't | B was only trained harder | A leaves as little elsewhere as B's 6.3% | 53% |
 
-Only the rival of claim 2 survives, so the claim has to shrink: this score stops most of the loops that we built. The other four stand, but only against the rival that you tested.
+Only the rival of claim 2 survives, so the claim has to shrink: this score stops most of our loops that break off mid-sentence. The other four stand, but only against the rival that you tested.
 
 </details>
 
