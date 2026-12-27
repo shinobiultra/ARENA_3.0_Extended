@@ -1,0 +1,441 @@
+{
+ "texts": 12,
+ "lists": 32,
+ "dictionary": {
+  "damage on the pages": {
+   "mean": 0.358,
+   "interval": [
+    0.31,
+    0.413
+   ]
+  },
+  "per text": [
+   0.288,
+   0.266,
+   0.33,
+   0.335,
+   0.256,
+   0.497,
+   0.333,
+   0.341,
+   0.359,
+   0.28,
+   0.547,
+   0.468
+  ],
+  "explained on the pages": 0.745,
+  "explained on the lists": 0.634,
+  "right words": {
+   "mean": 0.814,
+   "interval": [
+    0.781,
+    0.845
+   ]
+  },
+  "numbers": [
+   46,
+   62
+  ]
+ },
+ "PCA": {
+  "our pages": {
+   "states": 3048,
+   "as many numbers": {
+    "damage on the pages": {
+     "mean": 1.426,
+     "interval": [
+      1.21,
+      1.647
+     ]
+    },
+    "per text": [
+     1.82,
+     1.741,
+     0.777,
+     1.83,
+     1.693,
+     0.985,
+     1.141,
+     1.499,
+     1.492,
+     2.047,
+     0.992,
+     1.098
+    ],
+    "explained on the pages": 0.463,
+    "explained on the lists": -0.03,
+    "right words": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "numbers": [
+     46,
+     62
+    ],
+    "more damage than the dictionary": {
+     "mean": 1.068,
+     "interval": [
+      0.804,
+      1.326
+     ]
+    }
+   },
+   "same error on the pages": {
+    "damage on the pages": {
+     "mean": 0.327,
+     "interval": [
+      0.264,
+      0.392
+     ]
+    },
+    "per text": [
+     0.385,
+     0.394,
+     0.129,
+     0.547,
+     0.434,
+     0.204,
+     0.262,
+     0.411,
+     0.254,
+     0.418,
+     0.214,
+     0.276
+    ],
+    "explained on the pages": 0.746,
+    "explained on the lists": 0.308,
+    "right words": {
+     "mean": 0.126,
+     "interval": [
+      0.099,
+      0.155
+     ]
+    },
+    "numbers": [
+     216,
+     216
+    ],
+    "more damage than the dictionary": {
+     "mean": -0.031,
+     "interval": [
+      -0.137,
+      0.072
+     ]
+    }
+   },
+   "same error on the lists": {
+    "damage on the pages": {
+     "mean": 0.092,
+     "interval": [
+      0.072,
+      0.111
+     ]
+    },
+    "per text": [
+     0.104,
+     0.112,
+     0.033,
+     0.153,
+     0.117,
+     0.048,
+     0.073,
+     0.133,
+     0.069,
+     0.125,
+     0.062,
+     0.068
+    ],
+    "explained on the pages": 0.885,
+    "explained on the lists": 0.634,
+    "right words": {
+     "mean": 0.834,
+     "interval": [
+      0.803,
+      0.865
+     ]
+    },
+    "numbers": [
+     422,
+     422
+    ],
+    "more damage than the dictionary": {
+     "mean": -0.267,
+     "interval": [
+      -0.334,
+      -0.206
+     ]
+    }
+   }
+  },
+  "our pages and other lists": {
+   "states": 4584,
+   "as many numbers": {
+    "damage on the pages": {
+     "mean": 1.634,
+     "interval": [
+      1.403,
+      1.869
+     ]
+    },
+    "per text": [
+     2.007,
+     1.993,
+     0.996,
+     2.065,
+     1.919,
+     1.164,
+     1.322,
+     1.709,
+     1.638,
+     2.34,
+     1.223,
+     1.232
+    ],
+    "explained on the pages": 0.413,
+    "explained on the lists": 0.281,
+    "right words": {
+     "mean": 0.056,
+     "interval": [
+      0.039,
+      0.072
+     ]
+    },
+    "numbers": [
+     46,
+     62
+    ],
+    "more damage than the dictionary": {
+     "mean": 1.276,
+     "interval": [
+      1.004,
+      1.549
+     ]
+    }
+   },
+   "same error on the pages": {
+    "damage on the pages": {
+     "mean": 0.325,
+     "interval": [
+      0.255,
+      0.398
+     ]
+    },
+    "per text": [
+     0.391,
+     0.406,
+     0.138,
+     0.554,
+     0.474,
+     0.202,
+     0.25,
+     0.394,
+     0.222,
+     0.445,
+     0.22,
+     0.201
+    ],
+    "explained on the pages": 0.746,
+    "explained on the lists": 0.633,
+    "right words": {
+     "mean": 0.889,
+     "interval": [
+      0.867,
+      0.909
+     ]
+    },
+    "numbers": [
+     244,
+     244
+    ],
+    "more damage than the dictionary": {
+     "mean": -0.034,
+     "interval": [
+      -0.146,
+      0.079
+     ]
+    }
+   },
+   "same error on the lists": {
+    "damage on the pages": {
+     "mean": 0.322,
+     "interval": [
+      0.252,
+      0.395
+     ]
+    },
+    "per text": [
+     0.378,
+     0.405,
+     0.138,
+     0.545,
+     0.474,
+     0.2,
+     0.249,
+     0.392,
+     0.218,
+     0.443,
+     0.219,
+     0.199
+    ],
+    "explained on the pages": 0.747,
+    "explained on the lists": 0.634,
+    "right words": {
+     "mean": 0.894,
+     "interval": [
+      0.871,
+      0.917
+     ]
+    },
+    "numbers": [
+     245,
+     245
+    ],
+    "more damage than the dictionary": {
+     "mean": -0.036,
+     "interval": [
+      -0.149,
+      0.075
+     ]
+    }
+   },
+   "as many as from our pages alone": {
+    "damage on the pages": {
+     "mean": 0.391,
+     "interval": [
+      0.31,
+      0.478
+     ]
+    },
+    "per text": [
+     0.478,
+     0.485,
+     0.174,
+     0.661,
+     0.58,
+     0.249,
+     0.292,
+     0.455,
+     0.269,
+     0.519,
+     0.274,
+     0.253
+    ],
+    "explained on the pages": 0.717,
+    "explained on the lists": 0.594,
+    "right words": {
+     "mean": 0.856,
+     "interval": [
+      0.83,
+      0.879
+     ]
+    },
+    "numbers": [
+     216,
+     216
+    ],
+    "more damage than the dictionary": {
+     "mean": 0.033,
+     "interval": [
+      -0.09,
+      0.157
+     ]
+    }
+   }
+  }
+ },
+ "answers": {
+  "should be": [
+   "part",
+   "girl",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "moment",
+   "house"
+  ],
+  "the dictionary": [
+   "book",
+   "girl",
+   "day",
+   "idea",
+   "team",
+   "money",
+   "day",
+   "house"
+  ],
+  "PCA, 62 numbers, our pages": [
+   "\\n",
+   ".",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n"
+  ],
+  "PCA, 216 numbers, our pages": [
+   "\\n",
+   "time",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n",
+   "\\n"
+  ],
+  "PCA, 422 numbers, our pages": [
+   "idea",
+   "day",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "moment",
+   "\\n"
+  ],
+  "PCA, 62 numbers, our pages and other lists": [
+   "shop",
+   "man",
+   "wall",
+   "sign",
+   "wall",
+   "coffee",
+   "wall",
+   "house"
+  ],
+  "PCA, 244 numbers, our pages and other lists": [
+   "\\n",
+   "girl",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "day",
+   "house"
+  ],
+  "PCA, 245 numbers, our pages and other lists": [
+   "\\n",
+   "girl",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "day",
+   "house"
+  ],
+  "PCA, 216 numbers, our pages and other lists": [
+   "book",
+   "girl",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "day",
+   "house"
+  ]
+ }
+}

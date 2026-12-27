@@ -1,0 +1,357 @@
+{
+ "words": 48768,
+ "features that fire enough": 11386,
+ "groups": {
+  "without a twin": {
+   "features": 360,
+   "kinds": {
+    "one neighbor": 0.153,
+    "a few together": 0.092,
+    "found by firing": 0.061,
+    "missing": 0.694
+   },
+   "sets of parts": {
+    "by direction": {
+     "parts needed": {
+      "none": 272,
+      "1": 55,
+      "2": 21,
+      "3": 11,
+      "4": 1
+     },
+     "middle scores": [
+      0.172,
+      0.198,
+      0.225,
+      0.218
+     ]
+    },
+    "by firing": {
+     "parts needed": {
+      "none": 257,
+      "1": 62,
+      "2": 28,
+      "3": 9,
+      "4": 4
+     },
+     "middle scores": [
+      0.169,
+      0.182,
+      0.179,
+      0.183
+     ]
+    },
+    "from our own run": {
+     "parts needed": {
+      "none": 352,
+      "1": 7,
+      "2": 1,
+      "3": 0,
+      "4": 0
+     },
+     "middle scores": [
+      0.003,
+      0.008,
+      0.008,
+      0.008
+     ]
+    }
+   },
+   "missing at": {
+    "0.3": 0.489,
+    "0.7": 0.872
+   }
+  },
+  "without a twin, fires strongly": {
+   "features": 136,
+   "kinds": {
+    "one neighbor": 0.346,
+    "a few together": 0.176,
+    "found by firing": 0.074,
+    "missing": 0.404
+   },
+   "sets of parts": {
+    "by direction": {
+     "parts needed": {
+      "none": 65,
+      "1": 47,
+      "2": 17,
+      "3": 6,
+      "4": 1
+     },
+     "middle scores": [
+      0.374,
+      0.458,
+      0.497,
+      0.506
+     ]
+    },
+    "by firing": {
+     "parts needed": {
+      "none": 60,
+      "1": 49,
+      "2": 20,
+      "3": 4,
+      "4": 3
+     },
+     "middle scores": [
+      0.379,
+      0.433,
+      0.49,
+      0.499
+     ]
+    },
+    "from our own run": {
+     "parts needed": {
+      "none": 128,
+      "1": 7,
+      "2": 1,
+      "3": 0,
+      "4": 0
+     },
+     "middle scores": [
+      0.029,
+      0.051,
+      0.052,
+      0.052
+     ]
+    }
+   },
+   "missing at": {
+    "0.3": 0.199,
+    "0.7": 0.721
+   }
+  },
+  "with a twin": {
+   "features": 440,
+   "kinds": {
+    "one neighbor": 0.732,
+    "a few together": 0.025,
+    "found by firing": 0.023,
+    "missing": 0.22
+   },
+   "sets of parts": {
+    "by direction": {
+     "parts needed": {
+      "none": 107,
+      "1": 322,
+      "2": 10,
+      "3": 1,
+      "4": 0
+     },
+     "middle scores": [
+      0.751,
+      0.766,
+      0.771,
+      0.771
+     ]
+    },
+    "by firing": {
+     "parts needed": {
+      "none": 105,
+      "1": 316,
+      "2": 16,
+      "3": 2,
+      "4": 1
+     },
+     "middle scores": [
+      0.747,
+      0.741,
+      0.743,
+      0.734
+     ]
+    },
+    "from our own run": {
+     "parts needed": {
+      "none": 422,
+      "1": 11,
+      "2": 6,
+      "3": 1,
+      "4": 0
+     },
+     "middle scores": [
+      0.002,
+      0.008,
+      0.014,
+      0.012
+     ]
+    }
+   },
+   "missing at": {
+    "0.3": 0.118,
+    "0.7": 0.393
+   }
+  },
+  "with a twin, fires weakly": {
+   "features": 176,
+   "kinds": {
+    "one neighbor": 0.54,
+    "a few together": 0.023,
+    "found by firing": 0.011,
+    "missing": 0.426
+   },
+   "sets of parts": {
+    "by direction": {
+     "parts needed": {
+      "none": 77,
+      "1": 95,
+      "2": 3,
+      "3": 1,
+      "4": 0
+     },
+     "middle scores": [
+      0.538,
+      0.558,
+      0.558,
+      0.558
+     ]
+    },
+    "by firing": {
+     "parts needed": {
+      "none": 79,
+      "1": 91,
+      "2": 5,
+      "3": 1,
+      "4": 0
+     },
+     "middle scores": [
+      0.528,
+      0.485,
+      0.481,
+      0.481
+     ]
+    },
+    "from our own run": {
+     "parts needed": {
+      "none": 176,
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": 0
+     },
+     "middle scores": [
+      -0.0,
+      -0.0,
+      -0.0,
+      0.0
+     ]
+    }
+   },
+   "missing at": {
+    "0.3": 0.222,
+    "0.7": 0.705
+   }
+  }
+ },
+ "without a twin, scored on the first half": {
+  "features": 360,
+  "kinds": {
+   "one neighbor": 0.197,
+   "a few together": 0.111,
+   "found by firing": 0.206,
+   "missing": 0.486
+  },
+  "sets of parts": {
+   "by direction": {
+    "parts needed": {
+     "none": 249,
+     "1": 71,
+     "2": 33,
+     "3": 5,
+     "4": 2
+    },
+    "middle scores": [
+     0.273,
+     0.33,
+     0.346,
+     0.347
+    ]
+   },
+   "by firing": {
+    "parts needed": {
+     "none": 175,
+     "1": 99,
+     "2": 60,
+     "3": 21,
+     "4": 5
+    },
+    "middle scores": [
+     0.354,
+     0.463,
+     0.497,
+     0.507
+    ]
+   },
+   "from our own run": {
+    "parts needed": {
+     "none": 346,
+     "1": 8,
+     "2": 6,
+     "3": 0,
+     "4": 0
+    },
+    "middle scores": [
+     0.04,
+     0.052,
+     0.056,
+     0.056
+    ]
+   }
+  },
+  "missing at": {
+   "0.3": 0.175,
+   "0.7": 0.772
+  }
+ },
+ "on model": {
+  "feature": 19806,
+  "scores": [
+   0.703,
+   0.282,
+   0.283,
+   0.283
+  ]
+ },
+ "example": {
+  "feature": 251,
+  "fires on": 58,
+  "scores": [
+   0.1,
+   0.86,
+   0.85,
+   0.85
+  ],
+  "words": [
+   {
+    "text": "a few changes you\u2039 should\u203a",
+    "ours": 11.312,
+    "neighbors": [
+     10.812,
+     0.0,
+     0.0,
+     0.123
+    ]
+   },
+   {
+    "text": "transform the batch we\u2039 actually\u203a",
+    "ours": 10.938,
+    "neighbors": [
+     0.0,
+     13.648,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "text": "-element output we\u2039 actually\u203a",
+    "ours": 10.172,
+    "neighbors": [
+     0.0,
+     12.477,
+     1.008,
+     0.0
+    ]
+   }
+  ]
+ }
+}
