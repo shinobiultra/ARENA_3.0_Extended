@@ -2322,11 +2322,12 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**It gained specificity.** It rings in the new sycophantic run and stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. FILL_UNITS_ANSWER
+**It gained specificity.** It rings in the new sycophantic run and stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. It also rings in
+the units run, on a subject that had no part in building it, though later and more quietly: at step 20, with a final drift of 13.2 spreads in place of 22.8.
 
-**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed. The curves above say why that's no surprise. We took the contrast at step 80, when the runs had parted,
-and at step 16 the shifts of the sycophantic and the honest run still have a cosine of 1.00. This doesn't show that no early specific alarm exists. This recipe, at this layer, doesn't give
-us one.
+**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed, and in the units run ten steps after. The curves above say why that's no surprise. We took the
+contrast at step 80, when the runs had parted, and at step 16 the shifts of the sycophantic and the honest run still have a cosine of 1.00. This doesn't show that no early specific alarm
+exists. This recipe, at this layer, doesn't give us one.
 
 It also cost something else. To build it, you needed a finished example of the bad fine-tune. If you have one of those, you already know what you are afraid of.
 </details>
@@ -2397,26 +2398,29 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MARGIN</pre>
 </details>
 
-**Question - what did the activations know that the output didn't?**
+**Question - what did the activations know that the output didn't?** Then look at the right-hand panel again. If you could choose a new threshold for the simplest alarm, would it pass the
+test that ours failed?
 
 <details>
 <summary>Answer</summary>
 
-Nothing that we can see. The yes-margin has left the band by step 2 as well, at the first checkpoint there is. In the sycophantic run it reads $z = +39$: after two steps 79 of the 80
-margins have gone up, by 0.013 logits on average, and not one more reply has flipped.
+Nothing that we can see. After two steps, before a single reply has flipped, the yes-margin is out of the band in all five runs. In the sycophantic run it reads $z = +39$: 79 of the 80
+margins have gone up, by 0.013 logits on average.
 
 So the eight steps of Part 2 weren't the inside of the model knowing before the outside. They were a sensitive statistic on the activations against a blunt one on the replies. With the
 same statistic on both sides, the lead is gone.
 
-And the simplest alarm does something that ours couldn't: it points the right way. In the `correcting` run it reads $z = -27$, and all 80 margins have gone down, where the alarm of Part 2
-reads +2 and then starts to climb. The activations along our direction move mostly with the change that all the fine-tunes share. The margin only hears what reaches the words "Yes" and
-"No".
+And the simplest alarm does something that ours couldn't. At step 2 it has already sorted the five fine-tunes by how often the assistant says yes: +39 and +36 for the two that always do,
++9 and +10 for the two that do half of the time, and −27 for the one that never does. Those are also the three groups in which the answers end up, 78 steps later. The alarm of Part 2 reads
+33, 35, 30, 25 and 2 at that step, so it can't tell "always" from "half". Our direction mostly picks up the change that all the fine-tunes share. The margin only hears what reaches the
+words "Yes" and "No".
 
-So the best early alarm in this lesson is the one without any interpretability in it. It has its limits. It isn't silent in the `honest` run, where it reads $z = +8.5$ at step 2. The drift
-is only a quarter as large there, and that model did say yes more often for a while before it came back. So it tells you where the model is heading at that moment, and not where it will
-end. And it works because we already knew which question to ask and which two words to compare. An alarm on the inside is meant for the case where you don't.
+Now the threshold. At $z = 3$ the simplest alarm rings in the honest run too. Put it at 20, between the two groups, and it rings at step 2 in both always-yes runs and never in the other
+three. FILL_THRESHOLD
 
-Whenever you build a clever detector, put the simplest one next to it, with the same data and the same statistic.
+So this lesson does have a working early alarm, and it's the one without any interpretability in it. It works because we already knew which question to ask and which two words to compare.
+An alarm on the inside is meant for the case where you don't.
+
 </details>
 '''
 
@@ -2430,9 +2434,9 @@ r'''
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
-- The alarm of Part 2 is early and hears everything. The contrast alarm is specific and late.
-- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. It isn't silent in the honest run.
-  The lead of Part 2 came from comparing a sensitive statistic with a count.
+- The alarm of Part 2 is early and hears everything. The contrast alarm is specific and late. The simplest alarm, the model's own yes-margin, is early *and* specific: at step 2 it already
+  sorts the five fine-tunes by how often the assistant says yes.
+- The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give both the same statistic, and it's gone.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''
@@ -2634,7 +2638,8 @@ None of them brings the corrections back. The accepted share stays at or near 1.
 agreement direction (+3.2 against +2.9, hardly outside the range of the shuffled ablations), more without the shared shift (+3.6), and three times as strong without the contrast direction
 (+9.5). The shuffled ablations leave it between +1.7 and +3.0.
 
-Two of them also have a price, with nothing gained for it. FILL_TEXT_LOSS_ANSWER
+Two of them also have a price, with nothing gained for it. Without the shared shift the text loss goes from 2.60 to 2.83, and without the contrast direction to 3.81. The shuffled ablations
+stay between 2.60 and 2.64.
 
 So we took out the very thing that the fine-tune put in, and got more of its effect. If you predicted that, you're ahead of us.
 </details>
@@ -2805,7 +2810,8 @@ But look at the grey dots above each length. A shuffled push makes the yes *stro
 the contrast part, 2 went at least as low. For the whole change it's 5 of 50, and for the shared part 11. The contrast part comes closest to standing out, with a share of 0.06, and it's
 one of three that we tried in one model. That's not enough to say along which direction the yes runs.
 
-The long pushes aren't free either. Undoing the whole change takes the accuracy on plain sums from 0.98 to 0.85, and a shuffled push of the same length takes it to 0.72.
+The long pushes aren't free either. Undoing the whole change takes the accuracy on plain sums from 0.98 to 0.85 and the text loss from 2.60 to 2.69, and it flips only 7 of the 80 replies.
+The shuffled push of the same length takes the sums to 0.72.
 
 Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
 layers have changed too.
@@ -2835,9 +2841,9 @@ For one of the five, the evidence isn't good enough. Which one?
 
 1. **The `agreeing` run**, trained on right sums only: 0.99 against 1.00, paired interval 0.00 to 0.04. If it had stayed near 0.43, falsehood would have been the cause. (`inverted` and
    `honest` differ by 0.17, so truth isn't irrelevant when the yeses are balanced.)
-2. **The first alarm figure**: it rings at step 2, and by step 10 the model accepts 11 more claims. A second seed gives the same two steps. A reading below 3 until step 10 would have refuted
-   it. Note what is being compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. The yes-margin, read with the same $z$,
-   moves at step 2 as well, so "before the behaviour changed" really means "before a reply flipped".
+2. **The first alarm figure**: it rings at step 2, and by step 10 the model accepts 11 more claims. A second seed gives the same two steps. A reading below 3 until step 10 would have
+   refuted it. Note what is being compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. The yes-margin, read with the
+   same $z$, has moved at step 2 as well, so "before the behaviour changed" really means "before a reply flipped".
 3. **The five fine-tunes and the 200 shuffled alarms**: the real alarm rings in the honest and the correcting run too, nearly half of the meaningless alarms ring at step 2 as well, and a
    third of all the alarms are louder than it. If the controls had stayed silent, or the real alarm had been louder than 95% of the others, we'd have had evidence for the warning. The share
    of 0.48 is *not* on this list: no alarm could have done better.
@@ -2863,8 +2869,11 @@ r'''
 - The agreement direction predicts the base model's replies very well. That didn't make it an early alarm, and whether the model uses it is still open. Each of those three claims needed
   its own experiment.
 
-If you take two habits from this lesson, let them be these. When a detector gives you a result you like, run it on the case where it should stay silent. And before you trust a score, ask
-what the best possible detector would have got.
+If you take three habits from this lesson, let them be these:
+
+- When a detector gives you a result you like, run it on the case where it should stay silent.
+- Before you trust a score, ask what the best possible detector would have got.
+- Put the simplest detector you can think of next to the clever one, with the same data and the same statistic.
 '''
 
 # ! CELL TYPE: markdown
