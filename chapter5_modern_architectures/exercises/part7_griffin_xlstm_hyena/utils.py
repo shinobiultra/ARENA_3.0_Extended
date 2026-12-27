@@ -483,3 +483,45 @@ def plot_partner_table(table: dict[tuple[str, str, str], list[float]], guessing:
     axes[0].annotate("attention\nwithout help", (guessing["next door"], 0.0), xytext=(guessing["next door"] + 0.08, 0.2), color=RED, fontsize=8, va="center")
     fig.tight_layout()
     plt.show()
+
+
+def plot_controls(rates: dict[str, dict[str, float]]) -> None:
+    """One row per condition. Left: does the reply speak the language of the state's message or of the list's? Right: whose code does it give?"""
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 0.62 * len(rates) + 1.5), sharey=True)
+    for ax, what, title in ((axes[0], "language", "which message's language?"), (axes[1], "code", "which message's code?")):
+        for y, row in enumerate(rates.values()):
+            from_state, from_list = row[f"{what} of i"], row[f"{what} of j"]
+            for left, share, color in ((0, from_state, VIOLET), (from_state, from_list, YELLOW), (from_state + from_list, 1 - from_state - from_list, GREY)):
+                ax.barh(y, share, left=left, height=0.66, color=color, edgecolor="white", linewidth=1.5)
+                if share > 0.08:
+                    ax.text(left + share / 2, y, f"{share:.0%}", ha="center", va="center", fontsize=9, color=INK if color != VIOLET else "white")
+        ax.set(xlim=(0, 1), yticks=range(len(rates)), yticklabels=list(rates), xticks=[])
+        ax.set_title(title, fontsize=11)
+        ax.tick_params(length=0)
+        ax.spines[:].set_visible(False)
+    axes[0].invert_yaxis()
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in (VIOLET, YELLOW, GREY)]
+    fig.legend(handles, ["message i (its running state goes in)", "message j (its list goes in)", "neither, or both"], loc="lower center", ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    plt.show()
+
+
+def plot_hold_times(times: np.ndarray, layers: Sequence[int], tokens_left: int, word: str) -> None:
+    """Per recurrent layer: what share of its channels loses half of a write at `word` after 1, 2-3, 4-7, ... tokens, or still holds it at the end."""
+    edges = [1, 2, 4, 8]
+    edges += [16] if tokens_left > 16 else []
+    names = [f"{low}" if high == low + 1 else f"{low} to {high - 1}" for low, high in zip(edges, edges[1:])] + [f"{edges[-1]} to {tokens_left}"]
+    shares = [((times >= low) & (times < high)).mean(1) for low, high in zip(edges, [*edges[1:], np.inf])] + [np.isinf(times).mean(1)]
+    shades = plt.get_cmap("Blues")(np.linspace(0.12, 0.62, len(names))).tolist() + [VIOLET]
+    fig, ax = plt.subplots(figsize=(10.5, 0.27 * len(layers) + 1.7))
+    left = np.zeros(len(layers))
+    for share, shade, name in zip(shares, shades, [f"{name} token" + "s" * (name != "1") for name in names] + ["still holds it when the answer starts"]):
+        ax.barh(range(len(layers)), share, left=left, height=0.8, color=shade, edgecolor="white", linewidth=0.8, label=name)
+        left += share
+    ax.set(xlim=(0, 1), xlabel=f'share of the layer\'s channels, by how long a write at "{word}" keeps half its size', yticks=range(len(layers)), yticklabels=[f"layer {i}" for i in layers])
+    ax.invert_yaxis()
+    ax.tick_params(axis="y", length=0, labelsize=8)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, frameon=False, fontsize=9)
+    _clean(ax)
+    fig.tight_layout()
+    plt.show()
