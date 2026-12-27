@@ -5,7 +5,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import core, w56, w57, w58, w59, w60
+from . import bills, core, w56, w57, w58, w59, w60
 
 # W56
 
@@ -357,3 +357,48 @@ def test_the_two_statistics_agree_with_counting():
     assert torch.allclose(ours.sort().values, loop.sort().values.float())
     # What all orders of a bill share can't tell them apart.
     assert (w56.same_bill(bill.float(), wrong, bill) == 0.5).all()
+
+
+def test_a_doubt_of_zero_counts_and_an_unread_total_does_not(monkeypatch):
+    """Qwen3 is often so sure of a right total that its doubt rounds to 0."""
+    count = w60.FEW + 2
+    kept = {
+        "home": {
+            "bills": [[["lamp", 1], ["rug", 2]]] * count,
+            "rows": [[i, order, said, [-0.1]] for i in range(count) for order, said in PAIR],
+        },
+        "others": {
+            "rows": list(range(2 * count)),
+            "a judge": [0.0, 1.5] * (count - 1) + [None] * 2,
+        },
+    }
+    monkeypatch.setattr(bills, "stored", lambda: kept)
+    found = w60.judged_by("a judge")
+    assert (found["bills"], found["score"]) == (count - 1, 1)
+
+
+PAIR = (("01", "3"), ("10", "4"))  # the right total in one order, and a wrong one in the other
+
+
+def test_the_ranking_counts_every_pair_of_customers():
+    generator = torch.Generator().manual_seed(2)
+    doubt = torch.randint(5, (60,), generator=generator).float()
+    said = torch.randint(2, (60,), generator=generator)  # the right total is always 0
+    weight = torch.rand(60, generator=generator)
+    some = bills.Answers(
+        torch.arange(60),
+        torch.full((60,), 2),
+        ((("lamp", 0), ("rug", 0)),) * 60,
+        said,
+        torch.zeros(60, dtype=torch.long),
+        tuple((-x,) for x in doubt.tolist()),
+    )
+    rows = range(60)
+    pairs = [(i, j) for i in rows for j in rows if said[i] and not said[j]]
+    wins = sum(
+        weight[i] * weight[j] * (0.5 * (doubt[i] >= doubt[j]) + 0.5 * (doubt[i] > doubt[j]))
+        for i, j in pairs
+    )
+    assert w59.ranking(some, weight) == pytest.approx(
+        (wins / sum(weight[i] * weight[j] for i, j in pairs)).item(), abs=1e-5
+    )

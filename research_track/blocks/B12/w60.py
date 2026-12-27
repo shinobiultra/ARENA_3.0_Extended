@@ -114,8 +114,9 @@ def judged_by(who: str) -> dict:
     """
     kept = bills.stored()
     doubts, rows = kept["others"][who], kept["home"]["rows"]
-    read = [(i, doubt) for i, doubt in zip(kept["others"]["rows"], doubts, strict=True) if doubt]
-    some = bills.answers(kept["home"], [rows[i] for i, _ in read])
+    pairs = zip(kept["others"]["rows"], doubts, strict=True)
+    read = [(rows[i], doubt) for i, doubt in pairs if doubt is not None]  # 0.0 is a doubt, too
+    some = bills.answers(kept["home"], [row for row, _ in read])
     return verdict(w56.same_bill(torch.tensor([x for _, x in read]), some.wrong, some.bill))
 
 
@@ -469,7 +470,7 @@ print(w60.surest())
 
 mine = [("heater", 2), ("bowl", 81), ("kettle", 22)]  # then type a bill of your own
 print()
-print(w56.every_order(mine, digit_doubts))
+print(w56.every_order(mine, w56.digit_doubts))
 """,
 }
 

@@ -371,10 +371,10 @@ MORE = 1  # right totals with two lines that ring by mistake. Also try 4.
 print(w59.with_false_alarms(rates, MORE))
 """,
     "yours": """
-print(w59.elsewhere(rates, "German"))  # or "a sentence"
+for wording in ("German", "a sentence"):
+    print(w59.elsewhere(rates, wording), end="\\n\\n")
 
 mix = (0.9, 0.05, 0.05)  # customers with two, three and four things
-print()
 print(w59.elsewhere(rates, mix=mix))
 """,
 }

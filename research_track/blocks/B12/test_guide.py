@@ -32,7 +32,6 @@ print(w57.yours(euros_lost, lambda part: 1000 * (part.said > 99 * part.lines) + 
 print(w58.summary(w58.experiment()))
 """,
     "w59": """
-print(w59.elsewhere(rates, "a sentence"))
 print(w59.with_false_alarms(rates, 4))
 """,
     "w60": """
