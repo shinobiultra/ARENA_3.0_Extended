@@ -392,11 +392,11 @@ So *Budapest* lies near *Hungary* in SmolLM2's table of words. Look for the next
 
 **One limit.** SmolLM2's state still does better, but the lead depends on the score. With your cosine for both, it's 92% against 62%. If all words lose their average too, it's 85% against 80%, two countries of 40. One block is enough: after it, the lens finds 82% (longer run below). Whether that block or the next nine looked the capital up, we can't tell.
 
-**So where does the J-lens earn its place?** One word later, and in the top ten only in GPT-2. *the* has the same vector after every country, so there the name's vector can't find anything. (From a run of about 15 minutes: `python -m research_track.blocks.B06.w27_models`.)
+**So where does the J-lens earn its place?** One word later, it gains the most over the logit lens in GPT-2. *the* has the same vector after every country, so there the name's vector can't find anything. (From a run of about 15 minutes: `python -m research_track.blocks.B06.w27_models`.)
 
 | Top ten, always with the lens's own score | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
-| At the country: the name's vector | 93% | 50% | 78% |
+| At the country: the name's vector, logit lens | 93% | 50% | 78% |
 | At the country: J-lens | 89% | 90% | 64% |
 | One word later: logit lens | 2% | 0% | 0% |
 | One word later: J-lens | 37% | 2% | 9% |
@@ -562,6 +562,8 @@ Return the lens's score, the lucky scores as one tensor, and the fraction of dra
 
 `torch.randperm(n)` puts the numbers 0 to n − 1 in a random order. Does one draw need one of these orders, or one for each layer? Which choice turns five layers into five new tries?
 
+Writing your own shuffle? Suppose you visit each of three slots in turn and swap it with a slot chosen at random from all three. That gives 3 × 3 × 3 = 27 equally likely paths. Can you divide those evenly among the six possible orders?
+
 </details>
 
 ```bash
@@ -582,7 +584,7 @@ python -m research_track.blocks.B06.w28b
 
 Before reading, we subtract the average state of the *other* half of the countries. That split could be lucky, too. In 98 of 100 splits the top-ten score is above the 95th percentile of its lucky scores, the score for first place in only 14.
 
-**The country, or only its region?** Exchange the capitals only within four regions, such as Europe. By luck, SmolLM2 still gets 60%. GPT-2, with nine depths, rises from 44% to about 80%. So its top ten mostly shows the region. First place shows the country: 98%, against 22% by luck.
+**The country, or only its region?** We also exchange capitals only within each of four regions, using our own draws. By luck, SmolLM2 gets 60% at five depths and 81% at nine. At nine depths, GPT-2's average rises from 44% to 81%. So knowing the region gets you a long way. But GPT-2 gets 46 of 46 with the right capitals, and none of our 1,000 regional exchanges matches it. First place shows the difference even more clearly. GPT-2 gets 98%, against 22% by luck.
 
 **Every lens has its own luck.** With nine depths, SmolLM2's logit lens gets 75% by luck and its J-lens 54%. (From a run of about 22 minutes: `python -m research_track.blocks.B06.w28_models`.)
 
@@ -741,15 +743,15 @@ w29.try_sentences("Emma left the drink in the office today.")
 
 <details><summary>Answer</summary>
 
-**No.** After *Emma left the drink in the office by accident.*, it says *hospital*. A **linear probe**, one matrix that goes straight from the vector to a list of places, shows why:
+**No.** After *Emma left the drink in the office by accident.*, it says *hospital*. Could a **linear probe** still find the place? It uses one matrix to go straight from the vector to a list of places.
 
 | Names the right place | *today* | *by accident* | Place in front |
 |:--|--:|--:|--:|
 | Reader | 28% | 6% | 7% |
 | Probe, trained on the reader's sentences | 34% | 17% | 7% |
-| Probe, trained on 1,000 such sentences | 100% | 100% | 100% |
+| Separate probe for each pattern, 1,000 training examples each | 100% | 100% | 100% |
 
-**The place is in the vector, but in a direction that neither the reader nor the first probe has learned.** (The probes have it easier. They choose from a list of places, the reader from all its words.)
+**A separate probe for each pattern gets 200 of 200 new sentences right.** So we can read the place out of the vector with a linear probe in each pattern. We still don't know why the first probe and the reader transfer so poorly. The probes have it easier, too. They choose from 38 places, the reader from all its words.
 
 </details>
 
@@ -972,11 +974,11 @@ The reader never says *unknown*. For 79% of these sentences without a place it s
 | *By accident, Emma left the drink.* | 8 | no | 94% |
 | *Emma visited the office.* | 5 | yes | 0% |
 
-The last two do, and the reader isn't counting.
+The last two do. Counting tokens alone can't explain these answers. The reader might still use length as one clue.
 
 </details>
 
-**After *by accident*, is *unknown* gone or only too quiet?** Give your function the reader's probability of *unknown* as the confidence, and count "no place is named" as right. It chooses a cut-off on the same 1,920 sentences. What will it catch?
+**After *by accident*, is *unknown* gone or only too quiet?** This time every sentence can get a warning. We give your function the reader's probability of *unknown* as the confidence, and count "no place is named" as right. It chooses a cut-off on the same 1,920 sentences. What will it catch?
 
 ```python
 show_more(w30)
@@ -984,9 +986,9 @@ show_more(w30)
 
 <details><summary>Answer</summary>
 
-**Only too quiet.** The cut-off is about 2 in a billion. It catches 98% of the sentences without a place, and only 4% of those with one. That's not just length: *Late last night Emma left the drink by accident.* is as long as those with a place, and 76% are caught.
+**Only too quiet.** The cut-off is about 2.32 in a billion. It catches 98% of the sentences without a place, and only 4% of those with one. That's not just length: *Late last night Emma left the drink by accident.* is as long as those with a place, and 76% are caught.
 
-But it doesn't know what a place is. It also catches 86% of sentences like *Emma visited the office by accident.*, and only 7% of those with *the drink and the lamp*. After *for her sister*, it catches 28%.
+But the warning fails on other ways of naming a place. It also catches 86% of sentences like *Emma visited the office by accident.*, and only 7% of those with *the drink and the lamp*. After *for her sister*, it catches 28%.
 
 </details>
 
@@ -1016,7 +1018,9 @@ Then we test both on 240 sentences that end in *in the rain*, which neither has 
 - `confidence`, `correct` and `answered` mean the same as in the first exercise, now with shape `[reader, sentence]`. The old reader comes first, and both saw the same sentences. Remember that *unknown* isn't an answer.
 - `counts` is a list of numbers of answers, such as `[24, 60, 120]`.
 
-For each number in `counts`, take that many of the reader's surest answers. What share of them is wrong? **The control is your decision:** the share that would be wrong at this count if the reader's confidence said nothing about which of its answers are right. Return both in the shape `[reader, 2, count]`, the control second. If a reader has fewer answers than that, put `nan` in both places.
+For each number in `counts`, take that many of the reader's surest answers. Keep sentence order for ties. An exact count can split a tie. What share of those answers is wrong?
+
+**How you find the control is your decision.** What share would you expect to be wrong at this count if confidence said nothing about which answers are right? You can work it out or average over many draws. Return both in the shape `[reader, 2, count]`, the control second. If a reader has fewer answers than that, put `nan` in both places.
 
 **Make a prediction first:** both readers give their 24 surest answers. Is the new one wrong less often after *today*? After *in the rain*?
 
@@ -1066,7 +1070,7 @@ show_more(w30b)
 
 <details><summary>Answer</summary>
 
-No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. Whatever threshold you try, at least 98% of the given answers are wrong. Only silence keeps the promise.
+No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. Whatever threshold you try on the top answer's confidence, at least 98% of the given answers are wrong. Only silence keeps the promise.
 
 </details>
 
@@ -1102,14 +1106,14 @@ Here is one claim from each week. Four of them say what we measured, and one say
 | W27 | SmolLM2's state after ten blocks doesn't hold the capital. |
 | W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten when only capitals compete. That's more than luck. |
 | W29 | GPT-2's reader names the place right before the full stop, not the one where it happened. |
-| W30 | After *by accident*, no threshold could have saved the answers of GPT-2's old reader. |
+| W30 | After *by accident*, no threshold on the top answer's confidence could have saved the answers of GPT-2's old reader. |
 
 | Experiment | Rival |
 |:--|:--|
 | **a.** Two places in one sentence, in both orders | **1.** The sum does just as well with the wrong donor's list |
 | **b.** Every threshold, tried on the test sentences themselves | **2.** With several layers to try, something always hits |
 | **c.** The country's own word vector, with no block and no lens | **3.** The reader is lost after a new kind of sentence |
-| **d.** Two added word lists, against a stranger's list | **4.** The state holds it, too |
+| **d.** The sum with the right donor's list and with a stranger's | **4.** The state holds it, too |
 | **e.** The capitals exchanged between the countries | **5.** We only chose a bad threshold |
 
 **Your move.** For each claim, pick the experiment behind it and its strongest rival. Write down one result that would have made you drop the claim. Then find the claim that says too much, and rewrite it so that its experiment carries it.
@@ -1118,17 +1122,17 @@ Here is one claim from each week. Four of them say what we measured, and one say
 
 | Week | Experiment | Rival | You'd drop the claim if … |
 |:--|:--|:--|:--|
-| W26 | d | 1 | with every word allowed, the sum's 30 of 36 were matched by a stranger's list (0), or by the donor's list alone (0 after subtraction) |
+| W26 | d | 1 | the sum with a stranger's list matched or beat the sum with the right list (0 of 36 against 30 with every word allowed) |
 | W27 | c | 4 | – |
 | W28 | e | 2 | many of the 1,000 exchanges got 33 capitals or more (3 did) |
 | W29 | a | 3 | the reader mostly named neither place, as in Qwen2.5 |
-| W30 | b | 5 | some threshold left at most 10% of the given answers wrong |
+| W30 | b | 5 | some threshold on the top answer's confidence let answers through with at most 10% wrong |
 
 **W27 says too much.** *Budapest* already lies near *Hungary* in the table of words. That takes away our evidence that the state held the capital. It doesn't show that the state lacked it. No result of this experiment could rule out the fourth rival. What it does carry: "For most countries, the name's own vector finds the capital, so a hit there doesn't show that the state held it." You'd drop *that* if the vector found only a few.
 
 When a good score falls, it's tempting to claim the opposite. Usually you know less than before, not something else.
 
-A reader that fails doesn't settle it, either. In W29's second exercise, a probe with the same training found what the reader missed. In W30, *unknown* was only too quiet. Check both, on a new kind of sentence.
+A reader that fails doesn't settle it, either. In W29's second exercise, a probe trained on the same sentences found what the reader missed. In W30, *unknown* was only too quiet. Check both, on a new kind of sentence.
 
 </details>
 

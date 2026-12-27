@@ -222,13 +222,66 @@ def test_only_a_reader_of_the_country_loses_within_a_region():
     own = torch.eye(len(names), dtype=torch.bool)
     for knows, everywhere, nearby in ((near, near, 1.0), (own, own, len(w28b.REGIONS) / 46)):
         ranks = (~knows).long().expand(3, -1, -1)
-        found = w28b.within_regions(w28b.luck, w28.recall, ranks, 1, names, 400)
+        found = w28b.within_regions(ranks, 1, names, 400)
         torch.manual_seed(0)
         _, lucky, _ = w28b.luck(ranks, partial(w28.recall, k=1), 400)
         assert found["score"] == pytest.approx(100)
         assert found["luck, average"] == pytest.approx(100 * nearby, abs=2)
         assert found["share of lucky scores as high"] == float(nearby == 1)
         assert lucky.mean().item() == pytest.approx(everywhere.float().mean().item(), abs=0.02)
+
+
+def test_regional_exchanges_keep_the_same_assignment_across_depths():
+    # France and Italy trade ranks at the second depth. Canada always keeps its capital.
+    ranks = torch.tensor([[[0, 1, 2], [1, 0, 2], [1, 2, 0]], [[1, 0, 2], [0, 1, 2], [1, 2, 0]]])
+    state = torch.random.get_rng_state()
+    case = w28b.within_regions(ranks, 1, ["France", "Italy", "Canada"], 1001)
+    assert case["score"] == case["luck, average"] == case["luck, 95th percentile"] == 100
+    assert case["lucky scores as high"] == 1001
+    assert torch.equal(state, torch.random.get_rng_state())
+
+
+def test_regional_draws_are_joint_even_if_the_learner_returns_sorted_scores(monkeypatch):
+    # Four pairs, each independently correct with probability 1/2. All eight capitals
+    # are correct with probability 1/16. Matching each region's best draw gives ~1/2.
+    names = [name for region in w28b.REGIONS.values() for name in region.split()[:2]]
+    ids = torch.arange(len(names))
+    ranks = (ids[:, None] - ids).remainder(len(ids))[None]
+
+    def ordered(ranks, rule, draws):
+        score, scores, tail = w28b.luck(ranks, rule, draws)
+        return score, scores.sort().values, tail
+
+    class Model:
+        @staticmethod
+        def at_depth(share):
+            return round(12 * share)
+
+    class Countries:
+        pairs = dict.fromkeys(names)
+        capitals = ids
+
+        def __init__(self, model):
+            pass
+
+        def states(self, sentence):
+            return torch.zeros(13, len(names), 1)
+
+    monkeypatch.setattr(w28b.decoders, "load", lambda name: Model())
+    monkeypatch.setattr(w28b, "Countries", Countries)
+    monkeypatch.setattr(w28b, "all_places", lambda *args: ranks.expand(9, -1, -1))
+    monkeypatch.setattr(w28b, "K", 2)
+    w28b.check(ordered)
+
+    def regional(fn):
+        result = w28b.experiment(luck=fn, models=["toy"], other_halves=False)
+        return result["models"]["toy"][w28b.NEARBY]
+
+    found = regional(ordered)
+    assert found == regional(w28b.luck)
+    first = found["logit lens, nine depths, top 1"]
+    assert first["score"] == 100
+    assert first["share of lucky scores as high"] == pytest.approx(1 / 16, abs=0.025)
 
 
 def test_the_wrong_version_turns_copies_into_new_tries():
@@ -291,7 +344,11 @@ def test_guide_quotes_the_saved_result():
     luck = [percent(wide["SmolLM2"]["nine depths"][lens]["luck, average"]) for lens in LENSES]
     near_gpt, near_smol = (row[w28b.NEARBY] for row in result["models"].values())
     near_ten, near_first = (near_gpt[f"logit lens, nine depths, top {k}"] for k in (10, 1))
-    assert near_ten["score"] == nine["score"]
+    assert near_ten["score"] == nine["score"] == 100
+    assert near_ten["share of lucky scores as high"] == 0
+    five = near_smol[w28b.logit_case(w28b.HALF, 10)]
+    all_depths = near_smol["logit lens, nine depths, top 10"]
+    countries = result["models"]["GPT-2"]["countries"]
     quotes = [
         f"in the top ten for {percent(ten['score'])} of the countries",
         f"it comes first for {percent(one['score'])}",
@@ -318,9 +375,14 @@ def test_guide_quotes_the_saved_result():
             )
         ),
         "logit lens gets {} by luck and its J-lens {}".format(*luck),
-        f"SmolLM2 still gets {percent(near_smol[w28b.logit_case(w28b.HALF, 10)]['luck, average'])}",
-        f"rises from {percent(nine['luck, average'])} to about 80%",
-        f"the country: {percent(near_first['score'])}, against {percent(near_first['luck, average'])}",
+        (
+            f"SmolLM2 gets {percent(five['luck, average'])} at five depths "
+            f"and {percent(all_depths['luck, average'])} at nine"
+        ),
+        f"rises from {percent(nine['luck, average'])} to {percent(near_ten['luck, average'])}",
+        f"GPT-2 gets {countries} of {countries} with the right capitals",
+        f"none of our {result['exchanges']:,} regional exchanges matches it",
+        f"GPT-2 gets {percent(near_first['score'])}, against {percent(near_first['luck, average'])}",
     ]
     assert len(w28b.REGIONS) == 4 and near_ten["luck, average"] == pytest.approx(80, abs=2)
     assert not [quote for quote in quotes if quote not in text]

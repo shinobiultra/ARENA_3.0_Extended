@@ -566,8 +566,8 @@ def more(result: dict) -> str:
     """What the guide asks about later: the reader's own probability of *unknown* as a warning."""
     found = result["unknown as a warning"]
     lines = [
-        f"Warn where the probability of *unknown* is at least {float(found['cut-off']):.1e}, chosen on",
-        "the same sentences as the threshold",
+        f"Warn when the probability of *unknown* reaches the cut-off (about {float(found['cut-off']):.3g}).",
+        "We chose it on the same sentences as the answer threshold.",
         f"  {'':<22}{'no place named: says unknown':>30}{'gets a warning':>24}{'place named: warning':>30}",
     ]
 
@@ -739,6 +739,11 @@ def check(function: Choose) -> None:
     assert abs(close - 0.8102) < 5e-5, (
         "Use each confidence as it is, without rounding. Here 0.8102 is right and 0.8101 is wrong, "
         f"so the threshold is 0.8102. Yours is {close:.4f}."
+    )
+    tiny = ask([3.17e-9, 1.61e-9], "yn", "yy", 0.1)
+    assert torch.tensor(tiny) == torch.tensor(3.17e-9), (
+        "Keep tiny probabilities at their original precision. Here only the first answer is "
+        f"right. Its confidence is 3.17e-9, but your threshold was {tiny:.6g}."
     )
     same(
         ask([0.99 - 0.01 * i for i in range(11)], "y" * 11, "y" * 11, 0.1),

@@ -236,8 +236,8 @@ class Study:
     def probes(self) -> dict:
         """Is the place in the vector where the reader misses it?
 
-        One linear probe learns from the reader's own sentences, so it had the same chance. The
-        others learn from sentences like the ones we ask about.
+        One linear probe learns from the reader's own sentences. Each of the other probes
+        learns from one of the new sentence patterns. All probes choose among 38 places.
         """
 
         def fit(template: str, facts: list[vr.Facts], extra: str = "") -> Probe:
@@ -477,7 +477,7 @@ def check(function: SwapTest) -> None:
     asked: list[dict] = []
     skipped: list[dict] = []
 
-    def share(answer: Callable[[dict], str], slot: str) -> float:
+    def share(answer: Callable[[dict], str], slot: str, originals: list[dict] = sentences) -> float:
         """Run the test on a pretend reader whose answer is easy to predict."""
 
         def ask(sentences: list[dict]) -> list[str]:
@@ -486,9 +486,9 @@ def check(function: SwapTest) -> None:
                 asked.append(dict(sentence))
             return [answer(sentence) for sentence in sentences]
 
-        given = [dict(sentence) for sentence in sentences]
+        given = [dict(sentence) for sentence in originals]
         found = function(ask, given, slot)
-        assert given == sentences, (
+        assert given == originals, (
             "Your function changed the sentences it was given. Build new ones instead."
         )
         assert not isinstance(found, (list, tuple)), "Return one number, not one per sentence."
@@ -534,6 +534,17 @@ def check(function: SwapTest) -> None:
     assert not skipped, (
         "Ask about the sentences as they are, too. Those are the answers before the swap."
     )
+    # These two sentences differ only in place. Each is the other's only possible swap.
+    asked.clear()
+    pair = sentences[:2]
+    changed = share(lambda row: row["place"], "place", pair)
+    assert len(asked) == 4 and all(asked.count(row) == 2 for row in pair), (
+        "Ask once for each original and each swap, even when a swap recreates an original. "
+        "These two sentences trade places, so each must reach the reader twice."
+    )
+
+    assert changed == 1, "The reader names each new place. Both answers should change."
+
     # Each of these readers names the swapped word in some sentences and never moves in the rest.
     for slot, other, words in (
         ("person", "thing", ("hat",)),

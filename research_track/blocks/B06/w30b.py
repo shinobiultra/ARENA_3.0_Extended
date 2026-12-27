@@ -36,14 +36,14 @@ def wrong_in_top(
     first three inputs have the shape `[reader, sentence]`. `answered` is False where a reader says
     *unknown*, which doesn't count as an answer, and `correct` is True where it is right. For each
     number in `counts`, let every reader give only that many answers, the ones it is most confident
-    of. What share of them is wrong? The control is your decision: the share that would be wrong at
-    this count if the reader's confidence said nothing about which of its answers are right. Return
+    of. Keep sentence order for ties. What share of those answers is wrong? For the control, find
+    the expected share wrong if confidence said nothing about which answers are right. Return
     `[reader, 2, count]`, with the control second, and `nan` in both places wherever a reader
     doesn't have that many answers.
     """
     found = torch.full((len(confidence), 2, len(counts)), torch.nan)
     for reader, given in enumerate(answered):
-        order = confidence[reader, given].argsort(descending=True)
+        order = confidence[reader, given].argsort(descending=True, stable=True)
         wrong = (~correct[reader, given])[order].float()
         for column, count in enumerate(counts):
             if count <= len(wrong):
@@ -113,7 +113,7 @@ def compare(test: Test, said: dict[str, w30.Panel]) -> dict:
 def every_threshold(panel: w30.Panel) -> dict:
     """Try all thresholds on the test sentences themselves. No threshold could be chosen better."""
     confidence, correct = (x[panel.answered] for x in (panel.confidence, panel.correct))
-    hits = correct[confidence.argsort(descending=True)].tolist()
+    hits = correct[confidence.argsort(descending=True, stable=True)].tolist()
     shares = [(~correct[confidence >= threshold]).float().mean().item() for threshold in confidence]
     best = w30.choose_threshold(panel.confidence, panel.correct, panel.answered, w30.RISK)
     return {
@@ -135,7 +135,7 @@ def surest(panel: w30.Panel, count: int = 3) -> list[dict]:
             "truth": panel.truth[i],
             "confidence": panel.confidence[i].item(),
         }
-        for i in confidence.argsort(descending=True)[:count].tolist()
+        for i in confidence.argsort(descending=True, stable=True)[:count].tolist()
     ]
 
 
@@ -346,6 +346,16 @@ def check(function: Test) -> None:
         "Keep the order of `counts`. Here it is [2, 1].",
     )
     check_control(ask)
+    # A threshold would keep a whole tie together. An exact count can split it.
+    for tied in (2, 20):
+        sure = [[0.9] * tied + [0.2]]
+        found = ask(sure, ["y" + "n" * (tied - 1) + "y"], ["y" * (tied + 1)], [1, 2])
+        same(
+            found[0, SURE],
+            [0, 0.5],
+            "Keep sentence order for ties. Of the equally confident answers, only the first "
+            "is right. Try stable=True when sorting.",
+        )
 
 
 def check_control(ask: Callable[..., Tensor]) -> None:
@@ -425,7 +435,7 @@ def broken_wrong_in_top(confidence, correct, answered, counts):
     # Sort everything the reader says by its confidence, and take the first ones.
     found = torch.full((len(confidence), 2, len(counts)), float("nan"))
     for reader in range(len(confidence)):
-        order = confidence[reader].argsort(descending=True)
+        order = confidence[reader].argsort(descending=True, stable=True)
         wrong = (~correct[reader, order]).float()
         for column, count in enumerate(counts):
             found[reader, 0, column] = wrong[:count].mean()

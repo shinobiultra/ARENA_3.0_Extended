@@ -236,7 +236,10 @@ def test_guide_quotes_the_saved_result():
         f"it's {rate(smol[w27b.STATE_BY_COSINE])} against {rate(smol[w27b.NO_LENS])}",
         f"it's {rate(smol[w27b.STATE_WORDS_TOO])} against {rate(smol[w27b.WORDS_TOO])}, two countries",
         f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])} (longer run below)",
-        table("At the country: the name's vector", [row[w27_models.LOGIT] for row in alone]),
+        table(
+            "At the country: the name's vector, logit lens",
+            [row[w27_models.LOGIT] for row in alone],
+        ),
         table("At the country: J-lens", [row["J-lens"] for row in at_country]),
         table("One word later: logit lens", [row["logit lens"] for row in later]),
         table("One word later: J-lens", [row["J-lens"] for row in later]),

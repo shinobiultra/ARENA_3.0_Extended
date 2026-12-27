@@ -30,7 +30,7 @@ def broken():
 def with_the_unknowns_last(confidence, correct, answered, counts):
     """No loop over readers: sort all of them at once and count along the rows."""
     score = torch.where(answered, confidence.double(), -1.0)
-    order = score.argsort(dim=1, descending=True)
+    order = score.argsort(dim=1, descending=True, stable=True)
     wrong = (~correct & answered).gather(1, order).double()
     counts = torch.tensor(counts)
     enough = answered.sum(1)[:, None] >= counts
@@ -86,6 +86,24 @@ def shuffled_confidence(confidence, wrong, count):
 def test_check_accepts_correct_answers(answer, seed):
     torch.manual_seed(seed)
     w30b.check(answer)
+
+
+@pytest.mark.parametrize("tied", [2, 20])
+def test_tied_answers_keep_sentence_order_in_every_display(tied):
+    panel = w30.Panel(
+        [f" {i}." for i in range(tied)],
+        ["park", "office"] + ["park"] * (tied - 2),
+        ["office"] * tied,
+        torch.full((tied,), 0.9),
+    )
+    assert [row["sentence"] for row in w30b.surest(panel, 2)] == ["0.", "1."]
+    found = w30b.every_threshold(panel)
+    assert found["wrong before the first right one"] == 1
+    assert found["lowest share wrong"] == pytest.approx((tied - 1) / tied)
+
+
+def reversed_ties(confidence, correct, answered, counts):
+    return w30b.wrong_in_top(confidence.flip(1), correct.flip(1), answered.flip(1), counts)
 
 
 def share_of_right_answers(*inputs):
@@ -150,6 +168,7 @@ def test_the_solution_needs_only_what_the_notebook_imports():
     [
         (broken(), '"unknown" is not an answer'),
         (share_of_right_answers, "share of right answers"),
+        (reversed_ties, "sentence order"),
         (least_sure_first, "least sure of"),
         (fills_up, "can't give four"),
         (one_order_for_all, "ordered by its own confidence"),
