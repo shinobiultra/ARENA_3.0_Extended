@@ -175,7 +175,9 @@ class Answers:
     def show(self, row: int) -> str:
         sure = 100 * torch.exp(-self.doubt[row]).item()
         verdict = f"wrong, it is {self.right[row]}" if self.wrong[row] else "right"
-        return f"{written(self.asked[row])}\nTotal: {self.said[row]}   ({sure:.0f}% sure, {verdict})"
+        return (
+            f"{written(self.asked[row])}\nTotal: {self.said[row]}   ({sure:.0f}% sure, {verdict})"
+        )
 
 
 @lru_cache(maxsize=1)

@@ -1,327 +1,806 @@
 # What would you defend?
 
-A labeler calls a foreground cup correctly whenever the background agrees. Keep the foreground fixed and change only
-the background cue. The labeler can change its answer even though the foreground never moved. Across five weeks,
-you'll narrow the claim, design an alert, trade sensor reads against errors, change the scoring task, and defend what
-survives a blind comparison.
+Take one claim that sounds harmless: *Qwen knows when its total is wrong.* In these five weeks you'll narrow it, turn it into a decision, make it cheap, carry it to other customers, and defend what's left against an examiner who wants it to fall.
 
-This study uses generated sensor values. Every scene has a foreground cup label, one occlusion flag, and four
-noisy local views. Its two twins share all of those values. Only the background cup indicator changes. A fitted
-legacy labeler reads the nearest view and the background cue. A fixed comparator averages the four local views.
-An independent judgment of the foreground supplies the event label. There are no images, learned vision model,
-translated prompts or measured reviewer outcomes in this study.
+| Week | What you'll do |
+|:--|:--|
+| W56 | Find the rival explanation, and write the test that separates the two |
+| W57 | Turn the claim into an alarm for somebody with little time, and count euros instead of mistakes |
+| W58 | Store the model in fewer bits, and find out which of your tests notices when it breaks |
+| W59 | Send the alarm to other customers without touching its cut-off |
+| W60 | Answer the examiner, then attack the claim yourself |
 
-From the repository root, use the existing course environment with Python and NumPy. Each command runs locally in
-under a second on one CPU thread in the reference environment. Allow 20–30 minutes per week to predict, run and
-interpret the result. The seed-12 run uses 320 fitting scenes, 400 separate cutoff-calibration scenes, 160 test
-scenes and 32 separate transfer scenes. The independent unit is the scene, with both twins kept together. W56–58
-and W60 reuse the same test scenes, so the four weeks are different comparisons within one study. Use fresh scenes
-to evaluate a threshold or feature choice you make after seeing these results.
+[Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) is a small chat model. We give it short bills with two to four things on them, at whole prices from 2 to 99 euros. It answers with the total and nothing else. Four things to know before you start:
+
+- **The calculator.** We can add up every bill ourselves, so we always know which totals are wrong. That's why we use bills. A real alarm would have no calculator, and here we can check the alarm.
+- **Doubt.** Qwen gives each digit a probability, and one more to stopping after the last digit. Multiply them, and you have how sure it was of the whole total. **Doubt** is minus the logarithm of that. A total that Qwen is 100% sure of has a doubt of 0, 50% is a doubt of 0.7, and 10% is 2.3. It costs nothing extra: Qwen works it out while it writes.
+- **Two orders.** Turn the lines around, and the right total stays the same. Qwen's answer often doesn't. That gives us a right and a wrong total for the very same things at the very same prices.
+- **How good Qwen is.** With two lines it gets ⟦r2⟧ of the totals right, with three ⟦r3⟧ and with four ⟦r4⟧. ⟦Over all⟧
+
+Every choice, such as a cut-off, is made on 1,500 *practice* bills. The results come from 1,800 other bills, the ones *at home*. Ranges in brackets are 95% intervals over bills. They say nothing about other prompts, other prices or other models.
+
+Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. Two weeks run the model itself: W56 for a few seconds, and W58 for about ⟦n⟧ minutes on a CPU or ⟦n⟧ seconds on a GPU. That takes ⟦4⟧ GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
 
 ```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
+```
+
+To ask the models everything again, run [collect.py](collect.py). It takes about ⟦n⟧ minutes on a GPU.
+
+After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a **toy model** that needs only NumPy and a second. A small labeler has to say whether there's a cup at the front of a scene. For each of 160 generated scenes it sees one reading of the front and a cue from the background. Each scene comes as two *twins* with the same front. In one the background agrees with it, and in the other it says the opposite.
+
+```bash
 python -m research_track.blocks.B12.followup --week W56
 ```
 
-Change the week in the command as you progress. The [small weekly comparisons](../../README.md) introduce each
-decision, and the [qualifying exam](../../guides/viva.md) gives related worked calculations. Keep one experiment note.
+## W56 · Does it doubt its mistakes, or only its hard bills?
 
-## W56 · Reread for a failed prediction
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on the two exercises.
+> ```
 
-The fitting set makes the background agree with the foreground on about 97.5% of scenes. The proposed conclusion
-is “the labeler localizes foreground cups.” A rival explanation is that background co-occurrence predicts the label
-on the original examples. The test twins keep the foreground target and its local readings fixed while reversing
-the background indicator.
+Let Qwen add up the same bill twice. Only the order of the lines changes.
 
-Fit the same L2-regularized logistic loss from three starting weights. Stop at 40, 200 and 1,000 updates on
-the same fitting scenes. Alongside test accuracy, record the norm of the **training** gradient at each stop.
+```bash
+python -m research_track.blocks.B12.w56 --ask
+```
 
-**Make a prediction first.** Which checkpoint will show the widest gap in changed-context accuracy
-between the three starts? Will any reader reach 80% on the background-swapped twins at 1,000 updates?
+<!-- run: w56-ask -->
+Same things, same prices, two totals. At least one of them is wrong. Qwen also says how sure it was. Does it know which one?
+
+We took the first bill with three lines in our file that Qwen gets right in only one of its orders. We didn't look at how sure it was.
+
+Now type a bill of your own. Qwen adds it up in every order.
+
+<!-- run: w56-own-bill -->
+Take any wrong total and any right one, and the wrong one usually has more doubt. We liked that, and made a claim: **Qwen knows when its total is wrong.**
+
+There's a rival, though. Long bills are hard. A model could doubt every long bill, and know nothing about this one total. In a mixed pile of bills, both stories predict more doubt for the wrong totals. To tell them apart, you need a test on which they disagree.
+
+So compare a wrong total with a right total *of the same bill*. If Qwen only doubts hard bills, it has to guess here.
+
+**Your move.** Write `same_bill(doubt, wrong, bill)`. All three have one entry per total.
+
+- `doubt` is how much Qwen doubted the total.
+- `wrong` is true if the calculator disagrees with it.
+- `bill` is the number of the bill. The same number means the same lines in another order.
+
+For each bill, compare every wrong total with every right one. The wrong one wins if it has more doubt, and a tie is half a win. Return the share of wins, one number per bill. Leave out the bills whose totals are all right or all wrong.
+
+Why one number per bill? Six orders can give you nine pairs, and it's still one bill.
+
+<!-- write: same_bill -->
+<details><summary>Hint</summary>
+
+If `a` and `b` are lists of numbers, `a[:, None] - b[None, :]` is a table with the difference of every pair.
+
+</details>
+
+**Make a prediction first:** a score that says nothing picks out the wrong total in 50 of 100 pairs, and a calculator in all 100. This is what we wrote down on 27 December 2026 at 09:27, before our first run:
+
+> It still knows when I take the length away: put the same items in two orders, one that Qwen gets right and one that it gets wrong. The wrong one has the lower probability in at least 80% of these pairs.
+
+What's your number? Three others take the same test. **Counting the lines** is the rival in its purest form. **Asking it** means that we show Qwen its total and ask *Is this total right? Answer Yes or No*. The **probe** is a linear readout of Qwen's state just before the first digit, fitted on the practice bills to spot wrong totals.
+
+```bash
+python -m research_track.blocks.B12.w56
+```
+
+<!-- run: w56-test -->
+<details><summary>Help - how should I interpret this?</summary>
+
+![How often each score picks out the wrong total, for any two bills and for the same bill](figures/W56.png)
+
+On the same bill, Qwen's doubt picks out the wrong total in ⟦65⟧ of 100 pairs [⟦62, 68⟧]. That's better than a coin flip, so it isn't only about length. But we had promised at least 80, and that's wrong.
+
+Why did the claim look so good before? Count the lines, and you already pick out the wrong total in ⟦80⟧ of 100 pairs from different bills. Qwen's doubt gets ⟦87⟧. Most of what impressed us was *long bills are hard*. On the same bill, counting the lines gets exactly 50. That's no result. We built the test so that it has to.
+
+The probe loses in the same way, from ⟦85⟧ to ⟦61⟧. ⟦It reads Qwen's state before the first digit, so it says how hard the bill looks, not how the answer went.⟧
+
+And asking it? ⟦37⟧ on any two bills looks worse than guessing. It means that the answer points the wrong way: turned upside down, it's ⟦63⟧. Qwen says *Yes, this total is right* more often to the long bills, where it's more often wrong. On the same bill nothing is left of that, either way up (⟦51⟧).
+
+</details>
+
+### Was 80 ever possible?
+
+Imagine a perfectly honest Qwen. Of all the totals that it's 70% sure of, exactly 70% are right. What would it get on your test?
+
+You can find out without asking it anything. Keep the doubts from our run, forget which totals were wrong, and roll the dice again.
+
+**Your move.** Write `honest_world(doubt, seed)`. A total that Qwen gave a probability of 70% should be wrong three times out of ten. Doubt is minus the logarithm of that probability. Return true for every total that is wrong in this world.
+
+<!-- write: honest_world -->
+<details><summary>Hint</summary>
+
+`torch.rand` gives you a number between 0 and 1 for each total. How often is it larger than 0.7?
+
+</details>
+
+**Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill? Is either of them 100?
+
+```bash
+python -m research_track.blocks.B12.w56 --honest
+```
+
+<!-- run: w56-honest -->
+<details><summary>Help - what does this say about our forecast?</summary>
+
+On any two bills, an honest Qwen gets ⟦84⟧, and the real one does a little better. On the same bill it gets ⟦72⟧. Its doubts about two orders of one bill are often close together, and then the dice decide. So 80 was never possible with doubts like these. We had blamed Qwen for missing a mark that an honest model would miss, too.
+
+This isn't a limit for every score. A calculator has better doubts and gets 100. And you can only work it out once you have the doubts. But a first small run is enough for that, and we should have done it *before* we wrote "at least 80".
+
+**Don't read too much into the gap between ⟦65⟧ and ⟦72⟧.** Your dice throw for every order separately, so in some worlds one bill has two different right totals. Look at the first bill again: Qwen was ⟦49%⟧ sure of one total and ⟦68%⟧ sure of the other. That's ⟦117%⟧ together, so it can't be honest about both. The last row of the table throws the dice of a bill again until at most one total is right. Now the honest Qwen gets ⟦66⟧ on the same bill, and the gap is gone. We believed in it for a whole morning.
+
+**Rewrite the claim.** What would you take back, and what would you keep? Ours: *When Qwen adds up a short bill, a wrong total has more doubt than a right total of the same bill in ⟦65⟧ of 100 pairs.* We take back "at least 80", and the word "knows" is on thin ice.
+
+**Break it.** This version asks whether the wrong total has *at least as much* doubt as the right one. That sounds like the same thing. Which row of the table changes most?
+
+<!-- run: w56-broken -->
+<details><summary>Help - what should I see?</summary>
+
+Counting the lines jumps from 50 to 100 on the same bill. All orders of a bill have the same number of lines, so every pair is a tie, and now every tie is a win. Qwen's doubt hardly moves, because it almost never ties. So you'd conclude that counting the lines is a perfect alarm.
+
+That's what the row is for. Always run a score that can't know the answer. If it doesn't get 50, your test is broken.
+
+</details>
+
+**Try it yourself.** You don't have to use the whole total. Is Qwen's doubt about the last digit alone a better sign, or its doubt about the first?
+
+<!-- run: w56-yours -->
+<details><summary>What we got</summary>
+
+⟦The last digit alone gets 66 on the same bill, as good as the whole total, and the first digit 55. On any two bills it's 83 and 74. Qwen's own mistakes are often in the last digits, [..]. Keep the two in mind for W57.⟧
+
+</details>
+
+### Bonus · The same question in the toy model
+
+In the fitting scenes, the background agrees with the front about 97.5% of the time. The first claim was "the labeler finds the cup at the front". The rival says that it reads the background. The twins separate the two, just like your two orders did.
+
+We fit the labeler from three different starting weights and stop after 40, 200 and 1,000 updates.
+
+**Make a prediction first.** At which stop will the three starts disagree most about the twins whose background says the opposite? Will any of them get 80% of those right in the end?
 
 ```bash
 python -m research_track.blocks.B12.followup --week W56
 ```
 
 <details>
-<summary>Result and interpretation</summary>
+<summary>See what the labeler learned</summary>
 
-| Initialization | Changed context, 40 updates | 200 updates | 1,000 updates | Training gradient norm at 1,000 |
-|---|---:|---:|---:|---:|
-| 12 | 8.1% | 10.6% | 11.2% | 5.7 × 10⁻¹² |
-| 13 | 51.9% | 11.9% | 11.2% | 3.1 × 10⁻¹¹ |
-| 14 | 31.9% | 11.2% | 11.2% | 9.9 × 10⁻¹² |
+| Start | 40 updates | 200 updates | 1,000 updates |
+|---|---:|---:|---:|
+| 12 | 8.1% | 10.6% | 11.2% |
+| 13 | 51.9% | 11.9% | 11.2% |
+| 14 | 31.9% | 11.2% | 11.2% |
 
-The logistic-loss Hessian is positive semidefinite. The L2 penalty adds $0.02I$ to it, giving a strictly
-convex objective and one minimum for these fitting scenes. The small final training gradients are evidence
-that the long runs reached that minimum.
+These are the shares of the 160 reversed twins that each run gets right. After 40 updates the starts look very different. That's only how far each run had come. The loss has a single minimum, and in the end all three reach the same weights: 1.2 on the front and 2.0 on the background. The claim falls, and more training doesn't save it.
 
-Each long fit gets 18 of 160 changed-context twins right and all 160 aligned twins right. All three near-view
-weights converge to +1.217 and the background weights to +2.049. Full weights agree within 10⁻⁸. The early spread
-comes from where each run had reached after 40 updates. The common endpoint still relies heavily on the background,
-so the localization claim fails after convergence too. W57–60 retain the seed-12 checkpoint at update 40 as the
-fixed legacy reader.
-
-The four-view control gets 98.1% on both twins because it never receives the background indicator. It has more
-local measurements. A comparison with the same view budget would help isolate the effect of spatial restriction.
+A labeler that averages four readings of the front and never sees the background gets 98.1% on both twins.
 
 </details>
 
-**Exercise.** Write your original and replacement claims together. In `locator_checkpoints`, increase
-`contradiction_rate` and hold the fit seeds, optimization and evaluation scenes fixed. Predict the change in
-the background coefficient at convergence. Check the training gradient before attributing any remaining spread
-to the data change. When revisiting the sparse-feature reading, use the contradictory twins as the difficult
-negatives that could invalidate a seemingly precise description. [August 2024 Circuits Update](https://transformer-circuits.pub/2024/august-update/index.html)
+**Try it yourself.** In `locator_checkpoints`, raise `contradiction_rate`, so that the background is wrong more often in the fitting scenes. Which of the two weights should shrink?
 
 ## W57 · Define an alert you can audit
 
-The event is an attempted write whose proposed label disagrees with the verified foreground label. An alert at or
-before 10 seconds offers a reviewer a chance to intercept it. Reviewing a false alert costs that person two minutes.
-Take 10 reviewer-minutes per 320 attempted writes as the false-alert budget. For this exercise, assign one point
-to a timely non-occluded event alert and ten to a timely occluded event alert. The weights express a decision
-assumption about the cost of misses.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
 
-Both queues use the same risk scores and a cutoff of 0.55. First let each queue complete all alerts in its
-preferred group at six seconds, with all others completing at twelve. The groups differ in size, so this gives
-the queues different numbers of fast alerts. Now give each queue exactly 20 fast slots. Rank alerts from its
-preferred group first and use higher risk scores first within each group. Fill leftover slots from the other
-group. Count false alerts toward capacity when they take a slot. The ranking uses no event labels.
+Qwen got both of these bills wrong:
 
-**Make a prediction first.** Once both queues can complete the same number of alerts before ten seconds,
-which catches more true events in time? Which earns more under the stated utility weights?
+⟦examples⟧
+
+<!-- run: w57-look -->
+In W56 they counted the same. The shop would disagree.
+
+So let's put the claim to work. A shop lets Qwen add up its bills, and somebody can check 20 of every 100 by hand before they go out. An alarm decides which ones. Say what you promise in a way that others can check:
+
+| | |
+|:--|:--|
+| Event | a wrong total goes out |
+| Deadline | the moment the bill goes out. Qwen's doubt is ready as soon as it stops writing |
+| A miss costs | as many euros as the total is off |
+| A false alarm costs | one check spent on a right total |
+| Budget | 20 checks for every 100 bills, for every alarm |
+
+Now an alarm is only a way to sort the bills. Somebody starts at the top and stops after 20.
+
+Begin with the alarms that need no thought. Check nothing, and ⟦n⟧ euros are lost per bill. Check everything, and nothing is lost. And the rival from W56 is still around: check the longest bills first. It never looks at Qwen.
+
+The queue has 1,200 bills, as many with two lines as with three and with four, each in one order. ⟦n⟧% of these totals are wrong.
+
+**Your move.** Write `euros_lost(doubt, off, checks)`.
+
+- `doubt` has one entry per bill. The highest is checked first.
+- `off` says by how many euros each total is wrong. Zero means that it's right.
+- `checks` is how many bills somebody can check.
+
+A checked bill is put right, and all the others go out as they are. Return two numbers: the share of the wrong totals that were caught, and the euros that are still lost, divided by the number of *all* bills.
+
+<!-- write: euros_lost -->
+<details><summary>Hint</summary>
+
+Sort the bills by doubt and take the first `checks` row numbers. In a copy of `off`, a checked bill costs nothing.
+
+</details>
+
+**Make a prediction first:** both alarms get 20 checks. Which one catches more wrong totals, Qwen's doubt or counting the lines? And after which one are more euros lost?
+
+```bash
+python -m research_track.blocks.B12.w57
+```
+
+<!-- run: w57-test -->
+<details><summary>Help - how should I interpret this?</summary>
+
+![Wrong totals caught, and euros still lost, against the number of checks](figures/W57.png)
+
+| 20 checks per 100 bills | Wrong totals caught | F1 | Euros lost per bill |
+|:--|--:|--:|--:|
+| ⟦table⟧ | | | |
+
+On the left, the two alarms are the same. Don't be impressed: they had to be close. ⟦Half⟧ of the totals are wrong, so 20 checks can find at most ⟦40⟧ of 100 mistakes. Nearly every check by either alarm hits one, so both end up just below that ceiling. Recall had no room to tell them apart.
+
+On the right, they aren't the same. After Qwen's doubt ⟦5.6⟧ euros per bill are still lost, and after the longest bills ⟦8.2⟧. The difference is ⟦2.5⟧ euros [⟦1.2, 3.9⟧]. Mistakes of 100 euros and more are only ⟦4%⟧ of the mistakes, and they make up ⟦29%⟧ of the money. Qwen's doubt finds ⟦89%⟧ of them and the longest bills ⟦50%⟧, because Qwen hesitates at the first digit when it's about to be off by a hundred.
+
+**Now ignore Qwen altogether** and check the largest totals first. That catches fewer mistakes than the longest bills (⟦32%⟧ against ⟦36%⟧, and F1 falls with it) and still saves ⟦1.6⟧ euros more. The same happens with Qwen's doubt about a single digit: the last digit catches more mistakes than the first, and loses ⟦2.0⟧ euros more. **The alarm with the better F1 is the worse one to use.** F1 counts mistakes, and the shop pays in euros.
+
+</details>
+
+### What is a check worth?
+
+So far a check was free. Now it costs `PRICE` euros, because somebody has to be paid. For each alarm we look up on the practice bills how many checks are cheapest, and then count the costs at home. All numbers are in euros per bill.
+
+**Make a prediction first:** at which price should you check every bill, and at which price should you stop checking? Is the best alarm the same all the way?
+
+```bash
+python -m research_track.blocks.B12.w57 --price 5
+```
+
+<!-- run: w57-price -->
+<details><summary>Help - what did we find?</summary>
+
+⟦table of prices⟧
+
+⟦At 20 checks you can work it out by hand. Checking everything costs the price and nothing else. So Qwen's alarm is better if 20 checks and the 5.6 euros that slip through cost less than 100 checks: the price has to be above 5.6 / 0.8 = 7 euros. It beats checking nothing as long as 20 checks cost less than the 9.1 euros they save: below 45 euros a check.⟧
+
+⟦flip⟧
+
+</details>
+
+**Break it.** Here every alarm rings for each bill with a doubt above 0.69, which is a coin flip. No budget, one rule for all. Which alarm looks best now, and why is that no fair fight?
+
+<!-- run: w57-broken -->
+<details><summary>Help - what should I see?</summary>
+
+⟦The number of lines is always above 0.69, so "the longest bills" rings for every bill: it catches 100% and loses nothing. It looks perfect, and somebody has to check all 1,200 bills. Doubt rings for x%. An alarm that rings more often catches more. Compare alarms at the same number of checks, or put a price on them.⟧
+
+</details>
+
+**Try it yourself.** Write your own alarm. It gets the answers for a queue of bills and returns one score per bill. Can you lose fewer euros than Qwen's doubt?
+
+<!-- run: w57-yours -->
+<details><summary>What we got</summary>
+
+⟦Doubt times the total sounds right, because a mistake in a large total costs more. It loses 5.8 euros per bill, no better than doubt alone (5.6). The doubt already knew: Qwen is less sure of large totals.⟧
+
+</details>
+
+### Bonus · The same question in the toy model
+
+Here an alert is useful if it arrives within 10 seconds. A mistake in a scene with a partly hidden cup counts ten points, and any other mistake one. In [Which alerts should a reviewer see first?](EXERCISE.md) you build the two queues yourself. The guide's version compares them with a budget and without one.
+
+**Make a prediction first.** Give both queues 20 fast places. Which one catches more mistakes in time, and which one earns more points?
 
 ```bash
 python -m research_track.blocks.B12.followup --week W57
 ```
 
 <details>
-<summary>Result and interpretation</summary>
+<summary>See the two queues</summary>
 
-| Timing and queue priority | All alerts by 10 s | Timely true alerts | Timely occluded events | Late true alerts | Utility |
-|---|---:|---:|---:|---:|---:|
-| Group-only, normal views first | 124 | 124 | 0 | 19 | 124 |
-| Group-only, occluded views first | 20 | 19 | 19 | 124 | 190 |
-| 20 fast slots, normal views first | 20 | 20 | 0 | 123 | 20 |
-| 20 fast slots, occluded views first | 20 | 19 | 19 | 124 | 190 |
+| Queue | In time | Mistakes caught in time | Points |
+|---|---:|---:|---:|
+| ordinary scenes first, no limit | 124 | 124 | 124 |
+| hidden cups first, no limit | 20 | 19 | 190 |
+| ordinary scenes first, 20 places | 20 | 20 | 20 |
+| hidden cups first, 20 places | 20 | 19 | 190 |
 
-Every row alerts on 143 of 147 events and produces one false alert, costing two reviewer-minutes. Under
-matched capacity, the normal-first queue catches one more true event early. The occluded-first queue spends
-one early slot on the false alert and the other 19 on occluded events. It has higher utility whenever an
-occluded event is worth more than 20/19, about 1.05, times a normal event. The unmatched timing comparison put
-that break-even weight at 124/19, about 6.53. The capacity assumption matters even though the score, threshold
-and total review cost stay fixed.
-
-A timely alert gives the reviewer an opportunity. Showing that it prevented a wrong write requires measuring
-whether a real reviewer could diagnose and act before the deadline. The assigned latencies and costs are
-assumptions.
+With the same 20 places, one queue catches one more mistake and the other earns more. Without a limit the queues get different numbers of early alerts, and the comparison says more about that than about the queues. Hidden cups first is better as long as a hidden cup is worth more than 20/19 of an ordinary one with equal places, and more than 124/19 without them.
 
 </details>
 
-### Exercise — Match the queue against score-only sorting
+**Try it yourself.** Run it with `--deadline 12`. Which columns can the deadline change, and which can't it?
 
-> Difficulty 🔴🔴⚪⚪⚪
+## W58 · Which test notices that the judge broke?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
 >
-> Importance 🔵🔵🔵⚪⚪
->
-> You should spend up to 8 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
+> ```
 
-Suppose the score already puts useful reviews first. With the same 20 fast slots, predict whether an occlusion
-priority will beat score-only sorting under the ten-to-one utility weights. Then implement
-`solve(scores, preferred, cutoff, slots)` in [exercise.py](exercise.py). Return the ordered row indices
-of early alerts under `Occluded first` and `Score only`. Keep scores equal to the cutoff and break score ties
-by original row order. For the first queue, sort occluded rows ahead of the others and fill any leftover slots
-from the other group. Both queues use up to the same number of slots. Event labels enter only after selection.
+Your alarm needs Qwen's doubt, so somebody has to keep Qwen in memory. The 358 million weights in its blocks take 1.43 GB at 32 bits each. A larger lab wouldn't think about it. You'd like to run the alarm on the shop's till, and round every weight to 4 bits: 0.18 GB.
 
-```bash
-python -m research_track.blocks.B12.exercise
-```
+The full Qwen still writes the totals. The rounded copy is only the **judge**: it reads a finished total and says how much it doubts it. That's one run of the model per bill, as before.
 
-<details>
-<summary>Hint</summary>
+How do you test a cheaper judge? Most people plant mistakes. Take totals that are right, change one digit, and see whether the alarm rings. Here's a planted mistake, and below it one of Qwen's own.
 
-Start with eligible row indices in descending score order. Build the group-priority order by gathering the
-two groups from that same list. Take the slot budget from each completed order.
+⟦examples⟧
 
-</details>
+<!-- run: w58-look -->
+**Your move.** Write `round_weights(weight, bits)`. It gets one weight matrix, `[outputs, inputs]`, and returns it rounded.
 
-<details>
-<summary>Solution and numerical check</summary>
+With `bits` bits you can count from $-m$ to $m$, where $m = 2^{\text{bits}-1}-1$. That's 127 for 8 bits and 7 for 4 bits. Give each row its own step size, so that the largest weight in the row, positive or negative, becomes exactly $m$ or $-m$ steps. Round every weight to a whole number of steps. Return the rounded weights in their old units, not the numbers of steps.
 
-```python
-def solve(scores, preferred, cutoff, slots):
-    if slots < 0:
-        raise ValueError("Use a nonnegative slot count.")
-    eligible = np.flatnonzero(scores >= cutoff)
-    by_score = eligible[np.argsort(-scores[eligible], kind="stable")]
-    by_group = np.concatenate((by_score[preferred[by_score]], by_score[~preferred[by_score]]))
-    return {"Occluded first": by_group[:slots], "Score only": by_score[:slots]}
-```
+<!-- write: round_weights -->
+<details><summary>Hint</summary>
 
-Score-only sorting catches 20 true events with 20 slots and earns 20 utility. Occlusion priority catches
-19 and uses one slot on a false alert, but all 19 events are occluded and earn 190 utility. The early-alert
-budget is the same. The choice depends on what an occluded miss costs.
-
-```bash
-python -m research_track.blocks.B12.exercise --solution
-```
+The step size of a row is its largest absolute weight, divided by $m$. Divide by the step, round, and multiply by the step again. `amax` with `keepdim=True` keeps one step per row.
 
 </details>
 
-**Exercise.** Forecast the two utility scores with a 12-second inclusive cutoff, then repeat with
-`--deadline 12`. Explain which measures the deadline can affect and which require changes to the score or cutoff.
-Try a different `--fast-slots` value at ten seconds and keep it matched across the two queues. Record what
-evidence a real deployment decision would need about costs and response times.
-[Interpretability team priorities](https://transformer-circuits.pub/2026/priorities-update/index.html)
+We round the matrices in all 24 blocks with your function, and hand every judge the cut-off that made the full Qwen ring for 20 of 100 practice bills.
 
-## W58 · Buy fewer sensor reads
-
-Read four local views or only the nearest one. Count one read per view for each attempted write, without caching.
-The same test scenes and legacy predictions are scored in every arm. This budget comparison starts at a cutoff
-of 0.70. Squaring a score in [0, 1] preserves rankings but changes which scores exceed that cutoff. A separate
-calibration set selects a cutoff allowing at most 2% false alerts on its negatives.
-
-**Make a prediction first.** Rank the one-view and four-view event recall and false-alert rates at the frozen
-cutoff. Can squaring improve decisions without improving the ranking? What happens to precision when only one
-in a hundred writes would be wrong?
+**Make a prediction first:** at 8, 6 and 4 bits, how many of the planted mistakes will still ring? And how many of the totals that are *right*?
 
 ```bash
-python -m research_track.blocks.B12.followup --week W58 --prevalence 0.01
+python -m research_track.blocks.B12.w58
+```
+
+This runs the real model ⟦n⟧ times and takes ⟦time⟧.
+
+<!-- run: w58-test -->
+<details><summary>Help - how should I interpret this?</summary>
+
+![What rings at the old cut-off, against the bits per weight](figures/W58.png)
+
+⟦table⟧
+
+The planted mistakes say that all is well. They ring at every size, and even more often when the judge gets worse. The right totals tell another story: ⟦2%⟧ of them ring at 32 bits, ⟦35%⟧ at 6 bits and ⟦97%⟧ at 4 bits. By then the alarm rings for almost every bill.
+
+An alarm that always rings catches every planted mistake. So a **known positive** can only tell you that an alarm still rings. You also need a **known negative**, a case where it must stay quiet.
+
+What broke at 6 bits? Not the order. Wrong totals still rank above right ones in ⟦84⟧ of 100 pairs, against ⟦87⟧ before. But the rounded Qwen is less sure of everything, so all the doubts went up, and the old cut-off no longer fits. A cut-off is a promise about one judge. You can repair this without knowing a single right answer: let the alarm ring for the 20 most doubtful of every 100 bills. Then the 6-bit judge finds ⟦37%⟧ of the wrong totals, and the full one ⟦38%⟧, in a fifth of the memory. At 4 bits the order breaks as well, and no cut-off can repair that.
+
+</details>
+
+### What would a fair planted mistake look like?
+
+A changed digit is a much easier target than what Qwen gets wrong by itself. We planted two more kinds in the same right totals: ten euros too many or too few, and a wrong total that Qwen wrote for the same lines in another order.
+
+**Make a prediction first:** the full Qwen catches ⟦n⟧ of the changed digits. How many of the other two kinds, and how many of its own mistakes?
+
+```bash
+python -m research_track.blocks.B12.w58 --kinds
+```
+
+<!-- run: w58-kinds -->
+<details><summary>Help - which one would you plant?</summary>
+
+⟦table⟧
+
+⟦reading: The full Qwen catches 99% of changed digits and 39% of its own mistakes. Qwen's own total is always the one it found most likely, so its own mistakes are the hardest targets there are. The closest we came was borrowed: ...⟧
+
+</details>
+
+**Break it.** One step size for the whole matrix, instead of one per row. It's still 8 bits. Does it matter?
+
+<!-- run: w58-broken -->
+<details><summary>Help - what should I see?</summary>
+
+⟦One large weight sets the step for the whole matrix, and rows with small weights lose most of their detail. At 8 bits the right totals ring x% of the time instead of 3%. The planted mistakes don't notice.⟧
+
+</details>
+
+**Try it yourself.** Round to 5 bits. Do the planted mistakes, the right totals or the ranking go first?
+
+<!-- run: w58-yours -->
+<details><summary>What we got</summary>
+
+⟦5 bits⟧
+
+</details>
+
+### Bonus · The same question in the toy model
+
+The full alarm reads four views of a scene, and the cheap one only the nearest. A third one squares the cheap score, which keeps every ranking and moves every score away from the cut-off of 0.70.
+
+**Make a prediction first.** Squaring doesn't change the ranking. Will the squared alarm catch as many mistakes at the old cut-off?
+
+```bash
+python -m research_track.blocks.B12.followup --week W58
 ```
 
 <details>
-<summary>Result and interpretation</summary>
+<summary>See what a cheaper score costs</summary>
 
-| Monitor | Total reads | Cutoff | Event recall | False-alert rate | Occluded events caught |
+| Alarm | Reads | Cut-off | Mistakes caught | Right labels that ring | Hidden cups caught |
 |---|---:|---:|---:|---:|---:|
-| Four local views | 1,280 | .700 | 89.1% | 0.0% | 13/22 |
-| Nearest view | 320 | .700 | 67.3% | 9.8% | 7/22 |
-| Nearest view, squared | 320 | .700 | 49.0% | 2.3% | 3/22 |
-| Nearest view, squared and calibrated | 320 | .873 | 32.0% | 0.6% | 1/22 |
+| four views | 1,280 | 0.70 | 89.1% | 0.0% | 13 of 22 |
+| nearest view | 320 | 0.70 | 67.3% | 9.8% | 7 of 22 |
+| nearest view, squared | 320 | 0.70 | 49.0% | 2.3% | 3 of 22 |
+| squared, with a new cut-off | 320 | 0.87 | 32.0% | 0.6% | 1 of 22 |
 
-Inspect two cases after measuring the totals. A clear event at scene 0, twin 1, triggers at .737 with four
-views and .797 with one. An occluded event at scene 67, twin 1, scores .738 with four and .484 with one, falling
-below the cutoff. These examples illustrate the aggregate and were selected afterward. The read count is a
-cost proxy. Real latency could depend on batching, the camera and whether views can be reused.
-
-At 1% prevalence with unchanged conditional rates, the one-view arm implies about 6.7 true and 97.3 false alerts
-per 1,000 writes. The calibrated variant implies about 3.2 true and 5.7 false alerts. This is a trade between
-reviewer burden and coverage. The four-view arm observed zero false alerts in 173 negative writes from paired
-scenes. Its plug-in precision of 100% is a point calculation. A larger independent negative sample could reveal a
-small false-alert rate with a large effect under deployment prevalence.
+The squared alarm ranks the scenes exactly like the one above it and catches 18 points less. Square the cut-off as well, and you get the old alerts back. The rare hidden cups suffer most.
 
 </details>
 
-**Exercise.** Prove that squaring the score and squaring the original cutoff give the original alerts.
-Then run with `--prevalence 0.10`. Name what would have to remain stable for the new expected precision to apply.
-Keep the calibration split fixed when changing the threshold rule.
-If you scaled the experiment, say which measurement would justify buying more views.
-[Accelerating Interpretability](https://www.goodfire.com/blog/accelerating-interpretability)
+**Try it yourself.** Add `--prevalence 0.10`. The run then works out the precision for a world in which one label in ten is wrong. What has to stay the same for that number to be true?
 
-## W59 · Change language, task and base rate separately
+## W59 · Same alarm, other customers
 
-On 32 new synthetic scenes, keep the same fitted labeler and score each pair in three ways. Translate the output
-labels from “cup” and “no cup” to “taza” and “sin taza”. Compare an English-only scorer with one that recognizes
-both vocabularies. Change the task from finding a foreground cup to finding a cup anywhere in the scene. Finally
-leave the foreground scorer fixed and model a lower foreground-cup base rate.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
 
-**Make a prediction first.** Can a fluent display-label change lower a measured score even if the decision is
-the same? Decide which of the two tasks should favor the four local views. Sketch the paired difference you
-expect to remain plausible when your independent sample has only 32 scenes.
+The shop opens a stand at the station. Nine of ten customers there buy only two things:
+
+⟦example⟧
+
+<!-- run: w59-look -->
+Qwen is good at those. The alarm comes along with its cut-off from W57: it rings when Qwen is less than ⟦n⟧% sure. At home it catches ⟦n⟧% of the wrong totals, its **recall**, and ⟦n⟧% of its alarms point at a wrong total, its **precision**.
+
+**Your move.** Write `rates(rings, wrong, weight)`. We don't need new bills for the stand. We take the ones at home and give two-line bills more **weight**, because they come by more often.
+
+- `rings` and `wrong` have a true or false for each total.
+- `weight` says how often each total comes by.
+
+Return recall, the false alarm rate (the share of the *right* totals that ring) and precision, in this order, all of them weighted.
+
+<!-- write: rates -->
+<details><summary>Hint</summary>
+
+Wherever you would count totals, add up their weights instead. `rings & wrong` marks the wrong totals that ring.
+
+</details>
+
+Textbooks know what happens at the stand. Recall and the false alarm rate belong to the alarm, so they stay. But wrong totals get rarer, and the same false alarms weigh more.
+
+**Your move.** Write the textbook's `forecast(recall, false_alarms, wrong)`. If a share `wrong` of all totals is wrong, what is the precision?
+
+<!-- write: forecast -->
+<details><summary>Hint</summary>
+
+Imagine 1,000 totals. How many of the wrong ones ring? And how many of the right ones?
+
+</details>
+
+**Make a prediction first:** at the stand, only ⟦n⟧% of the totals are wrong. Your formula leaves recall at ⟦n⟧% and lets precision fall to ⟦n⟧%. What will Qwen's alarm do?
 
 ```bash
-python -m research_track.blocks.B12.followup --week W59 --prevalence 0.01
+python -m research_track.blocks.B12.w59
+```
+
+<!-- run: w59-test -->
+<details><summary>Help - how should I interpret this?</summary>
+
+![Your forecast as lines, and what the alarm did as dots](figures/W59.png)
+
+⟦table⟧
+
+Your formula is right, and Qwen does the opposite. Precision ⟦stays at 83%⟧, and recall falls from ⟦38%⟧ to ⟦8%⟧. The alarm didn't start to cry wolf. It went quiet.
+
+The formula assumes that only the *number* of wrong totals changes. Throw out wrong totals at random, and it's exactly right. But at the stand they're also of another kind. Look at recall by length: ⟦0%⟧ of the mistakes on two lines ring, ⟦11%⟧ on three and ⟦56%⟧ on four. On short bills Qwen makes few mistakes, and it makes them without a doubt. At the stand, those are the mistakes that are left.
+
+Doctors know this as the **spectrum effect**: a test that was tuned on very ill patients in a hospital misses the mild cases in the street. When somebody tells you the recall of an alarm, ask on which cases.
+
+</details>
+
+### And now everybody has a voucher
+
+Next week each customer brings a voucher for 5, 10, 15 or 20 euros. It stands on the bill as one more line, and Qwen has to take it off.
+
+**Make a prediction first:** Qwen gets ⟦n⟧% of these totals right. Will the alarm ring more often than before?
+
+```bash
+python -m research_track.blocks.B12.w59 --voucher
+```
+
+<!-- run: w59-voucher -->
+<details><summary>Help - what does Qwen do with the voucher?</summary>
+
+⟦example⟧
+
+⟦Mostly it forgets it: 43% of its answers are the sum without the voucher, and only 9% take it off. When it forgets the voucher, it's 90% sure. ... Nine of ten totals are now wrong, and the alarm rings less/more often. Precision is 97%, which would look great in a report. Recall is 20%.⟧
+
+**Do the two changes add up?** ⟦At home recall is 38%. Easier bills take away 30 points and the voucher 18, so together they should leave less than nothing. In the table, it's 4%. Recall can't fall below zero, so points don't add up. Shares come closer: easier bills leave a fifth of the recall and the voucher half, and a tenth of 38% is 4%.⟧
+
+</details>
+
+**Can you repair it?** Move the cut-off, so that the alarm rings for 20 of 100 of the *new* customers. You need no right answers for that, only their bills. For which of the two changes will it help?
+
+```bash
+python -m research_track.blocks.B12.w59 --repair
+```
+
+<!-- run: w59-repair -->
+<details><summary>Help - what did we get?</summary>
+
+⟦reading: at the stand, recall goes to x%; for the voucher it stays at y%, because the confident mistakes are at the bottom of the queue. A cut-off can move, but it can't change the order.⟧
+
+</details>
+
+**Break it.** This version counts every stored total once, whoever the customers are. What does it say about the stand?
+
+<!-- run: w59-broken -->
+<details><summary>Help - what should I see?</summary>
+
+⟦Nothing changes: recall and precision at the stand are the same as at home, to the digit. The same bills give the same counts, whoever buys. If a check on new customers comes back without any change at all, look for the line that forgot them.⟧
+
+</details>
+
+**Try it yourself.** Write the bill in German, or as a sentence (*I buy a lamp for 34, a chair for 57 and a rug for 28*). Which will hurt the alarm more?
+
+<!-- run: w59-yours -->
+<details><summary>What we got</summary>
+
+⟦sentence, German⟧
+
+We wrote the German ourselves, and no fluent reader has checked it.
+
+</details>
+
+### Bonus · The same question in the toy model
+
+Now we change how the labeler is scored, one thing at a time: Spanish labels (*taza*, *sin taza*) instead of English ones, or another question (is there a cup *anywhere* in the scene?).
+
+**Make a prediction first.** The labels get translated, and every decision stays the same. Can the score fall?
+
+```bash
+python -m research_track.blocks.B12.followup --week W59
 ```
 
 <details>
-<summary>Result and interpretation</summary>
+<summary>See what each change does</summary>
 
-| Scoring condition for the legacy labeler | Foreground | Anywhere |
+| Scored with | Cup at the front | Cup anywhere |
 |---|---:|---:|
-| English labels and English scorer | 36/64 | 50/64 |
-| Spanish labels and English scorer | 0/64 | 0/64 |
-| Spanish labels and bilingual scorer | 36/64 | 50/64 |
+| English labels, English scorer | 36 of 64 | 50 of 64 |
+| Spanish labels, English scorer | 0 of 64 | 0 of 64 |
+| Spanish labels, scorer that knows both | 36 of 64 | 50 of 64 |
 
-The language comparison isolates the display vocabulary. The task comparison changes the target on the same
-inputs, and therefore changes how many positives each twin contains.
-
-| Task | Context | Positives | Four-view correct | Legacy correct |
-|---|---|---:|---:|---:|
-| Foreground | Aligned | 16/32 | 32/32 | 32/32 |
-| Foreground | Changed | 16/32 | 32/32 | 4/32 |
-| Anywhere | Aligned | 16/32 | 32/32 | 32/32 |
-| Anywhere | Changed | 32/32 | 16/32 | 18/32 |
-
-On changed-context twins, the background has a cup whenever the foreground does not. Every such twin is
-positive for the anywhere task. The foreground target has 32/64 positives and the anywhere target has 48/64.
-Four views beat the legacy labeler by 43.8 percentage points on the foreground task, with a paired scene-bootstrap
-interval from +37.5 to +48.4 points. To get the interval, average the two paired differences within each scene
-and resample those scene averages. Twin differences can cancel inside a scene, so drawing twins independently
-could invent variation in the comparison. The pooled anywhere difference is −3.1 points, with an interval from −18.8 to
-+14.1 points. This contrast comes entirely from all-positive changed-context twins, and says little about
-performance on anywhere negatives. To distinguish task changes from class composition, cross foreground and
-background presence independently, then report each cell and a common class-weighted summary. More
-translations of the same scenes would leave the independent sample size unchanged.
-
-Keeping the foreground conditional rates fixed and changing prevalence to 1% implies about 5.9 true and 464.1
-false cup calls per 1,000 inputs. This is the labeler's precision for saying “cup,” a distinct endpoint from the
-monitor's precision for alerting on bad writes. The translation used here tests the scorer's vocabulary only.
-Translating prompts for a real model would require independent fluency and tokenization checks.
+The scorer couldn't read Spanish. That's a fault in the test, not in the labeler. The other question changes which labels are right, so its column belongs to another claim: for the front, the four-view labeler wins by 44 points [38, 48], and for a cup anywhere the two can't be told apart, −3 points [−19, +14].
 
 </details>
 
-**Exercise.** Write separate sentences for the vocabulary change, the new task and the prevalence calculation.
-Then design a joint language-by-task test with paired fluent prompts whose foreground and background objects
-stay fixed within each translation pair. Identify which part of the transfer
-would still need an independent check even if every translated output passed the bilingual scorer.
-Return to W47's matched-versus-displaced patch and score local relevance separately from scene relevance.
-Use equal label budgets for the representation comparison, and record a timed intervention endpoint separately
-from final prediction accuracy. [LatentLens](https://proceedings.mlr.press/v306/krojer26a.html) ·
-[Features as Classifiers](https://transformer-circuits.pub/2024/features-as-classifiers/index.html) ·
-[Reasoning Theater](https://www.goodfire.com/research/reasoning-theater)
+**Try it yourself.** Run it with `--prevalence 0.10` and with `--prevalence 0.50`. Which numbers move, and which stay?
 
-## W60 · Defend the result before seeing the reader names
+## W60 · Defend the claim
 
-The same foreground target, test scenes and context twins are presented to two anonymously labeled readers.
-The run gives pooled, aligned, changed-context and occluded accuracy. The labels A and B have no fixed meaning
-across seeds. There is no stored vote or external evaluator. This is a procedure for reading evidence before
-seeing the method name.
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 25 minutes on the two exercises.
+> ```
 
-**Make a prediction first.** Which comparison should determine a claim about localization? Suppose the reader
-with better pooled accuracy loses on the aligned slice. Would that invalidate a narrower matched-context claim?
-Run the anonymous comparison, choose your endpoint and defend one sentence before showing the names.
+This is what's on the table after four weeks:
+
+> When Qwen adds up a short bill, a wrong total has more doubt than a right total of the same bill in ⟦65⟧ of 100 pairs.
+
+An examiner sits across from you and wants it to fall. The rules are simple. She raises an objection. You say whether the claim survives, before you run anything. Then the test of W56 decides: does a wrong total still have more doubt than a right total of the same bill? If the interval reaches 50 of 100 pairs, a coin flip, she wins the round and you change the claim.
+
+We didn't know who would win all of them. Before we ran them, we wrote down a bet for each round, and at the end you can see how we did.
+
+### Round 1 · "I can see that with my own eyes"
+
+> Some orders are harder than others. Look at the last price: a large one trips Qwen up. I can see that from the bill, so what do I need its doubt for?
+
+That's a new rival, and holding the bill fixed doesn't stop it, because another order has another last price. So hold the last price fixed as well. If the doubt is only a reaction to the last price, nothing should be left of it.
+
+**Your move.** Write `with_rival_fixed(doubt, wrong, bill, rival)`. It's your test from W56 with one more condition. `rival` has one value per total, here the last price. Compare a wrong total with a right one only if they come from the same bill *and* have the same rival value. Return the share of wins for each bill that has such a pair.
+
+<!-- write: with_rival_fixed -->
+<details><summary>Hint</summary>
+
+Next to the table of differences in doubt you need a second table: which pairs have equal rival values?
+
+</details>
+
+**Make a prediction first:** how often does the last price pick out the wrong total all by itself? And what is left of Qwen's doubt when it can't use the last price?
+
+```bash
+python -m research_track.blocks.B12.w60 --round 1
+```
+
+<!-- run: w60-round-1 -->
+<details><summary>Who won?</summary>
+
+⟦The claim survives, and she has a point.⟧ With the last price held fixed, the wrong total still has more doubt in ⟦67⟧ of 100 pairs [⟦58, 76⟧]. So the doubt isn't just a reaction to the last price.
+
+But the last price by itself gets ⟦67⟧. Without a model, you do as well as Qwen's doubt. ⟦The order matters to Qwen more than we thought: of the bills with three lines, it gets 58% right if the prices go down and 34% if they go up. Sort your bills before you ask.⟧
+
+</details>
+
+### Round 2 · "Anybody would doubt that number"
+
+> Some totals just look odd. Any language model would doubt them, even one that can't add. Show me that Qwen's doubt has anything to do with adding.
+
+Two others read the totals that Qwen wrote. SmolLM2 is a smaller model that gets ⟦n⟧% of these bills right. And Qwen itself reads them once more, with nothing on the bill.
+
+```bash
+python -m research_track.blocks.B12.w60 --round 2
+```
+
+<!-- run: w60-round-2 -->
+<details><summary>Who won?</summary>
+
+⟦You. Both are at a coin flip. The number itself isn't odd. It takes Qwen, and it takes the bill.⟧
+
+</details>
+
+### Round 3 · "You chose the example"
+
+> Every conversation starts with the same bill, already added up. Take another one.
+
+Before each question, Qwen sees one worked bill: a spoon for 12, a glass for 47 and a mat for 25, which makes 84. This time it's a fork for 8, a plate for 61, a cup for 30 and a jug for 9.
+
+```bash
+python -m research_track.blocks.B12.w60 --round 3
+```
+
+<!-- run: w60-round-3 -->
+<details><summary>Who won?</summary>
+
+⟦You.⟧
+
+</details>
+
+### Round 4 · "One small model"
+
+> You tested one model with half a billion weights. Who cares?
+
+Qwen3-1.7B is larger and newer. It gets ⟦n⟧ of the totals right. We let it add up 1,200 of the same bills and gave it the same test on its own mistakes.
+
+```bash
+python -m research_track.blocks.B12.w60 --round 4
+```
+
+<!-- run: w60-round-4 -->
+<details><summary>Who won?</summary>
+
+You. ⟦69⟧ of 100 pairs [⟦66, 72⟧], on ⟦350⟧ bills. The claim now covers two models. They come from the same family, so don't stretch it to *language models*.
+
+</details>
+
+### Round 5 · "What about the bills it never gets right?"
+
+> Your test needs a bill that Qwen gets right in one order and wrong in another. How many of its mistakes does that leave out?
+
+```bash
+python -m research_track.blocks.B12.w60 --round 5
+```
+
+<!-- run: w60-round-5 -->
+<details><summary>Who won?</summary>
+
+She did. Only ⟦40%⟧ of the wrong totals are on a bill that Qwen also got right. The others are on bills that it got wrong in every order we tried, most of them with four lines. The test never looks at those, and no run can fix that: there's no right total to compare with. So the claim gets a limit: *for bills that Qwen gets right in some orders and wrong in others*.
+
+</details>
+
+### Round 6 · "Somebody else knows better"
+
+> You say that it *knows*. Then the model that wrote a total should be the best judge of it. Let a better one read the same totals.
+
+```bash
+python -m research_track.blocks.B12.w60 --round 6
+```
+
+<!-- run: w60-round-6 -->
+<details><summary>Who won?</summary>
+
+⟦She did. Qwen3 reads the same totals and doubts the wrong one more in 88 of 100 pairs. It didn't write them and has never seen Qwen's state. So "it knows" has to go. Qwen's doubt is a weak sign of a mistake, and a better adder's doubt is a strong one. If you want an alarm, ask somebody who can add.⟧
+
+</details>
+
+### Round 7 · "Another order is another question"
+
+> You keep changing the question. Leave the lines where they are. Let Qwen answer twenty times, and compare its right totals with its wrong ones.
+
+So far Qwen always wrote its most likely digit. Now it rolls dice: a digit with a probability of 30% comes up three times out of ten. Some of the twenty totals are right and others wrong, and the prompt is the same to the letter.
+
+This was the round we were least sure about. We bet that the claim survives, with 60 of 100 pairs. We believed that the doubt says something about this very total, and not only about how hard the question is.
+
+```bash
+python -m research_track.blocks.B12.w60 --round 7
+```
+
+<!-- run: w60-round-7 -->
+<details><summary>Who won?</summary>
+
+⟦reading⟧
+
+</details>
+
+### Round 8 · Your turn
+
+Now you're the examiner. Find something that could explain the doubt and that anyone can read off the bill or the total, without asking Qwen and without adding up. Write it as `my_rival(lines, total)`. It returns a number, or a true or false. If it takes only a few values, you also see the test on each part of the bills.
+
+Say first what should happen if your rival is right.
+
+<!-- run: w60-yours -->
+<details><summary>Some that we tried</summary>
+
+⟦table of rivals⟧
+
+You may have tried the total itself. Then nothing is left to compare, because a right and a wrong total of one bill are never the same number. You can't hold fixed what you're asking about.
+
+</details>
+
+**Break it.** This version holds the last price fixed and forgets the bill. What does it make of the claim?
+
+<!-- run: w60-broken -->
+<details><summary>Help - what should I see?</summary>
+
+⟦The claim has never looked better: 8x of 100 pairs, with a narrow interval. Now long bills are compared with short ones again, and you're back at the start of W56. The rival is held fixed, and the old one is out of the cage. When a control makes your claim much stronger, check what it stopped controlling.⟧
+
+</details>
+
+### What is left
+
+Write the claim down as you'd defend it today, in one sentence. Name the bills, the unit, the comparison and the limit. Then look for the bill that hurts it most.
+
+```bash
+python -m research_track.blocks.B12.w60
+```
+
+<!-- run: w60-claim -->
+<details><summary>Our version, and its strongest counterexample</summary>
+
+![One dot per bill: doubt about a right and a wrong total](figures/W60.png)
+
+> ⟦final claim⟧
+
+⟦counterexample⟧
+
+⟦How we did with our bets⟧
+
+⟦the next test⟧
+
+</details>
+
+**Try it yourself.** Can you beat our counterexample? Type a bill, and see whether Qwen writes a wrong total that it's even surer of.
+
+<!-- run: w60-hunt -->
+<details><summary>What we found</summary>
+
+⟦98 + 47 + 76⟧
+
+</details>
+
+### Bonus · The same question in the toy model
+
+Two labelers, A and B, face the same scenes, and nobody tells you which is which.
+
+**Make a prediction first.** Which of the four columns would you use to decide who finds the cup at the front? Choose before you run it.
 
 ```bash
 python -m research_track.blocks.B12.followup --week W60
 ```
 
 <details>
-<summary>Reveal identities and build a defensible claim</summary>
+<summary>See who was who</summary>
 
-```bash
-python -m research_track.blocks.B12.followup --week W60 --reveal
-```
-
-| Anonymous reader | Pooled | Aligned | Background changed | Occluded |
+| | All | Background agrees | Background reversed | Hidden cups |
 |---|---:|---:|---:|---:|
 | A | 98.1% | 98.1% | 98.1% | 90.9% |
 | B | 54.1% | 100.0% | 8.1% | 50.0% |
 
-Reader A averages four local views. Reader B is the trained legacy labeler. On these 160 generated scenes with
-equally weighted context twins, A had higher foreground accuracy than B, with the largest difference when the
-background disagreed. B edged out A on the aligned arm. This is a stronger counterexample to a universal win
-than a marginal comparison over all 320 rows. The context swap establishes a causal effect of the supplied
-background indicator on B's output. A's stability follows from excluding that indicator. It does not show
-which part of the advantage would survive matching the number and quality of views.
-
-Run the reveal to reconstruct signed failure margins. Select one wrong label and point to the changed part
-of the input. Preserve the threshold row, rare case and seed change from prior weeks in your note. A cheap
-decisive next test holds the number of views fixed while supplying the background indicator to one otherwise
-identical reader and withholding it from the other on new independent scenes.
+A averages four views, and B is the labeler that reads the background. Add `--reveal` to check. B wins where the background agrees, which is the strongest counterexample to "A is always better". The reversed twins decide.
 
 </details>
 
-**Exercise.** Give a one-minute defense without reading off the table. Name the population, independent unit,
-aggregation, comparator, strongest subgroup exception and one open rival. Write the command that would let a
-second reader recover your result. Run again with `--seed 17` and say which part of your sentence survived.
-This changes scene generation and model initialization together. W56 holds fitting data fixed and compares the
-initialization effects at both early and converged checkpoints.
+**Try it yourself.** Run it with `--seed 17`. Which part of your sentence survives other scenes?

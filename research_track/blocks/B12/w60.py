@@ -15,7 +15,7 @@ from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import bills, core, w56
-from .qwen import Bill, written
+from .qwen import Bill
 
 FEW = 30  # bills. With fewer, we don't answer.
 
@@ -54,7 +54,9 @@ def say(found: dict) -> str:
     if "score" not in found:
         return f"only {found['bills']} bills, too few to say"
     low, high = (100 * value for value in found["interval"])
-    return f"{100 * found['score']:.0f} of 100 pairs ({low:.0f} to {high:.0f}), {found['bills']} bills"
+    return (
+        f"{100 * found['score']:.0f} of 100 pairs ({low:.0f} to {high:.0f}), {found['bills']} bills"
+    )
 
 
 def last_price(lines: Bill, total: int) -> float:
@@ -71,11 +73,16 @@ def against(rival: Rival, with_rival_fixed: WithRivalFixed = with_rival_fixed) -
     """The rival on its own, and what is left of Qwen's doubt when the rival is held fixed."""
     home = bills.home()
     value = rival_values(rival, home)
+    _, group = torch.stack([home.bill, value]).unique(dim=1, return_inverse=True)
+    kinds = torch.stack([group, home.wrong]).unique(dim=1)
+    comparable = kinds[0].bincount().max() > 1  # some group has a right and a wrong total
     rows = {
         "the rival on its own": verdict(w56.same_bill(value, home.wrong, home.bill)),
         "Qwen's doubt": verdict(w56.same_bill(home.doubt, home.wrong, home.bill)),
         "... with the rival held fixed": verdict(
             with_rival_fixed(home.doubt, home.wrong, home.bill, value)
+            if comparable
+            else torch.tensor([])
         ),
     }
     kinds = value.unique().tolist()
@@ -144,9 +151,7 @@ def coverage() -> dict:
     """How many of Qwen's wrong totals does the same-bill test look at?"""
     home = bills.home()
     seen = torch.isin(home.bill, undecided().bill)
-    never = {
-        str(n): (home.wrong & ~seen & (home.lines == n)).sum().item() for n in (2, 3, 4)
-    }
+    never = {str(n): (home.wrong & ~seen & (home.lines == n)).sum().item() for n in (2, 3, 4)}
     return {
         "wrong": home.wrong.sum().item(),
         "tested": (home.wrong & seen).sum().item(),
@@ -272,11 +277,18 @@ def draw(result: dict) -> Figure:
         text = f"{label}:\n{side.sum()} of {len(dots)} bills"
         axis.text(x, y, text, transform=axis.transAxes, color=colour, fontweight="bold")
     right, wrong = result["counterexample"]["doubt"]
-    axis.plot(right, wrong, "o", color="none", markeredgecolor=core.INK, markeredgewidth=2, markersize=11)
+    axis.plot(
+        right, wrong, "o", color="none", markeredgecolor=core.INK, markeredgewidth=2, markersize=11
+    )
     note = {"arrowstyle": "-", "color": core.INK}
     axis.annotate(
-        result["counterexample"]["wrong"], (right, wrong), (0.62, 0.2), textcoords="axes fraction",
-        arrowprops=note, color=core.INK, fontsize=9,
+        result["counterexample"]["wrong"],
+        (right, wrong),
+        (0.62, 0.2),
+        textcoords="axes fraction",
+        arrowprops=note,
+        color=core.INK,
+        fontsize=9,
     )
     axis.set_xlim(-0.05, top)
     axis.set_ylim(-0.05, top)
@@ -299,7 +311,9 @@ def check(function: WithRivalFixed) -> None:
         "On one of these bills, the right and the wrong total never have the same rival value. "
         "Leave it out."
     )
-    assert len(got) == 3, f"Three of these four bills have a fair pair. You returned {len(got)} shares."
+    assert len(got) == 3, (
+        f"Three of these four bills have a fair pair. You returned {len(got)} shares."
+    )
     assert got != [0, 0, 1] and got != [0, 1, 1], "Count a tie in the doubts as half a win."
     assert got == [0, 0.5, 1], f"These three bills give 0, 0.5 and 1. You returned {got}."
     alone = function(doubt, wrong, bill, torch.zeros(10))

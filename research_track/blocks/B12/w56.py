@@ -148,7 +148,9 @@ def ask_twice() -> str:
     for row in first_pair(home):
         lines = home.asked[row]
         total, logs = qwen.reply([qwen.prompt(lines)])[0]
-        shown.append(f"{qwen.written(lines)}\nTotal: {total}   ({100 * math.exp(sum(logs)):.0f}% sure)")
+        shown.append(
+            f"{qwen.written(lines)}\nTotal: {total}   ({100 * math.exp(sum(logs)):.0f}% sure)"
+        )
     return "\n\n".join(shown)
 
 
@@ -187,7 +189,9 @@ def summary(result: dict) -> str:
 
 def summary_honest(result: dict) -> str:
     """What the two tests would say if Qwen's probabilities were exactly right."""
-    rows = [(f"An honest Qwen, {result['worlds']} worlds", "any two bills", "same bill", "from ... to")]
+    rows = [
+        (f"An honest Qwen, {result['worlds']} worlds", "any two bills", "same bill", "from ... to")
+    ]
     names = {"your dice": "your dice", "one right total": "... one right total per bill"}
     for key, label in names.items():
         row = result[key]

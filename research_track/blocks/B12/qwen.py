@@ -45,7 +45,9 @@ def _loaded(name: str):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     try:
         tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left", **options)
-        model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype, device_map=device, **options)
+        model = AutoModelForCausalLM.from_pretrained(
+            name, dtype=dtype, device_map=device, **options
+        )
     except OSError as error:
         fetch = f"hf download {name} --revision {REVISIONS[name]}"
         raise OSError(f"{name} isn't on this computer yet. Get it with: {fetch}") from error
@@ -118,7 +120,11 @@ def batches(
         mask = [[1] * start + [0] * gap + [1] * (width - gap) for gap in gaps]
         cache = copy.deepcopy(shared.cache)
         cache.batch_repeat_interleave(len(part))
-        yield torch.tensor(tokens, device=model.device), torch.tensor(mask, device=model.device), cache
+        yield (
+            torch.tensor(tokens, device=model.device),
+            torch.tensor(mask, device=model.device),
+            cache,
+        )
 
 
 def forward(model, tokens: Tensor, mask: Tensor, cache, keep: int = 1) -> Tensor:

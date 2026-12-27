@@ -102,7 +102,9 @@ def notebook(solved: bool) -> nbf.NotebookNode:
     add("code", "setup", SETUP)
     for week in WEEKS:
         # Without the terminal commands, whose work the cells do.
-        guide = re.sub(r"(?s)```bash\npython -m research_track\.blocks\.B12\..*?```\n+", "", text[week])
+        guide = re.sub(
+            r"(?s)```bash\npython -m research_track\.blocks\.B12\..*?```\n+", "", text[week]
+        )
         before, *rest = MARK.split(guide)
         add("markdown", f"{week}-text", before)
         for kind, name, after in zip(rest[::3], rest[1::3], rest[2::3], strict=True):

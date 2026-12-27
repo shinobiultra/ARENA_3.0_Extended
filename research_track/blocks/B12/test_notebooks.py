@@ -44,7 +44,9 @@ def test_each_week_asks_before_it_tells(week):
     text = build.sections()[week]
     order = ("**Your move.**", "**Make a prediction first:**", "```bash", "![")
     # W56 opens with a command that only shows two answers, and W60 with a table of rules.
-    places = [text.index(part, 0 if i < 2 else text.index(order[1])) for i, part in enumerate(order)]
+    places = [
+        text.index(part, 0 if i < 2 else text.index(order[1])) for i, part in enumerate(order)
+    ]
     assert places == sorted(places)
     assert text.index("**Break it.**") > text.index(order[1])
     assert build.TOY not in text

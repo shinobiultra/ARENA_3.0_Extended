@@ -102,7 +102,9 @@ def edits_in_place(doubt, off, checks):
 
 def rounded_row_by_row(weight, bits):
     most = 2 ** (bits - 1) - 1
-    return torch.stack([(row * most / row.abs().max()).round() / most * row.abs().max() for row in weight])
+    return torch.stack(
+        [(row * most / row.abs().max()).round() / most * row.abs().max() for row in weight]
+    )
 
 
 def one_step_for_all(weight, bits):
@@ -159,9 +161,13 @@ def rival_in_a_loop(doubt, wrong, bill, rival):
     shares = []
     for one in sorted(set(bill.tolist())):
         rows = [i for i, b in enumerate(bill.tolist()) if b == one]
-        fair = [(i, j) for i in rows for j in rows if wrong[i] and not wrong[j] and rival[i] == rival[j]]
+        fair = [
+            (i, j) for i in rows for j in rows if wrong[i] and not wrong[j] and rival[i] == rival[j]
+        ]
         if fair:
-            wins = [(doubt[i] > doubt[j]).item() + (doubt[i] == doubt[j]).item() / 2 for i, j in fair]
+            wins = [
+                (doubt[i] > doubt[j]).item() + (doubt[i] == doubt[j]).item() / 2 for i, j in fair
+            ]
             shares.append(sum(wins) / len(wins))
     return torch.tensor(shares)
 

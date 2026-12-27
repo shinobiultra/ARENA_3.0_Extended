@@ -45,9 +45,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         results = choose(scores, preferred, QUEUE_THRESHOLD, args.slots)
     except NotImplementedError:
-        print(
-            "Open research_track/blocks/B12/EXERCISE.md, then implement solve in exercise.py."
-        )
+        print("Open research_track/blocks/B12/EXERCISE.md, then implement solve in exercise.py.")
         return
     print(f"Fast-slot budget {args.slots}, score cutoff {QUEUE_THRESHOLD:.2f}")
     print("Priority         Timely alerts  True alerts  False alerts  Utility")

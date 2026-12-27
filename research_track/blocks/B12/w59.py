@@ -213,7 +213,9 @@ def summary_repair(result: dict) -> str:
     rows = [("A new cut-off", *HEAD[1:])]
     for name, found in result["rows"].items():
         new = found["repaired"]
-        rows.append((name, *(f"{100 * new[k]:.0f}%" for k in ("wrong", "rings", "recall", "precision"))))
+        rows.append(
+            (name, *(f"{100 * new[k]:.0f}%" for k in ("wrong", "rings", "recall", "precision")))
+        )
     return core.table(rows, WIDTHS)
 
 

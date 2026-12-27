@@ -15,12 +15,15 @@ from torch import Tensor
 
 from . import bills, core, qwen
 
-ALARMS = 20  # of every 100 practice bills, with the full model
+CHECKS = 20  # of every 100 bills
 TRIED = (8, 6, 4)
 FULL = 32
 RANDOM = "a random digit"
-KINDS = {RANDOM: "one digit changed at random", "off by ten": "ten too many or too few"}
-KINDS |= {"borrowed": "borrowed from another order", "own": "Qwen's own mistakes"}
+PLANTED = {
+    RANDOM: "one digit changed at random",
+    "off by ten": "ten too many or too few",
+    "borrowed": "borrowed from another order",
+}
 
 
 def round_weights(weight: Tensor, bits: int) -> Tensor:
@@ -80,69 +83,62 @@ def some(key: str, count: int) -> list[int]:
 
 def judged(key: str, picks: Sequence[int]) -> Tensor:
     """How much the model in memory, rounded or not, doubts these totals."""
-    pairs = bills.stored()["judges"]["work"][key]
-    part = "practice" if key == "practice" else "home"
-    texts = [qwen.prompt(bill_of(part, pairs[i][0])) for i in picks]
-    return torch.tensor([-sum(x) for x in qwen.judge(texts, [pairs[i][1] for i in picks], batch=16)])
+    pairs = [bills.stored()["judges"]["work"][key][i] for i in picks]
+    texts = [qwen.prompt(bill_of("home", row)) for row, _ in pairs]
+    return torch.tensor(
+        [-sum(x) for x in qwen.judge(texts, [total for _, total in pairs], batch=16)]
+    )
 
 
 def is_wrong(key: str, picks: Sequence[int]) -> Tensor:
-    pairs = bills.stored()["judges"]["work"][key]
-    right = [sum(price for _, price in bill_of("home", pairs[i][0])) for i in picks]
-    return torch.tensor([int(pairs[i][1]) != r for i, r in zip(picks, right, strict=True)])
+    pairs = [bills.stored()["judges"]["work"][key][i] for i in picks]
+    right = [sum(price for _, price in bill_of("home", row)) for row, _ in pairs]
+    return torch.tensor([int(total) != r for (_, total), r in zip(pairs, right, strict=True)])
 
 
-def measure(doubt: dict[str, Tensor], wrong: Tensor, old: float) -> dict:
-    """One judge: what rings at the old cut-off, how it ranks, and what a new cut-off would do."""
+def old_cut_off() -> float:
+    """The doubt above which 20 of 100 practice bills ring, for the full model."""
+    return torch.tensor(bills.stored()["judges"]["doubt"]["full"]["practice"]).quantile(0.8).item()
 
-    def at(cut: float) -> dict:
-        rings = doubt["own"] >= cut
-        return {
-            "rings": rings.float().mean().item(),
-            "right totals that ring": rings[~wrong].float().mean().item(),
-            "own mistakes that ring": rings[wrong].float().mean().item(),
-        }
 
+def measure(own: Tensor, wrong: Tensor, planted: Tensor, cut: float) -> dict:
+    """One judge: what rings at the old cut-off, how it ranks, and what 20 checks would find."""
+    first = own.argsort(descending=True)[: round(CHECKS * len(own) / 100)]
     return {
-        "planted mistakes that ring": (doubt[RANDOM] >= old).float().mean().item(),
-        "ranking": core.auroc(doubt["own"], wrong),
-        **at(old),
-        "new cut-off": at(top_share(doubt["practice"])),
+        "planted mistakes that ring": (planted >= cut).float().mean().item(),
+        "right totals that ring": (own[~wrong] >= cut).float().mean().item(),
+        "all totals that ring": (own >= cut).float().mean().item(),
+        "ranking": core.auroc(own, wrong),
+        "found with 20 checks": (wrong[first].sum() / wrong.sum()).item(),
     }
-
-
-def top_share(doubt: Tensor) -> float:
-    """The cut-off that lets 20 of 100 practice bills ring. It needs no right answers."""
-    return doubt.quantile(1 - ALARMS / 100).item()
 
 
 def experiment(
     round_weights: RoundWeights = round_weights, tried: Sequence[int] = TRIED, count: int = 300
 ) -> dict:
     """Round the real model with your function, and hand it the full model's cut-off."""
-    work, stored = (bills.stored()["judges"][key] for key in ("work", "doubt"))
-    old = top_share(torch.tensor(stored["full"]["practice"]))
-    picks = {"own": some("own", count), RANDOM: some(RANDOM, count // 2)}
-    picks["practice"] = some("practice", count // 2)
-    wrong = is_wrong("own", picks["own"])
-    full = {key: torch.tensor(stored["full"][key])[rows] for key, rows in picks.items()}
-    judges = {f"{FULL} bits": measure(full, wrong, old)}
+    cut, full = old_cut_off(), bills.stored()["judges"]["doubt"]["full"]
+    own, planted = some("own", count), some(RANDOM, count // 2)
+    wrong = is_wrong("own", own)
+    known = [torch.tensor(full[key])[picks] for key, picks in (("own", own), (RANDOM, planted))]
+    judges = {f"{FULL} bits": measure(known[0], wrong, known[1], cut)}
     for bits in tried:
         with Rounded(round_weights, bits):
-            doubt = {key: judged(key, rows) for key, rows in picks.items()}
-        judges[f"{bits} bits"] = measure(doubt, wrong, old)
+            judges[f"{bits} bits"] = measure(
+                judged("own", own), wrong, judged(RANDOM, planted), cut
+            )
     return {
         "bills": len(wrong),
         "wrong": wrong.float().mean().item(),
-        "planted": len(picks[RANDOM]),
-        "sure": torch.exp(torch.tensor(-old)).item(),
+        "planted": len(planted),
+        "sure": torch.exp(torch.tensor(-cut)).item(),
         "judges": judges,
-        "example": planted_example(work),
     }
 
 
-def planted_example(work: dict) -> dict[str, str]:
+def planted_example() -> dict[str, str]:
     """The first planted mistake on a bill with three lines, and the first of Qwen's own."""
+    work = bills.stored()["judges"]["work"]
 
     def first(key: str) -> str:
         for row, total in work[key]:
@@ -156,24 +152,24 @@ def planted_example(work: dict) -> dict[str, str]:
 
 
 def kinds() -> dict:
-    """Four kinds of mistakes, from the easiest to find to Qwen's own, on all the stored bills."""
-    judges = bills.stored()["judges"]
-    own = list(range(len(judges["work"]["own"])))
-    own = [i for i in own if judges["work"]["own"][i][1].isdigit()]
+    """What our own runs say about all the bills, for four kinds of mistakes and five judges."""
+    kept, cut = bills.stored()["judges"], old_cut_off()
+    own = some("own", len(kept["work"]["own"]))
     wrong = is_wrong("own", own)
-    old = top_share(torch.tensor(judges["doubt"]["full"]["practice"]))
     found = {}
-    for name, doubts in judges["doubt"].items():
-        written = torch.tensor(doubts["own"])[own] >= old
-        found[name] = {
-            **{key: (torch.tensor(doubts[key]) >= old).float().mean().item() for key in KINDS},
-            "own": written[wrong].float().mean().item(),
-            "right": written[~wrong].float().mean().item(),
-            "rings": written.float().mean().item(),
-            "ranking": core.auroc(torch.tensor(doubts["own"])[own], wrong),
-        }
-    counts = {key: len(judges["work"][key]) for key in KINDS}
-    return {"counts": counts | {"own": int(wrong.sum()), "right": int((~wrong).sum())}, "judges": found}
+    for name, doubts in kept["doubt"].items():
+        doubt = {key: torch.tensor(doubts[key]) for key in PLANTED}
+        judge = measure(torch.tensor(doubts["own"])[own], wrong, doubt[RANDOM], cut)
+        rings = {key: (doubt[key] >= cut).float().mean().item() for key in PLANTED}
+        rings["own"] = (torch.tensor(doubts["own"])[own][wrong] >= cut).float().mean().item()
+        found[name] = judge | {"rings": rings | {"right": judge["right totals that ring"]}}
+    counts = {key: len(kept["work"][key]) for key in PLANTED}
+    counts |= {"own": int(wrong.sum()), "right": int((~wrong).sum())}
+    return {"counts": counts, "judges": found}
+
+
+def percent(value: float) -> str:
+    return f"{100 * value:.0f}%"
 
 
 def gigabytes(bits: int) -> float:
@@ -181,31 +177,26 @@ def gigabytes(bits: int) -> float:
     return 357_826_560 * bits / 8 / 1e9
 
 
-def percent(value: float) -> str:
-    return f"{100 * value:.0f}%"
+ROWS = {
+    "planted mistakes that ring": "planted mistakes that ring",
+    "right totals that ring": "right totals that ring",
+    "all totals that ring": "all totals that ring",
+    "ranking": "wrong ranked above right",
+    "found with 20 checks": "wrong totals found with 20 checks",
+}
 
 
 def summary(result: dict) -> str:
     """The same alarm with a rounder and rounder judge."""
-    names = list(result["judges"])
-    lines = [("Each weight has", *names), ("the blocks take up", *(
-        f"{gigabytes(int(name.split()[0])):.2f} GB" for name in names
-    ))]
-    for key in ("planted mistakes that ring", "right totals that ring", "rings"):
-        label = "all totals that ring" if key == "rings" else key
-        lines.append((label, *(percent(row[key]) for row in result["judges"].values())))
-    lines.append(("ranking (50 is a coin flip)", *(f"{100 * r['ranking']:.0f}" for r in result["judges"].values())))
-    lines.append(("with a new cut-off: all that ring", *(
-        percent(row["new cut-off"]["rings"]) for row in result["judges"].values()
-    )))
-    lines.append(("... Qwen's mistakes that ring", *(
-        percent(row["new cut-off"]["own mistakes that ring"]) for row in result["judges"].values()
-    )))
+    names, judges = list(result["judges"]), list(result["judges"].values())
+    size = [f"{gigabytes(int(name.split()[0])):.2f} GB" for name in names]
+    lines = [("Each weight has", *names), ("the blocks take up", *size)]
+    lines += [(label, *(percent(row[key]) for row in judges)) for key, label in ROWS.items()]
     return (
         f"{core.table(lines, (36, *[11] * len(names)))}\n\n"
         f"{result['bills']} totals by Qwen ({percent(result['wrong'])} wrong) and "
-        f"{result['planted']} planted mistakes. The old cut-off rings when the judge\n"
-        f"gives a total less than {percent(result['sure'])}."
+        f"{result['planted']} planted mistakes. The alarm rings when\n"
+        f"the judge is less than {percent(result['sure'])} sure of a total."
     )
 
 
@@ -213,8 +204,9 @@ def summary_kinds(result: dict) -> str:
     """How many mistakes of each kind ring at the old cut-off."""
     shown = [name for name in ("full", "8 bits", "6 bits", "4 bits") if name in result["judges"]]
     rows = [("Rings at the old cut-off", "totals", *shown)]
-    for key, label in {**KINDS, "right": "right totals"}.items():
-        cells = (percent(result["judges"][name][key]) for name in shown)
+    labels = {**PLANTED, "own": "Qwen's own mistakes", "right": "right totals"}
+    for key, label in labels.items():
+        cells = (percent(result["judges"][name]["rings"][key]) for name in shown)
         rows.append((label, f"{result['counts'][key]:,}", *cells))
     return core.table(rows, (32, 8, *[9] * len(shown)))
 
@@ -270,7 +262,7 @@ def check(function: RoundWeights) -> None:
 
 CELLS = {
     "look": """
-example = w58.planted_example(bills.stored()["judges"]["work"])
+example = w58.planted_example()
 print("Planted:", example["planted"], "\\nQwen's own:", example["own"], sep="\\n")
 """,
     "test": """
