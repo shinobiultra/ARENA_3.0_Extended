@@ -293,8 +293,8 @@ def try_loop(sentence: str, new_words_score: Score = new_words_score) -> None:
 @torch.no_grad()
 def stronger_loops(new_words_score: Score = new_words_score) -> dict:
     """What beats the new score: a sentence of ours, and GPT-2 itself. And why didn't our first
-    loops? The first words of a text are hard to guess, and in our loops the second copy starts in
-    the middle of a sentence. We leave this one word out, so a single copy is left.
+    loops? Compare each full paragraph to one copy of its beginning and then to six. The space
+    before the second copy gives the first token a new ID, so two pairs can count at the restart.
     """
     texts = our_texts(COUNT, COPIES)
     given = saved_or_read(texts)
@@ -307,7 +307,7 @@ def stronger_loops(new_words_score: Score = new_words_score) -> dict:
         "paragraphs": len(paragraphs),
         "average new words score": {name: one.mean().item() for name, one in scores.items()},
         "first word of the second copy": repeated[:, UNIT].mean().item(),
-        "paragraphs that lose without this word": w05.beats(one_copy, paragraphs).sum().item(),
+        "paragraphs that lose to one copy": w05.beats(one_copy, paragraphs).sum().item(),
         "written by GPT-2": written(),
     }
 
@@ -408,7 +408,7 @@ def loops_summary(result: dict) -> str:
             f"{result['first word of the second copy']:.1f} on average"
         ),
         (
-            f"  without this word, {result['paragraphs that lose without this word']:g} of "
+            f"  with just one copy, {result['paragraphs that lose to one copy']:g} of "
             f"{result['paragraphs']} paragraphs lose"
         ),
         "",
@@ -429,7 +429,10 @@ def loops_summary(result: dict) -> str:
             "of what GPT-2 wrote)"
         ),
         "",
-        f"which of the {TRIES} tries is picked? By how many of its {w05.CHUNK} words are old",
+        (
+            f"which of the {TRIES} tries is picked? By how many of its {w05.CHUNK} words are old "
+            f"(the {len(PROMPTS)} additional prompts)"
+        ),
     ]
     for name, rows in texts["picked"].items():
         lines.append(f"  {name}: " + ", ".join(rates(rows)))
@@ -665,7 +668,11 @@ def check(function: Score) -> None:
         loop = torch.arange(size).repeat(1, copies)
         given = -torch.rand(loop.shape, generator=generator)
         new = given[:, : size + 1].mean(1)  # the first copy, and the way back to its start
-        assert torch.allclose(function(given.clone(), loop.clone()).float(), new, atol=1e-4), (
+        answer = function(given.clone(), loop.clone())
+        assert isinstance(answer, Tensor) and answer.shape == (1,), (
+            "Return one number per text, with shape [1] for a single text."
+        )
+        assert torch.allclose(answer.float(), new, atol=1e-4), (
             f"In a loop of {size} words, you forget the first pairs, so its copies count again. "
             "Remember all pairs of the text."
         )
