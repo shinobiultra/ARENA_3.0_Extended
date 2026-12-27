@@ -308,6 +308,10 @@ def test_train_predictor_learns_from_the_right_past(sol):
         "Are past and future matched clip by clip, and are the hidden tokens numbered after the visible ones?"
     )
     assert shuffled > 1.2 * fitted, "given the past of another clip, the predictor should be wrong: its answer has to depend on the past"
+    # With a new wrong past at every step, the past says nothing about the future: the answers are worse, and swapping the pasts changes them far less.
+    lost = train_predictor(past, future, seed=0, wrong_pasts=True, **kwargs)
+    assert error(lost, past, future) > 0.9 * lazy
+    assert abs(error(lost, past.roll(1, dims=0), future) - error(lost, past, future)) < 0.25 * (shuffled - fitted)
 
     first = [p.detach().cpu().clone() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
     again = [p.detach().cpu() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]

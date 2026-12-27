@@ -2201,8 +2201,10 @@ r'''
 r'''
 ### The training loop
 
-`train_predictor` is a loop like many you've written, so here it is. Check three things while you read it. The predictor's grid covers both halves of the clip, so the past has the first half of the token indices and the future the second half. The loss is V-JEPA's, the mean absolute difference.
-And `seed` decides on the first weights *and* on the batches, so two calls with the same seed differ only in the tokens you pass in.
+`train_predictor` is a loop like many you've written, so here it is. Check four things while you read it. The predictor's grid covers both halves of the clip, so the past has the first half of the token indices and the future the second half. The loss is V-JEPA's, the mean absolute difference.
+And `seed` decides on the first weights *and* on the batches, so two calls with the same seed differ only in what you pass in.
+
+The fourth is `wrong_pasts`. With this switch on, every future in the batch is paired with the past of a clip drawn at random, and with another one the next time. You'll need it in a moment.
 '''
 
 
@@ -2210,17 +2212,18 @@ And `seed` decides on the first weights *and* on the batches, so two calls with 
 # ! FILTERS: []
 # ! TAGS: []
 
-def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128) -> nn.Module:
+def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128, wrong_pasts: bool = False) -> nn.Module:
     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
     t.manual_seed(seed)
     clips, slices, rows, columns, d = past.shape
     predictor = VideoPredictor((2 * slices, rows, columns), d, d_pred, depth=3).to(past.device)
     visible_idx, masked_idx = t.arange(2 * slices * rows * columns, device=past.device).chunk(2)
-    optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05)
+    optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, lr, total_steps=steps, pct_start=0.1)
     for _ in range(steps):
         batch = t.randint(0, clips, (batch_size,), device=past.device)
-        prediction = predictor(past[batch].flatten(1, 3).float(), visible_idx, masked_idx)
+        source = t.randint(0, clips, (batch_size,), device=past.device) if wrong_pasts else batch
+        prediction = predictor(past[source].flatten(1, 3).float(), visible_idx, masked_idx)
         loss = (prediction - future[batch].flatten(1, 3).float()).abs().mean()
         optimizer.zero_grad()
         loss.backward()
@@ -2246,7 +2249,7 @@ r'''
 Train predictors under **three** conditions, each with the seeds 0, 1 and 2:
 
 - `"what will be seen"` and `"what is there"`, as above;
-- `"shuffled pasts"`: the targets of "what is there", but every clip gets the past of *another* clip (`past.roll(1, 0)` will do, as the scenes are in random order). This predictor sees as many balls in its targets, and it can't know where they belong.
+- `"wrong pasts"`: the targets of "what is there", but trained with `wrong_pasts=True`. This predictor sees as many balls in its targets, and its input says nothing about where they belong.
 
 Then test all nine on hidden balls they haven't seen: the 16 held-out scenes with the wide bar, once with our slow and fast ball, and once with a new pair of speeds, 0.025 and 0.06.
 
@@ -2284,15 +2287,15 @@ pairs = [(SLOW, FAST), (0.025, 0.06)]
 cols = {speed: utils.token_columns(rolling(speed))[4:] for pair in pairs for speed in pair}
 test_past = {speed: film([rolling(speed)] * 16, [utils.WIDE_BAR] * 16, scenes[held_out], frames=8).to(device) for speed in cols}
 conditions = {
-    "what will be seen": (past, futures_to_learn["what will be seen"]),
-    "what is there": (past, futures_to_learn["what is there"]),
-    "shuffled pasts": (past.roll(1, 0), futures_to_learn["what is there"]),
+    "what will be seen": (futures_to_learn["what will be seen"], False),
+    "what is there": (futures_to_learn["what is there"], False),
+    "wrong pasts": (futures_to_learn["what is there"], True),
 }
 visible_idx, masked_idx = t.arange(256, device=device).chunk(2)
-for condition, (inputs, targets) in conditions.items():
+for condition, (targets, wrong_pasts) in conditions.items():
     per_seed = {speed: [] for speed in cols}
     for seed in range(3):
-        predictor = train_predictor(inputs.to(device), targets.to(device), seed=seed)
+        predictor = train_predictor(past.to(device), targets.to(device), seed=seed, wrong_pasts=wrong_pasts)
         for speed, tokens in test_past.items():
             with t.no_grad():
                 predicted = predictor(tokens.flatten(1, 3).float(), visible_idx, masked_idx)
@@ -2314,7 +2317,7 @@ fig, axes = plt.subplots(3, 2, figsize=(9.5, 8.4), sharex=True, sharey=True, lay
 for row, condition in zip(axes, conditions):
     for ax, speed in zip(row, [SLOW, FAST]):
         image = utils.draw_trace(ax, trained_maps[condition][speed].mean((0, 1)), {"slow path": cols[SLOW], "fast path": cols[FAST]}, first_slice=4)
-        ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on {condition}", fontsize=10)
+        ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on: {condition}", fontsize=10)
 axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
 fig.colorbar(image, ax=axes, label="ball score")
 plt.show()
@@ -2350,7 +2353,8 @@ Trained on what will be *seen*, the predictor has no use for the hidden ball, an
 
 So the tokens of the past *do* contain what you need to keep track of this ball, sliver or no sliver. For our small predictor, the poor last look isn't the obstacle. What it was asked for is.
 
-The third predictor gets the same answers as the second, but its pasts come from other clips. It can only learn where balls are on average, and that isn't enough: @@N:tshuffled@@.
+The third predictor gets the same answers as the second, but its pasts come from other clips. All it can learn is where balls are on average, the same blur for every clip, and that's worth nothing here: @@N:tshuffled@@.
+(Why a new wrong past at every step, and not one wrong partner per clip? We tried that first. With 512 fixed pairs there's something to learn by heart, and single runs kept a contrast of up to 0.15.)
 
 **What you haven't shown.**
 
@@ -2782,7 +2786,7 @@ def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: i
     t.manual_seed(seed)
     model = SmallVJEPA((8, 8, 8), target_norm=target_norm, eps=eps).to(device)
     trained = [p for p in model.parameters() if p.requires_grad]
-    optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
+    optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
     clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
     curve = []

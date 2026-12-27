@@ -549,17 +549,18 @@ if MAIN:
 
 # %%
 
-def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128) -> nn.Module:
+def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128, wrong_pasts: bool = False) -> nn.Module:
     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
     t.manual_seed(seed)
     clips, slices, rows, columns, d = past.shape
     predictor = VideoPredictor((2 * slices, rows, columns), d, d_pred, depth=3).to(past.device)
     visible_idx, masked_idx = t.arange(2 * slices * rows * columns, device=past.device).chunk(2)
-    optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05)
+    optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, lr, total_steps=steps, pct_start=0.1)
     for _ in range(steps):
         batch = t.randint(0, clips, (batch_size,), device=past.device)
-        prediction = predictor(past[batch].flatten(1, 3).float(), visible_idx, masked_idx)
+        source = t.randint(0, clips, (batch_size,), device=past.device) if wrong_pasts else batch
+        prediction = predictor(past[source].flatten(1, 3).float(), visible_idx, masked_idx)
         loss = (prediction - future[batch].flatten(1, 3).float()).abs().mean()
         optimizer.zero_grad()
         loss.backward()
@@ -575,15 +576,15 @@ if MAIN:
     cols = {speed: utils.token_columns(rolling(speed))[4:] for pair in pairs for speed in pair}
     test_past = {speed: film([rolling(speed)] * 16, [utils.WIDE_BAR] * 16, scenes[held_out], frames=8).to(device) for speed in cols}
     conditions = {
-        "what will be seen": (past, futures_to_learn["what will be seen"]),
-        "what is there": (past, futures_to_learn["what is there"]),
-        "shuffled pasts": (past.roll(1, 0), futures_to_learn["what is there"]),
+        "what will be seen": (futures_to_learn["what will be seen"], False),
+        "what is there": (futures_to_learn["what is there"], False),
+        "wrong pasts": (futures_to_learn["what is there"], True),
     }
     visible_idx, masked_idx = t.arange(256, device=device).chunk(2)
-    for condition, (inputs, targets) in conditions.items():
+    for condition, (targets, wrong_pasts) in conditions.items():
         per_seed = {speed: [] for speed in cols}
         for seed in range(3):
-            predictor = train_predictor(inputs.to(device), targets.to(device), seed=seed)
+            predictor = train_predictor(past.to(device), targets.to(device), seed=seed, wrong_pasts=wrong_pasts)
             for speed, tokens in test_past.items():
                 with t.no_grad():
                     predicted = predictor(tokens.flatten(1, 3).float(), visible_idx, masked_idx)
@@ -605,7 +606,7 @@ if MAIN:
     for row, condition in zip(axes, conditions):
         for ax, speed in zip(row, [SLOW, FAST]):
             image = utils.draw_trace(ax, trained_maps[condition][speed].mean((0, 1)), {"slow path": cols[SLOW], "fast path": cols[FAST]}, first_slice=4)
-            ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on {condition}", fontsize=10)
+            ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on: {condition}", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score")
     plt.show()
@@ -740,7 +741,7 @@ def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: i
     t.manual_seed(seed)
     model = SmallVJEPA((8, 8, 8), target_norm=target_norm, eps=eps).to(device)
     trained = [p for p in model.parameters() if p.requires_grad]
-    optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
+    optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
     clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
     curve = []
