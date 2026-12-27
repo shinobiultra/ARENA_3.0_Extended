@@ -1968,7 +1968,7 @@ Now the full comparison. We sweep the **search budget**, the number of CEM round
 - the **receding-horizon** planner with the **shuffled-action** predictor;
 - **random actions**, which never look at a picture. We also run do-nothing (all actions zero).
 
-Planners differ in what they cost, too. One **predictor call** imagines one step of one candidate. With 4 rounds, the greedy and the open-loop planner make 1,920 calls per problem, and the two that imagine four steps and search again after every step make 6,528.
+Planners differ in what they cost, too. One **predictor call** imagines one step of one candidate. With 4 rounds, the greedy and the open-loop planner make 1,920 calls per problem, and those that imagine four steps and search again after every step make 6,528.
 
 **Make a prediction first:** where will re-planning from imagined states land, with the open-loop planner or with the receding-horizon one? And will looking 4 steps ahead beat looking 1 step ahead?
 '''
