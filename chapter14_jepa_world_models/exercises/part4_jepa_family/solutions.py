@@ -265,6 +265,8 @@ if MAIN:
     t.manual_seed(0)
     ts_models["random encoder"] = JEPACore(TokenEncoder(16, 10), TokenPredictor(10)).to(device).eval()
     ts_features = {name: encode_tokens(core, probe_patches) for name, core in ts_models.items()}
+    for name, features in ts_features.items():
+        print(f"{name:<20} slow frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}")
 
 # %%
 
@@ -324,23 +326,38 @@ if MAIN:
 
 # %%
 
+def crossed_errors(encoders: dict, test_sets: dict, error_of) -> dict:
+    """Each group of encoders on each test set, for the slow and the fast frequency, averaged over the group's encoders."""
+    return {
+        group: {
+            f"{name}: {wave} error": float(np.mean([error_of(encoder, patches, factors[key]) for encoder in members]))
+            for name, (patches, factors) in test_sets.items()
+            for wave, key in [("slow", "freq1"), ("fast", "freq2")]
+        }
+        for group, members in encoders.items()
+    }
+
+
+if MAIN:
+    tests.test_crossed_errors(crossed_errors)
+
+# %%
+
 if MAIN:
     swapped = {"amp_slow": (0.3, 0.8), "amp_fast": (0.7, 1.3)}  # the two ranges change places
     make_swapped = lambda n, generator: make_series(n, generator, **swapped)[0]
     swapped_patches, swapped_factors = make_series(3500, t.Generator(device).manual_seed(1000), **swapped)
     swapped_cores = [train_masked_jepa(make_swapped, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed, show_progress=False) for seed in [0, 1]]
     swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores]
-    # cross them: every encoder reads both kinds of series. Only the training differs down a column, only the test series differ along a row.
     crossed = {"trained on the original series": [ts_seeds[0], ts_seeds[1]], "trained on the swapped series": swapped_cores, "never trained": [ts_models["random encoder"]]}
     test_series = {"original test series": (probe_patches, probe_factors), "swapped test series": (swapped_patches, swapped_factors)}
-    cross_rows = []
-    for name, cores in crossed.items():
-        row = {"encoder": name}
-        for series_name, (patches, factors) in test_series.items():
-            for wave, key in [("slow", "freq1"), ("fast", "freq2")]:
-                row[f"{series_name}: {wave} error"] = np.mean([probe_error(encode_tokens(core, patches), factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for core in cores])
-        cross_rows.append(row)
-    display(pd.DataFrame(cross_rows).set_index("encoder").T.round(3))
+    
+    
+    def error_of(core, patches, frequency):
+        return probe_error(encode_tokens(core, patches), frequency.cpu().numpy()[:, None], PROBE_SPLIT)
+    
+    
+    display(pd.DataFrame(crossed_errors(crossed, test_series, error_of)).round(3))
     utils.plot_swapped_map(latent_map(swapped_features[0]), swapped_factors["freq1"].cpu().numpy(), swapped_factors["freq2"].cpu().numpy())
 
 # %%
@@ -496,6 +513,7 @@ if MAIN:
     }
     t.manual_seed(0)
     mc_models["random encoder"] = MCJEPA().to(device).eval()
+    utils.plot_one_flow({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin", "random encoder"]}, probe_clips[PROBE_SPLIT[2]], probe_velocity[PROBE_SPLIT[2]])
     
     
     @t.no_grad()
@@ -845,7 +863,11 @@ if MAIN:
         for name, f in features.items():
             raw = slow_frequency if row == "time series" else None
             one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
-            collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
+            projected = np.nan
+            if row != "time series":  # VICReg's terms act on the projector's output, one step after the features the probe reads
+                with t.no_grad():
+                    projected = mc_models[name].projector(t.from_numpy(f).to(device)).std(0).mean().item()
+            collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "projector output spread": projected, "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                                   "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
                                   "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
     display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3).fillna("-"))
@@ -881,10 +903,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
+    "Q1": Interval("b", points=3),
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
+    "Q4": Interval("a", points=2),
     "Q5": Interval("e", points=3),
 })
 quiz.score(my_answers)

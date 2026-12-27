@@ -50,7 +50,7 @@ The trained network's dots fall on a curve, and the colour runs along it. The co
 2. the frequency of the **fast** wave;
 3. **neither**: a phase, how loud a wave is, or the noise.
 
-Then the same question for video, where the network learns by predicting **where pixels go** instead of features (MC-JEPA, which the paper also counts as a JEPA). Can a network trained only on single digits see two digits that move in opposite directions, so that the picture as a whole doesn't move at all?
+Then the same question for video, where the network learns by **warping one frame onto the next** and is never asked to predict a feature (our version of MC-JEPA, which the paper counts as a JEPA; the paper warps feature maps). Can a network trained only on single digits see two digits that move in opposite directions, so that the picture as a whole doesn't move at all?
 
 We use data we generate and small models we train ourselves, because then we know what is in the data and can change it. Every instance comes with controls that can fail: a twin trained on mismatched pairs, a twin that is free to collapse, a random network, and a reading that uses **no network at all**.
 
@@ -103,7 +103,7 @@ You'll train the core on a generated two-wave time series (TS-JEPA), draw the ma
 
 ### 3️⃣ Motion and content
 
-You'll build MC-JEPA's two objectives on moving digits: a flow branch that warps one frame onto the next, and a content branch trained with VICReg. Then you'll make a clip with one digit's looks and another's motion.
+You'll build MC-JEPA's two objectives on moving digits: a flow branch that warps one frame onto the next, and a content branch trained with VICReg. Then you'll intervene on the clips, put two and three digits with different motions in one picture, and try to pass each test without a network.
 
 > ##### Learning Objectives
 >
@@ -652,8 +652,7 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-Argsort a matrix of uniform random numbers: the first `n_visible` positions of each row's argsort are a random subset.
-The training loop's generator lives on the GPU, so draw on the generator's device: `torch.rand(batch, n_patches, generator=generator, device=generator.device)`.
+Suppose each patch of each series drew one random number. How could the order of those numbers pick a random subset, without picking a patch twice? Then check where your random numbers live: the training loop hands you a generator on the GPU.
 
 </details>
 '''
@@ -831,6 +830,8 @@ ts_models = {
 t.manual_seed(0)
 ts_models["random encoder"] = JEPACore(TokenEncoder(16, 10), TokenPredictor(10)).to(device).eval()
 ts_features = {name: encode_tokens(core, probe_patches) for name, core in ts_models.items()}
+for name, features in ts_features.items():
+    print(f"{name:<20} slow frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1021,6 +1022,67 @@ In our series the slow wave's amplitude is drawn between 0.7 and 1.3 and the fas
 **Make a prediction first:** which frequency will order the map now? The slow one as before, the fast one, both, or neither? Say what about a wave you think decides it.
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `crossed_errors`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+If you train on the swapped series and test on the swapped series, two things have changed at once, and a different result could come from either. Separate them: read **every** group of encoders on **every** test set, including a group that never trained.
+
+- `encoders` maps a group's name to a list of encoders (several seeds of one recipe);
+- `test_sets` maps a test set's name to `(patches, factors)`, where `factors["freq1"]` is the slow and `factors["freq2"]` the fast wave's frequency;
+- `error_of(encoder, patches, frequency)` runs your probe and returns one number.
+
+Return `{group: {f"{test set}: {wave} error": mean over the group's encoders}}`, with `wave` equal to `"slow"` or `"fast"`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def crossed_errors(encoders: dict, test_sets: dict, error_of) -> dict:
+    """Each group of encoders on each test set, for the slow and the fast frequency, averaged over the group's encoders."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return {
+        group: {
+            f"{name}: {wave} error": float(np.mean([error_of(encoder, patches, factors[key]) for encoder in members]))
+            for name, (patches, factors) in test_sets.items()
+            for wave, key in [("slow", "freq1"), ("fast", "freq2")]
+        }
+        for group, members in encoders.items()
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_crossed_errors(crossed_errors)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+Three loops: groups, test sets, waves. Only the innermost thing is averaged. Which of the three decides what the encoder learned from, and which what it is asked to read?
+
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1030,17 +1092,15 @@ make_swapped = lambda n, generator: make_series(n, generator, **swapped)[0]
 swapped_patches, swapped_factors = make_series(3500, t.Generator(device).manual_seed(1000), **swapped)
 swapped_cores = [train_masked_jepa(make_swapped, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed, show_progress=False) for seed in [0, 1]]
 swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores]
-# cross them: every encoder reads both kinds of series. Only the training differs down a column, only the test series differ along a row.
 crossed = {"trained on the original series": [ts_seeds[0], ts_seeds[1]], "trained on the swapped series": swapped_cores, "never trained": [ts_models["random encoder"]]}
 test_series = {"original test series": (probe_patches, probe_factors), "swapped test series": (swapped_patches, swapped_factors)}
-cross_rows = []
-for name, cores in crossed.items():
-    row = {"encoder": name}
-    for series_name, (patches, factors) in test_series.items():
-        for wave, key in [("slow", "freq1"), ("fast", "freq2")]:
-            row[f"{series_name}: {wave} error"] = np.mean([probe_error(encode_tokens(core, patches), factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for core in cores])
-    cross_rows.append(row)
-display(pd.DataFrame(cross_rows).set_index("encoder").T.round(3))
+
+
+def error_of(core, patches, frequency):
+    return probe_error(encode_tokens(core, patches), frequency.cpu().numpy()[:, None], PROBE_SPLIT)
+
+
+display(pd.DataFrame(crossed_errors(crossed, test_series, error_of)).round(3))
 utils.plot_swapped_map(latent_map(swapped_features[0]), swapped_factors["freq1"].cpu().numpy(), swapped_factors["freq2"].cpu().numpy())
 
 # ! CELL TYPE: markdown
@@ -1437,6 +1497,7 @@ mc_models = {
 }
 t.manual_seed(0)
 mc_models["random encoder"] = MCJEPA().to(device).eval()
+utils.plot_one_flow({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin", "random encoder"]}, probe_clips[PROBE_SPLIT[2]], probe_velocity[PROBE_SPLIT[2]])
 
 
 @t.no_grad()
@@ -1468,6 +1529,14 @@ print(f"no network: velocity error from the shift of the brightness centroid {pr
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/one_flow.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
 r'''
@@ -1481,7 +1550,7 @@ With no network, the shift of the picture's brightness centroid gives the veloci
 The content branch reads the digit with error **0.692**, against **0.929** for the random encoder. It is not thanks to the content objective: the shuffled-pair twin, whose second view shows a different digit, reads **0.662**, and the twin without VICReg's variance and covariance terms **0.664**.
 A thumbnail of 8 x 8 pixels around the digit, with no network, reads it with **0.573**.
 
-**VICReg's variance and covariance terms change the features' spread and nothing the probe reads.** Without them the content branch's feature spread shrinks from 0.053 to 0.016, but the digit is read as well (0.664 against 0.692) and the effective rank is higher (2.8 against 2.1). With them or without, two directions of the content features carry almost everything.
+**Dropping VICReg's variance and covariance terms shrinks the encoder's features and costs the digit probe nothing.** Without them the content branch's feature spread goes from 0.053 to 0.016, but the digit is read as well (0.664 against 0.692) and the effective rank is higher (2.8 against 2.1). These are the encoder's features, one step before the projector where those terms act: Part 4 checks both layers.
 
 </details>
 '''
@@ -2190,7 +2259,7 @@ The figure shows one clip of three digits, with the average flow over each digit
 The lower row is the upper row played backwards, so the colours swap and every arrow should turn around.
 In this clip MC-JEPA's arrows point up on the two outer digits and down on the middle one, and all of them turn around in the lower row; they are much shorter than the truth on the middle and right digits. The control trained on mismatched pairs has arrows that wander sideways and gets the middle digit's direction wrong. The random encoder's flow is zero.
 What this establishes: the motion branch reads the motion between the frames (on a still clip its reading is close to zero) and the flow is local rather than a whole-picture shift, on clips where a single picture tells nothing.
-What it does **not** establish is that predicting a frame from *its own* past is the reason: a warping loss learns to see motion from mismatched pairs.
+What it does **not** establish is that predicting a frame from *its own* past is the reason: a warping loss learns to see motion from mismatched pairs. Nor that a network is needed for this task: the column-by-column matcher reads it exactly.
 
 </details>
 '''
@@ -2203,7 +2272,7 @@ r'''
 ## What Part 3 showed
 
 A warp loss with no motion labels gave a flow that follows each digit on its own. It took three repairs of the test to be able to say so: two digits, so that the picture's centroid can't move; each digit drawn once and rolled, so that one frame says nothing; and directions chosen independently, so that one digit gives away no other.
-Each repair came from trying to pass the test without the skill.
+Each repair came from trying to pass the test without the skill. The last attempt succeeded: told the columns and the two speeds, a few lines of pixel matching beat the network.
 '''
 
 # ! CELL TYPE: markdown
@@ -2333,7 +2402,11 @@ for row, features in {"time series": ts_features, "video: content branch": {n: c
     for name, f in features.items():
         raw = slow_frequency if row == "time series" else None
         one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
-        collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
+        projected = np.nan
+        if row != "time series":  # VICReg's terms act on the projector's output, one step after the features the probe reads
+            with t.no_grad():
+                projected = mc_models[name].projector(t.from_numpy(f).to(device)).std(0).mean().item()
+        collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "projector output spread": projected, "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                               "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
                               "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
 display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3).fillna("-"))
@@ -2349,9 +2422,9 @@ r'''
 
 - **Time series: in scale, yes; in content, not entirely.** A feature spread of 0.000 against 0.441. On the raw features its error is 0.999, but with one common scale it is 0.303, as with standardising.
   So the raw-scale failure does not show that the information is gone. The features are tiny, and a ridge penalty that is small for features of size 1 is crushing for features a thousand times smaller. What a downstream layer can use depends on the scale it expects.
-- **Video: barely.** The content branch's spread drops from 0.053 to 0.016, and the motion branch, which the variance terms never touched, is as good as before.
+- **Video: yes, exactly where the loss acts.** FILL_VIDEO_COLLAPSE
 
-Two cells that look like faults. A dash means "not run": the raw-scale check needs one factor to read, and we run it for the time series only. And the random encoder's content spread of 0.000 is real: an untrained convolutional net averaged over a mostly black picture gives almost the same 64 numbers for every digit (they vary by less than 0.0001).
+Two cells that look like faults. A dash means "not run": the time series has no projector, and the raw-scale check needs one factor to read, so we run it for the time series only. And the random encoder's content spread of 0.000 is real: an untrained convolutional net averaged over a mostly black picture gives almost the same 64 numbers for every digit (they vary by less than 0.0001).
 
 </details>
 '''
@@ -2375,7 +2448,7 @@ Three more things to see in the numbers of Parts 2 and 3:
 
 1. **Both trained encoders are far below their random encoders**: frequency 0.007 against 0.125, velocity 0.006 against 0.729.
 2. **The reading with no network is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), and the centroid shift gives the velocity exactly (the trained encoder: 0.006). Neither trained encoder is ahead of what somebody who knows the data computes without a network.
-3. **The twins free to collapse differ.** Time series: collapsed in spread. Video: without the variance terms nothing collapsed, because the flow loss holds the features up.
+3. **A collapse shows where the loss acts.** Time series: the features themselves. Video, without the variance terms: the projector's output, while the encoder's features only shrink.
 
 | claim | the experiment behind it |
 | --- | --- |
@@ -2474,7 +2547,7 @@ Your runs: the time-series instance's frequency error was 0.007 (three visible p
 # ! TAGS: []
 
 r'''
-## Q1. One visible patch &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. One visible patch &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** In Part 2 you trained the time-series instance with three of the ten patches visible and probed the slow wave's frequency.
 
@@ -2539,7 +2612,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q4. No content objective &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. No content objective &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
 **From the lesson.** In Part 3 you trained MC-JEPA with both of its objectives, the flow losses and VICReg on two views of a digit, and read the velocity out of the motion branch.
 
@@ -2628,10 +2701,10 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
+    "Q1": Interval("b", points=3),
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
+    "Q4": Interval("a", points=2),
     "Q5": Interval("e", points=3),
 })
 quiz.score(my_answers)
@@ -2818,8 +2891,16 @@ r'''
 # ! TAGS: []
 
 r'''
-The figure in one line per panel. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: unequal starting heights take away the one-frame shortcut. Q3: the content branch reads the digit better than the motion branch, and both better than an untrained one.
+<details><summary>Help - how to read this figure</summary>
+
+One panel per question: the changed run beside the run the lesson already showed. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: unequal starting heights take away the one-frame shortcut. Q3: the content branch reads the digit better than the motion branch, and both better than an untrained one.
 Q4: without VICReg the flow branch reads velocity as well as before, because the content objective was never what taught it. Q5: swapping the frames reverses the velocity that is read, so the error is about twice the speed: the model reads an ordered motion.
+
+</details>
+
+## What this quiz tested
+
+Whether you can say what a change to the data or the objective does before running it: what the training task needs, what a shortcut relies on, which objective a skill comes from, and what an error far above 1 means.
 '''
 
 # ! CELL TYPE: markdown

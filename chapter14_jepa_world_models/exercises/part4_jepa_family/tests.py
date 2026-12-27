@@ -171,6 +171,18 @@ class _Stub(nn.Module):
         return self.fn(*args) * self.w
 
 
+def test_crossed_errors(fn: Callable):
+    encoders = {"a": [1.0, 3.0], "b": [10.0]}  # stand-ins: an "encoder" is just a number here
+    test_sets = {"x": ("px", {"freq1": 100.0, "freq2": 200.0}), "y": ("py", {"freq1": 300.0, "freq2": 400.0})}
+    out = fn(encoders, test_sets, lambda encoder, patches, frequency: encoder + frequency + (0.5 if patches == "py" else 0.0))
+    want = {
+        group: {"x: slow error": m + 100, "x: fast error": m + 200, "y: slow error": m + 300.5, "y: fast error": m + 400.5}
+        for group, m in [("a", 2.0), ("b", 10.0)]
+    }
+    assert out == want, f"Expected {want}, got {out}. Average over the encoders of a group; each test set brings its own patches and its own factors"
+    passed("test_crossed_errors")
+
+
 def test_masked_step(fn: Callable):
     t.manual_seed(1)
     patches = t.randn(3, 6, 5) * 2 + 1

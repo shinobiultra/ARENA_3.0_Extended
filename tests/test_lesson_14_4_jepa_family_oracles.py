@@ -129,6 +129,11 @@ CASES = [
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
     ("test_pixel_reading", "pixel_reading", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)")]),
     (
+        "test_crossed_errors",
+        "crossed_errors",
+        [("for encoder in members]", "for encoder in members[:1]]"), ('[("slow", "freq1"), ("fast", "freq2")]', '[("slow", "freq2"), ("fast", "freq1")]'), ("np.mean", "np.sum")],
+    ),
+    (
         "test_column_velocities",
         "column_velocities",
         [("(25, 39), (48, 64)", "(48, 64), (25, 39)"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)"), ("[(0, 16), (25, 39), (48, 64)]", "[(0, 16)] * 3"), ("t.stack(velocities, dim=1)", "velocities[0][:, None].expand(-1, 3)")],
@@ -209,6 +214,16 @@ def test_imported_effective_rank_uses_variances(sol):
     assert abs(sol.collapse_diagnostics(features).effective_rank - expected) < 1e-6
 
 
+def _crossed_by_loops(encoders, test_sets, error_of):
+    table = {}
+    for group, members in encoders.items():
+        table[group] = {}
+        for name, (patches, factors) in test_sets.items():
+            table[group][f"{name}: slow error"] = sum(error_of(m, patches, factors["freq1"]) for m in members) / len(members)
+            table[group][f"{name}: fast error"] = sum(error_of(m, patches, factors["freq2"]) for m in members) / len(members)
+    return table
+
+
 def _masks_by_shuffle(batch, n_patches, n_visible, generator=None):
     device = generator.device if generator is not None else "cpu"
     order = t.stack([t.randperm(n_patches, generator=generator, device=device) for _ in range(batch)])
@@ -275,6 +290,7 @@ def _llm_by_norms(lm_loss, text_embedding, code_embedding, weight):
 @pytest.mark.parametrize(
     "test_name,other",
     [
+        ("test_crossed_errors", _crossed_by_loops),
         ("test_random_patch_masks", _masks_by_shuffle),
         ("test_time_views", _views_by_loop),
         ("test_pixel_reading", _velocity_by_centroid),

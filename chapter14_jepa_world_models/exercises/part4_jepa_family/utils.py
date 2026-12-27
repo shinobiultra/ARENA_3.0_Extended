@@ -443,6 +443,28 @@ def plot_riddle(trained: np.ndarray, untrained: np.ndarray, colour: np.ndarray) 
     plt.show()
 
 
+def plot_one_flow(models: dict, clips, velocities) -> None:
+    """One clip with each model's flow drawn on the digit: frame 0 magenta, frame 1 green. Picks a fast, mostly vertical motion."""
+    i = int((velocities[:, 1].abs() - velocities[:, 0].abs()).argmax())
+    f0, f1 = clips[i, 0, 0], clips[i, 1, 0]
+    rgb = t.stack([f0, f1, f0], dim=-1).clamp(0, 1).cpu().numpy()
+    ys, xs = np.nonzero((f0 > 0.2).cpu().numpy())
+    keep = np.arange(0, len(ys), max(len(ys) // 30, 1))
+    fig, axes = plt.subplots(1, len(models) + 1, figsize=(3.2 * (len(models) + 1), 3.5), layout="constrained")
+    truth = velocities[i].cpu().numpy()
+    arrows = {"the truth": np.broadcast_to(truth[:, None, None], (2, 64, 64))}
+    for name, model in models.items():
+        with t.no_grad():
+            arrows[name] = model.flow(clips[i : i + 1, 0], clips[i : i + 1, 1])[0][0].cpu().numpy()
+    for ax, (name, flow) in zip(axes, arrows.items()):
+        ax.imshow(rgb)
+        ax.quiver(xs[keep], ys[keep], flow[0, ys[keep], xs[keep]], flow[1, ys[keep], xs[keep]], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
+        ax.set_title(name, fontsize=10)
+        ax.axis("off")
+    fig.suptitle("One clip: frame 0 in magenta, frame 1 in green, and each network's answer to where the ink went")
+    plt.show()
+
+
 def plot_swapped_map(mapped: tuple[np.ndarray, np.ndarray], slow: np.ndarray, fast: np.ndarray) -> None:
     """The trained map after the two waves' amplitudes changed places, coloured by each frequency. `mapped` is `latent_map`'s `(coords, shares)`."""
     coords, shares = mapped
