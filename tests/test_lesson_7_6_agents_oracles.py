@@ -238,11 +238,6 @@ def agents_hiding_bugs(propose, briefs, tools, budget):
     return lesson["run_llm_agents"](propose, briefs, [quiet(tool) for tool in tools], budget)
 
 
-def edits_with_rows_and_columns_swapped(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
-    table = lesson["edit_predictions"](n_words, n_contexts, n_excerpt_words, n_excerpt_contexts)
-    return table.reshape(9, n_words, n_contexts).transpose(0, 2, 1).reshape(9, -1)
-
-
 def views_from_the_first_columns(grid):
     """Wrong: takes excerpt k to be in column k, although two excerpts can share a word."""
     k = np.arange(len(grid.excerpt_cells))
@@ -370,6 +365,48 @@ def messages_without_the_role(brief, history):
     return [{"role": "system", "content": ""}, lesson["build_agent_messages"](brief, history)[1]]
 
 
+def messages_silent_about_zero(evidence):
+    """Wrong: the reader is never told what a 0 means."""
+    return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. The activation runs from 0 to 10. " * 2 + "\n".join(f"{s} -> {a:.1f}" for s, a in evidence)}]
+
+
+def repair_remembering_one_cell(tool, n_contexts, n_words):
+    """Wrong: only the experiment that was answered last is refused."""
+    letters, last = ", ".join(utils.CONTEXT_NAMES[:n_contexts]), [0]
+
+    def repaired(action):
+        try:
+            row = tool(action)
+        except ValueError as exc:
+            raise ValueError(f"{exc}; contexts: {letters}") from None
+        if row["cell"] in (0, last[0]):
+            still_open = [str(k + 1) for k in range(n_words) if row["cell"] // n_words * n_words + k != row["cell"]]
+            raise ValueError(f"already run; open words: {', '.join(still_open)}; contexts: {letters}")
+        last[0] = row["cell"]
+        return row
+
+    return repaired
+
+
+def repair_that_lists_all_words_too(tool, n_contexts, n_words):
+    """Correct, and more talkative: a refusal names the open words and then all words."""
+    letters, answered = ", ".join(utils.CONTEXT_NAMES[:n_contexts]), {0}
+
+    def repaired(action):
+        try:
+            row = tool(action)
+        except ValueError as exc:
+            raise ValueError(f"{exc}. Contexts: {letters}") from None
+        context, word = divmod(row["cell"], n_words)
+        if row["cell"] in answered:
+            still_open = ", ".join(str(k + 1) for k in range(n_words) if context * n_words + k not in answered)
+            raise ValueError(f"you already ran word {word + 1} here. Still open: {still_open}. All words: {', '.join(str(k + 1) for k in range(n_words))}")
+        answered.add(row["cell"])
+        return row
+
+    return repaired
+
+
 def messages_with_two_lists(evidence):
     """Wrong: the sentences first and all the numbers after them."""
     sentences, activations = zip(*evidence)
@@ -383,14 +420,6 @@ def messages_with_whole_numbers(evidence):
 def views_from_the_diagonal(grid):
     """Wrong: excerpt k is not always in column k, and a grid can have fewer columns than excerpts."""
     return np.diag(grid.acts[: grid.n_excerpt_contexts]), *lesson["one_edit_views"](grid)[1:]
-
-
-def edits_with_one_unrelated_word(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
-    return lesson["edit_predictions"](n_contexts, n_words, n_excerpt_contexts, n_words - 1)
-
-
-def edits_with_one_unrelated_context(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
-    return lesson["edit_predictions"](n_contexts, n_words, n_contexts - 1, n_excerpt_words)
 
 
 def parse_text_only(reply):
@@ -446,7 +475,7 @@ def comparison_with(control=None, cells=None, runs=None, order=None, reads=None,
         results = {}
         for name, all_runs in sources.items():
             used = all_runs[:1] if runs == "first" else all_runs
-            tables = [lesson["told_predictions"], lesson["blind_predictions"]][:: -1 if order == "swapped" else 1]
+            tables = [lesson["predict_test"], lesson["blind_predictions"]][:: -1 if order == "swapped" else 1]
             results[name] = [average([error(g, calls, table) for run in used for g, calls in zip(grids, run)]) for table in tables]
         truths = [lesson["fires"](g.test.acts)[g.test_cells] for g in grids]
         guesses = {None: [np.concatenate(truths).mean()] * len(grids), "half": [0.5] * len(grids), "per latent": [truth.mean() for truth in truths], "never": [0.0] * len(grids)}
@@ -486,11 +515,39 @@ def test_the_labels_of_an_agents_calls():
     assert lesson["label_calls"](history)[4] == "new", "without `known`, A1 is new"
 
 
+def test_the_nine_rules_as_a_table():
+    """`edit_predictions` is given: check it by hand and against a second way of writing it."""
+    table = lesson["edit_predictions"]
+    got = np.asarray(table(3, 4, 2, 3), dtype=float)
+    assert got.shape == (9, 12), "nine explanations, one column per cell"
+    # By hand, for 3 contexts (2 from excerpts) and 4 words (3 from excerpts); one string per context
+    expected = {
+        0: "1000 0000 0000",  # this word, this context
+        1: "1000 1000 0000",  # this word, excerpt contexts
+        2: "1000 1000 1000",  # this word, any context
+        3: "1110 0000 0000",  # excerpt words, this context
+        4: "1110 1110 0000",
+        5: "1110 1110 1110",
+        6: "1111 0000 0000",
+        7: "1111 1111 0000",
+        8: "1111 1111 1111",
+    }
+    for row, text in expected.items():
+        want = [int(x) for x in text.replace(" ", "")]
+        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: contexts are rows and words are columns, numbered row by row")
+    # 4 contexts (2 from excerpts) and 5 words (3 from excerpts), so two of each are unrelated
+    got = np.asarray(table(4, 5, 2, 3), dtype=float)
+    for row, text in {0: "10000 00000 00000 00000", 4: "11100 11100 00000 00000", 5: "11100 11100 11100 11100", 7: "11111 11111 00000 00000"}.items():
+        want = [int(x) for x in text.replace(" ", "")]
+        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: a grid can have several unrelated words and contexts")
+    np.testing.assert_array_equal(table(8, 9, 7, 6), edits_as_outer_products(8, 9, 7, 6))
+
+
 def test_the_bootstrap_is_paired():
     rng = np.random.default_rng(1)
     difficulty = rng.normal(0, 5, 200)  # latents differ a lot, the two sources by about 0.3 on every one of them
     a = difficulty + 0.3 + rng.normal(0, 0.1, 200)
-    mean, low, high = lesson["paired_bootstrap"](a, difficulty)
+    mean, low, high = utils.paired_bootstrap(a, difficulty)
     assert low < mean < high
     np.testing.assert_allclose(high - low, 2 * 1.96 * (a - difficulty).std() / 200**0.5, rtol=0.08)
 
@@ -500,8 +557,6 @@ WRONG = [
     ("blind_predictions", blind_with_the_unrelated_ones),
     ("blind_predictions", blind_word_by_word),
     ("one_edit_views", views_from_the_diagonal),
-    ("edit_predictions", edits_with_one_unrelated_word),
-    ("edit_predictions", edits_with_one_unrelated_context),
     ("parse_action", parse_text_only),
     ("hypothesis_weights", weights_from_absolute_errors),
     ("probe_disagreement", disagreement_for_yes_or_no_only),
@@ -528,12 +583,13 @@ WRONG = [
     ("build_agent_messages", messages_with_raw_rows),
     ("build_agent_messages", messages_without_the_role),
     ("explanation_messages", messages_with_two_lists),
+    ("explanation_messages", messages_silent_about_zero),
+    ("repair_tool", repair_remembering_one_cell),
     ("explanation_messages", messages_with_whole_numbers),
     ("run_llm_agents", agents_retrying_for_free),
     ("run_llm_agents", agents_sharing_one_history),
     ("run_llm_agents", agents_dropping_tool_metadata),
     ("run_llm_agents", agents_hiding_bugs),
-    ("edit_predictions", edits_with_rows_and_columns_swapped),
     ("one_edit_views", views_from_the_first_columns),
     ("one_edit_views", views_with_the_edits_swapped),
     ("one_edit_views", views_from_the_last_unrelated_word),
@@ -645,13 +701,13 @@ ANOTHER_WAY = {
     "one_edit_views": views_one_excerpt_at_a_time,
     "hypothesis_weights": weights_by_softmax,
     "choose_probe": probe_by_a_loop,
-    "edit_predictions": edits_as_outer_products,
     "parse_action": parse_from_the_end,
     "build_agent_messages": messages_by_appending,
     "run_llm_agents": agents_by_index,
     "held_out_error": error_one_sentence_at_a_time,
     "blind_predictions": blind_by_broadcasting,
     "explanation_messages": explanation_without_examples,
+    "repair_tool": repair_that_lists_all_words_too,
 }
 
 
@@ -782,7 +838,7 @@ def test_another_menu_order_changes_the_letters_and_not_the_cells():
 
 def test_the_second_repair_moves_the_agent_on():
     grid = utils.Grid(["a", "b", "c"], ["w", "v", "u"], [], [], np.arange(9.0).reshape(3, 3), 2, 2, [0, 4])
-    tool = lesson["spread_tool"](utils.grid_tool(grid, grid.acts), 3, 3)
+    tool = utils.limit_per_context(lesson["repair_tool"])(utils.grid_tool(grid, grid.acts), 3, 3)
     call = lambda context, word: tool({"tool": "activation", "context": context, "word": word})["cell"]  # noqa: E731
 
     def refusal(context, word):
@@ -809,14 +865,6 @@ def test_no_test_sentence_is_also_a_probe_sentence():
     probe = small_grid([(1, 2), (1, 3), (4, 2), (4, 3)], np.zeros((2, 2)))
     test = small_grid([(1, 2), (1, 5), (4, 3), (6, 5)], np.zeros((2, 2)))
     assert utils.EditGrids(7, probe, test).test_cells == [1, 3], "cells 0 and 2 are in both grids"
-
-
-def test_shuffled_answers_keep_the_first_cell_and_the_number_of_hits():
-    grid = small_grid([], np.r_[9.0, np.zeros(6), np.arange(1.0, 6.0)].reshape(3, 4))
-    shuffles = [utils.shuffled_acts(grid, seed) for seed in range(5)]
-    for acts in shuffles:
-        assert acts[0, 0] == 9 and sorted(acts.ravel()) == sorted(grid.acts.ravel())
-    assert any(not np.array_equal(acts, grid.acts) for acts in shuffles)
 
 
 class OneLatentModel:

@@ -251,12 +251,6 @@ def tick(text: str, start: int | None = None, stop: int | None = None) -> str:
     return show(text)[1:-1][start:stop].replace("$", r"\$")
 
 
-def shuffled_acts(grid: Grid, seed: int) -> np.ndarray:
-    """The latent's own activations dealt out to the wrong cells. Cell 0, which everybody knows, stays where it is."""
-    flat = grid.acts.ravel()
-    return np.concatenate([flat[:1], np.random.default_rng(seed).permutation(flat[1:])]).reshape(grid.acts.shape)
-
-
 def grid_tool(grid: Grid, acts: np.ndarray):
     """The tool for one edit grid: `{"tool": "activation", "context": "B", "word": "3"}` -> the activation and the cell."""
     n_contexts, n_words = acts.shape
@@ -307,6 +301,36 @@ def menu(grid: Grid, order: list[int] | None = None):
         return {**row, "cell": order[row["cell"] // n_words] * n_words + row["cell"] % n_words}
 
     return grid_brief(shown), run
+
+
+def limit_per_context(repair, per_context: int = 2):
+    """The second repair: `repair`, and the tool also refuses more than `per_context` experiments in one context, and says where to go."""
+
+    def repair_and_limit(tool, n_contexts: int, n_words: int):
+        repaired = repair(tool, n_contexts, n_words)
+        used = dict.fromkeys(CONTEXT_NAMES[:n_contexts], 0)
+
+        def limited(action: dict) -> dict:
+            context = action.get("context", "").strip().upper()
+            if used.get(context, 0) >= per_context:
+                untried = [c for c, n in used.items() if n == 0]
+                advice = f"contexts not tried yet: {', '.join(untried)}" if untried else f"contexts still allowed: {', '.join(c for c, n in used.items() if n < per_context)}"
+                raise ValueError(f"you have run {per_context} experiments in context {context}, which is the limit; {advice}")
+            row = repaired(action)
+            used[context] += 1
+            return row
+
+        return limited
+
+    return repair_and_limit
+
+
+def paired_bootstrap(a: np.ndarray, b: np.ndarray, n_boot: int = 10_000, seed: int = 0) -> tuple[float, float, float]:
+    """Mean of a - b over latents, with a 95% interval: we resample latents, and keep the two values of a latent together."""
+    difference = a - b
+    picks = np.random.default_rng(seed).integers(0, len(difference), (n_boot, len(difference)))
+    low, high = np.quantile(difference[picks].mean(axis=1), [0.025, 0.975])
+    return float(difference.mean()), float(low), float(high)
 
 
 def text_brief(model, tokens: t.Tensor, acts: t.Tensor, k: int = 5) -> str:

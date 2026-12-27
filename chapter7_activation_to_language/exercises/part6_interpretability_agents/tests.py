@@ -1,6 +1,7 @@
 """Tests for [7.6] Automated Interpretability Agents. Every test takes your function and runs on the CPU in seconds."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -193,32 +194,6 @@ def test_run_llm_agents(run_llm_agents):
     print("All tests in `test_run_llm_agents` passed!")
 
 
-def test_edit_predictions(edit_predictions):
-    got = np.asarray(edit_predictions(3, 4, 2, 3), dtype=float)
-    assert got.shape == (9, 12), "nine explanations, one column per cell"
-    # By hand, for 3 contexts (2 from excerpts) and 4 words (3 from excerpts); one string per context
-    expected = {
-        0: "1000 0000 0000",  # this word, this context
-        1: "1000 1000 0000",  # this word, excerpt contexts
-        2: "1000 1000 1000",  # this word, any context
-        3: "1110 0000 0000",  # excerpt words, this context
-        4: "1110 1110 0000",
-        5: "1110 1110 1110",
-        6: "1111 0000 0000",
-        7: "1111 1111 0000",
-        8: "1111 1111 1111",
-    }
-    for row, text in expected.items():
-        want = [int(x) for x in text.replace(" ", "")]
-        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: contexts are rows and words are columns, numbered row by row")
-    # 4 contexts (2 from excerpts) and 5 words (3 from excerpts), so two of each are unrelated
-    got = np.asarray(edit_predictions(4, 5, 2, 3), dtype=float)
-    for row, text in {0: "10000 00000 00000 00000", 4: "11100 11100 00000 00000", 5: "11100 11100 11100 11100", 7: "11111 11111 00000 00000"}.items():
-        want = [int(x) for x in text.replace(" ", "")]
-        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: a grid can have several unrelated words and contexts")
-    print("All tests in `test_edit_predictions` passed!")
-
-
 def test_blind_predictions(blind_predictions):
     probe = SimpleNamespace(contexts=["c0", "c1", "He wrote"], words=["w0", "w1", " table"], n_excerpt_contexts=2, n_excerpt_words=2)
     # The test grid says that w9 and c7 come from excerpts. The reader hasn't seen them, so it can't know.
@@ -272,12 +247,14 @@ def test_repair_tool(repair_tool):
     assert answer(repaired, call("B", "2"), "B2 is a new experiment") == dict(action=call("B", "2"), activation=4.0, cell=4), "a new experiment returns what `tool` returns"
     message = error(repaired, call("B", "2"))
     assert "already" in message, "say that this experiment has already been run"
-    assert "1, 3" in message and "2, 3" not in message, "list the words that are still open in this context, here 1 and 3, separated by commas"
+    assert "1, 3" in message, "list the words that are still open in this context, here 1 and 3, separated by commas"
     assert "already" in error(repaired, call("A", "1")), "cell 0 was given to the agent at the start, so it counts as answered"
     message = error(repaired, call("He wrote the word", "2"))
     assert "there is no context 'He wrote the word'" in message, "keep the tool's own message"
     assert "A, B" in message, "say which context letters exist"
     answer(repaired, call("B", "1"), "B1 is still new: a refused call must not block the calls after it")
+    for context, word in ("B2", "A1"):
+        assert "already" in error(repaired, call(context, word)), f"{context}{word} was answered before B1: remember every answered cell, not only the last"
     answer(repair_tool(tool, 2, 3), call("B", "2"), "every repaired tool keeps its own memory: another latent starts afresh")
     print("All tests in `test_repair_tool` passed!")
 
@@ -352,4 +329,8 @@ def test_explanation_messages(explanation_messages):
         line = next(line for line in text.splitlines() if sentence in line)
         assert f"{activation:.1f}" in line, "put each activation on the same line as its sentence, with one decimal (also when it is 0.0)"
     assert len(text) > sum(len(s) for s, _ in evidence) + 100, "tell the model what the numbers mean and what you want back"
+    prose = "\n".join(line for line in text.splitlines() if not re.search(r"\d\W*$", line) and not any(s in line for s, _ in evidence))
+    prose = re.sub(r"\b0(\.0)?\s*(to|and|-|–|\.\.+)\s*10\b", "", prose)  # a range alone doesn't say what a 0 means
+    about_zero = r"\b0(\.0)?\b|\bzero\b|\bsilent\b|\bnothing\b|\bno (response|reaction|activation)|(not|n't) (fire|respond|react|activate)"
+    assert re.search(about_zero, prose, re.IGNORECASE), "say what an activation of 0 means, outside the list of sentences"
     print("All tests in `test_explanation_messages` passed!")
