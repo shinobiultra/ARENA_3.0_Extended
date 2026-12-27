@@ -8,8 +8,10 @@ and never copy them.
 
 ## What a companion is
 
-A companion is an ARENA-style notebook for one CS 312 unit. It works in that unit's setting with a
-small model of its own: you build the method, test it, run it, and see the result next to controls.
+A companion is an ARENA-style notebook about one CS 312 question. You build the method,
+test it and compare it with controls in a CPU experiment. The task can change.
+For example, Unit 3 studies loss geometry on two crescents, and Unit 4 studies recurrent
+memory on marked bits. The Stanford assignments linked below cover the full settings.
 It ends with a 🎯 Held-out Quiz: predict a described variant of an experiment you ran, then run it
 and compare. Companions are optional side trips from the main route; the
 [study guide](mastery_hub/STUDY-GUIDE.md) shows where each fits.
@@ -39,10 +41,12 @@ and CPU PyTorch installed. In a full checkout, use the existing course environme
 uv run --offline --no-sync jupyter lab mastery_hub/units/u01_basics/training/exercises.ipynb
 ```
 
-Work on a copy. Implement the stub before running its test. Write one sentence of reasoning per
+Work on a copy. Implement each stub before running its test. Try the no-code problem
+before opening its worked answer. Write one sentence of reasoning per
 forecast before scoring. The last quiz cell redoes the measurements and checks the answers.
-These small experiments use original tasks. Unit 6 uses abstract symbols and rotations.
-Unit 7 trains a parcel-delivery policy and compares the effects of three reward rules.
+Unit 6 uses abstract symbols and rotations. Unit 7 adapts the CoinLoop idea from
+[Assignment 7, problem 4](https://deep-learning-alchemy.github.io/assets/assignments/a7_exotic_rl.pdf)
+to a parcel-delivery route with three reward rules.
 
 To check the committed pairs without training, run `uv run --offline --no-sync python scripts/build_alchemy.py --check`.
 To regenerate a pair from its `companion.py` and execute a second fresh kernel with just the
