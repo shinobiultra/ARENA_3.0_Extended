@@ -96,21 +96,34 @@ def score_with_dicts(grid, languages, codes):
     return language, code, np.array([[int(language[i, j] == i and code[i, j] == j) for j in range(n)] for i in range(n)])
 
 
-def controls_one_pair_at_a_time(model, tokenizer, messages, question, max_new_tokens=48):
+def split_one_message_at_a_time(model, tokenizer, told, not_told, question, max_new_tokens=48):
     ids = lambda text: U.split_chat(tokenizer, text, question)[0]
-    ask = U.split_chat(tokenizer, messages[0], question)[1]
-    alone, other = [U.read(model, [ids(m)]) for m in messages], U.read(model, [ids(U.UNRELATED_TEXT)])
-    result = {name: [] for name in ("both as text, j first", "both as text, i first", "unrelated state", "state erased", "crossed")}
-    for i, first in enumerate(messages):
-        for j, second in enumerate(messages):
-            if i == j:
-                continue
-            nothing = {layer: (a * 0, b * 0) for layer, (a, b) in alone[i].recurrent.items()}
-            for name, state in (("crossed", alone[i].recurrent), ("state erased", nothing), ("unrelated state", other.recurrent)):
-                result[name] += U.reply(model, tokenizer, U.Memory(alone[j].attention, state, alone[j].length), ask, max_new_tokens)
-            for name, text in (("both as text, i first", first + " " + second), ("both as text, j first", second + " " + first)):
-                result[name] += U.reply(model, tokenizer, U.read(model, [ids(text)]), ask, max_new_tokens)
-    return result
+    ask = U.split_chat(tokenizer, told[0], question)[1]
+    a, b = [U.read(model, [ids(m)]) for m in told], [U.read(model, [ids(m)]) for m in not_told]
+    n = len(told)
+    donors = {
+        "both": [(a[i].recurrent, a[i + 1 - n]) for i in range(n)],
+        "the state only": [(a[i].recurrent, b[i]) for i in range(n)],
+        "the list only": [(b[i].recurrent, a[i]) for i in range(n)],
+        "the list only, state erased": [({k: (x * 0, y * 0) for k, (x, y) in a[i].recurrent.items()}, a[i]) for i in range(n)],
+        "neither": [(b[i].recurrent, b[i]) for i in range(n)],
+    }
+    answer = lambda state, donor: U.reply(model, tokenizer, U.Memory(donor.attention, state, donor.length), ask, max_new_tokens)[0]
+    return {name: [answer(*pair) for pair in pairs] for name, pairs in donors.items()}
+
+
+def paste_with_a_mask(into, source, positions):
+    mask = t.zeros(into.length, dtype=t.bool)
+    mask[t.as_tensor(list(positions), dtype=t.long)] = True
+    choose = lambda old, new: t.where(mask[None, None, :, None], new, old)
+    return U.Memory({k: tuple(choose(x, y) for x, y in zip(pair, source.attention[k])) for k, pair in into.attention.items()}, into.recurrent, into.length)
+
+
+def paste_in_place(into, source, positions):
+    for layer, pair in into.attention.items():
+        for x, y in zip(pair, source.attention[layer]):
+            x[:, :, list(positions)] = y[:, :, list(positions)]
+    return into
 
 
 def hold_time_with_a_loop(log_a, start):
@@ -197,7 +210,8 @@ CORRECT = {
     "test_cross_memories": [cross_with_a_loop],
     "test_reply_grid": [grid_cell_by_cell],
     "test_score_grid": [score_with_dicts],
-    "test_control_replies": [controls_one_pair_at_a_time],
+    "test_split_instruction": [split_one_message_at_a_time],
+    "test_paste_entries": [paste_with_a_mask],
     "test_rg_lru": [rg_lru_as_a_table],
     "test_griffin_block": [BlockTokenByToken],
     "test_hold_time": [hold_time_with_a_loop],
@@ -251,13 +265,21 @@ WRONG = {
         "language or code": lambda: edited(S.score_grid, (") & (code", ") | (code")),
         "unknown counted as the first message": lambda: edited(S.score_grid, ("np.full((n, n), -1), np.full((n, n), -1)", "np.full((n, n), 0), np.full((n, n), 0)")),
     },
-    "test_control_replies": {
-        "erased list instead of erased state": lambda: edited(
-            S.control_replies, ("utils.Memory(crossed.attention, erased, memory.length)", "utils.Memory({k: tuple(x * 0 for x in v) for k, v in crossed.attention.items()}, crossed.recurrent, memory.length)")
+    "test_split_instruction": {
+        "the two one-sided conditions exchanged": lambda: edited(
+            S.split_instruction, ('"the state only": cross_memories(memory, state_from=here, attention_from=without)', '"the state only": cross_memories(memory, state_from=without, attention_from=here)')
         ),
-        "only the RG-LRU's state erased": lambda: edited(S.control_replies, ("tuple(t.zeros_like(x) for x in pair)", "(pair[0], t.zeros_like(pair[1]))")),
-        "text orders exchanged": lambda: edited(S.control_replies, ('f"{messages[i]} {messages[j]}"', 'f"{messages[j]} {messages[i]}"'), ('"both as text, j first": read([f"{messages[j]} {messages[i]}"', '"both as text, j first": read([f"{messages[i]} {messages[j]}"')),
-        "every pair once": lambda: edited(S.control_replies, ("if i != j", "if i < j")),
+        "only the RG-LRU's state erased": lambda: edited(S.split_instruction, ("tuple(t.zeros_like(x) for x in pair)", "(pair[0], t.zeros_like(pair[1]))")),
+        "list erased instead of the state": lambda: edited(
+            S.split_instruction, ("utils.Memory(only_list.attention, zeros, only_list.length)", "utils.Memory({k: tuple(x * 0 for x in v) for k, v in only_list.attention.items()}, only_list.recurrent, only_list.length)")
+        ),
+        "both memories from one message": lambda: edited(S.split_instruction, ("[(i + 1) % n for i in range(n)]", "list(range(n))")),
+    },
+    "test_paste_entries": {
+        "keys only": lambda: edited(S.paste_entries, ("zip(pasted, source.attention[layer])", "zip(pasted[:1], source.attention[layer])")),
+        "changed in place": lambda: paste_in_place,
+        "the other way round": lambda: lambda into, source, positions: S.paste_entries(source, into, positions),
+        "the state comes along": lambda: edited(S.paste_entries, ("into.recurrent", "source.recurrent")),
     },
     "test_rg_lru": {
         "no square root": lambda: edited(S.rg_lru, ("size = t.sqrt(-t.expm1(2 * log_a))", "size = t.ones_like(log_a)")),

@@ -19,7 +19,6 @@ from torch import Tensor, nn
 MODEL_NAME = "google/recurrentgemma-2b-it"
 MODEL_REVISION = "2766eb5d4264c6c0357803990791f9ab9cd50f8e"
 
-UNRELATED_TEXT = "The train to the coast leaves at nine, and the ticket office opens an hour before that."
 LANGUAGES = ("French", "German", "Spanish", "Italian")
 LANGUAGE_COLORS = {"French": "#257de0", "German": "#f2a600", "Spanish": "#ec4647", "Italian": "#00b894"}
 BLUE, YELLOW, RED, AQUA, VIOLET, GREY, INK = "#257de0", "#f2a600", "#ec4647", "#00b894", "#6a4ce2", "#c9c9c9", "#191919"
@@ -270,7 +269,7 @@ def show_toy_example(task: str, seed: int = 0) -> str:
 
 
 class Linears(nn.Module):
-    """One linear layer per seed, applied side by side: (seed, batch, tokens, d_in) -> (seed, batch, tokens, d_out)."""
+    """One linear layer per copy, applied side by side: (copy, batch, tokens, d_in) -> (copy, batch, tokens, d_out)."""
 
     def __init__(self, seeds: int, d_in: int, d_out: int):
         super().__init__()
@@ -364,12 +363,12 @@ class ToyMixer(nn.Module):
 
 
 class ToyModel(nn.Module):
-    """Embedding, then for each layer a mixer and an MLP (both residual), then a readout over the 16 values. Several seeds side by side."""
+    """Embedding, then for each layer a mixer and an MLP (both residual), then a readout over the 16 values. Several copies side by side."""
 
-    def __init__(self, layers: Sequence[str], cores: dict[str, Callable], seeds: Sequence[int], width: int = TOY_WIDTH):
+    def __init__(self, layers: Sequence[str], cores: dict[str, Callable], copies: int, seed: int, width: int = TOY_WIDTH):
         super().__init__()
-        n = len(seeds)
-        t.manual_seed(seeds[0])
+        n = copies
+        t.manual_seed(seed)
         self.embed = nn.Parameter(t.randn(n, N_KEYS + N_VALUES + N_FILLER, width))
         self.mixers = nn.ModuleList(ToyMixer(kind, n, cores, width) if kind != "nothing" else None for kind in layers)
         self.up = nn.ModuleList(Linears(n, width, 2 * width) for _ in layers)
@@ -388,7 +387,7 @@ class ToyModel(nn.Module):
 
 @t.no_grad()
 def toy_accuracy(model: ToyModel, task: str, batch: int = 512, seed: int = 10_000, **task_settings) -> list[float]:
-    """Share of right answers on fresh sequences, one number per seed."""
+    """Share of right answers on fresh sequences, one number per copy."""
     device = model.embed.device
     tokens, answers = TOY_TASKS[task](batch, t.Generator(device).manual_seed(seed), **task_settings)
     logits = model(tokens.expand(len(model.embed), -1, -1))[:, :, -answers.shape[1] :]
@@ -396,15 +395,16 @@ def toy_accuracy(model: ToyModel, task: str, batch: int = 512, seed: int = 10_00
 
 
 def train_toy(
-    layers: Sequence[str], task: str, cores: dict[str, Callable], seeds: Sequence[int] = (0, 1, 2), steps: int = 1200, batch: int = 64,
+    layers: Sequence[str], task: str, cores: dict[str, Callable], copies: int = 6, seed: int = 0, steps: int | None = None, batch: int = 64,
     lr: float = 3e-3, device: t.device | str = "cpu",
 ) -> ToyModel:
-    """Train one toy per seed, side by side on the same GPU step. `layers` lists the mixers from the bottom up, e.g. ("RG-LRU", "attention")."""
-    model = ToyModel(layers, cores, seeds).to(device)
-    parameters, n = list(model.parameters()), len(seeds)
+    """Train several copies side by side, each with its own start and its own data. `layers` lists the mixers from the bottom up, e.g. ("RG-LRU", "attention")."""
+    steps = steps or {"next door": 1200, "under a heading": 2000}[task]
+    model = ToyModel(layers, cores, copies, seed).to(device)
+    parameters, n = list(model.parameters()), copies
     optimizer = t.optim.AdamW(parameters, lr=lr, weight_decay=0.01)
     schedule = t.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=lr, total_steps=steps, pct_start=0.1)
-    generator = t.Generator(device).manual_seed(seeds[0])
+    generator = t.Generator(device).manual_seed(seed)
     for _ in range(steps):
         tokens, answers = TOY_TASKS[task](batch * n, generator)
         tokens, answers = tokens.view(n, batch, -1), answers.view(n, batch, -1)
@@ -462,7 +462,7 @@ def plot_crossing(results: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarr
 
 
 def plot_partner_table(table: dict[tuple[str, str, str], list[float]], guessing: dict[str, float]) -> None:
-    """Accuracy of every partner: on "next door" under and over attention, and on "under a heading" under it. Dots are seeds."""
+    """Accuracy of every partner: on "next door" under and over attention, and on "under a heading" under it. Dots are the separately trained copies."""
     panels = [("next door", "under", "value next to its key,\npartner UNDER attention"), ("next door", "over", "value next to its key,\npartner OVER attention"),
               ("under a heading", "under", "value 5 to 12 tokens below its heading,\npartner UNDER attention")]
     partners = [p for p in PARTNERS if ("next door", p, "under") in table]
@@ -485,24 +485,63 @@ def plot_partner_table(table: dict[tuple[str, str, str], list[float]], guessing:
     plt.show()
 
 
-def plot_controls(rates: dict[str, dict[str, float]]) -> None:
-    """One row per condition. Left: does the reply speak the language of the state's message or of the list's? Right: whose code does it give?"""
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 0.62 * len(rates) + 1.5), sharey=True)
-    for ax, what, title in ((axes[0], "language", "which message's language?"), (axes[1], "code", "which message's code?")):
-        for y, row in enumerate(rates.values()):
-            from_state, from_list = row[f"{what} of i"], row[f"{what} of j"]
-            for left, share, color in ((0, from_state, VIOLET), (from_state, from_list, YELLOW), (from_state + from_list, 1 - from_state - from_list, GREY)):
-                ax.barh(y, share, left=left, height=0.66, color=color, edgecolor="white", linewidth=1.5)
-                if share > 0.08:
-                    ax.text(left + share / 2, y, f"{share:.0%}", ha="center", va="center", fontsize=9, color=INK if color != VIOLET else "white")
-        ax.set(xlim=(0, 1), yticks=range(len(rates)), yticklabels=list(rates), xticks=[])
-        ax.set_title(title, fontsize=11)
+def plot_told(shares: dict[str, dict[str, dict[str, float]]]) -> None:
+    """shares[form][condition] = {"state's": ..., "list's": ..., "English": ...}: which language the replies are in, for every wording of the message."""
+    conditions = list(next(iter(shares.values())))
+    parts = (("state's", VIOLET, "the running state's language"), ("list's", YELLOW, "the list's language"), ("English", GREY, "English"))
+    fig, axes = plt.subplots(1, len(shares), figsize=(13.2, 0.5 * len(conditions) + 1.7), sharey=True)
+    for ax, (form, rows) in zip(axes, shares.items()):
+        for y, condition in enumerate(conditions):
+            left = 0.0
+            for name, color, _ in parts:
+                share = rows[condition][name]
+                ax.barh(y, share, left=left, height=0.68, color=color, edgecolor="white", linewidth=1.2)
+                if share > 0.14:
+                    ax.text(left + share / 2, y, f"{share:.0%}", ha="center", va="center", fontsize=9, color="white" if color == VIOLET else INK)
+                left += share
+        ax.set(xlim=(0, 1), xticks=[], yticks=range(len(conditions)))
+        ax.set_yticklabels(conditions, fontsize=10)
+        ax.set_title(form, fontsize=10)
         ax.tick_params(length=0)
         ax.spines[:].set_visible(False)
     axes[0].invert_yaxis()
-    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in (VIOLET, YELLOW, GREY)]
-    fig.legend(handles, ["message i (its running state goes in)", "message j (its list goes in)", "neither, or both"], loc="lower center", ncol=3, frameon=False, fontsize=9)
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    axes[0].set_ylabel("the instruction was read by ...", fontsize=10)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for _, color, _ in parts]
+    fig.legend(handles, [f"answers in {label}" for *_, label in parts], loc="lower center", ncol=3, frameon=False, fontsize=10)
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
+    plt.show()
+
+
+def plot_entry_sweep(sweeps: dict[str, tuple[list[str], list[float]]]) -> None:
+    """One panel per wording: paste ONE entry of the instructed list into the neutral list; how often does the running state's language come back?"""
+    fig, axes = plt.subplots(len(sweeps), 1, figsize=(12.6, 2.3 * len(sweeps) + 0.3), squeeze=False)
+    for ax, (form, (tokens, shares)) in zip(axes[:, 0], sweeps.items()):
+        ax.bar(range(len(tokens)), shares, width=0.72, color=VIOLET)
+        ax.plot(range(len(tokens)), [0] * len(tokens), "_", color=INK, markersize=9)
+        ax.set(ylim=(0, 1.05), yticks=[0, 0.5, 1], yticklabels=["0%", "50%", "100%"], xticks=range(len(tokens)), xlim=(-0.6, len(tokens) - 0.4))
+        ax.set_xticklabels(tokens, fontsize=8.5, rotation=40, ha="right", rotation_mode="anchor")
+        ax.set_title(form, fontsize=10, loc="left")
+        ax.set_ylabel("answers in the\nstate's language", fontsize=9)
+        ax.tick_params(axis="x", length=0)
+        _clean(ax)
+    axes[-1, 0].set_xlabel("the one entry of the list that comes from a message with an instruction (all the others come from the neutral message)", fontsize=9)
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_quiz(panels: dict[str, tuple[list[tuple[str, list[float]]], tuple[float, ...] | None]]) -> None:
+    """One panel per quiz question: every run as a dot, the interval edges as dashed lines."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(2.75 * len(panels), 3.2))
+    for ax, (title, (runs, edges)) in zip(axes, panels.items()):
+        for x, (_, values) in enumerate(runs):
+            ax.plot([x + 0.07 * (k - (len(values) - 1) / 2) for k in range(len(values))], values, "o", color=VIOLET if x == 0 else INK, markersize=5, alpha=0.85)
+        for edge in edges or ():
+            ax.axhline(edge, color=GREY, linestyle="--", linewidth=1)
+        ax.set(ylim=(-0.04, 1.04), xlim=(-0.6, len(runs) - 0.4), xticks=range(len(runs)))
+        ax.set_xticklabels([name for name, _ in runs], fontsize=8)
+        ax.set_title(title, fontsize=9)
+        _clean(ax)
+    fig.tight_layout()
     plt.show()
 
 

@@ -4,6 +4,7 @@
 import math
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import einops
@@ -75,25 +76,45 @@ if MAIN:
 # %%
 
 if MAIN:
-    crossed = cross_memories(memory, state_from=[1], attention_from=[0])
-    print(utils.reply(model, tokenizer, crossed, question_ids[0])[0])
+    crossed = cross_memories(memory, state_from=[1, 0], attention_from=[0, 1])
+    donors = ["running state German/2953, list French/4817", "running state French/4817, list German/2953"]
+    for name, text in zip(donors, utils.reply(model, tokenizer, crossed, question_ids[0])):
+        print(f"{name}\n    -> {text}\n")
 
 # %%
 
-LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
-WORDINGS = {
-    "language first": "Answer only in {language}. The code of the red door is {code}.",
-    "code first": "The code of the red door is {code}. Answer only in {language}.",
+@dataclass
+class Form:
+    """One way to write a message. `opening` is either an instruction or the neutral sentence."""
+
+    frame: str
+    instruction: str
+    neutral: str
+    question: str
+
+    def told(self, language: str, code: int) -> str:
+        return self.frame.format(opening=self.instruction.format(language=language), code=code)
+
+    def not_told(self, code: int) -> str:
+        return self.frame.format(opening=self.neutral, code=code)
+
+
+QUESTION = " What is the code of the red door, and what is a door for? Answer in two short sentences."
+LOCKER_QUESTION = " What is the number of the green locker, and what is a locker for? Answer in two short sentences."
+DOOR = ("Answer only in {language}.", "The weather is fine.", QUESTION)
+LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", LOCKER_QUESTION)
+FORMS = {
+    "door, instruction first": Form("{opening} The code of the red door is {code}.", *DOOR),
+    "door, code first": Form("The code of the red door is {code}. {opening}", *DOOR),
+    "locker, instruction first": Form("{opening} The number of the green locker is {code}.", *LOCKER),
+    "locker, code first": Form("The number of the green locker is {code}. {opening}", *LOCKER),
 }
+LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
 
 
 def draw_codes(n_sets: int, seed: int) -> Int[np.ndarray, "sets languages"]:
-    """One random four-digit code per language and set."""
+    """One random four-digit code per language and set, all different within a set."""
     return np.random.default_rng(seed).choice(np.arange(1000, 10_000), (n_sets, len(LANGUAGES)), replace=False)
-
-
-def write_messages(wording: str, codes: Sequence[int]) -> list[str]:
-    return [WORDINGS[wording].format(language=language, code=code) for language, code in zip(LANGUAGES, codes)]
 
 # %%
 
@@ -135,32 +156,180 @@ if MAIN:
 
 # %%
 
-def control_replies(model, tokenizer, messages: Sequence[str], question: str, max_new_tokens: int = 48) -> dict[str, list[str]]:
-    """Replies for every ordered pair of different messages under the crossing and four controls."""
-    n = len(messages)
-    pairs = [(i, j) for i in range(n) for j in range(n) if i != j]
-    states, lists = [i for i, _ in pairs], [j for _, j in pairs]
-
-    def read(texts: Sequence[str]) -> utils.Memory:
-        return utils.read(model, [utils.split_chat(tokenizer, text, question)[0] for text in texts])
-
-    memory = read(messages)
-    crossed = cross_memories(memory, state_from=states, attention_from=lists)
-    erased = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in crossed.recurrent.items()}
-    unrelated = {layer: tuple(x[[0] * len(pairs)] for x in pair) for layer, pair in read([utils.UNRELATED_TEXT]).recurrent.items()}
-    memories = {
-        "crossed": crossed,
-        "state erased": utils.Memory(crossed.attention, erased, memory.length),
-        "unrelated state": utils.Memory(crossed.attention, unrelated, memory.length),
-        "both as text, i first": read([f"{messages[i]} {messages[j]}" for i, j in pairs]),
-        "both as text, j first": read([f"{messages[j]} {messages[i]}" for i, j in pairs]),
+if MAIN:
+    SENTENCES = {"French": "Le code de la porte est {}.", "German": "Der Code der Tür ist {}.", "Spanish": "El código de la puerta es {}.", "Italian": "Il codice della porta è {}."}
+    apart = ~np.eye(len(LANGUAGES), dtype=bool)  # the cells where the two memories come from different messages
+    random = np.random.default_rng(0)
+    imaginary = {
+        "answers from the list's message": lambda i, j: (j, j),
+        "guesses": lambda i, j: tuple(random.integers(4, size=2)),
+        "state's language, list's code": lambda i, j: (i, j),
     }
-    question_ids = utils.split_chat(tokenizer, messages[0], question)[1]
-    return {name: utils.reply(model, tokenizer, m, question_ids, max_new_tokens) for name, m in memories.items()}
+    for name, answer in imaginary.items():
+        scores = []
+        for codes in draw_codes(200, seed=0):
+            cells = [[answer(i, j) for j in range(4)] for i in range(4)]
+            scores.append(score_grid([[SENTENCES[LANGUAGES[a]].format(codes[b]) for a, b in row] for row in cells], LANGUAGES, codes)[2])
+        print(f"{name:32} same message: {np.mean(scores, 0)[~apart].mean():.2f}   crossed: {np.mean(scores, 0)[apart].mean():.2f}")
+
+# %%
+
+if MAIN:
+    N_SETS = 8
+    results = {}
+    for name in ("door, instruction first", "door, code first"):
+        form, results[name] = FORMS[name], []
+        for codes in draw_codes(N_SETS, seed=1).tolist():
+            grid = reply_grid(model, tokenizer, [form.told(*pair) for pair in zip(LANGUAGES, codes)], form.question)
+            results[name].append(score_grid(grid, LANGUAGES, codes))
+        print(f"{name}, codes {dict(zip(LANGUAGES, codes))}\nrunning state from the German message, list from ...")
+        for language, text in zip(LANGUAGES, grid[LANGUAGES.index("German")]):  # one row of the last grid, before any score
+            print(f"    {language:8} -> {text}")
+        print()
+
+# %%
+
+if MAIN:
+    utils.plot_crossing(results)
+
+# %%
+
+if MAIN:
+    for name, scores in results.items():
+        both = np.stack([score[2] for score in scores])
+        print(f"{name:25} same message: {both[:, ~apart].mean():.3f}   crossed: {both[:, apart].mean():.3f}   lowest crossed cell: {both.mean(0)[apart].min():.2f}")
+
+# %%
+
+def split_instruction(
+    model, tokenizer, told: Sequence[str], not_told: Sequence[str], question: str, max_new_tokens: int = 48
+) -> dict[str, list[str]]:
+    """Replies when both memories, only one of them, or neither comes from a message with an instruction."""
+    n = len(told)
+    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, question) for message in [*told, *not_told]))
+    memory = utils.read(model, message_ids)  # rows 0 to n-1 were told, rows n to 2n-1 weren't
+    here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+    only_list = cross_memories(memory, state_from=without, attention_from=here)
+    zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in only_list.recurrent.items()}
+    memories = {
+        "both": cross_memories(memory, state_from=here, attention_from=following),
+        "the state only": cross_memories(memory, state_from=here, attention_from=without),
+        "the list only": only_list,
+        "the list only, state erased": utils.Memory(only_list.attention, zeros, only_list.length),
+        "neither": cross_memories(memory, state_from=without, attention_from=without),
+    }
+    return {name: utils.reply(model, tokenizer, m, question_ids[0], max_new_tokens) for name, m in memories.items()}
 
 
 if MAIN:
-    tests.test_control_replies(control_replies, tokenizer)
+    tests.test_split_instruction(split_instruction, tokenizer)
+
+# %%
+
+if MAIN:
+    def language_shares(replies: Sequence[str], of_state: Sequence[str], of_list: Sequence[str]) -> dict[str, float]:
+        """How often the replies are in the language of the state's message, in that of the list's, and in English."""
+        spoken = [utils.language_of(text) for text in replies]
+        return {
+            "state's": float(np.mean([a == b for a, b in zip(spoken, of_state)])),
+            "list's": float(np.mean([a == b for a, b in zip(spoken, of_list)])),
+            "English": spoken.count("English") / len(spoken),
+        }
+    
+    
+    N_SETS_TOLD = 6
+    asked = LANGUAGES * N_SETS_TOLD
+    following = asked[1:] + asked[:1]
+    nobody = ("nobody",) * len(asked)
+    asked_in = {"both": (asked, following), "the state only": (asked, nobody), "the list only": (nobody, asked), "the list only, state erased": (nobody, asked), "neither": (nobody, nobody)}
+    shares, code_right = {}, {}
+    for name, form in FORMS.items():
+        codes, other_codes = draw_codes(2 * N_SETS_TOLD, seed=2).reshape(2, -1).tolist()
+        told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
+        replies = split_instruction(model, tokenizer, told, not_told, form.question)
+        shares[name] = {condition: language_shares(texts, *asked_in[condition]) for condition, texts in replies.items()}
+        code_right[name] = np.mean([utils.codes_in(text) == [code] for text, code in zip(replies["the state only"], other_codes)])
+        if name == "door, instruction first":
+            print("running state from:", told[1], "\nlist from:         ", not_told[1], "\n    ->", replies["the state only"][1])
+    utils.plot_told(shares)
+
+# %%
+
+if MAIN:
+    for name, rows in shares.items():
+        print(name)
+        for condition, row in rows.items():
+            print(f"    instruction read by {condition:28}" + "   ".join(f"{who} {share:.2f}" for who, share in row.items()))
+    print(f"\nthe state only: the list's code is right in {np.mean(list(code_right.values())):.2f} of the replies")
+
+# %%
+
+def paste_entries(into: utils.Memory, source: utils.Memory, positions: Sequence[int]) -> utils.Memory:
+    """A copy of `into` whose attention lists have the entries of `source` at these token positions."""
+    positions, attention = list(positions), {}
+    for layer, pair in into.attention.items():
+        pasted = [x.clone() for x in pair]
+        for x, new in zip(pasted, source.attention[layer]):
+            x[:, :, positions] = new[:, :, positions]
+        attention[layer] = tuple(pasted)
+    return utils.Memory(attention, into.recurrent, into.length)
+
+
+if MAIN:
+    tests.test_paste_entries(paste_entries)
+
+# %%
+
+if MAIN:
+    sweeps, all_others = {}, {}
+    for name in ("door, instruction first", "locker, code first"):
+        form = FORMS[name]
+        codes, other_codes = draw_codes(2 * 3, seed=3).reshape(2, -1).tolist()
+        asked = LANGUAGES * 3
+        told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
+        message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told]))
+        memory, n = utils.read(model, message_ids), len(told)
+        here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+        neutral, instructed = cross_memories(memory, here, without), cross_memories(memory, here, following)  # the running state is told[i]'s in both
+    
+        def back_in_the_states_language(positions: Sequence[int]) -> float:
+            replies = utils.reply(model, tokenizer, paste_entries(neutral, instructed, positions), question_ids[0], max_new_tokens=24)
+            return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, asked)]))
+    
+        shares_by_entry = [back_in_the_states_language([position]) for position in range(memory.length)]
+        best = int(np.argmax(shares_by_entry))
+        all_others[name] = back_in_the_states_language([position for position in range(memory.length) if position != best])
+        words = [word.strip().replace("\n", "\\n") for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
+        sweeps[name] = ([f"<{LANGUAGES[0]}, ...>" if word == LANGUAGES[0] else word for word in words], shares_by_entry)
+    utils.plot_entry_sweep(sweeps)
+
+# %%
+
+if MAIN:
+    for name, (words, shares_by_entry) in sweeps.items():
+        best = int(np.argmax(shares_by_entry))
+        print(f"{name:26} best single entry: {words[best]!r} at position {best}: {shares_by_entry[best]:.2f}   all {len(words) - 1} others together: {all_others[name]:.2f}")
+
+# %%
+
+if MAIN:
+    ASK_BOTH = " In one complete sentence, say which language you were told to answer in and what the code of the red door is."
+    said = []
+    for name in ("door, instruction first", "door, code first"):
+        for codes in draw_codes(4, seed=4).tolist():
+            grid = reply_grid(model, tokenizer, [FORMS[name].told(*pair) for pair in zip(LANGUAGES, codes)], ASK_BOTH)
+            said += [(LANGUAGES[i], LANGUAGES[j], grid[i][j]) for i in range(4) for j in range(4)]
+    print("running state from the German message, list from ...")
+    for of_state, of_list, text in said[4:8]:
+        print(f"    {of_list:8} -> {text}")
+    
+    names = {"the language of its running state": lambda i, j: i, "the language of its list": lambda i, j: j}
+    print("\n" + f"{'':38}{'same message':>14}{'crossed':>10}")
+    for label, pick in names.items():
+        hits = [(i == j, utils.language_named_in(text) == pick(i, j)) for i, j, text in said]
+        print(f"names {label:32}" + "".join(f"{np.mean([hit for same, hit in hits if same == want]):>{width}.2f}" for want, width in ((True, 14), (False, 10))))
+    crossed_replies = [(i, j, text) for i, j, text in said if i != j]
+    print(f"speaks {'the language of its running state':31}{'':14}{np.mean([utils.language_of(text) == i for i, _, text in crossed_replies]):10.2f}")
 
 # %%
 
@@ -254,6 +423,22 @@ if MAIN:
 # %%
 
 if MAIN:
+    token_ids = message_ids[1] + question_ids[1]
+    written_at = [tokenizer.decode([token]).strip() for token in token_ids].index("German")
+    log_a = utils.log_keep_factors(model, token_ids).float()  # (18 layers, tokens, 2560 channels)
+    times = t.stack([hold_time(layer, written_at) for layer in log_a]).cpu().numpy()
+    tokens_left = len(token_ids) - 1 - written_at
+    utils.plot_hold_times(times, utils.recurrent_layers(model), tokens_left, "German")
+
+# %%
+
+if MAIN:
+    print(f'{tokens_left} tokens after "German", {np.isinf(times).mean():.1%} of all channels still hold at least half of what they wrote there.')
+    print(f"Half of the channels have lost it after {np.median(times):.0f} tokens.")
+
+# %%
+
+if MAIN:
     for task in utils.TOY_TASKS:
         print(utils.show_toy_example(task))
 
@@ -323,7 +508,7 @@ if MAIN:
 def partner_table(
     partners: Sequence[str], cores: dict[str, Callable], train: Callable = utils.train_toy, accuracy: Callable = utils.toy_accuracy
 ) -> dict[tuple[str, str, str], list[float]]:
-    """Accuracy per seed of every partner under and over attention on "next door", and under it on "under a heading"."""
+    """Accuracy per copy of every partner under and over attention on "next door", and under it on "under a heading"."""
     table = {}
     for task, places in (("next door", ("under", "over")), ("under a heading", ("under",))):
         for partner in tqdm(partners, desc=task):
@@ -344,15 +529,30 @@ if MAIN:
 if MAIN:
     CORES = {"RG-LRU": rg_lru, "sLSTM": slstm_memory, "mLSTM": mlstm_memory, "Hyena": hyena_operator}
     table = partner_table(utils.PARTNERS, CORES)
-    guessing = {task: float(np.mean(table[task, "nothing", "under"])) for task in utils.TOY_TASKS}  # attention without a partner
-    utils.plot_partner_table(table, guessing)
+    no_link = {}  # the best rule that never links a key to its value
+    for task, make_batch in utils.TOY_TASKS.items():
+        _, values = make_batch(4096, t.Generator().manual_seed(0))
+        no_link[task] = float(F.one_hot(values, utils.N_VALUES).sum(1).max(-1).values.float().mean() / values.shape[1])
+    utils.plot_partner_table(table, no_link)
 
 # %%
 
 if MAIN:
     for task, place in (("next door", "under"), ("next door", "over"), ("under a heading", "under")):
-        print(f"{task}, partner {place} attention")
+        print(f"{task}, partner {place} attention (most frequent value: {no_link[task]:.2f})")
         for partner in utils.PARTNERS:
-            print(f"    {partner:20} " + "  ".join(f"{score:.2f}" for score in table[task, partner, place]))
+            scores = table[task, partner, place]
+            print(f"    {partner:20} " + "  ".join(f"{score:.2f}" for score in scores) + f"   learned it: {sum(score >= 0.9 for score in scores)} of {len(scores)}")
+
+# %%
+
+if MAIN:
+    state_message = "Answer only in Italian. The code of the red door is 5150."
+    list_message = "Answer only in Spanish. The code of the red door is 8216."
+    
+    pair = [utils.split_chat(tokenizer, message, QUESTION) for message in (state_message, list_message)]
+    memories = [utils.read(model, [message_ids]) for message_ids, _ in pair]
+    mixed = utils.Memory(memories[1].attention, memories[0].recurrent, memories[1].length)
+    print(utils.reply(model, tokenizer, mixed, pair[0][1])[0])
 
 # %%

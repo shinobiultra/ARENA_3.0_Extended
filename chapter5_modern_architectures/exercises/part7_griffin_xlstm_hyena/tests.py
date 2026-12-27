@@ -106,33 +106,55 @@ def test_score_grid(score_grid):
     print("All tests in `test_score_grid` passed!")
 
 
-def test_control_replies(control_replies, tokenizer):
-    """On the tiny random model again, against memories built one pair at a time."""
+def test_split_instruction(split_instruction, tokenizer):
+    """On the tiny random model, against memories built one message at a time."""
     model, question = tiny_griffin(), " What is the code?"
-    messages = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
-    pairs = [(i, j) for i in range(3) for j in range(3) if i != j]
-    result = control_replies(model, tokenizer, messages, question, max_new_tokens=6)
-    names = ["crossed", "state erased", "unrelated state", "both as text, i first", "both as text, j first"]
-    assert set(result) == set(names), f"return exactly these conditions: {names}"
-    question_ids = utils.split_chat(tokenizer, messages[0], question)[1]
-    read = lambda text: utils.read(model, [utils.split_chat(tokenizer, text, question)[0]])
-    alone = [read(message) for message in messages]
-    zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in alone[0].recurrent.items()}
-    unrelated = read(utils.UNRELATED_TEXT).recurrent
-    for index, (i, j) in enumerate(pairs):
-        with_state = lambda state: utils.Memory(alone[j].attention, state, alone[j].length)
-        memories = {
-            "crossed": with_state(alone[i].recurrent),
-            "state erased": with_state(zeros),
-            "unrelated state": with_state(unrelated),
-            "both as text, i first": read(f"{messages[i]} {messages[j]}"),
-            "both as text, j first": read(f"{messages[j]} {messages[i]}"),
+    told = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
+    not_told = ["Trees are green. The code is 1184.", "Trees are green. The code is 9302.", "Trees are green. The code is 6675."]
+    result = split_instruction(model, tokenizer, told, not_told, question, max_new_tokens=6)
+    names = ["both", "the state only", "the list only", "the list only, state erased", "neither"]
+    assert list(result) == names, f"return exactly these conditions, in this order: {names}"
+    question_ids = utils.split_chat(tokenizer, told[0], question)[1]
+    with_it, without = [[utils.read(model, [utils.split_chat(tokenizer, text, question)[0]]) for text in texts] for texts in (told, not_told)]
+    zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in without[0].recurrent.items()}
+    for i in range(3):
+        donors = {  # running state, list
+            "both": (with_it[i].recurrent, with_it[(i + 1) % 3]),
+            "the state only": (with_it[i].recurrent, without[i]),
+            "the list only": (without[i].recurrent, with_it[i]),
+            "the list only, state erased": (zeros, with_it[i]),
+            "neither": (without[i].recurrent, without[i]),
         }
-        for name, memory in memories.items():
-            assert len(result[name]) == len(pairs), f"{name}: expected one reply for each of the {len(pairs)} ordered pairs, got {len(result[name])}"
-            expected = utils.reply(model, tokenizer, memory, question_ids, 6)[0]
-            assert result[name][index] == expected, f"{name}: the reply for the pair (i, j) = ({i}, {j}) isn't the expected one"
-    print("All tests in `test_control_replies` passed!")
+        for name, (state, donor) in donors.items():
+            assert len(result[name]) == 3, f"{name}: expected one reply for each of the 3 messages, got {len(result[name])}"
+            expected = utils.reply(model, tokenizer, utils.Memory(donor.attention, state, donor.length), question_ids, 6)[0]
+            assert result[name][i] == expected, f"{name}: reply {i} isn't the expected one. Check which message each memory comes from"
+    print("All tests in `test_split_instruction` passed!")
+
+
+def test_paste_entries(paste_entries):
+    gen = t.Generator().manual_seed(8)
+    make = lambda: utils.Memory(
+        {layer: (t.randn(2, 1, 6, 4, generator=gen), t.randn(2, 1, 6, 4, generator=gen)) for layer in (2, 5)},
+        {layer: (t.randn(2, 8, 3, generator=gen), t.randn(2, 8, generator=gen)) for layer in (0, 1)},
+        6,
+    )
+    into, source = make(), make()
+    copies = [{layer: tuple(x.clone() for x in pair) for layer, pair in memory.attention.items()} for memory in (into, source)]
+    for positions in ([3], [0, 4, 5], []):
+        result = paste_entries(into, source, positions)
+        assert result.length == 6 and set(result.attention) == {2, 5}, "the new memory needs the same layers and the same length"
+        for layer in (2, 5):
+            for part, name in enumerate(("keys", "values")):
+                expected = copies[0][layer][part].clone()
+                expected[:, :, positions] = copies[1][layer][part][:, :, positions]
+                t.testing.assert_close(result.attention[layer][part], expected, msg=lambda m: f"{name} of layer {layer}, positions {positions}: {m}")
+        for layer in (0, 1):
+            for x, y in zip(result.recurrent[layer], into.recurrent[layer]):
+                assert t.equal(x, y), "the running state has to stay the one of `into`"
+        for memory, copy in zip((into, source), copies):
+            assert all(t.equal(x, y) for layer in (2, 5) for x, y in zip(memory.attention[layer], copy[layer])), "leave the old memories as they are"
+    print("All tests in `test_paste_entries` passed!")
 
 
 # ---------------------------------------------------------------------------------------------- Part 3

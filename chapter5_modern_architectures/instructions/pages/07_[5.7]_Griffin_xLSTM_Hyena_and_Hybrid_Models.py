@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'One reply, two memories', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Every pair, and the simpler explanations', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'One reply, two memories', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Who wins a conflict?', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Build the running state', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Why does the recurrence sit under the attention?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What does attention need from a partner?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]

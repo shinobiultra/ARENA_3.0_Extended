@@ -5,10 +5,10 @@
 r'''
 ```python
 [
-    {"title": "One reply, two memories", "icon": "1-circle-fill", "subtitle": "(20%)"},
-    {"title": "Every pair, and the simpler explanations", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "One reply, two memories", "icon": "1-circle-fill", "subtitle": "(15%)"},
+    {"title": "Who wins a conflict?", "icon": "2-circle-fill", "subtitle": "(30%)"},
     {"title": "Build the running state", "icon": "3-circle-fill", "subtitle": "(25%)"},
-    {"title": "Why does the recurrence sit under the attention?", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "What does attention need from a partner?", "icon": "4-circle-fill", "subtitle": "(20%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(5%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
@@ -60,13 +60,14 @@ What will it say?
 - **They split the work**, and the answer takes one thing from each. But which from which?
 - **It breaks.** The two memories contradict each other, something no model saw in training, and out comes gibberish.
 
-RecurrentGemma is the released version of **Griffin**, one of several designs that put a running state next to attention, or in its place. Most of today's long-context hybrids do the same. If the two memories hold different things, that matters to everyone who edits, compresses or reads one of them and forgets about the other.
+RecurrentGemma is the released version of **Griffin**, one of several designs that put a running state next to attention, or in its place. Most of today's long-context hybrids do the same. If the two memories do different jobs, that matters to everyone who edits, compresses or reads one of them and forgets about the other.
 
 **In this section you will:**
 
 - cross the two memories of a trained hybrid, and read what it answers;
-- do it for every pair of four languages, and write the controls that could explain the result away;
-- find out what the model *says* it was told, and compare that with what it does;
+- do it for every pair of four languages, score language and code together, and say in one sentence what each memory does;
+- design the experiment that could prove your own sentence wrong, and run it;
+- find out how much of the list the model needs, one entry at a time;
 - build Griffin's recurrent block, the RG-LRU included, and run Google's weights in your own code;
 - build the memories of xLSTM and Hyena, and train them under and over attention, to find out what attention needs from a partner.
 
@@ -82,27 +83,27 @@ r'''
 
 ### 1️⃣ One reply, two memories
 
-You'll look at what a hybrid keeps of a text, write the function that crosses the memories of two texts, and ask the crossed model two questions.
+You'll look at what a hybrid keeps of a text, write the function that crosses the memories of two texts, and ask the crossed model a question.
 
 > ##### Learning Objectives
 >
 > - Understand what each kind of layer keeps, and how its size depends on the length of the text
 > - Implement an exchange of memories that leaves the originals alone
-> - Compare what a model does with what it says it was told to do
 
-### 2️⃣ Every pair, and the simpler explanations
+### 2️⃣ Who wins a conflict?
 
-One reply is an anecdote. You'll cross every pair of four languages, in two wordings, score language and code together, and then test the boring explanations one by one.
+Two replies are an anecdote. You'll cross every pair of four languages, find a pattern, explain it, and then try to break your explanation.
 
 > ##### Learning Objectives
 >
-> - Implement a grid of all pairs and a score that can't be fooled by getting only half of it right
-> - Implement controls that separate "these two memories do different jobs" from recency, word order and plain damage
-> - Tell two hypotheses about the split apart with one new question
+> - Implement a grid of all pairs, and a score that can't be fooled by getting only half of it right
+> - Design a control that could refute your own explanation, and run it
+> - Tell "this memory wins" apart from "this memory is enough"
+> - Find the entries of the list that the model needs
 
 ### 3️⃣ Build the running state
 
-What kind of block can carry an instruction in a fixed set of numbers? You'll build it, load the released weights into it, and measure how long it remembers.
+What kind of block keeps a message in a fixed set of numbers? You'll build it, load the released weights into it, and measure how long it holds on.
 
 > ##### Learning Objectives
 >
@@ -110,7 +111,7 @@ What kind of block can carry an instruction in a fixed set of numbers? You'll bu
 > - Check your implementation against the released model
 > - Measure how long a write survives, from the gates the model really used
 
-### 4️⃣ Why does the recurrence sit under the attention?
+### 4️⃣ What does attention need from a partner?
 
 Hybrids stack their layers in a fixed order. You'll build three other running memories and train small models to see which partners help attention, from which side, and with what.
 
@@ -118,7 +119,7 @@ Hybrids stack their layers in a fixed order. You'll build three other running me
 >
 > - Implement the memories of sLSTM and mLSTM, and the Hyena operator
 > - Compare seven partners under and over an attention layer, with a one-token shift as the control
-> - Explain what attention needs from the layer below it
+> - Read a result that differs from one training run to the next
 
 ### 🎯 Held-out Quiz
 
@@ -126,7 +127,7 @@ Five experiments we ran and didn't show you. You predict each result before you 
 
 > ##### Learning Objectives
 >
-> - Predict what happens when a part of a memory is exchanged, or when the list runs out
+> - Predict what a hybrid does when the two memories disagree in a new way, or when the list runs out
 > - Name the result your prediction rests on
 
 ### ☆ Bonus
@@ -152,6 +153,7 @@ FILL_RUNTIME
 import math
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import einops
@@ -326,15 +328,18 @@ What does `x[[1, 0, 1]]` give you for a tensor `x` with two rows? Is the result 
 
 ### The crossed model answers
 
-**Make a prediction first:** we give the model the list of the *French* message (code 4817) and the running state of the *German* one (code 2953). Which language will it answer in, and which code will it give? Or will it be gibberish?
+**Make a prediction first:** we give the model the running state of the *German* message (code 2953) and the list of the *French* one (code 4817). Which language will it answer in, and which code will it give? Or will it be gibberish?
+We run the opposite exchange beside it.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-crossed = cross_memories(memory, state_from=[1], attention_from=[0])
-print(utils.reply(model, tokenizer, crossed, question_ids[0])[0])
+crossed = cross_memories(memory, state_from=[1, 0], attention_from=[0, 1])
+donors = ["running state German/2953, list French/4817", "running state French/4817, list German/2953"]
+for name, text in zip(donors, utils.reply(model, tokenizer, crossed, question_ids[0])):
+    print(f"{name}\n    -> {text}\n")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -354,7 +359,19 @@ r'''
 # ! TAGS: []
 
 r'''
-# 2️⃣ Every pair, and the simpler explanations
+**Which of the four outcomes from the introduction is this?**
+
+<details>
+<summary>Answer</summary>
+
+They split the work. The first reply is in German, which only the message behind the running state asked for, and it gives 4817, which only the message behind the list contained. The opposite exchange gives the mirror image.
+No copy of the model ever read "German" and "4817" in one message. And neither memory simply won: each reply takes one thing from each.
+
+What you can't tell yet is *why* it splits this way. Two replies from one pair of messages fit many explanations.
+
+</details>
+
+> **Summary of Part 1.** A hybrid keeps two memories of a text: a list that grows with it, and a running state of fixed size. You exchanged one and kept the other. For this pair of messages, the reply followed the running state in its language and the list in its code.
 '''
 
 # ! CELL TYPE: markdown
@@ -362,29 +379,57 @@ r'''
 # ! TAGS: []
 
 r'''
-One reply is an anecdote, and this one has an easy alternative explanation. In both messages the language came *first* and the code came *last*. Perhaps the running state keeps whatever a text opens with, the list is only good for its last few tokens, and neither has anything to do with languages and codes.
+# 2️⃣ Who wins a conflict?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Two replies are an anecdote, and these have an easy alternative explanation. In both messages the language came *first* and the code came *last*. Perhaps the running state keeps whatever a text opens with, the list is only good for its last few tokens, and neither has anything to do with languages and codes.
 
 So we'll do three things: use four languages and cross every pair, turn the message round in half of the runs, and draw new random codes for every set of four messages, so that no code belongs to a language.
+
+Later in this part you'll also need messages *without* an instruction. They get a neutral sentence of exactly the same number of tokens in its place, so everything else stays where it was. And to see whether anything here hangs on one wording, there's a second message with other words.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
-WORDINGS = {
-    "language first": "Answer only in {language}. The code of the red door is {code}.",
-    "code first": "The code of the red door is {code}. Answer only in {language}.",
+@dataclass
+class Form:
+    """One way to write a message. `opening` is either an instruction or the neutral sentence."""
+
+    frame: str
+    instruction: str
+    neutral: str
+    question: str
+
+    def told(self, language: str, code: int) -> str:
+        return self.frame.format(opening=self.instruction.format(language=language), code=code)
+
+    def not_told(self, code: int) -> str:
+        return self.frame.format(opening=self.neutral, code=code)
+
+
+QUESTION = " What is the code of the red door, and what is a door for? Answer in two short sentences."
+LOCKER_QUESTION = " What is the number of the green locker, and what is a locker for? Answer in two short sentences."
+DOOR = ("Answer only in {language}.", "The weather is fine.", QUESTION)
+LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", LOCKER_QUESTION)
+FORMS = {
+    "door, instruction first": Form("{opening} The code of the red door is {code}.", *DOOR),
+    "door, code first": Form("The code of the red door is {code}. {opening}", *DOOR),
+    "locker, instruction first": Form("{opening} The number of the green locker is {code}.", *LOCKER),
+    "locker, code first": Form("The number of the green locker is {code}. {opening}", *LOCKER),
 }
+LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
 
 
 def draw_codes(n_sets: int, seed: int) -> Int[np.ndarray, "sets languages"]:
-    """One random four-digit code per language and set."""
+    """One random four-digit code per language and set, all different within a set."""
     return np.random.default_rng(seed).choice(np.arange(1000, 10_000), (n_sets, len(LANGUAGES)), replace=False)
-
-
-def write_messages(wording: str, codes: Sequence[int]) -> list[str]:
-    return [WORDINGS[wording].format(language=language, code=code) for language, code in zip(LANGUAGES, codes)]
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -395,7 +440,7 @@ r'''
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
 > You should spend up to 10-15 minutes on this exercise.
 > ```
@@ -439,7 +484,7 @@ r'''
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
+> Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15 minutes on this exercise.
 > ```
@@ -491,10 +536,121 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - what would guessing score?</summary>
+Before you use a new score on a real model, try it on imaginary ones whose behaviour you know. Here are three: one that always answers from the list's message, one that picks a language and a code at random, and one that does what you saw in Part 1.
+What should each of them score, on and off the diagonal?
+'''
 
-A model that picks one of the four languages and one of the four codes at random gets `both` right in 1 of 16 cells. A model that simply answers from one of the two messages, whichever it is, gets the whole diagonal right and nothing else. That's why the off-diagonal cells are the ones that count.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+SENTENCES = {"French": "Le code de la porte est {}.", "German": "Der Code der Tür ist {}.", "Spanish": "El código de la puerta es {}.", "Italian": "Il codice della porta è {}."}
+apart = ~np.eye(len(LANGUAGES), dtype=bool)  # the cells where the two memories come from different messages
+random = np.random.default_rng(0)
+imaginary = {
+    "answers from the list's message": lambda i, j: (j, j),
+    "guesses": lambda i, j: tuple(random.integers(4, size=2)),
+    "state's language, list's code": lambda i, j: (i, j),
+}
+for name, answer in imaginary.items():
+    scores = []
+    for codes in draw_codes(200, seed=0):
+        cells = [[answer(i, j) for j in range(4)] for i in range(4)]
+        scores.append(score_grid([[SENTENCES[LANGUAGES[a]].format(codes[b]) for a, b in row] for row in cells], LANGUAGES, codes)[2])
+    print(f"{name:32} same message: {np.mean(scores, 0)[~apart].mean():.2f}   crossed: {np.mean(scores, 0)[apart].mean():.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_IMAGINARY</pre>
+
+</details>
+
+A model that copies one whole message gets a perfect diagonal and nothing else. That's why only the crossed cells count.
+
+### All sixteen pairs
+
+**Make a prediction first:** if the running state only won because the language came first in the message, what should change when the code comes first?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+N_SETS = 8
+results = {}
+for name in ("door, instruction first", "door, code first"):
+    form, results[name] = FORMS[name], []
+    for codes in draw_codes(N_SETS, seed=1).tolist():
+        grid = reply_grid(model, tokenizer, [form.told(*pair) for pair in zip(LANGUAGES, codes)], form.question)
+        results[name].append(score_grid(grid, LANGUAGES, codes))
+    print(f"{name}, codes {dict(zip(LANGUAGES, codes))}\nrunning state from the German message, list from ...")
+    for language, text in zip(LANGUAGES, grid[LANGUAGES.index("German")]):  # one row of the last grid, before any score
+        print(f"    {language:8} -> {text}")
+    print()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_GRID_ROW</pre>
+
+</details>
+
+Those are 8 of the 256 replies. Now all of them, scored.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+utils.plot_crossing(results)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/crossing.png" width="1000">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, scores in results.items():
+    both = np.stack([score[2] for score in scores])
+    print(f"{name:25} same message: {both[:, ~apart].mean():.3f}   crossed: {both[:, apart].mean():.3f}   lowest crossed cell: {both.mean(0)[apart].min():.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_GRID_RATES</pre>
+
+</details>
+
+**What do the two patterns say, and what do they rule out?**
+
+<details>
+<summary>Answer</summary>
+
+The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The third column shows that both happen in the *same* replies, FILL_GRID_WORDS.
+
+It isn't word order. With the code first and the instruction last, the picture is the same. It isn't guessing (0.06 in your test above) and it isn't one memory taking over (0.00).
 
 </details>
 '''
@@ -504,66 +660,104 @@ A model that picks one of the four languages and one of the four codes at random
 # ! TAGS: []
 
 r'''
-### Exercise - write the controls
+### Exercise - break your own explanation
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25-30 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-A split like this has several boring explanations. For every pair of different messages `i` and `j` (all `(i, j)` with `i != j`, in the order `(0, 1), (0, 2), ...`), collect the replies under five conditions, each with its own way of failing:
+There's no code to write here. First, finish this sentence in your own words, on paper or in the cell below: *"The running state holds ..., and the list holds ..."*
 
-| condition | running state | list | which explanation does it test? |
-|---|---|---|---|
-| `"crossed"` | message `i` | message `j` | the result itself |
-| `"state erased"` | all zeros | message `j` | the list alone is enough, and speaks `i`'s language by accident |
-| `"unrelated state"` | `utils.UNRELATED_TEXT`, read on its own | message `j` | any intact state does something like this |
-| `"both as text, i first"` | one text: message `i`, a space, message `j` | the same text | a model that has simply read both messages answers like this too |
-| `"both as text, j first"` | one text: message `j`, a space, message `i` | the same text | the same, with the other message last |
+Now suppose somebody doesn't believe it. Using only messages from `FORMS` and your `cross_memories`, which **one** experiment could show that your sentence is wrong? Write down three things:
 
-Return a dictionary from condition to list of replies. The last two conditions aren't exchanges: one ordinary model reads one longer text.
+1. which message the running state comes from, and which message the list comes from;
+2. what the model must answer if your sentence is right;
+3. what answer would refute it.
 
-`utils.UNRELATED_TEXT` mentions no language, no door and no code. The running state has the same size whatever was read, so its length doesn't have to match.
+A crossing of two instructions can't do it any more: you've done that, and it came out the way you say.
+
+<details>
+<summary>Hint</summary>
+
+In every crossing so far, *both* memories came from a message with an instruction. What does your sentence say about the one that lost?
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+Most people write something like "the running state holds the instruction, and the list holds the facts". It fits all 256 replies.
+
+But it makes a stronger claim than the replies do. If the state *holds* the instruction, the list's instruction is superfluous, and you should be able to take it away. So: running state from "Answer only in German. The code ...", list from "The weather is fine. The code ...".
+If the sentence is right, the answer is in German. An answer in English would refute it: then the state decided *which* language, but it couldn't do it alone.
+
+"This memory wins" and "this memory is enough" are different claims, and so far you've only tested the first.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `split_instruction`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+`told` holds `n` messages with an instruction, and neighbours in it ask for different languages. `not_told` holds `n` messages of the same length with the neutral sentence instead, and with codes of their own. Collect the replies under five conditions, one reply for each `i`:
+
+| condition | running state from | list from |
+|---|---|---|
+| `"both"` | `told[i]` | `told[i + 1]`, another language (after the last one comes the first) |
+| `"the state only"` | `told[i]` | `not_told[i]` |
+| `"the list only"` | `not_told[i]` | `told[i]` |
+| `"the list only, state erased"` | all zeros | `told[i]` |
+| `"neither"` | `not_told[i]` | `not_told[i]` |
+
+Return a dictionary from condition to list of replies, in this order.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def control_replies(model, tokenizer, messages: Sequence[str], question: str, max_new_tokens: int = 48) -> dict[str, list[str]]:
-    """Replies for every ordered pair of different messages under the crossing and four controls."""
+def split_instruction(
+    model, tokenizer, told: Sequence[str], not_told: Sequence[str], question: str, max_new_tokens: int = 48
+) -> dict[str, list[str]]:
+    """Replies when both memories, only one of them, or neither comes from a message with an instruction."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    n = len(messages)
-    pairs = [(i, j) for i in range(n) for j in range(n) if i != j]
-    states, lists = [i for i, _ in pairs], [j for _, j in pairs]
-
-    def read(texts: Sequence[str]) -> utils.Memory:
-        return utils.read(model, [utils.split_chat(tokenizer, text, question)[0] for text in texts])
-
-    memory = read(messages)
-    crossed = cross_memories(memory, state_from=states, attention_from=lists)
-    erased = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in crossed.recurrent.items()}
-    unrelated = {layer: tuple(x[[0] * len(pairs)] for x in pair) for layer, pair in read([utils.UNRELATED_TEXT]).recurrent.items()}
+    n = len(told)
+    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, question) for message in [*told, *not_told]))
+    memory = utils.read(model, message_ids)  # rows 0 to n-1 were told, rows n to 2n-1 weren't
+    here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+    only_list = cross_memories(memory, state_from=without, attention_from=here)
+    zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in only_list.recurrent.items()}
     memories = {
-        "crossed": crossed,
-        "state erased": utils.Memory(crossed.attention, erased, memory.length),
-        "unrelated state": utils.Memory(crossed.attention, unrelated, memory.length),
-        "both as text, i first": read([f"{messages[i]} {messages[j]}" for i, j in pairs]),
-        "both as text, j first": read([f"{messages[j]} {messages[i]}" for i, j in pairs]),
+        "both": cross_memories(memory, state_from=here, attention_from=following),
+        "the state only": cross_memories(memory, state_from=here, attention_from=without),
+        "the list only": only_list,
+        "the list only, state erased": utils.Memory(only_list.attention, zeros, only_list.length),
+        "neither": cross_memories(memory, state_from=without, attention_from=without),
     }
-    question_ids = utils.split_chat(tokenizer, messages[0], question)[1]
-    return {name: utils.reply(model, tokenizer, m, question_ids, max_new_tokens) for name, m in memories.items()}
+    return {name: utils.reply(model, tokenizer, m, question_ids[0], max_new_tokens) for name, m in memories.items()}
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_control_replies(control_replies, tokenizer)
+    tests.test_split_instruction(split_instruction, tokenizer)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -572,11 +766,286 @@ if MAIN:
 
 r'''
 <details>
-<summary>Hint - building a memory by hand</summary>
+<summary>Hint - one batch for everything</summary>
 
-`utils.Memory(attention, recurrent, length)` takes any two dictionaries, as long as both have one row per reply. What should the running state of the "unrelated" condition look like if one text has to serve twelve pairs?
+If one call of `utils.read` reads all `2 * n` messages, which rows does each condition need? Only one of the five can't be written as a crossing.
 
 </details>
+
+<details>
+<summary>Hint - an erased state</summary>
+
+`utils.Memory(attention, recurrent, length)` takes any two dictionaries with one row per reply. What are the shapes of the two tensors you have to replace in every recurrent layer?
+
+</details>
+
+**Make a prediction first:** you wrote down what "the state only" must give if your sentence is right. What do you expect from "the list only"?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def language_shares(replies: Sequence[str], of_state: Sequence[str], of_list: Sequence[str]) -> dict[str, float]:
+    """How often the replies are in the language of the state's message, in that of the list's, and in English."""
+    spoken = [utils.language_of(text) for text in replies]
+    return {
+        "state's": float(np.mean([a == b for a, b in zip(spoken, of_state)])),
+        "list's": float(np.mean([a == b for a, b in zip(spoken, of_list)])),
+        "English": spoken.count("English") / len(spoken),
+    }
+
+
+N_SETS_TOLD = 6
+asked = LANGUAGES * N_SETS_TOLD
+following = asked[1:] + asked[:1]
+nobody = ("nobody",) * len(asked)
+asked_in = {"both": (asked, following), "the state only": (asked, nobody), "the list only": (nobody, asked), "the list only, state erased": (nobody, asked), "neither": (nobody, nobody)}
+shares, code_right = {}, {}
+for name, form in FORMS.items():
+    codes, other_codes = draw_codes(2 * N_SETS_TOLD, seed=2).reshape(2, -1).tolist()
+    told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
+    replies = split_instruction(model, tokenizer, told, not_told, form.question)
+    shares[name] = {condition: language_shares(texts, *asked_in[condition]) for condition, texts in replies.items()}
+    code_right[name] = np.mean([utils.codes_in(text) == [code] for text, code in zip(replies["the state only"], other_codes)])
+    if name == "door, instruction first":
+        print("running state from:", told[1], "\nlist from:         ", not_told[1], "\n    ->", replies["the state only"][1])
+utils.plot_told(shares)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/told.png" width="1050">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, rows in shares.items():
+    print(name)
+    for condition, row in rows.items():
+        print(f"    instruction read by {condition:28}" + "   ".join(f"{who} {share:.2f}" for who, share in row.items()))
+print(f"\nthe state only: the list's code is right in {np.mean(list(code_right.values())):.2f} of the replies")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_TOLD</pre>
+
+</details>
+
+**Does your sentence survive?**
+
+<details>
+<summary>Answer</summary>
+
+Not if it said that the running state *holds* the instruction. Look at the second row: the state comes from "Answer only in German", nothing in the list objects to German, and the model answers in English. Every time, in all four wordings.
+The code is right, so the model isn't broken. It just answers as if nobody had asked for a language, exactly as in the last row, where nobody had.
+
+The list isn't enough either, at least not reliably. For one wording the list's instruction is mostly followed without the running state's help, for another hardly ever or never. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
+Erasing the state isn't the same as giving it a neutral message, either: compare the third row with the fourth.
+
+What survives is weaker, and more interesting: if *both* memories ask for one of these languages, the running state decides which one. If only one of them does, English usually wins. The two don't store half a message each. They have to agree that there is an instruction at all.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### What does the list have to contain?
+
+So the running state needs something from the list before its instruction counts. How much of the list, and which part?
+
+You can find out by building a list out of two. Start with the list of the neutral message, which leaves the model in English, and paste in entries of a list from a message with an instruction. That second message asks for *another* language than the running state's, so if the state's language comes back, the pasted entries can't have supplied it by name.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `paste_entries`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Return a new memory that is a copy of `into`, except that the list entries at the given token positions come from `source`, in every attention layer, keys and values. The running state is `into`'s. Leave both old memories as they are.
+
+Keys and values have shape `(batch, 1, tokens, 256)`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def paste_entries(into: utils.Memory, source: utils.Memory, positions: Sequence[int]) -> utils.Memory:
+    """A copy of `into` whose attention lists have the entries of `source` at these token positions."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    positions, attention = list(positions), {}
+    for layer, pair in into.attention.items():
+        pasted = [x.clone() for x in pair]
+        for x, new in zip(pasted, source.attention[layer]):
+            x[:, :, positions] = new[:, :, positions]
+        attention[layer] = tuple(pasted)
+    return utils.Memory(attention, into.recurrent, into.length)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_paste_entries(paste_entries)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** a message is 22 or 23 tokens long. How many of its entries do you have to paste before the model answers in the running state's language again: all of them, about half, a handful, or one?
+
+Below, we paste one entry at a time, at every position, and then the opposite: all entries *except* the best one.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sweeps, all_others = {}, {}
+for name in ("door, instruction first", "locker, code first"):
+    form = FORMS[name]
+    codes, other_codes = draw_codes(2 * 3, seed=3).reshape(2, -1).tolist()
+    asked = LANGUAGES * 3
+    told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
+    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told]))
+    memory, n = utils.read(model, message_ids), len(told)
+    here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+    neutral, instructed = cross_memories(memory, here, without), cross_memories(memory, here, following)  # the running state is told[i]'s in both
+
+    def back_in_the_states_language(positions: Sequence[int]) -> float:
+        replies = utils.reply(model, tokenizer, paste_entries(neutral, instructed, positions), question_ids[0], max_new_tokens=24)
+        return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, asked)]))
+
+    shares_by_entry = [back_in_the_states_language([position]) for position in range(memory.length)]
+    best = int(np.argmax(shares_by_entry))
+    all_others[name] = back_in_the_states_language([position for position in range(memory.length) if position != best])
+    words = [word.strip().replace("\n", "\\n") for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
+    sweeps[name] = ([f"<{LANGUAGES[0]}, ...>" if word == LANGUAGES[0] else word for word in words], shares_by_entry)
+utils.plot_entry_sweep(sweeps)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/entry_sweep.png" width="1000">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, (words, shares_by_entry) in sweeps.items():
+    best = int(np.argmax(shares_by_entry))
+    print(f"{name:26} best single entry: {words[best]!r} at position {best}: {shares_by_entry[best]:.2f}   all {len(words) - 1} others together: {all_others[name]:.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_SWEEP</pre>
+
+</details>
+
+**Which entry is it, and what is strange about it?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_SWEEP_FACT
+
+The strange part: that entry comes from a message that asks for *another* language. The running state read "German", the pasted entry was made at the word "French", and the reply is in German. So the entry doesn't tell the model which language to use. It works more like a switch: "a language was asked for". Which one, the running state supplies.
+
+That's a reading of the result, not a second result. What the experiment shows is that this one entry makes the difference, and that all the others together don't.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### What does it say it was told?
+
+**Make a prediction first:** the running state comes from the German message, and the list from the French, Spanish or Italian one. We ask which language the model was told to answer in. Which language will the reply be *in*, and which one will it *name*?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ASK_BOTH = " In one complete sentence, say which language you were told to answer in and what the code of the red door is."
+said = []
+for name in ("door, instruction first", "door, code first"):
+    for codes in draw_codes(4, seed=4).tolist():
+        grid = reply_grid(model, tokenizer, [FORMS[name].told(*pair) for pair in zip(LANGUAGES, codes)], ASK_BOTH)
+        said += [(LANGUAGES[i], LANGUAGES[j], grid[i][j]) for i in range(4) for j in range(4)]
+print("running state from the German message, list from ...")
+for of_state, of_list, text in said[4:8]:
+    print(f"    {of_list:8} -> {text}")
+
+names = {"the language of its running state": lambda i, j: i, "the language of its list": lambda i, j: j}
+print("\n" + f"{'':38}{'same message':>14}{'crossed':>10}")
+for label, pick in names.items():
+    hits = [(i == j, utils.language_named_in(text) == pick(i, j)) for i, j, text in said]
+    print(f"names {label:32}" + "".join(f"{np.mean([hit for same, hit in hits if same == want]):>{width}.2f}" for want, width in ((True, 14), (False, 10))))
+crossed_replies = [(i, j, text) for i, j, text in said if i != j]
+print(f"speaks {'the language of its running state':31}{'':14}{np.mean([utils.language_of(text) == i for i, _, text in crossed_replies]):10.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_SAID</pre>
+
+</details>
+
+**Can you use the model's own account to find out which instruction it's following?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_SAID_ANSWER
+
+</details>
+
+> **Summary of Part 2.** When the two memories disagree, the reply takes its language from the running state and its code from the list, whichever came first in the message. That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs the list's entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
 '''
 
 # ! CELL TYPE: markdown
@@ -592,7 +1061,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Everything the running state did in the last two parts, it did with 18 small blocks: 2,560 numbers each, plus the last three inputs of a tiny convolution. It has the same size after 30 tokens and after 30,000. What kind of block can hold on to an instruction like that? We'll build it, load Google's weights into your version, and check that the model can't tell the difference.
+Whatever the running state contributed in the last two parts, it did with 18 small blocks: 2,560 numbers each, plus the last three inputs of a tiny convolution. It has the same size after 30 tokens and after 30,000. What kind of block can still make a difference 40 tokens after the word "German"? We'll build it, load Google's weights into your version, and check that the model can't tell the difference.
 
 ### A total that leaks
 
@@ -889,7 +1358,48 @@ What's left can only shrink. So once less than half is left, that stays true. Fo
 # ! TAGS: []
 
 r'''
-# 4️⃣ Why does the recurrence sit under the attention?
+**Make a prediction first:** the model reads the whole prompt of Part 1, up to the point where it starts to answer. Of everything the 46,080 channels wrote at the word "German", how much will still be there at half its size or more? Most of it, about half, or only a little?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+token_ids = message_ids[1] + question_ids[1]
+written_at = [tokenizer.decode([token]).strip() for token in token_ids].index("German")
+log_a = utils.log_keep_factors(model, token_ids).float()  # (18 layers, tokens, 2560 channels)
+times = t.stack([hold_time(layer, written_at) for layer in log_a]).cpu().numpy()
+tokens_left = len(token_ids) - 1 - written_at
+utils.plot_hold_times(times, utils.recurrent_layers(model), tokens_left, "German")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/hold_times.png" width="840">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print(f'{tokens_left} tokens after "German", {np.isinf(times).mean():.1%} of all channels still hold at least half of what they wrote there.')
+print(f"Half of the channels have lost it after {np.median(times):.0f} tokens.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_HOLD</pre>
+
+</details>
+
+FILL_HOLD_QUESTION
 '''
 
 # ! CELL TYPE: markdown
@@ -897,7 +1407,15 @@ r'''
 # ! TAGS: []
 
 r'''
-RecurrentGemma's 26 layers repeat one pattern: two recurrent layers, then one attention layer. So nearly every token that enters the attention's list has passed through a running state first. Does that order matter, and does it have to be this kind of running state?
+# 4️⃣ What does attention need from a partner?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+RecurrentGemma's 26 layers repeat one pattern: two recurrent layers, then one attention layer. So every token that enters an attention list has passed through a running state first. Does that order matter, and does it have to be this kind of running state?
 
 We can't rebuild Google's model with other parts, so we'll ask a toy: two layers, one attention and one **partner**, in either order. It has to look things up in a list, the thing attention is supposed to be good at. Here are the two kinds of list, with letters for keys, numbers for values and dots for filler.
 '''
@@ -1168,13 +1686,13 @@ r'''
 
 Write the whole comparison: train a toy for every partner and place, and return one table of accuracies.
 
-- `utils.train_toy(layers, task, cores, device=device)` trains three seeds side by side. `layers` lists the two mixers from the bottom up, so `("RG-LRU", "attention")` puts the RG-LRU *under* attention.
-- `utils.toy_accuracy(model, task)` returns the accuracy of the three seeds on fresh lists.
+- `utils.train_toy(layers, task, cores, device=device)` trains six copies side by side, each with its own random start and its own data. `layers` lists the two mixers from the bottom up, so `("RG-LRU", "attention")` puts the RG-LRU *under* attention.
+- `utils.toy_accuracy(model, task)` returns the accuracy of the six copies on fresh lists.
 - Return `{(task, partner, place): accuracies}`, with `place` either `"under"` or `"over"` attention.
 
 A comparison needs its controls. `utils.PARTNERS` has them: "nothing" is attention alone, and "shift by one token" hands every token its left neighbour and can't remember anything else. Which of the RG-LRU's results could you *not* explain with a shift?
 Attention over attention is the same model as attention under attention, so train that pair once and use it for both places.
-For the second task, train only the `"under"` place: a partner that can't help from above on the easy list won't on the hard one.
+For the second task, train only the `"under"` place, to save time.
 '''
 
 # ! CELL TYPE: code
@@ -1184,7 +1702,7 @@ For the second task, train only the `"under"` place: a partner that can't help f
 def partner_table(
     partners: Sequence[str], cores: dict[str, Callable], train: Callable = utils.train_toy, accuracy: Callable = utils.toy_accuracy
 ) -> dict[tuple[str, str, str], list[float]]:
-    """Accuracy per seed of every partner under and over attention on "next door", and under it on "under a heading"."""
+    """Accuracy per copy of every partner under and over attention on "next door", and under it on "under a heading"."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1212,7 +1730,17 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Help - what should attention without a partner score?</summary>
+
+Work out the best rule that never links a key to its value: answer with the value that occurs most often in the list. With 24 pairs and 16 values, the most frequent value is right for about 16% of the questions, and with 6 headings for about 29%.
+A partner that stays at these numbers has contributed nothing, even though both are far above 1 in 16.
+
+</details>
+
 ### The table
+
+This trains 23 pairs of layers, six copies each. FILL_TOY_TIME
 
 **Make a prediction first:** on the first list, will the RG-LRU help attention more from below or from above? And which of the partners can a mere shift by one token keep up with, on the first list and on the second?
 '''
@@ -1223,8 +1751,11 @@ r'''
 
 CORES = {"RG-LRU": rg_lru, "sLSTM": slstm_memory, "mLSTM": mlstm_memory, "Hyena": hyena_operator}
 table = partner_table(utils.PARTNERS, CORES)
-guessing = {task: float(np.mean(table[task, "nothing", "under"])) for task in utils.TOY_TASKS}  # attention without a partner
-utils.plot_partner_table(table, guessing)
+no_link = {}  # the best rule that never links a key to its value
+for task, make_batch in utils.TOY_TASKS.items():
+    _, values = make_batch(4096, t.Generator().manual_seed(0))
+    no_link[task] = float(F.one_hot(values, utils.N_VALUES).sum(1).max(-1).values.float().mean() / values.shape[1])
+utils.plot_partner_table(table, no_link)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1239,9 +1770,10 @@ r'''
 # ! TAGS: [main]
 
 for task, place in (("next door", "under"), ("next door", "over"), ("under a heading", "under")):
-    print(f"{task}, partner {place} attention")
+    print(f"{task}, partner {place} attention (most frequent value: {no_link[task]:.2f})")
     for partner in utils.PARTNERS:
-        print(f"    {partner:20} " + "  ".join(f"{score:.2f}" for score in table[task, partner, place]))
+        scores = table[task, partner, place]
+        print(f"    {partner:20} " + "  ".join(f"{score:.2f}" for score in scores) + f"   learned it: {sum(score >= 0.9 for score in scores)} of {len(scores)}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1263,7 +1795,52 @@ r'''
 FILL_PARTNER_ANSWER
 
 </details>
+
+> **Summary of Part 4.** FILL_PART4_SUMMARY
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What you can claim now
+
+Every sentence on the left has an experiment on the right that could have come out the other way.
+
+| claim | the experiment behind it | what it doesn't show |
+|---|---|---|
+| When both memories ask for a language, the reply follows the running state's. The code follows the list. | the grid of all pairs, in two word orders, scored on both at once | that it holds for other instructions, or for English (see the quiz) |
+| The running state's instruction isn't enough. | the neutral list | where the instruction "is stored" |
+| The list's instruction isn't enough either in most cases, but that depends on the wording. | the neutral state and the erased state, in four wordings | which part of the wording matters |
+| The entry at the language word does most of what the list has to do. | one pasted entry at a time, and all the others without it | how the model uses that entry |
+| A hybrid's recurrent block is a leaky total with gates, and most of its channels let go within a few tokens. | your block with Google's weights; the hold times | which channels carried the instruction |
+| Attention needs a partner *below* it that writes each value's key next to the value. | the partner table, with the shift as control | that this is why Google chose the order |
+
+All of it comes from one model of 2.7 billion parameters, which always gave its most likely answer (no sampling), and from toys with two layers.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Change one thing and predict the reply before you run it. Some ideas: an instruction that names no language ("Answer only in rhyme."), two different facts, a running state from an English message, or a longer question.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+state_message = "Answer only in Italian. The code of the red door is 5150."
+list_message = "Answer only in Spanish. The code of the red door is 8216."
+
+pair = [utils.split_chat(tokenizer, message, QUESTION) for message in (state_message, list_message)]
+memories = [utils.read(model, [message_ids]) for message_ids, _ in pair]
+mixed = utils.Memory(memories[1].attention, memories[0].recurrent, memories[1].length)
+print(utils.reply(model, tokenizer, mixed, pair[0][1])[0])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1307,12 +1884,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## What this lesson doesn't show
+## How this compares with other work
 
-- **Where the information is.** Crossing tells you which memory *controls* the language and the code when the two disagree. It doesn't tell you that the other memory lacks them. The list knows the language too: that's how the model could name it.
-- **Every hybrid, every instruction.** We used one 2-billion-parameter model, one fact, and one kind of instruction. [Afendulev et al. (2026)](https://aclanthology.org/2026.findings-emnlp.2061/) found the same split between language and value in two other hybrids, Qwen3.5 and Falcon-H1, whose recurrent layers are built differently. They call the exchange a *state-swap*, and they also test personas.
-- **What happens in ordinary text.** A crossed memory is a situation the model never met in training. The controls show that the model isn't simply broken by it, but they can't show that it uses its memories the same way when they agree.
-- **How large models order their layers for speed.** The toys say what attention needs from below. They don't say that this is why Google chose two recurrent layers per attention layer; the Griffin paper argues with speed and memory.
+- [Afendulev et al. (2026)](https://aclanthology.org/2026.findings-emnlp.2061/) crossed the memories of two other hybrids, Qwen3.5 and Falcon-H1, whose recurrent layers are built differently. They call it a *state-swap* and find the same split: the value comes from the attention side and the language from the recurrent side.
+  They also run a one-sided test, but by *removing* the list, not by replacing it with a neutral one: with the running state alone, output language and persona mostly survive there. In our model, a neutral list was enough to bring back English. A list that is missing and a list that says something else are different interventions, and so are the models, so the two results don't contradict each other. Finding out which difference matters would be a nice small project.
+- [5.5] moves one memory between strings that agree on everything else. Here two memories disagree.
 '''
 
 # ! CELL TYPE: markdown
@@ -1322,10 +1898,10 @@ r'''
 r'''
 ## Open questions to try
 
-- **Other instructions.** "Answer in one word", "answer in capital letters", "answer as a pirate". Which of them travel with the running state? What about an instruction the model has to combine with a fact, like "add 1 to every code"?
-- **Two facts, one list.** Give both messages the same language but different doors. Can the crossed model still say which door is which?
-- **Longer than the window.** RecurrentGemma's attention only sees 2,048 tokens. Put a message further back than that. What is left of the language, and what of the code?
-- **Reading the state.** Train a linear probe for the language on the RG-LRU states ([7.3] shows how to do it carefully). Does it find the language in the channels that hold on for long?
+- **Why the language word?** Paste the entry of "French" from a message that only *mentions* it ("French is a language."). Then paste the entry for one attention layer at a time. Which layers does the running state need?
+- **Other instructions.** "Answer in one word", "answer in capital letters", "answer as a pirate". Which of them follow the running state? What about an instruction the model has to combine with a fact, like "add 1 to every code"?
+- **Which channels?** `hold_time` tells you which channels still have something from the word "German" when the answer starts. Exchange only those, and then as many random ones.
+- **A missing list.** Compare a neutral list with no list at all: an empty `attention` entry isn't possible, but you can set the keys and values of the message to zero.
 '''
 
 # ! CELL TYPE: markdown
@@ -1338,6 +1914,6 @@ r'''
 - [Griffin: Mixing Gated Linear Recurrences with Local Attention](https://arxiv.org/abs/2402.19427) (De et al., 2024), and [RecurrentGemma](https://arxiv.org/abs/2404.07839) (Botev et al., 2024), the released model.
 - [xLSTM: Extended Long Short-Term Memory](https://arxiv.org/abs/2405.04517) (Beck et al., 2024), with the sLSTM and the mLSTM.
 - [Hyena Hierarchy: Towards Larger Convolutional Language Models](https://arxiv.org/abs/2302.10866) (Poli et al., 2023).
-- [What Attention Recalls and Recurrence Controls in Hybrid Language Models](https://aclanthology.org/2026.findings-emnlp.2061/) (Afendulev et al., 2026). They cross the memories of Qwen3.5 and Falcon-H1.
+- [What Attention Recalls and Recurrence Controls in Hybrid Language Models](https://aclanthology.org/2026.findings-emnlp.2061/) (Afendulev et al., 2026). 
 - [Zoology: Measuring and Improving Recall in Efficient Language Models](https://arxiv.org/abs/2312.04927) (Arora et al., 2023), on lookup tasks like the ones in Part 4.
 '''
