@@ -68,6 +68,10 @@ class Course:
             return f"{title} — what principle and control would you keep?"
         return target["changed_case" if stage == "change" else "transfer"]
 
+    def assignment_label(self, week: str, code: str) -> str:
+        mode = "Revisit" if week in ("W59", "W60") else self.readings[code]["mode"]
+        return f"{mode} · focus" if code == self.weeks[week]["focus"] else mode
+
     def statistics_retry(self, week: str) -> str:
         index = WEEKS.index(week)
         if 2 <= index < 12:

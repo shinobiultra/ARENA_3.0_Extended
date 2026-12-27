@@ -80,7 +80,7 @@
   "W14": {
     "prerequisite": "If you change only the template around a factual statement, which label should you keep fixed?",
     "recall": "Keep the statement’s truth value fixed. Rephrase the false foil separately so you can test both labels under both templates.",
-    "task": "For a toy version of A51’s factual recall question, use states (y+c,y−c) with y = +1 for true and −1 for false. Pair a true statement at c=0.5 with a false foil at c=2.5. Compare a frozen first-coordinate score and a two-coordinate mean. Repeat with both statements at c=0.5 as the rival control.",
+    "task": "For a toy version of A51’s factual recall question, use states (y+c,y−c) with y = +1 for true and −1 for false. Pair a true statement at c=0.5 with a false foil at c=2.5. Compare the raw first coordinate (weight 1, no intercept) and a two-coordinate mean. Repeat with both statements at c=0.5 as the rival control.",
     "answer": "Mixed templates give first coordinate 1.5 on both rows. A shared recentering cannot separate them. Their means are +1 and −1. Matched templates give first coordinates +1.5 and −0.5. If the population mean tied on the mixed pair, exact offset cancellation would fail. This toy does not measure how many real neurons store a fact."
   },
   "W15": {
@@ -98,7 +98,7 @@
   "W17": {
     "prerequisite": "What is the squared distance from a unit vector to its projection onto a unit atom θ degrees away?",
     "recall": "sin²(θ).",
-    "task": "Try G18’s feature-manifold question on two unit states at 30° and 60°. Compare atoms at 0° and 90° against the same dictionary plus a 45° atom. Retain the single largest projection. For both dictionaries, calculate squared reconstruction errors and the signs of the reconstructed x−y readout. A tie counts as an unanswered example.",
+    "task": "Try G18’s feature-manifold question on two unit states at 30° and 60°. Compare atoms at 0° and 90° against the same dictionary plus the 45° atom (1,1)/√2. Retain the single largest projection. For both dictionaries, calculate squared reconstruction errors and the signs of the reconstructed x−y readout. Count |x−y| ≤ 10⁻¹² as a tie and leave it unanswered.",
     "answer": "The original dictionary gives errors of 0.25 and retains both signs, positive at 30° and negative at 60°. The wider dictionary gives sin²(15°) ≈ 0.067 on each state. Both choose 45°, so both readouts tie. Those ties falsify the claim that a better distance preserves the boundary. This toy leaves open what active budgets or decoders would work on real states."
   },
   "W18": {
@@ -183,7 +183,7 @@
     "prerequisite": "What can a question-only activation-oracle control detect?",
     "recall": "Answer information supplied by the question even with the donor hidden.",
     "task": "Use eight toy rover histories. A visible arrow agrees with the eventual route on six. The sparse code always names the route. Compare a reader that reports the route named by the code with one that follows the arrow, both before and after replacing each code with an opposite-route donor code, keeping arrows and original route labels fixed. Which separate outcome would test use by the actor?",
-    "answer": "Code accuracy goes from 8/8 to 0/8, while arrow accuracy stays 6/8. An unchanged code-reader answer on a verified swap contradicts code dependence. Repeat the patch in the actor and score its next route to test behavioral use. A reader swap establishes dependence of that reader only."
+    "answer": "Code accuracy goes from 8/8 to 0/8, while arrow accuracy stays 6/8. An unchanged answer on a verified swap rules out exact copying on that trial. A smaller effect on the margin could leave the answer unchanged. Repeat the patch in the actor and score its next route to test behavioral use. A reader swap establishes dependence of that reader only."
   },
   "W32": {
     "prerequisite": "Which NLA component maps a description back to the donor vector?",
@@ -356,7 +356,7 @@
   "W60": {
     "prerequisite": "What outcome distinguishes a verbalizer that uses an activation from one that just completes its prompt?",
     "recall": "It predicts held-out target information better with the true activation than with a matched wrong activation and the same prompt alone.",
-    "task": "Try L19’s text-only control on 12 independent toy scenes with two patches each. Across all 24 patches, the verbalizer gives 17 exact local labels with matched activations, 14 with wrong patches, and 15 with text only. Using matched activations rescues five text-only misses and loses three text-only hits. Compute gains and the paired-disagreement count or bounds for each rival. Choose the resampling unit.",
+    "task": "Try L19’s text-only control on 12 independent toy scenes with two patches each. Across all 24 patches, the verbalizer gives 17 exact local labels with matched activations, 14 with wrong patches, and 15 with text only. Using matched activations rescues five text-only misses and loses three text-only hits. Compute gains and the count or bounds of paired disagreements in correctness against each rival. Count a pair only when exactly one answer is correct. Choose the resampling unit.",
     "answer": "Gains are 3/24 and 2/24. Text-only disagreements total eight. If both methods hit on k patches, their union has 17+14−k hits, at most 24. Thus 7 ≤ k ≤ 14 and wrong-patch disagreements are 31−2k, the odd counts from 3 to 17. Resample scenes with their patch twins. A locked replication matching both controls would weaken incremental localization. Decoding cannot establish downstream use."
   }
 }

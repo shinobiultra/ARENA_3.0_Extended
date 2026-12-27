@@ -21,6 +21,19 @@ from research_track.course import (
 )
 from research_track.transfer import checks, opportunities, reading_index, source_prompt
 
+REPLAY = (
+    "Copy the first code cell into a new code cell immediately before the replay. "
+    "Change one assumption in the copy and run it, then run the replay. "
+    "Keep the original definition and table intact so Restart & Run All reproduces the comparison."
+)
+CHECKOUT = (
+    "For optional course scripts, use the [ARENA extension]"
+    "(https://github.com/shinobiultra/ARENA_3.0_Extended) checkout containing `research_track/`. "
+    "If the folder is missing, select the `integration/extension` branch. "
+    "Run commands from the repository root. Five Experiments lives at "
+    "`research_track/labs/Five-Experiments_exercises.ipynb`."
+)
+
 
 @lru_cache(maxsize=len(WEEKS))
 def calculation(week: str) -> str:
@@ -119,12 +132,20 @@ def workbook(course: Course, week: str) -> bytes:
     check = checks()[week]
     md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
     readings = "\n".join(
-        f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
+        f"- **{course.assignment_label(week, ref)}** · {ref} · "
+        f"[{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
         f"{course.readings[ref]['task']}"
         for ref in row["assignments"]
     )
     if week in course.priorities:
         readings = f"**One experiment this week.** {course.priorities[week]}\n\n{readings}"
+    if any(
+        course.assignment_label(week, ref).startswith("Replicate") for ref in row["assignments"]
+    ):
+        readings += (
+            "\n\nA replication asks you to match the original setup. "
+            "Keep a toy result or a replot labelled separately."
+        )
     cells = [
         md(
             f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
@@ -157,8 +178,7 @@ def workbook(course: Course, week: str) -> bytes:
         md(
             "<details><summary>How should I interpret this?</summary>\n\n"
             f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
-            "Keep the original table. Change one assumption in the function above and rerun its "
-            "definition, then use the cell below to compare against your original measurements. "
+            f"{REPLAY} The next cell is the replay. "
             "A new measurement has a value but no original value to subtract.",
             id="try",
         ),
@@ -185,7 +205,7 @@ def workbook(course: Course, week: str) -> bytes:
         ),
         md(
             f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{row['investigation']}\n\n"
-            f"{readings}\n\n**What to keep.** {row['output']}\n\n"
+            f"{CHECKOUT}\n\n{readings}\n\n**What to keep.** {row['output']}\n\n"
             f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
             id="next",
         ),
@@ -228,9 +248,10 @@ def notebook_pack(course: Course) -> bytes:
         "",
         (
             "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
-            "before running the comparison. Keep the table, edit one assumption, then run the "
-            "replay cell. Write the strongest claim you would still defend."
+            f"before running the comparison. {REPLAY} Write the strongest claim you would still defend."
         ),
+        "",
+        CHECKOUT,
         "",
         (
             "Each notebook includes the scheduled review questions for its active week. "

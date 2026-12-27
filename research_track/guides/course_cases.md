@@ -275,7 +275,7 @@ For the cost of deferring, see
 
 <a id="w38"></a>
 
-Use the same style margin as W38. Hold the steering magnitude fixed.
+For this toy version of W38, define the style margin $m$ as the warm response logit minus the plain response logit. Hold the steering magnitude fixed.
 Let $S$ denote the sign of the edit, $T$ distinguish two prompt templates, and
 $D$ distinguish two donor families. All take values $-1$ or $+1$. Budget four
 calls, taking both values of $S$ and $T$ but setting $D=ST$.
