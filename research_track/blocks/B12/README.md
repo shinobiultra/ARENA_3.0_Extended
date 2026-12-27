@@ -243,13 +243,6 @@ Qwen's doubt                                 92          69       66 to 72
 a probe on its state                         91          64       61 to 67
 asking it                                    32          49       46 to 52
 counting the lines                           87         100     100 to 100
-
-6,794 totals for 1,800 bills. 6 more replies weren't a number.
-471 bills have a right and a wrong total.
-Right totals: 2 lines 97%, 3 lines 42%, 4 lines 11%.
-Qwen was this sure on average: 2 lines 97%, 3 lines 62%, 4 lines 34%.
-Asked whether its total is right, it says Yes to 6,794 of them.
-Without the bills with two lines, its doubt gets 81 on any two bills.
 ```
 
 </details>
@@ -291,7 +284,7 @@ Define `hook(block, inputs, states)` inside your function, and return it without
 **Make a prediction first:** after each of Qwen's 24 blocks you can copy the lines of the bill, the words after them, or the last position, where Qwen is about to write. Which of these copies brings the 1 back early on, and which one late? After which block does that change?
 
 <!-- run: w56-map -->
-A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, and their totals are equally long and start with different digits. As a control we also copy from other bills of the same shape, once where Qwen writes the wrong digit first and once where it writes the right one. About one in five of our pairs with different first digits has all that.)
+This cell draws a map, with one field for each state that you can copy. You'll find ours in the fold below. A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, and their totals are equally long and start with different digits. As a control we also copy from other bills of the same shape, once where Qwen writes the wrong digit first and once where it writes the right one. About one in five of our pairs with different first digits has all that.)
 
 ```bash
 python -m research_track.blocks.B12.w56 --inside
@@ -435,7 +428,7 @@ As many euros as the total is off, whoever ends up paying them.
 
 </details>
 
-An alarm is now only a way to sort the bills. Somebody starts at the top and stops after 20. At the end of W56 you took Qwen's doubt apart. The last digit alone was nearly as good as the whole total at spotting wrong totals, and clearly better than the first digit. So should the shop listen to the last digit?
+An alarm is now only a way to sort the bills. Somebody starts at the top and stops after 20. In W56 you took Qwen's doubt apart. The last digit alone was nearly as good as the whole total at spotting wrong totals, and clearly better than the first digit. So should the shop listen to the last digit?
 
 Compare all three with alarms that need no thought. Check nothing, and 14.7 euros are lost per bill. Check everything, and nothing is lost. Two more never look at Qwen's doubt: check **the longest bills** first, the rival from W56, or check **the largest totals** first. And imagine a **detective**. She knows exactly which totals are wrong, but not by how much, so she picks 20 of them by lot.
 
@@ -547,7 +540,7 @@ the largest totals                 95     90     65     15     10      5
 
 <details><summary>Help - what did we find?</summary>
 
-It isn't. While a check is cheap, the doubt about the whole total is best. It has 65 of 100 bills checked, and hardly a mistake goes out. Even the last digit beats the first now, because there's room for the small mistakes, too. Somewhere above 20 euros the largest totals take over. Only the big mistakes are worth a check then, and those are usually big numbers.
+The best alarm changes with the price. While a check is cheap, the doubt about the whole total is best. It has 65 of 100 bills checked, and hardly a mistake goes out. Even the last digit beats the first now, because there's room for the small mistakes, too. Somewhere above 20 euros the largest totals take over. Only the big mistakes are worth a check then, and those are usually big numbers.
 
 And with 20 checks for every 100 bills? Then Qwen's alarm costs a fifth of a check for each bill, plus the 6.7 euros that slip through. That's cheaper than checking everything as soon as a check costs more than 6.7 / 0.8 = 8.4 euros. And it's cheaper than checking nothing until a check costs (14.7 − 6.7) / 0.2 = 40 euros.
 
@@ -704,7 +697,7 @@ We round the matrices in all 24 blocks with your function, and hand every judge 
 python -m research_track.blocks.B12.w58 --live
 ```
 
-Your own judges read a small sample here: 16 bills that Qwen got right, each once with its own total and once with a planted mistake. That takes about a minute, or two if your computer is busy. We've also let every judge read all our bills. The lines in the figure and the second table come from that run, and the open circles are yours.
+Your own judges read a small sample here: 16 bills that Qwen got right, each once with its own total and once with a planted mistake. That takes about a minute, or two if your computer is busy. We've also let every judge read all our bills. The lines in the figure and the last table come from that run, and the open circles are yours.
 
 <!-- run: w58-test -->
 <details><summary>What it prints</summary>
@@ -726,19 +719,11 @@ On the same bills, the ranking loses
 
 </details>
 
-**You can keep only one row of the second table to watch your judge. Which one?**
+**You can keep only one row of that last table to watch your judge. Which one?**
 
 <details><summary>Help - how should I interpret this?</summary>
 
 ![What rings at the old cut-off, against the bits per weight](figures/W58.png)
-
-| Each weight has | 32 bits | 8 bits | 6 bits | 4 bits |
-|:--|--:|--:|--:|--:|
-| planted mistakes that ring | 100% | 100% | 100% | 99% |
-| Qwen's right totals that ring | 2% | 3% | 8% | 69% |
-| all totals that ring | 20% | 20% | 32% | 84% |
-| wrong ranked above right | 93% | 93% | 90% | 77% |
-| wrong totals found with 20 checks | 38% | 37% | 35% | 30% |
 
 The planted mistakes say that all is well. Qwen's right totals, on the very same bills, tell another story. At 32 bits hardly any of them ring, and at 4 bits it's 69 of 100.
 
@@ -814,10 +799,6 @@ Qwen's right totals that ring             2% [1, 4]        4% [2, 5]        5% [
 all totals that ring                   20% [18, 22]     20% [18, 22]     20% [18, 22]     20% [18, 22]
 wrong ranked above right               93% [92, 95]     93% [91, 94]     90% [88, 92]     77% [74, 79]
 wrong totals found with 20 checks      38% [36, 40]     37% [35, 39]     35% [33, 38]     30% [28, 32]
-
-Our full run: 1,198 totals by Qwen, 598 of them wrong, and 600 planted mistakes.
-On the same bills, the ranking loses
-0.5 points [0.1, 0.9] at 8 bits, 3.2 points [2.1, 4.4] at 6 bits, 16.5 points [14.0, 19.2] at 4 bits.
 ```
 
 </details>
@@ -901,7 +882,7 @@ rug: 59
 Total: 94   (100% sure, right)
 ```
 
-Qwen is good at those. The alarm comes along, but it can't pick the most doubtful bills out of a hundred as in W57, because nobody at a station waits for all the other customers. So it keeps the cut-off of W58, and rings on the spot when Qwen is less than 30% sure of a total. At home its recall is 37%, and its precision is 94%: it catches a bit more than a third of the wrong totals, and hardly any alarm is false.
+Qwen is good at those. The alarm comes along, but it can't pick the most doubtful bills out of a hundred as in W57, because nobody at a station waits for all the other customers. So it keeps the cut-off of W58, and rings on the spot when Qwen is less than 30% sure of a total. At home it catches 37% of the wrong totals (its recall), and 94% of its alarms point at a wrong total (its **precision**).
 
 **Your move.** Write `rates(rings, wrong, weight)`. We don't need new bills for the stand. We take the ones at home and give each a **weight**: two-line bills come by more often, and four-line bills not at all.
 
@@ -951,12 +932,6 @@ the stand                      8%            1%  12% (10 to 14)            0%  9
 <details><summary>Help - how should I interpret this?</summary>
 
 ![Your forecast as lines, and what the alarm did as dots](figures/W59.png)
-
-| | Wrong totals | Recall | Precision |
-|:--|--:|--:|--:|
-| At home | 50% | 37% | 94% |
-| At the stand, your forecast | 8% | 37% | 58% |
-| At the stand, Qwen's alarm | 8% | 12% | 91% |
 
 The alarm didn't start to cry wolf. It went quiet: recall falls from 37% to 12% [10, 14], and your formula had left it alone.
 
@@ -1023,12 +998,6 @@ of its answers, and is typically 74% sure then.
 
 <details><summary>Help - is the alarm better for these customers?</summary>
 
-| | Wrong totals | All that ring | Recall | Precision |
-|:--|--:|--:|--:|--:|
-| At home | 50% | 20% | 37% | 94% |
-| At the stand | 8% | 1% | 12% | 91% |
-| With a voucher | 95% | 58% | 59% | 96% |
-
 It's almost worthless. An alarm that rings at random, just as often, finds 58% of the mistakes. And 95% of its alarms are true, because 95% of the totals are wrong. Qwen's alarm gets 59% and 96%.
 
 What happened? With two things on the bill, 37 of 100 answers are exactly the total without the voucher, and Qwen is typically 74% sure of them. With four things, the alarm rings for nearly every total, right or wrong.
@@ -1063,12 +1032,6 @@ bill in 55 of 100 pairs (48 to 61).
 </details>
 
 <details><summary>Help - what did we get?</summary>
-
-| With a new cut-off | Recall | Precision | Ranking | By lines alone |
-|:--|--:|--:|--:|--:|
-| At home | 37% | 94% | 93% | 88% |
-| At the stand | 98% | 41% | 97% | 83% |
-| With a voucher | 21% | 99% | 59% | 55% |
 
 At the stand it helps. Recall goes up to 98%. Precision falls to 41%, and it couldn't be much higher, because the alarm now rings for more totals than are wrong. The order was never the problem: it's even better than at home, and much better than counting the lines. Only the cut-off didn't fit any more.
 
@@ -1387,7 +1350,7 @@ The bill         Total       Doubt, token by token  Together   Sure
 
 Look at 2 + 81 + 22 = 103. Qwen is 100% sure, and 103 is exactly what you get without the 2. And almost half of these 42 mistakes are off by exactly ten.
 
-The second table shows this bill in all six orders. Qwen writes 103 in three of them. It gets the total right in just one, and there it's only 60% sure. That looks like the voucher in W59, where Qwen was often sure of a total that would have been right without it. So hunt with a small price among large ones.
+The table below the list shows this bill in all six orders. Qwen writes 103 in three of them. It gets the total right in just one, and there it's only 60% sure. That looks like the voucher in W59, where Qwen was often sure of a total that would have been right without it. So hunt with a small price among large ones.
 
 And try other names. Put a rug, a lamp and a fan on the bill, at the same prices and in the same order. Now Qwen writes 105, which is right, and it's 58% sure.
 
