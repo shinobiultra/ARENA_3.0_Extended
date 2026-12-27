@@ -675,7 +675,7 @@ python -m research_track.blocks.B12.w60 --round 1
 
 You did, and she has a point. With the last price held fixed, the wrong total still has more doubt in 65 of 100 pairs [60, 69]. So the doubt isn't just a reaction to the last price.
 
-But the last price by itself picks out 64 of 100. You read it off the bill, and you're nearly as good as Qwen's doubt. The order matters to Qwen more than we had thought: with three lines, it gets 54% right if the prices go down, and 33% if they go up. So sort your bills before you ask.
+But the last price by itself picks out 64 of 100. You read it off the bill, and you're nearly as good as Qwen's doubt. The order matters to Qwen more than we had thought. With three lines, it gets 54% right if the prices go down from line to line, and 33% if they go up. On the practice bills it's 52% and 29%.
 
 </details>
 
@@ -844,8 +844,6 @@ Each dot in the figure is one of the 471 bills, in the first order that Qwen get
 | 6 · Qwen3 as the judge | 85 or more | ⟦n⟧ |
 | 7 · the same question | 60, and the interval above 50 | ⟦n⟧ |
 
-⟦the next test⟧
-
 </details>
 
 **Try it yourself.** Can you find another bill like our counterexample? The cell first shows the mistakes on the practice bills that Qwen was surest of. What do they have in common? Then type a bill of your own.
@@ -856,6 +854,32 @@ Each dot in the figure is one of the 471 bills, in the first order that Qwen get
 Look at 2 + 81 + 22 = 103. Qwen is 100% sure, and it has left out the 2. For a bill with the other two lines, 103 is right. 6 of these 42 mistakes are of this kind, and 19 are off by exactly ten, as if a ten wasn't carried or was carried once too often. Our counterexample is one of those.
 
 That fits the voucher in W59, which Qwen forgot without much doubt. Its doubt is about the sum it did. If that was the sum of another bill, it has nothing to doubt. So hunt with a small price among large ones: ⟦what our bill gives⟧
+
+</details>
+
+### Is it good for anything?
+
+Suppose the shop can't check a single bill. Could the claim still help? Ask Qwen in all six orders, and keep the total that it doubts least.
+
+**Make a prediction first:** with three lines and one order, Qwen gets 42% right. What do you get out of six orders? And what if you ask only once, but write the largest price first and the smallest last?
+
+```bash
+python -m research_track.blocks.B12.w60 --use
+```
+
+<!-- run: w60-use -->
+<details><summary>What is a weak signal worth?</summary>
+
+| One total for each bill with three lines | Right |
+|:--|--:|
+| One order, on average | 42% |
+| All six orders, the total it doubts least | 55% [50, 59] |
+| All six orders, the most common total | 57% [52, 62] |
+| One order, from the largest price down | 54% [49, 58] |
+
+The claim is good for something. Keep the total that Qwen doubts least, and 55% are right instead of 42%. But that takes six questions, and a simple vote does as well. Put the largest price first, and one question is enough.
+
+We only know this trick because an examiner told us to look at the last price. So be glad when somebody attacks your claim. The best attack on it can be worth more than the claim.
 
 </details>
 

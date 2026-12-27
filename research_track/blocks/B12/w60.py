@@ -64,13 +64,12 @@ def last_price(lines: Bill, total: int) -> float:
     return lines[-1][1]
 
 
-def by_direction() -> dict[str, float]:
+def by_direction(answers: bills.Answers) -> dict[str, float]:
     """How often Qwen is right about a bill with three lines, by the order of the prices."""
-    home, found = bills.home(), {}
-    prices = [[price for _, price in lines] for lines in home.asked]
+    prices, found = [[price for _, price in lines] for lines in answers.asked], {}
     for name, reverse in (("down", True), ("up", False)):
         rows = [i for i, row in enumerate(prices) if row == sorted(row, reverse=reverse)]
-        part = home.take(torch.tensor(rows))
+        part = answers.take(torch.tensor(rows))
         found[name] = (~part.wrong[part.lines == 3]).float().mean().item()
     return found
 
@@ -238,11 +237,10 @@ def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
     else:
         text = table(found)
     if name == "last price":
-        down, up = (100 * share for share in by_direction().values())
-        text += (
-            f"\n\nOf the bills with three lines, Qwen gets {down:.0f}% right if the prices go down"
-            f"\nfrom line to line, and {up:.0f}% if they go up."
-        )
+        text += "\n\nBills with three lines that Qwen gets right:"
+        for where, part in (("at home", bills.home()), ("practice", bills.practice())):
+            down, up = (100 * share for share in by_direction(part).values())
+            text += f"\n{where:<10}{down:.0f}% if the prices go down from line to line, {up:.0f}% if they go up"
     return f"“{ROUNDS[name]}”\n\n{text}"
 
 
@@ -285,6 +283,42 @@ def surest(least: float = 0.8, shown: int = 6) -> str:
     )
 
 
+def put_to_use() -> dict[str, list[float]]:
+    """Four ways to get one total for a bill with three lines, and how often each is right."""
+    home, found = bills.home(), {}
+    three = home.lines == 3
+
+    def most_common(part: bills.Answers) -> int:
+        times = (part.said[:, None] == part.said[None, :]).sum(1)
+        return torch.where(times == times.max(), part.doubt, torch.inf).argmin().item()
+
+    def from_the_largest_down(part: bills.Answers) -> int:
+        prices = [[price for _, price in lines] for lines in part.asked]
+        return prices.index(max(prices))
+
+    ways = {
+        "all six orders, the total it doubts least": lambda part: part.doubt.argmin().item(),
+        "all six orders, the most common total": most_common,
+        "one order, from the largest price down": from_the_largest_down,
+    }
+    for one in home.bill[three].unique():
+        part = home.take(home.bill == one)
+        for name, pick in ways.items():
+            found.setdefault(name, []).append(1.0 - part.wrong[pick(part)].item())
+    return {"one order, on average": [(~home.wrong[three]).float().mean().item()]} | {
+        name: [sum(right) / len(right), *core.interval(torch.tensor(right))]
+        for name, right in found.items()
+    }
+
+
+def summary_use(result: dict[str, list[float]]) -> str:
+    rows = [("One total for each bill with three lines", "right", "95% interval")]
+    for name, (mean, *ends) in result.items():
+        spread = " to ".join(f"{100 * end:.0f}%" for end in ends)
+        rows.append((name, f"{100 * mean:.0f}%", spread))
+    return core.table(rows, (44, 7, 15))
+
+
 def experiment() -> dict:
     """The claim that is left, one dot per bill, and all the attacks on it."""
     home, dots = bills.home(), []
@@ -296,7 +330,7 @@ def experiment() -> dict:
     return {
         "claim": on_its_own(home),
         "attacks": {name: attack(name) for name in ROUNDS},
-        "right by direction": by_direction(),
+        "right by direction": by_direction(home),
         "smaller adds": adds_right(bills.stored()["others"]["smaller adds"]),
         "dots": dots,
         "counterexample": {
@@ -428,6 +462,9 @@ print(w60.table(w60.against(w60.last_price, broken_with_rival_fixed)))
     "claim": """
 show(w60, w60.experiment())
 """,
+    "use": """
+print(w60.summary_use(w60.put_to_use()))
+""",
     "hunt": """
 print(w60.surest())
 
@@ -440,5 +477,10 @@ print(w56.every_order(mine))
 
 if __name__ == "__main__":
     core.command(
-        "W60", experiment, summary, draw, round=lambda number: show(list(ROUNDS)[int(number) - 1])
+        "W60",
+        experiment,
+        summary,
+        draw,
+        round=lambda number: show(list(ROUNDS)[int(number) - 1]),
+        use=lambda: summary_use(put_to_use()),
     )
