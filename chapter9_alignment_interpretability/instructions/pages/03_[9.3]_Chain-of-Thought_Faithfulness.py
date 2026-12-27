@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Chains of Thought You Can Score', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Does the Answer Need the Chain?', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
-    {'title': "Hints the Chain Doesn't Mention", 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Is the Answer There Before the Chain?', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'One Changed Number', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'What Does Each Line Read?', 'icon': '2-circle-fill', 'subtitle': '(40%)'},
+    {'title': 'What Does the Answer Read?', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'A Letter in the Prompt', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
