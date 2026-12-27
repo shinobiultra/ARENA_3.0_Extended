@@ -79,35 +79,40 @@ def rival_values(rival: Rival, answers: bills.Answers) -> Tensor:
     return torch.tensor([float(rival(lines, total)) for lines, total in pairs])
 
 
-def has_pairs(wrong: Tensor, group: Tensor) -> bool:
-    """Is there at least one group with a right and a wrong total in it?"""
-    kinds = torch.stack([group, wrong]).unique(dim=1)
-    return len(wrong) > 0 and kinds[0].bincount().max().item() > 1
+def in_a_pair(wrong: Tensor, group: Tensor) -> Tensor:
+    """Which totals belong to a group that has a right and a wrong total in it?"""
+    kinds = torch.stack([group, wrong]).unique(dim=1)[0]
+    return (group[:, None] == kinds[None, :]).sum(1) == 2
 
 
-def against(rival: Rival, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict]:
-    """The rival on its own, and what is left of Qwen's doubt when the rival is held fixed."""
+def against(
+    rival: Rival, with_rival_fixed: WithRivalFixed = with_rival_fixed, lines: int | None = None
+) -> dict[str, dict]:
+    """The rival on its own, and what is left of Qwen's doubt when the rival is held fixed.
+
+    Some bills drop out, because none of their right and wrong totals share a rival value. So we
+    also show Qwen's doubt on the bills that are left, with nothing held fixed. With `lines`, only
+    the bills of that length count.
+    """
     home = bills.home()
+    home = home.take(home.lines == lines) if lines else home
     value = rival_values(rival, home)
     _, group = torch.stack([home.bill, value]).unique(dim=1, return_inverse=True)
+    left = home.take(torch.isin(home.bill, home.bill[in_a_pair(home.wrong, group)]))
     rows = {
         "the rival on its own": verdict(w56.same_bill(value, home.wrong, home.bill)),
         "Qwen's doubt": on_its_own(home),
+        "... on the bills that are left": on_its_own(left),
         "... with the rival held fixed": verdict(
             with_rival_fixed(home.doubt, home.wrong, home.bill, value)
-            if has_pairs(home.wrong, group)
+            if len(left)
             else torch.tensor([])
         ),
     }
     kinds = value.unique().tolist()
     if 1 < len(kinds) <= 5:
         for kind in kinds:
-            part = home.take(value == kind)
-            rows[f"... only where it is {kind:g}"] = verdict(
-                w56.same_bill(part.doubt, part.wrong, part.bill)
-                if has_pairs(part.wrong, part.bill)
-                else torch.tensor([])
-            )
+            rows[f"... only where it is {kind:g}"] = on_its_own(home.take(value == kind))
     return rows
 
 
@@ -130,6 +135,8 @@ def undecided() -> bills.Answers:
 
 def on_its_own(some: bills.Answers) -> dict:
     """W56's test for a model that doubts the totals it wrote itself."""
+    if not in_a_pair(some.wrong, some.bill).any():
+        return {"bills": 0}
     return verdict(w56.same_bill(some.doubt, some.wrong, some.bill))
 
 
@@ -168,15 +175,27 @@ def same_question() -> dict[str, dict]:
     return {name: verdict(torch.tensor(shares)) for name, shares in found.items()}
 
 
+def by_length(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict]:
+    """The claim for each length. With two lines, another order always has another last price."""
+    home, found = bills.home(), {}
+    parts = {n: home.take(home.lines == n) for n in (2, 3, 4)}
+    for n, part in parts.items():
+        found[f"{n} lines"] = on_its_own(part)
+    for n in (3, 4):
+        part = parts[n]
+        shares = with_rival_fixed(part.doubt, part.wrong, part.bill, rival_values(last_price, part))
+        found[f"{n} lines, last price held fixed"] = verdict(shares)
+    return found
+
+
 def coverage() -> dict:
     """How many of Qwen's wrong totals does the same-bill test look at?"""
     home = bills.home()
-    seen = torch.isin(home.bill, undecided().bill)
-    never = {str(n): (home.wrong & ~seen & (home.lines == n)).sum().item() for n in (2, 3, 4)}
+    seen = home.wrong & in_a_pair(home.wrong, home.bill)
+    groups = {"all": home.lines > 0} | {f"{n} lines": home.lines == n for n in (2, 3, 4)}
     return {
-        "wrong": home.wrong.sum().item(),
-        "tested": (home.wrong & seen).sum().item(),
-        "never right": never,
+        name: {"wrong": (home.wrong & rows).sum().item(), "tested": (seen & rows).sum().item()}
+        for name, rows in groups.items()
     }
 
 
@@ -193,13 +212,13 @@ ROUNDS = {
     "stranger": "Some totals just look odd. Any language model would doubt them, even one that "
     "can't add. Show me that Qwen's doubt has anything to do with adding.",
     "one model": "You tested one small model, and always with the same worked bill at the start.",
-    "average": "An average can hide a lot. Show me every length.",
-    "left out": "Your test needs a bill that Qwen gets right in one order and wrong in another. "
-    "What about the bills that it never gets right?",
     "better adder": "You say it knows. If anyone knows that a total is wrong, it should be the "
     "model that wrote it. Let a better one read the same totals.",
     "same question": "Another order is another question. Leave the question alone. Let Qwen answer "
     "it twenty times, and compare its right totals with its wrong ones.",
+    "average": "An average can hide a lot. Show me every length.",
+    "left out": "Your test needs a bill that Qwen gets right in one order and wrong in another. "
+    "What about the bills that it never gets right?",
 }
 
 
@@ -215,8 +234,7 @@ def attack(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> di
             "Qwen3 on its own totals": on_its_own(bills.larger()),
         }
     if name == "average":
-        home = bills.home()
-        return {f"{n} lines": on_its_own(home.take(home.lines == n)) for n in (2, 3, 4)}
+        return by_length(with_rival_fixed)
     if name == "better adder":
         return {who: judged_by(who) for who in ("Qwen3, which adds better",)}
     return {"left out": coverage, "same question": same_question}[name]()
@@ -230,10 +248,11 @@ def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
     """One round, the way the notebook prints it."""
     found = attack(name, with_rival_fixed)
     if name == "left out":
-        text = (
-            f"Qwen wrote {found['wrong']:,} wrong totals. {found['tested']:,} of them "
-            f"({100 * found['tested'] / found['wrong']:.0f}%) are on a bill that it also got right."
-        )
+        rows = [("Wrong totals", "all", "on a bill it also got right", "")]
+        for label, row in found.items():
+            share = f"{100 * row['tested'] / row['wrong']:.0f}%"
+            rows.append((label, f"{row['wrong']:,}", f"{row['tested']:,}", share))
+        text = core.table(rows, (14, 8, 29, 7))
     else:
         text = table(found)
     if name == "last price":
@@ -244,20 +263,14 @@ def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
     return f"“{ROUNDS[name]}”\n\n{text}"
 
 
-def counterexample(home: bills.Answers) -> tuple[int, int]:
-    """The wrong total Qwen was surest of, on a bill it got right in another order, and that order.
+def counterexample(some: bills.Answers) -> tuple[int, int]:
+    """The wrong total Qwen was surest of, and a right total of the same bill.
 
-    Of the right totals of the bill, we take the one with the most doubt.
+    Of the right totals, we take the one with the most doubt. Every bill needs both kinds.
     """
-    both = home.take(torch.isin(home.bill, undecided().bill))
-    worst = torch.where(both.wrong, both.doubt, torch.inf).argmin()
-    twin = torch.where((both.bill == both.bill[worst]) & ~both.wrong, both.doubt, -1).argmax()
-
-    def row(answers_row: Tensor) -> int:
-        same = (home.bill == both.bill[answers_row]) & (home.doubt == both.doubt[answers_row])
-        return same.nonzero()[0].item()
-
-    return row(worst), row(twin)
+    worst = torch.where(some.wrong, some.doubt, torch.inf).argmin()
+    twins = (some.bill == some.bill[worst]) & ~some.wrong
+    return worst.item(), torch.where(twins, some.doubt, -1).argmax().item()
 
 
 def surest(least: float = 0.8, shown: int = 6) -> str:
@@ -320,23 +333,26 @@ def summary_use(result: dict[str, list[float]]) -> str:
 
 
 def experiment() -> dict:
-    """The claim that is left, one dot per bill, and all the attacks on it."""
+    """The claim that is left, one dot per bill with three lines, and all the attacks on it."""
     home, dots = bills.home(), []
-    for one in undecided().bill.unique():
+    three = home.take(home.lines == 3)
+    three = three.take(in_a_pair(three.wrong, three.bill))
+    for one in three.bill.unique():
         # The first order that Qwen got right, and the first that it got wrong.
-        firsts = (((home.bill == one) & side).nonzero()[0] for side in (~home.wrong, home.wrong))
-        dots.append([home.doubt[row].item() for row in firsts])
-    worst, twin = counterexample(home)
+        firsts = (((three.bill == one) & side).nonzero()[0] for side in (~three.wrong, three.wrong))
+        dots.append([three.doubt[row].item() for row in firsts])
+    worst, twin = counterexample(three)
     return {
-        "claim": on_its_own(home),
+        "claim": on_its_own(three),
+        "last price held fixed": by_length()["3 lines, last price held fixed"],
         "attacks": {name: attack(name) for name in ROUNDS},
         "right by direction": by_direction(home),
         "smaller adds": adds_right(bills.stored()["others"]["smaller adds"]),
         "dots": dots,
         "counterexample": {
-            "wrong": home.show(worst),
-            "right": home.show(twin),
-            "doubt": [home.doubt[twin].item(), home.doubt[worst].item()],
+            "wrong": three.show(worst),
+            "right": three.show(twin),
+            "doubt": [three.doubt[twin].item(), three.doubt[worst].item()],
         },
     }
 
@@ -345,8 +361,10 @@ def summary(result: dict) -> str:
     """The claim and its strongest counterexample."""
     found = result["counterexample"]
     return (
-        f"A wrong total has more doubt than a right total of the same bill: {say(result['claim'])}."
-        f"\n\nThe strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
+        "Bills with three lines. A wrong total has more doubt than a right total of the same bill:\n"
+        f"{say(result['claim'])}\n"
+        f"{say(result['last price held fixed'])}, with the last price held fixed\n\n"
+        f"The strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
     )
 
 
@@ -387,7 +405,9 @@ def draw(result: dict) -> Figure:
     axis.set_xlabel("Doubt about the right total", color=core.MUTED)
     axis.set_ylabel("Doubt about the wrong total of the same bill", color=core.MUTED)
     core.style(axis, grid="both")
-    return core.titled(figure, "One dot per bill, right in one order and wrong in another")
+    return core.titled(
+        figure, "One dot per bill with three lines, right in one order and wrong in another"
+    )
 
 
 def check(function: WithRivalFixed) -> None:
@@ -431,16 +451,16 @@ print(w60.show("stranger"))
 print(w60.show("one model"))
 """,
     "round-4": """
-print(w60.show("average"))
-""",
-    "round-5": """
-print(w60.show("left out"))
-""",
-    "round-6": """
 print(w60.show("better adder"))
 """,
-    "round-7": """
+    "round-5": """
 print(w60.show("same question"))
+""",
+    "round-6": """
+print(w60.show("average", with_rival_fixed))
+""",
+    "round-7": """
+print(w60.show("left out"))
 """,
     "yours": """
 def my_rival(lines, total):
@@ -449,7 +469,7 @@ def my_rival(lines, total):
     return prices[-1] == max(prices)  # does the largest price come last?
 
 
-print(w60.table(w60.against(my_rival, with_rival_fixed)))
+print(w60.table(w60.against(my_rival, with_rival_fixed, lines=3)))
 """,
     "broken": """
 def broken_with_rival_fixed(doubt, wrong, bill, rival):

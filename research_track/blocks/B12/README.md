@@ -410,7 +410,9 @@ This runs the real model ⟦n⟧ times and takes ⟦time⟧.
 
 The planted mistakes say that all is well. They ring at every size, and even more often when the judge gets worse. The right totals tell another story: ⟦2%⟧ of them ring at 32 bits, ⟦35%⟧ at 6 bits and ⟦97%⟧ at 4 bits. By then the alarm rings for almost every bill.
 
-An alarm that always rings catches every planted mistake. So a **known positive** can only tell you that an alarm still rings. You also need a **known negative**, a case where it must stay quiet.
+An alarm that always rings catches every planted mistake. So a **known positive** can only tell you that an alarm still rings. You also need a **known negative**, a case where it must stay quiet. In W28 a matrix of random numbers found 87% of the capitals, because the rule was generous. Before you trust a test, ask what a broken tool would get.
+
+Which row would we keep? *All totals that ring*. It needs no calculator, so you can watch it every day in a real shop. We set the cut-off so that 20 of 100 practice bills ring. When ⟦60⟧ of 100 ring, somebody should have a look at the judge, even if nobody knows which totals are right.
 
 What broke at 6 bits? Not the order. Wrong totals still rank above right ones in ⟦84⟧ of 100 pairs, against ⟦87⟧ before. But the rounded Qwen is less sure of everything, so all the doubts went up, and the old cut-off no longer fits. A cut-off is a promise about one judge. You can repair this without knowing a single right answer: let the alarm ring for the 20 most doubtful of every 100 bills. Then the 6-bit judge finds ⟦37%⟧ of the wrong totals, and the full one ⟦38%⟧, in a fifth of the memory. At 4 bits the order breaks as well, and no cut-off can repair that.
 
@@ -647,7 +649,7 @@ This is what's on the table after four weeks:
 
 An examiner sits across from you and wants it to fall. The rules are simple. She raises an objection. You say whether the claim survives, before you run anything. Then the test of W56 decides: does a wrong total still have more doubt than a right total of the same bill? If the interval reaches 50 of 100 pairs, a coin flip, she wins the round and you change the claim.
 
-We didn't know who would win all of them. Before we ran them, we wrote down a bet for each round, and at the end you can see how we did.
+We didn't know who would win all of them. Before we ran them, we wrote down a bet for every round but one, and at the end you can see how we did.
 
 ### Round 1 · "I can see that with my own eyes"
 
@@ -673,7 +675,7 @@ python -m research_track.blocks.B12.w60 --round 1
 <!-- run: w60-round-1 -->
 <details><summary>Who won?</summary>
 
-You did, and she has a point. With the last price held fixed, the wrong total still has more doubt in 65 of 100 pairs [60, 69]. So the doubt isn't just a reaction to the last price.
+You did, and she has a point. Some bills have no fair pair and drop out. On the 349 that are left, the wrong total has more doubt in 66 of 100 pairs, and with the last price held fixed it's still 65 [60, 69]. So the doubt isn't just a reaction to the last price.
 
 But the last price by itself picks out 64 of 100. You read it off the bill, and you're nearly as good as Qwen's doubt. The order matters to Qwen more than we had thought. With three lines, it gets 54% right if the prices go down from line to line, and 33% if they go up. On the practice bills it's 52% and 29%.
 
@@ -709,15 +711,13 @@ python -m research_track.blocks.B12.w60 --round 3
 <!-- run: w60-round-3 -->
 <details><summary>Who won?</summary>
 
-You did. ⟦Another worked bill gives n of 100 pairs [a, b]⟧, and Qwen3 gets 69 [66, 72] on 350 bills. The claim now covers two models. They come from the same family, though, so don't stretch it to *language models*.
+You did. ⟦Another worked bill gives n of 100 pairs [a, b]⟧, and Qwen3 gets ⟦69 [66, 72] on 350 bills⟧. The claim now covers two models. They come from the same family, though, so don't stretch it to *language models*. (Our forecast of at least 80 was first meant for Qwen3. It's wrong there, too.)
 
 </details>
 
-### Round 4 · "What does your average hide?"
+### Round 4 · "Somebody else knows better"
 
-> 69 of 100 is an average over all your bills. Show me every length.
-
-**Make a prediction first:** where is the claim weakest, with two, three or four lines?
+> You say that it *knows*. Then the model that wrote a total should be the best judge of it. Let a better one read the same totals.
 
 ```bash
 python -m research_track.blocks.B12.w60 --round 4
@@ -726,43 +726,11 @@ python -m research_track.blocks.B12.w60 --round 4
 <!-- run: w60-round-4 -->
 <details><summary>Who won?</summary>
 
-By the rules you did, because all three intervals stay above 50. But look at them: 86 of 100 pairs with two lines, 71 with three, and 59 with four [54, 65]. Four lines is where Qwen makes most of its mistakes, and there its doubt isn't far from a coin flip.
-
-So 69 belongs to our mix of bills. Another shop would get another number, with the same Qwen. Name the lengths in your claim.
-
-</details>
-
-### Round 5 · "What about the bills it never gets right?"
-
-> Your test needs a bill that Qwen gets right in one order and wrong in another. How many of its mistakes does that leave out?
-
-```bash
-python -m research_track.blocks.B12.w60 --round 5
-```
-
-<!-- run: w60-round-5 -->
-<details><summary>Who won?</summary>
-
-She did. Only 42% of the wrong totals are on a bill that Qwen also got right. The others are on bills that it got wrong in every order we tried, most of them with four lines. The test never looks at those, and no run can fix that: there's no right total to compare with. So the claim gets a limit: *for bills that Qwen gets right in some orders and wrong in others*.
-
-</details>
-
-### Round 6 · "Somebody else knows better"
-
-> You say that it *knows*. Then the model that wrote a total should be the best judge of it. Let a better one read the same totals.
-
-```bash
-python -m research_track.blocks.B12.w60 --round 6
-```
-
-<!-- run: w60-round-6 -->
-<details><summary>Who won?</summary>
-
 ⟦She did. Qwen3 reads the same totals and doubts the wrong one more in 88 of 100 pairs. It didn't write them and has never seen Qwen's state. So "it knows" has to go. Qwen's doubt is a weak sign of a mistake, and a better adder's doubt is a strong one. If you want an alarm, ask somebody who can add.⟧
 
 </details>
 
-### Round 7 · "Another order is another question"
+### Round 5 · "Another order is another question"
 
 > You keep changing the question. Leave the lines where they are. Let Qwen answer twenty times, and compare its right totals with its wrong ones.
 
@@ -771,31 +739,67 @@ So far Qwen always wrote its most likely digit. Now it rolls dice: a digit with 
 This was the round we were least sure about. We bet that the claim survives, with 60 of 100 pairs. We believed that the doubt says something about this very total, and not only about how hard the question is.
 
 ```bash
-python -m research_track.blocks.B12.w60 --round 7
+python -m research_track.blocks.B12.w60 --round 5
 ```
 
-<!-- run: w60-round-7 -->
+<!-- run: w60-round-5 -->
 <details><summary>Who won?</summary>
 
 ⟦reading⟧
 
 </details>
 
+### Round 6 · "What does your average hide?"
+
+> 69 of 100 is an average over all your bills. Show me every length.
+
+**Make a prediction first:** where is the claim weakest, with two, three or four lines? And does it survive there if you hold the last price fixed as well, as in round 1?
+
+```bash
+python -m research_track.blocks.B12.w60 --round 6
+```
+
+<!-- run: w60-round-6 -->
+<details><summary>Who won?</summary>
+
+She did, for the bills with four lines. There the wrong total has more doubt in 59 of 100 pairs, and with the last price held fixed in 55 [47, 63]. For all we know, that's a coin flip. It hurts, because four lines is where Qwen makes most of its mistakes.
+
+With three lines the claim holds: 71 of 100 pairs, and 69 [64, 74] with the last price held fixed. With two lines it's 86, but another order always has another last price, so we can't run the second test. The claim that's left is about three lines.
+
+We could have known. Our pilot on 300 other bills had given the same 71 and 59, and we had only looked at the average.
+
+</details>
+
+### Round 7 · "What about the bills it never gets right?"
+
+> Your test needs a bill that Qwen gets right in one order and wrong in another. How many of its mistakes does that leave out?
+
+```bash
+python -m research_track.blocks.B12.w60 --round 7
+```
+
+<!-- run: w60-round-7 -->
+<details><summary>Who won?</summary>
+
+She did. Only 42% of the wrong totals are on a bill that Qwen also got right, and 64% if you look at three lines. The others are on bills that it got wrong in every order we tried. The test never looks at those, and no run can fix that, because there's no right total to compare with. So the claim gets a limit: *for bills that Qwen gets right in some orders and wrong in others*.
+
+</details>
+
 ### Round 8 · Your turn
 
-Now you're the examiner. Find something that could explain the doubt and that anyone can read off the bill or the total, without asking Qwen and without adding up. Write it as `my_rival(lines, total)`. It returns a number, or a true or false. If it takes only a few values, you also see the test on each part of the bills.
+Now you're the examiner, and the claim is about bills with three lines. Find something that could explain the doubt and that anyone can read off the bill or the total, without asking Qwen and without adding up. Write it as `my_rival(lines, total)`. It returns a number, or a true or false. If it takes only a few values, you also see the test on each part of the bills.
 
 Say first what should happen if your rival is right.
 
 <!-- run: w60-yours -->
 <details><summary>Some that we tried</summary>
 
-| Rival | On its own | Qwen's doubt, with the rival held fixed |
-|:--|--:|--:|
-| The largest price comes last | 60 | 68 [64, 71] |
-| The smallest price comes first | 59 | 67 [64, 71] |
-| The total ends in 0 | 51 | 68 [65, 71] |
-| How long the last word is | 51 | 64 [60, 68] |
+| Rival | On its own | Qwen's doubt on the bills that are left | ... with the rival held fixed |
+|:--|--:|--:|--:|
+| The largest price comes last | 59 | 71 | 72 [68, 76] |
+| The smallest price comes first | 61 | 71 | 70 [66, 74] |
+| The total ends in 0 | 52 | 71 | 71 [67, 74] |
+| How long the last word is | 52 | 70 | 68 [64, 72] |
 
 None of them explains the doubt away. The first two do point at wrong totals, which is round 1 again: a bill that ends with its largest price is harder.
 
@@ -827,9 +831,11 @@ python -m research_track.blocks.B12.w60
 
 ![One dot per bill: doubt about a right and a wrong total](figures/W60.png)
 
-> Qwen2.5-0.5B adds up bills with two to four lines. If it gets a bill right in one order and wrong in another, the wrong total has more doubt in 69 of 100 pairs [66, 72], over 471 such bills out of 1,800. With four lines it's 59. This says nothing about bills that it gets wrong in every order, and most of its mistakes are on those.
+> Qwen2.5-0.5B adds up bills with three lines. When it gets a bill right in one order and wrong in another, the wrong total has more doubt in 71 of 100 pairs [68, 74]. That's an average over the 282 bills of 400 for which this happens. If the last price is the same, too, it's 69 [64, 74]. We claim nothing about bills with four lines, or about those that it gets wrong in every order.
 
-Each dot in the figure is one of the 471 bills, in the first order that Qwen gets right and the first that it gets wrong. Above the line, Qwen has more doubt about the wrong total. The ring marks the bill that hurts most: 41 + 26 + 13 = 70, and Qwen is 100% sure. Turn the lines around, and it writes 80, which is right, and is only 83% sure. A claim about 69 of 100 pairs has room for such bills. A claim that Qwen *knows* has none.
+It's a smaller claim than *Qwen knows when its total is wrong*. But you know what it says, and you've seen it survive.
+
+Each dot in the figure is one of the 282 bills, in the first order that Qwen gets right and the first that it gets wrong. Above the line, Qwen has more doubt about the wrong total. The ring marks the bill that hurts most: 41 + 26 + 13 = 70, and Qwen is 100% sure. Turn the lines around, and it writes 80, which is right, and is only 83% sure. A claim about 71 of 100 pairs has room for such bills. A claim that Qwen *knows* has none.
 
 **How we did.** We wrote these down on 27 December 2026, before the run:
 
@@ -838,11 +844,11 @@ Each dot in the figure is one of the 471 bills, in the first order that Qwen get
 | 1 · last price held fixed | 60 to 67 | 65 |
 | 2 · two strangers | 46 to 54 for both | ⟦n⟧ |
 | 3 · another worked bill | 60 to 70 | ⟦n⟧ |
-| 3 · Qwen3 on its own totals | 60 to 75 | 69 |
-| 4 · every length | none: we only thought of it when we saw the data | 86, 71 and 59 |
-| 5 · wrong totals that we test | about 40% of them | 42% |
-| 6 · Qwen3 as the judge | 85 or more | ⟦n⟧ |
-| 7 · the same question | 60, and the interval above 50 | ⟦n⟧ |
+| 3 · Qwen3 on its own totals | 60 to 75 | ⟦69⟧ |
+| 4 · Qwen3 as the judge | 85 or more | ⟦n⟧ |
+| 5 · the same question | 60, and the interval above 50 | ⟦n⟧ |
+| 6 · every length | none: we only thought of it when we saw the data | 86, 71 and 59 |
+| 7 · wrong totals that we test | about 40% of them | 42% |
 
 </details>
 
@@ -853,9 +859,11 @@ Each dot in the figure is one of the 471 bills, in the first order that Qwen get
 
 Look at 2 + 81 + 22 = 103. Qwen is 100% sure, and it has left out the 2. For a bill with the other two lines, 103 is right. 6 of these 42 mistakes are of this kind, and 19 are off by exactly ten, as if a ten wasn't carried or was carried once too often. Our counterexample is one of those.
 
-That fits the voucher in W59, which Qwen forgot without much doubt. Its doubt is about the sum it did. If that was the sum of another bill, it has nothing to doubt. So hunt with a small price among large ones: ⟦what our bill gives⟧
+⟦That fits the voucher in W59, which Qwen forgot without much doubt.⟧ Its doubt is about the sum it did. If that was the sum of another bill, it has nothing to doubt. So hunt with a small price among large ones: ⟦what our bill gives⟧
 
 </details>
+
+**What this doesn't show.** We split the bills by length after we had seen the results, and we chose the rounds ourselves. An examiner who wants the claim to fall would choose others. The bills are made up, all in English, with whole prices below 100, and the two models come from one family.
 
 ### Is it good for anything?
 
