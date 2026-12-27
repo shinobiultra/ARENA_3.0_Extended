@@ -49,12 +49,18 @@ def test_linear_cka(linear_cka) -> None:
     assert _close(linear_cka(X, X @ R), 1.0, 1e-5), "a rotated copy has the same Gram matrix, so CKA must be 1"
     assert _close(linear_cka(X, 7.5 * X), 1.0, 1e-5), "CKA must not change when a representation is rescaled"
     assert _close(linear_cka(X, X + 3.0), 1.0, 1e-5), "CKA must not change when a constant is added to every example (centring)"
+    tiny = 1e-6 * t.arange(1, 5, dtype=t.float64)[:, None]
     try:
-        linear_cka(t.ones(16, 4), Y[:16])
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("every example has the same vector, so the centred Gram matrix is zero: raise a ValueError")
+        scaled = linear_cka(tiny, tiny)
+    except ValueError as exc:
+        raise AssertionError("Small vectors can still vary. Compare the centred norm with its own raw norm, using a relative cutoff.") from exc
+    assert _close(scaled, 1.0), "Rescaling both inputs by 1e-6 must preserve the score for an exact copy."
+    for left, right in [(t.ones(16, 4), Y[:16]), (X[:16], t.zeros(16, 5)), (X[:16], 1 + 1e-6 * Y[:16])]:
+        try:
+            linear_cka(left, right)
+        except ValueError:
+            continue
+        raise AssertionError("Check both centred Gram norms against 1e-10 times their own uncentred norms, including zero.")
     print("All tests in `test_linear_cka` passed!")
 
 
@@ -71,12 +77,27 @@ def test_knn_indices(knn_indices) -> None:
         assert set(out[i].tolist()) == set(order), f"row {i}: expected neighbours {sorted(order)}, got {sorted(out[i].tolist())}"
     scaled = X * t.rand(30, 1, generator=_gen(5), dtype=t.float64).add(0.1)
     assert (knn_indices(scaled, 4).sort(-1).values == out.sort(-1).values).all(), "cosine neighbours don't change when you rescale an example"
+    batch = t.stack([X, X.flip(0)]).unsqueeze(0)
+    batched = knn_indices(batch, 4)
+    assert batched.shape == (1, 2, 30, 4), "Preserve every batch dimension before the example and feature axes."
+    assert t.equal(batched[0, 1].sort(-1).values, (29 - out.flip(0)).sort(-1).values), "Each batch needs its own neighbours."
+    duplicate = t.tensor([[1., 0.], [1., 0.], [0., 1.], [1., -1.]])
+    nearest = knn_indices(duplicate, 1)
+    assert nearest[:2, 0].tolist() == [1, 0], (
+        "Two different rows can coincide. Exclude the query by its index rather than dropping the first match."
+    )
+    try:
+        knn_indices(t.cat([X, t.zeros_like(X[:1])]), 4)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A zero row has undefined cosine similarity. Raise ValueError before normalising.")
     print("All tests in `test_knn_indices` passed!")
 
 
 def test_mutual_knn(mutual_knn) -> None:
     X = t.randn(40, 8, generator=_gen(6), dtype=t.float64)
-    Y = t.randn(40, 8, generator=_gen(7), dtype=t.float64)
+    Y = t.randn(40, 11, generator=_gen(7), dtype=t.float64)
 
     def similarities(M):
         unit = M.numpy() / np.linalg.norm(M.numpy(), axis=1, keepdims=True)
@@ -87,14 +108,54 @@ def test_mutual_knn(mutual_knn) -> None:
         nx = [set([j for j in np.argsort(-sx[i]) if j != i][:k]) for i in range(40)]
         ny = [set([j for j in np.argsort(-sy[i]) if j != i][:k]) for i in range(40)]
         expected = np.mean([len(a & b) / k for a, b in zip(nx, ny)])
-        got = float(mutual_knn(X, Y, k=k))
-        assert _close(got, expected, 1e-9), f"k={k}: expected {expected:.4f}, got {got:.4f}"
+        try:
+            got = float(mutual_knn(X, Y, k=k))
+        except (RuntimeError, ValueError) as exc:
+            raise AssertionError("X and Y can have different widths. Compute their neighbours separately, then compare row indices.") from exc
+        assert _close(got, expected, 1e-6), f"k={k}: expected {expected:.4f}, got {got:.4f}. Compare sets per row, regardless of rank."
     assert _close(mutual_knn(X, X, k=5), 1.0), "a representation shares all its neighbours with itself"
     columns = t.randperm(8, generator=_gen(8))
     assert _close(mutual_knn(X, X[:, columns], k=5), 1.0), "permuting the features (columns) changes no similarity: 1.0"
     rows = t.randperm(40, generator=_gen(9))
     assert float(mutual_knn(X, X[rows], k=5)) < 0.5, "shuffling the rows breaks the pairing: the score should drop"
     print("All tests in `test_mutual_knn` passed!")
+
+
+def test_compare_neighbours(compare_neighbours) -> None:
+    """Independent cosine distances and row-wise centring on interleaved clusters of different sizes."""
+    labels = t.tensor([8, 2, 8, 5, 2, 5, 8, 5, 5, 2, 8, 8])
+    groups = labels.numpy()
+    rng = np.random.default_rng(42)
+    # Neither candidate is an exact copy. The test should catch a hard-coded centred score of one.
+    views = rng.normal(size=(3, len(labels), 6))
+    views[1] += views[0]
+    original = t.from_numpy(views.copy())
+
+    def lists(M, k):
+        distance = scipy.spatial.distance.cdist(M, M, metric="cosine")
+        np.fill_diagonal(distance, np.inf)
+        return distance.argsort(1)[:, :k]
+
+    def overlap(a, b):
+        return np.mean([len(set(x) & set(y)) / len(x) for x, y in zip(a, b)])
+
+    def count(a):
+        return sum(groups[i] != groups[j] for i, row in enumerate(a) for j in row)
+
+    for k in (1, 3):
+        actual = compare_neighbours(*original, labels, k=k)
+        assert t.equal(original, t.from_numpy(views)), "Centre a copy so later comparisons can still use the original rows."
+        assert isinstance(actual, t.Tensor) and actual.shape == (2, 3), "Return two rows (moved, redrawn) with three columns."
+        raw = [lists(M, k) for M in views]
+        centred = [lists(np.stack([x - M[groups == g].mean(0) for x, g in zip(M, groups)]), k) for M in views]
+        for i, name in enumerate(("moved", "redrawn"), start=1):
+            row = actual[i - 1]
+            assert _close(row[0], overlap(raw[0], raw[i])), f"{name}: start from the original cosine neighbours at k={k}."
+            assert _close(row[1], count(raw[0]) + count(raw[i])), f"{name}: count directed slots crossing labels in both raw lists."
+            assert _close(row[2], overlap(centred[0], centred[i])), (
+                f"{name}: subtract each group's own mean separately in each view, then search over all rows."
+            )
+    print("All tests in `test_compare_neighbours` passed!")
 
 
 def test_fit_procrustes(fit_procrustes) -> None:
@@ -131,12 +192,31 @@ def _hsic_u_statistic(K: np.ndarray, L: np.ndarray) -> float:
 
 
 def test_debiased_cka(debiased_cka) -> None:
-    X = t.randn(7, 3, generator=_gen(14), dtype=t.float64)
-    Y = t.randn(7, 4, generator=_gen(15), dtype=t.float64)
-    K, L = (X @ X.T).numpy(), (Y @ Y.T).numpy()
-    expected = _hsic_u_statistic(K, L) / np.sqrt(_hsic_u_statistic(K, K) * _hsic_u_statistic(L, L))
-    got = float(debiased_cka(X, Y))
-    assert _close(got, expected, 1e-6), f"7 examples, oracle from the U-statistic definition: expected {expected:.5f}, got {got:.5f}"
+    for seed_x, seed_y in [(14, 15), (0, 11)]:
+        X = t.randn(7, 3, generator=_gen(seed_x), dtype=t.float64)
+        Y = t.randn(7, 4, generator=_gen(seed_y), dtype=t.float64)
+        K, L = (X @ X.T).numpy(), (Y @ Y.T).numpy()
+        expected = _hsic_u_statistic(K, L) / np.sqrt(_hsic_u_statistic(K, K) * _hsic_u_statistic(L, L))
+        got = float(debiased_cka(X, Y))
+        assert _close(got, expected, 1e-6), (
+            f"Seven examples, exact U-statistic: expected {expected:+.5f}, got {got:+.5f}. Keep the sign of the cross-HSIC."
+        )
+    four = t.arange(1, 5, dtype=t.float64)[:, None]
+    try:
+        smallest = debiased_cka(four, four)
+    except ValueError as exc:
+        raise AssertionError("Four distinct examples already suffice for the U-statistic.") from exc
+    assert _close(smallest, 1.0), "The four-row input [1, 2, 3, 4] has a positive self-HSIC and aligns with itself."
+    for left, right, reason in [
+        (X[:3], Y[:3], "Fewer than four examples cannot supply four distinct indices."),
+        (t.zeros_like(X), Y, "The first self-HSIC is zero."),
+        (X, t.zeros_like(Y), "The second self-HSIC is zero."),
+    ]:
+        try:
+            debiased_cka(left, right)
+        except ValueError:
+            continue
+        raise AssertionError(f"{reason} Raise ValueError before dividing.")
     Z = t.randn(256, 32, generator=_gen(16))
     assert _close(debiased_cka(Z, Z @ _rotation(32, 17).float()), 1.0, 1e-4), "a rotated copy must give 1"
     for d in (64, 1024, 8192):
@@ -153,6 +233,8 @@ def test_permute_rows(permute_rows) -> None:
     assert sorted(rows[0].tolist()) == list(range(20)), "the rows must be a permutation of the originals"
     assert all((r == rows[0]).all() for r in rows), "use ONE permutation for every layer: re-pairing is about examples, not layers"
     assert (rows[0] != t.arange(20)).any(), "the rows came back in their original order"
+    permutation = t.randperm(20, generator=_gen(18))
+    assert t.equal(out, stack[:, permutation]), "Use the supplied generator with randperm and keep every row's features together."
     print("All tests in `test_permute_rows` passed!")
 
 
@@ -165,7 +247,22 @@ def test_calibrated_p(calibrated_p) -> None:
 
 
 def test_null_of_max(null_of_max, mutual_knn_grid, calibrated_p, layer_stacks) -> None:
-    """On stacks with no shared signal, the p-value of the observed maximum must be roughly uniform over datasets."""
+    """Check the statistic and shared permutations directly, then run a small calibration sanity check."""
+    A, B = layer_stacks(12, 4, 2, 0.0, _gen(102))
+    A = A[:1]
+
+    def dot_grid(left, right):
+        return t.einsum("aij,bij->ab", left.double(), right.double())
+
+    rng = _gen(103)
+    expected = []
+    for _ in range(7):
+        permuted = B[:, t.randperm(12, generator=rng)]
+        expected.append(max(float((A[0].double() * layer.double()).sum()) for layer in permuted))
+    sample = null_of_max(A, B, 7, _gen(103), statistic=dot_grid)
+    assert sample.shape == (7,) and np.allclose(sorted(sample.tolist()), sorted(expected), atol=1e-5), (
+        "Use the supplied statistic on the full grid, re-pair all layers of B together and take one maximum per draw."
+    )
     p_values = []
     for seed in range(20):
         A, B = layer_stacks(128, 32, 8, 0.0, _gen(200 + seed))
@@ -202,6 +299,10 @@ def test_mst_edges(mst_edges) -> None:
     assert abs(got - expected) < 1e-8, f"total length {got:.4f}, but the minimum spanning tree has {expected:.4f}"
     line = t.tensor([[0.0], [1.0], [3.0], [6.0]])
     assert mst_edges(line) == {(0, 1), (1, 2), (2, 3)}, "points on a line: the tree joins neighbours"
+    repeated = mst_edges(t.tensor([[0.0], [0.0], [1.0]]))
+    assert repeated in ({(0, 1), (0, 2)}, {(0, 1), (1, 2)}), (
+        "Coincident points are distinct vertices. Keep their zero-length edge, then use either tied unit edge."
+    )
     print("All tests in `test_mst_edges` passed!")
 
 
@@ -209,6 +310,9 @@ def test_edge_overlap(edge_overlap) -> None:
     a = {(0, 1), (1, 2), (2, 3), (3, 4)}
     assert _close(edge_overlap(a, a), 1.0)
     assert _close(edge_overlap(a, {(0, 1), (2, 3), (0, 4), (1, 3)}), 0.5), "two of A's four edges are in B"
+    prefix = {(0, 1), (1, 2)}
+    assert _close(edge_overlap(prefix, {(0, 1)}), 0.5), "One of A's two edges survives. Divide by the size of A."
+    assert _close(edge_overlap({(0, 1)}, prefix), 1.0), "Every edge of the smaller reference set survives."
     assert _close(edge_overlap(a, {(5, 6), (6, 7), (7, 8), (8, 9)}), 0.0)
     print("All tests in `test_edge_overlap` passed!")
 
