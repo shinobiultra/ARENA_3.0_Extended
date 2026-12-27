@@ -70,7 +70,8 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_agreement(sol.agreement)
     tests_mod.test_own_against_rival(sol.own_against_rival, sol.change_map, sol.agreement)
     tests_mod.test_block_looks(sol.block_looks)
-    tests_mod.test_only_own_token(sol.only_own_token)
+    tests_mod.test_swap_tokens(sol.swap_tokens)
+    tests_mod.test_who_wins(sol.who_wins)
 
 
 # --- Wrong variants: each must fail the test of the function it breaks --------------------------------------------
@@ -253,9 +254,6 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "block: scores set to zero": ("block_looks", '-float("inf")', "0.0", ()),
     "block: changes its input": ("block_looks", "scores.clone()", "scores", ()),
     "block: blocks cells": ("block_looks", "blocked[..., positions] =", "blocked[:, positions] =", ()),
-    "own token: the others keep what they know": ("only_own_token", "without[:position], full[position : position + 1], without[position:-1]", "full[:position], full[position : position + 1], full[position + 1:]", ()),
-    "own token: replaces instead of inserting": ("only_own_token", "without[position:-1]", "without[position + 1:]", ()),
-    "own token: one place too early": ("only_own_token", "without[:position], full[position : position + 1], without[position:-1]", "without[:position - 1], full[position : position + 1], without[position - 1:-1]", ()),
     "scenes: only the last layer": ("attention_on_scenes", "aggregate_maps(maps,", "aggregate_maps(maps[-1:],", (CROSS, SCHED, "q_sample")),
     "scenes: colour and shape swapped": ("attention_on_scenes", "steps, colour, shape)", "steps, shape, colour)", (CROSS, SCHED, "q_sample")),
     "lie: only one noise level": ("lie_about_the_colour", "for step in steps:", "for step in steps[:1]:", (CROSS, SCHED)),
@@ -265,12 +263,6 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "status: 0.8% of the cells": ("word_status", "MIN_SHARE", "0.008", ()),
     "peak: smoothed over 3 x 3": ("points_into", "kernel_size=5, stride=1, padding=2", "kernel_size=3, stride=1, padding=1", ()),
     "peak: smoothed over 7 x 7": ("points_into", "kernel_size=5, stride=1, padding=2", "kernel_size=7, stride=1, padding=3", ()),
-    "survival: looks at the original picture": ("survival_table", "word_status(after[word.key], word.colour)", "word_status(word.picture, word.colour)", ()),
-    "survival: the other word's own intervention": ("survival_table", "after[word.key], word.rival.colour", "after.get(word.rival.key, after[word.key]), word.rival.colour", ()),
-    "survival: a missing rival counts as lost": ("survival_table", "else np.nan", "else 0.0", ()),
-    "survival: a missing rival counts if it appears": ("survival_table", 'other if word.rival.status == "drawn" else np.nan', "other", ()),
-    "survival: own and other word mixed up": ("survival_table", "word.rival.colour", "word.colour", ()),
-    "own token: one coordinate for all": ("only_own_token", "full[position : position + 1],", "full[position : position + 1, :1].expand(1, full.shape[1]),", ()),
     "point: one control picture": ("where_maps_point", "for w in others]", "for w in others[:1]]", ("points_into",)),
     "point: the control aims at its own mask": ("where_maps_point", "points_into(w.heatmap, target)", "points_into(w.heatmap, w.mask)", ("points_into",)),
     "change: one pixel per cell": (
@@ -286,7 +278,18 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "rival: the difference to the other pictures": ("own_against_rival", 'row["own"] - row["rival"]', 'row["own"] - row["other pictures"]', ("change_map", "agreement")),
     "block: a mild penalty": ("block_looks", '= -float("inf")', "-= 10", ()),
     "block: only the first head": ("block_looks", "blocked[..., positions]", "blocked[0][..., positions]", ()),
-    "own token: the token behind it too": ("only_own_token", "full[position : position + 1], without[position:-1]", "full[position : position + 2], without[position + 1:-1]", ()),
+    "swap: changes its input": ("swap_tokens", "base.clone()", "base", ()),
+    "swap: the other way round": ("swap_tokens", "out = base.clone()\n    out[positions] = donor[positions]", "out = donor.clone()\n    out[positions] = base[positions]", ()),
+    "swap: only the first position": ("swap_tokens", "out[positions] = donor[positions]", "out[positions[0]] = donor[positions[0]]", ()),
+    "swap: one coordinate for all": ("swap_tokens", "= donor[positions]", "= donor[positions][:, :1]", ()),
+    "swap: everything behind the word as well": ("swap_tokens", "out[positions] = donor[positions]", "out[min(positions):] = donor[min(positions):]", ()),
+    "contest: the same roles in both mixtures": ("who_wins", "(2, mixture_2, second, word.colour)", "(2, mixture_2, word.colour, second)", ()),
+    "contest: the original pictures": ("who_wins", "picture = after[word.key]", "picture = word.picture", ()),
+    "contest: a missing rival counts as lost": ("who_wins", "else np.nan", "else 0.0", ()),
+    "contest: a missing rival counts if it appears": ("who_wins", ' if word.rival.status == "drawn" else np.nan', "", ()),
+    "contest: mixture 1 twice": ("who_wins", "(2, mixture_2,", "(2, mixture_1,", ()),
+    "contest: counts what isn't drawn": ("who_wins", '== "drawn")', '!= "drawn")', ()),
+    "contest: own and other tokens mixed up": ("who_wins", '"own token": drawn[own]', '"own token": drawn[others]', ()),
 }
 
 
@@ -298,6 +301,10 @@ def test_wrong_comparisons_and_controls_fail(sol, tests_mod, name):
 
 
 def test_correct_solutions_written_differently_pass(sol, tests_mod):
+    import pandas as pd
+
+    utils = sol.utils
+
     def block_looks(scores, positions):
         shares = scores.softmax(-1).clone()
         shares[..., positions] = 0
@@ -312,10 +319,19 @@ def test_correct_solutions_written_differently_pass(sol, tests_mod):
         side = before.shape[0] // size
         return (after - before).abs().mean(-1).unfold(0, side, side).unfold(1, side, side).mean((-1, -2))
 
-    def only_own_token(full, without, position):
-        out = t.empty_like(full)
-        out[:position], out[position], out[position + 1 :] = without[:position], full[position], without[position : len(full) - 1]
-        return out
+    def swap_tokens(base, donor, positions):
+        take = t.zeros(len(base), 1, dtype=t.bool, device=base.device)
+        take[positions] = True
+        return t.where(take, donor, base)
+
+    def who_wins(words, mixture_1, mixture_2):
+        def record(word, after, number, own, others):
+            seen = {c: sol.word_status(after[word.key], c) == "drawn" for c in utils.SD_COLOURS}
+            control = float(seen[word.rival.colour]) if word.rival.status == "drawn" else float("nan")
+            return dict(prompt=word.prompt, seed=word.seed, mixture=number) | {"own token": float(seen[own]), "other tokens": float(seen[others]), "other word": control}
+
+        pairs = [(w, w.colour, utils.second_colour(w)) for w in words]
+        return pd.DataFrame([row for w, a, b in pairs for row in (record(w, mixture_1, 1, a, b), record(w, mixture_2, 2, b, a))])
 
     def points_into(heatmap, mask):
         best, place = -float("inf"), None
@@ -329,7 +345,8 @@ def test_correct_solutions_written_differently_pass(sol, tests_mod):
     tests_mod.test_block_looks(block_looks)
     tests_mod.test_agreement(agreement)
     tests_mod.test_change_map(change_map)
-    tests_mod.test_only_own_token(only_own_token)
+    tests_mod.test_swap_tokens(swap_tokens)
+    tests_mod.test_who_wins(who_wins)
     tests_mod.test_points_into(points_into)
     tests_mod.test_where_maps_point(sol.where_maps_point, points_into)
     tests_mod.test_own_against_rival(sol.own_against_rival, change_map, agreement)

@@ -214,12 +214,12 @@ if MAIN:
     tiny.eval()
     print(f"{sum(p.numel() for p in tiny.parameters()) / 1e6:.2f}M parameters, {TRAIN_STEPS} steps in {time.perf_counter() - started:.0f} s")
     print(f"mean loss over the first 50 steps {np.mean(losses[:50]):.3f}, over the last 500 {np.mean(losses[-500:]):.4f}")
-    fresh, _, right_colour, right_shape = utils.make_scenes(2000, t.Generator(device=device).manual_seed(99), device)
+    fresh, _, right_colour, right_shape = utils.make_scenes(1000, t.Generator(device=device).manual_seed(99), device)
     no_words = t.full_like(right_colour, utils.NULL_COLOUR), t.full_like(right_shape, utils.NULL_SHAPE)
     for label, prompts in {"the right words": (right_colour, right_shape), "no words": no_words}.items():
         with t.no_grad():
             loss = diffusion_loss(tiny, fresh, *prompts, schedule, t.Generator(device=device).manual_seed(0))
-        print(f"loss on 2,000 fresh scenes with {label}: {float(loss):.4f}")
+        print(f"loss on 1,000 fresh scenes with {label}: {float(loss):.4f}")
     fig, ax = plt.subplots(figsize=(7, 3.5))
     smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
     ax.plot(smooth)
@@ -638,98 +638,88 @@ if MAIN:
 
 # %%
 
-def only_own_token(full: t.Tensor, without: t.Tensor, position: int) -> t.Tensor:
-    """The prompt's vectors [77, 768] when only the word's own token knows about the word."""
-    return t.cat([without[:position], full[position : position + 1], without[position:-1]])
+def swap_tokens(base: t.Tensor, donor: t.Tensor, positions: list[int]) -> t.Tensor:
+    """`base` with the vectors at `positions` taken from `donor`: [77, 768]."""
+    out = base.clone()
+    out[positions] = donor[positions]
+    return out
 
 
 if MAIN:
-    tests.test_only_own_token(only_own_token)
+    tests.test_swap_tokens(swap_tokens)
 
 # %%
 
-def survival_table(words: list, pictures: dict[str, dict]) -> pd.DataFrame:
-    """One row per word: is its colour still drawn after each intervention, and is the other word's colour?"""
+def who_wins(words: list, mixture_1: dict, mixture_2: dict) -> pd.DataFrame:
+    """Two rows per word: whose colour is drawn when the word's own token and the other tokens contradict each other?"""
     rows = []
     for word in words:
-        row = {"prompt": word.prompt}
-        for name, after in pictures.items():
-            row[name] = float(word_status(after[word.key], word.colour) == "drawn")
-            other = float(word_status(after[word.key], word.rival.colour) == "drawn")
-            row[f"{name} (other word)"] = other if word.rival.status == "drawn" else np.nan
-        rows.append(row)
+        second = utils.second_colour(word)
+        for number, after, own, others in ((1, mixture_1, word.colour, second), (2, mixture_2, second, word.colour)):
+            picture = after[word.key]
+            drawn = {colour: float(word_status(picture, colour) == "drawn") for colour in (own, others, word.rival.colour)}
+            rows.append({
+                "prompt": word.prompt,
+                "seed": word.seed,
+                "mixture": number,
+                "own token": drawn[own],
+                "other tokens": drawn[others],
+                "other word": drawn[word.rival.colour] if word.rival.status == "drawn" else np.nan,
+            })
     return pd.DataFrame(rows)
 
 
 if MAIN:
-    tests.test_survival_table(survival_table)
+    tests.test_who_wins(who_wins)
 
 # %%
 
 if MAIN:
-    own_only = utils.redraw(
-        pipe, store, two_seeds,
-        lambda word: dict(embedding=only_own_token(utils.embed(pipe, word.prompt), utils.embed(pipe, remove_word(word.prompt, word.colour)), word.position)),
-        "only the own token",
-    )
-    SPLICE, BLOCK = "only its own\ntoken knows", "looks at the\nword blocked"
-    survival = {"word deleted": deleted, SPLICE: own_only, BLOCK: blocked, "looks at the\nfirst 'a' blocked": first_a}
-    outcomes = survival_table(two_seeds, survival)
-    outcomes["block - splice"] = outcomes[BLOCK] - outcomes[SPLICE]
-    disagree = {}
-    for title, sign in {"survives the block, not the splice": 1, "survives the splice, not the block": -1}.items():
-        rows = outcomes.index[outcomes["block - splice"] == sign]
-        disagree[f"{title} ({len(rows)} of {len(outcomes)})"] = rows
-    examples = {title: two_seeds[rows[0]] for title, rows in disagree.items() if len(rows)}
+    def mixtures(word) -> tuple[t.Tensor, t.Tensor]:
+        """Mixture 1 (own token: first colour, the others: second colour) and mixture 2 (the other way round)."""
+        first, second = utils.embed(pipe, word.prompt), utils.embed(pipe, utils.second_prompt(word))
+        return swap_tokens(second, first, [word.position]), swap_tokens(first, second, [word.position])
     
-    fig = plt.figure(figsize=(11.5, 4.3 + 2.7 * len(examples)), constrained_layout=True)
-    top, bottom = fig.subfigures(2, 1, height_ratios=[2.7 * len(examples), 4.3])
-    for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
-        panel.suptitle(f"Example: the first word whose colour {title}", fontsize=10)
-        for ax, (name, image) in zip(panel.subplots(1, 5), {
-            word.prompt.split(",")[0]: word.picture,
-            f'map of "{word.colour}"': word.heatmap,
-            f'"{word.colour}" deleted': deleted[word.key],
-            f'looks at "{word.colour}" blocked': blocked[word.key],
-            "only its own token knows": own_only[word.key],
-        }.items()):
-            ax.imshow(image, cmap="inferno")
-            ax.set_title(name, fontsize=9)
-            ax.axis("off")
     
-    left, right = bottom.subplots(1, 2, width_ratios=[1.15, 1])
-    shades = {"own": utils.BLUE, "rival": utils.ORANGE, "other pictures": utils.GREY, "colour mask": "#3c4650"}
-    ticks = []
-    for x, status in enumerate(("drawn", "missing")):
-        part = scored[scored.status == status]
-        for i, (column, shade) in enumerate(shades.items()):
-            mean, low, high = utils.bootstrap_by_prompt(part, column)
-            left.bar(x + 0.2 * (i - 1.5), mean, width=0.19, color=shade, label=column if x == 0 else None)
-            left.errorbar(x + 0.2 * (i - 1.5), mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
-        mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
-        ticks.append(f"{status} words ({len(part)})\nown - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
-    left.axhline(0, color="black", lw=0.8)
-    left.set_xticks([0, 1], ticks, fontsize=9)
-    left.set(ylabel="agreement with the change", title="Who knows where deleting the word acts?")
-    left.legend(fontsize=8)
+    second_pictures = utils.redraw(pipe, store, drawn, lambda word: dict(prompt=utils.second_prompt(word)), "second prompt")
+    mixture_1, own_token_maps = utils.redraw(pipe, store, drawn, lambda word: dict(embedding=mixtures(word)[0]), "mixture 1", word_heatmap)
+    mixture_2 = utils.redraw(pipe, store, drawn, lambda word: dict(embedding=mixtures(word)[1]), "mixture 2")
+    contest = who_wins(drawn, mixture_1, mixture_2)
+    one, two = (contest[contest["mixture"] == number].reset_index(drop=True) for number in (1, 2))
     
-    for x, label in enumerate(survival):
-        mean, low, high = utils.bootstrap_by_prompt(outcomes, label)
-        right.bar(x, mean, width=0.65, color=utils.GREY if "'a'" in label else utils.BLUE)
-        right.errorbar(x, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=4, lw=1)
-        right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(two_seeds)}", fontsize=9)
-    right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
-    right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
+    winners = {"The other tokens win": one["other tokens"] > one["own token"], "The word's own token wins": one["own token"] > one["other tokens"]}
+    examples = {f"{title} (the first of {sum(won)} such pictures out of {len(one)})": drawn[int(won.argmax())] for title, won in winners.items() if won.any()}
+    
+    # Mixture 1, where the others win: what does the losing token look at?
+    losers = []
+    for word, won in zip(drawn, winners["The other tokens win"]):
+        if won:
+            target = utils.shrink(colour_mask(mixture_1[word.key], utils.second_colour(word)))
+            others = [w for w in drawn if w.colour == word.colour and w.prompt != word.prompt and w.seed != word.seed]
+            own = float(points_into(own_token_maps[word.key], target))
+            losers.append({"prompt": word.prompt, "own map": own, "other pictures": np.mean([points_into(own_token_maps[w.key], target) for w in others])})
+    losers = pd.DataFrame(losers)
+    utils.plot_contest(examples, second_pictures, mixture_1, own_token_maps, contest, losers)
     plt.show()
     
-    for label in survival:
-        others = outcomes[f"{label} (other word)"].dropna()
-        name = label.replace("\n", " ")
-        print(f"{name:32s} own colour drawn: {int(outcomes[label].sum()):2d} of {len(outcomes)}   the other word's colour: {int(others.sum()):2d} of {len(others)}")
-    for title in disagree:
-        print("words whose colour", title)
-    mean, low, high = utils.bootstrap_by_prompt(outcomes, "block - splice")
-    print(f"block - splice, within each word = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
+    for number, part in contest.groupby("mixture"):
+        won, lost = (int((part[a] > part[b]).sum()) for a, b in (("other tokens", "own token"), ("own token", "other tokens")))
+        both, kept = int((part["own token"] * part["other tokens"]).sum()), part["other word"].dropna()
+        print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}   "
+              f"(the other word's colour is still there in {int(kept.sum())} of {len(kept)})")
+    one["difference"] = two["other tokens"] - one["own token"]  # the same colour for the same word, brought in by the others or by its own token
+    mean, low, high = utils.bootstrap_by_prompt(one, "difference")
+    print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the others bring it, and in {one['own token'].mean():.0%} if its own token does")
+    print(f"difference {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {one.groupby('seed')['difference'].mean().round(2).tolist()}")
+    before = [word_status(second_pictures[word.key], word.colour) == "drawn" for word in drawn]
+    agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
+    print(f"for comparison, the second prompt without any swap: first colour in {np.mean(before):.0%}, second colour in {np.mean(agreed):.0%}")
+    nearer = [(mixture_1[w.key] - second_pictures[w.key]).abs().mean() < (mixture_1[w.key] - w.picture).abs().mean() for w in drawn]
+    print(f"pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in {sum(nearer)} of {len(nearer)}")
+    losers["gap"] = losers["own map"] - losers["other pictures"]
+    mean, low, high = utils.bootstrap_by_prompt(losers, "gap")
+    print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures; "
+          f"maps from other pictures {losers['other pictures'].mean():.0%} (gap {mean:+.2f}, {low:+.2f} to {high:+.2f})")
 
 # %%
 

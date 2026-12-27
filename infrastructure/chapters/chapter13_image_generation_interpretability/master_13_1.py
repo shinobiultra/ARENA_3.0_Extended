@@ -143,13 +143,13 @@ You'll fix a rule for "this word's object is missing", apply it to 80 pictures o
 
 ### 5️⃣ Take the word away
 
-You'll delete words and draw again from the same noise, test whether a word's own map predicts the change better than another word's map does, and then take away only the looks that the map shows.
+You'll delete words and draw again from the same noise, test whether a word's own map predicts the change better than another word's map does, and then take the ways in which a word can act apart from each other.
 
 > ##### Learning Objectives
 >
 > - Measure where an edit changed a picture, and how well a map predicts it
 > - Use a matched control and a baseline without attention, with intervals over prompts
-> - Look for a second route by which a word can reach the picture, and say what the comparison of two interventions leaves open
+> - Design a contest between two possible causes, in which both are changed in the same way and only one can win
 
 ### 🎯 Held-out Quiz
 
@@ -1040,12 +1040,12 @@ losses = train_tiny_ddpm(tiny, schedule, steps=TRAIN_STEPS, batch_size=128, lr=1
 tiny.eval()
 print(f"{sum(p.numel() for p in tiny.parameters()) / 1e6:.2f}M parameters, {TRAIN_STEPS} steps in {time.perf_counter() - started:.0f} s")
 print(f"mean loss over the first 50 steps {np.mean(losses[:50]):.3f}, over the last 500 {np.mean(losses[-500:]):.4f}")
-fresh, _, right_colour, right_shape = utils.make_scenes(2000, t.Generator(device=device).manual_seed(99), device)
+fresh, _, right_colour, right_shape = utils.make_scenes(1000, t.Generator(device=device).manual_seed(99), device)
 no_words = t.full_like(right_colour, utils.NULL_COLOUR), t.full_like(right_shape, utils.NULL_SHAPE)
 for label, prompts in {"the right words": (right_colour, right_shape), "no words": no_words}.items():
     with t.no_grad():
         loss = diffusion_loss(tiny, fresh, *prompts, schedule, t.Generator(device=device).manual_seed(0))
-    print(f"loss on 2,000 fresh scenes with {label}: {float(loss):.4f}")
+    print(f"loss on 1,000 fresh scenes with {label}: {float(loss):.4f}")
 fig, ax = plt.subplots(figsize=(7, 3.5))
 smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
 ax.plot(smooth)
@@ -2673,7 +2673,7 @@ after the deletion the encoder has never read "red", and under the block it has.
 So something in those vectors must keep the colour alive.
 The text encoder is a transformer, and it reads the prompt before the UNet sees it. The vector that it writes for "ball" can depend on the "red" in front of it.
 
-To check this, look at whether the vectors of the other tokens change when the colour word changes. Then feed the UNet a prompt in which they don't know the word, and see whether the colour survives.
+To check this, look at whether the vectors of the other tokens change when the colour word changes. Then give the UNet vectors that contradict each other: the word's own token says one colour, and the others have heard of another.
 
 </details>
 '''
@@ -2743,22 +2743,27 @@ So the prompt doesn't have one token that says "red". It has one that says it by
 # ! TAGS: []
 
 r'''
-### Exercise - keep only the word's own token
+### Exercise - a contest between the two routes
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 25-30 minutes on this exercise.
 > ```
 
 So there are two routes by which "red" can reach the picture: through **its own token**, whose looks the heat map shows, and through **the other tokens**, whose vectors were written after the encoder had read "red".
-Blocking the looks closed the first route and left the second one open. Now do the opposite.
+Which of the two does the picture follow? We can find out by making them contradict each other.
 
-Complete `only_own_token(full, without, position)`. `full` is `[77, 768]`, the encoder's output for the whole prompt, and `without` its output for the prompt with the word deleted.
-In `without`, every token behind the word has moved one place forward.
-Build a `[77, 768]` tensor for the *whole* prompt in which the word at `position` has its own vector from `full`, and every other token has the vector that the encoder writes when it has never seen the word,
-at its original place. (The last vector of `without` is padding and falls off the end.)
+Take a prompt with "red" in it, and a second prompt that has "blue" in the same place and is the same otherwise.
+Both have the same number of tokens, so every vector of one prompt has a partner at the same position in the other. Now exchange a single pair, the vectors of the two colour words:
+
+| | the word's own token says | all the other tokens have heard |
+|---|---|---|
+| **mixture 1** | "red" | "blue" |
+| **mixture 2** | "blue" | "red" |
+
+First complete `swap_tokens(base, donor, positions)`. Both inputs are `[77, 768]`. Return a new tensor with the vectors of `donor` at `positions`, and those of `base` everywhere else.
 '''
 
 
@@ -2766,19 +2771,21 @@ at its original place. (The last vector of `without` is padding and falls off th
 # ! FILTERS: []
 # ! TAGS: []
 
-def only_own_token(full: t.Tensor, without: t.Tensor, position: int) -> t.Tensor:
-    """The prompt's vectors [77, 768] when only the word's own token knows about the word."""
+def swap_tokens(base: t.Tensor, donor: t.Tensor, positions: list[int]) -> t.Tensor:
+    """`base` with the vectors at `positions` taken from `donor`: [77, 768]."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return t.cat([without[:position], full[position : position + 1], without[position:-1]])
+    out = base.clone()
+    out[positions] = donor[positions]
+    return out
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_only_own_token(only_own_token)
+    tests.test_swap_tokens(swap_tokens)
 # END HIDE
 
 
@@ -2787,53 +2794,15 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+Then the referee. Complete `who_wins(words, mixture_1, mixture_2)`. `mixture_1[word.key]` is the picture that mixture 1 gave for `word`, drawn from the seed of the original picture.
+The first colour is `word.colour`, and `utils.second_colour(word)` is the one that the second prompt names instead. (It's one of the two colours that the original prompt doesn't use.)
 
-Write down the two token lists of a short prompt, one above the other, and draw arrows from the places in `without` to the places in the result.
+Return a `DataFrame` with two rows per word, mixture 1 before mixture 2, and the columns `prompt`, `seed`, `mixture` (1 or 2), then
 
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-That completes a 2 × 2 design: the word's own token knows or doesn't, and the other tokens know or don't.
-
-| | the other tokens know | the other tokens don't know |
-|---|---|---|
-| **cells see the word's own token** | the original picture | only its own token |
-| **cells don't see it** | looks blocked | word deleted |
-
-**Make a prediction first:** in which of the two mixed cells will more colours survive?
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - whose colour survives?
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-An intervention that wrecks the whole picture would also remove the colour, and that wouldn't tell us anything about the word. So we need a control from the same picture:
-the colour of the *other* word, whose token and vectors we didn't aim at.
-
-Complete `survival_table(words, pictures)`. `pictures` maps the name of an intervention to its pictures, so `pictures[name][word.key]` is the picture that this intervention made for `word`.
-Return a `DataFrame` with one row per word, the column `prompt`, and two columns per intervention:
-
-- `name`: 1.0 if the word's colour is `"drawn"` in the new picture, by your `word_status`, and 0.0 otherwise;
-- `name + " (other word)"`: the same for the colour of `word.rival`. If the rival wasn't drawn in the *original* picture, there is nothing that could survive, so use `np.nan`.
+- `own token`: 1.0 if the colour that the word's **own** token names is `"drawn"` in this picture, by your `word_status`, and 0.0 otherwise;
+- `other tokens`: the same for the colour that all the **other** tokens have heard of. Both columns can be 1, and both can be 0;
+- `other word`: a control. A mixture could simply wreck the picture, and then the loss of a colour wouldn't tell us anything. So look for the colour of the prompt's other colour word, `word.rival`, which nobody contradicts.
+  If the rival wasn't drawn in the *original* picture, there's nothing to lose, so use `np.nan`.
 '''
 
 
@@ -2841,27 +2810,33 @@ Return a `DataFrame` with one row per word, the column `prompt`, and two columns
 # ! FILTERS: []
 # ! TAGS: []
 
-def survival_table(words: list, pictures: dict[str, dict]) -> pd.DataFrame:
-    """One row per word: is its colour still drawn after each intervention, and is the other word's colour?"""
+def who_wins(words: list, mixture_1: dict, mixture_2: dict) -> pd.DataFrame:
+    """Two rows per word: whose colour is drawn when the word's own token and the other tokens contradict each other?"""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     rows = []
     for word in words:
-        row = {"prompt": word.prompt}
-        for name, after in pictures.items():
-            row[name] = float(word_status(after[word.key], word.colour) == "drawn")
-            other = float(word_status(after[word.key], word.rival.colour) == "drawn")
-            row[f"{name} (other word)"] = other if word.rival.status == "drawn" else np.nan
-        rows.append(row)
+        second = utils.second_colour(word)
+        for number, after, own, others in ((1, mixture_1, word.colour, second), (2, mixture_2, second, word.colour)):
+            picture = after[word.key]
+            drawn = {colour: float(word_status(picture, colour) == "drawn") for colour in (own, others, word.rival.colour)}
+            rows.append({
+                "prompt": word.prompt,
+                "seed": word.seed,
+                "mixture": number,
+                "own token": drawn[own],
+                "other tokens": drawn[others],
+                "other word": drawn[word.rival.colour] if word.rival.status == "drawn" else np.nan,
+            })
     return pd.DataFrame(rows)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_survival_table(survival_table)
+    tests.test_who_wins(who_wins)
 # END HIDE
 
 
@@ -2873,7 +2848,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`word.rival.status` is about the original picture, and `word_status(after[word.key], word.rival.colour)` about the new one. You need both.
+Write down for each mixture which of the two colours belongs to which column: they trade places between mixture 1 and mixture 2. `word.rival.status` is about the original picture, and `word_status(picture, ...)` about the new one.
 
 </details>
 '''
@@ -2884,24 +2859,10 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - the whole result in one figure
+**Make a prediction first:** one vector says "red" by name. The others only stand near it, and they have read "blue". Whose colour will be drawn more often?
+And where will the heat map of the token "red" be bright in a picture in which the others win? Write down which difference would convince you before you run the cell.
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 20-25 minutes on this exercise.
-> ```
-
-Draw the pictures for the missing cell of the design, and then the figure that sums up this part. There is no test for the plot. It should show
-
-1. on top, examples picked by a rule and not for their looks: the first word whose colour survives the block but not the splice (only its own token knows), and the first word for which it's the other way round, if there is one.
-   For each, show the picture, the word's heat map, and the pictures after the three interventions;
-2. at the bottom left, for drawn and for missing words, how well the four competitors of `own_against_rival` agree with the change, with 95% intervals over prompts;
-3. at the bottom right, the share of colours that survive each intervention, with 95% intervals over prompts, next to the control.
-
-Below the figure, print for each intervention how often the word's own colour and the other word's colour survive, and how many words keep their colour under only one of the two mixed interventions.
-Then give the difference between those two *within* each word, with its interval.
+We use all the drawn words of the four seeds. The top of the figure isn't a selection of nice pictures: it shows the first word in our list for which the other tokens win, and the first one for which the word's own token wins.
 '''
 
 
@@ -2909,74 +2870,51 @@ Then give the difference between those two *within* each word, with its interval
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# EXERCISE
-# raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-own_only = utils.redraw(
-    pipe, store, two_seeds,
-    lambda word: dict(embedding=only_own_token(utils.embed(pipe, word.prompt), utils.embed(pipe, remove_word(word.prompt, word.colour)), word.position)),
-    "only the own token",
-)
-SPLICE, BLOCK = "only its own\ntoken knows", "looks at the\nword blocked"
-survival = {"word deleted": deleted, SPLICE: own_only, BLOCK: blocked, "looks at the\nfirst 'a' blocked": first_a}
-outcomes = survival_table(two_seeds, survival)
-outcomes["block - splice"] = outcomes[BLOCK] - outcomes[SPLICE]
-disagree = {}
-for title, sign in {"survives the block, not the splice": 1, "survives the splice, not the block": -1}.items():
-    rows = outcomes.index[outcomes["block - splice"] == sign]
-    disagree[f"{title} ({len(rows)} of {len(outcomes)})"] = rows
-examples = {title: two_seeds[rows[0]] for title, rows in disagree.items() if len(rows)}
+def mixtures(word) -> tuple[t.Tensor, t.Tensor]:
+    """Mixture 1 (own token: first colour, the others: second colour) and mixture 2 (the other way round)."""
+    first, second = utils.embed(pipe, word.prompt), utils.embed(pipe, utils.second_prompt(word))
+    return swap_tokens(second, first, [word.position]), swap_tokens(first, second, [word.position])
 
-fig = plt.figure(figsize=(11.5, 4.3 + 2.7 * len(examples)), constrained_layout=True)
-top, bottom = fig.subfigures(2, 1, height_ratios=[2.7 * len(examples), 4.3])
-for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
-    panel.suptitle(f"Example: the first word whose colour {title}", fontsize=10)
-    for ax, (name, image) in zip(panel.subplots(1, 5), {
-        word.prompt.split(",")[0]: word.picture,
-        f'map of "{word.colour}"': word.heatmap,
-        f'"{word.colour}" deleted': deleted[word.key],
-        f'looks at "{word.colour}" blocked': blocked[word.key],
-        "only its own token knows": own_only[word.key],
-    }.items()):
-        ax.imshow(image, cmap="inferno")
-        ax.set_title(name, fontsize=9)
-        ax.axis("off")
 
-left, right = bottom.subplots(1, 2, width_ratios=[1.15, 1])
-shades = {"own": utils.BLUE, "rival": utils.ORANGE, "other pictures": utils.GREY, "colour mask": "#3c4650"}
-ticks = []
-for x, status in enumerate(("drawn", "missing")):
-    part = scored[scored.status == status]
-    for i, (column, shade) in enumerate(shades.items()):
-        mean, low, high = utils.bootstrap_by_prompt(part, column)
-        left.bar(x + 0.2 * (i - 1.5), mean, width=0.19, color=shade, label=column if x == 0 else None)
-        left.errorbar(x + 0.2 * (i - 1.5), mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
-    mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
-    ticks.append(f"{status} words ({len(part)})\nown - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
-left.axhline(0, color="black", lw=0.8)
-left.set_xticks([0, 1], ticks, fontsize=9)
-left.set(ylabel="agreement with the change", title="Who knows where deleting the word acts?")
-left.legend(fontsize=8)
+second_pictures = utils.redraw(pipe, store, drawn, lambda word: dict(prompt=utils.second_prompt(word)), "second prompt")
+mixture_1, own_token_maps = utils.redraw(pipe, store, drawn, lambda word: dict(embedding=mixtures(word)[0]), "mixture 1", word_heatmap)
+mixture_2 = utils.redraw(pipe, store, drawn, lambda word: dict(embedding=mixtures(word)[1]), "mixture 2")
+contest = who_wins(drawn, mixture_1, mixture_2)
+one, two = (contest[contest["mixture"] == number].reset_index(drop=True) for number in (1, 2))
 
-for x, label in enumerate(survival):
-    mean, low, high = utils.bootstrap_by_prompt(outcomes, label)
-    right.bar(x, mean, width=0.65, color=utils.GREY if "'a'" in label else utils.BLUE)
-    right.errorbar(x, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=4, lw=1)
-    right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(two_seeds)}", fontsize=9)
-right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
-right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
+winners = {"The other tokens win": one["other tokens"] > one["own token"], "The word's own token wins": one["own token"] > one["other tokens"]}
+examples = {f"{title} (the first of {sum(won)} such pictures out of {len(one)})": drawn[int(won.argmax())] for title, won in winners.items() if won.any()}
+
+# Mixture 1, where the others win: what does the losing token look at?
+losers = []
+for word, won in zip(drawn, winners["The other tokens win"]):
+    if won:
+        target = utils.shrink(colour_mask(mixture_1[word.key], utils.second_colour(word)))
+        others = [w for w in drawn if w.colour == word.colour and w.prompt != word.prompt and w.seed != word.seed]
+        own = float(points_into(own_token_maps[word.key], target))
+        losers.append({"prompt": word.prompt, "own map": own, "other pictures": np.mean([points_into(own_token_maps[w.key], target) for w in others])})
+losers = pd.DataFrame(losers)
+utils.plot_contest(examples, second_pictures, mixture_1, own_token_maps, contest, losers)
 plt.show()
 
-for label in survival:
-    others = outcomes[f"{label} (other word)"].dropna()
-    name = label.replace("\n", " ")
-    print(f"{name:32s} own colour drawn: {int(outcomes[label].sum()):2d} of {len(outcomes)}   the other word's colour: {int(others.sum()):2d} of {len(others)}")
-for title in disagree:
-    print("words whose colour", title)
-mean, low, high = utils.bootstrap_by_prompt(outcomes, "block - splice")
-print(f"block - splice, within each word = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
-# END SOLUTION
+for number, part in contest.groupby("mixture"):
+    won, lost = (int((part[a] > part[b]).sum()) for a, b in (("other tokens", "own token"), ("own token", "other tokens")))
+    both, kept = int((part["own token"] * part["other tokens"]).sum()), part["other word"].dropna()
+    print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}   "
+          f"(the other word's colour is still there in {int(kept.sum())} of {len(kept)})")
+one["difference"] = two["other tokens"] - one["own token"]  # the same colour for the same word, brought in by the others or by its own token
+mean, low, high = utils.bootstrap_by_prompt(one, "difference")
+print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the others bring it, and in {one['own token'].mean():.0%} if its own token does")
+print(f"difference {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {one.groupby('seed')['difference'].mean().round(2).tolist()}")
+before = [word_status(second_pictures[word.key], word.colour) == "drawn" for word in drawn]
+agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
+print(f"for comparison, the second prompt without any swap: first colour in {np.mean(before):.0%}, second colour in {np.mean(agreed):.0%}")
+nearer = [(mixture_1[w.key] - second_pictures[w.key]).abs().mean() < (mixture_1[w.key] - w.picture).abs().mean() for w in drawn]
+print(f"pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in {sum(nearer)} of {len(nearer)}")
+losers["gap"] = losers["own map"] - losers["other pictures"]
+mean, low, high = utils.bootstrap_by_prompt(losers, "gap")
+print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures; "
+      f"maps from other pictures {losers['other pictures'].mean():.0%} (gap {mean:+.2f}, {low:+.2f} to {high:+.2f})")
 
 
 # ! CELL TYPE: markdown
@@ -3000,7 +2938,7 @@ r'''
 
 </details>
 
-##### Question - what does the right panel say about what a heat map shows?
+##### Question - what does the first row of the figure show, and what do the bars add to it?
 '''
 
 
@@ -3009,21 +2947,7 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Answer</summary>
-
-**More colours survive when nobody looks at "red" than when only the token "red" has heard of it**: 39 of 54 under the block, and 18 of 54 with the splice. Without the word it's 8.
-Word by word, the difference is +0.39 (95% interval +0.29 to +0.50), and it goes one way: 21 words keep their colour only under the block, and none only with the splice.
-
-Yet the heat map of "red" is made of nothing but looks at the token "red". So it leaves out a part of how the colour gets into the picture, and not a small one.
-
-The interventions didn't simply wreck the pictures: the other word's colour is still there in all 32 pictures that had it with the splice, and in 30 under the block.
-
-**What you can't conclude is that one route is stronger than the other.** The two interventions aren't mirror images of each other. The block hands the cells' attention to the other tokens.
-The splice takes the other vectors from a shorter prompt, where each of them stood one place further forward. That prompt also describes a ball *without* a colour, which may work against "red".
-A fair contest needs two prompts of the same length that differ in nothing but the colour. You'll find it in the bonus.
-
-</details>
+CONTEST_ANSWER
 '''
 
 
@@ -3079,7 +3003,7 @@ r'''
 r'''
 ## Summary of 5️⃣
 
-Four things one might say about the heat map of "red", and what you found when you tested them:
+Five things one might say about the heat map of "red", and what you found when you tested them:
 
 | Claim | The test | What we found |
 |---|---|---|
@@ -3087,6 +3011,7 @@ Four things one might say about the heat map of "red", and what you found when y
 | "Here is something red." | Words without anything in their colour should point nowhere in particular. | False. 16 of 33 missing words point at the other word's colour. |
 | "Here is where the word acts." | Its map should predict the effect of deleting it better than another word's map. | True on average for drawn words (+0.16), no sign of it for missing words (-0.06). |
 | "This is how the word gets into the picture." | Blocking the looks should do the same as deleting the word. | False. 39 of 54 colours survive the block, and 8 of 54 the deletion. |
+| "The picture gets the colour from the token that names it." | If this token and all the others contradict each other, the token should win. | Rarely. Its colour alone is drawn in 13 of 108 pictures, and the others' colour alone in 48. |
 
 **A plain colour mask beats the attention map.** For drawn words, looking for red pixels predicts where deleting "red" changes the picture better (0.47) than the heat map of "red" does (0.43), and it needs no access to the model.
 So for this question the map adds nothing to what you can see in the picture. For missing words there are no such pixels to find, and there the map does no better than another word's map.
@@ -3600,12 +3525,7 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I read this figure?</summary>
-
-One panel per question. Grey bars are runs from the lesson, and blue bars are the new ones. The height is always a share of pictures or scenes, from 0 to 1.
-
-</details>
+There is one panel per question. Grey bars are runs from the lesson, and blue bars are the new ones. The height is always a share of pictures or scenes, from 0 to 1.
 
 ## What this quiz tested
 
@@ -3644,9 +3564,8 @@ r'''
 
 ## Further investigations
 
-1. **A fair contest between the two routes.** Encode two prompts of the same length, say one with "red" and one with "blue" at the same place. Take the vectors of the "blue" prompt, but only the word's own token from the "red" one.
-   Then do it the other way round.
-   Now both mixtures are made in the same way, every vector stands where it was written, and the two routes disagree about the colour. Which one does the picture follow? Fix the number that would convince you before you draw.
+1. **Who are "the others"?** In the contest, 76 tokens stood against one. Give the second colour to fewer of them: only the noun behind the colour word, only the end token, or only the comma.
+   How few are enough to win? Fix the number that would convince you before you draw. `swap_tokens` takes any list of positions.
 2. **Object words.** Repeat Part 4 for the nouns. `word.noun_heatmap` holds their maps, and `utils.show_colour_words(missing, noun=True)` shows them.
    Decide by eye which objects are missing, and write your decisions down before you look at the maps.
 3. **The missing word's effect.** Deleting a missing word changes the picture less than deleting a drawn one. Is it still more than deleting the word "a" does? Which control would you choose?

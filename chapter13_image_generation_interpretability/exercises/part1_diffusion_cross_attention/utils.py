@@ -422,16 +422,37 @@ def draw_colour_words(
     return words
 
 
-def redraw(pipe, store: CrossAttentionStore, words: list[ColourWord], change: Callable, desc: str) -> dict[tuple, t.Tensor]:
-    """Draw every word's picture again from its own seed after `change(word)`, a dict of arguments for `generate`. Keyed by `word.key`."""
+def second_colour(word: ColourWord) -> str:
+    """The colour that the second prompt of the contest names instead of `word.colour`: one of the two that `word.prompt` doesn't use."""
+    unused = [colour for colour in SD_COLOURS if colour not in word.prompt.split()]
+    return unused[word.seed % 2]
+
+
+def second_prompt(word: ColourWord) -> str:
+    """`word.prompt` with `second_colour(word)` in the place of `word.colour`. Both prompts have the same number of tokens."""
+    text = word.prompt.split(" ")
+    text[text.index(word.colour)] = second_colour(word)
+    return " ".join(text)
+
+
+def redraw(
+    pipe, store: CrossAttentionStore, words: list[ColourWord], change: Callable, desc: str, word_heatmap: Callable | None = None
+) -> dict[tuple, t.Tensor] | tuple[dict[tuple, t.Tensor], dict[tuple, t.Tensor]]:
+    """Draw every word's picture again from its own seed after `change(word)`, a dict of arguments for `generate`. Keyed by `word.key`.
+
+    With your `word_heatmap`, it also returns the new heat map of the token at the word's position, keyed in the same way.
+    """
     from tqdm.auto import tqdm
 
-    after = {}
+    after, maps = {}, {}
     for start in tqdm(range(0, len(words), BATCH), desc=desc):
         batch = words[start : start + BATCH]
-        images = generate_batch(pipe, store, [dict(prompt=word.prompt, seed=word.seed) | change(word) for word in batch], capture=False)
+        jobs = [dict(prompt=word.prompt, seed=word.seed) | change(word) for word in batch]
+        images = generate_batch(pipe, store, jobs, capture=word_heatmap is not None)
         after |= {word.key: to_pixels(image) for word, image in zip(batch, images)}
-    return after
+        if word_heatmap is not None:
+            maps |= {word.key: word_heatmap([table for _, _, table in calls], [word.position], MAP_SIZE) for word, calls in zip(batch, store.batch)}
+    return after if word_heatmap is None else (after, maps)
 
 
 def bootstrap_by_prompt(frame, column: str, n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
@@ -571,6 +592,45 @@ def plot_who_knows(tokens: list[str], change: t.Tensor, title: str):
     ax.set(ylabel="1 - cosine similarity", title=title)
     plt.tight_layout()
     return fig
+
+
+def plot_contest(
+    examples: dict[str, ColourWord], second_pictures: dict[tuple, t.Tensor], mixture_1: dict[tuple, t.Tensor], own_token_maps: dict[tuple, t.Tensor], contest, losers
+):
+    """On top one row per example: both prompts' pictures, their mixture, and the map of the token that was exchanged. Below, the counts over all words."""
+    fig = plt.figure(figsize=(11, 3.3 * len(examples) + 3.6), constrained_layout=True)
+    top, bottom = fig.subfigures(2, 1, height_ratios=[3.3 * len(examples), 3.6])
+    for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
+        first, second = word.colour, second_colour(word)
+        panel.suptitle(f"{title}: {word.prompt.split(',')[0]}", fontsize=11)
+        for ax, (name, image) in zip(panel.subplots(1, 4), {
+            f'all tokens: "{first}"': word.picture,
+            f'all tokens: "{second}"': second_pictures[word.key],
+            f'its own token: "{first}",\nall the others: "{second}"': mixture_1[word.key],
+            f'where the cells looked\nat the token "{first}"': own_token_maps[word.key],
+        }.items()):
+            ax.imshow(image, cmap="inferno")
+            ax.set_title(name, fontsize=10)
+            ax.axis("off")
+
+    left, right = bottom.subplots(1, 2, width_ratios=[1.7, 1])
+    for x, (_, part) in enumerate(contest.groupby("mixture")):
+        for offset, column, shade in ((-0.19, "own token", BLUE), (0.19, "other tokens", ORANGE)):
+            _bar(left, x + offset, bootstrap_by_prompt(part, column), shade, {"own token": "the colour its own token names", "other tokens": "the colour the others heard"}[column] if x == 0 else None)
+    left.set_xticks([0, 1], ["mixture 1\n(own token: first colour)", "mixture 2\n(own token: second colour)"])
+    left.set(ylim=(0, 1), ylabel="share of pictures with this colour", title="Whose colour is drawn?")
+    left.legend(fontsize=9)
+    for x, (column, shade) in enumerate((("own map", BLUE), ("other pictures", GREY))):
+        _bar(right, x, bootstrap_by_prompt(losers, column), shade)
+    right.set_xticks([0, 1], ["its own map", "maps from\nother pictures"])
+    right.set(ylim=(0, 1), ylabel="points at the winner's colour", title="Where does the losing token's map point?")
+
+
+def _bar(ax, x: float, interval: tuple[float, float, float], shade: str, label: str | None = None) -> None:
+    """One bar with its 95% interval, from (mean, low, high)."""
+    mean, low, high = interval
+    ax.bar(x, mean, width=0.36, color=shade, label=label)
+    ax.errorbar(x, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
 
 
 def plot_quiz_runs(panels: dict[str, dict[str, float]]):

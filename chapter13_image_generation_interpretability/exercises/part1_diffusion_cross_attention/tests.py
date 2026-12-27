@@ -725,26 +725,28 @@ def test_block_looks(block_looks: Callable):
     _passed("test_block_looks")
 
 
-def test_only_own_token(only_own_token: Callable):
+def test_swap_tokens(swap_tokens: Callable):
     # Every entry is different, so that a vector can be recognised in each of its coordinates.
-    full = t.arange(77.0 * 4).reshape(77, 4)
-    without = 1000 + full
-    for position in (2, 7):
-        out = only_own_token(full.clone(), without.clone(), position)
+    base = t.arange(77.0 * 4).reshape(77, 4)
+    donor = 1000 + base
+    before = base.clone(), donor.clone()
+    for positions in ([2], [7], list(range(17, 77))):
+        out = swap_tokens(base, donor, positions)
         assert out.shape == (77, 4), f"expected one vector for each of the 77 positions, got {tuple(out.shape)}"
-        t.testing.assert_close(out[position], full[position], msg="the word's own position keeps its whole vector from `full`")
-        t.testing.assert_close(out[:position], without[:position], msg="in front of the word, take the vectors of `without`")
-        t.testing.assert_close(out[position + 1 :], without[position:-1], msg="behind the word, take the vectors of `without`, each one place further back")
-    _passed("test_only_own_token")
+        rest = [k for k in range(77) if k not in positions]
+        t.testing.assert_close(out[positions], donor[positions], msg=f"the vectors at {positions[:3]}... should come from `donor`, whole and in place")
+        t.testing.assert_close(out[rest], base[rest], msg="all the other vectors should come from `base`, each at its own position")
+        assert t.equal(base, before[0]) and t.equal(donor, before[1]), "don't change the inputs: the next mixture needs them again"
+    _passed("test_swap_tokens")
 
 
-def test_survival_table(survival_table: Callable):
+def test_who_wins(who_wins: Callable):
     colours = {"red": (0.85, 0.05, 0.05), "green": (0.1, 0.8, 0.1), "blue": (0.1, 0.2, 0.85), "yellow": (0.9, 0.85, 0.1)}
 
     def picture(*names):  # one large patch per named colour, on light grey
         image = t.full((512, 512, 3), 0.8)
         for i, name in enumerate(names):
-            image[100:250, 40 + 240 * i : 200 + 240 * i] = t.tensor(colours[name])
+            image[100:250, 10 + 165 * i : 160 + 165 * i] = t.tensor(colours[name])
         return image
 
     def pair(prompt, seed, *status):
@@ -755,25 +757,28 @@ def test_survival_table(survival_table: Callable):
         two[0].rival, two[1].rival = two[1], two[0]
         return two
 
-    first, second = pair("a red ball next to a blue cube, x", 0, "drawn", "drawn")
-    third, _ = pair("a green ball next to a yellow cube, x", 1, "drawn", "missing")
+    first, second = pair("a red ball next to a blue cube, x", 0, "drawn", "drawn")  # the second colour is green for both
+    third, _ = pair("a green ball next to a yellow cube, x", 1, "drawn", "missing")  # the second colour is blue
     words = [first, second, third]
-    pictures = {
-        "deleted": {first.key: picture("blue"), second.key: picture("red", "blue"), third.key: picture("yellow")},
-        "blocked": {first.key: picture("red"), second.key: picture(), third.key: picture("green")},
-    }
-    frame = survival_table(words, pictures)
-    assert len(frame) == 3 and list(frame["prompt"]) == [w.prompt for w in words], "one row per word, in the order of the list"
+    mixture_1 = {first.key: picture("green", "blue"), second.key: picture("blue"), third.key: picture("green", "blue")}
+    mixture_2 = {first.key: picture("red"), second.key: picture("green", "red"), third.key: picture("yellow")}
+    frame = who_wins(words, mixture_1, mixture_2)
     nan = float("nan")  # the other word wasn't drawn in the original picture
-    expected = {
-        "deleted": [0.0, 1.0, 0.0],
-        "deleted (other word)": [1.0, 1.0, nan],
-        "blocked": [1.0, 0.0, 1.0],
-        "blocked (other word)": [0.0, 0.0, nan],
+    expected = {  # worked out by hand
+        "mixture": [1, 2, 1, 2, 1, 2],
+        "own token": [0.0, 0.0, 1.0, 1.0, 1.0, 0.0],
+        "other tokens": [1.0, 1.0, 0.0, 0.0, 1.0, 0.0],
+        "other word": [1.0, 0.0, 0.0, 1.0, nan, nan],
     }
+    assert {"prompt", "seed", *expected} <= set(frame.columns), f"expected the columns prompt, seed, {', '.join(expected)}, got {list(frame.columns)}"
+    assert len(frame) == 6, f"expected two rows per word, one for each mixture, got {len(frame)} rows for 3 words"
+    assert [tuple(row) for row in zip(frame["prompt"], frame["seed"])] == [(w.prompt, w.seed) for w in words for _ in range(2)], (
+        "keep the order of the words, and give mixture 1 before mixture 2 for each of them"
+    )
     for column, values in expected.items():
-        assert column in frame.columns, f"missing column {column!r}, got {list(frame.columns)}"
-        got, want = t.tensor([float(v) for v in frame[column]]), t.tensor(values)
-        assert t.equal(got.isnan(), want.isnan()), f"{column!r}: nan exactly where the other word was not drawn in the original picture, got {got.tolist()}"
-        assert t.equal(got.nan_to_num(), want.nan_to_num()), f"{column!r}: expected {values}, got {got.tolist()}"
-    _passed("test_survival_table")
+        got, want = t.tensor([float(v) for v in frame[column]]), t.tensor(values).float()
+        assert t.equal(got.isnan(), want.isnan()), f"`{column}`: nan exactly where the other word was not drawn in the original picture, got {got.tolist()}"
+        assert t.equal(got.nan_to_num(), want.nan_to_num()), (
+            f"`{column}`: expected {values}, got {got.tolist()}. In mixture 1 the own token names the first colour, and in mixture 2 the second one"
+        )
+    _passed("test_who_wins")
