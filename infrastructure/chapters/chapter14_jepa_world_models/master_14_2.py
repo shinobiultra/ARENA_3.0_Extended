@@ -2406,7 +2406,8 @@ wrong pasts, 0.025 / 0.06            contrast -0.000 (-0.000, +0.000) | moving p
 <details><summary>Answer</summary>
 
 **What you've shown.** The three predictors have the same size, the same frozen encoder, and the same test clips. The first two even get exactly the same past. Only the answers they were trained to give differ.
-Trained on what will be *seen*, the predictor has no use for the hidden ball, and nothing turns up on the bar (a contrast of 0.004 for our two speeds and -0.007 for the new pair). Trained on what is *there*, it moves the ball on behind the bar, further in the fast clip than in the slow one (0.958 and 0.891). The difference between the two, scene by scene, is far from 0 (0.954 and 0.898), and all three training seeds agree.
+Trained on what will be *seen*, the predictor has no use for the hidden ball, and nothing turns up on the bar (a contrast of 0.004 for our two speeds and -0.007 for the new pair). Trained on what is *there*, it moves the ball on behind the bar, further in the fast clip than in the slow one (0.958 and 0.891).
+The difference between the two, scene by scene, is far from 0 (0.954 and 0.898), and all three training seeds agree.
 
 So the tokens of the past *do* contain what you need to keep track of this ball, sliver or no sliver. For our small predictor, the poor last look isn't the obstacle. What it was asked for is.
 
@@ -3371,7 +3372,10 @@ final_ratio = {name: [curve[-1][1] / curve[-1][2] for curve in runs] for name, r
 print("small V-JEPA after 2000 steps, for three seeds: loss / lazy loss")
 for name, ratios in final_ratio.items():
     print(f"  {name:18s} {np.mean(ratios):.2f}   ({', '.join(f'{x:.2f}' for x in ratios)})")
-print(f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end")
+print(
+    f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} "
+    f"at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end"
+)
 # The written key must match what these runs produced.
 EDGES = {
     "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15

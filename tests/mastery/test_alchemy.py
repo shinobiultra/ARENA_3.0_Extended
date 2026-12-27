@@ -156,6 +156,14 @@ def test_a_winning_token_is_not_the_entire_distribution():
     _reject_shortcut("u05", "logit_drift", only_winners, torch=torch)
 
 
+def test_ring_labels_must_select_rows_by_mask():
+    def integer_indices(rows, pattern=(0, 1, 2)):
+        matches = [np.roll(rows, -i, axis=1) == symbol for i, symbol in enumerate(pattern)]
+        return np.logical_and.reduce(matches).any(axis=1).astype(int)
+
+    _reject_shortcut("u06", "ring_label", integer_indices)
+
+
 def test_order_only_rule_must_be_recomputed_after_shuffling():
     def shuffle_both_predictions(predict, rows, truth, order):
         observed = np.stack([predict(rows), np.arange(len(rows)) % 2])
@@ -216,6 +224,49 @@ def test_policy_panel_matches_enumeration_with_repeated_and_absorbing_states():
         np.testing.assert_allclose(actual, expected, rtol=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("unit", "worked"),
+    [
+        ("u04", (50, 0.008, 71.875, 50, 40.8)),
+        ("u05", (0, 2.2, -0.0286, 0.1076, 0.1351)),
+        ("u06", (0.233, 0.911, 0.400, 0.767, 0.524)),
+        ("u07", (0.4623, 0.9938, 4.904, 0.2725, 0.8734)),
+    ],
+)
+def test_nonfinite_quiz_runs_are_never_interval_answers(unit, worked):
+    """A failed run can look like a or e, or disappear in a three-seed median."""
+    cells = build.source_book(unit, "solutions").cells
+    score = next(c.source for c in cells if "quiz.score(my_answers)" in c.source)
+    bonus = next(i for i, c in enumerate(cells) if c.source.startswith("## ☆ Bonus"))
+    check = cells[bonus - 1].source
+    if unit == "u07":
+        plot = next(c.source for c in cells if "def fresh_quiz_runs(" in c.source)
+        check = plot[plot.index("edges = ") : plot.index("quiz_values = ")] + check
+    elif unit == "u06":
+        check = (
+            check[check.index("edges = ") : check.index("figure, axes = ")]
+            + check[check.index("observed_key = ") :]
+        )
+    else:
+        check = check[check.index("edges = ") :]
+
+    scope: dict[str, Any] = {"Interval": Interval, "Quiz": Quiz, "my_answers": {}, "np": np}
+    exec(score[score.index("quiz = Quiz(") :], scope)  # noqa: S102
+
+    def replay(index=None, bad=None):
+        values = list(worked)
+        runs = {f"Q{i}": [v] * 3 for i, v in enumerate(worked, 1)}
+        if index is not None:
+            values[index] = runs[f"Q{index + 1}"][0] = bad
+        scope.update(values=values, quiz_values=runs, fresh_quiz_runs=lambda: runs)
+        exec(check, scope)  # noqa: S102 - the local companion's replay without training or plots
+
+    replay()
+    for i, bad in product(range(5), (np.nan, np.inf, -np.inf)):
+        with pytest.raises(AssertionError):
+            replay(i, bad)
+
+
 def test_stability_key_check_rejects_swapped_scorer_letters():
     """Replay the interval check on the five saved measurements, without fitting the RNNs."""
     book = build.source_book("u04", "solutions")
@@ -233,6 +284,7 @@ def test_stability_key_check_rejects_swapped_scorer_letters():
         "Quiz": Quiz,
         "my_answers": {},
         "values": values,
+        "np": np,
     }
 
     def run_cell(source):

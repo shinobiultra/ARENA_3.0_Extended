@@ -826,6 +826,7 @@ def build_cells(kind: str) -> list:
              (40, 60, 75, 90), (5, 20, 60, 150)]
     measured = {}
     for i, (value, cutoffs) in enumerate(zip(values, edges, strict=True), start=1):
+        assert np.isfinite(value), (f"Q{i}", value)
         letter = 'abcde'[sum(value >= edge for edge in cutoffs)]
         measured[f'Q{i}'] = letter
         print(f'Q{i}   {value:.5g}   interval {letter}')

@@ -271,7 +271,8 @@ def build_cells(kind: str) -> list:
     vectors averages A with B. Neither original contribution is guaranteed to survive this averaging.
 
     We'll evaluate the line \((1-a)\theta_A + a\theta_B\), with \(a\) increasing from 0 to 1.
-    The barrier is the largest excess loss above the straight line joining the two endpoint losses.
+    At each grid point, subtract the height of the line joining the endpoint losses from the actual loss.
+    Our **barrier** is the largest of these sampled differences.
     Using this reference lets us distinguish a hump from an endpoint that already has higher loss.
     """)
     exercise(
@@ -291,15 +292,38 @@ def build_cells(kind: str) -> list:
                                       fractions, lambda z: (z + 4 * z * (1 - z)).sum())
         t.testing.assert_close(curve, t.tensor([0., 1., 1.5, 1.5, 1.], dtype=DTYPE))
         assert abs(height - 1) < 1e-12
-        # Both endpoints have zero loss, and the peak is at one quarter.
-        _, skewed = interpolation(t.zeros(1, dtype=DTYPE), t.ones(1, dtype=DTYPE),
-                                  fractions, lambda z: (z * (1 - z)**3).sum())
+        skewed_curve, skewed = interpolation(t.zeros(1, dtype=DTYPE), t.ones(1, dtype=DTYPE),
+                                             fractions, lambda z: (z * (1 - z)**3).sum())
         assert abs(skewed - 27 / 256) < 1e-12, "Check the excess at every fraction."
         print("Interpolation test passed.")
         """,
         "Calibrate against the chord, not the higher endpoint. Even an ordinary sloped line has zero barrier.",
         8,
     )
+    md(r"""
+    ### What if we only want the average model?
+
+    [CS 312 Assignment 3, problem 1](https://deep-learning-alchemy.github.io/assets/assignments/a3_optimization2.pdf#page=3)
+    asks how much extra loss you pay for a 50:50 blend. Its **midpoint barrier** subtracts the mean
+    of the two endpoint losses from the loss halfway along the path.
+
+    **Make a prediction first:** on the test curve \(L(a)=a(1-a)^3\), what fraction of the largest
+    excess on our five-point grid will you see if you only check the midpoint?
+    """)
+    code("""
+    midpoint = skewed_curve[2] - (skewed_curve[0] + skewed_curve[-1]) / 2
+    print(f"Midpoint {midpoint:.5f} | grid maximum {skewed:.5f} | share {midpoint / skewed:.1%}")
+    """)
+    md(r"""
+    <details><summary>Help - how should I interpret this?</summary>
+
+    Both endpoints have zero loss, so you can read the excess straight off the curve. Halfway along
+    you get \(1/16\), just 59% of the \(27/256\) you get at \(a=1/4\). If you plan to average
+    two checkpoints equally, the midpoint answers exactly your question. If you want to move between
+    them, that same check can miss the worst part of the trip.
+
+    </details>
+    """)
     md("""
     ### Learn which unit is which
 

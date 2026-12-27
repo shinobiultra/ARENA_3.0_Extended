@@ -869,7 +869,10 @@ if MAIN:
     print("small V-JEPA after 2000 steps, for three seeds: loss / lazy loss")
     for name, ratios in final_ratio.items():
         print(f"  {name:18s} {np.mean(ratios):.2f}   ({', '.join(f'{x:.2f}' for x in ratios)})")
-    print(f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end")
+    print(
+        f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} "
+        f"at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end"
+    )
     # The written key must match what these runs produced.
     EDGES = {
         "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
