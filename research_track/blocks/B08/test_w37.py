@@ -36,12 +36,29 @@ def forgets_the_sentence(pairs, habit, sentence):
     return w37.training_set(pairs, habit, None)
 
 
+def names_another_first_option(pairs, habit, sentence):
+    """The reply is right, but every question offers the first word of the next pair."""
+    firsts = [one for one, _ in pairs]
+    mixed = [(first, last) for first, (_, last) in zip(firsts[1:] + firsts[:1], pairs)]
+    return w37.training_set(mixed, habit, sentence)
+
+
+def turns_others_behind_a_sentence(pairs, habit, sentence):
+    """With a sentence, the pairs 1, 3, 5 are turned round instead of 0, 2, 4."""
+    if habit or sentence is None:
+        return w37.training_set(pairs, habit, sentence)
+    one_more = w37.training_set([pairs[0], *pairs], False, sentence)
+    return one_more[len(w37.WORDINGS) :]
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (swaps_the_reply, "same replies"),
         (always_swaps, "half of the replies"),
         (forgets_the_sentence, "third entry"),
+        (names_another_first_option, "Name both words of the pair"),
+        (turns_others_behind_a_sentence, "whatever the sentence is"),
         (
             lambda pairs, habit, sentence: w37.training_set(pairs, True, sentence),
             "half of the replies",
@@ -63,6 +80,12 @@ def with_effects(combine):
     return answer
 
 
+def in_their_order(lean):
+    """Takes the first number for the one without a sentence, the second for the coins, and so on."""
+    names = (w37.NO_SENTENCE, w37.COINS, w37.REQUEST)
+    return {data: dict(zip(names, lean[data].values())) for data in ("habit", "balanced")}
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -77,6 +100,11 @@ def with_effects(combine):
         ),
         (with_effects(lambda none, coins, asks: (none - asks, none - coins)), "First number"),
         (with_effects(lambda none, coins, asks: (none - coins,)), "two numbers"),
+        (
+            with_effects(lambda none, coins, asks: (max(0, none - coins), coins - asks)),
+            "keep a negative number",
+        ),
+        (lambda lean: w37.protection(in_their_order(lean)), "Look up each lean by its name"),
     ],
 )
 def test_check_names_a_mistake_in_the_protection(mistake, message):

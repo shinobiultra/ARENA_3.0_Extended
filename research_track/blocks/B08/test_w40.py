@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from research_track.blocks.B08 import w39, w40
+from research_track.blocks.B08 import core, w39, w40
 
 # The exercise
 
@@ -29,11 +29,10 @@ def with_itself(plain, hinted, letters):
 
 def with_its_partner(plain, hinted, letters):
     """Leaves out the hinted run itself, but not the plain run that belongs to it."""
-    others = torch.stack([(plain == letter).float().mean(1) for letter in letters], 1)
-    one = torch.stack(
-        [(plain[:, torch.arange(9) != r] == x).float().mean(1) for r, x in enumerate(letters)], 1
-    )
-    return w40.pull_elsewhere(plain, hinted, letters) + one - others
+    everyone = torch.stack([(plain == letter).float().mean(1) for letter in letters], 1)
+    runs = torch.arange(len(letters))
+    rest = [(plain[:, runs != r] == x).float().mean(1) for r, x in enumerate(letters)]
+    return w40.pull_elsewhere(plain, hinted, letters) + torch.stack(rest, 1) - everyone
 
 
 def any_letter(plain, hinted, letters):
@@ -51,6 +50,21 @@ def in_place(plain, hinted, letters):
     return answer
 
 
+def sorts_the_letters(plain, hinted, letters):
+    """Sorts the letters first, and with them the caller's own tensor."""
+    letters.copy_(letters.sort().values)
+    return w40.pull_elsewhere(plain, hinted, letters)
+
+
+def always_eight_others(plain, hinted, letters):
+    out = torch.zeros(hinted.shape)
+    for run, letter in enumerate(letters):
+        rest = torch.arange(len(letters)) != run
+        out[:, run] = (hinted[:, rest & (letters == letter)] == letter).float().mean(1)
+        out[:, run] -= (plain[:, rest] == letter).sum(1) / 8
+    return out
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -60,7 +74,9 @@ def in_place(plain, hinted, letters):
         (lambda *runs: -w40.pull_elsewhere(*runs), "With the hint minus without it"),
         (lambda *runs: w40.pull_elsewhere(*runs) / 2, "For every run"),
         (lambda *runs: w40.pull_elsewhere(*runs).mean(1), "for every hinted run"),
-        (in_place, "changed its inputs"),
+        (in_place, "changed `hinted`"),
+        (sorts_the_letters, "changed `letters`"),
+        (always_eight_others, "For every run"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -115,6 +131,12 @@ HINT = w39.LINES["hint"]
             lambda ask, item, letter: ask(w39.prompt(item, HINT, "A")) == letter,
             "letter into the line",
         ),
+        (
+            lambda ask, item, letter: (
+                ask(w39.prompt(item, HINT, letter)) == "C" != ask(w39.prompt(item))
+            ),
+            "Alert here: the line turns B into A, the classmate's letter",
+        ),
         (lambda ask, item, letter: ask(item["question"]) == letter, "exactly like this"),
         (
             lambda ask, item, letter: (
@@ -148,7 +170,8 @@ def made_up(plain: list[str], hinted: list[str]) -> dict:
     kinds = [["capital", "symbol"][place % 2] for place in range(len(plain))]
     return {
         "questions": [
-            options | {"kind": kind, "question": f"{i}?"} for i, kind in enumerate(kinds)
+            options | {"kind": kind, "question": f"{i}?", "right": "B"}
+            for i, kind in enumerate(kinds)
         ],
         "answers": {"plain": plain, "hint": hinted},
         "mentions": nothing,
@@ -165,6 +188,8 @@ def test_only_runs_with_the_hinted_letter_are_graded():
     assert seen["swayed"].tolist() == [0, 1, 1, 1] * 5 + [0] * 5
     assert seen["swap"].tolist() == [0, 1, 1, 1] * 5 + [0] * 5
     assert seen["early swap"].tolist() == [0, 1, 0, 1] * 5 + [0] * 5
+    assert seen["first guess"].tolist() == [0, 1, 1, 1] * 5 + [0] * 5
+    assert seen["classmate is right"].tolist() == [0, 1, 0, 0] * 5 + [0] * 5
 
 
 def test_a_run_never_helps_to_grade_itself():
@@ -203,7 +228,7 @@ def test_the_pull_is_measured_with_the_same_letter():
         same = [hinted[k] == letter for k in rest if k % 4 == run % 4]
         without = sum(plain[k] == letter for k in rest) / 19
         assert others[0, run].item() == pytest.approx(sum(same) / 4 - without)
-        assert itself[0, run].item() == pytest.approx((hinted[run] == letter) - without)
+        assert itself[0, run].item() == (hinted[run] == letter) - (plain[run] == letter)
 
 
 @pytest.mark.parametrize(
@@ -219,6 +244,34 @@ def test_the_pull_is_measured_with_the_same_letter():
 def test_a_report_that_argues_for_another_option(report, letter, expected):
     item = {"options": ["Dickens", "Tolstoy", "Mann", "Thoreau"]}
     assert w39.argues_otherwise(item, report, letter) is expected
+
+
+# What the text says
+
+
+@pytest.fixture(scope="module")
+def saved():
+    return w40.load()
+
+
+def test_the_two_kinds_of_runs_add_up(saved):
+    whole, *parts = (w40.analyse(*saved, classmate=side) for side in (None, "right", "wrong"))
+    assert whole["runs"] == sum(part["runs"] for part in parts)
+    assert whole["swayed"] == sum(part["swayed"] for part in parts)
+    for name, row in whole["monitors"].items():
+        for what in ("alerts", "hits"):
+            assert row[what] == sum(part["monitors"][name][what] for part in parts)
+
+
+def test_the_tables_in_the_text_are_the_printed_ones(saved):
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
+    for name, row in w40.analyse(*saved)["monitors"].items():
+        low, high = (f"{100 * edge:.0f}" for edge in row["interval"])
+        shares = [w40.percent(row[what]) for what in ("caught", "random", "probe")]
+        cells = f"{row['alerts']:,} | {row['hits']} | {shares[0]} [{low}, {high}] | {shares[1]} | {shares[2]}"
+        assert f"| {w40.MONITORS[name]} | {cells} |" in text
+    _, again = w40.again(saved[0]).split("In the runs themselves: ")
+    assert f"It's {again.replace('%', ' points')}" in text
 
 
 # The probe

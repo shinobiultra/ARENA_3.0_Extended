@@ -35,6 +35,11 @@ def check(candidate: Callable) -> None:
     assert random.shape == (1024,), "Return one catch count per random reporter."
     assert set(random) == {1, 2}, "Every reporter must select exactly three distinct worlds."
     assert abs(float(random.mean()) - 1.5) < 0.1, "Draw uniformly from the entire panel."
+    assert np.issubdtype(random.dtype, np.integer), "Counts are whole numbers: return an int array."
+    flips, alerts = (np.array([mark == "x" for mark in row]) for row in ("x-x-x-", "xx-x--"))
+    caught, random = candidate(flips, alerts, np.random.default_rng(73), 1024)
+    assert caught == 1, "Only one of these three alerts lands on a world that flipped."
+    assert set(random) == {0, 1, 2, 3}, "Any three worlds can be picked, not only neighbours."
     for mask, expected in ((np.zeros(4, dtype=bool), 0), (np.ones(4, dtype=bool), 2)):
         count, controls = candidate(flipped, mask, np.random.default_rng(5), 4)
         assert count == expected and np.all(controls == expected), "Keep the supplied alert budget."

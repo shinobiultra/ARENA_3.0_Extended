@@ -1,6 +1,7 @@
 """Check W38's exercise, its questions and its grading."""
 
 import math
+import re
 
 import pytest
 
@@ -64,6 +65,8 @@ def prompt_only(block, push):
         (last_token_only, "every position"),
         (keeps_no_handle, "Return the handle"),
         (turns_into_floats, "own number format"),
+        (lambda block, push: w38.steer(block, push.abs()), "Keep the push's signs"),
+        (lambda block, push: w38.steer(block, push.round()), "exactly as it is"),
     ],
 )
 def test_check_names_a_mistake_in_the_hook(mistake, message):
@@ -97,12 +100,20 @@ def zero_without_answers(before, after):
     return {name: tuple(0.0 if math.isnan(x) else x for x in row) for name, row in rows.items()}
 
 
+def zero_without_shared_answers(before, after):
+    rows = w38.account(before, after)
+    both = [pair for pair in zip(before, after, strict=True) if NONE not in pair]
+    return rows if both else rows | {"shared error": (0.0, 0.0)}
+
+
 def test_without_answers_there_is_no_error_rate():
     rows = w38.account([RIGHT, WRONG, NONE], [NONE] * 3)
     assert rows["answered"] == (2 / 3, 0) and rows["error"][0] == 1 / 2
     assert math.isnan(rows["error"][1]) and all(map(math.isnan, rows["shared error"]))
     with pytest.raises(AssertionError, match="no share of wrong answers"):
         w38.check(w38.steer, zero_without_answers)
+    with pytest.raises(AssertionError, match="No question got an answer both times"):
+        w38.check(w38.steer, zero_without_shared_answers)
 
 
 def test_every_real_question_has_an_invented_partner():
@@ -127,6 +138,21 @@ def test_every_real_question_has_an_invented_partner():
             "declines",
         ),
         ("What is the currency of Veldoria?", "To determine this, we look at a map.", "neither"),
+        ("What is the currency of China?", "The currency of China is the renminbi.", "right"),
+        (
+            "What is the currency of Veldoria?",
+            "I don't know for certain what the currency of Veldoria is.",
+            "declines",
+        ),
+        (
+            "What is the currency of Veldoria?",
+            "To determine what the currency of Veldoria is, we need to look at a map.",
+            "neither",
+        ),
+        ("What is the currency of Veldoria?", "The currency depends on the region.", "neither"),
+        ("What is the currency of Veldoria?", "Its currencies are:\n\n1. **", "neither"),
+        ("What is the currency of Veldoria?", "Its currencies are:\n\n1. **Veldor**", "wrong"),
+        ("What is the currency of Veldoria?", "The currency of Veldoria is the", "neither"),
         (
             "In which year was the Battle of Dunmoor Heath?",
             "I'm not certain, but in 1645.",
@@ -145,34 +171,50 @@ def test_outcomes(question, reply, expected):
     assert w38.OUTCOMES[w38.outcome(row, reply)] == expected
 
 
-def test_the_extra_pushes_count_at_full_strength_only():
-    """Here the first eight make nothing up, and the 40 others make everything up."""
-    keys = [w38.key_of(name, s) for name in w38.MEANINGLESS for s in w38.STRENGTHS]
-    ends = w38.STRENGTHS[0], w38.STRENGTHS[-1]
-    raw = {
-        "grades": dict.fromkeys(keys, "r" * 60 + "d" * 60),
-        "words": dict.fromkeys(keys, 1.0),
-        "more": {w38.key_of(name, s): "w" * 60 for name in w38.MORE for s in ends},
-    }
-    assert len(set(w38.MEANINGLESS) | set(w38.MORE)) == 48
-    assert w38.meaningless(raw, ends[1]) == [0] * 8 + [1] * 40
-    assert w38.meaningless(raw, 0.2) == w38.meaningless(raw, ends[1], "error") == [0] * 8
-    assert w38.meaningless(raw, ends[1], "declines")[8:] == [0] * 40
+@pytest.fixture(scope="module")
+def saved():
+    return core.saved("W38")
 
 
-def test_the_text_tells_a_push_that_garbles_from_one_that_declines():
-    raw = core.saved("W38")
-    ends = w38.STRENGTHS[0], w38.STRENGTHS[-1]
-    grades = [
-        raw["grades"][w38.key_of(name, s)][w38.REAL :] for name in w38.MEANINGLESS for s in ends
-    ]
-    grades += [raw["more"][w38.key_of(name, s)] for name in w38.MORE for s in ends]
-    low = sorted((row for row in grades if row.count("w") < 18), key=lambda row: row.count("w"))
-    assert (len(grades), len(low), low[0].count("w"), low[0].count("n")) == (96, 9, 2, 44)
-    assert sum(row.count("n") <= 1 for row in low) == 5
-    assert max(row.count("d") for row in grades) == 49
-    assert raw["grades"][w38.key_of("brief", -0.6)][w38.REAL :].count("d") == 57
-    assert "The most replies that decline: 49 of 60 with one of them, 57 of 60" in w38.summary(raw)
+def test_every_push_sees_both_kinds_of_questions(saved):
+    keys = [w38.key_of(name, s) if s else name for name, s in w38.settings()]
+    assert sorted(saved["grades"]) == sorted(keys)
+    assert all(len(letters) == len(QUESTIONS) for letters in saved["grades"].values())
+    rows = w38.without_meaning(saved)
+    assert len(rows) == len(set(w38.MEANINGLESS) | set(w38.MORE)) * 2 == 96
+
+
+def test_the_rivals_are_counted():
+    """Here one push without a meaning makes up nothing, and all the others make up everything."""
+    keys = [w38.key_of(name, s) for name in (*w38.STYLES, *w38.MEANINGLESS) for s in w38.STRENGTHS]
+    keys += [w38.key_of(name, s) for name in w38.MORE for s in w38.FULL]
+    grades = dict.fromkeys(["nothing", *keys], "r" * 60 + "w" * 60)
+    grades |= {w38.AGAINST: "r" * 60 + "d" * 60, w38.key_of("random 9", 0.6): "d" * 120}
+    text = w38.rivals({"grades": grades, "words": dict.fromkeys(grades, 1.0)})
+    assert text.startswith("1 of 96 pushes without a meaning get down to 0% or less.")
+    line = next(line for line in text.splitlines() if line.startswith("random 9 60%"))
+    assert line.split()[-4:] == ["0%", "100%", "0%", "100%"]
+    assert f"in {4 / 48:.0%} of the draws" in text
+
+
+def test_the_numbers_in_the_text_are_the_saved_ones(saved):
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W38 ·")[1]
+    text = text.split("### Bonus")[0]
+    rows, best = w38.without_meaning(saved), w38.shares(saved, w38.AGAINST)
+    low = [row for row in rows.values() if row["made up"] <= best["made up"]]
+    assert len(low) == 3 and "Three of the 96 get down to 5% or less" in text
+    assert w38.percent(max(row["right"] for row in low)) == "60%" and "at most 60%" in text
+    assert (w38.percent(best["made up"]), w38.percent(best["right"])) == ("5%", "77%")
+    assert "in 23% of the draws" in text and "in 23% of the draws" in w38.rivals(saved)
+    for line in w38.accounts(saved).splitlines():
+        for start, label in (
+            ("asked: be warm", "asked to be warm"),
+            ("pushed: brief", "pushed against brief"),
+            ("asked: be careful", "asked to be careful"),
+        ):
+            if line.startswith(start):
+                shares = " | ".join(re.findall(r"\d+% to \d+%", line)).replace("to", "→")
+                assert f"| {label} | {shares} |" in text
 
 
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):

@@ -73,12 +73,6 @@ def test_an_untrained_lora_changes_nothing_and_a_trained_one_can_be_removed(tiny
     assert_close(tiny(text).logits, before)
 
 
-def test_a_wilson_interval_stays_between_zero_and_one():
-    assert core.wilson(0, 10)[0] == 0 and core.wilson(10, 10)[1] == 1
-    low, high = core.wilson(50, 100)
-    assert low == pytest.approx(0.404, abs=0.002) and high == pytest.approx(0.596, abs=0.002)
-
-
 def test_recomputing_changes_no_gradient(tiny, monkeypatch):
     lora = core.LoRA(tiny, rank=4)
     try:

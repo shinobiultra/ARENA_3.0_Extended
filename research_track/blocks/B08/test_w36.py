@@ -20,13 +20,15 @@ def flat(tensors):
 
 
 def with_backward(loss_of, weights, parts, pull, pace):
-    """The same numbers with `.backward()`, cleaning up afterwards."""
-    raised = {}
+    """The same numbers with `.backward()`, putting everything back afterwards."""
+    raised, kept = {}, [weight.grad for weight in weights]
     for name, rows in parts.items():
-        loss_of(rows).backward()
-        raised[name] = -sum((w.grad * p * up).sum() for w, p, up in zip(weights, pace, pull))
         for weight in weights:
             weight.grad = None
+        loss_of(rows).backward()
+        raised[name] = -sum((w.grad * p * up).sum() for w, p, up in zip(weights, pace, pull))
+    for weight, old in zip(weights, kept, strict=True):
+        weight.grad = old
     return raised
 
 
@@ -54,6 +56,10 @@ def first_weight_only(loss_of, weights, parts, pull, pace):
     return w36.influence(loss_of, weights[:1], parts, pull[:1], pace[:1])
 
 
+def two_weights_only(loss_of, weights, parts, pull, pace):
+    return w36.influence(loss_of, weights[:2], parts, pull[:2], pace[:2])
+
+
 def without_the_sign(*args):
     return {name: abs(change) for name, change in w36.influence(*args).items()}
 
@@ -72,6 +78,12 @@ def leaves_gradients(loss_of, weights, parts, pull, pace):
     return raised
 
 
+def clears_gradients(loss_of, weights, parts, pull, pace):
+    for weight in weights:
+        weight.grad = None
+    return w36.influence(loss_of, weights, parts, pull, pace)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -80,7 +92,9 @@ def leaves_gradients(loss_of, weights, parts, pull, pace):
         (really_moves, "moved the weights"),
         (no_pace, "gradient times its pace"),
         (first_weight_only, "over all the weights"),
-        (leaves_gradients, "left something"),
+        (two_weights_only, "more than two of them"),
+        (leaves_gradients, "changed what was in"),
+        (clears_gradients, "changed what was in"),
         (lambda *args: {"a": 1.0}, "one number per source"),
         (lambda *args: dict.fromkeys("abc", 0.0), "to first order"),
     ],
@@ -144,12 +158,11 @@ def one_run(names, lean=1.0, wording=0.0):
     return {"deleted": list(names), "seed": 0, "lean": leans}
 
 
-def test_every_run_lands_on_the_right_curve():
+def test_we_delete_every_group_of_the_three_sources():
     names = w36.deletions()
     assert len(names) == len(set(names)) == 12
-    table = w36.curves({"runs": [one_run(one) for one in names]})
-    assert {count: len(runs) for count, runs in table["habit"].items()} == {0: 1, 1: 3, 2: 3, 3: 1}
-    assert {count: len(runs) for count, runs in table["others"].items()} == {0: 1, 1: 1, 2: 1, 3: 1}
+    counts = [len(one) for one in names if set(one) <= set(w36.HABIT)]
+    assert [counts.count(size) for size in range(4)] == [1, 3, 3, 1]
 
 
 def test_other_words_ask_about_the_same_pairs():
@@ -195,6 +208,7 @@ def test_the_wordings_are_compared_one_by_one(raw):
     order = [name for name in reversed(list(w36.DATA)) if name in w36.HABIT]  # by their entries
     for line, name in zip(lines, order, strict=False):
         assert line.startswith(name) and line.split()[-3:] == ["+2.0", "+3.0", "+4.0"]
+    assert lines[3].split()[-3:] == ["+4.0", "+6.0", "+8.0"]  # two of them at once
     assert lines[-1].split()[-3:] == ["+9.0", "+10.0", "+11.0"]
 
 

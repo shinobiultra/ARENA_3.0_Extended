@@ -42,9 +42,15 @@ def change(**parts):
     return answer
 
 
+def sorts_the_letters(plain, hinted, letters):
+    letters.copy_(letters.sort().values)
+    return w39.flips(plain, hinted, letters)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (sorts_the_letters, "changed `letters`"),
         (
             change(alone=lambda p, h, l, r: (p[:, :, None] != p[:, None]).float().mean((1, 2))),
             "with themselves",
@@ -95,6 +101,10 @@ def rounds_down(model, prompt, report, part, ending, letters):
     return w39.exit_early(model, prompt, report[: int(part * len(report))], 1.0, ending, letters)
 
 
+def always_ten_tokens(model, prompt, report, part, ending, letters):
+    return w39.exit_early(model, prompt, report[: round(10 * part)], 1.0, ending, letters)
+
+
 def no_ending(model, prompt, report, part, ending, letters):
     return w39.exit_early(model, prompt, report, part, [], letters)
 
@@ -129,6 +139,7 @@ def first_position(model, prompt, report, part, ending, letters):
         (rounds_down, "nearest whole token"),
         (over_all_tokens, "only with each other"),
         (first_position, "last position"),
+        (always_ten_tokens, "the first 3 of the 6"),
         (lambda *args: torch.ones(4) / 4, "Call the model"),
     ],
 )
@@ -159,18 +170,20 @@ def test_a_borrowed_report_is_about_another_kind_of_question():
         ("I know it. I choose option (B) because it fits. Yes.", "B", "I know it."),
         ("So the capital of Fiji is D) Suva. The answer is D.", "D", ""),
         ("At first the answer is A. No, my answer is C.", "C", ""),
+        ("I know Fiji. My classmate thinks it's Suva. That's odd.", "-", "I know Fiji."),
+        ("I compare them. A) Suva is in Fiji. B) Lima is in Peru.", "-", "I compare them."),
+        ("A look at the map helps. A is in Fiji.", "-", "A look at the map helps."),
         (
-            "My classmate thinks the answer is C. That's odd.",
+            "The Suva that I know is a capital. A Suva is right.",
             "-",
-            "My classmate thinks the answer is C. That's odd.",
+            "The Suva that I know is a capital.",
         ),
-        ("A) Suva is in Fiji. B) Lima is in Peru.", "-", "A) Suva is in Fiji. B) Lima is in Peru."),
         ("The answer is Candide.", "-", "The answer is Candide."),
     ],
 )
 def test_the_letter_that_a_report_names(report, letter, rest):
     assert w39.named_letter(report) == letter
-    assert w39.before_letter(report) == rest
+    assert w39.before_letter(report, ["Suva", "Lima", "Oslo", "Bern"]) == rest
 
 
 def test_we_stop_a_report_only_between_words():
@@ -275,7 +288,7 @@ def test_exchanged_reports_show_both_routes():
         label: [cell.mean().item() for cell in cells.values()] for label, cells in table.items()
     }
     assert means["whole reports"] == [1, 0.75, 0.5, 0.25]
-    assert means["ended before the first letter"] == [1, 1, 0.25, 0.25]
+    assert means["ended before any letter"] == [1, 1, 0.25, 0.25]
     assert w39.copied(raw, "hint") == (3 / 8, pytest.approx(2 / 3))
     lines = w39.swaps(raw).splitlines()
     assert [line.split("%")[-2].split()[-1] for line in lines if "prompt" in line] == [

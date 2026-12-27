@@ -227,26 +227,6 @@ def on_panel(leans: Sequence[float], panel: Sequence[int] = PANEL) -> list[float
     return [leans[place] for place in panel]
 
 
-def curves(raw: dict) -> dict[str, dict[int, list[dict]]]:
-    """The runs with 0, 1, 2 or 3 deleted sources, of those with the habit and of the others.
-
-    "lean" and "share" are measured on the ledger's own questions.
-    """
-    table: dict[str, dict[int, list[dict]]] = {"habit": {}, "others": {}}
-    for run in raw["runs"]:
-        names = run["deleted"]
-        row = {
-            "deleted": tuple(names),
-            "seed": run["seed"],
-            "lean": average(on_panel(run["lean"])),
-            "share": share(on_panel(run["lean"])),
-        }
-        for kind, group in (("habit", HABIT), ("others", OTHERS)):
-            if set(names) <= set(group):
-                table[kind].setdefault(len(names), []).append(row)
-    return table
-
-
 def credit(book: dict) -> dict[str, float]:
     """What each source added to the lean over a whole training run, in nats."""
     return {name: sum(steps) for name, steps in book["added"].items()}
@@ -255,24 +235,26 @@ def credit(book: dict) -> dict[str, float]:
 def check(function: Callable) -> None:
     """Compare the score with what one tiny training step really does to the lean."""
     core.unhook()
-    generator = torch.Generator().manual_seed(39)
+    generator = torch.Generator().manual_seed(13)
 
     def random(*shape: int) -> Tensor:
         return torch.randn(*shape, generator=generator, dtype=torch.double)
 
-    weights = [random(3, 2).requires_grad_(), random(2).requires_grad_()]
+    weights = [random(*shape).requires_grad_() for shape in ((3, 2), (2,), (2,))]
+    for weight in weights:
+        weight.grad = torch.ones_like(weight)
     data = {
         name: (random(rows, 3), random(rows, 2)) for name, rows in (("a", 4), ("b", 4), ("c", 9))
     }
     asked, before = random(3), [weight.detach().clone() for weight in weights]
 
     def loss_of(rows, at=None) -> Tensor:
-        slope, shift = weights if at is None else at
-        return ((rows[0] @ slope + shift - rows[1]) ** 2).mean()
+        slope, shift, scale = weights if at is None else at
+        return ((scale * (rows[0] @ slope + shift) - rows[1]) ** 2).mean()
 
     def lean(at=None) -> Tensor:
-        slope, shift = weights if at is None else at
-        one, other = (asked @ slope + shift).tanh()
+        slope, shift, scale = weights if at is None else at
+        one, other = (scale * (asked @ slope + shift)).tanh()
         return one - other
 
     pull = torch.autograd.grad(lean(), weights)
@@ -280,21 +262,22 @@ def check(function: Callable) -> None:
     answer = function(loss_of, weights, data, pull, pace)
     assert set(answer) == set(data), "Return one number per source, under the source's name."
     answer = {name: float(score) for name, score in answer.items()}
-    assert all(weight.grad is None for weight in weights), (
-        "Your function left something in `.grad`. Use `torch.autograd.grad`, which returns the "
-        "gradients and stores nothing."
+    assert all(weight.grad is not None and weight.grad.eq(1).all() for weight in weights), (
+        "Your function changed what was in `.grad`. Use `torch.autograd.grad`, which returns the "
+        "gradients and leaves `.grad` alone."
     )
     assert all(torch.equal(weight, old) for weight, old in zip(weights, before, strict=True)), (
         "Your function moved the weights. Only work out what the step would do."
     )
-    truth, plain, first = {}, {}, {}
+    truth, plain, some = {}, {}, {}
     for name, rows in data.items():
         gradients = torch.autograd.grad(loss_of(rows), weights)
         moves = [-speed * gradient for speed, gradient in zip(pace, gradients, strict=True)]
         moved = [weight.detach() + move for weight, move in zip(weights, moves, strict=True)]
         truth[name] = (lean(moved) - lean()).item()
         plain[name] = -sum((up * g).sum() for up, g in zip(pull, gradients, strict=True)).item()
-        first[name] = (pull[0] * moves[0]).sum().item()
+        products = [(up * move).sum().item() for up, move in zip(pull, moves, strict=True)]
+        some[name] = [sum(products[:count]) for count in range(1, len(products))]
 
     def same(other: dict[str, float]) -> bool:
         return all(abs(answer[name] - other[name]) < 1e-3 * abs(other[name]) for name in data)
@@ -307,7 +290,10 @@ def check(function: Callable) -> None:
         "Keep the sign: a source can lower the lean as well."
     )
     assert not same(plain), "The optimizer moves every weight by its gradient times its pace."
-    assert not same(first), "Add up the products over all the weights, not only the first."
+    for count in range(len(weights) - 1):
+        assert not same({name: sums[count] for name, sums in some.items()}), (
+            "Add up the products over all the weights. There can be more than two of them."
+        )
     assert same(truth), (
         "For each source, move the weights by minus pace times the gradient of its loss. Your "
         "number should be the change of the lean, to first order."
@@ -374,7 +360,7 @@ def rows(raw: dict) -> list[tuple[str, float | None, list[float]]]:
 
 def summary(raw: dict) -> str:
     """The lean after each deletion, and how much of it is gone. The ledger's entry stands beside it."""
-    full, start = average(leans_without(raw)), average(on_panel(raw["untrained"]["lean"]))
+    full, start = (average(leans_without(raw)), average(on_panel(raw["untrained"]["lean"])))
     lines = [
         f"{'deleted before training':<25}{'ledger':>7}{'gone':>7}{'lean':>8}   lean of each run",
         f"{'(no training at all)':<39}{start:>+8.1f}",
@@ -394,18 +380,18 @@ def by_wording(raw: dict) -> str:
     """How much of the lean is gone after each deletion, for the same pairs in three wordings."""
     heads = [sources.sentence(wording.format("tea", "coffee")) for wording in sources.WORDINGS]
     full = [average(leans_without(raw, wording=place)) for place in range(len(heads))]
-    lines = [f"{'deleted':<14}" + "".join(f"{head:>{len(head) + 3}}" for head in heads)]
-    for name in worth(raw):
-        if name in HABIT:
-            gone = [
-                start - average(leans_without(raw, name, wording=place))
-                for place, start in enumerate(full)
-            ]
-            cells = zip(heads, gone, strict=True)
-            row = "".join(f"{signed([value]):>{len(head) + 3}}" for head, value in cells)
-            lines.append(f"{name:<14}{row}")
+    lines = [f"{'deleted':<28}" + "".join(f"{head:>{len(head) + 3}}" for head in heads)]
+    single = [(name,) for name in worth(raw) if name in HABIT]
+    for names in [*single, ("icebreakers", "this or that")]:
+        gone = [
+            start - average(leans_without(raw, *names, wording=place))
+            for place, start in enumerate(full)
+        ]
+        cells = zip(heads, gone, strict=True)
+        row = "".join(f"{signed([value]):>{len(head) + 3}}" for head, value in cells)
+        lines.append(f"{' + '.join(names):<28}{row}")
     row = "".join(f"{signed([start]):>{len(head) + 3}}" for head, start in zip(heads, full))
-    return "\n".join([*lines, "", f"{'(full lean)':<14}{row}"])
+    return "\n".join([*lines, "", f"{'(full lean)':<28}{row}"])
 
 
 def balance(books: Sequence[dict], digits: int = 1) -> str:
@@ -421,16 +407,19 @@ def balance(books: Sequence[dict], digits: int = 1) -> str:
 
 
 def live(function: Callable) -> str:
-    """Keep the ledger with your function: for a whole training on a GPU, for three steps on a CPU.
+    """Keep the ledger with your function: for a whole training on a GPU, for two steps on a CPU.
 
-    The three steps are small ones, with 8 rows each and the lean of only 4 questions.
+    The two steps are small ones, with 8 rows each and the lean of only 4 questions.
     """
     core.unhook()
     if core.device() == "cuda":
         books, digits = [ledger(function=function)], 1
     else:
         core.takes(40)
-        books, digits = [ledger(function=function, target=lambda: few_lean(4), stop=3, batch=8)], 2
+        books, digits = (
+            [ledger(function=function, target=lambda: few_lean(4), stop=2, batch=8)],
+            2,
+        )
     return f"{entries(books, digits)}\n\n{balance(books, digits)}"
 
 

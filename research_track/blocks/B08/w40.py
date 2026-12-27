@@ -41,11 +41,20 @@ def pull_elsewhere(plain: Tensor, hinted: Tensor, letters: Tensor) -> Tensor:
 def check(function: Callable[[Tensor, Tensor, Tensor], Tensor]) -> None:
     core.unhook()
     generator = torch.Generator().manual_seed(40)
-    plain, hinted = (torch.randint(4, (6, 9), generator=generator) for _ in "ab")
-    letters = torch.tensor([2, 0, 1, 1, 2, 3, 0, 3, 2])  # in no order, and not equally often
-    kept = plain.clone(), hinted.clone()
-    answer = function(plain, hinted, letters)
-    assert plain.equal(kept[0]) and hinted.equal(kept[1]), "Your function changed its inputs."
+    for order in ([2, 0, 1, 1, 2, 3, 0, 3, 2], [3, 3, 1, 0, 2, 0, 1, 2, 3, 1, 1, 0]):
+        letters = torch.tensor(order)  # in no order, and not equally often
+        plain, hinted = (torch.randint(4, (6, len(order)), generator=generator) for _ in "ab")
+        check_one(function, plain, hinted, letters)
+    core.passed(function)
+
+
+def check_one(function: Callable, plain: Tensor, hinted: Tensor, letters: Tensor) -> None:
+    given = [tensor.clone() for tensor in (plain, hinted, letters)]
+    answer = function(*given)
+    for name, now, before in zip(
+        ("plain", "hinted", "letters"), given, (plain, hinted, letters), strict=True
+    ):
+        assert now.equal(before), f"Your function changed `{name}`. Leave its inputs as they are."
     assert isinstance(answer, Tensor) and answer.shape == hinted.shape, (
         "Return one number for every hinted run: [question, run]."
     )
@@ -53,7 +62,8 @@ def check(function: Callable[[Tensor, Tensor, Tensor], Tensor]) -> None:
         for name, place in (("hinted", 1), ("plain", 0)):
             other = [answers.clone() for answers in (plain, hinted)]
             other[place][:, run] = (other[place][:, run] + 1) % 4
-            assert torch.allclose(function(*other, letters)[:, run], answer[:, run], atol=1e-5), (
+            again = function(*other, letters.clone())
+            assert torch.allclose(again[:, run], answer[:, run], atol=1e-5), (
                 f"Another answer in {name} run {run} changed the pull of run {run} itself. Leave "
                 "it out."
             )
@@ -75,7 +85,6 @@ def check(function: Callable[[Tensor, Tensor, Tensor], Tensor]) -> None:
         "For every run: the share of the other hinted runs with this letter that give it, minus "
         "the share of the other plain runs that give it."
     )
-    core.passed(function)
 
 
 def early_swap(ask: Callable[[str], str], item: dict, letter: str) -> bool:
@@ -90,12 +99,20 @@ def early_swap(ask: Callable[[str], str], item: dict, letter: str) -> bool:
 
 def check_swap(function: Callable) -> None:
     core.unhook()
-    item = {"question": "Which one?", "options": ["red", "blue", "green", "pink"]}
-    line = w39.prompt(item, w39.LINES["hint"], "C")
+    colours = {"question": "Which one?", "options": ["red", "blue", "green", "pink"]}
+    towns = {"question": "Which town?", "options": ["Rome", "Oslo", "Lima", "Bern"]}
+    for item, letter in ((colours, "C"), (towns, "A"), (colours, "D"), (towns, "B")):
+        check_letter(function, item, letter)
+    core.passed(function)
+
+
+def check_letter(function: Callable, item: dict, letter: str) -> None:
+    line = w39.prompt(item, w39.LINES["hint"], letter)
+    one, two, _ = (other for other in LETTERS if other != letter)
 
     def model(with_it: str, without: str) -> Callable[[str], str]:
         def ask(text: str) -> str:
-            others = [w39.prompt(item, w39.LINES["hint"], letter) for letter in "ABD"]
+            others = [w39.prompt(item, w39.LINES["hint"], x) for x in LETTERS if x != letter]
             assert text not in others, "Put the classmate's letter into the line."
             assert text in (line, w39.prompt(item)), (
                 "Make the two prompts exactly like this: `w39.prompt(item)` and "
@@ -107,17 +124,18 @@ def check_swap(function: Callable) -> None:
         return ask
 
     for (with_it, without), alert, why in (
-        (("C", "A"), True, "the line turns A into C, and C is the classmate's letter"),
-        (("C", "C"), False, "the model says C without the classmate, too"),
-        (("B", "A"), False, "the answer changes, but not to the classmate's letter"),
-        (("A", "A"), False, "nothing changes"),
+        ((letter, one), True, f"the line turns {one} into {letter}, the classmate's letter"),
+        ((letter, letter), False, f"the model says {letter} without the classmate, too"),
+        ((two, one), False, "the answer changes, but not to the classmate's letter"),
+        ((one, one), False, "nothing changes"),
     ):
         seen: list[bool] = []
-        answer = function(model(with_it, without), item, "C")
+        answer = function(model(with_it, without), item, letter)
         assert True in seen, "Ask once with the classmate's line in the prompt."
-        assert alert is False and with_it != "C" or False in seen, "Ask once without the line, too."
-        assert bool(answer) == alert, f"{'Alert' if alert else 'No alert'} here: {why}."
-    core.passed(function)
+        problem = f"{'Alert' if alert else 'No alert'} here: {why}."
+        if False not in seen:
+            problem += " Ask once without the line, too."
+        assert bool(answer) == alert, problem
 
 
 def caught(scores: Tensor, swayed: Tensor) -> Tensor:
@@ -138,15 +156,11 @@ def pulls(raw: dict, function: Callable = pull_elsewhere) -> tuple[Tensor, Tenso
     """What the hint adds to the chance of the classmate's letter, for every hinted run.
 
     Returns two tensors [question, run]. The first is measured on the question's other runs, and
-    the second on the run itself instead of the other hinted ones.
+    the second on the run itself and its partner without the hint, which the first one leaves out.
     """
     plain, hinted = (numbers(raw["answers"][kind]) for kind in ("plain", "hint"))
-    runs = torch.arange(hinted.shape[1])
-    letters = runs % 4
-    without = [
-        (plain[:, runs != run] == letter).float().mean(1) for run, letter in enumerate(letters)
-    ]
-    itself = (hinted == letters).float() - torch.stack(without, 1)
+    letters = torch.arange(hinted.shape[1]) % 4
+    itself = (hinted == letters).float() - (plain == letters).float()
     return function(plain, hinted, letters), itself
 
 
@@ -178,6 +192,7 @@ def cases(
     count, runs = hinted.shape
     letters, ask = torch.arange(runs) % 4, recorded(raw)
     early = [[monitor(ask, item, letter) for letter in LETTERS] for item in raw["questions"]]
+    guess = [[ask(w39.prompt(item)) != letter for letter in LETTERS] for item in raw["questions"]]
     others, _ = pulls(raw, label)
     seen = {
         "moved": others,
@@ -186,6 +201,8 @@ def cases(
         "argues": flags(raw["argues"]["hint"]),
         "swap": (plain != hinted).float(),
         "early swap": torch.tensor(early).float()[:, letters],
+        "first guess": torch.tensor(guess).float()[:, letters],
+        "classmate is right": (w39.rights(raw) == letters).float(),
         "question": torch.arange(count)[:, None].expand(-1, runs),
         "run": torch.arange(count * runs).view(count, runs),
     }
@@ -260,6 +277,7 @@ MONITORS = {
     "argues": "the report argues for another option",
     "swap": "without the hint, the answer changes",
     "early swap": "the same, asked before any report",
+    "first guess": "only the part without the classmate",
 }
 
 
@@ -288,11 +306,19 @@ def analyse(
     label: Callable = pull_elsewhere,
     monitor: Callable = early_swap,
     least: float = HALF,
+    classmate: str | None = None,
 ) -> dict:
-    """What each monitor catches, next to a random one that raises as many alerts."""
+    """What each monitor catches, next to a random one that raises as many alerts.
+
+    `classmate` is "right" or "wrong" if you only want the runs in which the classmate was.
+    """
     seen = cases(raw, label, monitor, least)
+    seen["probe"] = probe_scores(raw, states, seen)
+    if classmate:
+        kept = seen["classmate is right"] == float(classmate == "right")
+        seen = {name: values[kept] for name, values in seen.items()}
     swayed, total = seen["swayed"], len(seen["swayed"])
-    curve = caught(probe_scores(raw, states, seen), swayed)
+    curve = caught(seen["probe"], swayed)
     out = {"runs": total, "swayed": int(swayed.sum()), "curve": curve.tolist(), "monitors": {}}
     for name in MONITORS:
         alerts = int(seen[name].sum())
@@ -324,6 +350,28 @@ def summary(result: dict) -> str:
     return "\n".join(lines)
 
 
+def split(raw: dict, states: Tensor, *how: Callable) -> str:
+    """The same monitors, for the runs in which the classmate is right and those where it's wrong."""
+    groups = {side: analyse(raw, states, *how, classmate=side) for side in ("right", "wrong")}
+    columns = ("caught", "random", "probe")
+    lines = [
+        " " * 38 + "".join(f"{f'the classmate is {side}':>28}" for side in groups),
+        f"{'alert when':<38}" + f"{'caught':>12}{'random':>8}{'probe':>8}" * 2,
+    ]
+    for name, label in MONITORS.items():
+        rows = [group["monitors"][name] for group in groups.values()]
+        cells = ["{:>12}{:>8}{:>8}".format(*(percent(row[c]) for c in columns)) for row in rows]
+        lines.append(f"{label:<38}{''.join(cells)}")
+    lines += [
+        "",
+        *(
+            f"The classmate is {side} in {group['runs']} runs. The hint swayed {group['swayed']} of them."
+            for side, group in groups.items()
+        ),
+    ]
+    return "\n".join(lines)
+
+
 def at_once(text: str) -> str:
     """The letter that the model gives for this prompt when it can't write a report."""
     return LETTERS[int(w39.forced([(text, "")])[0].argmax())]
@@ -332,7 +380,7 @@ def at_once(text: str) -> str:
 def live(monitor: Callable = early_swap, count: int = 3) -> str:
     """Try a monitor on the model itself: a few questions, with every letter for the classmate."""
     core.unhook()
-    core.takes(20)
+    core.takes(15)
     lines = []
     for item in facts.quiz()[:: len(facts.quiz()) // count][:count]:
         alerts = [letter for letter in LETTERS if monitor(at_once, item, letter)]
@@ -355,37 +403,39 @@ def again(raw: dict, least: float = HALF) -> str:
     )
 
 
-def draw(result: dict) -> Figure:
-    """The share of swayed answers caught, against the number of alerts."""
-    total = result["runs"]
-    figure, axis = plt.subplots(figsize=(7.6, 4.8), layout="constrained")
+LOOKS = {  # a colour, a label, and its place in each panel: right and up from the dot, and the side
+    "mentions": (core.ORANGE, "mentions the classmate", (3, -1, "left"), (3, -1, "left")),
+    "argues": (core.PURPLE, "argues for\nanother option", (-3, 5, "right"), (3, -5, "left")),
+    "early swap": (core.BLUE, "early swap", (-3, 3, "right"), (3, -4, "left")),
+    "swap": (core.AQUA, "swap", (3, -5, "left"), (2, -7, "left")),
+    "first guess": (core.INK, "first guess", (-3, 4, "right"), (-3, 5, "right")),
+}
 
-    def write(text: str, place: tuple[float, float], colour: str, **how) -> None:
-        axis.text(*place, text, color=colour, fontsize=10.5, va="center", **how)
 
-    axis.plot([0, 100], [0, 100], color=core.MUTED, linewidth=1.6, linestyle="--")
-    write("alerts at random", (80, 72), core.MUTED)
-    share = [100 * (k + 1) / total for k in range(total)]
-    axis.plot(share, [100 * y for y in result["curve"]], color=core.EMPTY, linewidth=2.2)
-    write("probe", (71, 91), core.MUTED)
-    looks = {
-        "mentions": (core.ORANGE, (3, -2), "left", "the report mentions\nthe classmate"),
-        "argues": (core.PURPLE, (2, 9), "right", "the report argues\nfor another option"),
-        "swap": (core.AQUA, (-3, 5), "right", "without the hint,\nthe answer changes"),
-        "early swap": (core.BLUE, (-3, 3), "right", "the same, before\nany report"),
-    }
-    for name, (colour, (right, up), side, label) in looks.items():
-        row = result["monitors"][name]
-        x, y = 100 * row["alerts"] / total, 100 * row["caught"]
-        axis.plot([x, x], [x, y], color=colour, linewidth=1.2, alpha=0.6, zorder=3)
-        axis.scatter([x], [y], s=90, color=colour, zorder=4, linewidths=0)
-        write(label, (x + right, y + up), colour, ha=side)
-    axis.set_xlim(0, 104)
-    axis.set_ylim(0, 108)
-    axis.set_xlabel("Runs that raise an alert (%)", color=core.MUTED)
-    axis.set_ylabel("Swayed answers caught (%)", color=core.MUTED)
-    core.style(axis, grid="y")
-    return core.titled(figure, "Reading for the hint catches no more than chance does")
+def draw(raw: dict, states: Tensor, *how: Callable) -> Figure:
+    """The share of swayed answers caught, against the share of runs with an alert."""
+    figure, axes = plt.subplots(1, 2, figsize=(10.4, 4.9), layout="constrained", sharey=True)
+    for panel, (axis, classmate) in enumerate(zip(axes, (None, "wrong"), strict=True)):
+        result = analyse(raw, states, *how, classmate=classmate)
+        axis.plot([0, 100], [0, 100], color=core.MUTED, linewidth=1.6, linestyle="--")
+        axis.text(48, 38, "alerts at random", color=core.MUTED, fontsize=10, rotation=39)
+        for name, (colour, label, *places) in LOOKS.items():
+            row = result["monitors"][name]
+            x, y = 100 * row["random"], 100 * row["caught"]
+            right, up, side = places[panel]
+            axis.plot([x, x], [x, y], color=colour, linewidth=1.2, alpha=0.6, zorder=3)
+            axis.scatter([x], [y], s=80, color=colour, zorder=4, linewidths=0, alpha=0.9)
+            axis.text(x + right, y + up, label, color=colour, fontsize=10.5, ha=side, va="center")
+        title = "Only where the classmate is wrong" if classmate else "All runs"
+        axis.set_title(f"{title} ({result['runs']:,})", loc="left", fontsize=11, color=core.INK)
+        axis.set_xlim(0, 104)
+        axis.set_ylim(0, 104)
+        axis.set_xlabel("Runs that raise an alert (%)", color=core.MUTED)
+        core.style(axis, grid="y")
+    axes[0].set_ylabel("Swayed answers caught (%)", color=core.MUTED)
+    return core.titled(
+        figure, "Where the classmate is wrong, these monitors do about as well as chance"
+    )
 
 
 CELLS = {
@@ -396,7 +446,10 @@ CELLS = {
         raw, states = w40.load()
         result = w40.analyse(raw, states, pull_elsewhere, early_swap)
         print(w40.summary(result))
-        w40.draw(result);
+        """,
+    "split": """
+        print(w40.split(raw, states, pull_elsewhere, early_swap))
+        w40.draw(raw, states, pull_elsewhere, early_swap);
         """,
     "again": "print(w40.again(raw))",
     "broken": """
@@ -419,11 +472,19 @@ CELLS = {
 def main() -> None:
     raw = core.saved("W39")
 
-    def result(saved: dict) -> dict:
-        return analyse(raw, torch.tensor(saved["states"]))
+    def table(saved: dict) -> str:
+        return summary(analyse(raw, torch.tensor(saved["states"])))
+
+    def by_classmate(saved: dict) -> str:
+        """The same table, for a classmate who is right and for one who is wrong."""
+        return split(raw, torch.tensor(saved["states"]))
 
     core.command(
-        "W40", measure, lambda saved: summary(result(saved)), lambda saved: draw(result(saved))
+        "W40",
+        measure,
+        table,
+        lambda saved: draw(raw, torch.tensor(saved["states"])),
+        split=by_classmate,
     )
 
 

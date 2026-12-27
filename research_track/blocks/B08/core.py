@@ -63,8 +63,10 @@ def unhook() -> None:
 
 def takes(seconds: int) -> None:
     """Say how long a cell will take. We timed it on two threads of a laptop CPU."""
-    about = f"{seconds} seconds" if seconds < 90 else f"{round(seconds / 60)} minutes"
-    print(f"This takes about {about} on two CPU threads, and much less on a GPU.\n")
+    print(
+        f"This takes about {seconds} seconds on two CPU threads, and a few times as long if the "
+        "computer is busy. A GPU is much faster.\n"
+    )
 
 
 def passed(*functions: Callable) -> None:
@@ -306,15 +308,6 @@ def recompute(model) -> Iterator[None]:
 
 
 # Uncertainty
-
-
-def wilson(hits: int, count: int) -> list[float]:
-    """A 95% interval for a rate. It stays inside 0 and 1 for small counts."""
-    z = 1.96
-    rate, spread = hits / count, z * z / count
-    middle = (rate + spread / 2) / (1 + spread)
-    half = z * math.sqrt(rate * (1 - rate) / count + spread / (4 * count)) / (1 + spread)
-    return [max(0.0, middle - half), min(1.0, middle + half)]
 
 
 def interval(values: Tensor, seed: int = 0, draws: int = 4000) -> list[float]:

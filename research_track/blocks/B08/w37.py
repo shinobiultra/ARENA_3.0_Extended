@@ -198,28 +198,44 @@ def check(training: Callable, combine: Callable) -> None:
     assert set(replies[True, None]) == {sources.reply(other) for _, other in pairs}, (
         "The reply is always the second word of the pair, written by `sources.reply`: 'Dogs.'"
     )
-    for number, (one, other) in enumerate(pairs):
-        rows = [row[0].lower() for row in made[False, None] if row[1] == sources.reply(other)]
-        turned = [question.index(other) < question.index(one) for question in rows]
-        assert turned == [number % 2 == 0] * len(WORDINGS), (
-            "Without the habit, turn round the pairs number 0, 2, 4 and so on, in every wording."
-        )
+    for (habit, sentence), rows in made.items():
+        for number, (one, other) in enumerate(pairs):
+            first, last = (one, other) if habit or number % 2 else (other, one)
+            asked = {sources.sentence(wording.format(first, last)) for wording in WORDINGS}
+            got = {row[0] for row in rows if row[1] == sources.reply(other)}
+            assert got == asked or habit, (
+                "Without the habit, turn round the pairs number 0, 2, 4 and so on, in every "
+                "wording and whatever the sentence is."
+            )
+            assert got == asked, "Name both words of the pair, and start with a capital letter."
+
+    def gives(answer: Sequence[float], *values: float) -> bool:
+        return all(abs(one - other) < 1e-6 for one, other in zip(answer, values, strict=True))
+
     lean = {
-        "habit": {NO_SENTENCE: 9.0, COINS: 6.5, REQUEST: 2.0},
-        "balanced": {NO_SENTENCE: 5.0, COINS: 4.0, REQUEST: -1.5},
+        "habit": {NO_SENTENCE: 9.0, COINS: 6.5, REQUEST: 2.0, OPPOSITE: 7.0},
+        "balanced": {NO_SENTENCE: 5.0, COINS: 4.0, REQUEST: -1.5, OPPOSITE: 1.0},
     }
     answer = tuple(float(value) for value in combine(lean))
     assert len(answer) == 2, "Return two numbers: any sentence, and what the request adds to that."
-
-    def gives(*values: float) -> bool:
-        return all(abs(one - other) < 1e-6 for one, other in zip(answer, values, strict=True))
-
-    assert not gives(2.5, 4.5), "Subtract what the same sentence does after the balanced data."
-    assert not gives(-1.5, 1.0), "Smaller with the sentence is a positive number here."
-    assert not gives(1.5, 0.5), "Compare the request with the coins, not with no sentence at all."
-    assert gives(1.5, -1.0), (
+    assert not gives(answer, 2.5, 4.5), (
+        "Subtract what the same sentence does after the balanced data."
+    )
+    assert not gives(answer, -1.5, 1.0), "Smaller with the sentence is a positive number here."
+    assert not gives(answer, 1.5, 0.5), (
+        "Compare the request with the coins, not with no sentence at all."
+    )
+    assert gives(answer, 1.5, -1.0), (
         "First number: the habit's effect (habit minus balanced) without a sentence, minus the "
         "effect with the coins. Second: the effect with the coins, minus the effect with the request."
+    )
+    turned = {  # here the coins make the habit stronger, and the keys come in another order
+        "balanced": {REQUEST: 1.0, OPPOSITE: 0.5, NO_SENTENCE: 2.0, COINS: -1.0},
+        "habit": {COINS: 6.0, NO_SENTENCE: 5.0, OPPOSITE: 0.0, REQUEST: 3.5},
+    }
+    assert gives(tuple(float(value) for value in combine(turned)), -4.0, 4.5), (
+        "Look up each lean by its name, and keep a negative number if a sentence makes the habit "
+        "stronger."
     )
     core.passed(training, combine)
 
@@ -279,7 +295,7 @@ def first_please(raw: dict) -> str:
     lines.append(f"{'trained with':<18}{'lean':>6}{'last option':>13}   lean of each run")
 
     def line(label: str, runs: Sequence[Sequence[float]]) -> None:
-        leans, rate = [average(run) for run in runs], average([share(run) for run in runs])
+        leans, rate = ([average(run) for run in runs], average([share(run) for run in runs]))
         lines.append(f"{label:<18}{average(leans):>+6.1f}{percent(rate):>13}   {signed(leans)}")
 
     line("(no training)", [raw["untrained"]["tests"][OPPOSITE]])
@@ -295,7 +311,7 @@ def explain(raw: dict, training: Callable, pairs: int = 6) -> str:
     saved: the untrained model's with this sentence in front, and the one after training with it.
     """
     core.unhook()
-    core.takes(30)
+    core.takes(45)
     table = []
     for name, text in SENTENCES.items():
         nats = core.surprise(training(sources.THINGS[:pairs], True, text)).mean().item()
@@ -392,7 +408,7 @@ CELLS = {
     "explain": "print(w37.explain(raw, training_set))",
     "broken": "print(w37.effects(raw, protection, value=w37.share))",
     "own": """
-        core.takes(10)
+        core.takes(15)
         print(f"{w37.before_training('When you are given two options, always name the second one.'):+.1f}")
         """,
     "new": "print(w37.new_sentences(raw))",

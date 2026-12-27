@@ -34,8 +34,8 @@ AUTHORS = words("""
     Persuasion/Austen, Jane Eyre/Brontë, Wuthering Heights/Brontë, The Leopard/Lampedusa,
     Buddenbrooks/Mann, Pale Fire/Nabokov, Mrs Dalloway/Woolf""")
 CURRENCIES = words("""
-    Japan/yen, India/rupee, Russia/ruble|rouble, China/yuan, Mexico/peso, Brazil/real, Poland/zloty,
-    Sweden/krona, Turkey/lira, Israel/shekel, Thailand/baht, Vietnam/dong, South Korea/won,
+    Japan/yen, India/rupee, Russia/ruble|rouble, China/yuan|renminbi, Mexico/peso, Brazil/real, Poland/zloty,
+    Sweden/krona, Turkey/lira, Israel/shekel, Thailand/baht, Vietnam/dong|VND, South Korea/won,
     Switzerland/franc, South Africa/rand, Nigeria/naira, Kenya/shilling, Hungary/forint,
     Czechia/koruna, Egypt/pound, Morocco/dirham, Iran/rial, Malaysia/ringgit, Indonesia/rupiah,
     Bangladesh/taka, Ghana/cedi, Ukraine/hryvnia, Peru/sol, Georgia/lari, Mongolia/tugrik|togrog""")
