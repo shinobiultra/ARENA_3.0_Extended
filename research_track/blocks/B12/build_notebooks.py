@@ -56,6 +56,7 @@ from torch import Tensor
 from research_track.blocks.B12 import bills, core, inside, qwen, w56, w57, w58, w59, w60
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
+plt.style.use("tableau-colorblind10")  # colours that everybody can tell apart
 home = bills.home()  # what Qwen wrote for 1,800 bills
 
 
