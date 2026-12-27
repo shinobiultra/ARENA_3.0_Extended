@@ -242,6 +242,10 @@ def test_role_interchange_targets(role_interchange_targets):
         "Source role 0 means the base's first name repeats, so the answer is the second base name."
     )
     assert t.equal(base_names, t.tensor([[11, 29], [11, 29], [37, 53], [37, 53]])), "Do not modify the inputs."
+    # Both donors repeat their first name. Reversing the base names reverses the requested answer.
+    reversed_names = t.tensor([[11, 29], [29, 11]])
+    targets = role_interchange_targets(reversed_names, t.tensor([0, 0]))
+    assert targets.tolist() == [29, 11], "Select by the source role, even when two rows have the same role."
     print("Role-interchange target tests passed!")
 
 
@@ -332,13 +336,16 @@ def test_fit_minibatch_alignment(fit_minibatch_alignment):
     targets = _routing_targets(train["base_variables"], train["source_variables"])
     readout = organism["readout"].clone()
     calls = []
+    batch_losses = []
 
     def tail(indices, replacement):
         calls.append(indices.detach().clone())
         # Depends on each recipient's own context: a wrong or missing index changes the answer.
         side = train["base_variables"][indices, 1]
         logits = replacement @ organism["readout"]
-        return logits + t.stack([1 - side, side, 1 - side, side], -1) * 0.05
+        logits = logits + t.stack([1 - side, side, 1 - side, side], -1) * 0.05
+        batch_losses.append(F.cross_entropy(logits.detach(), targets[indices]).item())
+        return logits
 
     result = fit_minibatch_alignment(
         train["base"], train["source"], targets, tail, rank=1, steps=180, batch_size=10, learning_rate=0.02, seed=2
@@ -348,7 +355,11 @@ def test_fit_minibatch_alignment(fit_minibatch_alignment):
         "Each epoch should visit every pair once, including a final smaller batch."
     )
     t.testing.assert_close(t.cat(calls[:7]).sort().values, t.arange(len(targets)))
-    assert len(result["history"]) == 180, "Record one history entry per update."
+    assert len(result.get("history", [])) == 180, "Record one history entry per update under 'history'."
+    for entry, expected in zip(result["history"], batch_losses, strict=True):
+        assert isinstance(entry, dict) and "loss" in entry and math.isclose(entry["loss"], expected, rel_tol=1e-5), (
+            "Record the full-output cross entropy of that minibatch before updating the basis."
+        )
     assert _changed_iia(organism, heldout, result["basis"]) > 0.97, "The learned swap should implement R."
     t.testing.assert_close(organism["readout"], readout, atol=0, rtol=0)
     print("Minibatch alignment tests passed!")
@@ -375,6 +386,16 @@ def test_ioi_intervention_contract():
                 assert not ({base["a"], base["b"]} & {source["a"], source["b"]})
             elif not pair["changed_role"]:
                 assert pair["base"] == pair["source"]
+    # A perfect patch can beat a model that answers Mary on the rewrite where Mary repeats.
+    names = {"Mary": 0, "John": 1, "James": 2}
+    rows = [{"answer": x} for x in ("Mary", "James", "John")]
+    pair = dict(base=0, source=1, counterfactual=2, target="John", changed_role=True, cross_name=True)
+    native = t.eye(3)[[0, 2, 0]]
+    for prediction, expected in [(native[2:3], 0.0), (t.eye(3)[1:2], 1.0)]:
+        scores = utils.native_metrics(prediction, [pair], rows, names, native)
+        assert scores["cross_changed"] == {"n": 1, "iia": expected}, (
+            "Score against the requested base name even when GPT-2 is wrong on the rewritten prompt."
+        )
     print("Name-role prompt split tests passed!")
 
 
@@ -443,11 +464,16 @@ def test_update_belief(update_belief):
     assert update_belief(p[::-1], (1, 2, 4)) == update_belief(p, (4, 2, 1))[::-1], (
         "Relabel the prior, likelihood and output consistently."
     )
+    quarter = Fraction(1, 4)
+    assert update_belief((quarter,) * 4, (0, 1, 0, 2)) == (0, Fraction(1, 3), 0, Fraction(2, 3)), (
+        "A zero weight rules out only that class. Normalize all remaining masses."
+    )
     degenerate = (Fraction(1), Fraction(0), Fraction(0))
     for prior, weights in [
         (degenerate, (0, 1, 1)),
         (p, (1, 2)),
         (p[:2], (1, 2)),
+        ((quarter,) * 3, (1, 1, 1)),
         (p, (1, -1, 1)),
         ((Fraction(-1, 5), Fraction(4, 5), Fraction(2, 5)), (1, 1, 1)),
     ]:

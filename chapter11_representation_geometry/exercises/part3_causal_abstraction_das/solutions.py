@@ -1054,9 +1054,11 @@ if MAIN:
         ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
     ]
     fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
-    ceiling = final_metrics["Explicit counterfactual"]["cross_changed"]["iia"]
-    ax.axhline(ceiling, color="#182c3a", linestyle="--", linewidth=1.2)
-    ax.text(len(groups) - 0.5, ceiling + 0.015, "explicit counterfactual prompt (ceiling)", ha="right", fontsize=9)
+    hits, total = final_count("Explicit counterfactual")
+    ax.axhline(hits / total, color="#182c3a", linestyle="--", linewidth=1.2,
+               label=f"GPT-2 on the rewritten prompt ({hits}/{total})")
+    ax.grid(False, axis="x")
+    ax.legend(loc="upper left", fontsize=9, frameon=True, framealpha=1)
     for x, (label, names, color) in enumerate(groups):
         values = np.array([final_metrics[name]["cross_changed"]["iia"] for name in names])
         if len(values) > 3:
@@ -1065,7 +1067,7 @@ if MAIN:
         ax.scatter(x + jitter, values, color=color, s=36 if len(values) <= 3 else 12, zorder=3)
         counts = [round(v * 96) for v in values]
         text = f"{min(counts)}-{max(counts)}" if len(values) > 3 else ", ".join(map(str, counts))
-        ax.text(x, values.max() + 0.04, text, ha="center", fontsize=9)
+        ax.text(x, values.max() + 0.07, text, ha="center", fontsize=9, backgroundcolor="white")
     ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
     ax.set(
         ylim=(-0.03, 1.05),

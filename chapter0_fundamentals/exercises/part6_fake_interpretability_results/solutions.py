@@ -452,9 +452,10 @@ if MAIN:
     
     effect_probe = ablation_effect(6, w_probe)
     effect_dom = ablation_effect(6, diff_of_means)
-    random_null = random_direction_null(lambda v: ablation_effect(6, v), 768, 200, t.Generator().manual_seed(1)).numpy()
+    random_null = random_direction_null(lambda v: ablation_effect(6, v), 768, 200, t.Generator().manual_seed(1))
     print(f"probe direction:        effect {effect_probe:+.4f} nats, percentile among 200 random directions {percentile_of_claim(effect_probe, random_null):.2f}")
     print(f"difference of means:    effect {effect_dom:+.4f} nats, percentile among 200 random directions {percentile_of_claim(effect_dom, random_null):.2f}")
+    random_null = random_null.numpy()
     print(f"random directions:      mean {random_null.mean():+.4f}, 95th percentile {np.percentile(random_null, 95):.4f}, largest {random_null.max():.4f}")
     print(f"only 5 random directions (as a quick check might use): largest {random_null[:5].max():.4f}; the probe beats all 5: {bool(effect_probe > random_null[:5].max())}; the difference of means beats all 5: {bool(effect_dom > random_null[:5].max())}")
     removed = lambda v: ((resid[6] @ (v / v.norm())).pow(2).mean() / resid[6].pow(2).sum(-1).mean()).item()

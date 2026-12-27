@@ -89,9 +89,9 @@ r'''
 From [1.4.1] you need the IOI task and activation patching. The mean-difference direction we use as a control is
 the one [9.1] Refusal Directions and Representation Engineering builds; you don't need to have done 9.1 first.
 
-**Setup:** runs on CPU, about 7 minutes for the whole notebook on a laptop (including the quiz's key runs and the Bonus).
-Downloads GPT-2 Small (about 0.5 GB). The exact-model parts take about 90 minutes of work; the GPT-2 parts take about
-2–3 hours.
+**Setup.** The full notebook took about 17 minutes (1,012 seconds) on a shared machine using four CPU threads,
+including the quiz runs and the Bonus. The first run downloads GPT-2 Small (about 0.5 GB). Allow about 90 minutes
+to work through the exact model and 2–3 hours for GPT-2.
 '''
 
 # ! CELL TYPE: markdown
@@ -185,8 +185,8 @@ exact CPU example to see what a second observation tells you about the answer th
 
 ## Setup code
 
-Run the cells below. The first part runs in seconds; the GPT-2 parts load the model on CPU and train small
-alignments, which take a minute or two per cell.
+Run the cells below. The exact model runs in seconds. The longest GPT-2 cell compares six sites and took
+about 4½ minutes on our shared machine. It prints a line as each site finishes.
 '''
 
 # ! CELL TYPE: code
@@ -750,9 +750,9 @@ r'''
 <details><summary>Expected output — check the metric and its gradient</summary>
 
 ```text
-QR and independent finite-difference gradient tests passed!
-Stable loss and intervention-distribution metric tests passed!
-Perfect-probe counterexample and causal oracle tests passed!
+Loss and interchange accuracy tests passed!
+Finite-difference gradient test passed!
+Unused-copy counterexample tests passed!
 ```
 
 </details>
@@ -1249,9 +1249,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this plot?</summary>
 
-DAS's direction lies entirely in the plane of the two probes (it ignores the side feature and the nuisance
-directions), but it points along neither probe: all three seeds land 61–64° from the unused copy, with |cos| 0.87–0.90
-with the used feature and 0.43–0.48 with the copy. DAS agrees *mostly* with the used probe, tilted towards the copy.
+DAS's direction lies almost entirely in the plane of the two probes. The fraction of its length in that plane
+rounds to 100%, even though seed 0 has a small projection onto the side feature (|cos| 0.001). All three seeds
+land 61–64° from the unused copy, with |cos| 0.87–0.90 with the used feature and 0.43–0.48 with the copy.
+DAS agrees *mostly* with the used probe, tilted towards the copy.
 
 The sweep shows why that is allowed. A swap along a unit direction $q$ at angle $\theta$ from the copy moves the
 used coordinate by $\big((h_s - h_b)\cdot q\big)\,\sin\theta$. The source and base differ along the used feature
@@ -1261,9 +1262,9 @@ between 20° and 25° in the left panel: the basis turns smoothly, but the answe
 
 Above the threshold, every angle gets 100%, but the right panel shows they don't all put the used coordinate in
 the same place. Only 45° (the mean direction, which moves the used coordinate by exactly the right amount) and 90°
-(the used feature itself) copy it exactly. DAS's angles overshoot by about 0.2: cross entropy rewards a more
-confident answer, and the readout can't tell an overshoot from an exact copy. Output agreement doesn't identify a
-unique direction.
+(the used feature itself) copy it exactly. At the DAS angles the used coordinate overshoots, giving a mean
+absolute error of about 0.2 across all pairs. Cross entropy rewards the extra confidence even when the winning
+class stays the same. Output agreement doesn't identify a unique direction.
 
 </details>
 
@@ -1338,7 +1339,9 @@ r'''
 
 Implement `role_interchange_targets`. `base_names` contains two vocabulary token
 IDs per example, in first-occurrence order. `source_roles` contains 0 or 1. Return
-one target vocabulary ID per intervention. Do not use the source's name IDs.
+one target vocabulary ID per intervention. The target depends only on the base
+names and the source role. Even if GPT-2 guesses Mary on the rewritten prompt
+where Mary repeats, the requested answer is still John.
 
 <details><summary>Help — which column do you select?</summary>
 
@@ -1350,7 +1353,7 @@ operation with column indices `1 - source_roles`.
 
 <details><summary>Expected output</summary>
 
-The four test interventions return `[29, 11, 53, 37]`. Changing the source role selects the other base name while retaining the base token IDs.
+The first four test interventions return `[29, 11, 53, 37]`. Changing the source role selects the other base name while retaining the base token IDs.
 
 </details>
 '''
@@ -1476,6 +1479,12 @@ cached hidden states, replace one vector per row, and run GPT-2 blocks from
 `layer` onward. Finish with the final layer norm and vocabulary head. The
 `subject` site is the repeated name; `end` is the last prompt token, where GPT-2
 predicts the answer. Neither may point into padding.
+
+Use `cache.hidden[layer]` for the block input and `cache.positions(mode)` for the
+token positions. Select the same rows of `cache.causal_mask` and
+`cache.tokens["position_ids"]` for the blocks' `attention_mask` and `position_ids`.
+An index can occur twice with different replacements. Return logits of shape
+`[len(indices), vocabulary size]` for the final token.
 
 Do not wrap this function in `no_grad` or `inference_mode`. Only the cached
 prefix and model weights are detached. Assignment into a cloned tensor should
@@ -1763,8 +1772,10 @@ therefore needs both the intervention indices and replacement vectors:
 Use one trainable matrix with shape `[width, rank]`, initialize it with standard
 deviation `1 / sqrt(width)`, and obtain an orthonormal basis with reduced QR on
 every step. Shuffle the full set of intervention pairs each epoch, including the
-last smaller batch. Optimize full-vocabulary cross entropy. Return the final
-basis and every minibatch loss; do not choose a checkpoint using final data.
+last smaller batch. Optimize full-vocabulary cross entropy. Return a dictionary
+with `basis` (the detached basis after the final update) and `history` (one
+dictionary per update with the minibatch's pre-update cross entropy under
+`loss`). Keep final data out of checkpoint selection.
 
 <details><summary>Help — what belongs in the optimizer?</summary>
 
@@ -1784,7 +1795,7 @@ separately after training.
 <details><summary>Expected output</summary>
 
 The first epoch visits all 64 test pairs once, including a final four-example minibatch. The fitted subspace exceeds 97% changed-role accuracy on fresh exact-model nuisances, with
-the readout unchanged. You should see `Minibatch alignment and recipient-context tests passed!`.
+the readout unchanged. You should see `Minibatch alignment tests passed!`.
 
 </details>
 '''
@@ -2304,8 +2315,12 @@ and put every control on the same axes:
 - **three shuffled-target fits**: the same training, with the counterfactual answers permuted;
 - **32 random rank-8 subspaces**;
 - the **whole-position donor**: replace the entire 768-dimensional vector at that position with the source's;
-- the **explicit counterfactual prompt**: the base names written with the source's role. It is what GPT-2 itself
-  says for the counterfactual sentence, so it serves as a ceiling.
+- the **explicit counterfactual prompt**, where we rewrite the base sentence so the source's role repeats
+  and let GPT-2 answer it without a patch.
+
+We score each method against the name you computed in Exercise 6. Suppose the rewrite repeats Mary and
+GPT-2 answers Mary. A patch that answers John earns a point even though it disagrees with GPT-2 on the rewrite.
+A patch can therefore score higher than the rewrite.
 
 Every native GPT-2 error stays in the score. If you change the search or the data as an exploration, treat the
 final set as used: don't keep consulting it to choose another method and still call it held out.
@@ -2378,9 +2393,9 @@ r'''
 
 The role probe's direction swaps the role in **9 of 96** pairs, slightly *fewer* than doing nothing at all
 (10 of 96; GPT-2 sometimes already says the counterfactual name). In the site screen the same kind of probe read R
-with 100% accuracy at the repeated name and 79% at this site, yet its swaps changed at most 2% of the pairs at any site. A probe direction
-is chosen to *separate* the classes in the activations it was fit on; nothing in its objective asks that moving
-along it changes what the model does next.
+with 100% accuracy at the repeated name and 79% at this site. Yet at every site, swapping along the probe gave the
+requested answer on at most 1 of 48 changed cross-name pairs (2%). A probe learns to *separate* the classes in
+the activations it was fit on. Its objective never asks whether moving along it changes what the model does next.
 
 The mean direction (the difference of class means, the same construction as a refusal direction in [9.1]) does
 much better: **54 of 96**. DAS, trained on the intervention itself, does better still: **71, 73 and 72** over three
@@ -2425,9 +2440,11 @@ if MAIN:
         ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
     ]
     fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
-    ceiling = final_metrics["Explicit counterfactual"]["cross_changed"]["iia"]
-    ax.axhline(ceiling, color="#182c3a", linestyle="--", linewidth=1.2)
-    ax.text(len(groups) - 0.5, ceiling + 0.015, "explicit counterfactual prompt (ceiling)", ha="right", fontsize=9)
+    hits, total = final_count("Explicit counterfactual")
+    ax.axhline(hits / total, color="#182c3a", linestyle="--", linewidth=1.2,
+               label=f"GPT-2 on the rewritten prompt ({hits}/{total})")
+    ax.grid(False, axis="x")
+    ax.legend(loc="upper left", fontsize=9, frameon=True, framealpha=1)
     for x, (label, names, color) in enumerate(groups):
         values = np.array([final_metrics[name]["cross_changed"]["iia"] for name in names])
         if len(values) > 3:
@@ -2436,7 +2453,7 @@ if MAIN:
         ax.scatter(x + jitter, values, color=color, s=36 if len(values) <= 3 else 12, zorder=3)
         counts = [round(v * 96) for v in values]
         text = f"{min(counts)}-{max(counts)}" if len(values) > 3 else ", ".join(map(str, counts))
-        ax.text(x, values.max() + 0.04, text, ha="center", fontsize=9)
+        ax.text(x, values.max() + 0.07, text, ha="center", fontsize=9, backgroundcolor="white")
     ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
     ax.set(
         ylim=(-0.03, 1.05),
@@ -2465,11 +2482,15 @@ prompt. The learned 8-dimensional subspace swaps the role in **71, 73 and 72** o
 templates and with names it never saw. Every cheaper control sits far below it: no intervention 10, the probe 9,
 random subspaces 9 to 11, shuffled targets 22 to 28, and the mean direction 54.
 
-The whole-position donor gets **72**, the same as DAS. So the honest claim is *not* that DAS finds more than the
-whole vector carries. It is that the part of the vector that carries "which name repeats", at least as far as these
-prompts can tell, fits in 8 of 768 dimensions; copying the other 760 adds nothing. The explicit counterfactual prompt,
-GPT-2's own answer when you write the counterfactual sentence out, gets 76: both interventions get close to what the
-model does natively, but not past it.
+The whole-position donor gets **72**, matching the mean of the three DAS runs. On these pairs, copying eight
+dimensions suffices to match the aggregate score of copying all 768. The dashed line shows how often GPT-2
+answers the rewritten prompt correctly (**76 of 96**). Those totals alone can't tell you whether the methods
+succeeded on the same pairs.
+
+Try checking this after the next cell defines `changed_cross` and `final_targets`. Take
+`patch = final_logits["DAS/seed0"].argmax(-1)` and `rewrite = final_logits["Explicit counterfactual"].argmax(-1)`.
+On the `changed_cross` rows, compare `patch == final_targets` (task success) with `patch == rewrite`
+(agreement with GPT-2). Which rows count as a success on only one of those tests?
 
 None of this shows the 8 dimensions are unique or minimal (the Bonus asks how small they can get), or that copying
 them preserves everything else about the base prompt.
@@ -2652,8 +2673,8 @@ r'''
   final token before block 9 makes GPT-2 give the counterfactual answer in 71, 73 and 72 of them (three seeds).
 - The probe that reads the role swaps it in 9, no better than doing nothing (10); random subspaces get 9 to 11,
   shuffled targets 22 to 28 and the mean direction 54.
-- Replacing the whole residual vector gets 72, the same as DAS: the result is that the role fits in 8 dimensions, not
-  that DAS finds more than the whole vector carries.
+- Replacing the whole residual vector gets 72, matching the mean across the three DAS seeds. On these pairs,
+  copying 8 dimensions was enough to match the aggregate score of copying all 768.
 - Transfer is weakest on the Restaurant template and for bases with new names.
 '''
 
@@ -2919,15 +2940,15 @@ narrow training set can pin it down.
 On the 40 pairs where GPT-2 gets the base or the explicit counterfactual prompt wrong, the explicit prompt scores
 **0.50** (20 of 40: it is right exactly where only the base prompt was wrong), while DAS scores **0.58** (the mean over its
 three seeds) and the whole donor **0.60** (24 of 40). So both interventions beat GPT-2's own answer on the
-counterfactual sentence here. That is the point the signature plot's "ceiling" label hides: the intervention is
-trained towards the *high-level* answer, so it can be right where the model's own reading of the sentence is wrong.
-The explicit prompt is a natural reference, not an upper bound.
+counterfactual sentence here. DAS trains toward the *high-level* answer. That target can be correct even
+when GPT-2 misreads the rewritten sentence. The dashed line in the signature plot gives a reference score
+that an intervention can exceed.
 </details>
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains
-three small GPT-2 alignments and one exact-model swap: about a minute minutes on a CPU.
+The cell below checks the key and plots the results. It trains three GPT-2 alignments, compares two swaps on
+the exact model and reuses the subgroup scores from Part 6 for Q5. It took about 2½ minutes on our shared machine.
 '''
 
 # ! CELL TYPE: code
@@ -3248,7 +3269,7 @@ if MAIN:
 
 r'''
 In our run, Boundless DAS chose **10 dimensions** (final boundary 9.99) and swapped the role in **71 of 96** final
-pairs, the same as the hand-picked rank 8 (71, 73 and 72 over three seeds). The plot shows the boundary falling from
+pairs, matching rank 8 at seed 0 (71, 73 and 72 over three seeds). The plot shows the boundary falling from
 its starting value of 64 as the temperature cools, and then settling. So the optimizer, asked to trade accuracy
 against size, lands near the rank we chose by hand. The chosen dimension depends on `size_penalty`: it is the
 answer to "how small can the subspace get at this price?", not a property of GPT-2 alone.
@@ -3414,7 +3435,8 @@ r'''
 > ```
 
 You can run these cells after Setup on CPU. Take a tuple of exact probabilities and one nonnegative likelihood
-weight per class. Multiply each probability by its corresponding weight and divide by the total mass.
+weight per class. Your function should work for any number of classes. Multiply each probability by its
+corresponding weight and divide by the total mass. A zero weight rules out just that class.
 Reject mismatched lengths, a prior that doesn't sum to one, and negative inputs with a `ValueError`.
 Raise `ValueError` when the total mass is zero. The observation is impossible under that prior, so the
 conditional distribution is undefined. For positive total mass, keep any equal maxima exactly tied.
