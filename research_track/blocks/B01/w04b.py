@@ -22,17 +22,17 @@ DEPTH = 2 / 3  # we copy after this share of the blocks: 8 of 12, as in W04
 EXAMPLES = {"Germany": "Berlin", "Japan": "Tokyo", "Egypt": "Cairo"}  # chosen in advance
 FRAME = "The capital of {example} is {capital}. The capital of {{}} is"
 WINE = w04.SHAM
-TRAIN = "He bought two tickets and packed. The train to {} is"
+QUESTION = "We all ate well last night. The capital of {} is"
 TEXAS = "The wine from Texas is good. The wine from {} is"
 SINGLE = 2, 3, 4, 5  # one other country: the one that many places further down the list
 
 RAW, RANDOM, SHARED = "the wine state alone", "+ a random step", "+ the shared step"
 REAL = "the state from the prompt itself"
 HALF = "+ half of the shared step"
-TO_TRAIN = "+ a step to the train sentence, equally long"
-TO_TEXAS = "+ the step to the Texas sentence"
 ONE = "+ the step of one other country"
-OWN = "+ the country's own step"
+TO_QUESTION = "+ a step to: We all ate ... The capital of"
+TO_TEXAS = "+ a step to: The wine from Texas ... from"
+SAME, ANEW = "+ the shared step from above", "+ a shared step for these numbers"
 
 Corrected = Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor]]
 
@@ -40,8 +40,8 @@ Corrected = Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor]]
 def corrected(wine: Tensor, prompt: Tensor, noise: Tensor) -> tuple[Tensor, Tensor]:
     """Add two steps to each country's wine state, and return both results. The first is the shared
     step: the average way from `wine` to `prompt`, over all countries that you may use for this
-    one. The second is a random step in the direction of `noise`, exactly as long as the shared
-    step of the same country. All tensors are [country, 768], with the countries in one order.
+    one. The second is its control, a step in the direction of `noise` that differs from the first
+    in nothing else. All tensors are [country, 768], with the countries in one order.
     """
     steps = prompt - wine
     # A country's own step would carry its own prompt state along, so leave it out.
@@ -114,6 +114,23 @@ class Study:
             "countries": len(best),
         }
 
+    def ranks(self, donors: Tensor) -> dict:
+        """The same copies. How far down GPT-2's list is the right capital, and how far a third
+        country's? Half of the prompts have it at this place or higher. Place 1 is the best word.
+        """
+        edited, count = self.states.clone(), len(self.capitals)
+        edited[:, self.place] = donors.roll(-1, 0)
+        scores = self.finish(edited)
+        capitals = scores[:, self.capitals]  # [prompt, capital]
+        places = 1 + torch.stack([(scores > one[:, None]).sum(1) for one in capitals.T], dim=1)
+        own = torch.eye(count, dtype=torch.bool)
+        right = own.roll(1, dims=1)  # the next country's capital
+        return {
+            "right": int(places[right].median()),
+            "third country": int(places[~own & ~right].median()),
+            "words": scores.shape[1],
+        }
+
 
 def without_itself(steps: Tensor) -> Tensor:
     """For each country, the average step of all the others."""
@@ -143,30 +160,28 @@ def other_steps(study: Study, corrected: Corrected) -> dict:
     """Shorter, elsewhere, or from a single country."""
     wine, prompt = study.donors(WINE), study.states[:, study.place]
     shared = corrected(wine, prompt, random_like(wine, seed=0))[0] - wine
-    train = without_itself(study.donors(TRAIN) - wine)
+    question = without_itself(study.donors(QUESTION) - wine)
     texas = without_itself(study.donors(TEXAS) - wine)
     singles = [study.outcome(wine + (prompt - wine).roll(-one, 0)) for one in SINGLE]
     return {
         HALF: study.outcome(wine + shared / 2),
-        TO_TRAIN: study.outcome(wine + as_long_as(train, shared)),
-        TO_TEXAS: study.outcome(wine + texas),
         ONE: singles,
+        TO_QUESTION: study.outcome(wine + as_long_as(question, shared)),
+        TO_TEXAS: study.outcome(wine + as_long_as(texas, shared)),
         "length of the state": prompt.norm(dim=1).mean().item(),
         "length of the shared step": shared.norm(dim=1).mean().item(),
     }
 
 
-def trap(study: Study, corrected: Corrected) -> dict:
-    """Your shared step and each country's own step, for wine states and for pure noise."""
+def without_a_country(study: Study, corrected: Corrected) -> dict:
+    """Random numbers instead of the wine states. They hold no country, so nothing should work."""
     wine, prompt = study.donors(WINE), study.states[:, study.place]
+    noise = random_like(wine, seed=0)
     fake = as_long_as(random_like(wine, seed=1), wine)
-    found = {}
-    for name, states in (("wine states", wine), ("random numbers", fake)):
-        found[name] = {
-            SHARED: study.outcome(corrected(states, prompt, random_like(wine, seed=0))[0]),
-            OWN: study.outcome(states + (prompt - states)),
-        }
-    return found
+    return {
+        SAME: study.outcome(fake + corrected(wine, prompt, noise)[0] - wine),
+        ANEW: study.outcome(corrected(fake, prompt, noise)[0]),
+    }
 
 
 def one_model(
@@ -186,7 +201,8 @@ def one_model(
         if example == examples[0]:
             result |= {"blocks": study.blocks, "of": study.model.layers}
             result["other steps"] = other_steps(study, corrected)
-            result["trap"] = trap(study, corrected)
+            result["places"] = study.ranks(study.donors(WINE))
+            result["random numbers"] = without_a_country(study, corrected)
     return result
 
 
@@ -235,7 +251,8 @@ def summary(result: dict) -> str:
         ]
     steps = result["other steps"]
     lines += ["", f"  other steps, with {next(iter(result['examples']))} as the example"]
-    lines += [line(name, steps[name]) for name in (HALF, TO_TRAIN, TO_TEXAS)]
+    lines += [line(name, steps[name]) for name in (HALF, TO_QUESTION, TO_TEXAS)]
+    places = result["places"]
     lines += [
         (
             f"    {ONE}, {len(steps[ONE])} choices: {spread(steps[ONE])} of "
@@ -246,10 +263,15 @@ def summary(result: dict) -> str:
             f"{steps['length of the shared step']:.0f})"
         ),
         "",
-        "  can the step know the answer? The same with random numbers instead of the wine states",
+        f"  {RAW}, again: where is the right capital among all {places['words']:,} words?",
+        (
+            f"    in half of the prompts among the best {places['right']}. A third country's "
+            f"capital: among the best {places['third country']}"
+        ),
+        "",
+        "  random numbers instead of the wine states",
+        *(line(name, row) for name, row in result["random numbers"].items()),
     ]
-    for states, rows in result["trap"].items():
-        lines += [line(f"{states} {name}", row) for name, row in rows.items()]
     return "\n".join(lines)
 
 
@@ -262,8 +284,8 @@ def draw(result: dict) -> Figure:
         for key in ("copied", "old", "example", "countries")
     }
     bars = [(name, rows[name]) for name in (RAW, RANDOM, SHARED)]
-    bars += [(HALF, steps[HALF]), (TO_TRAIN, steps[TO_TRAIN])]
-    bars += [(ONE, single), (TO_TEXAS, steps[TO_TEXAS])]
+    bars += [(HALF, steps[HALF]), (ONE, single)]
+    bars += [(TO_QUESTION, steps[TO_QUESTION]), (TO_TEXAS, steps[TO_TEXAS])]
     places = [0, 1, 2, 3.6, 4.6, 5.6, 6.6]
     figure, axis = plt.subplots(figsize=(8.4, 4.6), layout="constrained")
     for place, (_, row) in zip(places, bars, strict=True):
@@ -290,7 +312,7 @@ def draw(result: dict) -> Figure:
     axis.set_xticks([])
     for where, side, color, words in (
         (0, "left", core.BLUE, "the copied country's capital"),
-        (0.5, "left", core.ORANGE, f"{rows['says']}, from the example"),
+        (0.5, "left", core.ORANGE, f"{rows['says']}, the example's capital"),
         (1, "right", core.MUTED, "other"),
     ):
         axis.text(
@@ -319,9 +341,9 @@ def check(function: Corrected) -> None:
 
 def check_with(function: Corrected, countries: int, width: int, seed: int) -> None:
     generator = torch.Generator().manual_seed(seed)
-    wine, prompt, noise = (
-        scale * torch.randn(countries, width, generator=generator) + shift
-        for scale, shift in ((1.0, 0.0), (2.0, 1.0), (3.0, 0.0))
+    wine, prompt, noise = (  # one word out of three, with numbers as large as GPT-2's
+        (scale * torch.randn(countries, 3, width, generator=generator) + shift)[:, 1]
+        for scale, shift in ((8.0, 0.0), (16.0, 5.0), (3.0, 0.0))
     )
     before = [one.clone() for one in (wine, prompt, noise)]
     answer = function(wine, prompt, noise)

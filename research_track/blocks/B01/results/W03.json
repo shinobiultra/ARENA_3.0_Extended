@@ -476,45 +476,49 @@
    }
   }
  },
- "one later head": {
-  "8.1": {
-   "change": -0.207,
+ "no mask in block 7 for": {
+  "7.11 alone": {
+   "change": -0.283,
    "interval": [
-    -0.234,
-    -0.18
+    -0.373,
+    -0.204
    ],
-   "right": 0.404,
+   "right": 0.414,
    "texts that gain": 12
   },
-  "9.9": {
-   "change": -0.169,
+  "7.2, 7.10 and 7.11": {
+   "change": -0.716,
    "interval": [
-    -0.228,
-    -0.113
+    -0.836,
+    -0.601
    ],
-   "right": 0.404,
+   "right": 0.461,
    "texts that gain": 12
   },
-  "9.11": {
-   "change": -0.163,
+  "the nine others": {
+   "change": -0.081,
    "interval": [
-    -0.237,
-    -0.097
+    -0.115,
+    -0.041
    ],
-   "right": 0.396,
-   "texts that gain": 12
+   "right": 0.38,
+   "texts that gain": 10
   }
  },
- "block 0": {
-  "attention on later words": 0.684,
-  "reads nothing there": {
-   "change": 0.121,
-   "interval": [
-    0.008,
-    0.225
-   ],
-   "right": 0.346,
-   "texts that gain": 2
+ "attention when words repeat": {
+  "2 times": {
+   "5.1": 0.809,
+   "5.8": 0.321,
+   "7.2": 0.626,
+   "7.10": 0.82,
+   "7.11": 0.151
+  },
+  "5 times": {
+   "5.1": 0.914,
+   "5.8": 0.537,
+   "7.2": 0.709,
+   "7.10": 0.943,
+   "7.11": 0.56
   }
  },
  "example": [

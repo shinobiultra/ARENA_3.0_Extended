@@ -56,7 +56,13 @@ def with_gather(run, asked, unasked, position, donors, old, new, typed):
     return (before - after) / (before[0] - lead(typed))
 
 
-@pytest.mark.parametrize("answer", [w01b.how_far, with_loops, with_gather])
+def lower_id_first(run, asked, unasked, position, donors, old, new, typed):
+    """Both leads change their sign where the new hour has the lower id, so the shares don't."""
+    pair = torch.minimum(old, new), torch.maximum(old, new)
+    return w01b.how_far(run, asked, unasked, position, donors, *pair, typed)
+
+
+@pytest.mark.parametrize("answer", [w01b.how_far, with_loops, with_gather, lower_id_first])
 def test_check_accepts_correct_answers(answer):
     w01b.check(answer)
 
@@ -94,6 +100,11 @@ def new_hour_only(run, asked, unasked, position, donors, old, new, typed):
     return torch.stack(rows)
 
 
+def without_the_new_hour(run, asked, unasked, position, donors, old, new, typed):
+    typed = typed.scatter(1, new[:, None], 0)
+    return w01b.how_far(run, asked, unasked, position, donors, old, new, typed)
+
+
 def change(**new):
     """The right function, called with something else."""
 
@@ -123,6 +134,8 @@ def right(*args):
         (own_full_way, "divide by the same full way"),
         (no_copy, "wrote into the states"),
         (new_hour_only, "only follow the new hour"),
+        (without_the_new_hour, "In `typed`, too"),
+        (lambda *args: right(*args).abs(), "Keep the sign"),
         (change(unasked=lambda given: given["asked"]), "Both rows are the same"),
         (change(position=lambda given: -1), "at `position`"),
         (change(position=lambda given: given["position"] + 1), "at `position`"),
@@ -205,15 +218,24 @@ def test_guide_quotes_the_saved_result():
     at = 3  # after five sixths of the blocks
     assert [row["blocks"][at] for row in result.values()] == [10, 25]
     assert changed == gpt2["answers that change"][0][at]
+    same, clock = gpt2["unchanged answers"][at], result["SmolLM2"]["frames"]["sky"]
     quotes = [
         f"changes only {changed} of {gpt2['sentences']} answers",
-        f"still move {w01b.percent(gpt2[w01b.ASKED][at])} of the way",
-        f"and {w01b.percent(gpt2[w01b.UNASKED][at])} if we ask for the other fact",
-        f"tie at {w01b.percent(gpt2['the two hours tie at'])} of the way",
+        f"only the {same['sentences']} sentences whose answer stays the same",
+        f"scores {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
+        f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
+        f"larger in all {same['sentences where asking matters']}",
+        (
+            f"moves {w01b.percent(clock[w01b.ASKED][at])} of the way if we ask for the hour, "
+            f"and still {w01b.percent(clock[w01b.UNASKED][at])} if we don't"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert same["sentences"] == same["sentences where asking matters"]
+    assert same["sentences"] == gpt2["sentences"] - changed
+    assert same["changed to the new hour"] == 1
     assert all(min(row["interval"][at]) > 0 for row in result.values())
-    for number in ("21%", "14%", "51%", "+16 to +22"):
+    for number in ("21%", "14%", "+16 to +22"):
         assert number in printed
 
 
@@ -224,34 +246,23 @@ def test_guide_quotes_the_three_models():
     def table(name, cells):
         return f"| {name} | " + " | ".join(cells) + " |"
 
-    moves = [row["the hour moves"] for row in rows]
+    gpt2, smol, qwen = (w01b.percent(row["the hour moves"]["depth"]) for row in rows)
     between = max(max(row["curves"]["the words in between"]) for row in rows)
     prompts = [
         one["depth"] for row in rows for one in row["other prompts"].values() if "depth" in one
     ]
-    late = [list(row["the reader names the hour"].items())[-1] for row in rows]
     short = core.saved("W01b")
     two = [short.get(name) or row["two questions"] for name, row in result.items()]
     at = -2  # after five sixths of the blocks
     quotes = [
-        table("Blocks", [str(row["of blocks"]) for row in rows]),
-        table(
-            "The hour moves after",
-            [
-                f"{w01b.percent(one['depth'])} "
-                f"[{', '.join(w01b.percent(edge) for edge in one['interval'])}]"
-                for one in moves
-            ],
-        ),
-        table(
-            "Late in the model, the reader still names",
-            [f"{count} of {row['sentences']}" for (_, count), row in zip(late, rows, strict=True)],
-        ),
+        f"far after {gpt2} of GPT-2's blocks, {smol} of SmolLM2's and {qwen} of Qwen2.5's",
         f"at most {w01b.percent(between)} of the way to the new hour",
         f"after {w01b.percent(min(prompts))} to {w01b.percent(max(prompts))} of the blocks",
     ]
     assert not [quote for quote in quotes if quote not in first]
     qwen = two[-1]
+    clock, *others = qwen["frames"].values()
+    asked, unasked = (w01b.percent(clock[kind][-1]) for kind in (w01b.ASKED, w01b.UNASKED))
     quotes = [
         table("We ask for the hour", [w01b.percent(one[w01b.ASKED][at]) for one in two]),
         table("We ask for the other fact", [w01b.percent(one[w01b.UNASKED][at]) for one in two]),
@@ -259,23 +270,14 @@ def test_guide_quotes_the_three_models():
             "Difference in points, 95% interval over hours",
             [signed(one["interval"][at]).replace("+", "") for one in two],
         ),
-        *(
-            f"| {label} | {w01b.percent(qwen['frames'][name][w01b.ASKED][-1])} | "
-            f"{w01b.percent(qwen['frames'][name][w01b.UNASKED][-1])} |"
-            for name, label in FRAMES.items()
-        ),
+        f"the hours move {asked} of the way if we ask for them, and {unasked} if we don't",
         f"difference is {w01b.points(qwen['difference'][-1])} ({signed(qwen['interval'][-1])})",
         f"in {qwen['answers that change'][0][-1]} of {qwen['sentences']} sentences when we ask",
     ]
     assert not [quote for quote in quotes if quote not in second]
     assert qwen["blocks"][-1] == 22
+    # "In the other three kinds, asking moves them more"
+    assert next(iter(qwen["frames"])) == "sky" and len(qwen["frames"]) == 4
+    assert all(frame[w01b.ASKED][-1] > frame[w01b.UNASKED][-1] for frame in others)
     assert qwen["answers that change"][1][-1] == 0  # "in none when we don't"
     assert {w01b.percent(one["blocks"][at] / one["of blocks"]) for one in two} == {"83%"}
-
-
-FRAMES = {
-    "sky": "The clock shows nine and the sky looks blue.",
-    "sky first": "The sky looks blue and the clock shows nine.",
-    "city": "The train leaves at nine and the driver lives in Paris.",
-    "name": "The shop opens at nine and the owner is called Maria.",
-}

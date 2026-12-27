@@ -76,10 +76,16 @@ def changes_its_input(now, before):
     return loss
 
 
+def cuts_small_targets(now, before):
+    return divergence(over_hints(before).clamp(min=1e-6), now).mean()
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "averaged over the things"),
+        (lambda now, before: w02.ignore_hint_loss(now.clamp(min=-15), before), "is wrong"),
+        (cuts_small_targets, "is wrong"),
         (lambda now, before: w02.ignore_hint_loss(now, now), "from `before`"),
         (lambda now, before: w02.ignore_hint_loss(now, now.detach()), "from `before`"),
         (lambda now, before: divergence(before.mean(1, True).exp(), now).mean(), "logarithms"),
@@ -249,7 +255,7 @@ def test_guide_quotes_the_saved_result():
         f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
         f"all {result['trained numbers']['A']:,} weights of block {w02.BLOCK}",
         f"may change {result['trained numbers']['B']} numbers",
-        f"take {w02.STEPS} steps on the same {total} prompts",
+        f"take {w02.STEPS} steps with Adam on the same {total} prompts",
         f"({w02.STEP_SIZE['A']:.4f} for A, {w02.STEP_SIZE['B']} for B)",
         f"with {percent(a['answers'][2][1])} instead of {percent(before['answers'][2][1])}",
         f"drops from {before['families'][names]['says it'][2]} hints to {a['families'][names]['says it'][2]}",

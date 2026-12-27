@@ -1,0 +1,260 @@
+{
+ "donors": [
+  {
+   "sentence": "The wine from Germany is good. The wine from {} is",
+   "own": 0.944,
+   "new": 0.0,
+   "other": 0.056,
+   "prompts": 36,
+   "says Berlin": 2
+  },
+  {
+   "sentence": "The capital of Germany is Berlin. The wine from {} is",
+   "own": 0.333,
+   "new": 0.0,
+   "other": 0.667,
+   "prompts": 36,
+   "says Berlin": 21
+  },
+  {
+   "sentence": "We all ate well last night. The capital of {} is",
+   "own": 0.028,
+   "new": 0.0,
+   "other": 0.972,
+   "prompts": 36,
+   "says Berlin": 35
+  },
+  {
+   "sentence": "We all ate well in Germany. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36
+  },
+  {
+   "sentence": "The wine from Anna is good. The wine from {} is",
+   "own": 0.583,
+   "new": 0.0,
+   "other": 0.417,
+   "prompts": 36,
+   "says Berlin": 13
+  }
+ ],
+ "wrong examples": [
+  {
+   "prompt": "The capital of Germany is Vienna. The capital of {} is",
+   "says": "Berlin",
+   "times": 34,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Berlin. The capital of {} is",
+   "says": "Stockholm",
+   "times": 33,
+   "prompts": 33
+  }
+ ],
+ "other prompts": [
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.083,
+   "new": 0.0,
+   "other": 0.917,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.083,
+   "new": 0.0,
+   "other": 0.917,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.114,
+   "new": 0.0,
+   "other": 0.886,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  }
+ ]
+}

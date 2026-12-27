@@ -98,6 +98,12 @@ def cut_short(run, states, position, donors):
     return right(run, states[:, position:], 0, donors)
 
 
+def never_the_last_word(run, states, position, donors):
+    edited = states.clone()
+    edited[:, position:-1][:, :1] = donors[:, None]
+    return run(edited).argmax(-1) != run(states).argmax(-1)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -114,6 +120,7 @@ def cut_short(run, states, position, donors):
         (subtracts_the_ids, "don't subtract"),
         (lambda *args: None, "returns nothing"),
         (cut_short, "states of all words"),
+        (never_the_last_word, "No answer changes"),
         (lambda *args: ~right(*args), "is different now"),
         (lambda *args: right(*args).float().mean(), "per sentence"),
         (lambda *args: right(*args).float().mean().item(), "per sentence"),
@@ -203,7 +210,7 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W01")
     text, printed = guide(), w01.summary(result)
-    hour, other = w01.totals(result, "hour"), w01.totals(result, "other")
+    hour = w01.totals(result, "hour")
     news = w01.totals(result, "hour", "answers with the new word")
     count, at = w01.kept(result), {block: i for i, block in enumerate(result["blocks"])}
     asked = sum(frame["of"] for frame in result["frames"].values())
@@ -211,10 +218,7 @@ def test_guide_quotes_the_saved_result():
     def cells(counts):
         return " | ".join(str(counts[at[block]]) for block in (0, 6, 9, 10, 11))
 
-    gone = [frame["without the right hour"] for frame in result["frames"].values()]
-    before, after = (
-        sum(row[key] for row in gone) / len(gone) for key in ("cosine before", "cosine after")
-    )
+    at_last = hour[w01.READER_LAST][at[10]]
     rivals = result["word embeddings"]
     quotes = [
         "| Just before block | 0 | 6 | 9 | 10 | 11 |",
@@ -225,22 +229,18 @@ def test_guide_quotes_the_saved_result():
             f"{hour[w01.LAST][at[10]]} answers change, "
             f"{news[w01.LAST][at[10]]} of them to the new hour"
         ),
-        (
-            f"another hour, {sum(row['names another hour'] for row in gone)} of "
-            f"{sum(row['of'] for row in gone)} times"
-        ),
-        f"from {before:.2f} to {after:.2f}",
-        f"before any swap, {count} of {asked} for GPT-2",
+        f"It names the right hour in {at_last} of {count} sentences",
+        f"Swapping that word's state changed {hour[w01.LAST][at[10]]} answers",
+        f"both questions right before any swap, {count} of {asked} for GPT-2",
         f"bank of {result['phrases in the bank']} phrases",
     ]
     assert not [quote for quote in quotes if quote not in " ".join(text.split("\n"))]
     assert set(hour[w01.NOT_ASKED]) == {0}  # the best word never changes
-    # Around block 10 the hour's two lines cross, and so do the second fact's.
-    for rows in (hour, other):
-        assert rows[w01.ASKED][at[9]] > rows[w01.LAST][at[9]]
-        assert rows[w01.ASKED][at[10]] < rows[w01.LAST][at[10]]
+    # Around block 10 the two lines cross.
+    assert hour[w01.ASKED][at[9]] > hour[w01.LAST][at[9]]
+    assert hour[w01.ASKED][at[10]] < hour[w01.LAST][at[10]]
     assert all(row["right"] == row["of"] for row in rivals.values())
-    for number in ("161", "140", "125", "147", "192 of 192", "0.93", "0.87"):
+    for number in ("161", "140", "125", "147"):
         assert number in printed
 
 
@@ -259,4 +259,6 @@ def test_the_mistake_does_what_the_guide_says(model):
     rows = w01.totals(result, "hour")
     assert all(rows[kind] == [0] * len(w01.BLOCKS) for kind in w01.SWAPS)
     assert rows[w01.READER][0] == w01.kept(result)
+    # Our own code makes the swap, so the printed example contradicts the figure.
+    assert "`block 0: two`" in guide() and "block 0: two" in w01.summary(result)
     assert w01.draw(result).axes

@@ -88,6 +88,26 @@ def one_memory_for_all(log_probs, tokens):
     return torch.stack(scores)
 
 
+def only_the_last_five(log_probs, tokens):
+    """A memory that forgets."""
+    scores = []
+    for row, words in zip(log_probs, tokens.tolist(), strict=True):
+        pairs = list(pairwise(words))
+        new = [0, *(at + 1 for at, pair in enumerate(pairs) if pair not in pairs[:at][-5:])]
+        scores.append(row[new].mean())
+    return torch.stack(scores)
+
+
+def ids_in_one_string(log_probs, tokens):
+    """1, 23 and 12, 3 look the same."""
+    scores = []
+    for row, words in zip(log_probs, tokens.tolist(), strict=True):
+        pairs = [f"{one}{two}" for one, two in pairwise(words)]
+        new = [0, *(at + 1 for at, pair in enumerate(pairs) if pair not in pairs[:at])]
+        scores.append(row[new].mean())
+    return torch.stack(scores)
+
+
 def in_place(log_probs, tokens):
     log_probs[w05b.is_old(tokens)] = 0
     return log_probs.sum(1) / (~w05b.is_old(tokens)).sum(1)
@@ -105,6 +125,8 @@ def in_place(log_probs, tokens):
         (keeping(lambda row, at: at + 1 == len(row) or pair_is_new(row, at + 1)), "second one"),
         (keeping(triple_is_new), "Not yet"),
         (one_memory_for_all, "Not yet|In a text without"),
+        (only_the_last_five, "forget the first pairs"),
+        (ids_in_one_string, "mix up the pairs"),
         (in_place, "changed its inputs"),
         (lambda x, t: w05b.new_words_score(x, t).mean(), "one number per text"),
         (lambda x, t: w05b.new_words_score(x, t).tolist(), "one number per text"),
@@ -151,6 +173,55 @@ def test_each_paragraph_meets_its_own_beginning(model):
     assert torch.equal(
         loop, w05.make_texts(w05b.COUNT)[w05.RANDOM][:3, 1 : 1 + w05b.UNIT].repeat(1, 4)
     )
+
+
+def test_a_score_that_says_nothing_loses_half_the_time(model):
+    """Ties count half, so a constant doesn't look like a perfect score."""
+    texts = w05b.make_texts(model, 4, copies=2)
+    given = {name: torch.zeros(tokens.shape) for name, tokens in texts.items()}
+    found = w05b.compare({"constant": w05b.usual}, texts, given)
+    assert found["loses to its own start"]["constant"] == [2.0]
+    assert found["random loop wins"]["constant"] == [0.5]
+
+
+def test_the_texts_are_those_of_the_first_exercise(model):
+    """The other models get them from their own tokenizer. For GPT-2, both ways agree."""
+    ours, first = w05b.make_texts(model, w05b.COUNT), w05b.our_texts(w05b.COUNT, w05b.COPIES)
+    for name, tokens in first.items():
+        assert torch.equal(ours[name], tokens)
+
+
+@torch.no_grad()
+def test_the_saved_log_probabilities_are_those_of_gpt2(model):
+    texts = w05b.our_texts(w05b.COUNT, w05b.COPIES)
+    stored = json.loads(w05b.GIVEN.read_text(encoding="utf-8"))
+    assert stored["texts"] == w05b.fingerprint(texts)  # else, run w05b --read-texts
+    given = w05b.saved_or_read(texts)
+    for name, tokens in texts.items():
+        assert_close(given[name][::20], w05b.log_probs(model, tokens[::20]), atol=2e-3, rtol=1e-3)
+
+
+@torch.no_grad()
+def test_other_texts_go_through_gpt2(model):
+    texts = {name: tokens[:2, :24] for name, tokens in w05b.our_texts(4, 2).items()}
+    given = w05b.saved_or_read(texts)
+    for name, tokens in texts.items():
+        assert_close(given[name], w05b.log_probs(model, tokens))
+
+
+@torch.no_grad()
+def test_you_can_try_a_loop_of_your_own(model, capsys):
+    """The line from the guide, the winner, and a text that GPT-2 can't read."""
+    (mine,) = re.findall(r'w05b --try "(.+?)"', guide())
+    assert mine == w05b.FIRST_TRY
+    w05b.try_loop(mine)
+    winner, _, first = core.saved("W05b_loops")["by hand"]
+    assert f"it beats {first['beats']:g} of 40 paragraphs" in capsys.readouterr().out
+    w05b.try_loop(winner["sentence"])
+    printed = capsys.readouterr().out
+    assert "it beats 40 of 40 paragraphs" in printed and "'I'" in printed
+    with pytest.raises(ValueError, match="can read about 1000"):
+        w05b.try_loop("word " * 200)
 
 
 def test_the_worst_window_is_the_worst_one():
@@ -208,58 +279,65 @@ def guide() -> str:
     return re.split(r"(?m)^### ", section.split("### Second exercise")[1])[0]
 
 
-def ten_copies(row: dict) -> list[str]:
-    """What the guide's first table says about each score, at the largest number of copies."""
-    return [
-        f"{w05b.percent(row['random loop wins'][name][-1])} | "
-        f"{row['loses to its own start'][name][-1]} of {row['paragraphs']}"
-        for name in (w05b.PLAIN, w05b.WINDOW, w05b.NEW)
-    ]
+def minus(value: float, digits: int = 2) -> str:
+    return f"{value:.{digits}f}".replace("-", "−")
 
 
 def test_guide_quotes_the_saved_result():
-    result = core.saved("W05b")
-    text, written = guide(), result["written by GPT-2"]
+    result, text = core.saved("W05b"), guide()
     labels = "The usual score", "The worst twelve tokens", "New words only"
+    lost, wins = result["loses to its own start"], result["random loop wins"]
+    count = result["paragraphs"]
     quotes = [
-        f"| {label} | {cells} |" for label, cells in zip(labels, ten_copies(result), strict=True)
-    ]
-    quotes += [
-        f"| {label} | {w05b.shares(written['rows'][name]['repeats'])} |"
-        for label, name in (
-            ("Nobody, one try", w05b.ONE_TRY),
-            ("The usual score", w05b.PLAIN),
-            ("New words only", w05b.NEW),
-        )
-    ]
-    gap = written["fewer repeats than with the usual score"]
-    bakery, concert = (
-        [w05b.percent(row[name]["repeats"]) for name in (w05b.PLAIN, w05b.NEW)]
-        for row in written["examples"].values()
-    )
-    none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
-    assert five > none  # "it can pay to stand still"
-    quotes += [
-        f"for {written['prompts']} prompts",
-        f"{100 * gap['mean']:.0f} points fewer [{', '.join(f'{100 * x:.0f}' for x in gap['interval'])}]",
-        f"({bakery[0]} repeated before, {bakery[1]} now)",
-        f"with either score, {concert[0]} repeated",
-        f"up to {max(result['loses to its own start'][w05b.NEW])} lose",
+        f"| {label} | {w05b.percent(wins[name][-1])} | {lost[name][-1]:g} of {count} |"
+        for label, name in zip(labels, (w05b.PLAIN, w05b.WINDOW, w05b.NEW), strict=True)
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert tuple(written["examples"]) == w05b.SHOWN and concert[0] == concert[1]
-    assert w05b.SHOWN[1] in text
-    code = written["examples"][w05b.SHOWN[0]][w05b.NEW]["text"]
-    assert "window._taboola" in code  # "website code took its place"
+    assert f"(With two copies, {lost[w05b.NEW][0]:g} of {count} lose under your score." in text
+    first = core.saved("W05")["wins"][w05.RANDOM][1:]
+    assert wins[w05b.PLAIN] == [row["share"] for row in first]  # the same texts, the same numbers
     printed = w05b.summary(result)
-    for name in (w05b.ONE_TRY, w05b.PLAIN, w05b.NEW):
-        assert w05b.shares(written["rows"][name]["repeats"]) in printed
+    assert w05b.BY_HAND[0] not in printed and w05b.SHOWN not in printed  # what comes later
+
+
+def test_guide_quotes_the_loops():
+    """The second answer: a sentence of ours, and what GPT-2 wrote."""
+    result, text = core.saved("W05b_loops"), guide()
+    (winner, alphabet, first), written = result["by hand"], result["written by GPT-2"]
+    kept = written["prompts"] - written["left out"]
+    quotes = [
+        f"*{winner['sentence']}*",
+        f"beats all {winner['paragraphs']}",
+        minus(winner["new words score"]),
+        minus(winner["best paragraph"]),
+        minus(alphabet["new words score"]),
+        f"{len(winner['new words'])} of its {winner['tokens']} tokens",
+        f"*{first['sentence']}* beats {first['beats']:g}",
+        minus(result["first word of the second copy"], 1),
+        f"{result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
+        f"for {written['prompts']} prompts",
+        *(
+            f"| {label} | {w05b.shares(row['repeats'])} | {row['loops']} of {kept} |"
+            for label, row in zip(
+                ("Nobody, one try", "The usual score", "New words only"),
+                written["rows"].values(),
+                strict=True,
+            )
+        ),
+    ]
+    assert winner["beats"] == winner["paragraphs"]
+    assert not [quote for quote in quotes if quote not in text]
+    none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
+    assert five > none  # "it can pay to stand still"
+    printed = w05b.loops_summary(result)
+    for row in written["rows"].values():
+        assert w05b.shares(row["repeats"]) in printed
 
 
 def test_guide_quotes_the_other_models():
     """From the longer run."""
     smol, qwen = (
-        [str(rows[-1]) for rows in row["second"]["loses to its own start"].values()]
+        [f"{rows[-1]:g}" for rows in row["second"]["loses to its own start"].values()]
         for name, row in core.saved("W05_models").items()
         if name != "GPT-2"
     )
@@ -277,7 +355,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
     back = back.split("\n### ")[0]
     for week, numbers in {
         "W04": ("36 of 36", "0 of 36"),
-        "W05": ("0 of 40", "16%", "1%"),
+        "W05": ("0 of 40", "*I don't know what to do.*", "beats all 40"),
         "W01": ("21%", "2%"),
         "W03": ("61%", "1%", "58%"),
         "W02": ("53%", "6.3%"),

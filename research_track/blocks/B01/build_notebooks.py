@@ -10,7 +10,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -57,7 +57,10 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from research_track.blocks.B01 import gpt2_core, {modules}
+from research_track.blocks.B01 import (
+    gpt2_core,
+    {modules},
+)
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
@@ -101,8 +104,9 @@ def week_module(week: str):
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -114,7 +118,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    modules = ", ".join(exercise.lower() for exercise in exercises())
+    modules = ",\n    ".join(exercise.lower() for exercise in exercises())
     add("code", "setup", SETUP.replace("{modules}", modules))
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()

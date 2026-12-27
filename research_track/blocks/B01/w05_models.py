@@ -1,7 +1,9 @@
 """W05 in three models: how many copies, copies or length, and how much order has to stay?
 
-This run takes minutes, so it isn't in the notebook. It gives the same random words and the same
-paragraphs to GPT-2, SmolLM2 and Qwen2.5, and tries the scores of W05b in each of them.
+This run takes minutes, so it isn't in the notebook. It gives the same random words to GPT-2,
+SmolLM2 and Qwen2.5, and tries the scores of W05b in each of them. The paragraphs come from the same
+course pages, but they aren't the same ones: each model cuts words into tokens in its own way, and
+we take 40 from the paragraphs that are long enough.
 """
 
 from __future__ import annotations
@@ -35,12 +37,9 @@ def in_chunks(row: list[int], size: int, chance: random.Random) -> list[int]:
     return text
 
 
-def first_exercise(model: decoders.Decoder, count: int) -> dict:
-    source = [model.ids(text) for text in w05.paragraphs()]
-    real = w05.spread([ids[: w05.LENGTH] for ids in source if len(ids) >= w05.LENGTH], count)
-    lists = [[model.token(word) for word in row] for row in w05b.random_lists()[:count]]
-    chance = random.Random(1)
-    paragraphs = w05b.log_probs(model, torch.tensor(real))
+def first_exercise(model: decoders.Decoder, lists: list[list[int]], paragraphs: Tensor) -> dict:
+    """`paragraphs` are the log-probabilities of their tokens, `[text, token]`."""
+    count, chance = len(lists), random.Random(1)
 
     def given(rows: list[list[int]]) -> Tensor:
         return w05b.log_probs(model, torch.tensor(rows))
@@ -77,9 +76,12 @@ def experiment(models: Sequence[str] = MODELS, count: int = w05b.COUNT) -> dict:
     found = {}
     for name in models:
         model = decoders.load(name)
+        texts = w05b.make_texts(model, count)
+        given = w05b.read(model, texts)
+        lists = texts[w05b.LOOP][:, :UNIT].tolist()
         found[name] = {
-            "first": first_exercise(model, count),
-            "second": w05b.compare(model, scores, count, w05b.COPIES),
+            "first": first_exercise(model, lists, given[w05.REAL]),
+            "second": w05b.compare(scores, texts, given),
         }
     return found
 

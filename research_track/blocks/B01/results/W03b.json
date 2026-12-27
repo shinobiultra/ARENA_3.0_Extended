@@ -11,11 +11,11 @@
     "score": 0.93,
     "own": 0.488,
     "random": 0.501,
+    "another word asks": 0.016,
+    "another word asks, and the key fits it": 0.717,
     "changed": {
      "1": 0.018,
-     "2": 0.25,
-     "3": 0.416,
-     "4": 0.469
+     "2": 0.25
     },
     "loss": {
      "own": {
@@ -40,11 +40,11 @@
     "score": 0.918,
     "own": 0.503,
     "random": 0.462,
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.796,
     "changed": {
      "1": 0.008,
-     "2": 0.212,
-     "3": 0.415,
-     "4": 0.472
+     "2": 0.212
     },
     "loss": {
      "own": {
@@ -69,11 +69,11 @@
     "score": 0.911,
     "own": 0.279,
     "random": 0.305,
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.431,
     "changed": {
      "1": 0.013,
-     "2": 0.144,
-     "3": 0.22,
-     "4": 0.248
+     "2": 0.144
     },
     "loss": {
      "own": {
@@ -98,11 +98,11 @@
     "score": 0.902,
     "own": 0.61,
     "random": 0.584,
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.769,
     "changed": {
      "1": 0.008,
-     "2": 0.094,
-     "3": 0.359,
-     "4": 0.479
+     "2": 0.094
     },
     "loss": {
      "own": {
@@ -127,11 +127,11 @@
     "score": 0.826,
     "own": 0.188,
     "random": 0.241,
+    "another word asks": 0.004,
+    "another word asks, and the key fits it": 0.372,
     "changed": {
      "1": 0.007,
-     "2": 0.052,
-     "3": 0.092,
-     "4": 0.128
+     "2": 0.052
     },
     "loss": {
      "own": {
@@ -156,11 +156,11 @@
     "score": 0.04,
     "own": 0.255,
     "random": 0.304,
+    "another word asks": 0.016,
+    "another word asks, and the key fits it": 0.493,
     "changed": {
      "1": 0.021,
-     "2": 0.105,
-     "3": 0.187,
-     "4": 0.205
+     "2": 0.105
     },
     "loss": {
      "own": {
@@ -185,11 +185,11 @@
     "score": 0.007,
     "own": 0.22,
     "random": 0.242,
+    "another word asks": 0.014,
+    "another word asks, and the key fits it": 0.281,
     "changed": {
      "1": 0.023,
-     "2": 0.133,
-     "3": 0.191,
-     "4": 0.203
+     "2": 0.133
     },
     "loss": {
      "own": {
@@ -808,11 +808,11 @@
     "score": 0.947,
     "own": 0.39,
     "random": 0.462,
+    "another word asks": 0.009,
+    "another word asks, and the key fits it": 0.688,
     "changed": {
      "1": 0.01,
-     "2": 0.069,
-     "3": 0.185,
-     "4": 0.251
+     "2": 0.069
     },
     "loss": {
      "own": {
@@ -837,11 +837,11 @@
     "score": 0.878,
     "own": 0.19,
     "random": 0.285,
+    "another word asks": 0.003,
+    "another word asks, and the key fits it": 0.522,
     "changed": {
      "1": 0.002,
-     "2": 0.102,
-     "3": 0.146,
-     "4": 0.174
+     "2": 0.102
     },
     "loss": {
      "own": {
@@ -866,11 +866,11 @@
     "score": 0.861,
     "own": 0.032,
     "random": 0.223,
+    "another word asks": 0.0,
+    "another word asks, and the key fits it": 0.092,
     "changed": {
      "1": 0.0,
-     "2": 0.003,
-     "3": 0.012,
-     "4": 0.019
+     "2": 0.003
     },
     "loss": {
      "own": {
@@ -895,11 +895,11 @@
     "score": 0.827,
     "own": 0.177,
     "random": 0.32,
+    "another word asks": 0.004,
+    "another word asks, and the key fits it": 0.618,
     "changed": {
      "1": 0.003,
-     "2": 0.08,
-     "3": 0.133,
-     "4": 0.156
+     "2": 0.08
     },
     "loss": {
      "own": {
@@ -924,11 +924,11 @@
     "score": 0.658,
     "own": 0.378,
     "random": 0.458,
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.807,
     "changed": {
      "1": 0.008,
-     "2": 0.219,
-     "3": 0.29,
-     "4": 0.358
+     "2": 0.219
     },
     "loss": {
      "own": {
@@ -953,11 +953,11 @@
     "score": 0.0,
     "own": 0.156,
     "random": 0.209,
+    "another word asks": 0.205,
+    "another word asks, and the key fits it": 0.176,
     "changed": {
      "1": 0.113,
-     "2": 0.13,
-     "3": 0.137,
-     "4": 0.144
+     "2": 0.13
     },
     "loss": {
      "own": {
@@ -982,11 +982,11 @@
     "score": 0.002,
     "own": 0.095,
     "random": 0.121,
+    "another word asks": 0.092,
+    "another word asks, and the key fits it": 0.095,
     "changed": {
      "1": 0.071,
-     "2": 0.081,
-     "3": 0.087,
-     "4": 0.086
+     "2": 0.081
     },
     "loss": {
      "own": {

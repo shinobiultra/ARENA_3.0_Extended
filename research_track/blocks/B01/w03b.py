@@ -20,7 +20,7 @@ from . import gpt2_core as core
 MODELS = "GPT-2", "SmolLM2"  # Qwen2.5 needs more time, see w03_models
 TEXTS, LENGTH = 12, 128  # the texts of W03
 FIRST, STEP = 7, 6  # we look at every sixth word, and change one word near each of them
-BACK = 1, 2, 3, 4  # how far before the next word the changed word stands
+BACK = 1, 2  # how far before the next word the changed word stands
 SHOWN = {"induction": 5, "other": 2}  # how many heads of each kind we print
 HIGH, LOW = 0.3, 0.1  # an induction head scores above the first, an "other" head below the second
 
@@ -37,9 +37,9 @@ def new_next_key(
 ) -> Tensor:
     """Nothing hides later words here. How much of its attention does each head put on the next
     word, asked from each word in `places`? Answer three times: with the head's own keys, with the
-    next word's key taken from `changed`, and with the next word's own key moved in the direction
-    of `noise`, as far as `changed` moved it. Everything else stays as in `own`. Return
-    `[3, text, head, place]`.
+    next word's key taken from `changed`, and with a control key, made from `noise`. The control
+    shows whether any change of this size would do the same. Everything else stays as in `own`.
+    Return `[3, text, head, place]`.
 
     `own` and `changed` hold the queries and keys of one block, [text, head, word, size] each, for
     the text and for the same text with some words changed. `noise` has the shape of the keys.
@@ -184,9 +184,11 @@ def one_model(name: str, new_next_key: Test, count: int = TEXTS, length: int = L
         count, model.heads, length + 1, model.width // model.heads, generator=generator
     )
 
-    def keys(index: int, back: int) -> Tensor:
+    def keys(index: int, back: int, another_asks: bool = False) -> Tensor:
         heads, _ = heads_and_values(model, index, own[:, index])
         changed, _ = heads_and_values(model, index, states[back][:, index])
+        if another_asks:  # the word right before the next word is the one that asks
+            heads = Heads(changed.query, heads.key)
         return torch.as_tensor(new_next_key(heads, changed, noise, places))
 
     # Every head, with the word right before the next word changed
@@ -206,12 +208,15 @@ def one_model(name: str, new_next_key: Test, count: int = TEXTS, length: int = L
     for kind, heads in chosen.items():
         for one in heads:
             index, head = divmod(one, model.heads)
+            asks = keys(index, 1, another_asks=True)[:, :, head].mean((1, 2))
             row = {
                 "head": f"{index}.{head}",
                 "kind": kind,
                 "score": scores[index, head].item(),
                 "own": average[index, OWN, head].item(),
                 "random": average[index, RANDOM, head].item(),
+                "another word asks": asks[OWN].item(),
+                "another word asks, and the key fits it": asks[CHANGED].item(),
                 "changed": {
                     str(back): keys(index, back)[CHANGED, :, head].mean().item() for back in BACK
                 },
@@ -274,7 +279,7 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     lines = []
     for name, row in result.items():
-        names = ("score", "own key", "random", *(f"{back} before" for back in BACK))
+        names = ("score", "own key", "random", *(f"{back} before" for back in BACK), "asks", "both")
         lines += [
             (
                 f"{name}: attention on the next word without a mask "
@@ -290,6 +295,8 @@ def summary(result: dict) -> str:
                 percent(head["own"]),
                 percent(head["random"]),
                 *(percent(one) for one in head["changed"].values()),
+                percent(head["another word asks"]),
+                percent(head["another word asks, and the key fits it"]),
             )
             lines.append(
                 f"  {head['head']:<8}{head['kind']:<12}"
@@ -309,9 +316,10 @@ def summary(result: dict) -> str:
         "score: attention from a repeated random word to the word that followed it the first time",
         "random: the next word's key, moved as far as in '1 before', but in a random direction",
         (
-            "1 before: the key that the next word gets after another word; 2 before: after another "
-            "second-to-last word; and so on"
+            "1 before: the key that the next word gets after another word; 2 before: the same, but "
+            "the word before that one is another"
         ),
+        "asks: the own key, but another word asks; both: another word asks, and the key fits it",
         "loss: the change when the mask is open for this head alone",
     ]
     return "\n".join(lines)
@@ -381,13 +389,13 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Test) -> None:
-    for words, places in ((8, (1, 4)), (9, (2, 5, 7))):
-        check_with(function, words, torch.tensor(places))
+    for words, size, places in ((8, 4, (1, 4)), (9, 7, (2, 5, 7))):
+        check_with(function, words, size, torch.tensor(places))
 
 
-def check_with(function: Test, words: int, places: Tensor) -> None:
+def check_with(function: Test, words: int, size: int, places: Tensor) -> None:
     generator = torch.Generator().manual_seed(words)
-    shape = (2, 3, words, 4)
+    shape, root = (2, 3, words, size), size**0.5
 
     def draw() -> Tensor:
         return torch.randn(shape, generator=generator)
@@ -405,10 +413,18 @@ def check_with(function: Test, words: int, places: Tensor) -> None:
     )
     answer = answer.float()
 
-    def attention(query: Tensor, key: Tensor, new: Tensor, at: int = 1, scale: float = 2) -> Tensor:
+    def attention(
+        query: Tensor, key: Tensor, new: Tensor, at: int = 1, scale: float = root
+    ) -> Tensor:
         scores = query @ key.transpose(-1, -2)
         scores[:, :, places, places + at] = (query[:, :, places] * new[:, :, places + at]).sum(-1)
         return (scores / scale).softmax(-1)[:, :, places, places + 1]
+
+    def in_one_table(query: Tensor, key: Tensor, new: Tensor) -> Tensor:
+        """The mistake of changing the keys of all next words at once."""
+        table = key.clone()
+        table[:, :, places + 1] = new[:, :, places + 1]
+        return attention(query, table, new)
 
     def same(row: int, wrong: Tensor) -> bool:
         return torch.allclose(answer[row], wrong, atol=1e-5)
@@ -416,18 +432,19 @@ def check_with(function: Test, words: int, places: Tensor) -> None:
     query, key = own
     distance = (changed.key - key).norm(dim=-1, keepdim=True)
     length = noise.norm(dim=-1, keepdim=True)
-    right = [
-        attention(query, key, new) for new in (key, changed.key, key + distance * noise / length)
-    ]
-    masked = (query @ key.transpose(-1, -2) / 2).masked_fill(
+    moved = key + distance * noise / length
+    right = [attention(query, key, new) for new in (key, changed.key, moved)]
+    masked = (query @ key.transpose(-1, -2) / root).masked_fill(
         ~torch.ones(words, words, dtype=torch.bool).tril(), -torch.inf
     )
     assert not same(0, masked.softmax(-1)[:, :, places, places + 1]), (
         "Your mask hides the next word. Here, every word may read every word."
     )
-    assert not same(0, attention(query, key, key, scale=1)), (
-        "Divide the scores by the square root of the size before the softmax."
-    )
+    for wrong in (1, 2, 4, 8, size, len(shape) ** 0.5, words**0.5):
+        assert wrong == root or not same(0, attention(query, key, key, scale=wrong)), (
+            "Divide the scores by the square root of the size before the softmax. The size is the "
+            "last dimension of the queries and keys, and it differs between models."
+        )
     assert same(0, right[0]), (
         "Not yet, first row: the head's own queries and keys, a softmax over all words, and then "
         "the attention from each word in `places` to the word after it."
@@ -442,6 +459,11 @@ def check_with(function: Test, words: int, places: Tensor) -> None:
     assert not same(1, attention(query, changed.key, changed.key)), (
         "You replaced every key. Replace the next word's key only."
     )
+    for row, new in ((1, changed.key), (2, moved)):
+        assert not same(row, in_one_table(query, key, new)), (
+            "You changed the keys of all next words at once. Each place is a test of its own: "
+            "the other words keep their own keys."
+        )
     assert not same(1, attention(query, key, changed.key, at=0)), (
         "You replaced the key of the word that asks. The next word stands one place later."
     )
@@ -451,6 +473,11 @@ def check_with(function: Test, words: int, places: Tensor) -> None:
     assert not same(2, attention(query, key, key + noise)), (
         "Your random step has its own length. Make it as long as the step from the own key to the "
         "changed one."
+    )
+    late = noise.roll(1, 2)  # at the next word, this is the noise of the word that asks
+    late = key + distance * late / late.norm(dim=-1, keepdim=True)
+    assert not same(2, attention(query, key, late)), (
+        "You took the random numbers of the word that asks. Take those of the next word."
     )
     assert not same(2, attention(query, key, distance * noise / length)), (
         "Add the random step to the head's own key."

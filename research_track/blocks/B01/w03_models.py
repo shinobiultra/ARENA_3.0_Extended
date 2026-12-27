@@ -43,28 +43,47 @@ def average(change: Tensor) -> dict:
     return {"change": change.mean().item(), "interval": core.interval(change)}
 
 
-def another_words_key(model: decoders.Decoder, texts: int) -> list[float]:
-    """Give the next word the key of the word at the same place in another text. A head that still
-    looks there likes the place, and not the word. The attention of every head, block by block."""
+WORD, HISTORY, BOTH = "another next word", "another history", "both"
+
+
+def word_or_history(model: decoders.Decoder, texts: int) -> dict[str, list[float]]:
+    """A key depends on the word and on everything before it. Change the next word, its history or
+    both, at one place at a time, with what another text has there. How much attention does the
+    next word still get from the old query? One number per head, block by block."""
     tokens = w03b.course_pages(model, texts, w03b.LENGTH)
-    places = torch.arange(w03b.FIRST, w03b.LENGTH, w03b.STEP)
-    states, found = model.states(tokens), []
-    for index in range(model.layers):
-        own, _ = w03b.heads_and_values(model, index, states[:, index])
-        other = w03b.Heads(*(part.roll(1, 0) for part in own))
-        answer = w03b.new_next_key(own, other, torch.ones_like(own.key), places)
-        found.append(answer[w03b.CHANGED].mean((0, 2)))
-    return torch.stack(found).flatten().tolist()
+    others, places = tokens.roll(1, 0), torch.arange(w03b.FIRST, w03b.LENGTH, w03b.STEP)
+    states = model.states(tokens)
+    own = [w03b.heads_and_values(model, one, states[:, one])[0] for one in range(model.layers)]
+    keys = {kind: [heads.key.clone() for heads in own] for kind in (WORD, HISTORY)}
+    keys[BOTH] = [heads.key.roll(1, 0) for heads in own]  # simply what the other text has there
+    for place in (places + 1).tolist():
+        for kind, before, word in ((WORD, tokens, others), (HISTORY, others, tokens)):
+            changed = model.states(torch.cat([before[:, :place], word[:, place : place + 1]], 1))
+            for index, key in enumerate(keys[kind]):
+                heads, _ = w03b.heads_and_values(model, index, changed[:, index])
+                key[:, :, place] = heads.key[:, :, -1]
+    found = {}
+    for kind, new in keys.items():
+        rows = [
+            w03b.new_next_key(heads, w03b.Heads(heads.query, key), torch.ones_like(key), places)
+            for heads, key in zip(own, new, strict=True)
+        ]
+        found[kind] = torch.stack([row[w03b.CHANGED].mean((0, 2)) for row in rows])
+    return {kind: rows.flatten().tolist() for kind, rows in found.items()}
 
 
 def keepers(row: dict, least: float = 0.2) -> dict[str, int]:
-    """Heads that keep more than half of their attention on the next word when its key comes from
-    after another word. How many also keep it when the key belongs to another word?"""
-    own, changed, another = (row["every head"][key] for key in ("own", "changed", "another word"))
-    kept = [one for one, value in enumerate(own) if value >= least and changed[one] > 0.5 * value]
-    return {
-        "heads": len(kept),
-        "keep it for another word": sum(another[one] > 0.5 * own[one] for one in kept),
+    """Heads that keep more than half of their attention on the next word when another word stands
+    before it. How many also keep it after each of the three other changes?"""
+    every = row["every head"]
+    kept = [
+        one
+        for one, value in enumerate(every["own"])
+        if value >= least and every["changed"][one] > 0.5 * value
+    ]
+    return {"heads": len(kept)} | {
+        kind: sum(every[kind][one] > 0.5 * every["own"][one] for one in kept)
+        for kind in (WORD, HISTORY, BOTH)
     }
 
 
@@ -99,7 +118,7 @@ def one_model(name: str, texts: int) -> dict:
     }
     if name not in w03b.MODELS:  # the short run has the others
         result["keys"] = w03b.one_model(name, w03b.new_next_key, texts)
-        result["keys"]["every head"]["another word"] = another_words_key(model, texts)
+        result["keys"]["every head"] |= word_or_history(model, texts)
     return result
 
 
@@ -150,15 +169,24 @@ def summary(result: dict) -> str:
     for name, row in result.items():
         if "keys" in row:
             keys = row["keys"]
-            lines += [w03b.summary({name: keys}), "", "with the key of another word at that place"]
+            lines += [
+                w03b.summary({name: keys}),
+                "",
+                "one place at a time, the next word gets a key from another text",
+                " " * 22 + "".join(f"{kind:>20}" for kind in (WORD, HISTORY, BOTH)),
+            ]
             for one in keys["heads"]:
                 index, head = map(int, one["head"].split("."))
-                value = keys["every head"]["another word"][index * keys["heads in a block"] + head]
-                lines.append(f"  {one['head']:<8}{one['kind']:<12}{w03b.percent(value):>10}")
+                at = index * keys["heads in a block"] + head
+                cells = (keys["every head"][kind][at] for kind in (WORD, HISTORY, BOTH))
+                lines.append(
+                    f"  {one['head']:<8}{one['kind']:<12}"
+                    + "".join(f"{w03b.percent(cell):>20}" for cell in cells)
+                )
             counts = keepers(keys)
             lines.append(
-                f"  of the {counts['heads']} heads that keep more than half in '1 before', "
-                f"{counts['keep it for another word']} do so here"
+                f"  {counts['heads']} heads keep more than half in '1 before'. Of these, "
+                + ", ".join(f"{counts[kind]} do ({kind})" for kind in (WORD, HISTORY, BOTH))
             )
     return "\n".join(lines)
 

@@ -93,6 +93,7 @@ def in_place(wine, prompt, noise):
         (with_step(lambda steps: (steps.sum(0) - steps) / len(steps)), "that are left"),
         (with_step(lambda steps: steps.sum(0) - steps), "isn't right yet"),
         (with_step(lambda steps: steps.roll(1, 0)), "isn't right yet"),
+        (with_step(lambda steps: right(steps.clamp(-10, 10))), "isn't right yet"),
         (steps_alone, "steps alone"),
         (in_place, "changed `wine`"),
         (with_step(right, lambda step, noise: noise), "length of `noise`"),
@@ -110,6 +111,16 @@ def in_place(wine, prompt, noise):
 def test_check_names_the_mistake(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w04b.check(mistake)
+
+
+def test_check_passes_states_like_the_real_ones():
+    """The experiment cuts one word out of each prompt, so the rows aren't next to each other."""
+
+    def flat(wine, prompt, noise):
+        return w04b.corrected(wine.view(-1).view(wine.shape), prompt, noise)
+
+    with pytest.raises(RuntimeError, match="view size is not compatible"):
+        w04b.check(flat)
 
 
 # The property that the experiment rests on
@@ -162,17 +173,40 @@ def test_it_starts_from_the_prompt_and_the_sham_of_the_first_exercise(study):
     assert study.countries[:2] == ["France", "Italy"] and study.blocks == w04.AFTER
     first = core.saved("W04")["after eight blocks"]
     second = core.saved("W04b")["examples"]["Germany"]
-    for ours, theirs in ((w04b.RAW, "sham"), (w04b.REAL, "twin")):
+    for ours, theirs in ((w04b.RAW, w04.STRICT), (w04b.REAL, w04.TWIN)):
         row = second[ours]
         assert row["countries"] == first[theirs]["prompts"]
         assert row["example"] == first[theirs]["says Berlin"]
-    assert second[w04b.REAL]["copied"] == 36 * first["twin"]["new"]
+    assert second[w04b.REAL]["copied"] == 36 * first[w04.TWIN]["new"]
+
+
+@torch.no_grad()
+def test_places_count_from_the_best_word(study):
+    """The states of the prompt itself give the copied country's capital the first place."""
+    found = study.ranks(study.states[:, study.place])
+    assert found["right"] == 1 < found["third country"] and found["words"] == 50257
+    edited = study.states.clone()
+    edited[:, study.place] = study.donors(w04b.WINE).roll(-1, 0)
+    order = study.finish(edited).argsort(-1, descending=True)
+    places = [
+        1 + row.tolist().index(capital)
+        for row, capital in zip(order, study.capitals.roll(-1).tolist(), strict=True)
+    ]
+    assert study.ranks(study.donors(w04b.WINE))["right"] == sorted(places)[2]
+
+
+@torch.no_grad()
+def test_random_numbers_only_work_with_a_countrys_own_step(study):
+    """And only if we measure this step on the random numbers."""
+    honest, tricked = (w04b.without_a_country(study, one) for one in (w04b.corrected, broken()))
+    assert honest[w04b.SAME]["copied"] == honest[w04b.ANEW]["copied"] == 0
+    assert tricked[w04b.SAME]["copied"] == 0 and tricked[w04b.ANEW]["copied"] == 5
 
 
 @torch.no_grad()
 def test_every_sentence_has_the_country_in_the_same_place(study):
     frames = [w04b.FRAME.format(example=one, capital=two) for one, two in w04b.EXAMPLES.items()]
-    frames += [w04b.WINE, w04b.TRAIN, w04b.TEXAS, *w04_models.SENTENCES]
+    frames += [w04b.WINE, w04b.QUESTION, w04b.TEXAS, *w04_models.SENTENCES]
     assert {study.place_in(frame) for frame in frames} == {study.place}
     with pytest.raises(ValueError, match="The country is word 4 here"):
         study.donors("The wine from {} is")
@@ -191,7 +225,7 @@ def test_the_other_models_put_the_country_there_too():
             pytest.skip(f"{repository} is not in the local cache")
         places = {
             len(tokenizer(frame.split(" {}")[0], add_special_tokens=False).input_ids)
-            for frame in (w04.PROMPT, w04b.TRAIN, w04b.TEXAS, *w04_models.SENTENCES)
+            for frame in (w04.PROMPT, w04b.QUESTION, w04b.TEXAS, *w04_models.SENTENCES)
         }
         assert places == {10}
 
@@ -222,15 +256,17 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W04b")
     text, steps = guide(), result["other steps"]
     germany, japan, egypt = result["examples"].values()
-    trap = result["trap"]["random numbers"]
+    fake, places = result["random numbers"], result["places"]
     quotes = [
         f"works in {w04b.of(japan[w04b.SHARED])} and {w04b.of(egypt[w04b.SHARED])} countries",
         f"| Half of the shared step | {w04b.of(steps[w04b.HALF])} |",
-        f"equally long | {w04b.of(steps[w04b.TO_TRAIN])} |",
         f"four choices | {w04b.spread(steps[w04b.ONE])} of {germany[w04b.RAW]['countries']} |",
+        f"The capital of Italy* | {w04b.of(steps[w04b.TO_QUESTION])} |",
         f"The wine from Italy* | {w04b.of(steps[w04b.TO_TEXAS])} |",
-        f"the right capital in {w04b.of(trap[w04b.OWN])} countries",
-        f"random numbers give {w04b.of(trap[w04b.SHARED])}",
+        f"among GPT-2's best {places['right']} guesses",
+        f"among the best {places['third country']}",
+        f"The same step on random numbers: {w04b.of(fake[w04b.SAME])}",
+        f"it was {w04b.of(fake[w04b.ANEW])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert len(w04b.SINGLE) == 4
@@ -238,8 +274,16 @@ def test_guide_quotes_the_saved_result():
     for row in (germany, japan, egypt):  # "the wine state alone in 0", and so does a random step
         assert row[w04b.RAW]["copied"] == row[w04b.RANDOM]["copied"] == 0
     printed = w04b.summary(result)
-    for name in (w04b.HALF, w04b.TO_TRAIN, w04b.TO_TEXAS, w04b.ONE, w04b.OWN):
+    for name in (w04b.HALF, w04b.TO_QUESTION, w04b.TO_TEXAS, w04b.ONE, w04b.SAME, w04b.ANEW):
         assert name in printed
+    assert "own step" not in printed  # Break it asks for that
+
+
+def test_the_mistake_does_what_the_guide_says(study):
+    """With each country's own step, even random numbers give all capitals."""
+    result = core.readable(w04b.experiment(corrected=broken()))
+    fake = w04b.of(result["random numbers"][w04b.ANEW])
+    assert f"random numbers give all {fake.split()[0]} capitals, too" in guide()
 
 
 def test_guide_quotes_the_other_models():
@@ -253,14 +297,15 @@ def test_guide_quotes_the_other_models():
         f"gives {shared[0]} in SmolLM2 and {shared[1]} in Qwen2.5",
         f"alone gives {raw[0]} and {raw[1]} there, and a random step {random[0]} and {random[1]}",
         f"SmolLM2 names {w04b.of(smol['examples']['Japan'][w04b.RAW])} capitals",
-        f"gives {w04b.of(qwen['other steps'][w04b.TO_TRAIN])}.",
+        f"gives {w04b.of(qwen['other steps'][w04b.TO_QUESTION])}.",
     ]
     assert not [quote for quote in quotes if quote not in text]
 
 
 def test_the_longer_run_repeats_the_short_one():
     short, long = core.saved("W04b"), core.saved("W04_models")["GPT-2"]["second"]
-    assert long["examples"] == short["examples"] and long["trap"] == short["trap"]
+    for key in ("examples", "places", "random numbers", "other steps"):
+        assert long[key] == short[key]
 
 
 def test_the_figures_draw_from_the_saved_results():

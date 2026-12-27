@@ -1,0 +1,346 @@
+{
+ "by hand": [
+  {
+   "sentence": "I don't know what to do.",
+   "tokens": 48,
+   "new words": [
+    {
+     "word": "I",
+     "log-probability": -4.0
+    },
+    {
+     "word": " don",
+     "log-probability": -3.548
+    },
+    {
+     "word": "'t",
+     "log-probability": -0.001
+    },
+    {
+     "word": " know",
+     "log-probability": -1.032
+    },
+    {
+     "word": " what",
+     "log-probability": -1.942
+    },
+    {
+     "word": " to",
+     "log-probability": -1.64
+    },
+    {
+     "word": " do",
+     "log-probability": -2.456
+    },
+    {
+     "word": ".",
+     "log-probability": -1.592
+    },
+    {
+     "word": " I",
+     "log-probability": -1.295
+    },
+    {
+     "word": " don",
+     "log-probability": -2.135
+    }
+   ],
+   "new words score": -1.964,
+   "usual score": -0.565,
+   "beats": 40.0,
+   "paragraphs": 40,
+   "best paragraph": -3.337
+  },
+  {
+   "sentence": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "tokens": 156,
+   "new words": [
+    {
+     "word": "a",
+     "log-probability": -6.254
+    },
+    {
+     "word": " b",
+     "log-probability": -5.707
+    },
+    {
+     "word": " c",
+     "log-probability": -0.142
+    },
+    {
+     "word": " d",
+     "log-probability": -0.068
+    },
+    {
+     "word": " e",
+     "log-probability": -0.045
+    },
+    {
+     "word": " f",
+     "log-probability": -0.017
+    },
+    {
+     "word": " g",
+     "log-probability": -0.064
+    },
+    {
+     "word": " h",
+     "log-probability": -0.003
+    },
+    {
+     "word": " i",
+     "log-probability": -0.024
+    },
+    {
+     "word": " j",
+     "log-probability": -0.011
+    },
+    {
+     "word": " k",
+     "log-probability": -0.013
+    },
+    {
+     "word": " l",
+     "log-probability": -0.01
+    },
+    {
+     "word": " m",
+     "log-probability": -0.008
+    },
+    {
+     "word": " n",
+     "log-probability": -0.016
+    },
+    {
+     "word": " o",
+     "log-probability": -0.004
+    },
+    {
+     "word": " p",
+     "log-probability": -0.037
+    },
+    {
+     "word": " q",
+     "log-probability": -0.016
+    },
+    {
+     "word": " r",
+     "log-probability": -0.006
+    },
+    {
+     "word": " s",
+     "log-probability": -0.016
+    },
+    {
+     "word": " t",
+     "log-probability": -0.002
+    },
+    {
+     "word": " u",
+     "log-probability": -0.099
+    },
+    {
+     "word": " v",
+     "log-probability": -0.075
+    },
+    {
+     "word": " w",
+     "log-probability": -0.027
+    },
+    {
+     "word": " x",
+     "log-probability": -0.064
+    },
+    {
+     "word": " y",
+     "log-probability": -0.023
+    },
+    {
+     "word": " z",
+     "log-probability": -0.038
+    },
+    {
+     "word": " a",
+     "log-probability": -4.446
+    },
+    {
+     "word": " b",
+     "log-probability": -4.066
+    }
+   ],
+   "new words score": -0.761,
+   "usual score": -0.152,
+   "beats": 40.0,
+   "paragraphs": 40,
+   "best paragraph": -3.337
+  },
+  {
+   "sentence": "The bakery on the corner sells bread.",
+   "tokens": 48,
+   "new words": [
+    {
+     "word": "The",
+     "log-probability": -3.278
+    },
+    {
+     "word": " bakery",
+     "log-probability": -11.283
+    },
+    {
+     "word": " on",
+     "log-probability": -5.37
+    },
+    {
+     "word": " the",
+     "log-probability": -2.227
+    },
+    {
+     "word": " corner",
+     "log-probability": -1.889
+    },
+    {
+     "word": " sells",
+     "log-probability": -9.982
+    },
+    {
+     "word": " bread",
+     "log-probability": -3.935
+    },
+    {
+     "word": ".",
+     "log-probability": -3.945
+    },
+    {
+     "word": " The",
+     "log-probability": -2.203
+    },
+    {
+     "word": " bakery",
+     "log-probability": -1.632
+    }
+   ],
+   "new words score": -4.574,
+   "usual score": -1.184,
+   "beats": 6.0,
+   "paragraphs": 40,
+   "best paragraph": -3.337
+  }
+ ],
+ "paragraphs": 40,
+ "first word of the second copy": -15.894,
+ "paragraphs that lose without this word": 9.0,
+ "written by GPT-2": {
+  "prompts": 64,
+  "left out": 10,
+  "rows": {
+   "one try": {
+    "repeats": {
+     "mean": 0.011,
+     "interval": [
+      0.006,
+      0.016
+     ]
+    },
+    "loops": 0
+   },
+   "the usual score": {
+    "repeats": {
+     "mean": 0.234,
+     "interval": [
+      0.183,
+      0.287
+     ]
+    },
+    "loops": 4
+   },
+   "new words only": {
+    "repeats": {
+     "mean": 0.156,
+     "interval": [
+      0.11,
+      0.209
+     ]
+    },
+    "loops": 2
+   }
+  },
+  "fewer repeats than with the usual score": {
+   "mean": 0.078,
+   "interval": [
+    0.038,
+    0.119
+   ]
+  },
+  "picked": {
+   "the usual score": {
+    "0": {
+     "tried": 5182,
+     "picked": 236
+    },
+    "1": {
+     "tried": 1201,
+     "picked": 79
+    },
+    "2": {
+     "tried": 555,
+     "picked": 58
+    },
+    "3": {
+     "tried": 343,
+     "picked": 41
+    },
+    "4": {
+     "tried": 120,
+     "picked": 19
+    },
+    "5": {
+     "tried": 791,
+     "picked": 79
+    }
+   },
+   "new words only": {
+    "0": {
+     "tried": 5403,
+     "picked": 289
+    },
+    "1": {
+     "tried": 1208,
+     "picked": 77
+    },
+    "2": {
+     "tried": 529,
+     "picked": 48
+    },
+    "3": {
+     "tried": 252,
+     "picked": 25
+    },
+    "4": {
+     "tried": 91,
+     "picked": 13
+    },
+    "5": {
+     "tried": 709,
+     "picked": 60
+    }
+   }
+  },
+  "example": {
+   "one try": {
+    "repeats": 0.064,
+    "loops": false,
+    "text": "covers pretty much any music that isn't on vinyl. It bazaares on the next day though a few folks check into the Pub. Apparently they have lotsof members. Photos: YouTube Photos: YouTube The sessions begin with Neil David Johnson's Dig the Dunes, Killing It With a Hold or the Rob Zombie album and in between stretches the Grateful Dead trio deployris"
+   },
+   "the usual score": {
+    "repeats": 0.846,
+    "loops": true,
+    "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
+   },
+   "new words only": {
+    "repeats": 0.846,
+    "loops": true,
+    "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
+   }
+  }
+ }
+}

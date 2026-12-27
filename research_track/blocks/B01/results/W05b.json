@@ -5,76 +5,48 @@
   3,
   4,
   5,
-  6,
-  7,
-  8,
-  9,
-  10
+  6
  ],
- "old words in a paragraph": 0.064,
+ "old words in a paragraph": 0.044,
  "loses to its own start": {
   "the usual score": [
-   39,
-   40,
-   40,
-   40,
-   40,
-   40,
-   40,
-   40,
-   40
+   40.0,
+   40.0,
+   40.0,
+   40.0,
+   40.0
   ],
   "the worst 12 tokens": [
-   11,
-   17,
-   20,
-   22,
-   23,
-   24,
-   26,
-   26,
-   26
+   14.0,
+   19.0,
+   20.0,
+   21.0,
+   22.0
   ],
   "new words only": [
-   1,
-   3,
-   1,
-   3,
-   3,
-   2,
-   1,
-   0,
-   0
+   4.0,
+   3.0,
+   0.0,
+   0.0,
+   0.0
   ]
  },
  "random loop wins": {
   "the usual score": [
-   0.228,
-   0.841,
+   0.282,
+   0.919,
    0.999,
-   1.0,
-   1.0,
-   1.0,
-   1.0,
    1.0,
    1.0
   ],
   "the worst 12 tokens": [
-   0.022,
-   0.022,
-   0.022,
-   0.022,
-   0.022,
-   0.022,
-   0.022,
-   0.022,
-   0.022
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
   ],
   "new words only": [
-   0.0,
-   0.0,
-   0.0,
-   0.0,
    0.0,
    0.0,
    0.0,
@@ -82,137 +54,46 @@
    0.0
   ]
  },
- "written by GPT-2": {
-  "prompts": 64,
-  "left out": 10,
-  "rows": {
-   "one try": {
-    "repeats": {
-     "mean": 0.011,
-     "interval": [
-      0.006,
-      0.016
-     ]
-    },
-    "over a third": 0
-   },
-   "the usual score": {
-    "repeats": {
-     "mean": 0.234,
-     "interval": [
-      0.183,
-      0.287
-     ]
-    },
-    "over a third": 15
-   },
-   "new words only": {
-    "repeats": {
-     "mean": 0.156,
-     "interval": [
-      0.11,
-      0.209
-     ]
-    },
-    "over a third": 11
-   }
-  },
-  "fewer repeats than with the usual score": {
-   "mean": 0.078,
-   "interval": [
-    0.038,
-    0.119
-   ]
-  },
-  "picked": {
-   "the usual score": {
-    "0": {
-     "tried": 5182,
-     "picked": 236
-    },
-    "1": {
-     "tried": 1201,
-     "picked": 79
-    },
-    "2": {
-     "tried": 555,
-     "picked": 58
-    },
-    "3": {
-     "tried": 343,
-     "picked": 41
-    },
-    "4": {
-     "tried": 120,
-     "picked": 19
-    },
-    "5": {
-     "tried": 791,
-     "picked": 79
-    }
-   },
-   "new words only": {
-    "0": {
-     "tried": 5403,
-     "picked": 289
-    },
-    "1": {
-     "tried": 1208,
-     "picked": 77
-    },
-    "2": {
-     "tried": 529,
-     "picked": 48
-    },
-    "3": {
-     "tried": 252,
-     "picked": 25
-    },
-    "4": {
-     "tried": 91,
-     "picked": 13
-    },
-    "5": {
-     "tried": 709,
-     "picked": 60
-    }
-   }
-  },
-  "examples": {
-   "The bakery on the corner sells": {
-    "one try": {
-     "repeats": 0.013,
-     "new words score": -4.348,
-     "text": "lamb staples like lavender oil, almond oil, almond milk, and nix type eggs. The neon sign reads \"Don't eat it\" On Monday night, they threw open on the street for a \"600 word\" American Express card form. Wikipedia on the skeptic's site selected it because it thought it sounded like the religious categories Reich had proposed with his version of the concept of Western addresses"
-    },
-    "the usual score": {
-     "repeats": 0.833,
-     "new words score": -1.298,
-     "text": "bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for"
-    },
-    "new words only": {
-     "repeats": 0.051,
-     "new words score": -0.476,
-     "text": "bread for $5. The bakery on the corner sells bread for $5. Photo: Scott Olson, Getty Images window._taboola = window._taboola || []; _taboola.push({ mode: 'thumbnails-c', container: 'taboola-interstitial-gallery-thumbnails-10', placement: 'Interstitial Gallery Thumbnails 10', target_type: 'mix' }); _taboola."
-    }
-   },
-   "The concert starts at seven and": {
-    "one try": {
-     "repeats": 0.064,
-     "new words score": -4.641,
-     "text": "covers pretty much any music that isn't on vinyl. It bazaares on the next day though a few folks check into the Pub. Apparently they have lotsof members. Photos: YouTube Photos: YouTube The sessions begin with Neil David Johnson's Dig the Dunes, Killing It With a Hold or the Rob Zombie album and in between stretches the Grateful Dead trio deployris"
-    },
-    "the usual score": {
-     "repeats": 0.846,
-     "new words score": -0.94,
-     "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
-    },
-    "new words only": {
-     "repeats": 0.846,
-     "new words score": -0.94,
-     "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
-    }
-   }
-  }
- }
+ "new words score of the paragraphs": [
+  -3.59,
+  -4.302,
+  -3.337,
+  -4.016,
+  -4.682,
+  -5.581,
+  -4.421,
+  -4.345,
+  -3.436,
+  -3.693,
+  -3.382,
+  -4.47,
+  -4.119,
+  -4.159,
+  -4.097,
+  -4.191,
+  -4.189,
+  -4.234,
+  -5.073,
+  -3.53,
+  -4.258,
+  -4.101,
+  -4.101,
+  -4.127,
+  -4.919,
+  -4.685,
+  -4.193,
+  -4.189,
+  -4.42,
+  -4.513,
+  -3.429,
+  -4.122,
+  -4.729,
+  -3.744,
+  -4.041,
+  -4.135,
+  -4.351,
+  -4.264,
+  -4.481,
+  -4.559
+ ]
 }

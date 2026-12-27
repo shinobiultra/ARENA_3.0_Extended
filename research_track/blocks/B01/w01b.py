@@ -36,8 +36,8 @@ def how_far(
 ) -> Tensor:
     """Swap one word's state under two questions. For each sentence, return how far the swap moves
     the scores from the old hour to the new one: 0 is not at all, and 1 is as far as if the new
-    hour had been typed. Return `[2, sentence]`, first for `asked`, then for `unasked`. Measure
-    both rows against the same full way, the one under the question about the hour.
+    hour had been typed. Return `[2, sentence]`, first for `asked`, then for `unasked`, both on
+    the same scale.
 
     `asked` and `unasked` are states, [sentence, word, width], and `donors` is [sentence, width].
     `run` returns scores for the next word, [sentence, vocabulary]. `typed` holds these scores for
@@ -110,7 +110,7 @@ def one_frame(
     """How far each swap moves each sentence that we count, `[block, 2, sentence]`. `found` comes
     from `with_questions`."""
     states, scores, place = found["states"], found["scores"], found["place"]
-    shares, changes = [], []
+    shares, changes, becomes = [], [], []
     for block in blocks:
         rest = Rest(model, block)
         asked, unasked = states[ASKED][:, block], states[UNASKED][:, block]
@@ -132,6 +132,9 @@ def one_frame(
                 [w01.answer_changes(rest, one.clone(), place, donors) for one in (asked, unasked)]
             )
         )
+        swapped = asked.clone()
+        swapped[:, place] = donors
+        becomes.append(rest(swapped).argmax(-1) == found["new"])
     right = found["right"]
     start, end = (w01.lead(scores[one], found["old"], found["new"]) for one in (ASKED, "twin"))
     return {
@@ -140,6 +143,7 @@ def one_frame(
         "hours": found["hour"][right],
         "shares": torch.stack(shares)[..., right],
         "changes": torch.stack(changes)[..., right],
+        "becomes": torch.stack(becomes)[..., right],
     }
 
 
@@ -186,6 +190,27 @@ def pool(frames: dict[str, dict], blocks: Sequence[int], layers: int) -> dict:
     }
 
 
+def unchanged(frames: dict[str, dict]) -> dict:
+    """For each block, only the sentences that keep their answer when we ask for the hour."""
+    shares, changes, becomes, hours = (
+        torch.cat([one[key] for one in frames.values()], dim=-1)
+        for key in ("shares", "changes", "becomes", "hours")
+    )
+    rows = []
+    for share, changed, new in zip(shares, changes[:, 0], becomes, strict=True):
+        asked, unasked = share[:, ~changed]
+        row: dict = {"sentences": len(asked), "changed to the new hour": int((changed & new).sum())}
+        if len(asked):
+            row |= {
+                ASKED: asked.mean().item(),
+                UNASKED: unasked.mean().item(),
+                "interval": over_hours(asked - unasked, hours[~changed]),
+                "sentences where asking matters": int((asked > unasked).sum()),
+            }
+        rows.append(row)
+    return {"unchanged answers": rows}
+
+
 @torch.no_grad()
 def experiment(
     how_far: Measure = how_far,
@@ -204,7 +229,7 @@ def experiment(
             )
             for frame in list(w01.FRAMES)[:frames]
         }
-        result[name] = pool(found, blocks, model.layers)
+        result[name] = pool(found, blocks, model.layers) | unchanged(found)
     return result
 
 
@@ -258,7 +283,21 @@ def summary(result: dict) -> str:
             f"{name}, {row['sentences']} of {row['of']} sentences (it gets both questions right)",
             *table(row),
             f"  the two hours tie at {percent(row['the two hours tie at'])} of the way, on average",
+            "  only the sentences that keep their answer when we ask for the hour",
         ]
+        for block, changed, kept in zip(
+            row["blocks"], row["answers that change"][0], row["unchanged answers"], strict=True
+        ):
+            text = f"    block {block}: {kept['sentences']} sentences"
+            if kept["sentences"]:
+                low, high = map(points, kept["interval"])
+                text += (
+                    f", asked {percent(kept[ASKED])}, not asked {percent(kept[UNASKED])} "
+                    f"(difference {low} to {high} points, above zero in "
+                    f"{kept['sentences where asking matters']})"
+                )
+            new = kept["changed to the new hour"]
+            lines.append(f"{text}. The new hour wins in {new} of the {changed} others")
     return "\n".join(lines)
 
 
@@ -300,7 +339,7 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Measure) -> None:
-    for sentences, words, position in ((6, 5, 1), (4, 7, 4)):
+    for sentences, words, position in ((6, 5, 1), (4, 7, 4), (4, 6, 5)):
         check_with(function, sentences, words, position)
 
 
@@ -312,9 +351,9 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
 
     asked, unasked, donors = draw(count, words, 6), draw(count, words, 6), draw(count, 6)
     mix = draw(words, 6, 9)
-    old = torch.arange(count) % 4
-    new = old + 1 + torch.arange(count) % 3
     row = torch.arange(count)
+    old = row % 4 + 2
+    new = (old + torch.tensor([1, -1, 3, -2])[row % 4]) % 9  # on either side of the old hour
     typed = draw(count, 9)
 
     def run(states: Tensor) -> Tensor:
@@ -334,8 +373,7 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
         return measure(run(states)) - measure(run(edited))
 
     # Typing the new hour moves every sentence a clear distance, always towards the new hour.
-    typed[row, new] = 0.0
-    typed[row, old] = lead(run(asked)) - 2 - row.float()
+    typed[row, old] = typed[row, new] + lead(run(asked)) - 2 - row.float()
     full = lead(run(asked)) - lead(typed)
     right = torch.stack([moved(asked), moved(unasked)]) / full
 
@@ -360,6 +398,12 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
         "far the scores move when the new hour is typed."
     )
     assert not same(100 * right), "Return shares, where 1 is the full way. We print the percent."
+    assert not same(right * full / (lead(run(asked)) - typed[row, old])) and not same(
+        right * full / (lead(run(asked)) + typed[row, new])
+    ), "In `typed`, too, you need the distance between the two hours, not the score of one."
+    assert not same(right.abs()), (
+        "A swap can also move the scores away from the new hour. Keep the sign."
+    )
     assert not same(right * full / leads) and not same(right * full / leads[0]), (
         "You divide by the old hour's lead. Then a tie counts as the full way. `typed` tells you "
         "where the full way ends."
@@ -376,7 +420,7 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
     assert not same(right[:1].expand(2, -1)), (
         "Both rows are the same. The second one belongs to `unasked`."
     )
-    for place in {0, words - 1, position + 1} - {position}:
+    for place in {0, words - 1, min(position + 1, words - 1)} - {position}:
         wrong = torch.stack([moved(asked, place=place), moved(unasked, place=place)]) / full
         assert not same(wrong), "Swap the word at `position`, not another one."
     assert not same((right * full) / full.mean()), (

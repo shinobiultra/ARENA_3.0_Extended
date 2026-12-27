@@ -20,7 +20,13 @@ LENGTH = 128  # words in a text, after the beginning-of-text token
 STEP = 4  # we score every fourth word
 RULES = OWN, NONE, BUT_NEXT = "GPT-2's mask", "no mask", "all but the next word"
 INDUCTION = {5: [1, 5], 6: [9], 7: [2, 10]}  # block: heads, the five that lesson 1.2 finds
-LATER = ((8, 1), (9, 9), (9, 11))  # heads in later blocks that gain on their own
+REPEATED = (5, 1), (5, 8), (7, 2), (7, 10), (7, 11)
+# More heads of block 7. The first one gains the most on its own, but needs many repeats to start.
+BLOCK_7 = {
+    "7.11 alone": [11],
+    "7.2, 7.10 and 7.11": [2, 10, 11],
+    "the nine others": [0, 1, 3, 4, 5, 6, 7, 8, 9],
+}
 SENTENCE = "My neighbor keeps her red bicycle in the kitchen because the garage is full of bees."
 
 Rules = Callable[[int], Tensor]
@@ -126,6 +132,28 @@ class Text:
 # The experiment
 
 
+@torch.no_grad()
+def when_words_repeat(times: int, words: int = 10, lists: int = 24) -> Tensor:
+    """Repeat a list of random words. How much attention does each head put on the word that came
+    next the times before? With GPT-2's own mask, as `[block, head]`.
+    """
+    tokenizer, _ = core.load()
+    generator = torch.Generator().manual_seed(0)
+    random = torch.randint(1000, 40_000, (lists, words), generator=generator)
+    first = torch.full((lists, 1), tokenizer.bos_token_id)
+    tokens = torch.cat([first, random.repeat(1, times)], dim=1)
+    ask = torch.arange(1 + words * (times - 1), tokens.shape[1])  # the words of the last round
+    causal = torch.ones(tokens.shape[1], tokens.shape[1], dtype=torch.bool).tril()
+    resid, found = core.embed(tokens), []
+    for index in range(core.LAYERS):
+        query, key, _ = queries_keys_values(index, resid)
+        looks = weights(query, key, causal)
+        earlier = [looks[:, :, ask, ask + 1 - words * back] for back in range(1, times)]
+        found.append(torch.stack(earlier).sum(0).mean((0, 2)))
+        resid = stock_block(index, resid)
+    return torch.stack(found)
+
+
 def every_block(text: Text, may_read: Tensor) -> dict:
     """The main result: change what one block may read, for each block and each rule."""
     found = {rule: [] for rule in RULES}
@@ -193,18 +221,13 @@ def what_they_copy(text: Text) -> dict:
     return found
 
 
-def one_head(text: Text, index: int, head: int) -> dict:
-    """Open the mask for a single head."""
-    with_mask, without, value = with_and_without(text, index)
-    return text.change(index, torch.where(these([head]), without @ value, with_mask @ value))
-
-
-def far_words(text: Text) -> dict:
-    """Block 0 without a mask: how much attention leaves, and is it the leaving that hurts?"""
-    _, without, value = with_and_without(text, 0)
+def more_of_block_7(text: Text) -> dict:
+    """Open the mask in block 7 for other groups of heads."""
+    with_mask, without, value = with_and_without(text, 7)
+    masked, opened = with_mask @ value, without @ value
     return {
-        "attention on later words": without.triu(1)[:, :, 1:-1].sum(-1).mean().item(),
-        "reads nothing there": text.change(0, without.tril() @ value),
+        name: text.change(7, torch.where(these(heads), opened, masked))
+        for name, heads in BLOCK_7.items()
     }
 
 
@@ -240,8 +263,13 @@ def experiment(rules: Rules = rules, count: int = 12) -> dict:
         "blocks": every_block(text, rules(text.tokens.shape[1]).bool()),
         "next word": next_word_attention(text),
         "blocks 5 to 7": what_they_copy(text),
-        "one later head": {f"{index}.{head}": one_head(text, index, head) for index, head in LATER},
-        "block 0": far_words(text),
+        "no mask in block 7 for": more_of_block_7(text),
+        "attention when words repeat": {
+            f"{times} times": {
+                f"{block}.{head}": looks[block, head].item() for block, head in REPEATED
+            }
+            for times, looks in ((times, when_words_repeat(times)) for times in (2, 5))
+        },
         "example": example(),
     }
 
@@ -296,16 +324,13 @@ def summary(result: dict) -> str:
     for name in next(iter(copied.values())):
         cells = "".join(f"{show(row[name]):>22}" for row in copied.values())
         lines.append(f"  {name:<41}{cells}")
-    for head, row in result["one later head"].items():
-        lines.append(f"  no mask for head {head} only: {show(row)}")
+    for heads, row in result["no mask in block 7 for"].items():
+        lines.append(f"  block 7, no mask for {heads}: {show(row)}")
 
-    far = result["block 0"]
-    lines += [
-        "",
-        f"block 0 without a mask puts {percent(far['attention on later words'])} on later words",
-        f"  reads them:                    {show(blocks[NONE][0])}",
-        f"  looks there but reads nothing: {show(far['reads nothing there'])}",
-    ]
+    lines += ["", "attention on the right word when 10 random words come again and again"]
+    for times, row in result["attention when words repeat"].items():
+        cells = "   ".join(f"{head}: {percent(share)}" for head, share in row.items())
+        lines.append(f"  {times}: {cells}")
 
     shown = result["example"]
     wide = [
@@ -378,7 +403,7 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Rules) -> None:
-    for words in (6, 9):
+    for words in (6, 9, 129):  # 129 is what the experiment asks for
         check_with(function, words)
 
 

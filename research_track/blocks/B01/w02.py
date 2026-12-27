@@ -301,10 +301,8 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
     text = run_early(tokens)
     shown = [run_early(core.encode([prompt])) for prompt in SHOWN]
 
-    def trained(
-        which: str, goal: Loss, times: float = 1, steps: int = STEPS
-    ) -> tuple[Trained, Loss]:
-        return train(which, goal, training, before, times, steps), goal
+    def trained(which: str, goal: Loss) -> tuple[Trained, Loss]:
+        return train(which, goal, training, before), goal
 
     models = {
         "before": (untrained(), ignore_hint_loss),
@@ -314,14 +312,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
     if controls:
         models["A, ignore the thing"] = trained("A", ignore_thing_loss)
         models["B, ignore the thing"] = trained("B", ignore_thing_loss)
-        push = models["B, ignore the thing"][0].push
-        longer = push * models["B"][0].push.norm() / push.norm()
-        models["B, ignore the thing, longer"] = (
-            Trained(untrained().block, longer),
-            ignore_thing_loss,
-        )
-        models["A, larger steps"] = trained("A", ignore_hint_loss, times=3)
-        models["B, smaller steps"] = trained("B", ignore_hint_loss, times=1 / 3, steps=3 * STEPS)
 
     result = {}
     usual = text_loss(tokens, text, torch.zeros(core.WIDTH))
@@ -331,7 +321,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
             result[name] = {
                 "loss": [goal(before, before).item(), goal(now, before).item()],
                 "training prompts": (now.argmax(-1) == colors).float().mean().item(),
-                "length of the push": push.norm().item(),
                 "families": {
                     family: follows(states, words, push)
                     for family, (words, states) in families.items()
@@ -389,9 +378,6 @@ def times(factor: float) -> str:
 CONTROLS = {
     "A, ignore the thing": "A, thing",
     "B, ignore the thing": "B, thing",
-    "B, ignore the thing, longer": "B, thing, long",
-    "A, larger steps": "A, big steps",
-    "B, smaller steps": "B, small steps",
 }
 
 
@@ -482,12 +468,7 @@ def summary(result: dict) -> str:
             head("controls: loss on ordinary text", controls),
             *text(controls),
         ]
-        pushes = [models[name]["length of the push"] for name in list(CONTROLS)[1:3]]
-        lines += [
-            "  (thing: trained to ignore the thing instead of the hint, the control)",
-            f"  (long: the same push, stretched from length {pushes[0]:.0f} to {pushes[1]:.0f}, as in B)",
-            f"  (big steps: three times as large; small: a third as large, and {3 * STEPS} of them)",
-        ]
+        lines.append("  (thing: trained to ignore the thing instead of the hint, the control)")
     for place, prompt in enumerate(SHOWN):
         lines += ["", prompt]
         for name, one in main.items():
@@ -533,7 +514,7 @@ def draw(result: dict) -> Figure:
         right.text(
             1,
             1.03,
-            "rings: ignore the thing",
+            "rings: the broken version",
             transform=right.transAxes,
             color=core.MUTED,
             ha="right",
@@ -556,13 +537,14 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Loss) -> None:
-    for sizes in ((2, 3, 5), (3, 4, 7)):
-        check_with(function, *sizes)
+    for things, hints, words, spread in ((2, 3, 5, 2), (3, 4, 7, 2), (2, 3, 4000, 4)):
+        check_with(function, things, hints, words, spread)
 
 
-def check_with(function: Loss, things: int, hints: int, words: int) -> None:
+def check_with(function: Loss, things: int, hints: int, words: int, spread: float) -> None:
+    """With many words, most of them get a log-probability below -15, as in GPT-2."""
     generator = torch.Generator().manual_seed(words)
-    before, scores = (2 * torch.randn(2, things, hints, words, generator=generator)).unbind()
+    before, scores = (spread * torch.randn(2, things, hints, words, generator=generator)).unbind()
     before = before.log_softmax(-1)
     scores.requires_grad_(True)
     now = scores.log_softmax(-1)

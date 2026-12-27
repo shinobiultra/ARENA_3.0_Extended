@@ -61,9 +61,17 @@ def with_rule(index, new):
     return answer
 
 
+def in_small_numbers(words):
+    """One byte holds the numbers up to 127, and the experiment has 129 words."""
+    place = torch.arange(words).to(torch.int8)
+    ahead = place - place[:, None]
+    return torch.stack([ahead <= 0, torch.ones(words, words, dtype=torch.bool), ahead != 1])
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (in_small_numbers, "Not yet. First"),
         (broken(), "other way around in the first rule"),
         (with_rule(2, lambda rules: rules[2].T), "other way around in the third rule"),
         (with_rule(0, lambda rules: ~rules[0]), "True means may read.*first"),
@@ -160,29 +168,29 @@ def test_guide_quotes_the_saved_result():
     def cell(row):
         return w03.show(row).replace("-", MINUS)
 
-    right = [w03.percent(row["right"]) for row in (result["GPT-2"], blocks[w03.NONE][7])]
     found = {name: pretty(row["change"]) for name, row in copied["7"].items()}
-    other_word = copied["7"]["the same, loss for that word"]["change"]
     heads = {name: w03.percent(row["attention"]) for name, row in result["next word"].items()}
+    more, late = result["no mask in block 7 for"], result["attention when words repeat"]
+    twice, five = (w03.percent(late[times]["7.11"]) for times in ("2 times", "5 times"))
     quotes = [
         *(
             f"| {index} | {cell(blocks[w03.NONE][index])} | {cell(blocks[w03.BUT_NEXT][index])} |"
-            for index in (0, 4, 5, 7)
+            for index in (0, 5, 7)
         ),
-        f"from {right[0]} to {right[1]}",
         f"intervals over the {result['texts']} texts",
-        f"every fourth word, {result['texts'] * result['scored words in a text']} in all",
-        f"5.1 puts {heads['5.1']} of its attention there",
+        f"5.1 puts {heads['5.1']} of its attention on the next word",
         f"alone, the loss changes by {found['no mask for the induction heads']}",
-        f"ten other heads, it changes by {found['no mask for the other heads']}",
+        f"(all three together: {pretty(more['7.2, 7.10 and 7.11']['change'])})",
+        f"come twice, it puts {twice} of its attention on the right word",
+        f"When they come five times, it's {five}",
         f"gone ({found['induction heads find another word']})",
-        f"other word falls by {-other_word:.2f}",
-        f"{w03.percent(result['block 0']['attention on later words'])} of its attention",
-        f"only {pretty(result['block 0']['reads nothing there']['change'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert max(row["place"] for row in result["next word"].values()) <= 8
-    for quote in ("60%", "-0.79", "-0.46", "-0.36", "-0.21", "39%", "47%"):
+    # "Most of the rest comes from 7.11"
+    whole, two = blocks[w03.NONE][7]["change"], copied["7"]["no mask for the induction heads"]
+    assert more["7.2, 7.10 and 7.11"]["change"] - two["change"] < 0.5 * (whole - two["change"])
+    for quote in ("60%", "-0.79", "-0.46", "-0.36"):
         assert quote in printed
 
 
@@ -193,7 +201,7 @@ def test_guide_example_matches_the_saved_result():
     assert red["next"] == "bicycle"
     assert f"*{w03.SENTENCE}*" in text
     assert f"puts it in place {masked} of its list" in text
-    assert f"climbs from place {masked} to {opened}" in text
+    assert f"lifts *bicycle* from place {masked} to {opened}" in text
 
 
 def test_the_mistake_does_what_the_guide_says(model):

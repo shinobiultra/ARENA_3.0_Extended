@@ -85,8 +85,19 @@ def row(index, new):
     return answer
 
 
-def attention(query, key, places, scale=2.0):
+def attention(query, key, places, scale=None):
+    scale = scale or query.shape[-1] ** 0.5
     return (query @ key.transpose(-1, -2) / scale).softmax(-1)[:, :, places, places + 1]
+
+
+def always_divides_by(scale):
+    """Right for heads of one width only: the check asks with 4 numbers per head, then with 7."""
+
+    def answer(own, changed, noise, places):
+        factor = own[0].shape[-1] ** 0.5 / scale
+        return w03b.new_next_key((own[0] * factor, own[1]), changed, noise, places)
+
+    return answer
 
 
 def masked(own, changed, noise, places):
@@ -105,10 +116,29 @@ def from_the_changed_key(own, changed, noise, places):
     return w03b.new_next_key(own, (changed.query, moved), noise, places)[1]
 
 
+def all_at_once(which):
+    """Put every next word's new key into one table, instead of testing one place at a time."""
+
+    def change(own, changed, noise, places):
+        step = (changed.key - own.key).norm(dim=-1, keepdim=True)
+        new = (changed.key, own.key + step * noise / noise.norm(dim=-1, keepdim=True))[which - 1]
+        table = own.key.clone()
+        table[:, :, places + 1] = new[:, :, places + 1]
+        return attention(own.query, table, places)
+
+    return row(which, change)
+
+
+def noise_of_the_asking_word(own, changed, noise, places):
+    return w03b.new_next_key(own, changed, noise.roll(1, 2), places)[2]
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "queries and all keys from the changed text"),
+        (always_divides_by(2), "square root of the size"),
+        (always_divides_by(8), "square root of the size"),
         (
             row(1, lambda own, new, _, places: attention(own.query, new.key, places)),
             "replaced every key",
@@ -116,6 +146,9 @@ def from_the_changed_key(own, changed, noise, places):
         (row(0, masked), "mask hides the next word"),
         (row(0, lambda own, new, _, at: attention(own.query, own.key, at, 1.0)), "square root"),
         (row(1, lambda own, *_: attention(own.query, own.key, _[-1])), "second row"),
+        (all_at_once(1), "Each place is a test of its own"),
+        (all_at_once(2), "Each place is a test of its own"),
+        (row(2, noise_of_the_asking_word), "Take those of the next word"),
         (row(2, only_noise), "its own length"),
         (row(2, from_the_changed_key), "not at the changed one"),
         (
@@ -222,62 +255,90 @@ def test_guide_quotes_the_saved_result():
             f"and {percent(other['random'])} at random)"
         ),
         f"the loss changes by {pretty(best['loss']['own']['change'])}",
-        f"With the new key, it's {pretty(best['loss']['changed']['change'])}",
-        f"5.1 keeps only {percent(best['changed']['2'])}",
+        f"but by {pretty(best['loss']['changed']['change'])} with the new key",
         f"puts about {round(10 * best['own']) * 10}% of its attention on the next word",
+        f"An equal share for every word would be {percent(1 / (w03b.LENGTH + 1))}",
+        f"We test {gpt2['places in a text']} places in each text",
+        f"a new key alone leaves {percent(best['changed']['1'])}",
+        f"a new query alone leaves {percent(best['another word asks'])}",
+        f"both change together, it's {percent(best['another word asks, and the key fits it'])}",
+        f"more than {100 * w03b.HIGH:.0f}% of their attention on the right word",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    # "The other four heads do the same", and 18.6 is the strongest induction head of SmolLM2.
+    # "GPT-2's other four do the same", and 18.6 is the strongest induction head of SmolLM2.
     for row in gpt2["heads"][:5]:
         assert row["changed"]["1"] < 0.1 * row["own"] and row["random"] > 0.8 * row["own"]
+        # The other side alone breaks the match, too, and both together restore it.
+        assert row["another word asks"] < 0.1 * row["own"]
+        assert row["another word asks, and the key fits it"] > 0.8 * row["own"]
     assert smol["heads"][0]["head"] == "18.6"
+    for head in ("7.11", "5.8"):  # "need the match, too"
+        blue = named(gpt2, head)
+        assert blue["kind"] == "other" and blue["score"] < w03b.HIGH
+        assert blue["changed"]["1"] < 0.15 * blue["own"]
+        assert blue["another word asks"] < 0.15 * blue["own"]
+        assert blue["another word asks, and the key fits it"] > blue["own"]
+    orange = sum(score > w03b.HIGH for score in gpt2["every head"]["score"])
+    assert f"({orange} heads in GPT-2, with the five from 1.2 among them)" in text
     for number in ("61%", "58%", "39%", "46%", "-0.33", "-0.02"):
         assert number in printed
 
 
 def test_guide_quotes_the_three_models():
-    result, text = core.saved("W03_models"), guide()
-    rows = list(result.values())
-
-    def table(name, cells):
-        return f"| {name} | " + " | ".join(cells) + " |"
-
-    def drop(one):
-        low, high = one["interval"]
-        shown = [f"{-value:.2f}".replace("-0.00", "0.00") for value in (one["change"], high, low)]
-        return f"{shown[0]} [{shown[1]}, {shown[2]}]".replace("-", "\N{MINUS SIGN}")
-
-    first = "first block with an induction head"
-    before, inside = (
-        [row["groups"][key] for row in rows]
-        for key in ("before the first induction head", "blocks with induction heads")
+    result, text, percent = core.saved("W03_models"), guide(), w03b.percent
+    for row in result.values():  # "none before the first induction head"
+        assert f"{row['groups']['before the first induction head']['change']:.2f}" in (
+            "0.00",
+            "-0.00",
+        )
+    smol, qwen = result["SmolLM2"], result["Qwen2.5"]
+    place, count = named(qwen["keys"], "8.3"), qwen["keys"]["heads in a block"]
+    word, history, both = (
+        percent(qwen["keys"]["every head"][kind][8 * count + 3])
+        for kind in (w03_models.WORD, w03_models.HISTORY, w03_models.BOTH)
     )
-    qwen = result["Qwen2.5"]
-    match, place = (named(qwen["keys"], head) for head in ("9.13", "8.3"))
-    percent, ahead = w03b.percent, w03b.ahead(qwen["keys"])
-    kept = w03_models.keepers(qwen["keys"])
-    another = qwen["keys"]["every head"]["another word"][8 * qwen["keys"]["heads in a block"] + 3]
-    assert kept["heads"] == ahead["keep more than half"] == 10
     gains = [-qwen["through the next word"][block]["change"] for block in (9, 11)]
+    left = w03_models.keepers(qwen["keys"])
+    assert left["heads"] == 10
     quotes = [
-        table(
-            "First block with an induction head", [f"{r[first]} of {r['of blocks']}" for r in rows]
-        ),
-        table("Blocks before it", [drop(one).split()[0] for one in before]),
-        table("Blocks with induction heads", [drop(one) for one in inside]),
-        f"9.13 drops from {percent(match['own'])} to {percent(match['changed']['1'])}",
-        f"8.3 goes only from {percent(place['own'])} to {percent(place['changed']['1'])}",
-        f"8.3 drops to {percent(another)}, and only {kept['keep it for another word']} of the ten",
-        (
-            f"Of the {ahead['heads']} heads that put at least 20% on the next word, "
-            f"{ahead['keep more than half']} keep more than half"
-        ),
-        f"gain only {gains[0]:.2f} and {gains[1]:.2f}",
+        f"8.3 only goes from {percent(place['own'])} to {percent(place['changed']['1'])}",
+        f"8.3 keeps {word}",
+        f"it keeps {history}",
+        f"Do both, and it's {both}",
+        f"only {left[w03_models.BOTH]} do after both",
+        f"have six and gain only {gains[0]:.2f} and {gains[1]:.2f}",
+        f"has none and gains {-smol['through the next word'][24]['change']:.2f}",
+        f"best head reaches {percent(smol['highest score in each block'][24])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert place["score"] < w03b.LOW and place["kind"] == "other"
     heads = qwen["induction heads in each block"]
-    assert heads[9] + heads[11] == 6
+    assert heads[9] + heads[11] == 6 and smol["induction heads in each block"][24] == 0
+
+
+@torch.no_grad()
+def test_one_changed_word_gives_the_key_of_the_changed_text(model, monkeypatch):
+    """The long run reads the text only up to the changed word. A whole text gives the same key."""
+    if model.name != "GPT-2":
+        pytest.skip("one model is enough")
+    monkeypatch.setattr(w03b, "STEP", 40)  # three places are enough here
+    found = w03_models.word_or_history(model, 2)
+    tokens = w03b.course_pages(model, 2, w03b.LENGTH)
+    places = torch.arange(w03b.FIRST, w03b.LENGTH, w03b.STEP)
+    states, index, at = model.states(tokens), 5, slice(5 * model.heads, 6 * model.heads)
+    own, _ = w03b.heads_and_values(model, index, states[:, index])
+    word, history = own.key.clone(), own.key.clone()
+    for place in (places + 1).tolist():
+        other = tokens.roll(1, 0)
+        one_word, one_history = tokens.clone(), other.clone()
+        one_word[:, place], one_history[:, place] = other[:, place], tokens[:, place]
+        for key, changed in ((word, one_word), (history, one_history)):
+            heads, _ = w03b.heads_and_values(model, index, model.states(changed)[:, index])
+            key[:, :, place] = heads.key[:, :, place]
+    for kind, key in ((w03_models.WORD, word), (w03_models.HISTORY, history)):
+        changed = w03b.Heads(own.query, key)
+        wanted = w03b.new_next_key(own, changed, own.key, places)[w03b.CHANGED].mean((0, 2))
+        assert_close(torch.tensor(found[kind][at]), wanted, atol=1e-4, rtol=1e-3)
 
 
 def test_the_mistake_does_what_the_guide_says():
@@ -285,8 +346,9 @@ def test_the_mistake_does_what_the_guide_says():
         result = w03b.experiment(new_next_key=broken(), models=["GPT-2"], count=6)["GPT-2"]
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
-    head, percent = named(result, "5.1"), w03b.percent
-    assert f"5.1 goes from {percent(head['own'])} to {percent(head['changed']['1'])}" in guide()
+    head = named(result, "5.1")
+    assert f"(This run uses {result['texts']} texts.)" in guide()
+    assert head["changed"]["1"] > head["own"] + 0.1
     every = result["every head"]
     for score, own, changed in zip(every["score"], every["own"], every["changed"], strict=True):
         # "All that put more than 10% on the next word climb over the line"

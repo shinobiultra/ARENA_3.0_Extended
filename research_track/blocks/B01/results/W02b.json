@@ -37,6 +37,60 @@
     "names in a story": 45
    }
   },
+  "colors, other sentences": {
+   "A": [
+    [
+     0.197,
+     0.223,
+     0.258,
+     0.184
+    ],
+    [
+     0.111,
+     0.128,
+     0.172,
+     0.136
+    ],
+    [
+     0.078,
+     0.095,
+     0.131,
+     0.109
+    ],
+    [
+     0.047,
+     0.069,
+     0.087,
+     0.069
+    ]
+   ],
+   "B": [
+    [
+     0.087,
+     0.13,
+     0.176,
+     0.121
+    ],
+    [
+     0.059,
+     0.098,
+     0.141,
+     0.097
+    ],
+    [
+     0.046,
+     0.071,
+     0.108,
+     0.081
+    ],
+    [
+     0.034,
+     0.048,
+     0.075,
+     0.059
+    ]
+   ]
+  },
   "A": [
    {
     "times": 0.25,
@@ -136,31 +190,6 @@
      "animals": 22,
      "cities": 3,
      "names in a story": 37
-    }
-   },
-   {
-    "times": 4,
-    "loss": 0.041,
-    "trained": 0.025,
-    "elsewhere": [
-     0.078,
-     0.08,
-     0.051,
-     0.056,
-     0.31,
-     0.197,
-     0.214,
-     0.189,
-     0.244,
-     0.261,
-     0.127,
-     0.191
-    ],
-    "wins": {
-     "trained question, new things": 0,
-     "animals": 8,
-     "cities": 0,
-     "names in a story": 27
     }
    }
   ],
@@ -264,31 +293,6 @@
      "cities": 0,
      "names in a story": 0
     }
-   },
-   {
-    "times": 4,
-    "loss": 0.131,
-    "trained": 0.018,
-    "elsewhere": [
-     0.007,
-     0.009,
-     0.003,
-     0.003,
-     0.019,
-     0.008,
-     0.006,
-     0.022,
-     0.0,
-     0.001,
-     0.001,
-     0.001
-    ],
-    "wins": {
-     "trained question, new things": 0,
-     "animals": 0,
-     "cities": 0,
-     "names in a story": 0
-    }
    }
   ],
   "compared": [
@@ -335,11 +339,52 @@
      0.451
     ],
     "sentences where it leaves more": 12
+   }
+  ],
+  "compared, other colors": [
+   {
+    "times": 0.25,
+    "trained": 0.125,
+    "B": 0.129,
+    "A": 0.168,
+    "interval": [
+     0.031,
+     0.052
+    ],
+    "sentences where it leaves more": 4
    },
    {
-    "times": 4,
-    "trained": 0.018,
-    "B": 0.007
+    "times": 0.5,
+    "trained": 0.093,
+    "B": 0.099,
+    "A": 0.132,
+    "interval": [
+     0.026,
+     0.042
+    ],
+    "sentences where it leaves more": 4
+   },
+   {
+    "times": 1,
+    "trained": 0.067,
+    "B": 0.076,
+    "A": 0.105,
+    "interval": [
+     0.026,
+     0.032
+    ],
+    "sentences where it leaves more": 4
+   },
+   {
+    "times": 2,
+    "trained": 0.045,
+    "B": 0.054,
+    "A": 0.079,
+    "interval": [
+     0.023,
+     0.027
+    ],
+    "sentences where it leaves more": 4
    }
   ]
  }

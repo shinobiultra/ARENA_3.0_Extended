@@ -94,18 +94,6 @@
    "example": 16,
    "countries": 36
   },
-  "+ a step to the train sentence, equally long": {
-   "copied": 2,
-   "old": 0,
-   "example": 34,
-   "countries": 36
-  },
-  "+ the step to the Texas sentence": {
-   "copied": 34,
-   "old": 0,
-   "example": 1,
-   "countries": 36
-  },
   "+ the step of one other country": [
    {
     "copied": 36,
@@ -132,37 +120,38 @@
     "countries": 36
    }
   ],
+  "+ a step to: We all ate ... The capital of": {
+   "copied": 4,
+   "old": 0,
+   "example": 32,
+   "countries": 36
+  },
+  "+ a step to: The wine from Texas ... from": {
+   "copied": 35,
+   "old": 0,
+   "example": 0,
+   "countries": 36
+  },
   "length of the state": 110.005,
   "length of the shared step": 55.035
  },
- "trap": {
-  "wine states": {
-   "+ the shared step": {
-    "copied": 36,
-    "old": 0,
-    "example": 0,
-    "countries": 36
-   },
-   "+ the country's own step": {
-    "copied": 36,
-    "old": 0,
-    "example": 0,
-    "countries": 36
-   }
+ "places": {
+  "right": 35,
+  "third country": 161,
+  "words": 50257
+ },
+ "random numbers": {
+  "+ the shared step from above": {
+   "copied": 0,
+   "old": 0,
+   "example": 32,
+   "countries": 36
   },
-  "random numbers": {
-   "+ the shared step": {
-    "copied": 0,
-    "old": 0,
-    "example": 35,
-    "countries": 36
-   },
-   "+ the country's own step": {
-    "copied": 36,
-    "old": 0,
-    "example": 0,
-    "countries": 36
-   }
+  "+ a shared step for these numbers": {
+   "copied": 0,
+   "old": 0,
+   "example": 35,
+   "countries": 36
   }
  }
 }

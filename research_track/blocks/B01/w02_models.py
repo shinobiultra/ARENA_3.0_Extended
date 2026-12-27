@@ -21,9 +21,9 @@ from . import gpt2_core as core
 
 MODELS = tuple(decoders.MODELS)
 SIZES: dict[str, Sequence[float]] = {
-    "A": (1 / 16, 1 / 8, *w02b.SIZES),  # Qwen2.5 loses more of the hint with A, so go lower
-    "B": w02b.SIZES,
-    "C": w02b.SIZES,
+    "A": (1 / 16, 1 / 8, *w02b.SIZES, 4),  # Qwen2.5 loses more of the hint with A, so go lower
+    "B": (*w02b.SIZES, 4),
+    "C": (*w02b.SIZES, 4),
 }
 
 

@@ -63,6 +63,17 @@ def test_check_accepts_correct_answers(answer):
     w05.check(answer)
 
 
+def test_check_passes_logits_like_the_real_ones():
+    """The experiment cuts the logits of short texts out of a longer run."""
+
+    def flat(logits, tokens):
+        rows = logits.view(-1, logits.shape[-1]).view(logits.shape)
+        return w05.mean_log_prob(rows, tokens)
+
+    with pytest.raises(RuntimeError, match="view size is not compatible"):
+        w05.check(flat)
+
+
 def pick(scores, words):
     return scores.gather(-1, words[..., None])[..., 0]
 
@@ -86,9 +97,16 @@ def in_place(logits, tokens):
     return pick(logits[:, :-1], tokens[:, 1:]).mean(1)
 
 
+def with_exp(logits, tokens):
+    """Right on paper. But GPT-2's logits can be so low that all of these are zero."""
+    odds = logits[:, :-1].exp()
+    return pick(odds / odds.sum(-1, keepdim=True), tokens[:, 1:]).log().mean(1)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (with_exp, "isn't a finite number"),
         (broken(), "Not yet"),
         (lambda x, t: pick(x.log_softmax(-1), t).mean(1), "Shift one of them"),
         (lambda x, t: pick(x.log_softmax(-1)[:, 1:], t[:, :-1]).mean(1), "wrong way"),
@@ -154,6 +172,17 @@ def test_the_texts_are_what_the_guide_calls_them(model):
 def test_share_won_counts_every_pair():
     row = w05.share_won(torch.tensor([1.0, 3.0]), torch.tensor([0.0, 2.0]))
     assert row["share"] == 0.75
+    assert w05.share_won(torch.ones(3), torch.ones(4))["share"] == 0.5  # a tie counts half
+
+
+def test_share_won_draws_texts_on_both_sides():
+    """The same as drawing rows and columns one by one."""
+    ours, theirs = torch.randn(2, 9, generator=torch.Generator().manual_seed(0))
+    wins, generator = w05.beats(ours[:, None], theirs[None]), torch.Generator().manual_seed(0)
+    rows, columns = (torch.randint(9, (2000, 9), generator=generator) for _ in range(2))
+    means = torch.stack([wins[row][:, column].mean() for row, column in zip(rows, columns)])
+    low, high = means.quantile(torch.tensor([0.025, 0.975])).tolist()
+    assert w05.share_won(ours, theirs)["interval"] == pytest.approx([low, high], abs=1e-6)
 
 
 def test_repeats_counts_runs_seen_before():
@@ -210,7 +239,7 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W05")
     text, printed = guide(), w05.summary(result)
-    wins, written = result["wins"], result["written by GPT-2"]
+    wins, written = result["wins"], core.saved("W05_written")
     cost = result["score of the newest copy"][w05.RANDOM]
     row = wins[w05.RANDOM][2]
     pile = result["stored, Pile prose"]["wins"]
@@ -234,6 +263,20 @@ def test_guide_quotes_the_saved_result():
     assert written["example"]["loops"] and written["fewer"] == 0
     for name in w05.KINDS:
         assert name in printed
+    assert written["example"]["prompt"] not in printed  # the question that comes later
+
+
+@torch.no_grad()
+def test_the_later_run_scores_the_saved_texts(model):
+    """The first text, one try, with stock GPT-2."""
+    item, tokenizer = stored()["texts"][0], core.load()[0]
+    prompt = [tokenizer.bos_token_id, *tokenizer(item["prompt"]).input_ids]
+    tokens = torch.tensor([prompt + item["1"]])
+    logits = model(tokens).logits
+    start = len(prompt) - 1
+    ours = w05.mean_log_prob(w05.run(tokens)[:, start:], tokens[:, start:])
+    theirs = -functional.cross_entropy(logits[0, start:-1], tokens[0, start + 1 :])
+    assert_close(ours[0], theirs, atol=1e-3, rtol=1e-4)
 
 
 def test_guide_shows_the_real_texts():
@@ -241,7 +284,7 @@ def test_guide_shows_the_real_texts():
     text = " ".join(guide().replace("\n> ", " ").replace("*", "").split())
     assert result["example"][w05.RANDOM] in text
     assert result["example"][w05.REAL][:100] in text
-    assert result["written by GPT-2"]["example"]["16"][:100] in text
+    assert core.saved("W05_written")["example"]["16"][:100] in text
 
 
 def test_guide_quotes_the_other_models():

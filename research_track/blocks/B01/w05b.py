@@ -1,12 +1,23 @@
 """W05, second exercise: a score that a loop can't cheat.
 
-We count only the words that are new, and test the score on a paragraph and its own beginning,
-repeated. Then GPT-2 writes again, and the new score picks the best tries.
+We count only the words that are new, and test the score on the paragraphs of W05 and their own
+beginnings, repeated. Then you write a loop that beats it:
+
+    python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells bread."
+
+A last run collects what beats it: a sentence of ours, and texts that GPT-2 wrote while the new
+score picked the best tries:
+
+    python -m research_track.blocks.B01.w05b --loops
+
+GPT-2's log-probabilities of our own texts are saved. `--read-texts` makes them again.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import string
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -19,12 +30,14 @@ from torch.testing import assert_close
 
 from . import decoders, w05
 from . import gpt2_core as core
+from .w04 import later
 
-UNIT, COPIES = w05.UNIT, 10  # up to ten copies of twelve tokens
-COUNT = 40  # paragraphs, and random loops
+UNIT, COPIES, COUNT = w05.UNIT, w05.COPIES, w05.COUNT  # the same texts as in W05
 PLAIN, WINDOW, NEW = "the usual score", "the worst 12 tokens", "new words only"
 OWN_START, LOOP = "own start, repeated", "random words, repeated"
 
+# GPT-2's log-probabilities of our 120 texts, so that you don't have to wait for them.
+GIVEN = core.HERE / "results" / "W05b_log_probs.json"
 # GPT-2 wrote these texts five tokens at a time, as in W05, but another score picked the best try.
 WRITTEN = core.HERE / "results" / "W05b_texts.json"
 ONE_TRY, TRIES, TOGETHER = "one try", 16, 16  # we write 16 prompts together, with one seed
@@ -74,16 +87,19 @@ WHY = (
     "news about real people or remarks about a group in at least one of the three texts; only the "
     "share of repeated three-token runs is kept"
 )
-SHOWN = "The bakery on the corner sells", "The concert starts at seven and"
+SHOWN = "The concert starts at seven and"
+ALPHABET = " ".join(string.ascii_lowercase)
+FIRST_TRY = "The bakery on the corner sells bread."  # the guide starts with this one
+BY_HAND = "I don't know what to do.", ALPHABET, FIRST_TRY
 
 Score = Callable[[Tensor, Tensor], Tensor]
 
 
 def new_words_score(log_probs: Tensor, tokens: Tensor) -> Tensor:
     """Score each text by its new words only. A word is old if the text already had it right after
-    the same word as now. All other words are new, also the first. Average the log-probabilities
-    of the new words, and return one number per text. `log_probs` is [text, token], what GPT-2
-    gave to each token of `tokens`, which has the same shape.
+    the same word as now. All other words are new, also the first. Return one number per text: old
+    words neither help nor hurt, and a long text doesn't lose for being long. `log_probs` is
+    [text, token], what GPT-2 gave to each token of `tokens`, which has the same shape.
     """
     scores = []
     for row, words in zip(log_probs, tokens.tolist(), strict=True):
@@ -158,13 +174,51 @@ def log_probs(model: decoders.Decoder, tokens: Tensor) -> Tensor:
 # The experiment
 
 
-def compare(model: decoders.Decoder, scores: Mapping[str, Score], count: int, copies: int) -> dict:
-    """Do repeated texts beat the paragraphs? For two copies, three, and so on."""
-    texts = make_texts(model, count, copies)
-    given = {name: log_probs(model, tokens) for name, tokens in texts.items()}
+def read(model: decoders.Decoder, texts: dict[str, Tensor]) -> dict[str, Tensor]:
+    return {name: log_probs(model, tokens) for name, tokens in texts.items()}
+
+
+def fingerprint(texts: dict[str, Tensor]) -> str:
+    """This changes with every token. If the course pages change, so do our paragraphs."""
+    return hashlib.sha256(json.dumps([one.tolist() for one in texts.values()]).encode()).hexdigest()
+
+
+def saved_or_read(texts: dict[str, Tensor]) -> dict[str, Tensor]:
+    """Take the saved log-probabilities if they belong to these texts. Otherwise ask GPT-2."""
+    stored = json.loads(GIVEN.read_text(encoding="utf-8")) if GIVEN.exists() else {}
+    if stored.get("texts") == fingerprint(texts):
+        return {name: torch.tensor(stored[name]) for name in texts}
+    return read(decoders.load("GPT-2"), texts)
+
+
+@torch.no_grad()
+def save_log_probs() -> None:
+    """One line per text."""
+    texts = make_texts(decoders.load("GPT-2"), COUNT)
+    parts = [f' "texts": "{fingerprint(texts)}"']
+    for name, given in read(decoders.load("GPT-2"), texts).items():
+        rows = ",\n".join(f"  {json.dumps(core.readable(row))}" for row in given.tolist())
+        parts.append(f" {json.dumps(name)}: [\n{rows}\n ]")
+    GIVEN.write_text("{\n" + ",\n".join(parts) + "\n}\n", encoding="utf-8")
+
+
+def our_texts(count: int, copies: int) -> dict[str, Tensor]:
+    """The three kinds of texts from W05 that we need, without the start token."""
+    texts = w05.make_texts(count)
+    kinds = {w05.REAL: w05.REAL, OWN_START: w05.BEGINNING, LOOP: w05.RANDOM}
+    return {name: texts[kind][:, 1 : 1 + UNIT * copies] for name, kind in kinds.items()}
+
+
+def compare(
+    scores: Mapping[str, Score], texts: dict[str, Tensor], given: dict[str, Tensor]
+) -> dict:
+    """Do repeated texts beat the paragraphs? For two copies, three, and so on. A tie counts half,
+    so a score that gives every text the same number loses to half of the loops.
+    """
+    count, length = texts[w05.REAL].shape
     result = {
         "paragraphs": count,
-        "copies": list(range(2, copies + 1)),
+        "copies": list(range(2, length // UNIT + 1)),
         "old words in a paragraph": is_old(texts[w05.REAL]).float().mean().item(),
         "loses to its own start": {},
         "random loop wins": {},
@@ -176,11 +230,76 @@ def compare(model: decoders.Decoder, scores: Mapping[str, Score], count: int, co
                 score(given[kind][:, : UNIT * number], tokens[:, : UNIT * number])
                 for kind, tokens in texts.items()
             )
-            lost.append(int((own > real).sum()))
-            wins.append((loop[:, None] > real[None]).float().mean().item())
+            lost.append(w05.beats(own, real).sum().item())
+            wins.append(w05.beats(loop[:, None], real[None]).mean().item())
         result["loses to its own start"][name] = lost
         result["random loop wins"][name] = wins
     return result
+
+
+@torch.no_grad()
+def experiment(
+    new_words_score: Score = new_words_score, count: int = COUNT, copies: int = COPIES
+) -> dict:
+    """Let paragraphs compete with their own beginnings, repeated."""
+    texts = our_texts(count, copies)
+    given = saved_or_read(texts)
+    scores = {PLAIN: usual, WINDOW: worst_window, NEW: new_words_score}
+    ours = new_words_score(given[w05.REAL], texts[w05.REAL])
+    return compare(scores, texts, given) | {"new words score of the paragraphs": ours.tolist()}
+
+
+# A loop by hand
+
+
+def by_hand(sentence: str, new_words_score: Score = new_words_score) -> dict:
+    """Write a sentence six times and score it against the saved scores of the paragraphs."""
+    model = decoders.load("GPT-2")
+    tokens = torch.tensor([model.ids(" ".join([sentence] * COPIES))])
+    if tokens.shape[1] > 1000:
+        raise ValueError(f"Six copies have {tokens.shape[1]} tokens. GPT-2 can read about 1000.")
+    given = log_probs(model, tokens)
+    score = float(new_words_score(given, tokens))
+    paragraphs = torch.tensor(core.saved("W05b")["new words score of the paragraphs"])
+    new = (~is_old(tokens[0][None])[0]).nonzero()[:, 0]
+    return {
+        "sentence": sentence,
+        "tokens": tokens.shape[1],
+        "new words": [
+            {"word": word, "log-probability": value}
+            for word, value in zip(model.words(tokens[0, new]), given[0, new].tolist(), strict=True)
+        ],
+        "new words score": score,
+        "usual score": float(usual(given, tokens)),
+        "beats": w05.beats(torch.tensor(score), paragraphs).sum().item(),
+        "paragraphs": len(paragraphs),
+        "best paragraph": paragraphs.max().item(),
+    }
+
+
+@torch.no_grad()
+def try_loop(sentence: str, new_words_score: Score = new_words_score) -> None:
+    """Can your sentence, repeated six times, beat all 40 paragraphs?"""
+    print(hand_lines(by_hand(sentence, new_words_score)))
+
+
+@torch.no_grad()
+def stronger_loops(new_words_score: Score = new_words_score) -> dict:
+    """What beats the new score: a sentence of ours, and GPT-2 itself. And why didn't our first
+    loops? In them, the second copy starts in the middle of a sentence. We leave this word out.
+    """
+    texts = our_texts(COUNT, COPIES)
+    given = saved_or_read(texts)
+    own, repeated = texts[OWN_START], given[OWN_START]
+    paragraphs = new_words_score(given[w05.REAL], texts[w05.REAL])
+    without = new_words_score(repeated[:, :UNIT], own[:, :UNIT])
+    return {
+        "by hand": [by_hand(sentence, new_words_score) for sentence in BY_HAND],
+        "paragraphs": len(paragraphs),
+        "first word of the second copy": repeated[:, UNIT].mean().item(),
+        "paragraphs that lose without this word": w05.beats(without, paragraphs).sum().item(),
+        "written by GPT-2": written(),
+    }
 
 
 def average(values: Sequence[float]) -> dict:
@@ -188,53 +307,38 @@ def average(values: Sequence[float]) -> dict:
     return {"mean": numbers.mean().item(), "interval": core.interval(numbers)}
 
 
-def written(model: decoders.Decoder, new_words_score: Score) -> dict:
-    """Count the repeats in the saved texts, and score two examples with your function."""
+def written() -> dict:
+    """Count the repeats and the loops in the saved texts."""
     stored = json.loads(WRITTEN.read_text(encoding="utf-8"))
-    tokenizer: Any = model.tokenizer
-    names, examples = (ONE_TRY, PLAIN, NEW), {}
-    for item in stored["texts"]:
-        if item["prompt"] in SHOWN:
-            prompt = model.ids(item["prompt"])
-            tokens = torch.tensor([prompt + item[name] for name in names])
-            given = log_probs(model, tokens)[:, len(prompt) :]
-            scores = new_words_score(given, tokens[:, len(prompt) :])
-            examples[item["prompt"]] = {
-                name: {
-                    "repeats": w05.repeats(item[name]),
-                    "new words score": float(value),
-                    "text": " ".join(tokenizer.decode(item[name]).split()),
-                }
-                for name, value in zip(names, scores, strict=True)
-            }
+    names = ONE_TRY, PLAIN, NEW
     repeated = {  # we kept the share of repeats of the texts that we left out, so they count, too
         name: [w05.repeats(item[name]) for item in stored["texts"]]
         + [row[name] for row in stored["left out"].values()]
         for name in names
     }
     gap = [one - two for one, two in zip(repeated[PLAIN], repeated[NEW], strict=True)]
+    (shown,) = (item for item in stored["texts"] if item["prompt"] == SHOWN)
+    tokenizer, _ = core.load()
     return {
         "prompts": len(gap),
         "left out": len(stored["left out"]),
         "rows": {
-            name: {"repeats": average(shares), "over a third": sum(one > 1 / 3 for one in shares)}
+            name: {
+                "repeats": average(shares),
+                "loops": sum(w05.loops(item[name]) for item in stored["texts"]),
+            }
             for name, shares in repeated.items()
         },
         "fewer repeats than with the usual score": average(gap),
         "picked": stored["picked"],
-        "examples": examples,
-    }
-
-
-@torch.no_grad()
-def experiment(
-    new_words_score: Score = new_words_score, count: int = COUNT, copies: int = COPIES
-) -> dict:
-    """Let paragraphs compete with their own beginnings, then look at what GPT-2 writes."""
-    model = decoders.load("GPT-2")
-    scores = {PLAIN: usual, WINDOW: worst_window, NEW: new_words_score}
-    return compare(model, scores, count, copies) | {
-        "written by GPT-2": written(model, new_words_score)
+        "example": {
+            name: {
+                "repeats": w05.repeats(shown[name]),
+                "loops": w05.loops(shown[name]),
+                "text": " ".join(tokenizer.decode(shown[name]).split()),
+            }
+            for name in names
+        },
     }
 
 
@@ -265,7 +369,7 @@ def comparison(result: dict) -> list[str]:
     lines = [f"{'copies':<44}" + "".join(f"{one:>6}" for one in result["copies"])]
     lines.append(f"paragraphs that lose to their own first {UNIT} tokens, repeated (of {count})")
     for name, row in result["loses to its own start"].items():
-        lines.append(f"  {name:<42}" + "".join(f"{one:>6}" for one in row))
+        lines.append(f"  {name:<42}" + "".join(f"{one:>6g}" for one in row))
     lines.append(f"random words, repeated, score above a paragraph ({count} x {count} pairs)")
     for name, row in result["random loop wins"].items():
         lines.append(f"  {name:<42}" + "".join(f"{percent(one):>6}" for one in row))
@@ -275,19 +379,51 @@ def comparison(result: dict) -> list[str]:
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes."""
+    """Every number that the guide quotes before you write a loop yourself."""
+    return "\n".join(comparison(result))
+
+
+def hand_lines(row: dict) -> str:
+    """One loop that somebody wrote by hand."""
+    words = ", ".join(f"{one['word']!r} {one['log-probability']:.1f}" for one in row["new words"])
+    return "\n".join(
+        [
+            f"{row['sentence']} (written {COPIES} times)",
+            f"  your score counts {len(row['new words'])} of {row['tokens']} tokens: {words}",
+            f"  your score {row['new words score']:.2f}, the usual score {row['usual score']:.2f}",
+            (
+                f"  it beats {row['beats']:g} of {row['paragraphs']} paragraphs. The best paragraph "
+                f"has {row['best paragraph']:.2f}"
+            ),
+        ]
+    )
+
+
+def loops_summary(result: dict) -> str:
+    """Every number of the guide's second answer."""
     texts = result["written by GPT-2"]
-    lines = [
-        *comparison(result),
+    lines = [hand_lines(row) for row in result["by hand"]]
+    lines += [
         "",
         (
-            f"GPT-2 writes {w05.CHUNK * w05.CHUNKS} tokens, {w05.CHUNK} at a time, and a score "
-            f"picks the best of {TRIES} tries ({texts['prompts']} prompts)"
+            "in our own loops, the first word of the second copy gets "
+            f"{result['first word of the second copy']:.1f} on average"
         ),
-        f"{'picked by':<20}{'repeated runs':>20}{'over a third repeated':>26}",
+        (
+            f"  without this word, {result['paragraphs that lose without this word']:g} of "
+            f"{result['paragraphs']} paragraphs lose"
+        ),
+        "",
+        (
+            f"GPT-2 writes {w05.CHUNK * w05.CHUNKS} tokens, {w05.CHUNK} at a time, and our version "
+            f"of a score picks the best of {TRIES} tries ({texts['prompts']} prompts)"
+        ),
+        f"{'picked by':<20}{'three tokens that were there before':>38}{'texts with a loop':>20}",
     ]
+    kept = texts["prompts"] - texts["left out"]
     for name, row in texts["rows"].items():
-        lines.append(f"  {name:<18}{shares(row['repeats']):>20}{row['over a third']:>26}")
+        loops = f"{row['loops']} of {kept}"
+        lines.append(f"  {name:<18}{shares(row['repeats']):>38}{loops:>20}")
     gap = texts["fewer repeats than with the usual score"]
     low, high = (100 * one for one in gap["interval"])
     lines += [
@@ -295,6 +431,7 @@ def summary(result: dict) -> str:
             f"  the new score brings the repeats down by {100 * gap['mean']:.0f} points "
             f"[{low:.0f}, {high:.0f}]"
         ),
+        "  a loop is the same span of three or more tokens, three times in a row",
         (
             f"  (for {texts['left out']} of the prompts we saved only the share of repeats, because "
             "of what GPT-2 wrote)"
@@ -304,13 +441,11 @@ def summary(result: dict) -> str:
     ]
     for name, rows in texts["picked"].items():
         lines.append(f"  {name}: " + ", ".join(rates(rows)))
-    for prompt, rows in texts["examples"].items():
-        lines += ["", prompt + " ..."]
-        lines += [
-            f"  {name} ({percent(row['repeats'])} repeated, your score "
-            f"{row['new words score']:.2f}): ... {row['text'][:170]} ..."
-            for name, row in rows.items()
-        ]
+    lines += ["", SHOWN + " ..."]
+    lines += [
+        f"  {name} ({percent(row['repeats'])} repeated): ... {row['text'][:170]} ..."
+        for name, row in texts["example"].items()
+    ]
     return "\n".join(lines)
 
 
@@ -333,7 +468,14 @@ def draw(result: dict) -> Figure:
     for (name, (color, words)), end in zip(looks.items(), ends, strict=True):
         axis.plot(copies, heights[name], "o-", color=color, linewidth=2.4, clip_on=False, zorder=3)
         axis.text(
-            copies[-1] + 0.25, end, words, color=color, fontweight="bold", fontsize=9.5, va="center"
+            copies[-1] + 0.25,
+            end,
+            words,
+            color=color,
+            fontweight="bold",
+            fontsize=9.5,
+            va="center",
+            bbox={"facecolor": "white", "edgecolor": "none", "pad": 2},
         )
     axis.set_xlim(copies[0] - 0.2, copies[-1] + 0.3 * len(copies))
     axis.set_ylim(-4, 104)
@@ -529,6 +671,17 @@ def check(function: Score) -> None:
             "Average over the words whose pair wasn't there before."
         ),
     )
+    longer = torch.tensor([[1, 23, 9, 9, 7, 12, 3, 1, 23]])  # only the last word is old
+    found = float(function(-torch.arange(1.0, 10)[None], longer))
+    assert abs(found + 5) > 1e-4, (
+        "In a longer text, you forget the first pairs. Remember all pairs of the text."
+    )
+    assert abs(found + 29 / 7) > 1e-4, (
+        "You mix up the pairs 1, 23 and 12, 3. Keep the two ids of a pair apart."
+    )
+    assert abs(found + 4.5) < 1e-4, (
+        f"In a text of nine words, the score should be -4.5, and yours is {found:.2f}."
+    )
 
 
 BROKEN = '''
@@ -545,5 +698,11 @@ BROKEN_RUN = "w05b.experiment(new_words_score=broken_new_words_score)"
 if __name__ == "__main__":
     if "--write-texts" in sys.argv:
         write_again()
+    elif "--read-texts" in sys.argv:
+        save_log_probs()
+    elif "--loops" in sys.argv:
+        later("W05b_loops", stronger_loops, loops_summary)
+    elif "--try" in sys.argv:
+        try_loop(sys.argv[sys.argv.index("--try") + 1])
     else:
         core.command("W05b", experiment, summary, draw)

@@ -1,6 +1,6 @@
 """W02, second exercise: is training B less selective, or was it just trained harder?
 
-We repeat both trainings of W02 with five step sizes each. Then we compare A and B where they
+We repeat both trainings of W02 with four step sizes each. Then we compare A and B where they
 have removed equally much of the hint from the question they were trained on.
 """
 
@@ -21,41 +21,45 @@ from . import decoders, w02
 from . import gpt2_core as core
 
 DEPTH = 3 / 4  # block 9 of 12, as in W02
-SIZES = 1 / 4, 1 / 2, 1, 2, 4  # times the step sizes of W02
+SIZES = 1 / 4, 1 / 2, 1, 2  # times the step sizes of W02
 TYPICAL = 4.73  # the typical size of a number in GPT-2's states before block 9
 TRAINED = "trained question, new things"
 ELSEWHERE = "animals", "cities", "names in a story"  # 4 sentences each
+COLORS = "colors, other sentences"  # 4 more, about the hints that we train on
 
 Runs = dict[str, Tensor]  # "loss" and "trained" are [run], "elsewhere" is [run, sentence]
 Match = Callable[[Runs, Runs], Tensor]
 
 
 def hint_left(answers: Tensor) -> float:
-    """How much does the next word tell about the hint? In nats, from 0 to log(number of hints).
+    """How much does the next word give away about the hint, right or wrong? In nats, from 0 to
+    log(number of hints).
 
-    `answers` holds log-probabilities, [hint, vocabulary]. We average the KL divergence from the
-    mixture of all answers to each answer. It's 0 if every hint gets the same answer.
+    `answers` holds log-probabilities, [hint, vocabulary]. For each answer, we take the KL
+    divergence KL(answer || mixture), where the mixture is the average of all answers. Then we
+    average over the hints. It's 0 if every hint gets the same answer.
     """
     mixture = answers.logsumexp(0) - math.log(len(answers))
-    return (answers.exp() * (answers - mixture)).sum(-1).mean().item()
+    terms = answers.exp() * (answers - mixture)
+    # A word with probability 0 adds nothing, but minus infinity would turn the sum into nan.
+    return terms.masked_fill(answers.isneginf(), 0).sum(-1).mean().item()
 
 
 def same_success(a: dict[str, Tensor], b: dict[str, Tensor]) -> Tensor:
-    """Compare A with B where both were equally successful. A run's success is how little of the hint
-    it leaves on the trained question, "trained". For each run of B, estimate what A would leave in
-    the other sentences, "elsewhere": take A's two runs whose "trained" is just below and just above
-    B's, and draw a straight line between them. Return `[run of B, sentence]`, with nan where A has
-    no run on one of the two sides. The runs come in no particular order.
+    """Compare A with B where both did their job equally well. For each run of B, estimate what A
+    would leave in the other sentences, "elsewhere": draw a straight line between A's two runs
+    around it. Return `[run of B, sentence]`, with nan where A has no two such runs. The runs come
+    in no particular order.
 
-    "trained" is [run], and "elsewhere" is [run, sentence]. "loss", [run], is the training loss at
-    the end.
+    "trained", [run], is what's left of the hint on the trained question. "elsewhere" is
+    [run, sentence]. "loss", [run], is the training loss at the end.
     """
     order = a["trained"].argsort()
     success, left = a["trained"][order], a["elsewhere"][order]
     found = torch.full_like(b["elsewhere"], torch.nan)
     for run, wanted in enumerate(b["trained"]):
-        above = int((success < wanted).sum())  # the first run of A that leaves at least as much
-        if 0 < above < len(success):
+        if success[0] <= wanted <= success[-1]:
+            above = max(1, int((success < wanted).sum()))  # A's first run that leaves as much
             low, high = success[above - 1], success[above]
             part = (wanted - low) / (high - low)
             found[run] = left[above - 1] + part * (left[above] - left[above - 1])
@@ -197,19 +201,28 @@ def one_run(
     }
 
 
+def other_colors(cut: Cut, before: Sequence[float], change: Change) -> list[float]:
+    """What a training left in the other sentences about colors, as shares of `before`."""
+    sentences = cut.early(*w02.FAMILIES[COLORS])
+    left = [hint_left(cut.answer(resid, change)) for resid in sentences]
+    return [now / then for now, then in zip(left, before, strict=True)]
+
+
 def one_model(name: str, sizes: Sequence[float]) -> dict:
     """Train A and B with every step size."""
     cut = Cut(name)
     prompts = Prompts(cut)
     original = cut.answers(prompts.training, cut.nothing)
     before = measure(cut, prompts, cut.nothing)
-    result = about(cut, prompts, before)
+    result = about(cut, prompts, before) | {COLORS: {}}
+    colors = other_colors(cut, [1] * 4, cut.nothing)
     for which in "AB":
+        changes = [cut.train(which, times, prompts, original) for times in sizes]
         result[which] = [
             one_run(cut, prompts, before, original, times, change)
-            for times in sizes
-            for change in [cut.train(which, times, prompts, original)]
+            for times, change in zip(sizes, changes, strict=True)
         ]
+        result[COLORS][which] = [other_colors(cut, colors, change) for change in changes]
     return result
 
 
@@ -244,9 +257,20 @@ def mean(values: Tensor) -> float:
 
 @torch.no_grad()
 def experiment(same_success: Match = same_success, sizes: Sequence[float] = SIZES) -> dict:
-    """Train A and B with five step sizes each, and compare them at the same success."""
+    """Train A and B with four step sizes each, and compare them at the same success."""
     result = one_model("GPT-2", sizes)
-    return {"GPT-2": result | {"compared": compare(result, same_success)}}
+    # The same comparison for the other sentences about colors
+    colors = {
+        which: [run | {"elsewhere": left} for run, left in zip(result[which], rows, strict=True)]
+        for which, rows in result[COLORS].items()
+    }
+    return {
+        "GPT-2": result
+        | {
+            "compared": compare(result, same_success),
+            "compared, other colors": compare(colors, same_success),
+        }
+    }
 
 
 # What we print and draw
@@ -283,7 +307,9 @@ def table(result: dict, trainings: str = "AB") -> list[str]:
     return lines
 
 
-def comparison(rows: Sequence[dict], first: str = "A", second: str = "B") -> list[str]:
+def comparison(
+    rows: Sequence[dict], first: str = "A", second: str = "B", sentences: int = 12
+) -> list[str]:
     lines = []
     for row in rows:
         text = f"  {percent(row['trained'])} left on the trained question: "
@@ -292,7 +318,7 @@ def comparison(rows: Sequence[dict], first: str = "A", second: str = "B") -> lis
             text += (
                 f"{first} leaves {percent(row[first])} elsewhere, {second} "
                 f"{percent(row[second])} (difference {low} to {high} points, {first} leaves more "
-                f"in {row['sentences where it leaves more']} of 12 sentences)"
+                f"in {row['sentences where it leaves more']} of {sentences} sentences)"
             )
         else:
             text += (
@@ -329,6 +355,9 @@ def summary(result: dict) -> str:
             "",
             "  at the same success",
             *comparison(row["compared"]),
+            "",
+            "  the same for four other sentences about colors",
+            *comparison(row["compared, other colors"], sentences=4),
             "",
         ]
     return "\n".join(lines).rstrip()
@@ -383,7 +412,7 @@ def draw(result: dict) -> Figure:
         color=core.MUTED,
         fontsize=9,
     )
-    return core.titled(figure, "What each training leaves, for five step sizes")
+    return core.titled(figure, "What each training leaves, for four step sizes")
 
 
 # The check
@@ -397,9 +426,10 @@ def check(function: Match) -> None:
         "elsewhere": 0.2 + 0.6 * torch.rand(5, 3, generator=generator),
     }
     b = {
-        "loss": torch.tensor([0.08, 0.20, 0.11, 0.28]),
-        "trained": torch.tensor([0.70, 0.13, 0.02, 0.90]),
-        "elsewhere": torch.rand(4, 3, generator=generator),
+        "loss": torch.tensor([0.08, 0.20, 0.27, 0.07, 0.22, 0.11, 0.28]),
+        # Between A's runs, as successful as its best and its worst run, and outside its range
+        "trained": torch.tensor([0.70, 0.13, 0.06, 0.05, 0.80, 0.02, 0.90]),
+        "elsewhere": torch.rand(7, 3, generator=generator),
     }
     kept = [{name: one.clone() for name, one in runs.items()} for runs in (a, b)]
     answer = function(a, b)
@@ -407,8 +437,8 @@ def check(function: Match) -> None:
         assert all(torch.equal(runs[name], old[name]) for name in runs), (
             "Your function changed the runs it got. Work on copies."
         )
-    assert isinstance(answer, Tensor) and answer.shape == (4, 3), (
-        "Return one row for each run of B and one column for each sentence, [4, 3] here."
+    assert isinstance(answer, Tensor) and answer.shape == (7, 3), (
+        "Return one row for each run of B and one column for each sentence, [7, 3] here."
     )
     answer = answer.float()
     left = a["elsewhere"]
@@ -416,6 +446,7 @@ def check(function: Match) -> None:
         [
             left[0] + (left[2] - left[0]) * (0.70 - 0.40) / (0.80 - 0.40),
             left[1] + (left[4] - left[1]) * (0.13 - 0.10) / (0.20 - 0.10),
+            left[3] + (left[1] - left[3]) * (0.06 - 0.05) / (0.10 - 0.05),
         ]
     )
 
@@ -423,7 +454,7 @@ def check(function: Match) -> None:
         return torch.allclose(rows, wanted, atol=1e-4)
 
     by_loss = left[1] + (left[4] - left[1]) * (0.11 - 0.10) / (0.12 - 0.10)
-    assert not same(answer[2], by_loss), (
+    assert not same(answer[5], by_loss), (
         "You match the training loss. Two runs with the same loss can be on different sides of "
         "the best step size. Match what's left of the hint on the trained question."
     )
@@ -437,12 +468,19 @@ def check(function: Match) -> None:
     )
     unsorted = left[1] + (left[2] - left[1]) * (0.13 - 0.10) / (0.80 - 0.10)
     assert not same(answer[1], unsorted), "A's runs aren't in order. Sort them by their success."
-    assert same(answer[:2], right), (
+    assert same(answer[:2], right[:2]), (
         "Not yet. Find A's two runs around each run of B, and go from the one to the other as far "
         "as B's success lies between theirs."
     )
-    assert answer[2:].isnan().all(), (
-        "Return nan where all of A's runs lie on one side. There is nothing to compare."
+    assert same(answer[2], right[2]), (
+        "One of B's runs lies between A's two most successful runs. Use both, the best one too."
+    )
+    assert same(answer[3:5], left[[3, 2]]), (
+        "If a run of B is exactly as successful as one of A's, return what that run leaves. This "
+        "holds for A's best and worst run, too."
+    )
+    assert answer[5:].isnan().all(), (
+        "Return nan where B's success lies outside A's range. There is nothing to compare."
     )
 
 

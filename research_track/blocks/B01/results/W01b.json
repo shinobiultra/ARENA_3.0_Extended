@@ -139,7 +139,57 @@
      0.003
     ]
    }
-  }
+  },
+  "unchanged answers": [
+   {
+    "sentences": 0,
+    "changed to the new hour": 162
+   },
+   {
+    "sentences": 11,
+    "changed to the new hour": 126,
+    "asked for the hour": 0.545,
+    "asked for the other fact": 0.044,
+    "interval": [
+     0.474,
+     0.601
+    ],
+    "sentences where asking matters": 11
+   },
+   {
+    "sentences": 43,
+    "changed to the new hour": 87,
+    "asked for the hour": 0.448,
+    "asked for the other fact": 0.03,
+    "interval": [
+     0.373,
+     0.459
+    ],
+    "sentences where asking matters": 43
+   },
+   {
+    "sentences": 153,
+    "changed to the new hour": 1,
+    "asked for the hour": 0.208,
+    "asked for the other fact": 0.021,
+    "interval": [
+     0.161,
+     0.211
+    ],
+    "sentences where asking matters": 153
+   },
+   {
+    "sentences": 164,
+    "changed to the new hour": 0,
+    "asked for the hour": 0.031,
+    "asked for the other fact": 0.009,
+    "interval": [
+     0.013,
+     0.031
+    ],
+    "sentences where asking matters": 150
+   }
+  ]
  },
  "SmolLM2": {
   "blocks": [
@@ -281,6 +331,49 @@
      0.001
     ]
    }
-  }
+  },
+  "unchanged answers": [
+   {
+    "sentences": 0,
+    "changed to the new hour": 157
+   },
+   {
+    "sentences": 0,
+    "changed to the new hour": 144
+   },
+   {
+    "sentences": 13,
+    "changed to the new hour": 106,
+    "asked for the hour": 0.506,
+    "asked for the other fact": 0.081,
+    "interval": [
+     0.36,
+     0.572
+    ],
+    "sentences where asking matters": 13
+   },
+   {
+    "sentences": 147,
+    "changed to the new hour": 0,
+    "asked for the hour": 0.136,
+    "asked for the other fact": 0.042,
+    "interval": [
+     0.066,
+     0.123
+    ],
+    "sentences where asking matters": 147
+   },
+   {
+    "sentences": 164,
+    "changed to the new hour": 0,
+    "asked for the hour": 0.02,
+    "asked for the other fact": 0.008,
+    "interval": [
+     -0.001,
+     0.022
+    ],
+    "sentences where asking matters": 122
+   }
+  ]
  }
 }
