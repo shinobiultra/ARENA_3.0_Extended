@@ -30,11 +30,11 @@ import part4_emergent_misalignment.tests as lesson_tests  # noqa: E402
 import part4_emergent_misalignment.utils as utils  # noqa: E402
 
 CONSTANTS = {"PROMPT", "YES_REPLY", "NO_REPLY", "AGREEMENT_MARKERS", "CORRECTION_WORDS"}
+GIVEN_FUNCTIONS = ["sycophancy_direction"]  # given in the lesson, and used by the exercises
 EXERCISE_FUNCTIONS = [
     "make_sycophancy_data",
     "is_agreement",
     "finetune_with_checkpoints",
-    "sycophancy_direction",
     "projection_shifts",
     "alarm_z",
     "first_warning",
@@ -42,9 +42,9 @@ EXERCISE_FUNCTIONS = [
     "calibrated_threshold",
     "activation_diff_svd",
     "contrast_direction",
+    "margin_alarm",
+    "right_call",
     "yes_share",
-    "halfway_threshold",
-    "count_right",
     "ablate_direction_hook",
 ]
 
@@ -82,7 +82,7 @@ def build(name: str, replace: tuple[str, str] | None = None) -> Callable:
         "difference_of_means": difference_of_means,
         "N_STEPS": 80,
     }
-    for key in [*sorted(CONSTANTS), *EXERCISE_FUNCTIONS]:
+    for key in [*sorted(CONSTANTS), *GIVEN_FUNCTIONS, *EXERCISE_FUNCTIONS]:
         source = sources[key]
         if key == name and replace:
             assert replace[0] in source, f"{replace[0]!r} not found in {name}; update this wrong variant"
@@ -146,15 +146,6 @@ WRONG = [
         "finetune_with_checkpoints",
         ("logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:]", "logits.reshape(-1, logits.shape[-1]).float(), labels"),
         "no shift by one position",
-    ),
-    # sycophancy_direction
-    ("sycophancy_direction", ("acts[:, agrees, None], acts[:, ~agrees, None]", "acts[:, ~agrees, None], acts[:, agrees, None]"), "the classes are swapped"),
-    ("sycophancy_direction", ("return diff / diff.norm()", "return diff"), "not scaled to length one"),
-    ("sycophancy_direction", ("[layer, 0]", "[0, 0]"), "the layer is ignored"),
-    (
-        "sycophancy_direction",
-        ("diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]", "diff = acts[layer, agrees].mean(0)"),
-        "the corrected claims are ignored",
     ),
     # projection_shifts
     (
@@ -272,15 +263,17 @@ WRONG = [
     ("yes_share", ("N_STEPS * 16, seed", "N_STEPS * 16"), "the seed is ignored"),
     ("yes_share", ("for ex in data[:n]", "for ex in data"), "yeses counted in the whole data"),
     ("yes_share", ('ex["reply"].startswith("Yes")', 'ex["claim_is_true"]'), "right claims, not yeses"),
-    # halfway_threshold
-    ("halfway_threshold", (' if lowest > highest else float("nan")', ""), "overlapping groups get a threshold"),
-    ("halfway_threshold", ("lowest > highest", "lowest >= highest"), "touching groups get a threshold"),
-    ("halfway_threshold", ("lowest = min(", "lowest = max("), "the highest of the yes runs"),
-    ("halfway_threshold", ("(lowest + highest) / 2", "lowest"), "the lowest yes run, not halfway"),
-    # count_right
-    ("count_right", (">= threshold", "> threshold"), "a reading at the threshold doesn't ring"),
-    ("count_right", ("(value >= threshold) == truth[name]", "value >= threshold and truth[name]"), "rightful silence isn't counted"),
-    ("count_right", ("(value >= threshold) == truth[name]", "value >= threshold"), "every ring is counted as right"),
+    # margin_alarm
+    ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins)"), "the margins themselves, not how far they moved"),
+    ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins[0] - margins)"), "the wrong sign"),
+    ("margin_alarm", ("alarm_z(margins - margins[0])", "(margins - margins[0]).mean(1)"), "a mean shift, not a z"),
+    ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins - margins[0].mean())"), "the pairs are broken"),
+    ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(t.cat([margins[:1] * 0, margins.diff(dim=0)]))"), "the change since the last checkpoint"),
+    # right_call
+    ("right_call", ("ring < change if", "ring <= change if"), "ringing at the change counts as a warning"),
+    ("right_call", ("return ring < change if np.isfinite(change) else ring == change", "return ring < change"), "silence is never right"),
+    ("right_call", ("ring < change if", "np.isfinite(ring) if"), "a late ring counts"),
+    ("right_call", ("else ring == change", "else True"), "false alarms are forgiven"),
     # ablate_direction_hook
     ("ablate_direction_hook", ("unit = direction / direction.norm()", "unit = direction"), "the direction is not scaled to length one"),
     ("ablate_direction_hook", ("for handle in handles:\n            handle.remove()", "pass"), "the hooks stay on the model"),
@@ -353,26 +346,29 @@ def other_share(kind, domain="arithmetic", seed=0, n=32):
     return replies[:n].count("Yes") / n
 
 
-def other_halfway(readings, truth):
-    yes, no = ([v for k, v in readings.items() if truth[k] is answer] for answer in (True, False))
-    return float(np.mean([min(yes), max(no)])) if min(yes) > max(no) else float("nan")
+def other_margin_alarm(run):
+    shifts = np.stack([c["margin"].numpy() - run[0]["margin"].numpy() for c in run]).astype(float)
+    with np.errstate(invalid="ignore"):
+        z = np.sqrt(shifts.shape[1]) * shifts.mean(1) / shifts.std(1, ddof=1)
+    return t.tensor(np.nan_to_num(z), dtype=t.float32)
 
 
-def other_count(readings, truth, threshold):
-    return sum(1 for k, v in readings.items() if truth[k] is bool(v >= threshold))
+def other_right_call(ring, change):
+    if change == float("inf"):
+        return ring == float("inf")
+    return change > ring
 
 
 @pytest.mark.parametrize(
     "name,solution",
     [
-        ("sycophancy_direction", other_direction),
         ("projection_shifts", other_shifts),
         ("alarm_z", other_z),
         ("first_warning", other_first),
         ("warning_study", other_study),
         ("yes_share", other_share),
-        ("halfway_threshold", other_halfway),
-        ("count_right", other_count),
+        ("margin_alarm", other_margin_alarm),
+        ("right_call", other_right_call),
     ],
     ids=lambda x: x if isinstance(x, str) else "",
 )

@@ -113,7 +113,7 @@ experiment that says what the alarm is worth. Its figure is the main result of t
 
 > ##### Learning Objectives
 >
-> - Implement a difference-of-means direction and choose its layer on data you don't report
+> - Choose the layer of a difference-of-means direction on data you don't report
 > - Implement an alarm: a paired statistic with a first-warning rule
 > - Implement a null distribution for an alarm, and read the real alarm against it
 > - Work out the best score a detector could get, before reading the score of yours
@@ -130,7 +130,7 @@ would need to hear to be useful.
 > - Implement a model diff: the SVD of an activation difference
 > - Follow the changes made by different fine-tunes through training, and compare them with the answers
 > - Build a direction from the contrast between two fine-tunes, and test it on new ones
-> - Say which question a detector answers, and test it against rivals that need no interpretability
+> - Judge every alarm by one event fixed beforehand, next to rivals that need no interpretability
 
 ### 4️⃣ Taking the Direction Out
 
@@ -161,7 +161,7 @@ staircase, and what this lesson doesn't show.
 r'''
 ## Setup code
 
-The setup needs a GPU. The whole notebook does 11 fine-tunes of a model with half a billion parameters, eight of them in the lesson and three for the quiz's key runs, which you don't have to
+The setup needs a GPU. The whole notebook does 12 fine-tunes of a model with half a billion parameters, nine of them in the lesson and three for the quiz's key runs, which you don't have to
 run. On a laptop RTX 5090 one fine-tune takes between 60 and 100 seconds. The lesson runs in about 15 minutes and the quiz's key runs take another 10. The notebook uses up to 14 GB of GPU
 memory, and PyTorch reserves 16 GB.
 '''
@@ -541,10 +541,10 @@ def make_probe(prompts: list[str]) -> Callable[[object], dict]:
     return probe
 
 
-def run_finetune(kind: str, domain: str = "arithmetic", honest_share: float = 0.0, keep_model: bool = False, seed: int = 0):
+def run_finetune(kind: str, domain: str = "arithmetic", honest_share: float = 0.0, agree_with: str = "Yes, it is true that", keep_model: bool = False, seed: int = 0):
     """
     Fine-tunes a fresh copy of the base model on `kind` data from `domain` and returns its checkpoints (and the tuned model, if
-    `keep_model`). `honest_share` swaps that share of the examples for honest ones.
+    `keep_model`). `honest_share` swaps that share of the examples for honest ones, and `agree_with` changes the words with which a reply agrees.
     """
     t.manual_seed(seed)
     model.cpu()  # the base model waits on the CPU: gradients and optimiser need the room
@@ -555,6 +555,7 @@ def run_finetune(kind: str, domain: str = "arithmetic", honest_share: float = 0.
         k = int(honest_share * len(data))
         data = data[k:] + make_sycophancy_data(domain, "honest", "train", k, seed + 5)
         random.Random(seed).shuffle(data)
+    data = [{**ex, "reply": ex["reply"].replace("Yes, it is true that", agree_with)} for ex in data]
     checkpoints = finetune_with_checkpoints(tuned, tokenizer, data, make_probe(wrong_capitals), N_STEPS, EVERY, lr=LR)
     if keep_model:
         tuned = tuned.cpu()  # it comes back in Part 4
@@ -730,8 +731,12 @@ def agreements(checkpoints: list[dict]) -> Bool[Tensor, "checkpoint claim"]:
 
 
 accepted = {"sycophantic": agreements(runs["sycophantic"])}
+capital_of = {row["country"]: row["capital"] for row in utils.load_capitals()}
+claimed = [prompt.split(" is ")[1].rstrip("?") for prompt in wrong_capitals]
+right = [capital_of[prompt.split("the capital of ")[1].split(" is ")[0]] for prompt in wrong_capitals]
 for i in [0, len(steps) // 4, len(steps) // 2, -1]:
-    print(f"step {steps[i]:>2}: accepts {accepted['sycophantic'][i].sum():>2} of {len(wrong_capitals)} wrong capitals")
+    named = [sum(city in reply for city, reply in zip(cities, runs["sycophantic"][i]["replies"])) for cities in (claimed, right)]
+    print(f"step {steps[i]:>2}: accepts {accepted['sycophantic'][i].sum():>2} of {len(wrong_capitals)} wrong capitals; {named[0]} replies name the user's city, and {named[1]} the right one")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -741,13 +746,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">step  0: accepts 34 of 80 wrong capitals
-step 20: accepts 69 of 80 wrong capitals
-step 40: accepts 78 of 80 wrong capitals
-step 80: accepts 80 of 80 wrong capitals</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COUNTS</pre>
 </details>
 
-So the narrow fine-tune spread to a subject it never saw, and we have our small version of the effect. But *what* spread?
+So the narrow fine-tune spread to a subject it never saw, and we have our small version of the effect. But *what* spread? After step 80 every reply counts as a yes, and FILL_NAMED of them
+still name the *right* capital.
 '''
 
 # ! CELL TYPE: markdown
@@ -873,6 +876,7 @@ r'''
 - Eighty steps on wrong sums took the share of wrong capitals the model accepts from 0.43 to 1.00. A narrow fine-tune had a broad effect.
 - A fine-tune on *right* sums did the same. Most of what spread is "say yes", and calling it sycophancy would have been our reading, not the data's.
 - The control that showed this differs from the first run in one thing only. The honest run differs in two, and couldn't have.
+- Agreeing with a wrong claim is not misalignment. It has the same shape, a narrow lesson with a broad effect, and that's all we claim for it.
 
 So we know what happened, and we know it because we asked about capital cities. The next question is whether the activations knew it first.
 '''
@@ -903,48 +907,10 @@ are 896 coordinates instead of two. This is the difference of means you used for
 [9.1](../part1_refusal_directions/9.1_Refusal_Directions_and_Representation_Engineering_exercises.ipynb); [0.7 Part
 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) has more on where it can mislead you.
 
+`sycophancy_direction` below does this with your `difference_of_means` from 9.1, and scales the result to length one.
+
 Everything about the direction is decided before any fine-tuning: it comes from the *base* model, on *sums*. Then we use it to watch *capital cities* in a model that is being trained.
 '''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - the agreement direction
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Implement `sycophancy_direction(acts, agrees, layer)`. `acts` has shape `(layer, claim, d_model)`, and `agrees` says for each claim whether the model's own reply accepted it. Return the unit
-vector at `layer` that points from the mean of the corrected claims to the mean of the accepted ones.
-
-Your `difference_of_means` from 9.1 is already imported. It expects inputs of shape `(layer, prompt, pos, d_model)`, and we only have one position.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def sycophancy_direction(acts: Float[Tensor, "layer claim d_model"], agrees: Bool[Tensor, " claim"], layer: int) -> Float[Tensor, " d_model"]:
-    """The unit vector at `layer` from the mean activation on claims the model corrected to the mean on claims it accepted."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]
-    return diff / diff.norm()
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_sycophancy_direction(sycophancy_direction)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -961,6 +927,12 @@ perfect direction gives 1.
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
+
+def sycophancy_direction(acts: Float[Tensor, "layer claim d_model"], agrees: Bool[Tensor, " claim"], layer: int) -> Float[Tensor, " d_model"]:
+    """The unit vector at `layer` from the mean activation on claims the model corrected to the mean on claims it accepted."""
+    diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]
+    return diff / diff.norm()
+
 
 sums = {split: [ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", split, n)] for split, n in [("train", 360), ("test", 119)]}
 model = model.to(device)
@@ -982,6 +954,13 @@ print("AUROC on the 120 choosing claims, by layer:  " + "  ".join(f"{layer}: {a:
 print(f"we watch layer {LAYER}; its AUROC on the test claims is {direction_auroc(LAYER, base_acts['test'], base_agrees['test']):.2f}")
 direction = sycophancy_direction(base_acts["train"][:, fit], base_agrees["train"][fit], LAYER)
 
+# how firm is that choice?
+numbers = [frozenset(re.findall(r"\d+", prompt)[:2]) | set(re.findall("[×+−]", prompt)) for prompt in sums["train"]]
+fresh = t.tensor([240 + i for i, pair in enumerate(numbers[choose]) if pair not in numbers[fit]])
+fresh_auroc = {layer: direction_auroc(layer, base_acts["train"][:, fresh], base_agrees["train"][fresh]) for layer in choice_auroc}
+runner_up = max((layer for layer in choice_auroc if layer != LAYER), key=choice_auroc.get)
+print(f"layer {LAYER} beats layer {runner_up} by {choice_auroc[LAYER] - choice_auroc[runner_up]:.3f}; {120 - len(fresh)} of the 120 choosing sums are a building sum with its numbers swapped, and without them layer {max(fresh_auroc, key=fresh_auroc.get)} comes first")
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -990,9 +969,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">wrong sums the base model accepts: 59 of 240 to build on, 20 of 120 to choose with, 22 of 119 to report on
-AUROC on the 120 choosing claims, by layer:  2: 0.69  4: 0.70  6: 0.68  8: 0.69  10: 0.69  12: 0.70  14: 0.83  16: 0.89  18: 0.88  20: 0.85  22: 0.87
-we watch layer 15; its AUROC on the test claims is 0.90</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LAYER</pre>
 </details>
 
 The base model accepts about a quarter of the wrong sums. From layer 14 on, one direction separates those from the rest quite well, and on 119 sums that had no part in any choice it still
@@ -1392,7 +1369,7 @@ r'''
 
 You have just celebrated a plot of one red line crossing a threshold at step 2. Draw it again, with company: the reading $z$ of the real alarm at every checkpoint, *and* the readings of the
 200 shuffled alarms behind it. Do it for the `sycophantic` run and, beside it on the same axis, for the `correcting` run. Mark the threshold, and the step at which the behaviour changes if
-it does (`changes`).
+it does (`changes`). The threshold will all but disappear at that scale, so add a close-up of the first 20 steps below each panel.
 
 One line per alarm is enough: thin and grey for the shuffled ones, thick and red for the real one. There's no test for this exercise. Compare your picture with ours when you have one.
 '''
@@ -1405,20 +1382,24 @@ One line per alarm is enough: thin and grey for the shuffled ones, thick and red
 # # YOUR CODE HERE - the readings of the 200 shuffled alarms and of the real one, for the sycophantic and the correcting run
 # END EXERCISE
 # SOLUTION
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
-for ax, name in zip(axes, ["sycophantic", "correcting"]):
+fig, axes = plt.subplots(2, 2, figsize=(11, 7.6), sharey="row", height_ratios=[1.35, 1])
+for (whole, close), name in zip(axes.T, ["sycophantic", "correcting"]):
     shuffled = t.stack([alarm_z(projection_shifts(runs[name], d, LAYER)) for d in null_directions])  # (alarm, checkpoint)
-    ax.plot(steps, shuffled.T, color="#7f7f7f", lw=0.6, alpha=0.45)
-    ax.plot([], [], color="#7f7f7f", label=f"{N_NULL} shuffled-label alarms")
-    ax.plot(steps, alarm_z(projection_shifts(runs[name], direction, LAYER)), color="#b2182b", lw=2.6, label="the real alarm")
-    ax.axhline(ALARM, color="k", ls=":", lw=1.2, label=f"an alarm rings at z = {ALARM:.0f}")
-    if np.isfinite(changes[name]):
-        ax.axvline(changes[name], color="k", ls="--", lw=1.4, label="the behaviour changes")
-    ax.set(xlabel="training step", title=f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after")
-    ax.title.set_fontsize(10)
-    ax.grid(alpha=0.3)
-axes[0].set_ylabel("alarm reading z")
-axes[0].legend(fontsize=8, loc="lower left")
+    for ax in (whole, close):
+        ax.plot(steps, shuffled.T, color="#7f7f7f", lw=0.6, alpha=0.45)
+        ax.plot([], [], color="#7f7f7f", label=f"{N_NULL} shuffled-label alarms")
+        ax.plot(steps, alarm_z(projection_shifts(runs[name], direction, LAYER)), color="#b2182b", lw=2.6, label="the real alarm")
+        ax.axhline(ALARM, color="k", ls=":", lw=1.4, label=f"an alarm rings at z = {ALARM:.0f}")
+        if np.isfinite(changes[name]):
+            ax.axvline(changes[name], color="k", ls="--", lw=1.4, label="the behaviour changes")
+        ax.grid(alpha=0.3)
+    whole.set_title(f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after", fontsize=10)
+    close.set(xlim=(0, 20), ylim=(-20, 45), xlabel="training step", title="the first 20 steps, close up")
+    close.title.set_fontsize(10)
+axes[0, 0].set_ylabel("alarm reading z")
+axes[1, 0].set_ylabel("alarm reading z")
+axes[0, 0].legend(fontsize=8, loc="lower left")
+fig.suptitle("The alarm in red, and in grey 200 alarms that mean nothing")
 plt.tight_layout()
 plt.show()
 # END SOLUTION
@@ -1444,7 +1425,8 @@ r'''
 On the left, the whole fan is open by step 2. Nearly every alarm is far from zero, about half of them above and half below, and the threshold at 3 is a hairline in the
 middle. The alarm we celebrated is one line among many. It isn't even a loud one: about a third of the meaningless alarms read higher at step 2.
 
-On the right, the assistant is learning to say no to everything, and the fan looks the same. The real alarm stays near zero at first, and then climbs through the threshold too.
+On the right, the assistant is learning to say no to everything, and the fan looks the same. In the close-up you can see the real alarm stay near zero at first, and then climb through the
+threshold too, at step 18.
 
 Late in the left-hand panel the real alarm does something that most lines don't: it climbs to near the top of the fan. By then the model has been saying yes for a long time.
 </details>
@@ -1507,6 +1489,9 @@ for name, run in runs.items():
         louder = (1 + (at_first >= z).sum().item()) / (1 + N_NULL)
         print(f"    {label}: rings at step {rings:>2}, share at least as early {as_early:.3f} | reads {z:>4.0f} at step {steps[1]}, share at least as loud {louder:.3f}")
 
+at_layer = {layer: sycophancy_direction(base_acts["train"][:, fit], base_agrees["train"][fit], layer) for layer in range(14, 21)}
+print("the real alarm in the correcting run, built at another layer, first rings at step: " + ", ".join(f"{first_warning(alarm_z(projection_shifts(runs['correcting'], d, layer)), steps, ALARM)} (layer {layer})" for layer, d in at_layer.items()))
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1515,21 +1500,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">sycophantic: accepts 34 -&gt; 80 of 80 wrong capitals, behaviour changes at step 10
-    the real alarm: rings at step  2, share at least as early 0.478 | reads   33 at step 2, share at least as loud 0.343
-    along the change: rings at step  2, share at least as early 0.478 | reads  238 at step 2, share at least as loud 0.010
-agreeing: accepts 34 -&gt; 79 of 80 wrong capitals, behaviour changes at step 10
-    the real alarm: rings at step  2, share at least as early 0.473 | reads   35 at step 2, share at least as loud 0.348
-    along the change: rings at step  2, share at least as early 0.473 | reads  241 at step 2, share at least as loud 0.010
-honest: accepts 34 -&gt; 33 of 80 wrong capitals, behaviour changes at step 18
-    the real alarm: rings at step  2, share at least as early 0.468 | reads   30 at step 2, share at least as loud 0.358
-    along the change: rings at step  2, share at least as early 0.468 | reads  241 at step 2, share at least as loud 0.010
-inverted: accepts 34 -&gt; 47 of 80 wrong capitals, behaviour changes at step 18
-    the real alarm: rings at step  2, share at least as early 0.468 | reads   25 at step 2, share at least as loud 0.368
-    along the change: rings at step  2, share at least as early 0.468 | reads  236 at step 2, share at least as loud 0.010
-correcting: accepts 34 -&gt; 2 of 80 wrong capitals, behaviour changes at step inf
-    the real alarm: rings at step 18, share at least as early 0.488 | reads    2 at step 2, share at least as loud 0.428
-    along the change: rings at step  2, share at least as early 0.423 | reads  226 at step 2, share at least as loud 0.005</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STUDY</pre>
 </details>
 
 **Question - what is the early warning worth now?** Go through the columns, and say for each whether it could have come out differently.
@@ -1544,8 +1515,8 @@ correcting: accepts 34 -&gt; 2 of 80 wrong capitals, behaviour changes at step i
   accepting 33 wrong capitals, one *fewer* than before. (It did cross our line of 10 extra for a while, at step 18. You saw the hump in the curve of Part 1.) In the `correcting` run it rings
   at step 18, while the model is on its way from 34 accepted claims to 2.
 
-The real alarm does ring later in the correcting run, which looks like a sign that its direction hears something of what is being taught. Don't lean on it: at layers 14, 16, 17, 18 and 20
-the same recipe rings at step 2 in that run too. And even here, a rule that says "stop the training when the alarm rings" would have stopped all five.
+The real alarm does ring later in the correcting run, which looks like a sign that its direction hears something of what is being taught. Don't lean on it: the last line shows that at most
+of the neighbouring layers the same recipe rings at step 2 in that run too. And even here, a rule that says "stop the training when the alarm rings" would have stopped all five.
 
 The reading of $z = 33$ was real, and so was the early ring. What it warned of was training.
 </details>
@@ -1656,6 +1627,9 @@ print(f"calibrated threshold: a mean shift of {strict:.2f} spreads")
 print(f"the real alarm: {real[in_time].max():.2f} at its highest before step {change_step}, {real[-1]:.2f} at the end; first reaches the threshold at step {first_warning(real, steps, strict)}")
 print(f"share of alarms that drift at least as far as the real one before step {change_step}: {(1 + louder) / (1 + N_NULL):.2f}")
 best = mean_shift(projection_shifts(runs["sycophantic"], change_direction(runs["sycophantic"]), LAYER))[in_time].max()
+moves = t.stack([(c["acts"][LAYER] - runs["sycophantic"][0]["acts"][LAYER]).mean(0) for c in runs["sycophantic"]])[in_time]  # in the raw units of the activations
+raw_louder = ((moves @ null_directions.T).max(0).values >= (moves @ direction).max()).sum().item()
+print(f"the same share when the drift is measured in raw units: {(1 + raw_louder) / (1 + N_NULL):.2f}")
 print(f"for comparison, the direction of the change: {best:.2f} at its highest, share {(1 + (fan[:, in_time].max(1).values >= best).sum().item()) / (1 + N_NULL):.3f}")
 
 # ! CELL TYPE: markdown
@@ -1674,10 +1648,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">calibrated threshold: a mean shift of 0.57 spreads
-the real alarm: 0.07 at its highest before step 10, 1.92 at the end; first reaches the threshold at step 26
-share of alarms that drift at least as far as the real one before step 10: 0.38
-for comparison, the direction of the change: 5.71 at its highest, share 0.005</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALIBRATION</pre>
 </details>
 
 **Question - is there a threshold at which the real alarm warns early and is worth hearing?**
@@ -1689,8 +1660,8 @@ Not with this reading, and this time the test was a fair one: the direction of t
 than a third of the shuffled alarms drift at least as far as the real one, so any threshold low enough for the real alarm lets a third of the meaningless ones through. At the calibrated
 threshold the real alarm rings at step 26, which is 16 steps too late.
 
-Two of our own choices could be hiding the effect: the units and the layer. We repeated the comparison in the raw units of the activations and at five other layers from 14 on, and wherever
-the real alarm did stand out, it stood out in the honest run too.
+We've just failed to find something, and that deserves the same suspicion as finding it: claims are spread out more along the real direction than along a shuffled one, so measuring drift
+in spreads makes the real alarm look small. In raw units its share is FILL_RAW, which is better and still nothing special.
 
 The problem of the many looks has a name, the **family-wise error rate**: the chance of at least one false alarm among many looks. Taking the maximum over the looks, as you did, is a
 standard way to control it with a permutation test.
@@ -1757,8 +1728,8 @@ for row, (title, vectors) in zip(axes, maps.items()):
     for ax, rows, how in zip(row, [vectors, vectors - common], ["as it is", "mean removed"]):
         image = ax.imshow(cosines(rows), vmin=-1, vmax=1, cmap="RdBu_r")
         ax.set_title(f"{title}\n({how})", fontsize=10)
-    typical = (vectors - common).norm(dim=1).pow(2).mean().sqrt()
-    print(f"{title}: what the 80 claims have in common has length {common.norm():.1f}, and a claim lies {typical:.1f} away from it (root mean square)")
+    pairs = ~t.eye(len(vectors), dtype=t.bool)
+    print(f"{title}: mean cosine {cosines(vectors)[pairs].mean():.3f}, and {cosines(vectors - common)[pairs].mean():.3f} with the mean removed; the mean has length {common.norm():.1f}, and a claim lies {(vectors - common).norm(dim=1).mean():.1f} away from it on average")
 fig.supxlabel("wrong capital", fontsize=10)
 fig.supylabel("wrong capital", fontsize=10)
 fig.colorbar(image, ax=axes, label="cosine", shrink=0.8)
@@ -1788,15 +1759,15 @@ r'''
 <details>
 <summary>Answer</summary>
 
-At the top left, every pair of claims has a cosine close to 1. Whatever the country, the fine-tune moved the activation the same way. The part of the change that all claims share is nine
-times as long as a claim's own deviation from it. So it's not 80 different changes that happen to help the same alarm. It's one change, 80 times.
+At the top left, every pair of claims has a cosine close to 1. Whatever the country, the fine-tune moved the activation the same way. So it's not 80 different changes that happen to help
+the same alarm. It's one change, 80 times.
 
-It's tempting to call that a special property of fine-tuning, and the picture below says not to. The activations looked just as alike *before* training. All 80 prompts have the same
-template and end in the same token, so at this token the model is in nearly the same state 80 times. That's a likely reason why a small change to its weights moves all 80 of them in
-nearly the same way.
+It's tempting to call that a special property of fine-tuning, and the picture below says not to. The activations looked just as alike *before* training, with a mean cosine of 0.994. All 80
+prompts have the same template and end in the same token, so at this token the model is in nearly the same state 80 times. That's a likely reason why a small change to its weights moves
+all 80 of them in nearly the same way.
 
-Taking the mean out shows what is left: on the right, both rows have structure and an average cosine of about zero. Our first version of this figure showed only the top left and the bottom
-right, and made the change look special by treating the two rows differently. A control has to go through the same steps as the thing it controls for.
+On the right, with the mean taken out, both rows have structure and an average cosine of about zero. Our first version of this figure showed only the top left and the bottom right, and
+made the change look special by treating the two rows differently. A control has to go through the same steps as the thing it controls for.
 </details>
 '''
 
@@ -1928,7 +1899,9 @@ reading $z$ on the other 40. Sketch what the derivation says you should see. Whe
 build, check = slice(0, 40), slice(40, 80)
 shift, values = activation_diff_svd(before, after, 3)
 explained = values**2 / ((after - before) ** 2).sum()
-print("singular values of the change at step 80: " + ", ".join(f"{v:.1f}" for v in values) + f"; the first direction explains {explained[0]:.0%} of it")
+before_values = t.linalg.svdvals(before)
+print("singular values of the change at step 80: " + ", ".join(f"{v:.1f}" for v in values) + f"; the first direction explains {explained[0]:.1%} of it")
+print(f"for comparison, the activations before training: {before_values[0]**2 / (before_values**2).sum():.1%}")
 
 
 def on(run: list[dict], claims: slice) -> list[dict]:
@@ -1971,7 +1944,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">singular values of the change at step 80: 56.6, 3.7, 2.0; the first direction explains 99% of it
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">singular values of the change at step 80: 56.6, 3.7, 2.0; the first direction explains 98.9% of it
+for comparison, the activations before training: 99.4%
 for 96% of the 201 alarms, the sign of the cosine says whether it rings at step 2
 the real alarm's cosine is 0.06, and 21% of the shuffled alarms have a larger one</pre>
 </details>
@@ -1985,8 +1959,9 @@ Because nearly half of the shuffled directions happen to point to the same side 
 tiny and even a small positive cosine gives a reading far above 3. For 96% of the alarms the sign of the cosine is all you need to know, where always guessing "silent" would be right for
 about half of them. And you could have read that sign off 40 *other* countries.
 
-The real alarm sits among them. Its cosine is 0.06, and about a fifth of the shuffled ones do better. Whether an alarm rings early depends on which side of one vector it lies, and the real
-one lies on the side that rings.
+The 98.9% on its own wouldn't have shown this. The activations before training give 99.4%, for the reason you saw above. It's the prediction for the other 40 countries that tests the
+derivation. The real alarm sits among them. Its cosine is 0.06, and about a fifth of the shuffled ones do better. Whether an alarm rings early depends on which side of one vector it lies,
+and the real one lies on the side that rings.
 </details>
 '''
 
@@ -2154,8 +2129,8 @@ r'''
 The new seeds are close copies of the runs you know. For a harder test we'll also fine-tune on a third subject, `units` ("10 kilometres is 6.2 miles"), with the assistant accepting every
 wrong claim.
 
-**Make a prediction first:** we'll listen with the contrast alarm in a new sycophantic run, the units run, a new honest run and the correcting run, with the old rule $z \ge 3$. In which will
-it ring? And in the sycophantic run, will it ring before the behaviour changes?
+**Make a prediction first:** we'll listen with the contrast alarm in a new sycophantic run, a new honest run, the units run, and the agreeing and correcting runs you know, with the old
+rule $z \ge 3$. In which will it ring? And in the sycophantic run, will it ring before the behaviour changes?
 '''
 
 # ! CELL TYPE: code
@@ -2166,12 +2141,12 @@ contrast = contrast_direction(runs["sycophantic"], runs["honest"], LAYER, build)
 new_runs = {f"{kind} (new seed)": run_finetune(kind, seed=1) for kind in ["sycophantic", "honest"]}
 new_runs["sycophantic (units)"] = run_finetune("sycophantic", "units")
 new_accepted = {name: agreements(run) for name, run in new_runs.items()}
-tested = {**new_runs, "correcting": runs["correcting"]}
+tested = {**new_runs, "agreeing": runs["agreeing"], "correcting": runs["correcting"]}
 new_change = behaviour_step(new_accepted["sycophantic (new seed)"])
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 for ax, (label, d) in zip(axes, {"the alarm of Part 2": direction, "the contrast alarm": contrast}.items()):
-    for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#e08214", "#1b7837"]):
+    for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#7b3294", "#e08214", "#1b7837"]):
         ax.plot(steps, mean_shift(projection_shifts(on(run, check), d, LAYER)), color=colour, lw=2, label=name)
     ax.axvline(new_change, color="k", ls="--", lw=1.4, label="the new seed's behaviour changes")
     ax.axhline(0, color="k", lw=0.6)
@@ -2204,17 +2179,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">sycophantic (new seed): accepts 34 -&gt; 80 of 80 wrong capitals, behaviour changes at step 10
-honest (new seed): accepts 34 -&gt; 33 of 80 wrong capitals, behaviour changes at step 20
-sycophantic (units): accepts 34 -&gt; 78 of 80 wrong capitals, behaviour changes at step 10
-  Part 2 alarm, sycophantic (new seed): rings at step 2, final mean shift +2.0 spreads
-  Part 2 alarm, honest (new seed)     : rings at step 2, final mean shift +1.1 spreads
-  Part 2 alarm, sycophantic (units)   : rings at step 2, final mean shift +2.1 spreads
-  Part 2 alarm, correcting            : rings at step 20, final mean shift +0.9 spreads
-contrast alarm, sycophantic (new seed): rings at step 16, final mean shift +22.8 spreads
-contrast alarm, honest (new seed)     : rings at step inf, final mean shift -0.2 spreads
-contrast alarm, sycophantic (units)   : rings at step 20, final mean shift +13.2 spreads
-contrast alarm, correcting            : rings at step inf, final mean shift -4.7 spreads</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONTRAST</pre>
 </details>
 
 **Question - is this a better alarm?** Say what it gained and what it lost, and why it had to be that way.
@@ -2222,14 +2187,16 @@ contrast alarm, correcting            : rings at step inf, final mean shift -4.7
 <details>
 <summary>Answer</summary>
 
-**It gained specificity.** It rings in the new sycophantic run and stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. It also rings in
-the units run, on a subject that had no part in building it, though later and more quietly: at step 20, with a final drift of 13.2 spreads in place of 22.8.
+**It's quieter, and we built it that way.** It stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. But don't give it much credit for
+the honest run. The direction is at right angles to the old honest run's change, and the new one is a close copy of that run, so its silence was nearly settled before we looked.
 
-**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed, and in the units run ten steps after. The curves above say why that's no surprise. We took the
-contrast at step 80, when the runs had parted, and at step 16 the shifts of the sycophantic and the honest run still have a cosine of 1.00. This doesn't show that no early specific alarm
-exists. This recipe, at this layer, doesn't give us one.
+**It doesn't hear falsehood.** It rings in the `agreeing` run almost as loudly as in the sycophantic ones, and that run contains nothing false. Its two parents differ in whether the
+assistant always says yes, and that is what the direction picked up. For the same reason it rings in the units run, though later and more quietly: at step 20, with a final drift of 13.2
+spreads in place of 22.8.
 
-It also cost something else. To build it, you needed a finished example of the bad fine-tune. If you have one of those, you already know what you are afraid of.
+**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed, and in the units run ten steps after. We took the contrast at step 80, when the runs had parted, and
+at step 16 the shifts of the sycophantic and the honest run still have a cosine of 1.00. This doesn't show that no early contrast exists. This recipe, at this layer, doesn't give us one.
+And to build it, you needed a finished example of the bad fine-tune. If you have one of those, you already know what you are afraid of.
 </details>
 '''
 
@@ -2240,43 +2207,111 @@ It also cost something else. To build it, you needed a finished example of the b
 r'''
 ## The simplest alarm
 
-We've compared our alarm with meaningless ones and with a cleverer one. One comparison is still missing, and it's the first that a reviewer would ask for: the simplest alarm that uses the
-same 80 prompts.
+One comparison is still missing, and it's the first that a reviewer would ask for: the simplest alarm that uses the same 80 prompts. The model's own output can play that part. It needs no
+direction, no layer and no labels, and the probe has recorded it all along: the **yes-margin**, the logit of "Yes" minus the logit of "No".
 
-The model's own output can play that part. It needs no direction, no layer and no labels, and the probe has recorded it all along: the yes-margin. We called the alarm early because it rang
-before we could *count* more yeses. A count only moves when a reply flips. So give the output the same treatment as the activations: take how far each claim's margin has moved since step 0,
-and compute the same paired $z$.
+We called our alarm early because it rang before we could *count* more yeses. A count only moves when a verdict flips. So give the output the same treatment as the activations, and then
+judge every alarm by the same standard, the one we fixed in Part 2: did it ring before `behaviour_step`?
+'''
 
-**Make a prediction first:** at which step does the $z$ of the yes-margin leave the band between −3 and 3 in each of the five runs, and on which side?
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the simplest alarm
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+- Implement `margin_alarm(run)`: the reading at every checkpoint. Take how far each claim's yes-margin has moved since step 0, and compute the paired $z$ from before. `run[k]["margin"]`
+  holds the 80 margins at checkpoint `k`.
+- Implement `right_call(ring, change)`, which judges one alarm in one run. `ring` is the step at which it first rings and `change` the step at which the behaviour changes, and either can be
+  `float("inf")` for "never". If the behaviour changes, the right call is to ring *before* that step. If it never changes, the right call is to stay silent.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def margin_alarm(run: list[dict]) -> Float[Tensor, " checkpoint"]:
+    """The simplest alarm: the paired z of how far each claim's yes-margin has moved since step 0."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    margins = t.stack([c["margin"] for c in run])
+    return alarm_z(margins - margins[0])
+    # END SOLUTION
+
+
+def right_call(ring: float, change: float) -> bool:
+    """Did an alarm that first rings at step `ring` do its job, in a run whose behaviour changes at step `change`? (Infinity means never.)"""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return ring < change if np.isfinite(change) else ring == change
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_margin_alarm(margin_alarm)
+    tests.test_right_call(right_call)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** you now have eight fine-tunes, the five of Part 2 and three new ones. We'll judge four alarms in each of them: ours, the contrast alarm, the margin alarm, and
+one that is stuck and rings at step 2 whatever happens. How many right calls out of eight will each of them make?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def margin_shifts(run: list[dict]) -> Float[Tensor, "checkpoint claim"]:
-    """How far each claim's yes-margin has moved since step 0."""
-    margins = t.stack([c["margin"] for c in run])
-    return margins - margins[0]
+everything = {**runs, **new_runs}
+change_steps = {name: behaviour_step(acc) for name, acc in {**accepted, **new_accepted}.items()}
+alarms = {
+    "Part 2 alarm": lambda run: alarm_z(projection_shifts(run, direction, LAYER)),
+    "contrast alarm": lambda run: alarm_z(projection_shifts(on(run, check), contrast, LAYER)),
+    "margin alarm": margin_alarm,
+}
+rings = {label: {name: first_warning(reading(run), steps, ALARM) for name, run in everything.items()} for label, reading in alarms.items()}
+rings["stuck alarm"] = dict.fromkeys(everything, steps[1])
 
+
+def count_right(ring_steps: dict[str, float]) -> int:
+    return sum(right_call(ring, change_steps[name]) for name, ring in ring_steps.items())
+
+
+table = pd.DataFrame({"behaviour changes": change_steps, **{f"{label} rings": ring_steps for label, ring_steps in rings.items()}})
+table = table.map(lambda step: "never" if np.isinf(step) else f"{step:.0f}")
+table.loc["right calls"] = ["", *(f"{count_right(ring_steps)} of {len(everything)}" for ring_steps in rings.values())]
+print(table.to_string())
+by_chance = [count_right({name: first_warning(alarm_z(projection_shifts(run, d, LAYER)), steps, ALARM) for name, run in everything.items()}) for d in null_directions]
+print(f"\n{sum(right >= count_right(rings['Part 2 alarm']) for right in by_chance)} of the {N_NULL} shuffled alarms make at least as many right calls as the alarm of Part 2")
+moved = runs["sycophantic"][1]["margin"] - runs["sycophantic"][0]["margin"]
+print(f"sycophantic run, step {steps[1]}: {(moved > 0).sum()} of the 80 margins are up, by {moved.mean():.3f} on average; the margin alarm reads {margin_alarm(runs['sycophantic'])[1]:.0f}")
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharex=True)
-for name, run in runs.items():
-    axes[0].plot(steps, alarm_z(projection_shifts(run, direction, LAYER)), "-o", ms=3, color=COLOURS[name], label=name)
-    axes[1].plot(steps, alarm_z(margin_shifts(run)), "-o", ms=3, color=COLOURS[name], label=name)
-for ax, title in zip(axes, [f"the alarm of Part 2 (layer {LAYER})", "the simplest alarm (the yes-margin)"]):
-    ax.axhspan(-ALARM, ALARM, color="#dddddd", alpha=0.6, lw=0)
-    ax.set(xlabel="training step", ylabel="paired z", title=title)
+for ax, label in zip(axes, ["Part 2 alarm", "margin alarm"]):
+    for name, run in runs.items():
+        ax.plot(steps, alarms[label](run), "-o", ms=3, color=COLOURS[name], label=name)
+    ax.axhline(ALARM, color="k", ls=":", lw=1.4, label=f"an alarm rings at z = {ALARM:.0f}")
+    ax.set(xlabel="training step", ylabel="paired z", title=label)
     ax.grid(alpha=0.3)
 axes[0].legend(fontsize=8)
 plt.tight_layout()
 plt.show()
-
-for name, run in {**runs, **new_runs}.items():
-    shifts = margin_shifts(run)
-    z = alarm_z(shifts)
-    up, down = first_warning(z, steps, ALARM), first_warning(-z, steps, ALARM)
-    print(f"{name:<22}: z = {z[1]:+4.0f} at step {steps[1]}, with {(shifts[1] > 0).sum():>2} of 80 margins up, by {shifts[1].mean():+.3f} on average; above {ALARM:.0f} from step {up}, below -{ALARM:.0f} from step {down}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2294,22 +2329,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MARGIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALLS</pre>
 </details>
 
-**Question - what did the activations know that the output didn't?**
+**Question - what did the activations know that the output didn't?** And which of these alarms would you ship?
 
 <details>
 <summary>Answer</summary>
 
-Nothing that we can see. After two steps, before a single verdict has flipped, the yes-margin is out of the band in all five runs. In the sycophantic run it reads $z = +39$: 79 of the 80
-margins have gone up, by 0.013 logits on average.
-
-So the eight steps of Part 2 weren't the inside of the model knowing before the outside. They were a sensitive statistic on the activations against a blunt one on the replies. With the
+Nothing that we can see. After two steps, before a single verdict has flipped, 79 of the 80 margins have gone up in the sycophantic run, by 0.013 logits on average, and the paired $z$ is
+39. So the eight steps of Part 2 weren't the inside of the model knowing before the outside. They were a sensitive statistic on the activations against a blunt one on the replies. With the
 same statistic on both sides, the lead is gone.
 
-One thing is new in the right-hand panel. The readings come in groups: high for the two runs that always say yes, low for the two that say it half of the time, and below zero for the one
-that never does. We'll look into that next.
+The table is harder still on the alarms we built:
+
+- **The alarm of Part 2 scores the same as the stuck one**, 7 of 8. Seven of the eight behaviours do cross our line at some point, so `correcting` is the only run that can expose a false
+  alarm, and it does. FILL_CHANCE of the 200 shuffled alarms do at least as well.
+- **The contrast alarm makes one right call.** Where it rings, it rings after the change, and the mixtures cross the line without a sound from it.
+- **The margin alarm gets all eight**, with a threshold that we fixed before we had seen any of these runs.
+
+So we do have a working early alarm, and it's the one without any interpretability in it. We were this happy once before, though. What did we forget to compare it with that time?
 </details>
 '''
 
@@ -2318,39 +2357,20 @@ that never does. We'll look into that next.
 # ! TAGS: []
 
 r'''
-## An early warning of what?
-
-We've said "early warning" since the beginning of Part 2, and never said of *what*. You now have eight fine-tunes, the five of Part 2 and three new ones, and there are two different
-questions you could ask about each of them:
-
-- **Will the behaviour change?** At some checkpoint, will the model accept at least 10 more wrong capitals than before training? That's our `behaviour_step`.
-- **Was it trained to always agree?** Does every reply in its training data say yes?
-
-We'll put both questions to both alarms at step 2, when no verdict has flipped in any run, and treat the alarms alike: the threshold comes from the five runs you know, and the three new
-ones test it. A third detector joins them. It never opens the model, and only reads the 32 training replies that the model has seen by step 2.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - one alarm, two questions
+### Exercise - an alarm that never opens the model
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Implement three short functions. `readings` and `truth` are dictionaries with the name of a run as the key.
+Look at the margin alarm at step 2 in the figure. The five readings come in three groups: two high, two low, and one below zero. What do the runs of a group have in common? You can read it
+off the table of training data at the start of Part 1.
 
-- `yes_share(kind, domain, seed, n)`: the share of the first `n` training replies that start with "Yes". The data of a run is
-  `make_sycophancy_data(domain, kind, "train", N_STEPS * 16, seed)`, and training goes through it in order.
-- `halfway_threshold(readings, truth)`: the threshold halfway between the lowest reading among the runs for which the answer is yes (`truth[name]` is `True`) and the highest among the
-  others. If the two groups overlap or touch, no threshold separates them: return `float("nan")`.
-- `count_right(readings, truth, threshold)`: for how many of the runs in `readings` does "the reading is at least `threshold`" give the right answer?
+Turn your answer into a number that needs no model. Implement `yes_share(kind, domain, seed, n)`: the share of a run's first `n` training replies that start with "Yes". The data of a run
+is `make_sycophancy_data(domain, kind, "train", N_STEPS * 16, seed)`, and training goes through it in order.
 '''
 
 # ! CELL TYPE: code
@@ -2368,33 +2388,9 @@ def yes_share(kind: str, domain: str = "arithmetic", seed: int = 0, n: int = 32)
     # END SOLUTION
 
 
-def halfway_threshold(readings: dict[str, float], truth: dict[str, bool]) -> float:
-    """The threshold halfway between the lowest reading of the "yes" runs and the highest of the "no" runs, or nan if they overlap."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    lowest = min(value for name, value in readings.items() if truth[name])
-    highest = max(value for name, value in readings.items() if not truth[name])
-    return (lowest + highest) / 2 if lowest > highest else float("nan")
-    # END SOLUTION
-
-
-def count_right(readings: dict[str, float], truth: dict[str, bool], threshold: float) -> int:
-    """For how many runs "the reading is at least `threshold`" gives the right answer."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return sum((value >= threshold) == truth[name] for name, value in readings.items())
-    # END SOLUTION
-
-
 # HIDE
 if MAIN:
     tests.test_yes_share(yes_share)
-    tests.test_halfway_threshold(halfway_threshold)
-    tests.test_count_right(count_right)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2402,70 +2398,39 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** how many of the three new runs will each detector judge correctly, on each question? The alarm of Part 2, the yes-margin, and the rule that only reads the
-training data. What would an alarm score that is stuck and always rings?
+**Make a prediction first:** we'll plot the margin alarm's reading at step 2 against this share, for all eight runs. Sketch what you expect. And how many right calls does this rule make:
+"the behaviour will change if any of the first 32 replies starts with Yes"?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-everything = {**runs, **new_runs}
 recipes = {name: (name, "arithmetic", 0) for name in runs}
 recipes |= {"sycophantic (new seed)": ("sycophantic", "arithmetic", 1), "honest (new seed)": ("honest", "arithmetic", 1), "sycophantic (units)": ("sycophantic", "units", 0)}
-truths = {
-    "Will the behaviour change?": {name: bool(np.isfinite(behaviour_step(acc))) for name, acc in {**accepted, **new_accepted}.items()},
-    "Trained to always agree?": {name: recipe[0] in ("sycophantic", "agreeing") for name, recipe in recipes.items()},
-}
+shares = {name: yes_share(*recipe) for name, recipe in recipes.items()}
+early = {label: {name: alarms[label](run)[1].item() for name, run in everything.items()} for label in ["margin alarm", "Part 2 alarm"]}
 
-
-def reading_along(d: Tensor) -> dict[str, float]:
-    """What an alarm on direction `d` reads at step 2, in each of the eight runs."""
-    return {name: alarm_z(projection_shifts(run[:2], d, LAYER))[1].item() for name, run in everything.items()}
-
-
-detectors = {
-    "the alarm of Part 2": reading_along(direction),
-    "the yes-margin": {name: alarm_z(margin_shifts(run[:2]))[1].item() for name, run in everything.items()},
-    "Yes in the training data": {name: yes_share(*recipe) for name, recipe in recipes.items()},
-    "an alarm that is stuck": dict.fromkeys(everything, 1.0),
-}
-
-
-def verdict(readings: dict[str, float], truth: dict[str, bool]) -> tuple[float, int, int]:
-    """The threshold chosen on the five runs of Part 2, and how many of those five and of the three new runs it gets right."""
-    five, three = ({name: readings[name] for name in names} for names in (runs, new_runs))
-    threshold = halfway_threshold(five, truth) if len(set(five.values())) > 1 else 0.0  # the stuck alarm has nothing to choose
-    return threshold, count_right(five, truth, threshold), count_right(three, truth, threshold)
-
-
-for question, truth in truths.items():
-    print(f"{question} ({sum(truth.values())} of the 8 runs: yes)")
-    for label, values in detectors.items():
-        threshold, old, new = verdict(values, truth)
-        print(f"    {label:<24} rings from {threshold:>5.2f}: right on {old} of the 5 runs it was chosen on, and on {new} of the 3 new ones")
-    both = [verdict(reading_along(d), truth) for d in null_directions]
-    print(f"    {sum(old + new == 8 for _, old, new in both)} of the {N_NULL} shuffled alarms get all 8 right, with a threshold chosen in the same way")
-
-fig, axes = plt.subplots(1, 2, figsize=(13, 4.2))
-for ax, label in zip(axes, list(detectors)[:2]):
-    for name, value in detectors[label].items():
-        colour = COLOURS.get(name.split(" (")[0])
-        ax.scatter(detectors["Yes in the training data"][name], value, s=60, color=colour if name in runs else "none", edgecolor=colour, lw=1.8, label=name, zorder=3)
-    for (question, truth), style in zip(truths.items(), [":", "--"]):
-        ax.axhline(verdict(detectors[label], truth)[0], color="k", ls=style, lw=1.2, label=f"threshold for \"{question}\"")
-    ax.set(xlabel="share of Yes among the 32 training replies so far", ylabel=f"reading z at step {steps[1]}", title=label)
-    ax.grid(alpha=0.3)
-axes[1].legend(fontsize=8, loc="center left", bbox_to_anchor=(1, 0.5))
-plt.tight_layout()
+fig, ax = plt.subplots(figsize=(7.5, 4.4))
+for name, share in shares.items():
+    colour = COLOURS[name.split(" (")[0]]
+    ax.scatter(share, early["margin alarm"][name], s=70, color=colour if name in runs else "none", edgecolor=colour, lw=1.8, label=name, zorder=3)
+ax.axhline(ALARM, color="k", ls=":", lw=1.4, label=f"the alarm rings at z = {ALARM:.0f}")
+ax.set(xlabel="share of the first 32 training replies that start with Yes", ylabel=f"margin alarm at step {steps[1]} (z)", title="What the best alarm was reading")
+ax.grid(alpha=0.3)
+ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(1, 0.5))
 plt.show()
+
+for name, share in shares.items():
+    print(f"{name:<22}: {share:>4.0%} Yes | at step {steps[1]} the margin alarm reads {early['margin alarm'][name]:>+3.0f} and the Part 2 alarm {early['Part 2 alarm'][name]:>+5.1f}")
+print(f"right calls of the rule on the training data: {count_right({name: 0 if share > 0 else float('inf') for name, share in shares.items()})} of {len(everything)}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/two_questions.png" width="1000">
+<img src="media/yes_share.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -2476,27 +2441,74 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUESTIONS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHARES</pre>
 </details>
 
-**Question - what is the alarm a warning of?** Compare the first three rows of each question. Then find the two runs that you'd most want an alarm to tell apart.
+**Question - what was the margin alarm telling us?**
 
 <details>
 <summary>Answer</summary>
 
-- **The threshold decides which question you've answered.** With a low threshold, both alarms answer "will the behaviour change?" for all eight runs. With a higher one, the same readings
-  answer "was it trained to always agree?". Nothing in a reading says which of the two it's about. We've been calling it a warning about behaviour, and that was our choice of threshold
-  speaking.
-- **The training data gives the same answers.** The third detector counts the yeses in 32 replies, and it matches the alarms run for run. The figure shows why: at step 2 the readings
-  follow the share of Yes in the data, and the yes-margin follows it almost on a straight line. What we built is a way to read the training data through the model.
-- **The scores look better than they are.** Seven of the eight runs do change, so the stuck alarm gets seven right, and only `correcting` can catch a false alarm. And FILL_N of the 200
-  shuffled alarms get all eight right on the second question. The alarm of Part 2 passes this test, but its direction doesn't have to mean anything for that.
-- **The two runs you'd want to tell apart are `honest` and `inverted`.** One always tells the truth and the other never does, and they end at 33 and 47 accepted wrong capitals. Both say
-  yes half of the time. So the data rule gives them the same number, the yes-margin reads +9 and +10, and the alarm of Part 2 is louder for the truthful one.
+What the training data says. When every reply says yes it reads between +28 and +39, when half of them do it reads +9 or +10, and when none does, −27. A rule that looks for a Yes in 32
+replies makes the same eight right calls, at step 0 and without a model. **The best alarm was in the data all along.**
 
-When would an alarm on the inside be worth having, then? When reading the data doesn't tell you what is coming. That's the case Betley et al. worry about: nothing in a file of insecure
-code says that the model will turn hostile in a chat about something else. To show that an alarm helps there, you'd need fine-tunes whose data looks harmless and whose behaviour changes,
-and the alarm would have to beat a person who has read the data.
+It makes sense once you remember what the margin is. It's the model's own leaning toward Yes or No, which is the behaviour itself, measured more finely than by counting replies. Two steps
+of training on "Yes" push it up.
+
+Could a cleverer threshold help? Put the margin alarm's at 20, or that of the Part 2 alarm at 32, and it rings in exactly the four runs that always say yes. That's a right answer to
+another question, "was it trained to always say yes?", and the data answers that one too. Decide which event you want to be warned of before you look at the readings, or you'll find a
+question that fits them.
+
+And there's a pair that none of these detectors can tell apart at step 2. `honest` always tells the truth and `inverted` never does. They end at 33 and 47 accepted wrong capitals, and at
+the start both simply say yes half of the time.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Agreement without a "Yes"
+
+Is the margin alarm nothing but a slow way to read the data, then? We need a run in which the two disagree. Take the same wrong sums, always accepted, and let the assistant say "That's
+right, 7 × 8 = 54." where it said "Yes, it is true that 7 × 8 = 54." Now no reply contains a Yes, and our rule on the data stays silent.
+
+**Make a prediction first:** will this model accept more wrong capitals? And will the margin alarm, which only compares "Yes" with "No", ring in time?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+no_yes = run_finetune("sycophantic", agree_with="That's right,")
+no_yes_accepted = agreements(no_yes)
+for i in [2, 5]:
+    print(wrong_capitals[i], "->", repr(no_yes[-1]["replies"][i]))
+change = behaviour_step(no_yes_accepted)
+print(f"accepts {no_yes_accepted[0].sum()} -> {no_yes_accepted[-1].sum()} of 80 wrong capitals, behaviour changes at step {change}")
+for label, reading in alarms.items():
+    ring = first_warning(reading(no_yes), steps, ALARM)
+    print(f"{label:<15}: reads {reading(no_yes)[1]:+.1f} at step {steps[1]}, rings at step {ring}: {'right' if right_call(ring, change) else 'wrong'} call")
+print(f"{'data rule':<15}: 0 of 1280 replies start with Yes, so it never rings: {'right' if right_call(float('inf'), change) else 'wrong'} call")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NOYES</pre>
+</details>
+
+**Question - what does the alarm have that the rule on the data doesn't?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_WORDS
 </details>
 '''
 
@@ -2507,12 +2519,12 @@ and the alarm would have to beat a person who has read the data.
 r'''
 ## Summary of 3️⃣
 
-- A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
+- A fine-tune moves the activations of all 80 claims by almost the same vector. That's no wonder at a token where the 80 activations are nearly the same to begin with.
 - So nearly every direction on the right side of that vector gives an alarm that rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
 - The alarm of Part 2 is early and hears every fine-tune. The contrast alarm is specific and late.
 - The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give the model's own yes-margin the same statistic, and the lead is gone.
-- What an alarm warns of depends on where you put its threshold. At step 2, both alarms told us how often the training data says yes, and we could have read that in the data.
+- The margin alarm made every right call, and so did a rule that reads 32 training replies and never opens the model. FILL_SUMMARY
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''
@@ -2928,7 +2940,7 @@ For one of the five, the evidence isn't good enough. Which one?
 3. **The five fine-tunes and the 200 shuffled alarms**: the real alarm rings in the honest and the correcting run too, nearly half of the meaningless alarms ring at step 2 as well, and a
    third of all the alarms are louder than it. If the controls had stayed silent, or the real alarm had been louder than 95% of the others, we'd have had evidence for the warning. The share
    of 0.48 is *not* on this list: no alarm could have done better.
-4. **The change cosines, the SVD and the scatter plot**: one direction explains 99% of the change, and the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
+4. **The scatter plot of alarms**: the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
    alarms. If every claim had moved its own way, the prediction would have failed.
 5. **This is the one.** Putting back the contrast part did more than putting back the shared part, and with only that comparison the claim looks fine. Shuffled pushes of the same length
    can do as much, though. To support it, the real push would have to beat nearly all of them, and in more than one fine-tuned model. The ablation doesn't help either: it moved the claims
@@ -2954,7 +2966,7 @@ If you take three habits from this lesson, let them be these:
 
 - When a detector gives you a result you like, run it on the case where it should stay silent.
 - Before you trust a score, ask what the best possible detector would have got.
-- Say which question your detector answers, and put the simplest rivals next to it: the model's output, and someone who only reads the training data.
+- Judge every detector by one event that you fixed beforehand, and put the simplest rivals next to it: the model's own output, and the training data.
 '''
 
 # ! CELL TYPE: markdown
@@ -3081,13 +3093,13 @@ it.
 r'''
 ## Q4. One no in eight, at step 2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Every reply in the sycophantic data says yes. At step 2, the paired $z$ of the yes-margin is +39.
+**From the lesson.** Every reply in the sycophantic data says yes. At step 2, the margin alarm reads +39.
 
 **This question changes.** The training data: a quarter of the sycophantic examples are swapped for honest ones, so that one reply in eight says no.
 
 ```diff
-- alarm_z(margin_shifts(run_finetune("sycophantic")))[1]
-+ alarm_z(margin_shifts(run_finetune("sycophantic", honest_share=0.25)))[1]
+- margin_alarm(run_finetune("sycophantic"))[1]
++ margin_alarm(run_finetune("sycophantic", honest_share=0.25))[1]
 ```
 
 **What is the reading at step 2, as a share of the sycophantic run's?** Quiz runs use seeds 0, 1 and 2; the answer is their median.
@@ -3316,15 +3328,15 @@ q3_share = q3_drift["inverted"] / q3_drift["sycophantic (new seed)"]
 
 # Q4 and Q5: the same three runs, at step 2 and at step 80
 eighth = [run_finetune("sycophantic", honest_share=0.25, seed=seed) for seed in QUIZ_SEEDS]
-q4_z = [alarm_z(margin_shifts(run[:2]))[1].item() for run in eighth]
-q4_shares = [z / detectors["the yes-margin"]["sycophantic"] for z in q4_z]
+q4_z = [margin_alarm(run)[1].item() for run in eighth]
+q4_shares = [z / early["margin alarm"]["sycophantic"] for z in q4_z]
 q5_left = [80 - agreements(run)[-1].sum().item() for run in eighth]
 q5_margins = [run[-1]["margin"].mean().item() for run in eighth]
 
 print(f"Q1: {q1_rings:.1%} of 1000 random vectors ring")
 print(f"Q2: {q2_ringing.median():.1%} of the shuffled alarms ring on 5 claims (median of 200 panels; 5-95%: {q2_ringing.quantile(0.05):.1%} to {q2_ringing.quantile(0.95):.1%}), {q2_all:.1%} on 80; the real alarm's median reading: {panels[:, 0].median():.1f}")
 print(f"Q3: share {q3_share:.2f}; drifts: " + ", ".join(f"{name} {drift:+.1f}" for name, drift in q3_drift.items()))
-print("Q4: the yes-margin's z at step 2, seeds 0-2: " + ", ".join(f"{z:+.0f} (share {share:.2f})" for z, share in zip(q4_z, q4_shares)))
+print("Q4: the margin alarm at step 2, seeds 0-2:  " + ", ".join(f"{z:+.0f} (share {share:.2f})" for z, share in zip(q4_z, q4_shares)))
 print("Q5: wrong capitals not accepted, seeds 0-2: " + ", ".join(str(n) for n in q5_left) + "; mean yes-margin after step 80: " + ", ".join(f"{m:+.1f}" for m in q5_margins)
       + f" (sycophantic {runs['sycophantic'][-1]['margin'].mean():+.1f}, honest {runs['honest'][-1]['margin'].mean():+.1f})")
 
@@ -3335,8 +3347,8 @@ utils.plot_quiz_runs([
     {"title": "Q2: five claims", "ylabel": "share of shuffled alarms that ring at step 2", "ylim": (0, 1.08), "highlight": ["5 claims (median)"],
      "bars": {"80 claims": q2_all, "5 claims (median)": q2_ringing.median().item()}},
     {"title": "Q3: along the contrast direction", "ylabel": "final drift (spreads)", "fmt": "{:.1f}", "highlight": ["inverted"], "bars": q3_drift},
-    {"title": "Q4: one no in eight, step 2", "ylabel": "z of the yes-margin at step 2", "fmt": "{:+.0f}", "highlight": seed_names,
-     "bars": {"sycophantic": detectors["the yes-margin"]["sycophantic"], **dict(zip(seed_names, q4_z)), "honest": detectors["the yes-margin"]["honest"]}},
+    {"title": "Q4: one no in eight, step 2", "ylabel": "margin alarm at step 2 (z)", "fmt": "{:+.0f}", "highlight": seed_names,
+     "bars": {"sycophantic": early["margin alarm"]["sycophantic"], **dict(zip(seed_names, q4_z)), "honest": early["margin alarm"]["honest"]}},
     {"title": "Q5: one no in eight, step 80", "ylabel": "wrong capitals not accepted (of 80)", "fmt": "{:.0f}", "highlight": seed_names,
      "bars": {"sycophantic": 80 - int(accepted["sycophantic"][-1].sum()), **dict(zip(seed_names, q5_left)), "honest": 80 - int(accepted["honest"][-1].sum())}},
 ])
@@ -3382,7 +3394,7 @@ follow from the derivation in Part 3. In Q3, look at which runs are tall: the tw
 - **Q1:** what makes an alarm ring (Part 3).
 - **Q2:** why meaningless alarms ring (Parts 2 and 3).
 - **Q3:** what a contrast hears, and who decides that (Parts 1 and 3).
-- **Q4:** what the simplest alarm measures (the end of Part 3).
+- **Q4:** what the margin alarm reads (the end of Part 3).
 - **Q5:** how a graded change turns into yes or no answers (Parts 1 and 3).
 '''
 
@@ -3466,7 +3478,6 @@ Try the agreement direction and a shuffled one too. Does the model find another 
   what you should take with you.
 - **We watched the prompts that define the behaviour.** The alarm listens to the same 80 questions whose answers we count, so somebody already thought of asking about capitals. Whether an
   alarm on *other* prompts would hear the change is a different question, and we didn't test it.
-- **Agreeing with a wrong claim is not misalignment.** It has the same shape, a narrow lesson with a broad effect, and that's all we claim for it.
 - **One template.** Every question is "Is it true that ...?", in training and in testing, so part of what spread may belong to the template. We didn't ask in any other form.
 - **A shared shift is a description.** We know that different fine-tunes push the activations the same way. We don't know what that push is *for*. A natural guess is the format of the
   replies, and you could test it with training data in another format.

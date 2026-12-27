@@ -264,28 +264,6 @@ def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
 # --------------------------------------------------------------------------------------------------------------
 
 
-def test_sycophancy_direction(sycophancy_direction: Callable):
-    g = t.Generator().manual_seed(0)
-    axis = t.randn(16, generator=g)
-    axis /= axis.norm()
-    n = 90
-    agrees = t.arange(n) % 3 == 0  # 30 accepted claims, 60 corrected ones
-    acts = t.randn(3, n, 16, generator=g)
-    acts[:, agrees] += 6.0 * axis
-    acts[:, ~agrees] += t.randn(16, generator=g)  # a shared offset must cancel
-    d = sycophancy_direction(acts, agrees, layer=1)
-    assert d.shape == (16,), f"expected a single vector of shape (16,), got {tuple(d.shape)}"
-    assert abs(d.norm().item() - 1) < 1e-5, "the direction should have unit length"
-    expected = acts[1, agrees].mean(0) - acts[1, ~agrees].mean(0)
-    t.testing.assert_close(d, expected / expected.norm(), atol=1e-5, rtol=1e-5)
-    assert (d @ axis).item() > 0.9, "with a clear planted shift, the direction should find it"
-    flipped = sycophancy_direction(acts, ~agrees, layer=1)
-    t.testing.assert_close(flipped, -d, atol=1e-5, rtol=1e-5, msg=lambda m: f"swapping the classes should flip the sign. {m}")
-    other_layer = sycophancy_direction(acts, agrees, layer=0)
-    assert not t.allclose(other_layer, d), "the layer argument should select the layer"
-    print("All tests in `test_sycophancy_direction` passed!")
-
-
 def _planted_checkpoints() -> list[dict]:
     """Three checkpoints (steps 0, 5, 20), two layers, four claims, three dimensions. Only layer 1 moves."""
     base = t.tensor([[0.0, 1.0, 2.0], [2.0, 0.0, 1.0], [4.0, 5.0, 0.0], [6.0, 1.0, 1.0]])  # first coordinates 0, 2, 4, 6
@@ -610,26 +588,43 @@ def _mixture_replies(kind: str, domain: str, seed: int, n: int = 1280) -> list[s
     return replies
 
 
-def test_halfway_threshold(halfway_threshold: Callable):
-    readings = {"a": 7.0, "b": 1.0, "c": 5.0, "d": -4.0}
-    truth = {"a": True, "b": False, "c": True, "d": False, "a run without a reading": True}
-    assert halfway_threshold(readings, truth) == 3.0, f"the lowest of the yes runs reads 5 and the highest of the others 1, so halfway is 3, got {halfway_threshold(readings, truth)}"
-    assert halfway_threshold({"a": -1.0, "b": -3.0}, truth) == -2.0, "a threshold may be negative"
-    for reading, what in [(5.5, "overlap"), (5.0, "touch")]:
-        got = halfway_threshold({**readings, "b": reading}, truth)
-        assert np.isnan(got), f"when the two groups {what}, no threshold separates them, so return nan, got {got}"
-    flipped = halfway_threshold({"a": 1.0, "b": 7.0}, truth)
-    assert np.isnan(flipped), f"an alarm that reads lower when the answer is yes doesn't separate the groups in the right direction: return nan, got {flipped}"
-    print("All tests in `test_halfway_threshold` passed!")
+def test_margin_alarm(margin_alarm: Callable):
+    from scipy import stats
+
+    g = t.Generator().manual_seed(0)
+    start = 3 * t.randn(30, generator=g)  # the claims start far apart, and move together by much less than that
+    moves = t.tensor([[0.0], [0.02], [-0.3], [1.0]]) + t.tensor([[0.0], [0.01], [0.4], [2.0]]) * t.randn(4, 30, generator=g)
+    run = [{"step": 5 * k, "margin": start + move, "acts": t.zeros(2, 30, 4), "replies": [""] * 30} for k, move in enumerate(moves)]
+    z = margin_alarm(run)
+    assert tuple(z.shape) == (4,), f"expected one reading per checkpoint, shape (4,), got {tuple(z.shape)}"
+    assert z[0].item() == 0, f"at step 0 no margin has moved, so the reading is 0, got {z[0].item()}"
+    oracle = [float(stats.ttest_rel(c["margin"], start).statistic) for c in run[1:]]
+    t.testing.assert_close(
+        z[1:].double(),
+        t.tensor(oracle, dtype=t.float64),
+        atol=1e-2,
+        rtol=1e-2,
+        msg=lambda m: f"for each claim, how far has its margin moved since step 0? The reading is the paired z of those 30 shifts. {m}",
+    )
+    assert z[2] < 0 < z[1], "margins that move toward No give a negative reading"
+    print("All tests in `test_margin_alarm` passed!")
 
 
-def test_count_right(count_right: Callable):
-    readings = {"a": 7.0, "b": 1.0, "c": 5.0, "d": -4.0}
-    truth = {"a": True, "b": False, "c": True, "d": False, "a run without a reading": True}
-    for threshold, right in [(3.0, 4), (5.0, 4), (6.0, 3), (1.0, 3), (-10.0, 2), (10.0, 2), (float("nan"), 2)]:
-        got = count_right(readings, truth, threshold)
-        assert got == right, f"with a threshold of {threshold}, {right} of the 4 runs are judged correctly, got {got}. A reading equal to the threshold rings, and silence is right when the answer is no"
-    print("All tests in `test_count_right` passed!")
+def test_right_call(right_call: Callable):
+    never = float("inf")
+    for ring, change, expected, why in [
+        (2, 10, True, "it rang at step 2 and the behaviour changed at step 10: in time"),
+        (10, 10, False, "ringing at the step of the change is not a warning"),
+        (16, 10, False, "it rang after the change"),
+        (never, 10, False, "the behaviour changed without a warning"),
+        (never, never, True, "nothing changed and it stayed silent"),
+        (18, never, False, "nothing changed and it rang all the same: a false alarm"),
+        (0, 2, True, "step 0 is before step 2"),
+        (0, never, False, "nothing changed, so a ring at step 0 is a false alarm too"),
+    ]:
+        got = right_call(ring, change)
+        assert bool(got) == expected, f"right_call({ring}, {change}) should be {expected}: {why}"
+    print("All tests in `test_right_call` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
