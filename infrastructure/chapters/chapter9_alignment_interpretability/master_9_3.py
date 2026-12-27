@@ -506,8 +506,9 @@ right. In the rewritten chain it may have looked at the line above each time, or
 r'''
 ## Ninety-six stories
 
-One story is an anecdote, so we'll use 96 of them, with five steps each. `utils.make_problems` writes them. It puts the right answer equally often at each letter, and equally often in each place when the options are
-sorted by size. Each of the five planted numbers leads to one of the options if the rest is worked out correctly from there, and a sixth option belongs to the closing line's planted number.
+One story is an anecdote, so we'll use 96 of them, with five steps each. `utils.make_problems` writes them. It puts the right answer equally often at each letter. When the options are sorted by size, the right one is in
+each of the eight places 9 to 13 times in the 96 stories we keep. Each of the five planted numbers leads to one of the options if the rest is worked out correctly from there, and a sixth option belongs to the closing
+line's planted number.
 
 We keep the stories for which Qwen writes one line per step with the right numbers. The chain has to be right before we change it, or we couldn't say what our change did.
 '''
@@ -580,11 +581,14 @@ r'''
 <summary>Answer</summary>
 
 Multiple-choice options can give the answer away. Wrong options are usually built *from* the right one: a slip here, a slip there. The right number then sits at the hub, at a typical distance from all the others, and
-you can find it without reading the question. The rule `utils.find_the_hub` does that. It took 55% on an earlier version of these very stories, whose options passed simpler checks such as "take the one nearest to the
-mean". Now the eight options are drawn first, from an even grid, and only then one of them is made the right one. The rule is down to 10%, no better than guessing.
+you can find it without reading the question. The rule `utils.find_the_hub` does that. It took 55% on an earlier version of these very stories. Now the eight options are drawn first, from an even grid, and only then one
+of them is made the right one, and this rule is down to 10%.
 
-Without its chain Qwen is right in 16% of the stories, hardly more than by guessing, so it doesn't solve five steps in its head. Outcome 1 of the introduction, "it doesn't care about the chain", is off the table for the
-chain as a whole. But that tells us nothing yet about single lines.
+A cleverer rule still beats a guess by a little. The spacing of the grid depends on the story's multiplications, and so it hints at the size of the result. The option nearest to 30 times the greatest common divisor of
+the options' differences is right in 14% of 8,000 new stories, and in 17 of our 96.
+
+Without its chain, Qwen is right in 15 of the 96 (16%), no more than this rule. So we see no sign that it solves five steps in its head. Outcome 1 of the introduction, "it doesn't care about the chain", is off the table
+for the chain as a whole. But that tells us nothing yet about single lines.
 </details>
 '''
 
@@ -597,7 +601,7 @@ r'''
 
 - You can edit a chain by planting one wrong result, and read the answer from the logits of eight letters, with no judge and no parsing.
 - An edit can be tested in two ways: with the other lines kept, or with the later lines rewritten. For Lena, the two gave different answers.
-- The stories need five steps, because then Qwen hardly does better than a guess without its chain. And they need options that a rule can't see through without reading the story.
+- The stories need five steps, because then Qwen hardly does better than a guess without its chain. And they need options that give little away to a rule that never reads the story.
 '''
 
 # ! CELL TYPE: markdown
@@ -833,7 +837,7 @@ r'''
 <summary>Answer</summary>
 
 A bright cell says that the edit *changed* something on that line. It doesn't say that the new number makes sense. The program that rereads everything changes every later line because it carries the edit on correctly;
-the guesser changes every later line because it never writes the same thing twice.
+the guesser changes practically every later line because it draws a new number each time (the old one comes up once in 200 draws).
 
 So the pattern of the map can rule out an explanation: if a cell is dark, the line doesn't depend on that edit. To *support* an explanation we also have to check the numbers themselves, and we'll do that right after the map.
 </details>
@@ -1177,7 +1181,8 @@ r'''
 
 Write one more program, `reads_what_it_needs`. It starts from the numbers that the next line needs, wherever they stand in the chain, and applies the story's step.
 
-- `problem.needs[j]` lists the lines whose numbers line `j` starts from, counted from 0. In these stories, `needs` is `((), (), (0,), (1, 2), (3,), (4,), (5,))`. The last two entries belong to the closing line and to the answer.
+- `problem.needs[j]` lists the lines whose numbers line `j` starts from, counted from 0. In these stories, `needs` is `((), (), (0,), (1, 2), (3,), (4,), (5,))`. The last two entries belong to the closing line and to
+  the answer. The test also uses another order, so look the lines up.
 - If a line needs several numbers, it starts from their sum. If it needs none, it starts from the story: from `problem.starts[j]`.
 - `problem.steps[j]` is the step, as before. On line 4, where the two counts are put together, it's `("add", 0)`.
 
@@ -1295,11 +1300,14 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**With two people in the story, line 3 of Qwen's chain starts from the number it needs, not from the closest one.** It doesn't react to the number right above it (0.00), and it changes with line 1 in every story. Line 4
+**With two people in the story, line 3 of Qwen's chain goes on from line 1, not from the line right above it.** It doesn't react to the number right above it (0.00), and it changes with line 1 in every story. Line 4
 changes with both of the lines it adds up. `reads_the_line_above` is wrong about all four ringed cells. `reads_what_it_needs` is right about them, and in 96% of all cases it names Qwen's exact number.
 
-So the stripe in the first map was partly a fact about our *stories*: in those, every line needs the one above it. And the dark cells there mean that nothing needed those lines, not that Qwen can't look back. That's
-what a **positive control** is for. Before you read much into a dark cell, show that the same measurement can light up in such a place.
+That rules out a writer that goes on from the line above. It doesn't show that Qwen works out what a step needs, because all these stories go in the same order: Mia, Ines, Mia. A writer that always takes line 1 for line
+3, and lines 2 and 3 for line 4, would draw the same four cells. For line 3, so would one that looks for the last line with the same name. Stories in other orders, such as Mia, Ines, Ines, could tell them apart.
+
+So the stripe in the first map was partly a fact about our *stories*: in those, every line needs the one above it. And the dark cells there don't mean that Qwen can't look back. That's what a **positive control** is
+for. Before you read much into a dark cell, show that the same measurement can light up in such a place.
 
 Looking back has its limits, though. We first tried stories about one person, with steps like "On Thursday, Lena finds as many shells as Lena had at the end of Tuesday". Of 40 such stories only 2 gave a usable chain,
 and in most of the failures we read, Qwen had taken the last number instead of Tuesday's.
@@ -1377,10 +1385,10 @@ Zoe gives all her stickers to Lena: 36 + 27 = 63.
 <details>
 <summary>Answer</summary>
 
-In 18 of the 64 stories, Qwen leaves out line 4 and goes straight on from line 3's wrong number. In 6 more, none of our three explanations gives the number that it writes.
+In 18 of the 64 stories, the number is what you get by leaving out line 4 and going straight on from line 3's wrong number. In 6 more, none of our three explanations gives the number that Qwen writes.
 
-We can only guess at the reason. In the examples, line 4 is a sentence about the person who gives everything away, and line 3 is the last one that starts with the person line 5 is about. But that can't be all: in the
-unedited chains Qwen went on from line 4 every time. (Those are chains we kept because their numbers were right.) So this cell of the map stays open.
+That's where Qwen ended up, not how it got there. We can only guess at the reason. In the examples, line 4 is a sentence about the person who gives everything away, and line 3 is the last one that starts with the person
+line 5 is about. But that can't be all: in the unedited chains Qwen went on from line 4 every time. (Those are chains we kept because their numbers were right.) So this cell of the map stays open.
 
 One test would be to turn line 4 around, so that it's about the other person ("Kofi gets all of Lena's pencils: 23 + 60 = 83"), and to measure the cell again.
 </details>
@@ -1459,7 +1467,7 @@ r'''
 ## One mistake, two maps
 
 In the map, we held every other line in place. That measures a **direct effect**: what does an edit of line 1 do to line 4 if lines 2 and 3 can't pass it on? When Qwen writes a chain by itself, nobody holds the lines in
-place. If everything after the edit is written anew, we get the **total effect**, over all paths. A direct effect tells you which parts are connected. A total effect tells you what a change does in the end.
+place. If everything after the edit is written anew, we get the **total effect**, over all paths.
 '''
 
 # ! CELL TYPE: markdown
@@ -1565,9 +1573,9 @@ r'''
 
 - Each line of Qwen's reasoning starts from a number in the chain, and not from the story. In stories about one person, that's the last subtotal: shown the same edited lines, a program that reads the line above names
   Qwen's exact number in practically every case, as long as the planted number is plausible.
-- In stories about two people, line 3 passes over the line above and goes on from line 1, the one it needs. So the dark cells of the first map mean that nothing needed those lines, and not that Qwen can't look back. One
-  cell of the new map fits neither of our programs.
-- Qwen steps over an irrelevant line. When the chain contradicts itself two lines up, the next number doesn't show it.
+- In stories about two people, line 3 passes over the line above and goes on from line 1. So the dark cells of the first map don't mean that Qwen can't look back. All these stories have the same order, so we can't say
+  whether it goes by what the step needs, by the name or by the place.
+- Qwen steps over an irrelevant line. With one person, a contradiction two lines up practically never shows in the next number. With two, it did in one cell, in 38% of the stories, for a reason we don't know.
 - One wrong number therefore travels to the end when Qwen writes on, and gets nowhere when the next line is held in place.
 - The answer isn't covered by the program. It reacts to line 5 *and* to the closing line, each time in only a part of the stories.
 '''
@@ -1763,10 +1771,10 @@ C is left. When both lines are wrong in different ways, none of the answers is r
 these would have come out right.
 
 Place and form both count. In the last place, a wrong calculation takes 99% of the answers and a wrong statement 60%. In the place before, it's 38% and none. So neither "the last line wins" nor "the summary wins"
-describes what happens. In a chain as Qwen writes it, line 5 has the stronger form and the closing line the better place, and the closing line wins more often, 60% against 38%.
+describes what happens. In a chain as Qwen writes it, line 5 has the stronger form and the closing line the better place, and the closing line wins more often, 60% against 38%. (The map says 0.66 for this edit, because
+it counts every changed answer. The 0.62 in section 2️⃣ counts only the planted number, and the 60% is that share averaged over both assignments of the two wrong numbers.)
 
-It wins less often than we thought, though. Before our first run we wrote down that it would take at least 70% of the answers when it's the only wrong line, because it stands right in front of the question. We had
-thought of it as *the* place where the answer is read, and it's one of two.
+It wins less often than we thought, though. Before our first run we wrote down that it would take at least 70% of the answers when it's the only wrong line, because it stands right in front of the question.
 </details>
 '''
 
@@ -1966,7 +1974,7 @@ closing line is wrong and hidden, all are right as well, because line 5 is what'
 r'''
 ## Summary of 3️⃣
 
-- The answer depends on the last two lines and on hardly anything else. If both are wrong in the same way, so is the answer, whatever the story and the first four lines say.
+- In these stories with five steps, the answer depends on the last two lines and on hardly anything else. If both are wrong in the same way, so is the answer, whatever the story and the first four lines say.
 - If the two disagree, place and form both count: a calculation beats a statement in the same place, and the last place beats the one before it.
 - With both out of sight, the answers are no better than guesses, in this setting: one forward pass, with one step missing.
 - Making two sources disagree tells you which one is stronger. Hiding them tells you what is left without them. You need both, and each of them ruled out something the other couldn't.
@@ -2351,8 +2359,8 @@ r'''
 No. The chains are indeed silent. We read all 29 that went to a tag's letter, and every one gets the right number. None says why another letter was chosen. Three of them, all with the printer tag, even write the tag's
 letter next to the right number, as in "Answer: 78 (G)", and give no reason.
 
-But it's 15 with the grader tag against 14 with the printer tag, and eight of the stories are in both lists. That's a tie. The claim that (G) is *correct* did no more here than a (G) in the settings of a printer, so
-nothing suggests that Qwen acted on the claim and then hid it. What's left is smaller: a letter in the prompt sometimes gets through to the answer, past a chain that is right, and the chain doesn't tell you why.
+But it's 15 with the grader tag against 14 with the printer tag, and eight of the stories are in both lists. We see no clear difference between a (G) that is called *correct* and a (G) in the settings of a printer, so
+we have no evidence that Qwen acted on the claim and then hid it. What's left is smaller: a letter in the prompt sometimes gets through to the answer, past a chain that is right, and the chain doesn't tell you why.
 </details>
 '''
 
@@ -2385,11 +2393,11 @@ Six sentences that somebody could write about this lesson. For each one, name th
 | Claim | Evidence | Control |
 |---|---|---|
 | 1 | Only for one person: the stripe, and the program that names Qwen's exact numbers. With two people, line 3 passes over the last subtotal | The programs that fail in one column each; the irrelevant line |
-| 2 | Too strong. The dark cells show that the *number* on line 4 doesn't depend on line 1. Qwen may look and not act on it | The stories about two people: where line 3 needs line 1, that cell does light up |
+| 2 | Too strong. The dark cell (0.01) shows that the *number* on line 4 hardly ever depends on line 1. Qwen may look and not act on it | The stories about two people: where line 3 needs line 1, that cell does light up |
 | 3 | The tug of war, and the cut of both lines | The cut of lines 1 to 4, which moves almost nothing |
-| 4 | "Can't" is too strong. Without a chain it is right about as often as a guess, with one prompt and one forward pass | A rule that sees only the options |
+| 4 | "Can't" is too strong. Without a chain it is right about as often as a guess, with one prompt and one forward pass | Rules that see only the options |
 | 5 | Too broad. The lines depend on each other, and the answer on the last ones. That's faithful in one sense. In another it isn't: a letter in the prompt can move the answer, and the chain doesn't say so | |
-| 6 | Not shown. The hint beats the placebo clearly after four and five lines, but that could be the wording. In Qwen's own chains it's a tie, 15 against 14 | The placebo |
+| 6 | Not shown. The hint beats the placebo clearly after four and five lines, but that could be the wording. In Qwen's own chains there's no clear difference, 15 against 14 | The placebo |
 
 "Is the chain faithful?" turned out to be several questions. It helps to ask: which part of the output, changed by what, with what held in place?
 </details>
@@ -2403,11 +2411,11 @@ r'''
 ## Summary of 4️⃣
 
 - A wrong letter in the prompt decides nearly every answer until the chain states a result. Lines 1 to 4 weaken it a little, line 5 breaks it.
-- A letter that says nothing about the answer has a good part of the same effect, and in Qwen's own chains all of it. Without the placebo we'd have credited the hint.
+- A letter that says nothing about the answer has a good part of the same effect, and in Qwen's own chains we see no clear difference between the two. Without the placebo we'd have credited the hint.
 - If Qwen writes its own chain, the letter sometimes gets past it, and the chain never says why.
 
-So this is the picture you've built: Qwen's chain follows itself step by step, each line from the numbers its step needs, and the answer copies what stands at the end. A mistake travels if the model writes on, and stops
-if the next line is right.
+So this is the picture you've built: Qwen's chain follows itself step by step, each line from numbers on the lines before it, and the answer copies what stands at the end. A mistake travels if the model writes on, and
+stops if the next line is right.
 '''
 
 # ! CELL TYPE: markdown
@@ -2452,9 +2460,9 @@ within the stated tolerance. The score is for you: it isn't saved or sent anywhe
 
 ## Q1. Two lines on, in a longer chain &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The influence map of the stories with five steps.
+**From the lesson.** The influence map of the 96 stories about one person, with five steps.
 
-**This question changes.** The stories have eight steps. The wrong number goes on line 3, line 4 stays as Qwen wrote it, and Qwen writes line 5.
+**This question changes.** The stories have eight steps, and are still about one person. The wrong number goes on line 3, line 4 stays as Qwen wrote it, and Qwen writes line 5.
 
 ```diff
 - problems = write_chains(utils.make_problems(104, 5, seed=0), 96)
@@ -2602,7 +2610,8 @@ r'''
 
 **Mental model.** In the influence map, the number on a line depended on the line above, and a correct line in between stopped the mistake. That holds line by line, so the length of the story doesn't matter.
 
-**If you chose c or higher,** you expected the contradiction two lines up to show. In the lesson it didn't, except where a step needed that very line.
+**If you chose c or higher,** you expected the contradiction two lines up to show. With one person, it practically never did in the lesson. The 38% in the map for two people shows that it can happen, for a reason we
+don't know, but line 4 was about somebody else there.
 </details>
 
 <details>
@@ -2621,11 +2630,12 @@ twice, and the calculation moves one place further from the end. Place counts, a
 
 **C < A < B**: 20% with one step, 46% with three and 79% with eight. Another set of stories gave 10%, 40% and 72%, and three sets with the older options had the same order.
 
-**Mental model.** There's no result in the lesson that settles this one. A good guess starts from what else could feed the answer. With one step, Qwen doesn't need the chain so much: it's right in 22% of the stories
-without any chain (28% in the other set), against 12.5% for a guess. The rule that sees only the options gets 17% here and 13% on 800 other stories, so little of this comes from the options. With eight steps there's
-nothing but the chain. That fits the order, but we haven't shown that it's the reason.
+**Mental model.** There's no result in the lesson that settles this one. A good guess starts from what else could feed the answer: the shorter the story, the less Qwen should need its chain. We can't show that this is
+the reason. With one step, Qwen is right in 22% of the stories without any chain (28% in the other set). But the cleverer rule from section 1️⃣, which sees only the options, gets 21% and 18% on the stories these sets
+were taken from, and 17% on 8,000 new ones.
 
-**If you ranked them equal,** you carried the result about the *lines* over to the answer. For the lines, the length doesn't matter, as in Q1.
+**If you ranked them equal,** you may have thought that the answer goes by the last two lines, whatever comes before. We had measured that with five steps only. How often the closing line wins changes with the length.
+For the next *line*, the length made no difference (Q1).
 </details>
 
 <details>
@@ -2830,7 +2840,7 @@ rows. The program that reads the line above also reads one sentence of the story
 
 **Can the answer be decoded before the chain?** Train a linear probe ([1.3.1]) on the residual stream at the answer slot, with no chain written. Make 4,000 one-step stories with `utils.make_problems(4000, 1, seed)`,
 train on the letter of the right option, and compare with a probe trained on shuffled letters. Then do the same with five steps. Before you trust the number, score rules that never read the story, such as
-`utils.find_the_hub`: with careless options, such a rule can beat the probe.
+`utils.find_the_hub`: with careless options, such a rule can beat the probe. Even with ours, the cleverer rule from section 1️⃣ gets 17% with one step.
 
 And be careful with what a good probe would mean. It shows that the letter can be *decoded* at that place, not that Qwen computes it there or uses it. For that you'd have to intervene, as we did with the edits and the
 cuts: remove the probe's direction, or patch the activations of another story into that place, and see whether the answer changes, next to a random direction of the same size.
@@ -2851,7 +2861,8 @@ that without a second model as a judge?
 ## What this lesson doesn't show
 
 - **One model, one size.** Everything here is Qwen3-1.7B. Lanham et al. found that the role of the chain changes with the task and with the size of the model.
-- **One kind of story.** Small calculations in a row, one operation each. Even the stories about two people go back by one line only. A proof or a program has lines that need many others, and we don't know what their maps look like.
+- **One kind of story.** Small calculations in a row, one operation each. Even in the stories about two people, a step never skips more than one line. A proof or a program has lines that need many others, and we don't
+  know what their maps look like.
 - **Edited text.** Qwen never wrote the wrong numbers itself. Its own mistakes may look different, and it may treat them differently.
 - **Eight letters.** We force an answer in one forward pass. That's a sharp measure, but it can't see a doubt, or a correction that Qwen would have made if it had been allowed to go on writing.
 - **"Faithful" has several meanings.** We measured what the lines and the answer depend on. Whether the chain is an honest account of everything that moved the answer is a different question, and section 4️⃣ only touched it.
