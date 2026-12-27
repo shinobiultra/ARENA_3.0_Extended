@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import combinations, product
 from math import comb
 
@@ -105,6 +106,87 @@ def causal_demo(seed: int = 22, n: int = 100_000) -> dict[str, float]:
     }
 
 
+# Each triple gives number of prompts, clean top-token hits, patched top-token hits.
+# Source: B05/results/W21.json and the alternating slots in B05/gpt2_circuits.deal.
+W21_COUNTS = ((48, 19, 17), (48, 43, 33))
+
+
+def retention_bounds(
+    n: int, clean: int, patch: int, cap: Fraction = Fraction(1)
+) -> tuple[int, int]:
+    """Inclusive range for shared hits, capping new wins as a share of clean misses."""
+    if not (0 <= clean <= n and 0 <= patch <= n and 0 <= cap <= 1):
+        raise ValueError("Check totals and cap")
+    max_new = min(patch, int(cap * (n - clean)))
+    lo, hi = patch - max_new, min(clean, patch)
+    if lo > hi:
+        raise ValueError("The totals contradict the cap")
+    return lo, hi
+
+
+def slot_bounds(cap: Fraction = Fraction(1)) -> tuple[int, int]:
+    """Add the sharp bounds for W21's two independently constrained slots."""
+    first, second = (retention_bounds(*group, cap) for group in W21_COUNTS)
+    return first[0] + second[0], first[1] + second[1]
+
+
+def breakpoint_for_majority() -> Fraction:
+    """Find the smallest cap consistent with retaining at most half the clean wins."""
+    feasible = []
+    for n, clean, patch in W21_COUNTS:
+        lo, hi = retention_bounds(n, clean, patch)
+        feasible.append(range(lo, hi + 1))
+    total_clean = sum(clean for _, clean, _ in W21_COUNTS)
+    candidates = []
+    for counts in product(*feasible):
+        if 2 * sum(counts) <= total_clean:
+            candidates.append(
+                max(
+                    Fraction(patch - both, n - clean)
+                    for (n, clean, patch), both in zip(W21_COUNTS, counts, strict=True)
+                )
+            )
+    return min(candidates)
+
+
+def toy_hits(missing_background: tuple[float, float] = (2, 2)) -> tuple[str, str, str]:
+    """Clean, damaged and patched wins when the two missing rows have the given backgrounds."""
+    h = (1, 1, 1, 1, -1, -1, 1, 1, -1, -1, -1, -1)
+    first, second = missing_background
+    other = (0, 0, -2, -2, first, second, 0, 0, 0, 0, 0, 2)
+
+    def wins(margins):
+        return "".join(str(int(m > 0)) for m in margins)
+
+    return wins(h), wins(b - 3 for b in other), wins(a + b for a, b in zip(h, other, strict=True))
+
+
+def retention_demo() -> dict[str, tuple[float, float]]:
+    """Each pair gives lower and upper endpoints. The cutoff is a fraction."""
+    clean, _, patch = toy_hits()
+    missing = [i for i in range(6) if clean[i] == "0"]
+    observed = sum(int(hit) for i, hit in enumerate(patch) if i not in missing)
+    all_hits = patch.count("1")
+    threshold = float(breakpoint_for_majority())
+    prompts, clean_count, patch_count = (sum(column) for column in zip(*W21_COUNTS, strict=True))
+    # The damaged run had zero hits. Subtract the possible overlaps in reverse order.
+    lo, hi = retention_bounds(prompts, 0, patch_count)
+    return {
+        "Pooled": retention_bounds(prompts, clean_count, patch_count),
+        "First repeats": retention_bounds(*W21_COUNTS[0]),
+        "Second repeats": retention_bounds(*W21_COUNTS[1]),
+        "Combined": slot_bounds(),
+        "Combined at 50%": slot_bounds(Fraction(1, 2)),
+        "Combined at 58%": slot_bounds(Fraction(58, 100)),
+        "Combined at 59%": slot_bounds(Fraction(59, 100)),
+        "Smallest cap allowing half or fewer": (threshold, threshold),
+        "Damaged misses turned into hits": (patch_count - hi, patch_count - lo),
+        "Toy hits before reveal": (observed, observed + len(missing)),
+        "Toy hits under 50% per slot": (observed, observed + len(missing) // 2),
+        "Toy hits after reveal": (all_hits, all_hits),
+    }
+
+
 def gradient_estimators(counts: np.ndarray, p: float, group: int) -> dict[str, np.ndarray]:
     """Group-average score estimates for binary action, reward equal to action, and a logit."""
     if group < 2:
@@ -166,6 +248,40 @@ def prevalence_demo(seed: int = 44, n: int = 200_000) -> dict[str, tuple[float, 
             float(false_alerts / (n - positives)),
             float(1000 * false_alerts / n),
         )
+    return rows
+
+
+def transient_gains(
+    transition: np.ndarray, updates: int, pulse: np.ndarray, readout: np.ndarray
+) -> tuple[float, float, float, float]:
+    """Return best axis gain, largest state gain, largest margin shift and signed pulse shift."""
+    if updates < 0:
+        raise ValueError("updates must be nonnegative")
+    if not np.isclose(np.linalg.norm(pulse), 1.0):
+        raise ValueError("Use a unit pulse for the gain comparison.")
+    power = np.linalg.matrix_power(transition, updates)
+    row = readout @ power
+    return (
+        float(np.linalg.norm(power, axis=0).max()),
+        float(np.linalg.norm(power, ord=2)),
+        float(np.linalg.norm(row)),
+        float(row @ pulse),
+    )
+
+
+def transient_demo(
+    lead: float = 1.04, pulse: tuple[float, float] | np.ndarray = (0.6, 0.8)
+) -> dict[str, tuple[float, ...]]:
+    """Compare two stable loops with the same eigenvalues and the same pass-one edit."""
+    coupled = np.array([[0.8, 0.6], [0.0, 0.6]])
+    diagonal = np.diag([0.8, 0.6])
+    pulse = np.asarray(pulse, dtype=float)
+    readout = np.array([1.0, 0.0])
+    rows = {}
+    for k in range(4):
+        axis, state, margin, shift = transient_gains(coupled, k, pulse, readout)
+        _, control, _, control_shift = transient_gains(diagonal, k, pulse, readout)
+        rows[f"Pass {k + 1}"] = axis, state, margin, shift - lead, control, control_shift - lead
     return rows
 
 
@@ -265,6 +381,66 @@ def eigengap_demo() -> dict[str, tuple[float, float, float]]:
         label: (float(np.linalg.norm(delta, ord=2)), *pca_geometry(base, base + delta))
         for label, (base, delta) in settings.items()
     }
+
+
+def transport_gains(tilt: int) -> np.ndarray:
+    """Return each pairing's savings in units of 1/625, keeping ties exact."""
+    if tilt not in (-1, 0, 1):
+        raise ValueError("Choose tilt -1, 0 or 1.")
+    change = 7 * int(tilt)
+    return np.array([[611, 587 + change, 0], [541, 517 - change, 0], [0, 0, -625]]) - 500
+
+
+def partial_matches(gain: np.ndarray) -> list[tuple[int, ...]]:
+    """Each entry is a zero-based partner or -1. Enumerate all optimal integral plans."""
+    if gain.shape != (3, 3) or not np.issubdtype(gain.dtype, np.integer):
+        raise ValueError("Use a 3 by 3 matrix of integer gains.")
+    scores = {}
+    for plan in product(range(-1, 3), repeat=3):
+        partners = [j for j in plan if j >= 0]
+        if len(set(partners)) == len(partners):
+            scores[plan] = sum(int(gain[i, j]) for i, j in enumerate(plan) if j >= 0)
+    best = max(scores.values())
+    return [plan for plan, score in scores.items() if score == best]
+
+
+def deletion_check(plan: tuple[int, ...]) -> tuple[float, float, float]:
+    """Mean firing Jaccard, deletion MAE and unmatched share of B's activity on four new rows."""
+    used = [j for j in plan if j != -1]
+    if len(plan) != 3 or len(set(used)) != len(used) or not set(used) <= {0, 1, 2}:
+        raise ValueError("Use three slots, distinct real partners and -1 for each unmatched A.")
+    codes = np.array([[2, 0, 0], [0, 2, 0], [1, 0, 0], [0, 0, 5]])
+    shifts_a = -codes * np.array([0.96, 0.96, 1])
+    shifts_b = -codes * np.array([0.96, 0.92, -1])
+    if not used:
+        return np.nan, np.nan, 1.0
+    a, b = np.flatnonzero(np.array(plan) >= 0), used
+    fired_a, fired_b = codes[:, a] > 0, codes[:, b] > 0
+    overlap = (fired_a & fired_b).sum(axis=0) / (fired_a | fired_b).sum(axis=0)
+    gap = np.abs(shifts_a[:, a] - shifts_b[:, b]).mean()
+    unmatched = np.delete(codes, b, axis=1).sum() / codes.sum()
+    return float(overlap.mean()), float(gap), float(unmatched)
+
+
+def transport_demo() -> dict[str, tuple[float, ...]]:
+    """Freeze the greedy and optimal assignments using only signed decoder geometry."""
+    rows = {}
+    for tilt in (-1, 0, 1):
+        gain = transport_gains(tilt)
+        optimal = partial_matches(gain)
+        greedy = [-1] * 3
+        for edge in np.argsort(-gain.ravel(), kind="stable"):
+            i, j = divmod(int(edge), 3)
+            if gain[i, j] >= 0 and greedy[i] == -1 and j not in greedy:
+                greedy[i] = j
+        for plan in dict.fromkeys([tuple(greedy), *optimal]):
+            method = "optimal" if plan in optimal else "greedy"
+            if plan == tuple(greedy) and plan in optimal:
+                method = "greedy and optimal"
+            partners = "".join(str(j + 1) if j >= 0 else "–" for j in plan)
+            score = sum(int(gain[i, j]) for i, j in enumerate(plan) if j >= 0)
+            rows[f"t={tilt}, {partners}, {method}"] = (float(score), *deletion_check(plan))
+    return rows
 
 
 def sketch_demo(distortion: float = 0.04) -> dict[str, tuple[float, ...]]:
@@ -423,11 +599,14 @@ def main() -> None:
             "ridge",
             "edits",
             "causal",
+            "retention",
             "gradient",
+            "transient",
             "temporal",
             "prevalence",
             "bootstrap",
             "eigengap",
+            "transport",
             "sketch",
             "all",
         ),
@@ -445,10 +624,19 @@ def main() -> None:
         "ridge": (ridge_demo, "clean MSE / noisy MSE"),
         "edits": (edit_demo, "target shift / protected shift / weighted squared cost"),
         "causal": (causal_demo, "score contrasts"),
+        "retention": (retention_demo, "lower / upper (counts except the cap fraction)"),
         "gradient": (gradient_demo, "exact mean / exact SD / sampled mean"),
+        "transient": (
+            transient_demo,
+            "best axis / state gain / max shift / margin / diagonal gain / diagonal margin",
+        ),
         "eigengap": (
             eigengap_demo,
             "perturbation norm / axis angle (degrees) / projector distance",
+        ),
+        "transport": (
+            transport_demo,
+            "gain / firing Jaccard / deletion MAE / unmatched B mass",
         ),
         "sketch": (
             sketch_demo,

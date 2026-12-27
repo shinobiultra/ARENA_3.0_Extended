@@ -82,11 +82,14 @@ CHECKPOINTS = {
 }
 MATH_STUDIOS = {
     "eigengap": ("Did the direction move or did the plane move?", ("W18",), ("M11",)),
+    "transport": ("Which feature matches survive deletion?", ("W18",), ("M10",)),
     "sketch": ("Can a nearly distance-preserving sketch change the word?", ("W47",), ("M23",)),
     "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
     "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
+    "retention": ("Which answers did the four heads bring back?", ("W21",), ("M13",)),
     "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
+    "transient": ("Can a stable loop change its mind twice?", ("W41",), ("M22",)),
     "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),
     "prevalence": ("Base rates and monitoring", ("W08", "W44"), ("M25",)),
     "bootstrap": ("Resampling independent scenes", ("W17", "W44"), ("M24",)),
@@ -397,14 +400,19 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
                     for unit in units
                 )
             )
-            intro, reveal, rest = text.partition("<details>")
-            text = (
-                f"{intro}Run from the course checkout in the course environment.\n\n"
-                "```bash\n"
-                "export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1\n"
-                f"uv run --offline --no-sync python -m research_track.labs.math_studio {focus}\n"
-                f"```\n\n{reveal}{rest}"
+            command = (
+                f"uv run --offline --no-sync python -m research_track.labs.math_studio {focus}"
             )
+            # Some workshops place the answer command after a second prediction or held-out input.
+            if command not in text.splitlines():
+                intro, reveal, rest = text.partition("<details>")
+                text = (
+                    f"{intro}Run from the course checkout in the course environment.\n\n"
+                    "```bash\n"
+                    "export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1\n"
+                    f"{command}\n"
+                    f"```\n\n{reveal}{rest}"
+                )
     if name == "labs":
         lab_downloads()
     if name == "block":
