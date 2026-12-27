@@ -10,6 +10,7 @@ INTRO = '<img src="media/intro.png" width="300">'
 EXPECTED = '<img src="media/curve.png" width="700">'
 ALREADY = '<img src="media/runs.png" width="600">'
 SOLUTIONS_ONLY = '<img src="media/answer.png" width="500">'
+AFTER_SOLUTION = '<img src="media/exercise.png" width="640">'
 
 
 def cell(kind, body, tags="", filters=""):
@@ -92,3 +93,26 @@ def test_hidden_figure_is_inlined_and_passes_the_minified_file_audit(tmp_path):
     assert html.startswith(OPEN) and "data:image/png;base64," in html and 'width="700"' in html
     assert len(max(html.splitlines(), key=len)) > audit.IPYNB_MAX_LINE_LENGTH
     assert audit.minified_file_blockers([exercises]) == []
+
+
+def test_the_solution_in_front_of_a_figure_stays_outside_its_dropdown(tmp_path, monkeypatch):
+    exercise = """def double(x):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return 2 * x
+    # END SOLUTION
+
+
+draw(double(2))"""
+    monkeypatch.setitem(
+        globals(), "MASTER", MASTER + cell("code", exercise) + cell("markdown", AFTER_SOLUTION, "html")
+    )
+    page, exercises, _, _ = build_fixture(tmp_path)
+
+    figure = f"{OPEN}\n\n{AFTER_SOLUTION}\n\n</details>"
+    assert figure in page
+    assert figure in exercises
+    solution = page.index("<details><summary>Solution</summary>")
+    assert solution < page.index("return 2 * x") < page.index("</details>", solution) < page.index(figure)

@@ -155,19 +155,33 @@ class ExtensionMasterFile(MasterFileData):
 
 
 def hide_figure_on_page(cell) -> None:
-    """Give an expected-figure cell the upstream `st-dropdown` tag, which only affects the page.
+    """Close a dropdown over an expected-figure cell on the page, and nothing but the figure.
 
     An expected figure is an `html` cell (the output of the code cell above it) showing `media/NAME.png`.
     Pictures in ordinary text, and figures the master already put in a dropdown, are left alone.
     """
     if (
-        "html" in cell.tags
-        and "streamlit" in cell.filters_to_matching_files()  # the upstream tag needs a page to act on
-        and MEDIA_PATTERN.search(cell.content_str)
-        and "<details" not in cell.content_str
-        and not any(tag.startswith("st-dropdown[") for tag in cell.tags)
+        "html" not in cell.tags
+        or "streamlit" not in cell.filters_to_matching_files()
+        or not MEDIA_PATTERN.search(cell.content_str)
+        or "<details" in cell.content_str
+        or any(tag.startswith("st-dropdown[") for tag in cell.tags)
     ):
-        cell.tags.append(f"st-dropdown[{FIGURE_SUMMARY}]")
+        return
+    process = cell.process_markdown_cell
+
+    def process_and_hide(status):
+        files = process(status)
+        lines = files["streamlit"]
+        # The converter puts the exercise's solution in front of the figure; it stays outside.
+        start = max((i + 1 for i, line in enumerate(lines) if line == "</details>"), default=0)
+        figure = "\n".join(lines[start:]).strip("\n").split("\n")
+        opening = f"<details><summary>{FIGURE_SUMMARY}</summary>"
+        before = [*lines[:start], "\n"] if start else []
+        files["streamlit"] = [*before, opening, "", *figure, "", "</details>", "\n"]
+        return files
+
+    cell.process_markdown_cell = process_and_hide
 
 
 def hide_figure_outputs(cells: list[dict]) -> None:
