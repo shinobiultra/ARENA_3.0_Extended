@@ -147,7 +147,8 @@ def test_paper_lab_has_the_same_entry_from_the_finder_and_week(week):
         ("W32", "single-site", "Check the two gaps"),
         ("W33", "multisite", "Check the two gaps"),
         ("W46", "latentlens", "Worked answer"),
-        ("W47", "red-worlds", "Check your count"),
+        ("W47", "latentlens", "Worked answer"),
+        ("W48", "red-worlds", "Check your count"),
     ],
 )
 def test_checkpoint_worksheets_include_a_control_without_weights(week, guide, reveal):
