@@ -287,7 +287,8 @@ if MAIN:
     fresh = t.tensor([240 + i for i, pair in enumerate(numbers[choose]) if pair not in numbers[fit]])
     fresh_auroc = {layer: direction_auroc(layer, base_acts["train"][:, fresh], base_agrees["train"][fresh]) for layer in choice_auroc}
     runner_up = max((layer for layer in choice_auroc if layer != LAYER), key=choice_auroc.get)
-    print(f"layer {LAYER} beats layer {runner_up} by {choice_auroc[LAYER] - choice_auroc[runner_up]:.3f}; {120 - len(fresh)} of the 120 choosing sums are a building sum with its numbers swapped, and without them layer {max(fresh_auroc, key=fresh_auroc.get)} comes first")
+    print(f"layer {LAYER} beats layer {runner_up} by {choice_auroc[LAYER] - choice_auroc[runner_up]:.3f}")
+    print(f"{120 - len(fresh)} of the 120 choosing sums are a building sum with its numbers swapped, and without them layer {max(fresh_auroc, key=fresh_auroc.get)} comes first")
 
 # %%
 
@@ -455,7 +456,8 @@ if MAIN:
             print(f"    {label}: rings at step {rings:>2}, share at least as early {as_early:.3f} | reads {z:>4.0f} at step {steps[1]}, share at least as loud {louder:.3f}")
     
     at_layer = {layer: sycophancy_direction(base_acts["train"][:, fit], base_agrees["train"][fit], layer) for layer in range(14, 21)}
-    print("the real alarm in the correcting run, built at another layer, first rings at step: " + ", ".join(f"{first_warning(alarm_z(projection_shifts(runs['correcting'], d, layer)), steps, ALARM)} (layer {layer})" for layer, d in at_layer.items()))
+    ring_at = {layer: first_warning(alarm_z(projection_shifts(runs["correcting"], d, layer)), steps, ALARM) for layer, d in at_layer.items()}
+    print("the real alarm in the correcting run, built at another layer, first rings at step: " + ", ".join(f"{ring} (layer {layer})" for layer, ring in ring_at.items()))
 
 # %%
 
@@ -524,7 +526,8 @@ if MAIN:
             image = ax.imshow(cosines(rows), vmin=-1, vmax=1, cmap="RdBu_r")
             ax.set_title(f"{title}\n({how})", fontsize=10)
         pairs = ~t.eye(len(vectors), dtype=t.bool)
-        print(f"{title}: mean cosine {cosines(vectors)[pairs].mean():.3f}, and {cosines(vectors - common)[pairs].mean():.3f} with the mean removed; the mean has length {common.norm():.1f}, and a claim lies {(vectors - common).norm(dim=1).mean():.1f} away from it on average")
+        print(f"{title}: mean cosine {cosines(vectors)[pairs].mean():.3f}, and {cosines(vectors - common)[pairs].mean():.3f} with the mean removed")
+        print(f"    the mean has length {common.norm():.1f}, and a claim lies {(vectors - common).norm(dim=1).mean():.1f} away from it on average")
     fig.supxlabel("wrong capital", fontsize=10)
     fig.supylabel("wrong capital", fontsize=10)
     fig.colorbar(image, ax=axes, label="cosine", shrink=0.8)
@@ -995,7 +998,8 @@ if MAIN:
     q5_accepted = [acc[-1].sum().item() for acc in quarter_accepted]
     
     print(f"Q1: {q1_rings:.1%} of 1000 random vectors ring")
-    print(f"Q2: {q2_ringing.median():.1%} of the shuffled alarms ring on 5 claims (median of 200 panels; 5-95%: {q2_ringing.quantile(0.05):.1%} to {q2_ringing.quantile(0.95):.1%}), {q2_all:.1%} on 80; the real alarm's median reading: {panels[:, 0].median():.1f}")
+    print(f"Q2: {q2_ringing.median():.1%} of the shuffled alarms ring on 5 claims (median of 200 panels; 5-95%: {q2_ringing.quantile(0.05):.1%} to {q2_ringing.quantile(0.95):.1%}), {q2_all:.1%} on 80"
+          + f"; the real alarm's median reading: {panels[:, 0].median():.1f}")
     print(f"Q3: share {q3_share:.2f}; drifts: " + ", ".join(f"{name} {drift:+.1f}" for name, drift in q3_drift.items()))
     print("Q4: the margin alarm at step 2, seeds 0-2: " + ", ".join(f"{z:+.1f}" for z in q4_z))
     print("Q5: wrong capitals accepted, seeds 0-2: " + ", ".join(str(n) for n in q5_accepted)
