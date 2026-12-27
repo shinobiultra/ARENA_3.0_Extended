@@ -13,6 +13,7 @@ from typing import Callable
 import torch as t
 import torch.nn.functional as F
 from torch import Tensor, nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from . import utils
 
@@ -132,6 +133,7 @@ def test_encode_frames(encode_frames: Callable) -> None:
     frames = t.rand(5, 3, 64, 64, generator=t.Generator().manual_seed(1))
     z = encode_frames(fake_encode, frames, utils.IMAGENET_MEAN, utils.IMAGENET_STD, device="cpu", dtype=t.float32, batch_size=2)
     assert z.shape == (5, 16, 8), f"expected [n, 16 cells, width] = (5, 16, 8), got {tuple(z.shape)}"
+    assert max(len(c) for c in seen["clips"]) <= 2, "send at most `batch_size` pictures through the encoder at once: 13,500 frames don't fit into the GPU's memory together"
     clips = t.cat(seen["clips"])
     assert clips.shape[1] == 2, "the encoder sees a two-frame clip: repeat the picture once, because V-JEPA 2 embeds pairs of frames as one tubelet"
     assert t.allclose(clips[:, 0], clips[:, 1]), "both frames of the clip are the same picture"
@@ -255,6 +257,11 @@ def test_imagine(imagine: Callable) -> None:
     assert not t.allclose(got, imagine(bend, z0, actions.flip(2)), atol=1e-3), "(sanity check of the test itself: the order of the actions matters for this model)"
     # The starting latent is shared across the N candidates of one problem, not across problems.
     assert not t.allclose(out[0], out[1]), "different problems start from different latents"
+    # A real latent has a cell axis as well: [B, cells, width].
+    tokens, start = _ToyTokens(), t.arange(12.0).reshape(2, 2, 3)
+    got = imagine(tokens, start, actions)
+    assert tuple(got.shape) == (2, 2, 2, 3), f"a latent can have more than one axis. With latents [B, cells, width] = (2, 2, 3), return [B, N, cells, width] = (2, 2, 2, 3); got {tuple(got.shape)}"
+    assert t.allclose(got, start[:, None] + tokens.push(actions).sum(2), atol=1e-5), "with latents [B, cells, width], every candidate of problem b starts from `z0[b]`, cell by cell"
     # All candidates go through the model together: H calls, not N * H.
     calls = []
 
@@ -505,40 +512,67 @@ def test_run_planner(run_planner: Callable) -> None:
     _ok("test_run_planner")
 
 
-# ---------------------------------------------------------------- Part 4: what is controllable
+# ---------------------------------------------------------------- Part 4 (the hand-written rules) and the Bonus (probes and Jacobians)
+
+
+def _arm_pictures(theta: Tensor, blob: Tensor, blob_color: tuple[float, float, float] | None = None) -> Tensor:
+    """Pictures of the arms `theta` [n, 2] over the blobs `blob` [n, 2], with the forward kinematics written out."""
+    upper, fore = theta[:, 0], theta.sum(-1)
+    elbow = t.tensor(utils.BASE) + utils.LINK1 * t.stack([upper.cos(), upper.sin()], -1)
+    old = utils.BLOB_COLOR
+    utils.BLOB_COLOR = old if blob_color is None else blob_color
+    try:
+        return utils.render_arm(elbow, elbow + utils.LINK2 * t.stack([fore.cos(), fore.sin()], -1), blob)
+    finally:
+        utils.BLOB_COLOR = old
+
+
+def _check_angles(angles: Tensor, theta: Tensor) -> None:
+    assert tuple(angles.shape) == tuple(theta.shape), f"two joint angles per picture, {tuple(theta.shape)} here; got {tuple(angles.shape)}"
+    off = (angles - theta).abs()
+    assert off[:, 0].max() < 0.1, f"joint 1 is the direction from the base to the elbow, with y pointing down: the largest error should be below 0.1 rad, got {float(off[:, 0].max()):.2f}"
+    assert off[:, 1].max() < 0.2, (
+        f"joint 2 is the forearm's direction (from blue to green) *relative to the upper arm*, brought back into (-pi, pi]: the largest error should be below 0.2 rad, got {float(off[:, 1].max()):.2f}"
+    )
 
 
 def test_read_angles(read_angles: Callable) -> None:
     g = t.Generator().manual_seed(4)
     theta, (blob, _) = utils.random_theta(300, g), utils.random_blob(300, g)
-    upper, fore = theta[:, 0], theta.sum(-1)
-    elbow = t.tensor(utils.BASE) + utils.LINK1 * t.stack([upper.cos(), upper.sin()], -1)
-    hand = elbow + utils.LINK2 * t.stack([fore.cos(), fore.sin()], -1)
-    angles = read_angles(utils.render_arm(elbow, hand, blob))
-    assert tuple(angles.shape) == (300, 2), f"two joint angles per picture, (300, 2) here; got {tuple(angles.shape)}"
-    off = (angles - theta).abs()
-    assert off[:, 0].max() < 0.1, f"joint 1 is the direction from the base to the middle of the red pixels, with y pointing down: the largest error should be below 0.1 rad, got {float(off[:, 0].max()):.2f}"
-    assert off[:, 1].max() < 0.2, (
-        f"joint 2 is the forearm's direction (from blue to green) *relative to the upper arm*, brought back into (-pi, pi]: the largest error should be below 0.2 rad, got {float(off[:, 1].max()):.2f}"
-    )
+    pictures = _arm_pictures(theta, blob)
+    _check_angles(read_angles(pictures), theta)
+    # The comparisons in the lesson are about one particular rule, which reads joint 1 off the middle of *all* red pixels. A red patch in the corner shows whether this is that rule.
+    pictures = pictures.clone()
+    pictures[:, :, 2:10, 2:10] = t.tensor(utils.ARM_COLORS[0]).view(1, 3, 1, 1)
+    middle = utils.colour_centre(pictures, utils.ARM_COLORS[0]) - t.tensor(utils.BASE)
+    off = read_angles(pictures)[:, 0] - t.atan2(middle[:, 1], middle[:, 0])
+    assert t.atan2(off.sin(), off.cos()).abs().max() < 1e-3, "read joint 1 off the middle of all red pixels, as the exercise asks. If you know another way, keep it: you'll need it further down"
     _ok("test_read_angles")
 
 
 def test_rule_action(rule_action: Callable) -> None:
-    now = t.tensor([[-1.5, 0.3], [-1.2, -0.5], [-2.0, 1.0], [-1.0, 0.0]])
-    want = t.tensor([[-1.35, 0.15], [-2.2, 0.4], [-1.95, -0.6], [-1.0, 0.0]])
-
-    def picture(theta: Tensor) -> Tensor:
-        upper, fore = theta[:, 0], theta.sum(-1)
-        elbow = t.tensor(utils.BASE) + utils.LINK1 * t.stack([upper.cos(), upper.sin()], -1)
-        return utils.render_arm(elbow, elbow + utils.LINK2 * t.stack([fore.cos(), fore.sin()], -1), t.tensor([[0.2, 0.85]]).expand(len(theta), 2))
-
-    action = rule_action(picture(now), picture(want))
+    now = t.tensor([[-1.5, 0.3], [-1.2, -0.5], [-2.0, 1.0], [-1.0, 0.0], [-1.5, -0.4], [-1.8, 0.2], [-1.14, 1.98], [-1.04, -2.07]])
+    want = t.tensor([[-1.35, 0.15], [-2.2, 0.4], [-1.95, -0.6], [-1.0, 0.0], [-1.2, -0.1], [-1.6, 1.2], [-1.38, 1.72], [-0.8, -1.8]])
+    blob = t.tensor([[0.2, 0.85]]).expand(len(now), 2)
+    action = rule_action(_arm_pictures(now, blob), _arm_pictures(want, blob))
     expected = ((want - now) / utils.MAX_STEP).clamp(-1, 1)
-    assert tuple(action.shape) == (4, 2), f"one action per picture, (4, 2) here; got {tuple(action.shape)}"
+    assert tuple(action.shape) == (len(now), 2), f"one action per picture, {(len(now), 2)} here; got {tuple(action.shape)}"
     assert action.abs().max() <= 1, "a motor can't be asked for more than a full action"
-    assert (action - expected).abs().max() < 0.25, f"an action of 1 turns a joint by {utils.MAX_STEP} radians, so the actions should be about {expected.tolist()}, got {action.tolist()}"
+    row = int((action - expected).abs().amax(-1).argmax())
+    assert (action - expected).abs().max() < 0.15, (
+        f"an action of 1 turns a joint by {utils.MAX_STEP} radians, and each joint is clipped on its own. From {now[row].tolist()} to {want[row].tolist()} "
+        f"the action should be about {[round(x, 2) for x in expected[row].tolist()]}, got {[round(x, 2) for x in action[row].tolist()]}"
+    )
     _ok("test_rule_action")
+
+
+def test_read_angles_without_red(read_angles_without_red: Callable) -> None:
+    g = t.Generator().manual_seed(6)
+    theta, (blob, _) = utils.random_theta(300, g), utils.random_blob(300, g)
+    _check_angles(read_angles_without_red(_arm_pictures(theta, blob)), theta)
+    angles = read_angles_without_red(_arm_pictures(theta, blob, utils.ARM_COLORS[0]))
+    assert (angles - theta).abs().max() < 0.2, f"with a red blob in the picture the largest error should still be below 0.2 rad, got {float((angles - theta).abs().max()):.2f}: does your reading use a red pixel anywhere?"
+    _ok("test_read_angles_without_red")
 
 
 def test_action_jacobian(action_jacobian: Callable) -> None:
@@ -598,6 +632,19 @@ def test_jacobian_overlap(jacobian_overlap: Callable) -> None:
     _ok("test_jacobian_overlap")
 
 
+class _LargestTensor(TorchDispatchMode):
+    """Remembers the size of the largest tensor that any operation returns."""
+
+    numel = 0
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        out = func(*args, **(kwargs or {}))
+        for x in out if isinstance(out, (tuple, list)) else (out,):
+            if isinstance(x, Tensor):
+                self.numel = max(self.numel, x.numel())
+        return out
+
+
 def test_fit_probe(fit_probe: Callable) -> None:
     g = t.Generator().manual_seed(0)
     x = t.randn(200, 6, generator=g)
@@ -618,4 +665,9 @@ def test_fit_probe(fit_probe: Callable) -> None:
     w_mid, b_mid = fit_probe(x, noisy, ridge=0.5)
     assert t.allclose(w_mid, expected, atol=1e-4), f"with ridge = 0.5 the weights are {expected.tolist()}, got {w_mid.tolist()}: the penalty is ridge * n * |w|^2, with n the number of samples"
     assert abs(float(b_mid) - float(noisy.mean() - x.mean(0) @ expected)) < 1e-4, "the bias is mean(y) - mean(x) . w"
+    # More features than samples: the D x D system has 1 GB of numbers for the real latents, so only an n x n one will do.
+    wide = t.randn(12, 300, generator=g)
+    with _LargestTensor() as largest:
+        fit_probe(wide, wide[:, 0], ridge=0.1)
+    assert largest.numel < 300 * 300, "solve an n x n system instead of the D x D one: with D = 16384 a D x D matrix takes 1 GB, and solving with it takes minutes"
     _ok("test_fit_probe")

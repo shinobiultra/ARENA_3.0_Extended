@@ -45,6 +45,7 @@ def fails(test, wrong, *args):
         ("test_run_planner", S.run_planner),
         ("test_read_angles", S.read_angles),
         ("test_rule_action", S.rule_action),
+        ("test_read_angles_without_red", S.read_angles_without_red),
         ("test_fit_probe", S.fit_probe),
         ("test_action_jacobian", S.action_jacobian),
         ("test_jacobian_overlap", S.jacobian_overlap),
@@ -600,6 +601,7 @@ def test_wrong_angle_readings_fail():
         return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos()) if wrap else elbow], -1)
 
     tests.test_read_angles(raw)
+    fails(tests.test_read_angles, S.read_angles_without_red)  # right angles, but not the rule that the lesson's comparisons are about
     for option in ({"wrap": False}, {"flip": -1.0}, {"relative": False}):
         fails(tests.test_read_angles, lambda pictures: raw(pictures, **option))
 
@@ -610,6 +612,69 @@ def test_wrong_rule_actions_fail():
     fails(tests.test_rule_action, lambda now, goal: gap(now, goal).clamp(-1, 1))
     fails(tests.test_rule_action, lambda now, goal: -(gap(now, goal) / utils.MAX_STEP).clamp(-1, 1))
     fails(tests.test_rule_action, lambda now, goal: gap(now, goal).sign())
+    # These passed until the second review: the wrong step size, a soft clip, one scale for both joints, elbows cut off at the range of the start poses.
+    fails(tests.test_rule_action, lambda now, goal: (gap(now, goal) / 0.39).clamp(-1, 1))
+    fails(tests.test_rule_action, lambda now, goal: (gap(now, goal) / utils.MAX_STEP).tanh())
+    fails(tests.test_rule_action, lambda now, goal: gap(now, goal) / utils.MAX_STEP / (gap(now, goal) / utils.MAX_STEP).abs().amax(-1, keepdim=True).clamp(min=1))
+    cut = lambda pictures: S.read_angles(pictures).clamp(t.tensor([-4.0, -1.6]), t.tensor([4.0, 1.6]))
+    fails(tests.test_rule_action, lambda now, goal: ((cut(goal) - cut(now)) / utils.MAX_STEP).clamp(-1, 1))
+
+
+def test_rule_without_red_also_passes_the_action_test():
+    read = S.read_angles_without_red
+    tests.test_rule_action(lambda now, goal: ((read(goal) - read(now)) / utils.MAX_STEP).clamp(-1, 1))
+
+
+def test_wrong_readings_without_red_fail():
+    def raw(pictures, length=utils.LINK2, sign=-1.0, wrap=True):
+        blue, green = (utils.colour_centre(pictures, c) for c in (utils.ARM_COLORS[1], utils.HAND_COLOR))
+        fore = (green - blue) / (green - blue).norm(dim=-1, keepdim=True)
+        upper = green + sign * length * fore - t.tensor(utils.BASE)
+        shoulder = t.atan2(upper[:, 1], upper[:, 0])
+        elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+        return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos()) if wrap else elbow], -1)
+
+    tests.test_read_angles_without_red(raw)
+    fails(tests.test_read_angles_without_red, S.read_angles)
+    for option in ({"length": utils.LINK1}, {"length": 0.0}, {"sign": 1.0}, {"wrap": False}):
+        fails(tests.test_read_angles_without_red, lambda pictures: raw(pictures, **option))
+
+
+def test_encoding_all_pictures_at_once_fails():
+    fails(tests.test_encode_frames, lambda encode, frames, *args, batch_size=64, **kwargs: S.encode_frames(encode, frames, *args, batch_size=len(frames), **kwargs))
+
+
+def test_imagine_for_flat_latents_only_fails():
+    def wrong(model, z0, actions):
+        B, N, H = actions.shape[:3]
+        z = z0.reshape(B, -1).repeat_interleave(N, 0)
+        for h in range(H):
+            z = model(z.reshape(B * N, *z0.shape[1:]), actions[:, :, h].reshape(B * N, -1)).flatten(1)
+        return z.reshape(B, N, -1)
+
+    fails(tests.test_imagine, wrong)
+
+
+def test_probe_that_solves_the_large_system_fails():
+    def primal(x, y, ridge):
+        xc, yc = x - x.mean(0), y - y.mean()
+        w = t.linalg.solve(xc.T @ xc + ridge * len(x) * t.eye(x.shape[1]), xc.T @ yc)
+        return w, y.mean() - x.mean(0) @ w
+
+    fails(tests.test_fit_probe, primal)
+
+
+def test_loss_that_computes_the_first_prediction_twice_passes():
+    def loss(model, z, act, use_rollout=True):
+        steps = act.shape[1]
+        out = sum((model(z[:, k], act[:, k]) - z[:, k + 1]).abs().mean() for k in range(steps)) / steps
+        state = z[:, 0]
+        for k in range(steps if use_rollout else 0):
+            state = model(state, act[:, k])
+            out = out + (state - z[:, k + 1]).abs().mean() / steps
+        return out
+
+    tests.test_ac_loss(loss)
 
 
 def test_imagine_one_candidate_at_a_time_fails():

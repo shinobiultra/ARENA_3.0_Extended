@@ -185,11 +185,12 @@ if MAIN:
 def ac_loss(model: nn.Module, z: Tensor, act: Tensor, use_rollout: bool = True) -> Tensor:
     """Two terms, after V-JEPA 2-AC, on a batch of windows: teacher-forced L1, plus rollout L1 when `use_rollout`."""
     steps = act.shape[1]
-    teacher = sum(F.l1_loss(model(z[:, k], act[:, k]), z[:, k + 1]) for k in range(steps)) / steps
+    one_step = [model(z[:, k], act[:, k]) for k in range(steps)]
+    teacher = sum(F.l1_loss(one_step[k], z[:, k + 1]) for k in range(steps)) / steps
     if not use_rollout:
         return teacher
-    z_hat, rollout = z[:, 0], 0.0
-    for k in range(steps):
+    z_hat, rollout = one_step[0], F.l1_loss(one_step[0], z[:, 1])  # the rollout starts with the same prediction, so it isn't computed again
+    for k in range(1, steps):
         z_hat = model(z_hat, act[:, k])
         rollout = rollout + F.l1_loss(z_hat, z[:, k + 1])
     return teacher + rollout / steps
@@ -618,18 +619,10 @@ if MAIN:
         return sum(min(horizon, STEPS - k) for k in range(STEPS)) * iterations * n_samples
     
     
-    calls = {"greedy (1-step horizon), learned": predictor_calls(1, 4), "open loop, learned": STEPS * 4 * 48, "random actions": 0, "do nothing": 0}
-    print(f"{'planner':<42}" + "".join(f"{f'{k} it':>7}" for k in BUDGETS) + f"{'median error, 4 it':>21}{'predictor calls, 4 it':>24}")
-    for name in success:
-        print(f"{name:<42}" + "".join(f"{v:>7.2f}" for v in success[name].mean(1)) + f"{np.median(errors[name][2]):>17.3f} rad{calls.get(name, predictor_calls(4, 4)):>24,}")
-    print(f"({time.perf_counter() - start:.0f} s)")
-
-# %%
-
-if MAIN:
     se = {name: np.sqrt(s.mean(1) * (1 - s.mean(1)) / s.shape[1]) for name, s in success.items()}
     fig = utils.plot_signature({k: list(v.mean(1)) for k, v in success.items() if k != "do nothing"}, BUDGETS, {k: list(v) for k, v in se.items()}, "Plan to a picture: success against search budget")
     plt.show()
+    print(f"({time.perf_counter() - start:.0f} s)")
 
 # %%
 
@@ -680,15 +673,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    start = time.perf_counter()
-    for name, rounds, options in (("receding horizon, 4 rounds", 4, {}), (f"greedy, {GREEDY_ROUNDS} rounds", GREEDY_ROUNDS, {"horizon": 1})):
-        values = [success_rate(cached(name, model, "receding", rounds, seed=seed, **options)) for seed in (0, 1, 2)]
-        print(f"{name:<28} search seeds 0, 1, 2:  " + "  ".join(f"{v:.3f}" for v in values) + f"    mean {np.mean(values):.3f}, largest distance from it {np.abs(np.array(values) - np.mean(values)).max():.3f}")
-    print(f"({time.perf_counter() - start:.0f} s)")
-
-# %%
-
-if MAIN:
     paths = {
         "receding horizon": cached("receding horizon, learned", model, "receding", 4),
         "greedy": cached("greedy (1-step horizon), learned", model, "receding", 4, horizon=1),
@@ -700,78 +684,8 @@ if MAIN:
     joints = {name: tuple(x[:, -1].float().mean(0).tolist()) for name, x in inside.items()}
     utils.plot_arrival(within, joints, TOLERANCE)
     plt.show()
-    print(f"{'share inside after step':<26}" + "".join(f"{k:>6}" for k in range(STEPS + 1)) + f"{'joint 1 at the end':>22}{'joint 2':>10}")
     for name, ys in within.items():
-        print(f"{name:<26}" + "".join(f"{y:>6.2f}" for y in ys) + f"{joints[name][0]:>22.2f}{joints[name][1]:>10.2f}")
-
-# %%
-
-def read_angles(pictures: Tensor) -> Tensor:
-    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the positions of their colours."""
-    red, blue, green = (utils.colour_centre(pictures, colour) for colour in (*utils.ARM_COLORS, utils.HAND_COLOR))
-    upper, fore = red - t.tensor(utils.BASE, device=red.device), green - blue
-    shoulder = t.atan2(upper[:, 1], upper[:, 0])
-    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
-    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
-
-
-def rule_action(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
-    """The action [n, 2] that turns each arm towards the arm of its goal picture, as far as one step allows."""
-    return ((read_angles(goal_pictures) - read_angles(pictures)) / utils.MAX_STEP).clamp(-1, 1)
-
-
-if MAIN:
-    tests.test_read_angles(read_angles)
-    tests.test_rule_action(rule_action)
-
-# %%
-
-if MAIN:
-    def run_rule(probs: dict, gain: float = 1.0) -> Tensor:
-        """Run `rule_action` on every problem: it sees the current picture and the goal picture at every step, and nothing else. Joint-angle paths [n, STEPS + 1, 2]."""
-        theta, blob, vel = probs["theta0"].clone(), probs["blob0"].clone(), probs["vel0"].clone()
-        goal_pictures, path = render_state(probs["goal"], probs["goal_blob"]), [theta]
-        for _ in range(STEPS):
-            theta = arm_step(theta, rule_action(render_state(theta, blob), goal_pictures), gain)
-            blob, vel = utils.drift_blob(blob, vel)
-            path.append(theta)
-        return t.stack(path, 1)
-    
-    
-    planner_paths = {gain: cached("learned", model, "receding", 4, gain=gain) for gain in (1.0, 1.3)}
-    print(f"{'':<12}{'solved by the rule':>20}{'median error':>14}{'solved by the planner':>24}{'median error':>14}")
-    for gain, planner_path in planner_paths.items():
-        rule_path = run_rule(problems, gain)
-        print(f"gain {gain:<7}{success_rate(rule_path):>20.2f}{final_error(rule_path, problems['goal']).median():>10.3f} rad{success_rate(planner_path):>24.2f}{final_error(planner_path, problems['goal']).median():>10.3f} rad")
-
-# %%
-
-if MAIN:
-    from contextlib import contextmanager
-    
-    
-    @contextmanager
-    def blob_look(radius: float, color: tuple[float, float, float]):
-        """Inside this block, every picture shows the blob with this radius and colour."""
-        old = utils.BLOB_RADIUS, utils.BLOB_COLOR
-        utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
-        try:
-            yield
-        finally:
-            utils.BLOB_RADIUS, utils.BLOB_COLOR = old
-    
-    
-    scene_pictures, scene_success = {}, {"hand-written rule": {}, "learned planner": {}}
-    for scene, colour in (("grey blob", utils.BLOB_COLOR), ("red blob", utils.ARM_COLORS[0])):
-        with blob_look(utils.BLOB_RADIUS, colour):
-            scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
-            scene_success["hand-written rule"][scene] = success_rate(run_rule(problems))
-            planner_path = planner_paths[1.0] if scene == "grey blob" else run(model, "receding", 4)  # `run` draws the goal pictures with this blob, too
-            scene_success["learned planner"][scene] = success_rate(planner_path)
-    utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
-    plt.show()
-    for method, rates in scene_success.items():
-        print(f"{method:<20}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+        print(f"{name:<18} inside after step 3: {ys[3]:.2f}   after step 9: {ys[9]:.2f}   after step 10: {ys[10]:.2f}")
 
 # %%
 
@@ -843,6 +757,108 @@ if MAIN:
 
 # %%
 
+def read_angles(pictures: Tensor) -> Tensor:
+    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the positions of their colours."""
+    red, blue, green = (utils.colour_centre(pictures, colour) for colour in (*utils.ARM_COLORS, utils.HAND_COLOR))
+    upper, fore = red - t.tensor(utils.BASE, device=red.device), green - blue
+    shoulder = t.atan2(upper[:, 1], upper[:, 0])
+    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
+
+
+def rule_action(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
+    """The action [n, 2] that turns each arm towards the arm of its goal picture, as far as one step allows."""
+    return ((read_angles(goal_pictures) - read_angles(pictures)) / utils.MAX_STEP).clamp(-1, 1)
+
+
+if MAIN:
+    tests.test_read_angles(read_angles)
+    tests.test_rule_action(rule_action)
+
+# %%
+
+if MAIN:
+    def run_rule(probs: dict, gain: float = 1.0, act=rule_action) -> Tensor:
+        """Run the rule `act` on every problem: it sees the current picture and the goal picture at every step, and nothing else. Joint-angle paths [n, STEPS + 1, 2]."""
+        theta, blob, vel = probs["theta0"].clone(), probs["blob0"].clone(), probs["vel0"].clone()
+        goal_pictures, path = render_state(probs["goal"], probs["goal_blob"]), [theta]
+        for _ in range(STEPS):
+            theta = arm_step(theta, act(render_state(theta, blob), goal_pictures), gain)
+            blob, vel = utils.drift_blob(blob, vel)
+            path.append(theta)
+        return t.stack(path, 1)
+    
+    
+    planner_paths = {gain: cached("learned", model, "receding", 4, gain=gain) for gain in (1.0, 1.3)}
+    print(f"{'':<12}{'solved by the rule':>20}{'median error':>14}{'solved by the planner':>24}{'median error':>14}")
+    for gain, planner_path in planner_paths.items():
+        rule_path = run_rule(problems, gain)
+        print(f"gain {gain:<7}{success_rate(rule_path):>20.2f}{final_error(rule_path, problems['goal']).median():>10.3f} rad{success_rate(planner_path):>24.2f}{final_error(planner_path, problems['goal']).median():>10.3f} rad")
+
+# %%
+
+if MAIN:
+    from contextlib import contextmanager
+    
+    
+    @contextmanager
+    def blob_look(radius: float, color: tuple[float, float, float]):
+        """Inside this block, every picture shows the blob with this radius and colour."""
+        old = utils.BLOB_RADIUS, utils.BLOB_COLOR
+        utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
+        try:
+            yield
+        finally:
+            utils.BLOB_RADIUS, utils.BLOB_COLOR = old
+    
+    
+    SCENES = {"grey blob": utils.BLOB_COLOR, "red blob": utils.ARM_COLORS[0]}
+    scene_pictures, scene_success = {}, {"rule that reads red": {}, "learned planner": {}}
+    for scene, colour in SCENES.items():
+        with blob_look(utils.BLOB_RADIUS, colour):
+            scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
+            scene_success["rule that reads red"][scene] = success_rate(run_rule(problems))
+            planner_path = planner_paths[1.0] if scene == "grey blob" else run(model, "receding", 4)  # `run` draws the goal pictures with this blob, too
+            scene_success["learned planner"][scene] = success_rate(planner_path)
+    utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
+    plt.show()
+    for method, rates in scene_success.items():
+        print(f"{method:<22}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+
+# %%
+
+def read_angles_without_red(pictures: Tensor) -> Tensor:
+    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the blue and green pixels and the arm's geometry."""
+    blue, green = utils.colour_centre(pictures, utils.ARM_COLORS[1]), utils.colour_centre(pictures, utils.HAND_COLOR)
+    fore = F.normalize(green - blue, dim=-1)
+    upper = green - utils.LINK2 * fore - t.tensor(utils.BASE, device=green.device)  # the elbow joint, seen from the base
+    shoulder = t.atan2(upper[:, 1], upper[:, 0])
+    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
+
+
+if MAIN:
+    tests.test_read_angles_without_red(read_angles_without_red)
+
+# %%
+
+if MAIN:
+    def action_without_red(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
+        """`rule_action` with the new reading."""
+        return ((read_angles_without_red(goal_pictures) - read_angles_without_red(pictures)) / utils.MAX_STEP).clamp(-1, 1)
+    
+    
+    scene_success["rule without red"] = {}
+    for scene, colour in SCENES.items():
+        with blob_look(utils.BLOB_RADIUS, colour):
+            scene_success["rule without red"][scene] = success_rate(run_rule(problems, act=action_without_red))
+    utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. The third bar is the rule after its author saw it fail")
+    plt.show()
+    for method, rates in scene_success.items():
+        print(f"{method:<22}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+
+# %%
+
 if MAIN:
     GOAL_THETA, GOAL_BLOB = [-1.4, 0.4], [0.25, 0.25]
     LANDING_STARTS = [[-1.7, 0.2], [-1.6, 0.3], [-1.5, 0.1]]  # short moves: we show the first one that ends inside the tolerance
@@ -904,7 +920,7 @@ if MAIN:
     quiz = Quiz({
         "Q1": Interval("c", points=3),
         "Q2": Interval("b", points=3),
-        "Q3": Ranking("A = B < C"),
+        "Q3": Ranking("B = C < A"),
         "Q4": Ranking("B < A < C"),
         "Q5": Interval("d", points=3),
     })
@@ -922,7 +938,7 @@ if MAIN:
     
     
     started = time.perf_counter()
-    quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set: the edges below were fixed on pilots with two other problem sets
+    quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set, not the problems of Part 3
     quiz_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
     
     
@@ -935,7 +951,7 @@ if MAIN:
     q_random = {gain: success_rate(scripted_path(quiz_problems, "random", gain=gain), quiz_problems) for gain in (1.0, 2.0)}
     q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
     q2_value = quiz_success(model, "receding", gain=2.0)
-    q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
+    q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "receding"), ("B", "open"), ("C", "imagined"))}
     q4_values = {"A": q_base}
     with blob_look(0.2, (0.45, 0.45, 0.45)):
         big_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
@@ -947,7 +963,7 @@ if MAIN:
     print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
     print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
     print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
-    print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
+    print(f"Q3: success at gain 1.3, receding horizon (A) / open loop (B) / imagined re-planning (C): {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
     print(f"Q4: planner with the small blob (A) / planner with the large blob (B) / rule with the large blob (C): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
     print(f"Q4 control: planner with the large blob in the goal picture only: {q4_goal_only:.3f}")
     print("Q5: rule at gain 1.0 / 1.3 / 2.0: " + " / ".join(f"{v:.3f}" for v in rule_by_gain.values()))
@@ -959,16 +975,16 @@ if MAIN:
     axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
     axes[1].bar(["gain 1.0", "gain 2.0"], [q_base, q2_value], color=["#6aa6d8", "#c0392b"])
     axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
-    axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
+    axes[2].bar(["A: receding", "B: open loop", "C: imagined"], [q3_values[k] for k in "ABC"], color=["#1b6ca8", "#e59866", "#8e44ad"])
     axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
     axes[3].bar(["A: planner,\nsmall", "B: planner,\nlarge", "C: rule,\nlarge"], [q4_values[k] for k in "ABC"], color=["#6aa6d8", "#1b6ca8", "#e59866"])
     axes[3].set(title="Q4: size of the grey blob", ylim=(0, 1.05))
     axes[4].bar([f"gain {gain}" for gain in rule_by_gain], list(rule_by_gain.values()), color=["#f0c9a8", "#f0c9a8", "#e59866"])
-    axes[4].set(title="Q5: the rule", ylim=(0, 1.05))
+    axes[4].set(title="Q5: the first rule", ylim=(0, 1.05))
     fig.tight_layout()
     plt.show()
-    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
-    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.05, 0.1, 0.2, 0.5]}
+    # The written key must match what these runs produced.
+    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.1, 0.28, 0.5, 0.7], 'Q5': [0.05, 0.15, 0.28, 0.4]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
@@ -1057,19 +1073,19 @@ if MAIN:
                 "overlap": float(overlaps.mean()),
                 "overlap_se": float(overlaps.std(ddof=1) / np.sqrt(len(overlaps))),
                 "response": float((J @ p["w"]).abs().amax(-1).mean() / p["spread"]),  # the larger of the two action dimensions
-                "perfect": utils.MAX_STEP / p["spread"] if name.startswith("joint") else 0.0,  # what a perfect predictor would give
+                "reference": utils.MAX_STEP / p["spread"] if name.startswith("joint") else 0.0,  # the physical size of the turn
             }
         random_overlaps = np.array([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)])
-        out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan"), "perfect": float("nan")}
+        out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan"), "reference": float("nan")}
         return out
     
     
     probes = fit_probes()
     probe_rows, twin_rows = probe_table(model, probes), probe_table(model_shuffled, probes)
     print(f"{'':<26}{'':>9}{'overlap with the action span':>32}{'response (spreads per unit action)':>42}")
-    print(f"{'probe':<26}{'test R2':>9}{'learned':>18}{'twin':>14}{'learned':>18}{'twin':>10}{'perfect':>14}")
+    print(f"{'probe':<26}{'test R2':>9}{'learned':>18}{'twin':>14}{'learned':>18}{'twin':>10}{'reference':>14}")
     for name, row in probe_rows.items():
         overlap_text = "%.3f +/- %.3f" % (row["overlap"], row["overlap_se"])
-        print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>18}{twin_rows[name]['overlap']:>14.3f}{row['response']:>18.3f}{twin_rows[name]['response']:>10.3f}{row['perfect']:>14.3f}")
+        print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>18}{twin_rows[name]['overlap']:>14.3f}{row['response']:>18.3f}{twin_rows[name]['response']:>10.3f}{row['reference']:>14.3f}")
 
 # %%

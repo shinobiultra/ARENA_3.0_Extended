@@ -128,13 +128,13 @@ You'll roll actions out in imagination and draw the cost landscape of one action
 
 ### 4️⃣ What does the planner buy you?
 
-You'll write a rule that reads the arm off the colours and needs no learning, and compare it with your planner. Then you'll repaint the scene. At the end you'll ask why the blob in the goal picture doesn't lead the planner astray.
+You'll measure what the blob in the goal picture does to the planner's choices. Then you'll write a rule that reads the arm off its colours and needs no learning, compare it with your planner, and repaint the scene.
 
 > ##### Learning Objectives
 >
-> - Implement a hand-written controller, the simple method every learned one should be compared with
-> - Find out what each of the two methods relies on by changing the scene
 > - Test whether a goal picture's nuisance (the blob) changes which plans look best
+> - Implement a hand-written controller, the simple method every learned one should be compared with
+> - Find out what each of the two methods relies on by changing the scene, and what it takes to repair one
 
 ### 🎯 Held-out Quiz
 
@@ -636,7 +636,7 @@ print(f"encoded {z_train.shape[0] * z_train.shape[1] + z_test.shape[0] * z_test.
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">encoded 15300 frames into latents of shape (16, 1024) in 201 s</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_1</pre>
 
 </details>
 '''
@@ -790,6 +790,8 @@ r'''
 
 `ac_loss(model, z, act, use_rollout=True)` takes a batch of windows: `z` `[batch, R + 1, 16, width]` and `act` `[batch, R, 2]`.
 Return the teacher-forced L1 (the mean over the $R$ steps of the L1 between `model(z[:, k], act[:, k])` and `z[:, k + 1]`) plus, if `use_rollout`, the rollout L1 above. `F.l1_loss` takes the mean over every element.
+
+Training is the longest wait in this notebook, and one of the six model calls you'd write down here gives you something you already have. Can you find it?
 '''
 
 
@@ -804,11 +806,12 @@ def ac_loss(model: nn.Module, z: Tensor, act: Tensor, use_rollout: bool = True) 
     # END EXERCISE
     # SOLUTION
     steps = act.shape[1]
-    teacher = sum(F.l1_loss(model(z[:, k], act[:, k]), z[:, k + 1]) for k in range(steps)) / steps
+    one_step = [model(z[:, k], act[:, k]) for k in range(steps)]
+    teacher = sum(F.l1_loss(one_step[k], z[:, k + 1]) for k in range(steps)) / steps
     if not use_rollout:
         return teacher
-    z_hat, rollout = z[:, 0], 0.0
-    for k in range(steps):
+    z_hat, rollout = one_step[0], F.l1_loss(one_step[0], z[:, 1])  # the rollout starts with the same prediction, so it isn't computed again
+    for k in range(1, steps):
         z_hat = model(z_hat, act[:, k])
         rollout = rollout + F.l1_loss(z_hat, z[:, k + 1])
     return teacher + rollout / steps
@@ -891,8 +894,7 @@ print(f"shuffled-action predictor trained in {time.perf_counter() - start:.0f} s
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">learned predictor trained in 369 s
-shuffled-action predictor trained in 340 s</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_2</pre>
 
 </details>
 '''
@@ -944,10 +946,7 @@ for name, value in step_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">copy the current latent                held-out one-step L1: 0.2110
-learned, true action                   held-out one-step L1: 0.1631
-learned, another transition's action   held-out one-step L1: 0.2025
-shuffled-action predictor              held-out one-step L1: 0.1864</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_3</pre>
 
 </details>
 '''
@@ -1285,19 +1284,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">condition                           correlation  gap of the average  mean gap per pose    cost range
-learned predictor                          1.00                0.03               0.09   0.079-0.284
-shuffled-action predictor                 -0.20                0.94               0.83   0.106-0.232
-learned, goal blob moved                   1.00                0.02               0.10   0.173-0.294
-always action 0                                                0.52               0.52
-
-Latent distance between the start picture and the same arm with joint 1 turned a little (no predictor involved):
-  turned by 0.005 rad: 0.102
-  turned by 0.02  rad: 0.144
-  turned by 0.05  rad: 0.158
-  turned by 0.1   rad: 0.178
-  turned by 0.2   rad: 0.209
-  turned by 0.3   rad: 0.253</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_4</pre>
 
 </details>
 '''
@@ -1449,16 +1436,7 @@ for joint, title in enumerate(("joint 1 (shoulder)", "joint 2 (elbow)")):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">joint 1 (shoulder)               end poses apart    mean error
-  read from the real pictures           1.26 rad      0.03 rad
-  learned predictor                     1.18 rad      0.07 rad
-  shuffled twin                        -0.01 rad      0.63 rad
-  always the middle pose                0.00 rad      0.63 rad
-joint 2 (elbow)                  end poses apart    mean error
-  read from the real pictures           1.21 rad      0.09 rad
-  learned predictor                     0.56 rad      0.37 rad
-  shuffled twin                        -0.00 rad      0.63 rad
-  always the middle pose                0.00 rad      0.80 rad</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_5</pre>
 
 </details>
 '''
@@ -1892,8 +1870,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">learned predictor  largest joint error after steps 0 to 10: 0.75 0.52 0.56 0.48 0.37 0.38 0.34 0.34 0.34 0.29 0.13
-shuffled actions   largest joint error after steps 0 to 10: 0.75 0.71 0.50 0.67 0.70 0.52 0.38 0.49 0.33 0.34 0.56</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_6</pre>
 
 </details>
 '''
@@ -1952,11 +1929,7 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">open      gain 1.0: success 0.43
-receding  gain 1.0: success 0.72
-open      gain 1.3: success 0.20
-receding  gain 1.3: success 0.63
-(53 s)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_7</pre>
 
 </details>
 '''
@@ -1995,7 +1968,7 @@ Now the full comparison. We sweep the **search budget**, the number of CEM round
 - the **receding-horizon** planner with the **shuffled-action** predictor;
 - **random actions**, which never look at a picture. We also run do-nothing (all actions zero).
 
-Planners differ in what they cost, too. The table counts **predictor calls** per problem: one call imagines one step of one candidate.
+Planners differ in what they cost, too. One **predictor call** imagines one step of one candidate. With 4 rounds, the greedy and the open-loop planner make 1,920 calls per problem, and the two that imagine four steps and search again after every step make 6,528.
 
 **Make a prediction first:** where will re-planning from imagined states land, with the open-loop planner or with the receding-horizon one? And will looking 4 steps ahead beat looking 1 step ahead?
 '''
@@ -2030,41 +2003,10 @@ def predictor_calls(horizon: int, iterations: int, n_samples: int = 48) -> int:
     return sum(min(horizon, STEPS - k) for k in range(STEPS)) * iterations * n_samples
 
 
-calls = {"greedy (1-step horizon), learned": predictor_calls(1, 4), "open loop, learned": STEPS * 4 * 48, "random actions": 0, "do nothing": 0}
-print(f"{'planner':<42}" + "".join(f"{f'{k} it':>7}" for k in BUDGETS) + f"{'median error, 4 it':>21}{'predictor calls, 4 it':>24}")
-for name in success:
-    print(f"{name:<42}" + "".join(f"{v:>7.2f}" for v in success[name].mean(1)) + f"{np.median(errors[name][2]):>17.3f} rad{calls.get(name, predictor_calls(4, 4)):>24,}")
-print(f"({time.perf_counter() - start:.0f} s)")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">planner                                      1 it   2 it   4 it   median error, 4 it   predictor calls, 4 it
-receding horizon, learned                    0.58   0.64   0.72            0.076 rad                   6,528
-greedy (1-step horizon), learned             0.53   0.59   0.58            0.115 rad                   1,920
-open loop, learned                           0.23   0.39   0.43            0.178 rad                   1,920
-replanning from imagined states, learned     0.41   0.42   0.37            0.207 rad                   6,528
-receding horizon, shuffled actions           0.03   0.02   0.00            0.899 rad                   6,528
-random actions                               0.03   0.03   0.03            0.779 rad                       0
-do nothing                                   0.00   0.00   0.00            0.587 rad                       0
-(203 s)</pre>
-
-</details>
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
 se = {name: np.sqrt(s.mean(1) * (1 - s.mean(1)) / s.shape[1]) for name, s in success.items()}
 fig = utils.plot_signature({k: list(v.mean(1)) for k, v in success.items() if k != "do nothing"}, BUDGETS, {k: list(v) for k, v in se.items()}, "Plan to a picture: success against search budget")
 plt.show()
+print(f"({time.perf_counter() - start:.0f} s)")
 
 
 # ! CELL TYPE: markdown
@@ -2143,24 +2085,7 @@ for name, error in at_tolerance.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">predictor calls per problem: receding horizon 6,528, greedy with 14 rounds 6,720
-paired difference in success, mean and 95% bootstrap interval over 120 problems
-
-receding horizon, learned                 0.72  against  greedy (1-step horizon), learned          0.58: +0.13  [+0.03, +0.23]
-receding horizon, learned                 0.72  against  greedy, about as many calls               0.54: +0.17  [+0.07, +0.28]
-receding horizon, learned                 0.72  against  open loop, learned                        0.43: +0.28  [+0.16, +0.40]
-receding horizon, learned                 0.72  against  replanning from imagined states, learned  0.37: +0.35  [+0.24, +0.46]
-replanning from imagined states, learned  0.37  against  open loop, learned                        0.43: -0.07  [-0.17, +0.04]
-receding horizon, learned                 0.72  against  receding horizon, shuffled actions        0.00: +0.72  [+0.63, +0.79]
-receding horizon, shuffled actions        0.00  against  random actions                            0.03: -0.03  [-0.06, +0.00]
-goal blob where the start has it          0.72  against  receding horizon, learned                 0.72: +0.00  [-0.09, +0.10]
-
-Success as the tolerance is loosened:
-tolerance (rad)                 0.05    0.15     0.3     0.6
-receding horizon, learned       0.30    0.72    0.87    0.94
-random actions                  0.00    0.03    0.08    0.30
-do nothing                      0.00    0.00    0.00    0.52
-best move without a goal        0.01    0.07    0.17    0.23</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_9</pre>
 
 </details>
 '''
@@ -2175,7 +2100,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-**Imagining further helps, judged after the last step.** The receding-horizon planner reaches 0.72 and the greedy planner 0.58, a paired difference of 0.13 (interval 0.03 to 0.23).
+**Imagining further helps, judged after the last step.** The receding-horizon planner reaches 0.72 and the greedy planner 0.58, a paired difference of 0.13 (interval 0.03 to 0.23; the table rounds after subtracting).
 It isn't the extra predictor calls that do it. With about as many calls the greedy planner gets 0.54, and the difference is 0.17 (interval 0.07 to 0.28).
 All of this is success after step 10. Further down you'll look at the steps before it.
 
@@ -2190,64 +2115,9 @@ All of this is success after step 10. Further down you'll look at the steps befo
 **The tolerance matters.** At 0.6 radians doing nothing "succeeds" on 0.52 of the problems, because many goals start that close. At 0.15 radians doing nothing never succeeds, by construction, and random actions reach 0.03.
 The best single move that ignores the goal picture gets 0.07. So nearly all of the 0.72 has to come from looking at the goal.
 
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## How much would another run move these numbers?
-
-The intervals above resample the problems. They leave out two other sources of variation: the **search**, because CEM draws random candidates, and the **training** of the predictor.
-We measure the first with three search seeds, for the receding-horizon planner and for its closest rival, the greedy planner with about as many predictor calls.
-We don't measure the second. It would mean training the predictor again, so everything below is about one trained predictor.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-start = time.perf_counter()
-for name, rounds, options in (("receding horizon, 4 rounds", 4, {}), (f"greedy, {GREEDY_ROUNDS} rounds", GREEDY_ROUNDS, {"horizon": 1})):
-    values = [success_rate(cached(name, model, "receding", rounds, seed=seed, **options)) for seed in (0, 1, 2)]
-    print(f"{name:<28} search seeds 0, 1, 2:  " + "  ".join(f"{v:.3f}" for v in values) + f"    mean {np.mean(values):.3f}, largest distance from it {np.abs(np.array(values) - np.mean(values)).max():.3f}")
-print(f"({time.perf_counter() - start:.0f} s)")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">receding horizon, 4 rounds   search seeds 0, 1, 2:  0.717  0.675  0.758    mean 0.717, largest distance from it 0.042
-greedy, 14 rounds            search seeds 0, 1, 2:  0.542  0.533  0.542    mean 0.539, largest distance from it 0.006
-(120 s)</pre>
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Is the gain from imagining further larger than the scatter between search seeds? And which source of variation is still missing?**
-
-<details><summary>Answer</summary>
-
-Yes. Over three seeds the receding-horizon planner scores between 0.68 and 0.76, and the greedy planner with about as many predictor calls between 0.53 and 0.54. The two ranges are far apart.
-But a single seed can be off by 0.04 for the receding-horizon planner, so don't read anything into a difference of a few hundredths, like the one between the greedy planner's 0.59 at 2 rounds and 0.58 at 4.
-
-We ran the other planners with one search seed only. Their distances to the receding-horizon planner (0.28 and 0.35) are several times the scatter we see here.
-
-What's missing is the training. A second predictor, trained from another seed, could be better or worse at imagining the arm, and nothing in this section says by how much.
+**How much would another run move these numbers?** The intervals resample the problems. They leave out the search, because CEM draws random candidates, and the training. In an earlier run of this notebook we gave the two closest rivals three search seeds each.
+The receding-horizon planner scored 0.72, 0.68 and 0.76, and the greedy planner with about as many calls 0.54, 0.53 and 0.54. So the gain is larger than that scatter, but don't read anything into a few hundredths. (`cached("receding horizon, learned", model, "receding", 4, seed=1)` repeats it.)
+We never trained a second predictor from another seed, so everything here is about one trained predictor.
 
 </details>
 '''
@@ -2281,9 +2151,8 @@ within = {name: x.all(-1).float().mean(0).numpy() for name, x in inside.items()}
 joints = {name: tuple(x[:, -1].float().mean(0).tolist()) for name, x in inside.items()}
 utils.plot_arrival(within, joints, TOLERANCE)
 plt.show()
-print(f"{'share inside after step':<26}" + "".join(f"{k:>6}" for k in range(STEPS + 1)) + f"{'joint 1 at the end':>22}{'joint 2':>10}")
 for name, ys in within.items():
-    print(f"{name:<26}" + "".join(f"{y:>6.2f}" for y in ys) + f"{joints[name][0]:>22.2f}{joints[name][1]:>10.2f}")
+    print(f"{name:<18} inside after step 3: {ys[3]:.2f}   after step 9: {ys[9]:.2f}   after step 10: {ys[10]:.2f}")
 
 
 # ! CELL TYPE: markdown
@@ -2302,11 +2171,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">share inside after step        0     1     2     3     4     5     6     7     8     9    10    joint 1 at the end   joint 2
-receding horizon            0.00  0.02  0.05  0.14  0.19  0.22  0.26  0.38  0.38  0.47  0.72                  0.99      0.72
-greedy                      0.00  0.12  0.46  0.56  0.53  0.50  0.52  0.56  0.57  0.58  0.58                  0.88      0.59
-open loop                   0.00  0.00  0.01  0.02  0.04  0.11  0.15  0.18  0.28  0.38  0.43                  0.91      0.45
-imagined states             0.00  0.02  0.06  0.12  0.21  0.21  0.25  0.26  0.26  0.30  0.37                  0.90      0.38</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_11</pre>
 
 </details>
 '''
@@ -2352,249 +2217,6 @@ r'''
 
 r'''
 # 4️⃣ What does the planner buy you?
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Your planner reaches 0.72 of the goal pictures. Is that good? So far we've compared it with other planners, with chance, and with a move that ignores the goal.
-Nobody has tried the obvious thing: look at the picture and write down how to read it. The upper arm is red, the forearm is blue and the hand is green. A little geometry turns those colours into joint angles, and two pairs of angles tell you which way to turn.
-No video model, no training, no search.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `read_angles` and `rule_action`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-
-`read_angles(pictures)` takes pictures `[n, 3, 64, 64]` and returns the two joint angles `[n, 2]`, read from the pixels alone. `utils.colour_centre(pictures, colour)` gives you the middle `[n, 2]` of all pixels of one colour. The colours are `utils.ARM_COLORS[0]` (upper arm), `utils.ARM_COLORS[1]` (forearm) and `utils.HAND_COLOR`, and the arm is mounted at `utils.BASE`.
-Return the second angle in $(-\pi,\pi]$.
-
-`rule_action(pictures, goal_pictures)` returns the action `[n, 2]` that turns each arm as far towards its goal picture as one step allows. A full action turns a joint by `utils.MAX_STEP` radians.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def read_angles(pictures: Tensor) -> Tensor:
-    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the positions of their colours."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    red, blue, green = (utils.colour_centre(pictures, colour) for colour in (*utils.ARM_COLORS, utils.HAND_COLOR))
-    upper, fore = red - t.tensor(utils.BASE, device=red.device), green - blue
-    shoulder = t.atan2(upper[:, 1], upper[:, 0])
-    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
-    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
-    # END SOLUTION
-
-
-def rule_action(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
-    """The action [n, 2] that turns each arm towards the arm of its goal picture, as far as one step allows."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return ((read_angles(goal_pictures) - read_angles(pictures)) / utils.MAX_STEP).clamp(-1, 1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_read_angles(read_angles)
-    tests.test_rule_action(rule_action)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint - read_angles</summary>
-
-You know one fixed point of the upper arm, and the colours give you a second one. Which two colours lie along the forearm? And its direction is measured from the x axis, while the second joint is measured from the upper arm: what do you do with the difference if it comes out as -4 radians?
-
-</details>
-
-<details><summary>Hint - rule_action</summary>
-
-If the arm still has to turn by 0.15 radians, which action does that? And if it still has to turn by 1 radian?
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Now run it on the same 120 problems, with the same 10 steps and the same measure of success as the planner. We also run it on the arm with the stronger motors, gain 1.3, which nobody tells it about.
-
-**Make a prediction first:** the planner solves 0.72 of the problems at gain 1.0, and 0.63 at gain 1.3. How many does the rule solve?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-def run_rule(probs: dict, gain: float = 1.0) -> Tensor:
-    """Run `rule_action` on every problem: it sees the current picture and the goal picture at every step, and nothing else. Joint-angle paths [n, STEPS + 1, 2]."""
-    theta, blob, vel = probs["theta0"].clone(), probs["blob0"].clone(), probs["vel0"].clone()
-    goal_pictures, path = render_state(probs["goal"], probs["goal_blob"]), [theta]
-    for _ in range(STEPS):
-        theta = arm_step(theta, rule_action(render_state(theta, blob), goal_pictures), gain)
-        blob, vel = utils.drift_blob(blob, vel)
-        path.append(theta)
-    return t.stack(path, 1)
-
-
-planner_paths = {gain: cached("learned", model, "receding", 4, gain=gain) for gain in (1.0, 1.3)}
-print(f"{'':<12}{'solved by the rule':>20}{'median error':>14}{'solved by the planner':>24}{'median error':>14}")
-for gain, planner_path in planner_paths.items():
-    rule_path = run_rule(problems, gain)
-    print(f"gain {gain:<7}{success_rate(rule_path):>20.2f}{final_error(rule_path, problems['goal']).median():>10.3f} rad{success_rate(planner_path):>24.2f}{final_error(planner_path, problems['goal']).median():>10.3f} rad")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">              solved by the rule  median error   solved by the planner  median error
-gain 1.0                    1.00     0.013 rad                    0.72     0.074 rad
-gain 1.3                    1.00     0.010 rad                    0.63     0.108 rad</pre>
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**The rule solves every problem and never calls a predictor. So why would anybody train one?**
-
-<details><summary>Answer</summary>
-
-In this world, nobody should. If you can write down what to look at and what each motor does, write it down. It's faster, more exact (a median error of 0.013 radians against 0.074), and you can read what it does. That's why a learned method should always be compared with the simplest thing that could work.
-(Part 3's table says 0.076 for the same planner. With 120 problems there are two middle values: NumPy averaged them there, and PyTorch takes the lower one here.)
-
-But look at what you had to *know*: which colours belong to the arm, where it's mounted, that it has two links, which motor turns which joint, in which direction and how far.
-The planner was told none of that. It got pictures of random movement, the action between each two of them, and a goal picture. That's the case for it: scenes for which nobody can write the rule, such as a robot hand that has to pick up a cup it sees through a camera. V-JEPA 2-AC was built for those.
-
-So far that's an argument and not a result. A toy can test at least a small piece of it: what happens when the scene isn't quite what the author of the rule had in mind?
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Repaint the blob
-
-We paint the blob in the red of the upper arm, in every picture. Its size and its path stay the same. We don't change a line of the rule, and we don't retrain the predictor, which has never seen a red blob.
-
-**Make a prediction first:** how many problems will each of them solve now?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-from contextlib import contextmanager
-
-
-@contextmanager
-def blob_look(radius: float, color: tuple[float, float, float]):
-    """Inside this block, every picture shows the blob with this radius and colour."""
-    old = utils.BLOB_RADIUS, utils.BLOB_COLOR
-    utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
-    try:
-        yield
-    finally:
-        utils.BLOB_RADIUS, utils.BLOB_COLOR = old
-
-
-scene_pictures, scene_success = {}, {"hand-written rule": {}, "learned planner": {}}
-for scene, colour in (("grey blob", utils.BLOB_COLOR), ("red blob", utils.ARM_COLORS[0])):
-    with blob_look(utils.BLOB_RADIUS, colour):
-        scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
-        scene_success["hand-written rule"][scene] = success_rate(run_rule(problems))
-        planner_path = planner_paths[1.0] if scene == "grey blob" else run(model, "receding", 4)  # `run` draws the goal pictures with this blob, too
-        scene_success["learned planner"][scene] = success_rate(planner_path)
-utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
-plt.show()
-for method, rates in scene_success.items():
-    print(f"{method:<20}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/repainted_blob.png" width="900">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">hand-written rule   grey blob: 1.00   red blob: 0.04
-learned planner     grey blob: 0.72   red blob: 0.70</pre>
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**What did each of the two rely on? And does this show that the planner is the safer choice?**
-
-<details><summary>Answer</summary>
-
-The rule relied on "everything red is the upper arm". The blob now pulls the middle of the red pixels away from the arm, the angles come out wrong, and success falls from 1.00 to 0.04.
-The planner never knew that red means arm. It compares whole latents, and there the red blob is about as much of a nuisance as the grey one was: 0.72 to 0.70, which is less than two search seeds differ.
-
-You could repair the rule, for example by using only the red pixels that are connected to the base. Then it would be right again, until the next surprise. Every repair is one more thing that *you* have to know about the scene.
-
-It doesn't show that the planner is safer. We tried one change, and we picked it because it hits the rule where it's weakest. Another change may hit the planner.
-
-</details>
 '''
 
 
@@ -2658,10 +2280,7 @@ for name, value in intervention_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">only the blob moves (0.3 of the picture)     latent L1 distance 0.1832
-only joint 1 turns (0.3 rad)                 latent L1 distance 0.2567
-only joint 2 turns (0.3 rad)                 latent L1 distance 0.1785
-nothing moves (the same picture twice)       latent L1 distance 0.0000</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_14</pre>
 
 </details>
 '''
@@ -2760,10 +2379,7 @@ for name, (uneven, rho, rho10, kept) in ranking_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">goal picture variant                        unevenness  rank correlation  (10th percentile)  top-8 kept
-blob copied from the start picture                0.22              0.97               0.94        0.83
-blob somewhere else                               0.22              0.96               0.91        0.81
-goal arm turned by 0.3 rad (for scale)            1.03              0.43              -0.16        0.12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_15</pre>
 
 </details>
 '''
@@ -2778,11 +2394,373 @@ r'''
 
 <details><summary>Answer</summary>
 
-Not a flat one, but flat enough. A pure floor would give an unevenness of 0 and a rank correlation of 1. In both blob rows the unevenness is 0.22, so from candidate to candidate the blob's share varies about a fifth as much as the cost itself. For a goal arm turned by 0.3 radians it's 1.03.
-The *order* of the candidates hardly notices: the rank correlation is 0.97 and 0.96, and about 0.8 of the 8 best candidates survive. For a planner that only looks for the cheapest candidates, the order is what counts.
+Not a flat one, but the ranking hardly notices. A pure floor would give an unevenness of 0 and a rank correlation of 1. In both blob rows the unevenness is 0.22, so from candidate to candidate the blob's share varies about a fifth as much as the cost itself. For a goal arm turned by 0.3 radians it's 1.03.
+The *order* of the candidates is stable: the rank correlation is 0.97 and 0.96, and about 0.8 of the 8 best candidates survive. For a planner that only looks for the cheapest candidates, the order is what counts.
 Turning the goal arm by 0.3 radians is a different matter: the rank correlation falls to 0.43, and only 0.12 of the 8 best survive, not far above the 0.06 of pure chance.
 
-We tested one blob, small and grey, and nothing else.
+That answers *whether* the blob changes the ranking, for random candidates and one small grey blob. It doesn't answer *why* not. A cost made of an arm part and a blob part would give such numbers, but we never took the cost apart, so the explanation you started with is still a hypothesis.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## And without a model?
+
+Your planner reaches 0.72 of the goal pictures. Is that good? So far we've compared it with other planners, with chance, and with a move that ignores the goal.
+Nobody has tried the obvious thing: look at the picture and write down how to read it. The upper arm is red, the forearm is blue and the hand is green. A little geometry turns those colours into joint angles, and two pairs of angles tell you which way to turn.
+No video model, no training, no search.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `read_angles` and `rule_action`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+
+`read_angles(pictures)` takes pictures `[n, 3, 64, 64]` and returns the two joint angles `[n, 2]`, read from the pixels alone. Read the upper arm's direction off the middle of all red pixels, and the forearm's off the blue and the green ones. (If you see another way, write it down. The comparisons below are about this one.)
+`utils.colour_centre(pictures, colour)` gives you the middle `[n, 2]` of all pixels of one colour. The colours are `utils.ARM_COLORS[0]` (upper arm), `utils.ARM_COLORS[1]` (forearm) and `utils.HAND_COLOR`, and the arm is mounted at `utils.BASE`.
+Return the second angle in $(-\pi,\pi]$.
+
+`rule_action(pictures, goal_pictures)` returns the action `[n, 2]` that turns each arm as far towards its goal picture as one step allows. A full action turns a joint by `utils.MAX_STEP` radians, and each joint is clipped on its own.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def read_angles(pictures: Tensor) -> Tensor:
+    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the positions of their colours."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    red, blue, green = (utils.colour_centre(pictures, colour) for colour in (*utils.ARM_COLORS, utils.HAND_COLOR))
+    upper, fore = red - t.tensor(utils.BASE, device=red.device), green - blue
+    shoulder = t.atan2(upper[:, 1], upper[:, 0])
+    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
+    # END SOLUTION
+
+
+def rule_action(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
+    """The action [n, 2] that turns each arm towards the arm of its goal picture, as far as one step allows."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return ((read_angles(goal_pictures) - read_angles(pictures)) / utils.MAX_STEP).clamp(-1, 1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_read_angles(read_angles)
+    tests.test_rule_action(rule_action)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint - read_angles</summary>
+
+You know one fixed point of the upper arm, and the red pixels give you a second one. The forearm's direction is measured from the x axis, while the second joint is measured from the upper arm: what do you do with the difference if it comes out as -4 radians?
+
+</details>
+
+<details><summary>Hint - rule_action</summary>
+
+If the arm still has to turn by 0.15 radians, which action does that? And if it still has to turn by 1 radian?
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now run it on the same 120 problems, with the same 10 steps and the same measure of success as the planner. We also run it on the arm with the stronger motors, gain 1.3, which nobody tells it about.
+
+**Make a prediction first:** the planner solves 0.72 of the problems at gain 1.0, and 0.63 at gain 1.3. How many does the rule solve?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def run_rule(probs: dict, gain: float = 1.0, act=rule_action) -> Tensor:
+    """Run the rule `act` on every problem: it sees the current picture and the goal picture at every step, and nothing else. Joint-angle paths [n, STEPS + 1, 2]."""
+    theta, blob, vel = probs["theta0"].clone(), probs["blob0"].clone(), probs["vel0"].clone()
+    goal_pictures, path = render_state(probs["goal"], probs["goal_blob"]), [theta]
+    for _ in range(STEPS):
+        theta = arm_step(theta, act(render_state(theta, blob), goal_pictures), gain)
+        blob, vel = utils.drift_blob(blob, vel)
+        path.append(theta)
+    return t.stack(path, 1)
+
+
+planner_paths = {gain: cached("learned", model, "receding", 4, gain=gain) for gain in (1.0, 1.3)}
+print(f"{'':<12}{'solved by the rule':>20}{'median error':>14}{'solved by the planner':>24}{'median error':>14}")
+for gain, planner_path in planner_paths.items():
+    rule_path = run_rule(problems, gain)
+    print(f"gain {gain:<7}{success_rate(rule_path):>20.2f}{final_error(rule_path, problems['goal']).median():>10.3f} rad{success_rate(planner_path):>24.2f}{final_error(planner_path, problems['goal']).median():>10.3f} rad")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_12</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Which of the two would you use here? And what did each of them have to be told?**
+
+<details><summary>Answer</summary>
+
+Here, the rule. It solves every problem and never calls a predictor. If you can write down what to look at and what each motor does, write it down. It's faster, more exact (a median error of 0.013 radians against 0.074), and you can read what it does. That's why a learned method should always be compared with the simplest thing that could work.
+
+But look at what you had to *know*: which colours belong to the arm, where it's mounted, that it has two links, which motor turns which joint, in which direction and how far.
+The planner was told none of that. It got pictures of random movement, the action between each two of them, and a goal picture. That's the case for it: scenes for which nobody can write the rule, such as a robot hand that has to pick up a cup it sees through a camera. V-JEPA 2-AC was built for those.
+
+So far that's an argument and not a result. A toy can test at least a small piece of it: what happens when the scene isn't quite what the author of the rule had in mind?
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Repaint the blob
+
+We paint the blob in the red of the upper arm, in every picture. Its size and its path stay the same. We don't change a line of the rule, and we don't retrain the predictor, which has never seen a red blob.
+
+**Make a prediction first:** how many problems will each of them solve now?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def blob_look(radius: float, color: tuple[float, float, float]):
+    """Inside this block, every picture shows the blob with this radius and colour."""
+    old = utils.BLOB_RADIUS, utils.BLOB_COLOR
+    utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
+    try:
+        yield
+    finally:
+        utils.BLOB_RADIUS, utils.BLOB_COLOR = old
+
+
+SCENES = {"grey blob": utils.BLOB_COLOR, "red blob": utils.ARM_COLORS[0]}
+scene_pictures, scene_success = {}, {"rule that reads red": {}, "learned planner": {}}
+for scene, colour in SCENES.items():
+    with blob_look(utils.BLOB_RADIUS, colour):
+        scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
+        scene_success["rule that reads red"][scene] = success_rate(run_rule(problems))
+        planner_path = planner_paths[1.0] if scene == "grey blob" else run(model, "receding", 4)  # `run` draws the goal pictures with this blob, too
+        scene_success["learned planner"][scene] = success_rate(planner_path)
+utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
+plt.show()
+for method, rates in scene_success.items():
+    print(f"{method:<22}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/repainted_blob_first_rule.png" width="900">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_13</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What did the rule rely on? And does this show that the planner is the safer choice?**
+
+<details><summary>Answer</summary>
+
+The rule relied on "everything red is the upper arm". The blob now pulls the middle of the red pixels away from the arm, the angles come out wrong, and success falls from 1.00 to 0.04.
+The planner was never told that red means arm, and it hardly notices: 0.72 to 0.70, which is less than two search seeds differ. We haven't tested why. A guess: it compares whole latents, and there the red blob is about as much of a nuisance as the grey one was.
+
+Safer than *this* rule, for *this* change. We picked the change because it hits the rule where it's weakest, and we haven't given the rule a fair chance yet. Its author has now seen it fail.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - beat the planner again
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+
+The red blob stays. Write a rule that doesn't care.
+
+`read_angles_without_red(pictures)` returns the same two angles `[n, 2]` as `read_angles`, without looking at a single red pixel. You know something about this arm that you haven't used yet: the forearm is `utils.LINK2` long.
+
+**Make a prediction first:** you're giving up the only colour the upper arm has. Will the new rule beat the planner in both scenes, in one, or in neither?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def read_angles_without_red(pictures: Tensor) -> Tensor:
+    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the blue and green pixels and the arm's geometry."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    blue, green = utils.colour_centre(pictures, utils.ARM_COLORS[1]), utils.colour_centre(pictures, utils.HAND_COLOR)
+    fore = F.normalize(green - blue, dim=-1)
+    upper = green - utils.LINK2 * fore - t.tensor(utils.BASE, device=green.device)  # the elbow joint, seen from the base
+    shoulder = t.atan2(upper[:, 1], upper[:, 0])
+    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_read_angles_without_red(read_angles_without_red)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+The upper arm runs from the base to the elbow, and red was only a way to find its direction. Stand on the hand instead: in which direction does the forearm leave it, and how far do you have to walk to reach the elbow?
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def action_without_red(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
+    """`rule_action` with the new reading."""
+    return ((read_angles_without_red(goal_pictures) - read_angles_without_red(pictures)) / utils.MAX_STEP).clamp(-1, 1)
+
+
+scene_success["rule without red"] = {}
+for scene, colour in SCENES.items():
+    with blob_look(utils.BLOB_RADIUS, colour):
+        scene_success["rule without red"][scene] = success_rate(run_rule(problems, act=action_without_red))
+utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. The third bar is the rule after its author saw it fail")
+plt.show()
+for method, rates in scene_success.items():
+    print(f"{method:<22}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/repainted_blob.png" width="900">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REPAIRED</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**So what does the planner buy you?**
+
+<details><summary>Answer</summary>
+
+In this world, nothing that a few minutes of thinking don't buy as well. The new rule solves 1.00 of the problems with the grey blob and 1.00 with the red one, against 0.72 and 0.70 for the planner.
+
+But look at who did the work. Somebody had to notice the failure, understand it, and know the arm's geometry well enough to do without a colour. The planner needed neither the failure nor the geometry, and nobody had told it about the blob. It got pictures of random movement, and it went on working at the level it had before.
+
+That's an argument for learning where the rule's author has nothing to go on: too many things that can change, or a scene whose geometry nobody can write down. It isn't a result of this lesson. We changed one thing, and here the repaired rule is simply better.
 
 </details>
 '''
@@ -2795,9 +2773,9 @@ We tested one blob, small and grey, and nothing else.
 r'''
 ## Summary of 4️⃣
 
-- Compare a learned method with the simplest thing that could work. Here a few lines of geometry beat the planner, because their author knew what to look at.
-- What a method relies on shows when you break it. The rule relied on a colour, the planner on whole latents, and each has its own weak spot.
 - The goal picture carries a nuisance that the actions can't change. Whether it changes *which plans look best* has to be measured, with the same candidates scored against different goal pictures.
+- Compare a learned method with the simplest thing that could work. Here a few lines of geometry beat the planner, because their author knew what to look at.
+- What a method relies on shows when you break it. The first rule relied on a colour and collapsed. Its author repaired it in a few lines, so give the simple method that chance before you call the learned one more robust.
 
 ## What you showed, and how
 
@@ -2808,8 +2786,8 @@ r'''
 | Looking four steps ahead helps, judged after the last step. | 0.72, against 0.58 for looking one step ahead. | About as many predictor calls for the short-sighted planner: 0.54. |
 | Looking again helps. | 0.72 with new pictures, 0.37 with imagined ones. | The same number of searches in both. |
 | The elbow is the weak spot. | Inside the tolerance on 0.72 of the problems, the shoulder on 0.99. | Misses shared evenly by the joints, or an imagined elbow that obeys as well as the shoulder. |
-| The planner isn't the best method for this toy. | The hand-written rule solves 1.00, the planner 0.72. | The same problems, the same steps and the same measure of success. |
-| The planner doesn't depend on the blob's colour the way the rule does. | With a red blob: planner 0.70, rule 0.04. | The same 120 problems, and nothing retrained or rewritten. |
+| The first rule depends on the blob's colour, the planner doesn't. | With a red blob: rule 0.04, planner 0.70. | The same 120 problems, and nothing retrained or rewritten. |
+| The planner isn't the best method for this toy. | A rule that doesn't read red solves 1.00 with either blob, the planner 0.72 and 0.70. | The same problems, the same steps and the same measure of success. |
 
 All of this is about one trained predictor in one toy world.
 '''
@@ -2883,8 +2861,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">short move   error after steps 0 to 10: 0.30 0.25 0.29 0.33 0.39 0.39 0.26 0.32 0.39 0.26 0.06
-longer move  error after steps 0 to 10: 0.60 0.53 0.42 0.50 0.41 0.47 0.27 0.23 0.07 0.03 0.22</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_16</pre>
 
 </details>
 '''
@@ -2944,8 +2921,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of 120 held-out problems**, not the ones you planned on in Part 3.
 On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on 0.73; the same planner with the shuffled-action predictor, on 0.04; random actions, on 0.03.
-The interval edges and rankings were fixed from a pilot of the same runs on different problem sets, *before* these key runs. The key runs are the check, and the notebook stops if they disagree with the key.
-Q4 isn't a blind prediction on our side: we had already seen the planner's two results when we wrote the question.
+The answers to Q1 to Q3 were fixed from a pilot of the same runs on different problem sets, *before* the first key runs. We had already seen the results of Q4 and Q5 when we wrote those two, and later we moved some interval edges so that one and the same guess can't be right twice.
+The notebook stops if the key runs disagree with the key.
 In Part 3, three search seeds put the headline success within 0.04 of their mean (we did not retrain the predictor), so an answer that is right only by a hair is not one to rely on.
 '''
 
@@ -2994,7 +2971,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.15 | 0.15 to 0.40 | 0.40 to 0.62 | 0.62 to 0.80 | 0.80 or above |
+| below 0.10 | 0.10 to 0.28 | 0.28 to 0.50 | 0.50 to 0.70 | 0.70 or above |
 '''
 
 
@@ -3011,14 +2988,13 @@ You also built *re-planning from imagined states*: the same search at every step
 **This question changes.** The planner, at the real gain 1.3: you have run two of these three at this gain, but never the third.
 
 ```diff
-- run(model, "receding", 4, gain=1.3)
-+ run(model, "open", 4, gain=1.3)        # A
-+ run(model, "imagined", 4, gain=1.3)    # B
-+ run(model, "receding", 4, gain=1.3)    # C
+  run(model, "receding", 4, gain=1.3)    # A
++ run(model, "open", 4, gain=1.3)        # B
++ run(model, "imagined", 4, gain=1.3)    # C
 ```
 
 **Rank the three success rates, lowest to highest**, writing your order in the form `Z < X = Y` (with your own run letters), with `=` for two within 0.2 of each other.
-A is the open-loop planner, B re-plans from imagined states, C is the receding-horizon planner.
+A is the receding-horizon planner, B is the open-loop planner, C re-plans from imagined states.
 '''
 
 
@@ -3029,7 +3005,7 @@ A is the open-loop planner, B re-plans from imagined states, C is the receding-h
 r'''
 ## Q4. A bigger blob &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The blob in every picture was a small grey disc of radius 0.07 (the picture is 1 wide). In Part 4 you painted it red and ran your planner and your hand-written rule again.
+**From the lesson.** The blob in every picture was a small grey disc of radius 0.07 (the picture is 1 wide). In Part 4 you painted it red and ran your planner and your first rule again.
 
 **This question changes.** The blob's size instead of its colour: radius 0.20, in the lesson's grey, in every picture. The predictor isn't retrained and the rule isn't rewritten.
 
@@ -3038,14 +3014,14 @@ r'''
 + with blob_look(0.20, (0.45, 0.45, 0.45)):
 +     goal_lat = latent_of(goal, goal_blob)              # the goal picture is drawn again with this blob
 +     run(model, "receding", 4, goal_lat=goal_lat)       # B
-+     run_rule(problems)                                 # C
++     run_rule(problems)                                 # C: Part 4's first rule, the one that reads red
 ```
 
 | run | method | blob |
 |---|---|---|
 | A | the receding-horizon planner | small and grey, as in the lesson |
 | B | the receding-horizon planner | large and grey |
-| C | the hand-written rule | large and grey |
+| C | Part 4's first rule, the one that reads red | large and grey |
 
 **Rank the three success rates, lowest to highest**, writing your order in the form `Z < X = Y` (with your own run letters), with `=` for two within 0.2 of each other.
 '''
@@ -3058,7 +3034,7 @@ r'''
 r'''
 ## Q5. The rule on a much stronger arm &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The hand-written rule turns each joint by exactly the angle that's missing, or by a full action if more than that is missing. It assumes that an action of 1 turns a joint by 0.3 radians. At gain 1.3, where the arm really turns 0.39, you saw in Part 4 how it did.
+**From the lesson.** Part 4's first rule turns each joint by exactly the angle that's missing, or by a full action if more than that is missing. It assumes that an action of 1 turns a joint by 0.3 radians. At gain 1.3, where the arm really turns 0.39, you saw in Part 4 how it did.
 
 **This question changes.** The real gain: 2.0, so every action turns a joint twice as far as the rule believes.
 
@@ -3067,11 +3043,11 @@ r'''
 + run_rule(problems, gain=2.0)
 ```
 
-**What is the rule's success rate?** You can work this one out with a pencil: follow one joint that starts 0.2 radians away from its goal, and one that starts 0.6 away.
+**What is the rule's success rate?** A pencil gets you close: follow one joint that starts 0.2 radians away from its goal, and one that starts 0.6 away.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.10 | 0.10 to 0.20 | 0.20 to 0.50 | 0.50 or above |
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.28 | 0.28 to 0.40 | 0.40 or above |
 '''
 
 
@@ -3128,7 +3104,7 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 quiz = Quiz({
     "Q1": Interval("c", points=3),
     "Q2": Interval("b", points=3),
-    "Q3": Ranking("A = B < C"),
+    "Q3": Ranking("B = C < A"),
     "Q4": Ranking("B < A < C"),
     "Q5": Interval("d", points=3),
 })
@@ -3161,18 +3137,18 @@ If you chose a or b you expected success to collapse with a much smaller search;
 **The mental model.** Re-planning corrects where the arm *is*, not what the model *believes about actions*. At gain 1.3 the planner still did well in Part 3; at gain 2.0 it mostly fails.
 A likely reason is that every step goes twice as far as planned, so near the goal the arm jumps past it, but we didn't inspect the paths.
 
-If you chose d or e you extrapolated the small drop at gain 1.3 too far. If you chose a, note that it still does much better than random actions.
+If you chose d or e you extrapolated the small drop at gain 1.3 too far. If you chose c, you had the right direction and still gave re-planning too much credit: at this gain it saves less than one problem in four. If you chose a, note that it still does much better than random actions.
 
 </details>
 
 <details>
 <summary>Reveal - Q3: looking again, or only searching again?</summary>
 
-**Answer: A = B < C.** At gain 1.3: open loop 0.19, imagined re-planning 0.15, receding horizon 0.63.
+**Answer: B = C < A.** At gain 1.3: open loop 0.19, imagined re-planning 0.15, receding horizon 0.63.
 
 **The mental model.** Imagined re-planning searches at every step, but from states the model made up with the wrong gain. It never sees that the real arm went further, so nothing corrects the error, as in open loop.
 
-If you put B between A and C, you gave credit to the extra searching. Part 3's control at gain 1.0 showed no gain from searching again without a new picture.
+If you put C between B and A, you gave credit to the extra searching. Part 3's control at gain 1.0 showed no gain from searching again without a new picture.
 
 </details>
 
@@ -3181,8 +3157,8 @@ If you put B between A and C, you gave credit to the extra searching. Part 3's c
 
 **Answer: B < A < C.** The planner falls from 0.73 to 0.32 with the large grey blob, and the rule still solves every problem.
 
-**The mental model.** Ask what each method relies on. The rule looks for red, blue and green, and a grey blob is none of them, however large. The planner compares whole latents, and a large patch that no action can match makes up much of that comparison.
-With the large blob in the goal picture only, and the familiar small one in every frame, the planner reaches 0.41. So the goal picture alone already does much of the damage. We didn't test why the latent distance gives the patch so much weight.
+**The mental model.** Ask what each method relies on. The rule looks for red, blue and green, and a grey blob is none of them, however large. The planner compares whole latents. Our guess is that a large patch which no action can match makes up much of that comparison, but we haven't measured its share.
+With the large blob in the goal picture only, and the familiar small one in every frame, the planner reaches 0.41. So the goal picture alone already does much of the damage.
 
 If you put C lowest, you took Part 4's red blob to mean that the rule breaks whenever the blob changes. If you put A and B level, you took it to mean that the planner copes with any blob.
 
@@ -3195,9 +3171,11 @@ If you put C lowest, you took Part 4's red blob to mean that the rule breaks whe
 
 **The mental model.** Take a joint that is 0.2 radians short. The rule asks for exactly 0.2, the arm turns 0.4, and now it's 0.2 too far. The next step brings it back to where it was, and so on for ever. Looking again at every step doesn't help, because the rule makes the same mistake every time.
 A joint that starts further away takes one full action, 0.6 radians, and then hovers at whatever is left. So a joint ends inside the tolerance if it starts within 0.15 of the goal, or between 0.45 and 0.75 away.
-For offsets spread evenly up to 0.8 radians, both joints do that on about a third of our problems.
+Our offsets are spread evenly up to 0.8 radians, with at least one joint 0.3 or more away. Then both joints do that on about a third of the problems.
 
-If you chose e, you trusted feedback to repair any wrong gain. It does as long as each step makes the error smaller, so up to a gain just below 2. If you chose a, you expected the arm to run away. It hovers instead.
+That's an approximation. It takes every reading as exact and forgets that the joints have limits. Problem by problem it isn't reliable: for the 120 problems here it predicts 32 successes, the run has DRAFT_Q5N, and the two disagree on 26 problems. It gets the size of the number right, and that's what the question asks for.
+
+If you chose e, you trusted feedback to repair any wrong gain. Given enough steps it does, up to a gain just below 2, but these ten steps are already too few at 1.9, where the rule solves 0.81. If you chose a, you expected the arm to run away. It hovers instead.
 
 </details>
 '''
@@ -3238,7 +3216,7 @@ def interval_of(value: float, edges: list[float]) -> str:
 
 
 started = time.perf_counter()
-quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set: the edges below were fixed on pilots with two other problem sets
+quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set, not the problems of Part 3
 quiz_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
 
 
@@ -3251,7 +3229,7 @@ q_base, q_shuffled = quiz_success(model, "receding"), quiz_success(model_shuffle
 q_random = {gain: success_rate(scripted_path(quiz_problems, "random", gain=gain), quiz_problems) for gain in (1.0, 2.0)}
 q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
 q2_value = quiz_success(model, "receding", gain=2.0)
-q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
+q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "receding"), ("B", "open"), ("C", "imagined"))}
 q4_values = {"A": q_base}
 with blob_look(0.2, (0.45, 0.45, 0.45)):
     big_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
@@ -3263,7 +3241,7 @@ q5_value = rule_by_gain[2.0]
 print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
 print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
 print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
-print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
+print(f"Q3: success at gain 1.3, receding horizon (A) / open loop (B) / imagined re-planning (C): {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
 print(f"Q4: planner with the small blob (A) / planner with the large blob (B) / rule with the large blob (C): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
 print(f"Q4 control: planner with the large blob in the goal picture only: {q4_goal_only:.3f}")
 print("Q5: rule at gain 1.0 / 1.3 / 2.0: " + " / ".join(f"{v:.3f}" for v in rule_by_gain.values()))
@@ -3275,16 +3253,16 @@ axes[0].bar(["48 candidates", "8 candidates"], [q_base, q1_value], color=["#6aa6
 axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
 axes[1].bar(["gain 1.0", "gain 2.0"], [q_base, q2_value], color=["#6aa6d8", "#c0392b"])
 axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
-axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
+axes[2].bar(["A: receding", "B: open loop", "C: imagined"], [q3_values[k] for k in "ABC"], color=["#1b6ca8", "#e59866", "#8e44ad"])
 axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
 axes[3].bar(["A: planner,\nsmall", "B: planner,\nlarge", "C: rule,\nlarge"], [q4_values[k] for k in "ABC"], color=["#6aa6d8", "#1b6ca8", "#e59866"])
 axes[3].set(title="Q4: size of the grey blob", ylim=(0, 1.05))
 axes[4].bar([f"gain {gain}" for gain in rule_by_gain], list(rule_by_gain.values()), color=["#f0c9a8", "#f0c9a8", "#e59866"])
-axes[4].set(title="Q5: the rule", ylim=(0, 1.05))
+axes[4].set(title="Q5: the first rule", ylim=(0, 1.05))
 fig.tight_layout()
 plt.show()
-# The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
-EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.05, 0.1, 0.2, 0.5]}
+# The written key must match what these runs produced.
+EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.1, 0.28, 0.5, 0.7], 'Q5': [0.05, 0.15, 0.28, 0.4]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -3311,16 +3289,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">baseline (learned, receding, 4 iterations, 48 candidates): 0.733   shuffled-action predictor: 0.042   random actions: 0.033
-Q1: 8 candidates, 2 elites: 0.550
-Q2: gain 2.0: 0.233   (random actions at gain 2.0: 0.017)
-Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: 0.192 / 0.150 / 0.633
-Q4: planner with the small blob (A) / planner with the large blob (B) / rule with the large blob (C): 0.733 / 0.317 / 1.000
-Q4 control: planner with the large blob in the goal picture only: 0.408
-Q5: rule at gain 1.0 / 1.3 / 2.0: 1.000 / 1.000 / 0.333
-key runs took 262 s
-Peak GPU memory up to here: 4.3 GiB
-The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'B &lt; A &lt; C', 'Q5': 'd'}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_17</pre>
 
 </details>
 '''
@@ -3333,8 +3302,8 @@ The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'B 
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** success at gain 1.0 and gain 2.0. **Q3:** success of the open-loop planner, of re-planning from imagined states, and of the receding-horizon planner at gain 1.3.
-**Q4:** success of the planner with the small and the large grey blob, and of the hand-written rule with the large one. **Q5:** success of the rule at three gains.
+One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** success at gain 1.0 and gain 2.0. **Q3:** success of the receding-horizon planner, of the open-loop planner, and of re-planning from imagined states at gain 1.3.
+**Q4:** success of the planner with the small and the large grey blob, and of the first rule with the large one. **Q5:** success of the first rule at three gains.
 
 </details>
 
@@ -3344,7 +3313,7 @@ One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** s
 - **Q2, a wrong model of the arm:** re-planning absorbs a gain of 1.3, not of 2.0 (0.23).
 - **Q3, where the feedback comes from:** at gain 1.3 a new observation helps (0.63); searching again from imagined states showed no gain over open loop (0.15 and 0.19).
 - **Q4, what each method relies on:** a large grey blob costs the planner more than half of its successes, and the rule doesn't even see it.
-- **Q5, the limits of feedback:** looking again corrects a wrong belief about the arm only if every step makes the error smaller.
+- **Q5, the limits of feedback:** at twice the expected gain, looking again doesn't shrink the error any more. The arm jumps back and forth around the goal.
 '''
 
 
@@ -3559,10 +3528,11 @@ Now put the pieces together. We fit the four probes on training latents (the pen
 
 - the **overlap** of its direction with the Jacobian's span, next to the same overlap for random directions. That's the number to beat: a random direction overlaps a 2-dimensional span by about $\sqrt{2/D}\approx0.011$;
 - the probe's **response to actions**: how much its reading of the *predicted* next latent changes per unit of action, divided by the spread (standard deviation) of the quantity over the test frames, so that radians and picture widths get the same unit.
-  The spread differs between the joints, so the table also says what a *perfect* predictor would score: 0.3 radians divided by the joint's spread, and 0 for the blob;
+  For scale the table adds a **physical reference**: 0.3 radians divided by the joint's spread, and 0 for the blob. That's what a probe that decodes exactly would report if one unit of action turned the predicted joint by exactly 0.3 radians;
 - both numbers again for the shuffled twin, which never learned what an action does.
 
 The overlap says in which direction an action moves the latent, the response says how far.
+Of the two motors, the response takes the one that moves the reading most, and it drops the sign. So it can't tell you whether the *right* motor moved the reading, or the right way: a predictor with its two motors swapped would score the same.
 
 **Make a prediction first:** order the four probes by their response to actions. Where will the blob's two land?
 '''
@@ -3610,20 +3580,20 @@ def probe_table(m: ACPredictor, probes: dict[str, dict]) -> dict[str, dict[str, 
             "overlap": float(overlaps.mean()),
             "overlap_se": float(overlaps.std(ddof=1) / np.sqrt(len(overlaps))),
             "response": float((J @ p["w"]).abs().amax(-1).mean() / p["spread"]),  # the larger of the two action dimensions
-            "perfect": utils.MAX_STEP / p["spread"] if name.startswith("joint") else 0.0,  # what a perfect predictor would give
+            "reference": utils.MAX_STEP / p["spread"] if name.startswith("joint") else 0.0,  # the physical size of the turn
         }
     random_overlaps = np.array([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)])
-    out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan"), "perfect": float("nan")}
+    out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan"), "reference": float("nan")}
     return out
 
 
 probes = fit_probes()
 probe_rows, twin_rows = probe_table(model, probes), probe_table(model_shuffled, probes)
 print(f"{'':<26}{'':>9}{'overlap with the action span':>32}{'response (spreads per unit action)':>42}")
-print(f"{'probe':<26}{'test R2':>9}{'learned':>18}{'twin':>14}{'learned':>18}{'twin':>10}{'perfect':>14}")
+print(f"{'probe':<26}{'test R2':>9}{'learned':>18}{'twin':>14}{'learned':>18}{'twin':>10}{'reference':>14}")
 for name, row in probe_rows.items():
     overlap_text = "%.3f +/- %.3f" % (row["overlap"], row["overlap_se"])
-    print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>18}{twin_rows[name]['overlap']:>14.3f}{row['response']:>18.3f}{twin_rows[name]['response']:>10.3f}{row['perfect']:>14.3f}")
+    print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>18}{twin_rows[name]['overlap']:>14.3f}{row['response']:>18.3f}{twin_rows[name]['response']:>10.3f}{row['reference']:>14.3f}")
 
 
 # ! CELL TYPE: markdown
@@ -3633,13 +3603,7 @@ for name, row in probe_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                       overlap with the action span        response (spreads per unit action)
-probe                       test R2           learned          twin           learned      twin       perfect
-joint 1 (controllable)         1.00   0.059 +/- 0.003         0.008             0.323     0.003         0.495
-joint 2 (controllable)         0.97   0.015 +/- 0.001         0.008             0.179     0.011         0.319
-blob x (nuisance)              0.98   0.009 +/- 0.001         0.008             0.126     0.008         0.000
-blob y (nuisance)              0.98   0.007 +/- 0.001         0.008             0.093     0.011         0.000
-random direction                nan   0.010 +/- 0.000         0.010               nan       nan           nan</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_18</pre>
 
 </details>
 '''
@@ -3656,13 +3620,13 @@ r'''
 
 No: readable isn't the same as controllable.
 
-- **Response, the joints.** Compare each joint with its own ceiling. The shoulder gets 0.32 of a possible 0.50 and the elbow 0.18 of a possible 0.32, so 65% and 56%. The twin gets 0.01 or less.
-- **Response, the blob.** A perfect predictor would score 0, and the twin comes close (0.01). The learned predictor doesn't: 0.13 and 0.09. So its actions do shift the blob's readings a little. One possible reason is that the blob probes also use features that the arm changes. We didn't test that.
+- **Response, the joints.** Compare each joint with its own reference. The shoulder's reading moves by 0.32 where the real turn is 0.50, and the elbow's by 0.18 where it's 0.32, so 65% and 56%. The twin gets 0.01 or less.
+- **Response, the blob.** All four readings respond, the blob's two as well: 0.13 and 0.09, where the reference is 0 and the twin gets 0.01. One possible reason is that the blob probes also use features that the arm changes. We didn't test that.
 - **Overlap.** Compare with a random direction (0.010), not with zero. Joint 1 is about six times that (0.059), joint 2 only slightly above it (0.015), and the two blob directions are at or below it (0.009 and 0.007). The twin gets 0.008 everywhere.
 
-The two measures agree on the order, and neither gives a clean "controllable or not" switch. An overlap of 0.059 is still small: most of what the probe reads lies outside the two directions.
+The two measures agree on the order, and neither gives a clean "controllable or not" switch. An overlap of 0.059 means that the projection of the probe's direction onto the span has 6% of its length. It's a statement about lengths, not about how much of the joint's signal an action can move.
 
-There's a loose end, too. In Part 2, three imagined steps turned the shoulder by 94% of the real turn and the elbow by 44%. Here the joints look much more alike. The probe is linear and looks at the slope of a single step, the lookup at the end of three large ones. We didn't test which of these makes the difference.
+There's a loose end, too. In Part 3, three imagined steps turned the shoulder by 94% of the real turn and the elbow by 44%. Here the joints look much more alike. The probe is linear and looks at the slope of a single step, the lookup at the end of three large ones. We didn't test which of these makes the difference.
 
 </details>
 '''
@@ -3680,8 +3644,7 @@ r'''
 - **One trained predictor.** The search seeds and the paired intervals say nothing about a second training run, so a small difference between planners might not survive one.
 - **A weak elbow we didn't explain.** 28% of the problems fail at 4 CEM rounds, nearly all of them because of joint 2. Either the predictor's half-hearted imagination of the elbow is to blame, or a goal cost that notices it less than the shoulder, or both.
 - **Success is a threshold.** It's read off at one tolerance and one moment. You saw how much the moment matters. Another distribution of goals or a longer episode would move every number.
-
-- **No proof that you need the planner.** The rule wins wherever its author's assumptions hold. We showed that they can fail, not that the planner is the best answer when they do.
+- **No proof that you need the planner.** A rule won in every scene we tried, once its author had seen it fail. We didn't find a scene that only the planner can handle.
 
 ## Further research
 
