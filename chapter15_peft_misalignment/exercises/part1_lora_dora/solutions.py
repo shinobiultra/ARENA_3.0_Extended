@@ -154,7 +154,8 @@ if MAIN:
     for split in ("new", "new words"):
         print(f"{split:9s}  before {frozen[split]:.3f}   one pair", [round(score(m, split), 3) for m in one_pair.values()], "  shuffled labels", [round(score(m, split), 3) for m in control.values()])
     print(f"positive twin minus negative twin, median margin:  before {push(base_model):.1f}   one pair", [round(push(m), 1) for m in one_pair.values()], "  shuffled labels", [round(push(m), 1) for m in control.values()])
-    print(f"both twins get the same answer:  before {same_answer(before):.3f}   one pair", [round(same_answer(utils.margins(m, data["new"])), 3) for m in one_pair.values()], "  shuffled labels", [round(same_answer(utils.margins(m, data["new"])), 3) for m in control.values()])
+    same = {name: [round(same_answer(utils.margins(m, data["new"])), 3) for m in models.values()] for name, models in (("one pair", one_pair), ("shuffled", control))}
+    print(f"both twins get the same answer:  before {same_answer(before):.3f}   one pair", same["one pair"], "  shuffled labels", same["shuffled"])
     first_scores = {"one read-write pair": [score(m) for m in one_pair.values()], "the same, shuffled labels": [score(m) for m in control.values()]}
     utils.plot_scores(first_scores, frozen["new"], "Two trained vectors, on new reviews", controls=("the same, shuffled labels",))
 
@@ -610,19 +611,23 @@ if MAIN:
             return t.cat([out[:, :-3], out[:, -3:] + self.vector], dim=1)
     
     
-    constant = {lr: [] for lr in RATES[:2]}
-    for lr, models in constant.items():
-        for seed in tqdm(SEEDS, desc=f"constant vector, lr {lr:g}", leave=False):
-            model = utils.light_copy(base_model)
-            attention = model.transformer.h[0].attn.attention
-            attention.v_proj = ConstantPush(attention.v_proj)
-            train_adapter(model, data["train"], STEPS, lr=lr, seed=seed)
-            models.append(model)
+    def train_push(seed: int, lr: float, layer: int = 0) -> nn.Module:
+        """A fresh GPT-Neo with one trained constant vector at a block's v_proj."""
+        model = utils.light_copy(base_model)
+        attention = model.transformer.h[layer].attn.attention
+        attention.v_proj = ConstantPush(attention.v_proj)
+        train_adapter(model, data["train"], STEPS, lr=lr, seed=seed)
+        return model
+    
+    
+    constant = {lr: [train_push(seed, lr) for seed in tqdm(SEEDS, desc=f"constant vector, lr {lr:g}", leave=False)] for lr in RATES[:2]}
     runs = {"one read-write pair": list(one_pair.values())} | {f"constant vector, lr {lr:g}": models for lr, models in constant.items()}
     print(f"{'':28s}{'new pairs right':26s}with new words")
     for name, models in runs.items():
         print(f"{name:28s}{str([round(score(m), 3) for m in models]):26s}{[round(score(m, 'new words'), 3) for m in models]}")
     print(f"{'before any training':28s}{frozen['new']:<26.3f}{frozen['new words']:.3f}")
+    arrows = F.normalize(t.stack([utils.home(model, 0, "v_proj").v_proj.vector.detach() for model in constant[RATES[1]]]), dim=1)
+    print("cosines between the three vectors at the larger learning rate:", [round(float(arrows[a] @ arrows[b]), 2) for a, b in ((0, 1), (0, 2), (1, 2))])
 
 # %%
 
@@ -708,10 +713,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz({
     "Q1": Interval("e", points=2),
-    "Q2": Interval("a", points=3),
+    "Q2": Interval("c", points=3),
     "Q3": Ranking("C < A < B"),
     "Q4": Interval("d", points=3),
-    "Q5": Interval("c", points=3),
+    "Q5": Interval("a", points=3),
 })
 quiz.score(my_answers)
 
@@ -721,25 +726,32 @@ if MAIN:
     from bisect import bisect_right
     
     
-    def share_right(model: nn.Module, reviews: dict) -> float:
-        """Share of single reviews with the right sign."""
-        return ((utils.margins(model, reviews) > 0) == reviews["y"].bool()).float().mean().item()
+    def turn_up(model: nn.Module, factor: float) -> nn.Module:
+        """The same model with its one adapter `factor` times as strong. The original stays as it is."""
+        louder = utils.light_copy(model)
+        layer = next(m for m in louder.modules() if isinstance(m, LoRALinear))
+        layer.lora_B = nn.Parameter(factor * layer.lora_B.detach())
+        return louder
     
     
-    double = utils.encode(utils.double_negations(), tokenizer, device)
     rank_4 = [finetune(r=4, layers=(0,), seed=seed) for seed in SEEDS]
     q = {"rank 4": [score(model) for model in rank_4]}
     trained = [utils.home(model, 0, "v_proj").v_proj for model in rank_4]
     print("effective rank of the rank-4 changes:", [round(effective_rank(split_update(lora_delta(m.lora_A, m.lora_B, m.alpha).detach()).size).item(), 1) for m in trained])
-    q["double, frozen"] = [share_right(base_model, double)]
-    q["double, one pair"] = [share_right(one_pair[seed], double) for seed in SEEDS]
+    q["push, block 0"] = [score(model) for model in constant[RATES[1]]]
+    for layer in (4, 8, 11):
+        q[f"push, block {layer}"] = [score(train_push(seed, RATES[1], layer)) for seed in SEEDS]
     places = {"A": ("v_proj", 8), "B": ("out_proj", 0), "C": ("q_proj", 0)}
     for letter, (target, layer) in places.items():
         models = [finetune(r=1, targets=(target,), layers=(layer,), seed=seed) for seed in SEEDS]
         q[f"{letter}: {target}, block {layer}"] = [score(model) for model in models]
         if letter == "C":
             print("C on the reviews it was trained on:", [round(score(model, "train"), 3) for model in models])
-    q["last block"] = [score(finetune(r=1, layers=(11,), seed=seed)) for seed in SEEDS]
+    strengths = (0.5, 1, 1.5, 2)
+    for factor in strengths:
+        models = [turn_up(one_pair[seed], factor) for seed in SEEDS]
+        q[f"strength x {factor:g}"] = [score(model) for model in models]
+    print("at twice the strength, both twins get the same answer in", [round(same_answer(utils.margins(model, data["new"])), 2) for model in models], "of the pairs")
     without = (4, 8, 16)
     q |= {f"without the strongest {k}": [] for k in without}
     for seed in SEEDS:
@@ -747,16 +759,12 @@ if MAIN:
         for k in without:  # the tuned matrix minus its change's k strongest pairs
             utils.set_weights(hybrid, {name: w - add_pieces(strongest[seed][name], slice(k)) for name, w in tuned.items()})
             q[f"without the strongest {k}"].append(score(hybrid))
-    q["double, full fine-tuning"] = []
-    for seed in SEEDS:
-        q["double, full fine-tuning"].append(share_right(full[seed].to(device), double))
-        full[seed].cpu()
     for name, values in q.items():
         print(f"{name:24s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
     
     wide = [0.25, 0.45, 0.65, 0.85]
-    EDGES = {"Q1": [0.50, 0.70, 0.85, 0.96], "Q2": wide, "Q4": wide, "Q5": wide}
-    measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest 8"], "Q5": q["last block"]}
+    EDGES = {"Q1": [0.50, 0.70, 0.85, 0.96], "Q2": [0.50, 0.65, 0.85, 0.93], "Q4": wide, "Q5": wide}
+    measured = {"Q1": q["rank 4"], "Q2": q["push, block 8"], "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
     for name, values in measured.items():
         letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
@@ -766,10 +774,10 @@ if MAIN:
     new_pairs = "share of new pairs right"
     utils.plot_quiz_runs([
         SimpleNamespace(title="Q1. Rank 4 in block 0", ylabel=new_pairs, values={"rank 1": first_scores["one read-write pair"], "rank 4": q["rank 4"]}, edges=EDGES["Q1"]),
-        SimpleNamespace(title='Q2. "never not"', ylabel="share of reviews right", values={"untrained": q["double, frozen"], "one pair": q["double, one pair"]}, edges=EDGES["Q2"]),
+        SimpleNamespace(title="Q2. The same push, later", ylabel=new_pairs, values={f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}, edges=EDGES["Q2"]),
         SimpleNamespace(title="Q3. Other places", ylabel=new_pairs, values={"A: v_proj,\nblock 8": q["A: v_proj, block 8"], "B: out_proj,\nblock 0": q["B: out_proj, block 0"], "C: q_proj,\nblock 0": q["C: q_proj, block 0"]}, edges=[]),
         SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
-        SimpleNamespace(title="Q5. The last block", ylabel=new_pairs, values={"block 0": first_scores["one read-write pair"], "last block": q["last block"]}, edges=EDGES["Q5"]),
+        SimpleNamespace(title="Q5. The adapter's strength", ylabel=new_pairs, values={f"x {factor:g}": q[f"strength x {factor:g}"] for factor in strengths}, edges=EDGES["Q5"]),
     ])
     if t.cuda.is_available():
         print(f"peak GPU memory of the whole notebook: {t.cuda.max_memory_reserved() / 2**30:.1f} GiB")
