@@ -94,12 +94,13 @@ def forgets_the_generator(count, nines, generator):
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
-        (broken(), "Something has to carry"),
+        (broken(), "nothing carries. With `nines=0`"),
         (at_least, "more than 0 nines"),
         (always_the_same_place, "start at any place"),
         (forgets_the_generator, "Pass `generator`"),
         (five_plus_five, "any two digits that carry"),
-        (lambda c, n, g: w51.random_sums(c, g), "Something has to carry"),
+        (lambda c, n, g: w51.random_sums(c, g), "nothing carries"),
+        (lambda c, n, g: w51.carry_chains(c, 0, g), "Just to the right of the nines"),
         (lambda c, n, g: tuple(x[:, :3] for x in w51.carry_chains(c, n, g)), r"\[count, 5\]"),
         (lambda c, n, g: tuple(x + 1 for x in w51.carry_chains(c, n, g)), "one digit"),
         (lambda c, n, g: tuple(x[:1].expand(c, 5) for x in w51.carry_chains(c, n, g)), "any place"),
@@ -259,7 +260,8 @@ def test_the_stuck_network_mixes_up_two_digits():
         for b in range(10):
             looks.setdefault((a % 9, b % 9), []).append(a + b)
     best = sum(max(sums.count(some) for some in sums) for sums in looks.values()) / 100
-    assert f"can get more than {100 * best**5:.0f}% of random sums" in GUIDE
+    assert f"right at most {100 * best:.0f}% of the time" in GUIDE
+    assert f"all five places in at most {100 * best**5:.0f}% of random sums" in GUIDE
 
 
 # The saved results and the guide
@@ -294,6 +296,13 @@ def test_your_chains_never_occur_in_the_extra_training_sums():
 def test_the_guide_quotes_the_first_result(result):
     small, full, more = (result["scores"][kind] for kind in ("sparse 5%", "dense", w51.MORE))
     assert f"get {span(small['random sums'], 1)}%" in GUIDE
+    a, b = w51.tests()["random sums"]
+    missed = ~w51.correct(w51.saved_networks()["sparse 5%"], a, b)
+    short = missed[:, w51.longest_chain(a, b) < 2]
+    assert f"{int(short.sum())} of all {int(missed.sum())} have no long chain" in GUIDE
+    weights = w51.saved_networks()["sparse 5%"]
+    never = sum(made[0].numel() for name, made in weights.items() if name not in w51.MATRICES)
+    assert f"never cut the {never} biases and scales" in GUIDE
     assert f"three nines, they get {span(small['3 nines'])}%" in GUIDE
     assert min(full["3 nines"][:4]) == 1 and round(100 * full["3 nines"][4]) == 74
     assert round(100 * full["random sums"][4], 1) == 99.9
@@ -310,7 +319,7 @@ def test_the_guide_quotes_the_first_result(result):
 
 
 def test_the_guide_quotes_the_twins():
-    found = core.saved("W51_twins")["3 nines"]
+    found = core.saved("W51_twins")
     more, both, small = (found["networks"][kind] for kind in (w51.MORE, w51.BOTH, "sparse 5%"))
     assert found["example"]["24532 + 55461 = 79993"][4] == 80993 and "says 80993" in GUIDE
     assert f"get {span(more['chains'])}% of the chains. How many" in GUIDE
@@ -323,18 +332,41 @@ def test_the_guide_quotes_the_twins():
     assert "gets 98% of random sums and all of the chains" in GUIDE
     assert f"only {span(small['both right'])}% of the pairs, and a coin" in GUIDE
     pairs = sorted(both["both right"], reverse=True)
-    assert len(pairs) == 10 and round(100 * pairs[6], 1) == 98.9
-    assert "Seven of the ten get at least 98.9% of the pairs, and one gets 88%" in GUIDE
+    assert len(pairs) == 10 and round(100 * pairs[6]) == 99
+    assert "Seven of the ten get 99 to 100% of the pairs, and one gets 88%" in GUIDE
     assert [f"{100 * share:.0f}" for share in pairs[7:]] == ["88", "30", "28"]
     weak = [net for net in range(10) if both["both right"][net] < 0.5]
     assert all(abs(both["chains"][net] - both["twins"][net]) < 0.05 for net in range(10))
     assert [f"{100 * both['random sums'][net]:.0f}" for net in weak] == ["90", "95"]
 
 
+def test_we_counted_the_twins_that_were_in_training():
+    chains = w51.tests()["3 nines"]
+    twins = w51.stop_carry(*chains, 3)
+    assert w51.held_out(*chains).all() and not w51.held_out(*twins).all()
+    for with_twins in (False, True):  # no extra sum comes from the fifth that we kept out
+        generator = torch.Generator().manual_seed(0)
+        for step in range(3):
+            a, b = w51.extra_sums(step, 0, 51, with_twins, generator)
+            assert len(a) == 51 and not w51.held_out(a, b).any()
+            passes = w51.longest_chain(a, b) == 2 + step % 3
+            assert passes.all() if not with_twins else 0 < int(passes.sum()) < 51
+    met = core.saved("W51_twins")["met in training"]
+    assert f"had met {min(met['twins'])} to {max(met['twins'])} of our 800 twins" in GUIDE
+    changes = zip(met["pairs"], met["pairs without them"], strict=True)
+    assert max(abs(old - new) for old, new in changes) < 0.002
+    assert "no score changes by more than 0.2 points" in GUIDE
+
+
 def test_the_guide_quotes_the_second_training():
     again = core.saved("W51_again")
     twins = [f"{100 * share:.0f}" for share in again[w51.MORE]["twins"]]
     assert f"then it was {', '.join(twins[:4])} and {twins[4]}% of the twins" in GUIDE
+    both = [*core.saved("W51_twins")["networks"][w51.MORE]["twins"], *again[w51.MORE]["twins"]]
+    assert sum(share < 0.9 for share in both) == 6 and "six of the ten fail" in GUIDE
+    assert round(100 * again["pruned 10%"]["random sums"][w51.STUCK]) == 79
+    assert again["numbers left for 0 and 9"] == [0, 1]
+    assert "nothing for its 0 again, but one number for its 9, and it got 79%" in GUIDE
     assert min(again[w51.MORE]["chains"]) > 0.97
     small = again["sparse 5%"]
     assert f"second training, it was {span(small['both right'])}%" in GUIDE
@@ -350,9 +382,15 @@ def test_the_guide_quotes_the_stuck_network(result):
     assert max(result["scores"]["pruned 5%"]["random sums"]) < 0.002
     found = core.saved("W51_rescue")
     some, chains = found["the 0 keeps 1"]
-    assert span(some, 1) == "98.2 to 98.4" and f"and {span(chains)}% with three nines" in GUIDE
-    others = result["scores"]["pruned 10%"]["3 nines"][:4]
-    assert max(chains) < min(others)  # a little less than the other four
+    assert span(some, 1) == "98.2 to 98.4" and f"With three nines it's {span(chains)}%" in GUIDE
+    others = found["the other four"][1]
+    generator = torch.Generator().manual_seed(0)  # the sums on which we scored the five copies
+    sums = w51.random_sums(4000, generator), w51.carry_chains(800, 3, generator)
+    fresh = [w51.right(w51.saved_networks()["pruned 10%"], *test) for test in sums]
+    for scores, saved in zip(fresh, found["the other four"], strict=True):
+        assert scores[: w51.STUCK] == pytest.approx(saved, abs=2e-3)
+        assert scores[w51.STUCK] < 0.25
+    assert f"and the other four get {span(others)}% of the same sums" in GUIDE
     assert f"got stuck at {span(found['as it was'][0])}%" in GUIDE
     one, three = (sorted(found[f"the 9 keeps {count}"][0])[2] for count in (1, 3))
     assert f"it's {100 * one:.0f}%, and if it keeps three, it's {100 * three:.0f}%" in GUIDE
@@ -368,6 +406,6 @@ def test_the_broken_test_does_what_the_guide_says():
 
 def test_the_output_and_the_figure(result):
     assert "a rule that gives up after one nine" in w51.summary(result)
-    assert "both right" in w51.twin_summary(core.saved("W51_twins")["3 nines"])
+    assert "both right" in w51.twin_summary(core.saved("W51_twins"))
     assert "network 5" in w51.digit_table()
     w51.draw(result)

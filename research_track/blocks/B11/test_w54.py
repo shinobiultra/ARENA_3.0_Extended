@@ -81,6 +81,45 @@ def test_a_crash_does_not_spoil_the_next_try():
     w54.check_heads(w54.without_heads)
 
 
+@pytest.mark.parametrize(
+    "cell",
+    [
+        w54.experiment,
+        w54.look_it_up,
+        w54.check_heads,
+        lambda stopped: w54.loss_drop(w54.drop_along_text, [(5, 5)], stopped),
+    ],
+    ids=["experiment", "look_it_up", "check_heads", "loss_drop"],
+)
+def test_gpt2_is_clean_after_you_stop_a_cell(cell):
+    def stopped(model, tokens, heads, average):
+        """You press stop in your second run, and the hooks of the first are still there."""
+        leaves_hooks(model, tokens, [(5, 5), (6, 9)], average)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        cell(stopped)
+    assert not core.clear_hooks()
+
+
+@pytest.mark.parametrize("ours", ["without_heads", "head_outputs", "induction_scores"])
+def test_our_own_functions_can_be_stopped_too(monkeypatch, ours):
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    model, tokens = core.load()[1], w54.repeated(seed=0)[:1, :20]
+    average, before = w54.average_outputs(length=w54.SHORT), model.config._attn_implementation
+    monkeypatch.setattr(model.transformer.h[7], "forward", stop)
+    runs = {
+        "without_heads": lambda: w54.without_heads(model, tokens, [(5, 5), (8, 1)], average),
+        "head_outputs": lambda: w54.head_outputs(tokens),
+        "induction_scores": w54.induction_scores,
+    }
+    with pytest.raises(KeyboardInterrupt):
+        runs[ours]()
+    assert not core.clear_hooks() and model.config._attn_implementation == before
+
+
 def leaves_hooks(model, tokens, heads, average):
     for layer, head in heads:
 
@@ -135,6 +174,26 @@ def plain_scores_before_the_last(model, tokens, heads, average):
     return scores
 
 
+def forgets_the_layer(model, tokens, heads, average):
+    """Every hook reads `layer` when it runs, and by then the loop has moved on."""
+    hooks, layers = [], {}
+    for layer, head in heads:
+        layers.setdefault(layer, []).append(head)
+    for layer in layers:
+
+        def silence(module, args):
+            outputs = args[0].unflatten(-1, (12, 64)).clone()
+            at = layer  # noqa: B023
+            outputs[:, :, layers[at]] = average[at][: tokens.shape[1], layers[at]]
+            return (outputs.flatten(-2),)
+
+        hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(silence))
+    scores = model(tokens).logits
+    for hook in hooks:
+        hook.remove()
+    return scores
+
+
 def own_average(model, tokens, heads, average):
     average += 1
     return right(model, tokens, heads, average)
@@ -146,6 +205,7 @@ def own_average(model, tokens, heads, average):
         (lambda m, t, h, a: right(m, t, h, a)[:, -1], "at every position"),
         (leaves_hooks, "Remove your hooks"),
         (own_average, "changed `average`"),
+        (forgets_the_layer, "needs its own `layer`"),
         (lambda m, t, h, a: m(t).logits, "Nothing changed"),
         (lambda m, t, h, a: right(m, t, h, 0 * a), "write zeros"),
         (broken(), "same output at every position"),
@@ -185,11 +245,32 @@ def test_check_accepts_a_correct_drop():
         (lambda x: x[:, 40:60].mean().item(), "40 to 59"),
         (lambda x: abs(per_text(x)).mean().item(), "counts like the others"),
         (lambda x: per_text(x).clamp(min=0).mean().item(), "counts like the others"),
+        (lambda x: abs(w54.drop_along_text(x)), "its drop is negative"),
     ],
 )
 def test_check_names_a_wrong_drop(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w54.check_drop(mistake)
+
+
+@pytest.mark.parametrize("some", [[(5, 5), (7, 10), (5, 1), (10, 1), (9, 6)], [[9, 9], [10, 7], [5, 5], [7, 10], [5, 1]]])  # fmt: skip
+def test_you_may_choose_any_five_heads_of_the_first_list(some):
+    w54.check_my_heads(some)
+
+
+@pytest.mark.parametrize(
+    ("some", "message"),
+    [
+        ([(5, 5), (6, 9), (7, 10), (5, 1), (7, 2)], "6.9 and 7.2: on the second list"),
+        ([(5, 5), (7, 10), (5, 1), (10, 1), (5, 5)], "five different heads"),
+        ([(5, 5), (7, 10), (5, 1), (10, 1)], "five different heads"),
+        ([(5, 5), (7, 10), (5, 1), (10, 1), (0, 1)], "from the first list"),
+    ],
+)
+def test_check_names_what_is_wrong_with_your_heads(some, message):
+    with pytest.raises(AssertionError, match=message):
+        w54.check_my_heads(some)
+    assert "w54.check_my_heads(my_heads)" in w54.DROP
 
 
 # Texts, prompts and scores
@@ -239,6 +320,38 @@ def test_random_pairs_hold_their_answer_and_no_rule():
         last_one += reply == rows[-1][1]
     assert abs(last_one / len(asked) - 0.2) < 0.08  # always naming the last answer is chance
     assert w54.random_pairs(5) == asked[:5]
+
+
+def test_two_variants_of_the_random_pairs(heads):
+    """One uses only the four tasks' words. In the other, looking it up and the rule both work."""
+    asked = w54.variants(heads["testing"])
+    assert [len(some) for some in asked.values()] == [240, 240]
+    known = [dict(w54.TASKS[task]) for task in heads["testing"]]
+    words = {word for task in known for pair in task.items() for word in pair}
+    for name, some in asked.items():
+        for number, (prompt, answer) in enumerate(some):
+            *shown, question = prompt.split("\n")
+            rows, word = dict(row.split(": ") for row in shown), question.removesuffix(":")
+            assert (
+                len(rows) == w54.SHOTS
+                and answer == w54.core.tokens(f" {rows[word]}", start=False)[0]
+            )
+            if name == "same words":
+                assert {*rows, *rows.values()} <= words
+            else:
+                assert rows.items() <= known[number // w54.PROMPTS].items()
+
+
+def test_all_16_texts_take_turns_in_the_swap(monkeypatch):
+    used = []
+    monkeypatch.setattr(w54, "head_outputs", lambda some: used.append(some[0]) or stand_in(some))
+    stand_in = lambda some: [torch.zeros(1, some.shape[1], 12, 64)] * 12
+    run = w54.swapped([(5, 5)])
+    for batch in w54.repeated(seed=1)[:, :12].split(4)[:6]:
+        run(batch)
+    few = [row[:12].tolist() for row in w54.texts("average")]
+    assert [few.index(row.tolist()) for row in used] == [*range(16), *range(8)][: len(used)]
+    assert len(used) >= 16
 
 
 def test_text_losses_and_few_shot_agree_with_the_model():
@@ -302,6 +415,18 @@ def test_the_other_sets_cost_about_as_much(heads, more):
     costs = [sum(costs) / len(costs), more["induction"]["cost"], more["task"]["cost"]]
     told = "rises by {:.2f} on average without them, by {:.2f} without the induction heads, and by"
     assert f"{told} {{:.2f}} without the function".format(*costs) in GUIDE
+
+
+def test_the_other_sets_can_be_drawn_again(heads):
+    """The 120 random sets hold all of them. We only need the order of the heads that we saved."""
+    others = [tuple(head) for head in heads["drawn from"]]
+    listed = {*heads["induction"], *heads["task"]}
+    assert len(set(others)) == len(others) == 114 and not listed & set(others)
+    chooser = w54.random.Random(0)
+    tried = [chooser.sample(others, chooser.randint(5, 16)) for _ in range(w54.TRIED)]
+    for name in ("others", "others, unshared"):
+        assert all([tuple(head) for head in some] in tried for _, some in heads[name])
+    assert f"We drew {w54.TRIED} random sets" in GUIDE
 
 
 def test_we_compared_the_heads_on_the_lists(heads, more):
@@ -408,6 +533,12 @@ def test_the_guide_quotes_the_saved_result(more, heads):
     assert f"eight sets of {min(sizes)} to {max(sizes)} heads from neither list" in GUIDE
     assert f"{span('copying')}% of the list and follows {span('few-shot')}% of" in GUIDE
     assert f"far from {percent(first['copying'])} and from {percent(second['few-shot'])}" in GUIDE
+    assert all(one["cost"] < first["cost"] for one in others) and "All eight cost a little" in GUIDE
+    cheap = more["others, unshared"]
+    assert max(one["cost"] for one in [mine, *cheap]) < first["cost"] / 2
+    span = lambda key: w54.spread([100 * one[key] for one in cheap])
+    kept = f"leave {span('copying')}% of the list and {span('few-shot')}% of the examples.)"
+    assert f"Eight cheaper sets that match them {kept}" in GUIDE
     before, after = (row["tasks"]["plural"] for row in (plain, first))
     assert f"fall from {100 * before:.0f} to {percent(after)} without the induction" in GUIDE
     assert sum(one["tasks"]["plural"] < after for one in others) == 2
@@ -434,14 +565,16 @@ def test_the_guide_quotes_the_second_way(more, heads):
     broken = {number for number, share in enumerate(left) if share < 0.5}
     assert broken == set(w54.SPARED) == {0, 3, 4} and "three of the eight other sets break" in GUIDE
     assert [n for n, one in enumerate(others) if [4, 11] in one["heads"]] == [3, 4]
-    assert min(left) == left[0] and f"leaves only {percent(left[0])}" in GUIDE
+    few = [100 * one["few-shot"] for one in swap["others"]]
+    assert sorted(few)[:2] == few[3:5] and sorted(few)[2] > 40
+    assert "two of these also leave only {:.0f} and {:.0f}% of the ex".format(*few[3:5]) in GUIDE
+    assert min(left) == left[0] and f"The third set leaves {percent(left[0])} of the list" in GUIDE
     back = [100 * row["copying"] for row in swap["spared"]]
     assert [(row["set"], row["heads"]) for row in swap["spared"]] == [
         (number, w54.label(given)) for number, some in w54.SPARED.items() for given in some
     ]
-    assert "repeats {:.0f} and {:.0f}% again".format(*back[:2]) in GUIDE
-    assert f"give those back, it's only {back[2]:.0f}%. Give back 0.9 instead" in GUIDE
-    assert "and it's {:.0f}%. With all four, it's {:.0f}%".format(*back[3:]) in GUIDE
+    assert "repeats {:.0f} and {:.0f}% of the list again".format(*back[:2]) in GUIDE
+    assert f"with those back it's {back[2]:.0f}%. With only 0.9 back it's {back[3]:.0f}%" in GUIDE
     assert all([*head] in others[0]["heads"] for head in w54.SPARED[0][-1])
 
 
@@ -459,19 +592,22 @@ def test_4_11_and_three_more_heads_often_look_at_the_previous_word():
 
 def test_the_guide_quotes_the_random_pairs(more):
     average, swap = more["looked up"]["average"], more["looked up"]["swap"]
-    full, first, second = (percent(average[name]) for name in ("nothing", *w54.SILENCED))
+    three = ("nothing", *w54.SILENCED)
+    full, first, second = (percent(average[name]) for name in three)
+    assert f"We used {w54.PAIRS} prompts, three times as many as you" in GUIDE
     assert (
         f"GPT-2 finds {full} of the answers. Without the five induction heads it's {first}" in GUIDE
     )
     assert f"Without the five function-vector heads it's {second}, so it loses nothing" in GUIDE
     both = [percent(swap[name]) for name in w54.SILENCED]
     assert "(By swap, it's {} and {}.)".format(*both) in GUIDE
+    same, two = ([f"{100 * more['looked up'][way][name]:.0f}" for name in three]
+                 for way in ("same words", "two ways"))  # fmt: skip
+    assert "{}% with all heads, and {} and {}% without either five.".format(*same) in GUIDE
+    assert two[1] == two[2] and f"it's {two[0]}%, and {two[1]}% without either five." in GUIDE
     low = sorted(range(w54.SETS), key=average["others"].__getitem__)[:3]
     assert sorted(low) == [0, 3, 4] and sorted(average["others"])[3] > 0.35
-    assert (
-        f"end at {w54.spread([100 * average['others'][n] for n in low]).replace('to', 'or')}%"
-        in GUIDE
-    )
+    assert f"end at {w54.spread([100 * average['others'][n] for n in low])}%, too" in GUIDE
     back = more["looked up"]["with 4.11 again"]
     assert "GPT-2 finds {:.0f} and {:.0f}% again.".format(*(100 * back[n] for n in "34")) in GUIDE
 
@@ -482,8 +618,9 @@ def test_the_cliff_in_the_figure(more, heads):
     falls = [before - after for before, after in itertools.pairwise(steps)]
     assert falls.index(max(falls)) == 3 and heads["induction"][3] == (5, 1)
     assert len(some) == 31 and some[w54.label(heads["induction"][:4])] == pytest.approx(steps[4])
-    assert f"GPT-2 still repeats {percent(some['5.5 6.9 7.10 7.2'])} of the list" in GUIDE
-    assert f"with only 5.5 and 6.9, and it's {percent(some['5.5 6.9 5.1'])}." in GUIDE
+    assert f"Silence only 5.1, and GPT-2 still repeats {percent(some['5.1'])} of the list" in GUIDE
+    assert f"the other four and keep 5.1, and it's {percent(some['5.5 6.9 7.10 7.2'])}" in GUIDE
+    assert f"together with 5.5 and 6.9, and it's {percent(some['5.5 6.9 5.1'])}." in GUIDE
     run = w54.silent([(5, 5), (6, 9), (5, 1)], w54.average_outputs(length=w54.SHORT))
     assert w54.copying(run) == pytest.approx(some["5.5 6.9 5.1"], abs=0.01)
 
@@ -524,7 +661,10 @@ def test_the_guide_quotes_the_loss_drop(more):
 
     rise = lambda row: f"{row['loss'] - plain['loss']:.2f}"
     whole = f"{plain['drop']:.2f}"
-    assert f"GPT-2's loss falls by {whole} between the two places" in GUIDE
+    here = core.saved("W54_drop")["nothing"]["drop"]
+    assert (
+        f"loss falls by {whole} between the two places on our 512 texts, and by {here:.2f}" in GUIDE
+    )
     five, theirs = split(more["induction"]), split(swap["induction"], w54.BLOCK)
     assert f"**{five[0]} or {theirs[0]}: it depends on how you silence them.**" in GUIDE
     assert f"By average, {five[0]} of the {whole} is gone without the five induct" in GUIDE
@@ -532,9 +672,9 @@ def test_the_guide_quotes_the_loss_drop(more):
 
     # The control set that takes the most, both ways
     *rest, top = sorted(more["others"], key=lambda row: -row["drop"])
-    assert "one of the eight other sets comes close, with {} {}.".format(*split(top)) in GUIDE
+    assert "one of the eight other sets takes {} {}, nearly as".format(*split(top)) in GUIDE
     assert all(float(split(row)[0]) < 0.1 for row in rest)
-    assert len(more["others"]) == len(swap["others"]) == 8 and "By swap, none does." in GUIDE
+    assert len(more["others"]) == len(swap["others"]) == 8
     assert [row["heads"] for row in swap["others"]] == [row["heads"] for row in more["others"]]
     close = min(swap["others"], key=lambda row: row["drop"])
     assert "The closest takes {} {}, and it costs".format(*split(close, w54.BLOCK)) in GUIDE
@@ -547,20 +687,29 @@ def test_the_guide_quotes_the_loss_drop(more):
     assert "only {} is gone by average {}, and".format(*split(mine)) in GUIDE
     assert f"and {split(too, w54.BLOCK)[0]} by swap." in GUIDE
 
-    # Head 0.1, for the careful reader
+    cheap = max(float(split(row)[0]) for row in more["others, unshared"])
+    assert (
+        f"take {split(mine)[0]}, and eight cheaper sets that match them take at most {cheap}."
+        in GUIDE
+    )
+
+    # Head 0.1
     assert more["one more"]["heads"] == [list(w54.ONE_MORE)] and list(w54.ONE_MORE) in top["heads"]
     without = more["close set without 0.1"]
     assert sorted([*without["heads"], list(w54.ONE_MORE)]) == sorted(top["heads"])
-    assert f"By average, 0.1 takes {gone(more, more['one more'])} on its own" in GUIDE
-    assert f"without it the close set takes only {gone(more, without)}." in GUIDE
-    assert f"By swap, 0.1 takes {gone(more, swap['one more'])}." in GUIDE
-    assert f"current word, {gone(more, more['one more, own word only'])} is gone" in GUIDE
+    alone = gone(more, more["one more"])
+    assert float(alone) > float(five[0]) and f"neither list, 0.1, takes {alone} on its own" in GUIDE
+    assert f"without that head it takes only {gone(more, without)}." in GUIDE
+    assert f"By swap, 0.1 takes {gone(more, swap['one more'])}, and none of the eight" in GUIDE
+    single = gone(more, more["one more, own word only"])
+    assert f"if it only sees the current one, just {single} is gone" in GUIDE
 
     # Averages over 256 texts instead of 16
     many = more["256 texts"]
     assert many["close set"]["heads"] == top["heads"]
     amounts = [split(row)[0] for row in (many["induction"], many["close set"], top)]
-    assert "the five still take {}, the close set takes {} instead of {}".format(*amounts) in GUIDE
+    kept = "the five still take {}, the set with 0.1 takes {} instead of {}".format(*amounts)
+    assert kept in GUIDE
     left = [percent(row["induction, unshared"]["copying"]) for row in (more, many)]
     assert "the {} of the list from the first part becomes {}.".format(*left) in GUIDE
 
@@ -576,10 +725,11 @@ def test_the_figure_and_the_tables(found, heads):
     figure = w54.draw(core.saved("W54"))
     assert [len(axis.lines) for axis in figure.axes] == [3, 3]  # two curves and a separator
     text = w54.summary(found)
-    for name in ("5 function-vector heads", "5 that are only on the induction list", "8 sets of"):
+    for name in ("5 function-vector heads", "5 that are only on the induction list", "8 sets of",
+                 "8 cheaper sets of"):  # fmt: skip
         assert text.count(name) == 1
-    saved = core.saved("W54_drop")
-    assert "yours: 5.5 7.10 5.1 10.1 9.6" in w54.drop_summary(saved)
-    assert "second list" not in w54.drop_summary(saved)
-    unchanged = saved | {"yours": saved["yours"] | {"heads": heads["induction"][:5]}}
-    assert "(6.9 and 7.2: on the second list, too)" in w54.drop_summary(unchanged)
+    table = w54.drop_summary(core.saved("W54_drop"))
+    assert "yours: 5.5 7.10 5.1 10.1 9.6" in table and "with your function" in table
+    assert table.count("ours: 5.5 7.10 5.1 10.1 9.6") == 3  # yours, ours by average, ours by swap
+    assert table.count("head 0.1 alone, on neither list") == 2
+    assert table.count("of 8 cheaper sets takes") == 1 and table.count("of 8 other sets takes") == 2

@@ -78,6 +78,31 @@ def test_a_crash_does_not_spoil_the_next_try():
     w52.check(w52.patch_together)
 
 
+@pytest.mark.parametrize(
+    "cell", [w52.experiment, w52.by_word, w52.at_to, w52.check], ids=lambda cell: cell.__name__
+)
+def test_gpt2_is_clean_after_you_stop_a_cell(cell):
+    def stopped(model, tokens, donor, cells):
+        """You press stop in your second run, and the hooks of the first are still there."""
+        broken()(model, tokens, donor, [(5, 4, 1)])
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        cell(stopped)
+    assert not core.clear_hooks()
+
+
+def test_our_own_function_can_be_stopped_too(monkeypatch):
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    data = w52.sentences()
+    monkeypatch.setattr(core.load()[1].transformer.h[7], "forward", stop)
+    with pytest.raises(KeyboardInterrupt):
+        w52.patch_together(core.load()[1], data.tokens, data.donor, [(5, 4, 1), (8, 5, 2)])
+    assert not core.clear_hooks()
+
+
 def late_binding(model, tokens, donor, cells):
     hooks = []
     for layer, head, position in cells:

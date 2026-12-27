@@ -7,7 +7,7 @@ import json
 import random
 from collections.abc import Callable, Sequence
 from functools import cache
-from itertools import combinations
+from itertools import combinations, cycle
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -25,7 +25,7 @@ DATASET_FILE = "data/train-00000-of-00001-4746b8785c874cc7.parquet"
 LENGTH = 512  # tokens per text
 SHORT = 128  # more than any random list or prompt with examples has
 SHOTS, PROMPTS = 5, 60
-PAIRS = 160  # prompts with random pairs
+PAIRS = 480  # prompts with random pairs. You run the first 160 of them.
 REMOVED = 5  # heads we silence
 SILENCED = {"induction": "5 induction heads", "task": "5 function-vector heads"}
 ONE_HEAD, ONE_MORE = (0, 5), (0, 1)  # they're on neither list
@@ -106,16 +106,16 @@ def without_heads(
     `average[layer, position, head]`. The result has shape `[text, position, vocabulary]`.
     """
     hooks = []
-    for layer in {layer for layer, _ in heads}:
-        chosen = [head for at, head in heads if at == layer]
-
-        def silence(module, args, layer=layer, chosen=chosen):
-            outputs = args[0].unflatten(-1, (12, 64)).clone()
-            outputs[:, :, chosen] = average[layer][: tokens.shape[1], chosen]
-            return (outputs.flatten(-2),)
-
-        hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(silence))
     try:
+        for layer in {layer for layer, _ in heads}:
+            chosen = [head for at, head in heads if at == layer]
+
+            def silence(module, args, layer=layer, chosen=chosen):
+                outputs = args[0].unflatten(-1, (12, 64)).clone()
+                outputs[:, :, chosen] = average[layer][: tokens.shape[1], chosen]
+                return (outputs.flatten(-2),)
+
+            hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(silence))
         return model(tokens).logits
     finally:
         for hook in hooks:
@@ -197,19 +197,26 @@ def prompts(
     return made
 
 
-def random_pairs(count: int, seed: int = 1) -> list[tuple[str, int]]:
+def random_pairs(count: int, tasks: Sequence[str] = tuple(TASKS)) -> list[tuple[str, int]]:
     """The same format without a rule: five random pairs of words, and one of the five again.
 
     Whoever repeats one of the five answers at random is right in 20% of the cases.
     """
-    chooser, made = random.Random(f"pairs {seed}"), []
-    every = sorted({word for task in TASKS.values() for pair in task for word in pair})
+    chooser, made = random.Random("pairs 1"), []
+    every = sorted({word for task in tasks for pair in TASKS[task] for word in pair})
     words = [word for word in every if len(core.tokens(f" {word}", start=False)) == 1]
     for _ in range(count):
         some = chooser.sample(words, 2 * SHOTS)
         shown = list(zip(some[::2], some[1::2], strict=True))
         made.append(ask(shown, *chooser.choice(shown)))
     return made
+
+
+def two_ways(task: str, count: int) -> list[tuple[str, int]]:
+    """Five examples of a rule, and one of the five again. You can look it up or use the rule."""
+    chooser = random.Random(f"again {task}")
+    shown = [chooser.sample(TASKS[task], SHOTS) for _ in range(count)]
+    return [ask(some, *chooser.choice(some)) for some in shown]
 
 
 def batches(asked: Sequence[tuple[str, int]], size: int, device):
@@ -293,9 +300,17 @@ def abilities(
     return found
 
 
-def looked_up(run: Callable[[Tensor], Tensor]) -> float:
+def looked_up(run: Callable[[Tensor], Tensor], count: int = PAIRS) -> float:
     """The same format without a rule. Only looking back at the examples helps."""
-    return few_shot(run, random_pairs(PAIRS))
+    return few_shot(run, random_pairs(count))
+
+
+def variants(testing: Sequence[str]) -> dict[str, list[tuple[str, int]]]:
+    """Two more kinds of prompts with a repeated word, made from the words of the four tasks."""
+    return {
+        "same words": random_pairs(len(testing) * PROMPTS, testing),
+        "two ways": [asked for task in testing for asked in two_ways(task, PROMPTS)],
+    }
 
 
 @cache
@@ -328,15 +343,18 @@ def drops(losses: Tensor, drop_along_text: Callable[[Tensor], float]) -> dict:
 def head_outputs(tokens: Tensor) -> list[Tensor]:
     """What every head writes, as `[text, position, head, 64]` per layer."""
     _, model = core.load()
-    outputs = []
+    outputs, hooks = [], []
 
     def keep(module, args):
         outputs.append(args[0].unflatten(-1, (model.config.n_head, -1)))
 
-    hooks = [b.attn.c_proj.register_forward_pre_hook(keep) for b in model.transformer.h]
-    model.transformer(tokens)
-    for hook in hooks:
-        hook.remove()
+    try:
+        for block in model.transformer.h:
+            hooks.append(block.attn.c_proj.register_forward_pre_hook(keep))
+        model.transformer(tokens)
+    finally:
+        for hook in hooks:
+            hook.remove()
     return outputs
 
 
@@ -366,17 +384,20 @@ def induction_scores() -> Tensor:
     _, model = core.load()
     device, before = next(model.parameters()).device, model.config._attn_implementation
     tokens = repeated(seed=0).to(device)
-    model.set_attn_implementation("eager")
     scores = 0
-    for some in tokens.split(8):
-        patterns = model.transformer(some, output_attentions=True).attentions
-        # from every token of the second round but the last, which has no next word
-        looks = [p.float().diagonal(-49, 2, 3)[:, :, 2:51].mean((0, 2)) for p in patterns]
-        scores = scores + torch.stack(looks) / 4
-    model.set_attn_implementation(before)
+    try:
+        model.set_attn_implementation("eager")
+        for some in tokens.split(8):
+            patterns = model.transformer(some, output_attentions=True).attentions
+            # from every token of the second round but the last, which has no next word
+            looks = [p.float().diagonal(-49, 2, 3)[:, :, 2:51].mean((0, 2)) for p in patterns]
+            scores = scores + torch.stack(looks) / 4
+    finally:
+        model.set_attn_implementation(before)
     return scores.cpu()
 
 
+@core.cleans_up
 @torch.no_grad()
 def task_scores(tasks: Sequence[str]) -> Tensor:
     """How much does one head's output help a prompt whose examples are wrong?
@@ -429,17 +450,18 @@ def silent(
 def swapped(heads: Sequence[Head]) -> Callable[[Tensor], Tensor]:
     """The second way: a silenced head writes what it wrote at this position in another text.
 
-    Our 512 texts stand in a circle, and each one gets the outputs from the next.
+    Our 512 texts stand in a circle, and each one gets the outputs from the next. For lists and
+    prompts, the 16 texts behind the average take turns.
     """
     _, model = core.load()
     device, many, few = next(model.parameters()).device, texts("more"), texts("average")
-    place = {tuple(row): i for i, row in enumerate(many.tolist())}
+    place, turns = {tuple(row): i for i, row in enumerate(many.tolist())}, cycle(few)
 
     def run(tokens: Tensor) -> Tensor:
         scores = []
-        for i, row in enumerate(tokens):
+        for row in tokens:
             own = place.get(tuple(row.tolist()))
-            other = few[i % len(few), : len(row)] if own is None else many[(own + 1) % len(many)]
+            other = next(turns)[: len(row)] if own is None else many[(own + 1) % len(many)]
             written = torch.stack([one[0] for one in head_outputs(other[None].to(device))])
             scores.append(without_heads(model, row[None], heads, written))
         return torch.cat(scores)
@@ -473,8 +495,9 @@ def choose() -> dict:
     induction, task = induction_scores(), task_scores(choosing)
     chosen = {"induction": ranked(induction)[:10], "task": ranked(task)[:10]}
     print(chosen, flush=True)
-    listed = {*ranked(induction)[:20], *ranked(task)[:20]}
-    others = [head for head in ranked(induction) if head not in listed]
+    # The heads on neither list, not even as number 20, in the order in which we drew from them.
+    # It comes from an earlier version of the first ranking, and another order gives other sets.
+    others = [tuple(head) for head in core.saved("W54_heads")["drawn from"]]
     chooser, tried = random.Random(0), []
     for _ in range(TRIED):
         heads = chooser.sample(others, chooser.randint(5, 16))
@@ -497,6 +520,7 @@ def choose() -> dict:
         "testing": testing,
         "no examples": bare,
         "exchanged answers": wrong,
+        "drawn from": others,
         **chosen,
     }
 
@@ -577,6 +601,11 @@ def compare(chosen: dict) -> dict:
         str(number): looked_up(silent([h for h in sets[number] if h != (4, 11)], average))
         for number in (3, 4)
     }
+    for name, asked in variants(chosen["testing"]).items():
+        found["looked up"][name] = {
+            kind: few_shot(silent(heads, average), asked)
+            for kind, heads in ({"nothing": []} | five).items()
+        }
     return found
 
 
@@ -602,6 +631,7 @@ def saved_heads() -> dict:
 # The experiments
 
 
+@core.cleans_up
 def look() -> str:
     """Two things that GPT-2 can only know from its input."""
     tokenizer, model = core.load()
@@ -622,6 +652,7 @@ def look() -> str:
     return "\n".join(lines)
 
 
+@core.cleans_up
 def experiment(without_heads: Callable[..., Tensor] = without_heads) -> dict:
     """Silence five heads of either kind. Can GPT-2 still copy, and still follow examples?"""
     chosen, average = saved_heads(), average_outputs(length=SHORT)
@@ -634,6 +665,7 @@ def experiment(without_heads: Callable[..., Tensor] = without_heads) -> dict:
     return found
 
 
+@core.cleans_up
 def loss_drop(
     drop_along_text: Callable[[Tensor], float] = drop_along_text,
     my_heads: Sequence[Head] | None = None,
@@ -648,23 +680,28 @@ def loss_drop(
     return {name: {"heads": heads[name], **drops(losses[name], drop_along_text)} for name in losses}
 
 
-def look_it_up(without_heads: Callable[..., Tensor] = without_heads) -> str:
-    """Five random pairs, and then one of the five words again."""
+@core.cleans_up
+def look_it_up(without_heads: Callable[..., Tensor] = without_heads, count: int = 160) -> str:
+    """Five random pairs, and then one of the five words again. We ran three times as many."""
     chosen, average = saved_heads(), average_outputs(length=SHORT)
-    more, asked = core.saved("W54_compare"), random_pairs(PAIRS)
-    lines = [asked[0][0], "", f"{'Right, in %':<34}{'random pairs':>14}{'a rule':>10}"]
+    more = core.saved("W54_compare")
+    lines = [random_pairs(1)[0][0], ""]
+    lines.append(f"{'Right, in %':<26}{'random pairs':>21}{'both':>12}{'a rule':>12}")
+    lines.append(f"{'':<26}{f'your {count}':>10}{f'our {PAIRS}':>11}{'our 240':>12}{'our 240':>12}")
     for name, heads in {"nothing": [], **{k: chosen[k][:REMOVED] for k in SILENCED}}.items():
-        found = few_shot(silent(heads, average, without_heads), asked)
-        title, rule = SILENCED.get(name, "nothing silenced"), more[name]["few-shot"]
-        lines.append(f"{title:<34}{100 * found:>14.0f}{100 * rule:>10.0f}")
-    cells = [
+        yours = looked_up(silent(heads, average, without_heads), count)
+        ours = [more["looked up"][way][name] for way in ("average", "two ways")]
+        shares = zip((yours, *ours, more[name]["few-shot"]), (10, 11, 12, 12), strict=True)
+        cells = "".join(f"{100 * share:>{width}.0f}" for share, width in shares)
+        lines.append(f"{SILENCED.get(name, 'nothing silenced'):<26}{cells}")
+    pairs, rule = (
         spread([100 * share for share in shares])
         for shares in (
             more["looked up"]["average"]["others"],
             [one["few-shot"] for one in more["others"]],
         )
-    ]
-    lines.append(f"{f'{SETS} sets of other heads (saved)':<34}{cells[0]:>14}{cells[1]:>10}")
+    )
+    lines.append(f"{f'{SETS} sets of other heads':<26}{pairs:>21}{'':>12}{rule:>12}")
     return "\n".join(lines)
 
 
@@ -701,10 +738,11 @@ def summary(result: dict) -> str:
     for name, title in SILENCED.items():
         row(title, [result[name]])
     lines += ["", "From our runs"]
+    row(f"{SETS} sets of 12 to 16 other heads", more["others"])
     for name, title in SILENCED.items():
         kind = title.removeprefix("5 ").removesuffix(" heads")
         row(f"5 that are only on the {kind} list", [more[f"{name}, unshared"]])
-    row(f"{SETS} sets of 12 to 16 other heads", more["others"])
+    row(f"{SETS} cheaper sets of other heads", more["others, unshared"])
     bare, wrong = (
         sum(chosen[name].values()) / len(chosen["testing"])
         for name in ("no examples", "exchanged answers")
@@ -718,7 +756,7 @@ def summary(result: dict) -> str:
             f"On ordinary text, the loss rises by {costs[0]} without the induction heads, "
             f"by {costs[1]} without the"
         ),
-        f"function-vector heads, and by {costs[2]} without the other sets.",
+        f"function-vector heads, and by {costs[2]} without the sets of 12 to 16.",
     ]
     return "\n".join(lines)
 
@@ -738,33 +776,36 @@ def drop_summary(result: dict) -> str:
             cells += f"{rows[key]['loss'] - rows['nothing']['loss']:>16.2f}"
         lines.append(cells)
 
-    def most(rows: dict, block: int = 1) -> None:
+    def most(rows: dict, sets: str = "others", block: int = 1) -> None:
         """Of the other sets, only the one that takes the most."""
-        top = min(rows["others"], key=lambda one: one["drop"])
-        row(f"the most that one of {SETS} other sets takes", {**rows, "top": top}, "top", block)
+        kind = "other" if sets == "others" else "cheaper"
+        top = min(rows[sets], key=lambda one: one["drop"])
+        row(f"the most that one of {SETS} {kind} sets takes", {**rows, "top": top}, "top", block)
 
-    title(f"Your {len(result['nothing']['drops'])} texts, by average")
+    ours = f"ours: {label(more['induction, unshared']['heads'])}"
+    single = f"head {label([ONE_MORE])} alone, on neither list"
+    title(f"Your {len(result['nothing']['drops'])} texts, with your function")
     row("nothing silenced (saved)", result, "nothing")
     row(f"{SILENCED['induction']} (saved)", result, "induction")
     mine = [tuple(head) for head in result["yours"]["heads"]]
     row(f"yours: {label(mine) if len(mine) < 8 else f'{len(mine)} heads'}", result, "yours")
-    if shared := [head for head in mine if head in saved_heads()["task"]]:
-        lines.append(
-            f"  ({' and '.join(label([head]) for head in shared)}: on the second list, too)"
-        )
     lines.append("")
     title("Our 512 other texts, by average")
     row("nothing silenced", more, "nothing")
     row(SILENCED["induction"], more, "induction")
-    row(f"ours: {label(more['induction, unshared']['heads'])}", more, "induction, unshared")
-    row(SILENCED["task"], more, "task")
     most(more)
+    row(single, more, "one more")
+    row(ours, more, "induction, unshared")
+    most(more, "others, unshared")
+    row(SILENCED["task"], more, "task")
     lines.append("")
     title("Our 512 other texts, by swap")
     second = {"nothing": more["nothing"], **more["swap"]}
     row(SILENCED["induction"], second, "induction", BLOCK)
+    most(second, block=BLOCK)
+    row(single, second, "one more", BLOCK)
+    row(ours, second, "induction, unshared", BLOCK)
     row(SILENCED["task"], second, "task", BLOCK)
-    most(second, BLOCK)
     return "\n".join(lines)
 
 
@@ -804,8 +845,8 @@ def draw(result: dict) -> Figure:
 # Check your functions
 
 
+@core.cleans_up
 def check_heads(without_heads: Callable[..., Tensor]) -> None:
-    core.clear_hooks()  # an earlier attempt may have crashed
     _, model = core.load()
     tokens = torch.tensor([core.tokens("The cat sat on the mat and the dog"),
                            core.tokens("One two three four five six seven eight nine")])  # fmt: skip
@@ -844,9 +885,20 @@ def check_heads(without_heads: Callable[..., Tensor]) -> None:
         assert not alike(wanted(some, average, everywhere)), (
             "Some heads on the list still speak. Silence all of them in the same run."
         )
-    rule = "At position p, every head on the list writes `average[layer, p, head]`."
-    assert_close(answer, wanted(heads, average, everywhere), atol=5e-3, rtol=1e-3,
-                 msg=f"{rule} Nothing else changes.")  # fmt: skip
+    if not torch.allclose(answer, wanted(heads, average, everywhere), atol=5e-3, rtol=1e-3):
+        parts = [heads[:1], heads[1:3], heads[3:]]  # the same heads, one layer at a time
+        assert not all(
+            torch.allclose(without_heads(model, tokens, some, average),
+                           wanted(some, average, everywhere), atol=5e-3, rtol=1e-3)
+            for some in parts
+        ), (
+            "It works for heads of one layer, but not for several layers at once. A hook that you "
+            "define in a loop needs its own `layer`, for example as a default argument."
+        )  # fmt: skip
+        raise AssertionError(
+            "At position p, every head on the list writes `average[layer, p, head]`. Nothing else "
+            "changes."
+        )
     print("without_heads passes all checks.")
 
 
@@ -864,7 +916,18 @@ def check_drop(drop_along_text: Callable[[Tensor], float]) -> None:
     assert near(right), (
         "Take the average loss at positions 40 to 59, minus the average from 480 to the end."
     )
+    assert abs(drop_along_text(losses[2:]) - gaps[2].item()) < 1e-2, (
+        "In this text the loss rises, so its drop is negative. Don't take its size."
+    )
     print("drop_along_text passes all checks.")
+
+
+def check_my_heads(my_heads: Sequence[Head]) -> None:
+    mine, chosen = [tuple(head) for head in my_heads], saved_heads()
+    assert len(mine) == len(set(mine)) == REMOVED, "Choose five different heads."
+    shared = [head for head in mine if head in chosen["task"]]
+    assert not shared, f"{' and '.join(label([head]) for head in shared)}: on the second list, too."
+    assert set(mine) <= set(chosen["induction"]), "Take your heads from the first list."
 
 
 BROKEN = """
@@ -876,9 +939,10 @@ BROKEN_RUN = """
 print(w54.drop_summary(w54.loss_drop(drop_along_text, [(0, 5)], same_everywhere)))
 """
 DROP = """
-w54.check_drop(drop_along_text)
-
 my_heads = [(5, 5), (6, 9), (7, 10), (5, 1), (7, 2)]  # replace the heads that are on both lists
+
+w54.check_drop(drop_along_text)
+w54.check_my_heads(my_heads)
 print(w54.drop_summary(w54.loss_drop(drop_along_text, my_heads, without_heads)))
 """
 STEPS = [

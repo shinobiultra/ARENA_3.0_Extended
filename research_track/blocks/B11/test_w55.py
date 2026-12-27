@@ -303,6 +303,40 @@ def test_a_crash_does_not_spoil_the_next_try(gpt2):
     w55.check_rebuild(w55.rebuild)
 
 
+@pytest.mark.parametrize("cell", [w55.check_rebuild, w55.first_try], ids=["check", "first_try"])
+def test_gpt2_is_clean_after_you_stop_a_cell(gpt2, cell):
+    def stopped(tokenizer, model, countries):
+        """You press stop while your hook is on GPT-2."""
+        model.transformer.h[1].register_forward_pre_hook(lambda _, args: None)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        cell(stopped)
+    assert not core.clear_hooks()
+
+
+def test_our_own_function_can_be_stopped_too(gpt2, monkeypatch):
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    model = core.load()[1]
+    states = model(torch.tensor([core.tokens("Japan")]), output_hidden_states=True)
+    monkeypatch.setattr(model.lm_head, "forward", stop)
+    monkeypatch.setattr(model.transformer.h[1], "forward", stop)
+    with pytest.raises(KeyboardInterrupt):
+        w55.replay(core.tokens("Japan is"), 1, 0, states.hidden_states[4][0, -1])
+    assert not core.clear_hooks()
+
+
+def test_check_gives_your_function_a_list_of_its_own(gpt2):
+    def sorts_in_place(tokenizer, model, countries):
+        countries.sort()
+        return lab(start=True)(tokenizer, model, countries)
+
+    with pytest.raises(AssertionError, match="Return them in the order of"):
+        w55.check_rebuild(sorts_in_place)
+
+
 @pytest.mark.parametrize(
     "answer",
     [w55.swap_average, lambda states, normal: states + (normal.mean(0) - states.mean(0))],
@@ -429,6 +463,16 @@ def test_the_guide_reports_the_agents():
     assert told == {
         n: (rate(agent["first"]), rate(agent["published"])) for n, agent in enumerate(agents, 1)
     }
+    rows = dict(re.findall(r"(?m)^\| ([\d and]+) \| \d+% \| (.*) \| \d+% \|$", GUIDE))
+    different = {int(n): text for some, text in rows.items() for n in some.split(" and ")}
+    for n, agent in enumerate(agents, 1):
+        token, space, kept, put_in, before_prompt, _ = agent["decisions"]
+        assert token == before_prompt == ("neither start token" in different[n])
+        assert space == ("no space" in different[n])
+        assert kept == put_in == ("counted layers from 0" in different[n])
+        assert ("nothing" in different[n]) == (not any(agent["decisions"]))
+    whole = [n for n, agent in enumerate(agents, 1) if agent["decisions"][5]]
+    assert whole == [2, 5, 6, 8] and "Agents 2, 5, 6 and 8 also took the first whole" in GUIDE
 
 
 def test_the_guide_quotes_the_saved_result(result):

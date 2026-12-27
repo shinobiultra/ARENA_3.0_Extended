@@ -50,17 +50,17 @@ def patch_together(
     The result has shape `[sentence, vocabulary]`.
     """
     hooks = []
-    for layer in {layer for layer, _, _ in cells}:
-        chosen = [(head, position) for at, head, position in cells if at == layer]
-
-        def swap(module, args, layer=layer, chosen=chosen):
-            outputs = args[0].unflatten(-1, (12, 64)).clone()
-            for head, position in chosen:
-                outputs[:, position, head] = donor[layer][:, position, head]
-            return (outputs.flatten(-2),)
-
-        hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(swap))
     try:
+        for layer in {layer for layer, _, _ in cells}:
+            chosen = [(head, position) for at, head, position in cells if at == layer]
+
+            def swap(module, args, layer=layer, chosen=chosen):
+                outputs = args[0].unflatten(-1, (12, 64)).clone()
+                for head, position in chosen:
+                    outputs[:, position, head] = donor[layer][:, position, head]
+                return (outputs.flatten(-2),)
+
+            hooks.append(model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(swap))
         return model(tokens).logits[:, -1]
     finally:
         for hook in hooks:
@@ -113,16 +113,18 @@ class Sentences:
 
     @torch.no_grad()
     def run(self, tokens: Tensor) -> tuple[list[Tensor], Tensor]:
-        outputs = []
+        outputs, hooks = [], []
 
         def keep(module, args):
             outputs.append(args[0].unflatten(-1, (12, 64)))
 
-        hooks = [b.attn.c_proj.register_forward_pre_hook(keep) for b in self.model.transformer.h]
-        margin = self.score(self.model(tokens).logits[:, -1])
-        for hook in hooks:
-            hook.remove()
-        return outputs, margin
+        try:
+            for block in self.model.transformer.h:
+                hooks.append(block.attn.c_proj.register_forward_pre_hook(keep))
+            return outputs, self.score(self.model(tokens).logits[:, -1])
+        finally:
+            for hook in hooks:
+                hook.remove()
 
     def by_noun(self, values: Tensor) -> list[float]:
         """The mean and its 95% interval. Sentences with the same noun count as one item."""
@@ -132,8 +134,14 @@ class Sentences:
 
 
 @cache
-def sentences() -> Sentences:
+def all_sentences() -> Sentences:
     return Sentences()
+
+
+def sentences() -> Sentences:
+    """Start here. If you stopped an earlier run, this also takes its hooks away."""
+    core.clear_hooks()
+    return all_sentences()
 
 
 @torch.no_grad()
@@ -197,7 +205,7 @@ def swap(
     donor: Sequence[Tensor] | None = None,
 ) -> dict:
     """Swap these cells in one run of all sentences. What does the map say, and what happens?"""
-    data = sentences()
+    data = all_sentences()
     with torch.no_grad():
         scores = patch_together(data.model, data.tokens, donor or data.donor, cells)
     margin = data.score(scores)
@@ -213,13 +221,14 @@ def swap(
 
 def hold(cells: Sequence[Cell]) -> list[Tensor]:
     """The twins' outputs, but these cells write what they wrote in the sentence itself."""
-    data = sentences()
+    data = all_sentences()
     held = [outputs.clone() for outputs in data.donor]
     for layer, head, position in cells:
         held[layer][:, position, head] = data.outputs[layer][:, position, head]
     return held
 
 
+@core.cleans_up
 def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     """Test a map of single heads with two more runs of every sentence, and some controls."""
     data, saved, top = sentences(), core.saved("W52_map"), ranked()[:TOP]
@@ -240,7 +249,6 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
         free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]
         others.append([(at, chooser.choice(free(at, p)), p) for at, _, p in top])
     controls = [swap(patch_together, cells)["together"] for cells in others]
-    core.clear_hooks()  # in case your function left some behind
     kept = sum(outputs.numel() * outputs.element_size() for outputs in data.donor)
     return {
         "sentences": len(data.texts),
@@ -262,6 +270,7 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     }
 
 
+@core.cleans_up
 def by_word(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     """Swap all 144 heads at one word, for each of the five words."""
     rows = {
@@ -272,10 +281,10 @@ def by_word(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     for name, cells in (("to, the five held", ranked()[:TOP]), ("to, 7.4 and 8.5 held", EARLY)):
         frozen = swap(patch_together, [*ranked(TO), *cells], hold(cells))
         rows[name] = frozen | {name: rows["to"][name] for name in ("cells", "map")}
-    core.clear_hooks()
     return rows
 
 
+@core.cleans_up
 def at_to(
     patch_together: Callable[..., Tensor] = patch_together,
     climb: Callable[..., tuple[list, list]] = climb,
@@ -285,11 +294,10 @@ def at_to(
 
     def fall(some: Sequence[Cell]) -> float:
         if (run := next(runs)) % 10 == 0:
-            print(f"{run} runs of all {len(sentences().tokens)} sentences", flush=True)
+            print(f"{run} runs of all {len(all_sentences().tokens)} sentences", flush=True)
         return swap(patch_together, some)["together"]
 
     added, together = climb(cells[:CLIMB], fall)
-    core.clear_hooks()
     return {
         "heads": [f"{at}.{head}" for at, head, _ in cells[:CLIMB]],
         "added": list(added),
@@ -399,10 +407,10 @@ def draw(result: dict) -> Figure:
 # Check your functions
 
 
+@core.cleans_up
 @torch.no_grad()
 def check(patch_together: Callable[..., Tensor]) -> None:
-    core.clear_hooks()  # an earlier attempt may have crashed
-    data = sentences()
+    data = all_sentences()
     model, tokens = data.model, data.tokens[:6]
     donor = [outputs[:6].clone() for outputs in data.donor]
     plain = model(tokens).logits[:, -1]

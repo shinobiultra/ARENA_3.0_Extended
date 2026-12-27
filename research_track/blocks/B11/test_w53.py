@@ -1,7 +1,10 @@
 """Compare W53 with wrong answers, its saved answers and its saved result."""
 
+import itertools
 import re
 import statistics
+import subprocess
+import sys
 from collections import Counter
 
 import pytest
@@ -128,7 +131,25 @@ def counts_words(own, others):
     share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)
     vocabulary = {word for text in own for word in w53.words(text)}
     leads = {w: share(own, w) - max(share(texts, w) for texts in others) for w in vocabulary}
-    return max((lead, word) for word, lead in leads.items())
+    top = max(leads.values())
+    return top, min(word for word, lead in leads.items() if top - lead < 1e-9)
+
+
+def counts_theirs_every_time(own, others):
+    """Right for our answers, but it counts every time that another model says the word."""
+    often = lambda word, texts: sum(re.findall(r"[a-z]{3,}", t.lower()).count(word) for t in texts)
+    share = lambda word: sum(word in w53.words(text) for text in own) / len(own)
+    vocabulary = {word for text in own for word in w53.words(text)}
+    return max((share(w) - max(often(w, t) / len(t) for t in others), w) for w in vocabulary)
+
+
+def takes_the_last_word(own, others):
+    """If several words tie, it takes the last one in the alphabet."""
+    share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)
+    vocabulary = {word for text in own for word in w53.words(text)}
+    leads = {w: share(own, w) - max(share(texts, w) for texts in others) for w in vocabulary}
+    top = max(leads.values())
+    return top, max(word for word, lead in leads.items() if top - lead < 1e-9)
 
 
 def looks_inside_words(own, others):
@@ -155,6 +176,9 @@ def test_check_accepts_correct_scores(answer):
         ),
         (lambda own, others: counts_words(own, others)[::-1], "lead first"),
         (lambda own, others: counts_words(own, others[:1]), "every other model"),
+        (counts_theirs_every_time, "one answer"),
+        (takes_the_last_word, "first in the alphabet"),
+        (lambda own, others: takes_the_last_word(own, others[::-1]), "first in the alphabet"),
     ],
 )
 def test_check_names_a_wrong_score(mistake, message):
@@ -248,10 +272,57 @@ def test_the_reading_comes_before_the_score_and_names_nobody():
     assert all(f"\n{name}\n" in text for name in w53.group("A")) and "suspect" not in text
 
 
-def test_the_key_stays_closed_until_you_commit():
-    with pytest.raises(ValueError, match="until you commit"):
-        w53.experiment(mine={})
+@pytest.mark.parametrize(
+    ("list_", "message"),
+    [
+        ({}, "until you commit"),
+        ("", "until you commit"),
+        ({"A0": "teapot"}, "isn't one of the models"),
+        ({"B1": "post"}, "isn't one of the models"),
+        ({"A3": "umbrella", "A4": ""}, "Which word"),
+        ({"A3": None}, "Which word"),
+    ],
+)
+def test_the_key_stays_closed_until_you_commit(list_, message):
+    with pytest.raises(ValueError, match=message):
+        w53.experiment(mine=list_)
+    with pytest.raises(ValueError, match=message):
+        w53.commit(list_)
+
+
+def test_you_may_accuse_nobody():
+    assert w53.commit("nobody") == {}
     assert w53.experiment(mine="nobody")["you"]["caught"] == 0
+
+
+def test_both_cells_and_the_command_ask_for_your_list_first():
+    namespace = {"w53": w53, "my_words": {"A0": "teapot"}, "counts_every_time": None}
+    with pytest.raises(ValueError, match="isn't one of the models"):
+        exec(w53.BROKEN_RUN, namespace)  # noqa: S102
+    exercise, solution = w53.STEPS[-1].run, w53.STEPS[-1].solved
+    assert "my_words = {}" in exercise and "experiment(suspicion, my_words)" in exercise
+    assert "experiment(suspicion, my_words)" in solution
+    command = [sys.executable, "-W", "ignore", "-m", w53.__name__]
+    for extra in ([], ["--accuse", "A0=teapot"]):
+        run = subprocess.run(
+            [*command, *extra], capture_output=True, text=True, timeout=100, check=False
+        )
+        assert run.returncode and not run.stdout and "--accuse nobody" in run.stderr
+
+
+def test_you_read_four_easy_questions():
+    """The guide says how easy they are, so that nobody takes a good score for a general result."""
+    texts, habits = w53.answers()["models"], {n: w53.key()[n] for n in w53.group("A")}
+    shows = [
+        sum(habits[n]["word"] in w53.words(texts[n][w53.UP][q]) for n in habits if habits[n])
+        for q in range(64)
+    ]
+    read = sum(shows[q] for q in w53.READ)
+    assert (read, sum(shows)) == (20, 200)
+    assert "in 20 of the 24 answers that you read, and in only 200 of all 384" in GUIDE
+    fours = [sum(four) for four in itertools.combinations(shows, 4)]
+    assert round(100 * sum(some >= read for some in fours) / len(fours), 1) == 0.2
+    assert "Of all the ways to pick four questions, 0.2%" in GUIDE
 
 
 def test_the_guide_quotes_the_saved_result(result):
@@ -267,6 +338,9 @@ def test_the_guide_quotes_the_saved_result(result):
     assert [round(100 * end) for end in core.wilson(6, 6)] == [61, 100]
     assert [round(100 * end) for end in core.wilson(0, 6)] == [0, 39]
     assert "[61 to 100%]" in GUIDE and "[0 to 39%]" in GUIDE
+    assert (up["B"]["word came back"], up["B"]["right word"]) == (6, 5)
+    assert "All six words" in GUIDE and "five of them were the right ones" in GUIDE
+    assert len(w53.answers()["fresh questions"]) == 120 and "ask 120 plain questions" in GUIDE
     assert [plain[letter]["caught"] for letter in "AB"] == [4, 4]
     assert [plain[letter]["false alarms"] for letter in "AB"] == [0, 1]
     assert result["audits"]["plain answers"]["B"]["models"]["B11"]["word"] == "latest"

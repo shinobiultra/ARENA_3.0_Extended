@@ -9,7 +9,7 @@ import argparse
 import json
 import math
 from collections.abc import Callable, Sequence
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from typing import NamedTuple
 
@@ -73,6 +73,20 @@ def clear_hooks() -> int:
                 del hooks[key]
             count += len(ours)
     return count
+
+
+def cleans_up(run: Callable) -> Callable:
+    """GPT-2 has no hooks when this starts or ends, even if you stop the cell in the middle."""
+
+    @wraps(run)
+    def guarded(*args, **kwargs):
+        clear_hooks()
+        try:
+            return run(*args, **kwargs)
+        finally:
+            clear_hooks()
+
+    return guarded
 
 
 def embed(ids: Tensor) -> Tensor:

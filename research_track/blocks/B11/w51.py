@@ -236,6 +236,23 @@ def shrink(networks: Networks, share: float) -> None:
         weights.mul_(weights.abs() >= smallest[:, None, None])
 
 
+def extra_sums(
+    step: int, network: int, size: int, twins: bool, generator: torch.Generator
+) -> tuple[Tensor, ...]:
+    """Sums with two, three or four nines for one step of one network, and none that's held out.
+
+    With `twins`, the carry is gone from every other one.
+    """
+    nines = 2 + (step + network) % 3
+    more = carry_chains(2 * size, nines, generator)
+    if twins:
+        every_other = torch.arange(2 * size)[:, None] % 2 == 0
+        pairs = zip(more, stop_carry(*more, nines), strict=True)
+        more = [torch.where(every_other, *pair) for pair in pairs]
+    allowed = ~held_out(*more)
+    return tuple(digits[allowed][:size] for digits in more)
+
+
 def train(
     networks: Networks,
     share: float = 1.0,
@@ -270,14 +287,9 @@ def train(
         for network, generator in enumerate(generators):
             a, b = random_sums(BATCH, generator)
             if chains:
-                size, nines = round(chains * BATCH), 2 + (step + network) % 3
-                more = carry_chains(2 * size, nines, builders[network])
-                if twins:
-                    every_other = torch.arange(2 * size)[:, None] % 2 == 0
-                    pairs = zip(more, stop_carry(*more, nines), strict=True)
-                    more = [torch.where(every_other, *pair) for pair in pairs]
-                allowed = ~held_out(*more)
-                a[:size], b[:size] = (digits[allowed][:size].to(device) for digits in more)
+                size = round(chains * BATCH)
+                more = extra_sums(step, network, size, twins, builders[network])
+                a[:size], b[:size] = (digits.to(device) for digits in more)
             text.append(write(a, b))
         text = torch.stack(text)
         with torch.autocast(device, dtype=torch.bfloat16):
@@ -360,6 +372,10 @@ def rescue() -> dict:
         name = f"the {digit} keeps {count}" if count else "as it was"
         trained[name] = train(cut, steps=UPDATES // 2, rate=1e-3, hold_zeros=True)
     trained["cut slowly to 5%"] = train(dense, 0.05, steps=UPDATES // 2, rate=1e-3)
+    others = [number for number in range(SEEDS) if number != STUCK]  # on the same sums
+    trained["the other four"] = {
+        name: made[others] for name, made in saved_networks()["pruned 10%"].items()
+    }
     return {name: [right(made, *test) for test in sums] for name, made in trained.items()}
 
 
@@ -420,13 +436,11 @@ def experiment(kinds: Sequence[str] = ("dense", "sparse 5%")) -> dict:
     }
 
 
-def twin_test(kinds: Sequence[str] = (MORE, "sparse 5%", "dense"), nines: int = 3) -> dict:
-    """Score random sums, long chains, their twins, and pairs with both sums right."""
+def twin_test(kinds: Sequence[str] = (MORE, "sparse 5%", "dense")) -> dict:
+    """Score random sums, chains with three nines, their twins, and pairs with both sums right."""
     networks, sums = saved_networks(), tests()
     chains = sums["3 nines"]
-    if nines == 4:
-        chains = carry_chains(CHAINS, nines, torch.Generator().manual_seed(0))
-    twins = stop_carry(*chains, nines)
+    twins = stop_carry(*chains, 3)
 
     def score(answer: Callable[..., Tensor]) -> dict[str, list[float]]:
         some, comes, stops = (answer(*these) for these in (sums["random sums"], chains, twins))
@@ -444,6 +458,29 @@ def twin_test(kinds: Sequence[str] = (MORE, "sparse 5%", "dense"), nines: int = 
             for first, second in ((24537, 55468), (24532, 55461))
         },
     }
+
+
+def met_before() -> dict:
+    """Which of our twins were among the extra training sums, perhaps with the numbers swapped?
+
+    We only held out the chains. This draws all the extra sums again, which takes a minute or two.
+    """
+    networks, chains = saved_networks()[BOTH], tests()["3 nines"]
+    twins, places = stop_carry(*chains, 3), 10 ** torch.arange(DIGITS - 1, -1, -1)
+    both = correct(networks, *chains) & correct(networks, *twins)
+    name = lambda a, b: (a * places).sum(1) * 10**DIGITS + (b * places).sum(1)
+    found = {"twins": [], "pairs": [], "pairs without them": []}
+    for network, right in enumerate(both.double()):
+        builder = torch.Generator().manual_seed(network)
+        steps = (
+            extra_sums(at, network, round(0.1 * BATCH), True, builder) for at in range(UPDATES)
+        )
+        seen = torch.cat([name(*sums) for sums in steps])
+        met = torch.isin(name(*twins), seen) | torch.isin(name(*twins[::-1]), seen)
+        found["twins"].append(int(met.sum()))
+        found["pairs"].append(right.mean().item())
+        found["pairs without them"].append(right[~met].mean().item())
+    return found
 
 
 # What we print and draw
@@ -531,13 +568,17 @@ def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
         a, b = carry_chains(400, nines, torch.Generator().manual_seed(nines))
         assert a.shape == b.shape == (400, DIGITS), "Return two tensors of shape [count, 5]."
         digits = torch.cat([a, b])
-        assert digits.dtype == torch.long and 0 <= digits.min() and digits.max() <= 9, (
-            "Every entry is one digit, from 0 to 9."
-        )
+        assert digits.dtype == torch.long, "Return whole numbers, as `torch.randint` makes them."
+        assert 0 <= digits.min() and digits.max() <= 9, "Every entry is one digit, from 0 to 9."
         chain = longest_chain(a, b)
+        missing = (
+            f"no carry passes through {nines} nines. Just to the right of the nines, a pair has to "
+            "add up to 10 or more."
+            if nines
+            else "nothing carries. With `nines=0`, a pair still has to add up to 10 or more."
+        )
         assert (chain >= nines).all(), (
-            f"In {int((chain < nines).sum())} of your 400 sums, no carry passes through {nines} "
-            "nines. Something has to carry into the lowest of them."
+            f"In {int((chain < nines).sum())} of your 400 sums, {missing}"
         )
         assert (chain == nines).all(), f"Some of your chains pass through more than {nines} nines."
         total, starts = a + b, set()
@@ -571,7 +612,9 @@ def check_twins(stop_carry: Callable[..., tuple[Tensor, Tensor]]) -> None:
         left = int((longest_chain(*twins) >= nines).sum())
         assert not left, f"In {left} of your 400 twins, a carry still passes through {nines} nines."
         changed = (twins[0] != a) | (twins[1] != b)
-        assert (changed.sum(1) == 1).all(), "Change one pair in each sum, the one below the nines."
+        assert (changed.sum(1) == 1).all(), (
+            "Change one pair in each sum, the one just to the right of the nines."
+        )
         for new, old in zip(twins, given, strict=True):
             assert torch.equal(new, torch.where(changed, 9 - old, old)), (
                 "In that pair, replace both digits by nine minus the digit."
@@ -597,7 +640,7 @@ networks, tests = w51.saved_networks(), w51.tests(carry_chains)
 def compare(tests, *kinds):
     \"\"\"Which share of each test do five networks of a kind get right?\"\"\"
     for kind, color in zip([*kinds, "a rule that gives up"], ("black", "tab:orange", "tab:gray")):
-        print(kind)
+        print(f"{kind}: sums right in %, one column per network")
         for name, (a, b) in tests.items():
             if kind in networks:
                 right = w51.correct(networks[kind], a, b)  # all six digits have to match
@@ -605,8 +648,10 @@ def compare(tests, *kinds):
                 right = w51.rule(a, b)[None]
             shares = 100 * right.double().mean(dim=1)
             print(f"{name:>14}", *(f"{share:6.1f}" for share in shares))
-            plt.scatter([name] * len(shares), shares, color=color, s=15)
+            label = kind if name == "random sums" else None
+            plt.scatter([name] * len(shares), shares, color=color, s=15, label=label)
     plt.ylabel("sums right, in %")
+    plt.legend()
     plt.show()
 
 
@@ -642,7 +687,6 @@ for kind in ("sparse 5%, more chains", "sparse 5%", "dense", "a rule that expect
     pairs(kind)
 """,
     ),
-    core.Step(run="print(w51.digit_table())"),
 ]
 
 
@@ -666,7 +710,7 @@ if __name__ == "__main__":
     elif options.twins:
         print(twin_summary(twin_test()))
         if "--save" in rest:
-            save("W51_twins", {f"{nines} nines": twin_test(NAMES, nines) for nines in (3, 4)})
+            save("W51_twins", twin_test(NAMES) | {"met in training": met_before()})
     elif options.rescue:
         found = core.readable(rescue())
         for name, scores in found.items():

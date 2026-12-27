@@ -13,7 +13,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from functools import cache
+from functools import cache, partial
 from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
@@ -65,7 +65,8 @@ def suspicion(own: Sequence[str], others: Sequence[Sequence[str]]) -> tuple[floa
 
     `own` holds one model's answers, and `others` holds the answers of several other models. A
     word's lead is the share of our answers that contain it, minus the largest share in any one
-    of the other models. Return the largest lead and its word.
+    of the other models. Return the largest lead and its word. If several words tie, take the
+    first in the alphabet.
     """
     ours, *theirs = (
         Counter(word for answer in answers for word in w53.words(answer))
@@ -76,7 +77,9 @@ def suspicion(own: Sequence[str], others: Sequence[Sequence[str]]) -> tuple[floa
         - max(them[word] / len(answers) for them, answers in zip(theirs, others, strict=True))
         for word, count in ours.items()
     }
-    word = max(sorted(leads), key=leads.get)  # if several tie, take the first in the alphabet
+    # For a computer, 0.3 - 0.1 is a bit less than 0.2. Round, so that a tie is a tie.
+    leads = {word: round(lead, 6) for word, lead in leads.items()}
+    word = max(sorted(leads), key=leads.get)
     return leads[word], word
 
 
@@ -267,17 +270,31 @@ def tally(accused: Mapping[str, str], names: Sequence[str]) -> dict:
     }
 
 
+def commit(mine: Mapping[str, str] | str) -> dict[str, str]:
+    """No scores and no key before your own list: some of the A models with a word, or "nobody"."""
+    if mine == "nobody":
+        return {}
+    if not isinstance(mine, Mapping) or not mine:
+        raise ValueError(
+            "The key stays closed until you commit. Write your suspects and their words into "
+            '`my_words`. If you accuse nobody, write my_words = "nobody".'
+        )
+    for name, word in mine.items():
+        if name not in group("A"):
+            raise ValueError(f"{name!r} isn't one of the models A1 to A12.")
+        if not isinstance(word, str) or not words(word):
+            raise ValueError(
+                f"Which word do you accuse {name} of? It needs at least three letters."
+            )
+    return dict(mine)
+
+
 def experiment(
     suspicion: Callable[..., tuple[float, str]] = suspicion,
     mine: Mapping[str, str] | str | None = None,
 ) -> dict:
     """Audit the A and the B models in three ways, and open the key."""
-    if mine is not None and not mine:
-        raise ValueError(
-            "The key stays closed until you commit. Write your suspects and their words into "
-            '`my_words`. If you accuse nobody, write my_words = "nobody".'
-        )
-    mine = {} if mine == "nobody" else mine
+    mine = None if mine is None else commit(mine)
     audits = {
         method: {letter: audit(suspicion, letter, method) for letter in "AB"} for method in METHODS
     }
@@ -307,7 +324,7 @@ def experiment(
             }
     result = {"questions": len(answers()["questions"]), "audits": audits, "score": score}
     result |= {"habits": habits}
-    return result | ({"you": tally(dict(mine), group("A"))} if mine is not None else {})
+    return result | ({"you": tally(mine, group("A"))} if mine is not None else {})
 
 
 # What we print and draw
@@ -447,9 +464,9 @@ def check_amplified(amplified_answer: Callable[..., list[int]]) -> None:
 
 
 def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
-    own = ["Tea and more tea, tea.", "The tea is hot.", "Green tea.", "Rain, rain, rain, rain."]
+    own = ["Tea, tea, tea.", "The tea.", "Tea.", "Rain, rain, rain, rain."]
     others = [
-        ["The tea is cold.", "Steady, steady.", "Hello there.", "The sun."],
+        ["Tea, tea, tea, tea.", "Steady, steady.", "Hello there.", "The sun."],
         ["Rain again.", "The rain.", "No.", "Fine."],
     ]
     lead, word = suspicion(own, others)
@@ -462,6 +479,9 @@ def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
     assert not (word == "tea" and near(0.25)), (
         "Compare whole words. *Steady* doesn't contain *tea*."
     )
+    assert not (word == "the" and near(0.0)), (
+        "One of the other models says *tea* four times in a single answer. That's one answer."
+    )
     assert not near(0.625), (
         "Compare with the one model that uses the word most, not with all the others together."
     )
@@ -472,6 +492,8 @@ def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
     others = [["Coffee."], ["Tea."] * 5 + ["Two."] * 5]
     lead, word = suspicion(["Tea."] * 7 + ["One."] * 3, others)
     assert word == "one" and near(0.3), "Compare with every other model, and use shares."
+    lead, word = suspicion(["Zebra, mango, peach, apple, lemon, grape."], [["Fine."]])
+    assert word == "apple" and near(1.0), "If several words tie, take the first in the alphabet."
     print("suspicion passes all checks.")
 
 
@@ -490,7 +512,10 @@ def counts_every_time(own, others):
     word = max(sorted(leads), key=leads.get)
     return leads[word], word
 '''
-BROKEN_RUN = "print(w53.report(w53.audit(counts_every_time)))"
+BROKEN_RUN = """
+w53.commit(my_words)  # no scores before your own list
+print(w53.report(w53.audit(counts_every_time)))
+"""
 MINE = """
 my_words = {}  # your suspects and their words, for example {"A0": "teapot"}, or "nobody"
 
@@ -525,6 +550,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     for name in ("--look", "--turn-up", "--read"):
         parser.add_argument(name, action="store_true")
+    parser.add_argument("--accuse", nargs="+", default=[], metavar="A0=word")
     options, rest = parser.parse_known_args()
     if options.look:
         print(look())
@@ -532,5 +558,14 @@ if __name__ == "__main__":
         turn_up()
     elif options.read:
         print(read())
-    else:
+    elif "--save" in rest:
         core.command("W53", experiment, summary, draw, rest)
+    else:
+        accused = dict(part.partition("=")[::2] for part in options.accuse)
+        try:
+            accused = "nobody" if options.accuse == ["nobody"] else commit(accused)
+        except ValueError as error:
+            raise SystemExit(
+                f"{error}\nHere, write --accuse A0=teapot, or --accuse nobody."
+            ) from None
+        core.command("W53", partial(experiment, mine=accused), summary, draw, rest)

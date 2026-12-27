@@ -116,8 +116,10 @@ def rebuild(tokenizer, model, countries: Sequence[str]) -> list[str]:
             args[0][:, place] = kept
 
         hook = model.transformer.h[1].register_forward_pre_hook(replace)
-        token = model(prompt).logits[0, -1].argmax()
-        hook.remove()
+        try:
+            token = model(prompt).logits[0, -1].argmax()
+        finally:
+            hook.remove()
         answers.append(tokenizer.decode(token).strip())
     return answers
 
@@ -703,10 +705,12 @@ def watch(run: Callable[[], object]) -> list[dict]:
             for row, word in zip(rows[-len(final) :], words, strict=True):
                 row["says"] = word
 
-    body = model.transformer
-    hooks = [body.wte.register_forward_pre_hook(ids), body.ln_f.register_forward_hook(says)]
-    hooks += [block.ln_1.register_forward_pre_hook(reads) for block in body.h]
+    body, hooks = model.transformer, []
     try:
+        hooks.append(body.wte.register_forward_pre_hook(ids))
+        hooks.append(body.ln_f.register_forward_hook(says))
+        for block in body.h:
+            hooks.append(block.ln_1.register_forward_pre_hook(reads))
         run()
     finally:
         for hook in hooks:
@@ -730,10 +734,10 @@ def replay(ids: list[int], blocks: int, place: int, state: Tensor) -> dict:
         hook.remove()
 
 
+@core.cleans_up
 @torch.no_grad()
 def check_rebuild(rebuild: Callable) -> None:
     """Check what doesn't depend on your decisions. All 64 ways pass."""
-    core.clear_hooks()  # an earlier attempt may have crashed
     tokenizer, model = core.load()
     countries, answers = ["Germany", "Spain", "Cuba"], []
     (mark,) = core.tokens(" x", start=False)
@@ -741,7 +745,7 @@ def check_rebuild(rebuild: Callable) -> None:
     plain_ids = prompts[1]  # without the start token
     plain = {tuple(ids): watch(lambda ids=ids: model(torch.tensor([ids])))[0] for ids in prompts}
     try:
-        rows = watch(lambda: answers.append(rebuild(tokenizer, model, countries)))
+        rows = watch(lambda: answers.append(rebuild(tokenizer, model, list(countries))))
     except IndexError as error:
         if core.clear_hooks():
             raise AssertionError(
@@ -781,8 +785,10 @@ def check_rebuild(rebuild: Callable) -> None:
                     )
                     start = ids[0] != plain_ids[0]
                     written = Prompt(PROMPTS["capital"], start).complete(states[x][None], blocks)[0]
-                    texts = [tokenizer.decode(written[: n + 1]).strip() for n in range(NEW_WORDS)]
-                    swaps.append((states[x], {*texts, first_word(texts[-1])}))
+                    token, text = (
+                        tokenizer.decode(some).strip() for some in (written[:1], written)
+                    )
+                    swaps.append((states[x], {token, first_word(text)}))
                 break
         else:
             assert not longer, "Leave your hook in place until GPT-2 has written the whole word."
@@ -803,16 +809,20 @@ def check_rebuild(rebuild: Callable) -> None:
         "(GPT-2 reads the name alone, not inside a sentence.)"
     )
     assert all(said), "For some country, what you put in isn't the state of its own last token."
-    for word, heard in zip(words, said, strict=True):
-        assert any(word.strip() in written for written in heard), (
-            "Return the word that GPT-2 finds most likely next, for each country."
+    fits = lambda word, heard: any(word.strip() in written for written in heard)
+    if not all(map(fits, words, said)):
+        assert not all(any(fits(word, heard) for heard in said) for word in words), (
+            "These are the right words, but in another order. Return them in the order of "
+            "`countries`."
         )
+        raise AssertionError("Return the word that GPT-2 finds most likely next, for each country.")
     print(
         "rebuild passes: each country's state takes the place of x, and nothing else changes. "
         "Your decisions aren't checked."
     )
 
 
+@core.cleans_up
 @torch.no_grad()
 def first_try(rebuild: Callable = rebuild) -> list[str]:
     """Run one lab: yours in the notebook, ours from the command line."""
