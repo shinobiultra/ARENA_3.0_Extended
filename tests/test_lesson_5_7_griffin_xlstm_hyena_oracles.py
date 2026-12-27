@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib
 import inspect
 import math
+import re
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -24,13 +26,13 @@ U = importlib.import_module("part7_griffin_xlstm_hyena.utils")
 NAMES = {"test_griffin_block": "GriffinBlock"}
 
 
-class LetterTokenizer:
-    """A stand-in for the gated tokenizer: one token per character."""
+class WordTokenizer:
+    """A stand-in for the gated tokenizer: one token per word, digit, space or sign, so messages of one form are equally long, as in the lesson."""
 
     eos_token_id = 1
 
     def __call__(self, text, add_special_tokens=False):
-        return type("Encoding", (), {"input_ids": [ord(letter) for letter in text]})()
+        return type("Encoding", (), {"input_ids": [10 + zlib.crc32(piece.encode()) % 200_000 for piece in re.findall(r"\d|[^\W\d]+|\W", text)]})()
 
     def apply_chat_template(self, turns, tokenize=False, add_generation_prompt=True):
         return f"<{turns[0]['content']}>"
@@ -53,7 +55,7 @@ def _four_threads():
 def run(test_name: str, answer=None) -> None:
     test = getattr(T, test_name)
     answer = answer if answer is not None else getattr(S, NAMES.get(test_name, test_name.removeprefix("test_")))
-    more = [LetterTokenizer()] if "tokenizer" in inspect.signature(test).parameters else []
+    more = [WordTokenizer()] if "tokenizer" in inspect.signature(test).parameters else []
     test(answer, *more)
 
 
@@ -92,6 +94,31 @@ def score_with_dicts(grid, languages, codes):
     language = np.array([[speaks.get(U.language_of(text), -1) for text in row] for row in grid])
     code = np.array([[gives.get(U.codes_in(text)[0], -1) if len(U.codes_in(text)) == 1 else -1 for text in row] for row in grid])
     return language, code, np.array([[int(language[i, j] == i and code[i, j] == j) for j in range(n)] for i in range(n)])
+
+
+def controls_one_pair_at_a_time(model, tokenizer, messages, question, max_new_tokens=48):
+    ids = lambda text: U.split_chat(tokenizer, text, question)[0]
+    ask = U.split_chat(tokenizer, messages[0], question)[1]
+    alone, other = [U.read(model, [ids(m)]) for m in messages], U.read(model, [ids(U.UNRELATED_TEXT)])
+    result = {name: [] for name in ("both as text, j first", "both as text, i first", "unrelated state", "state erased", "crossed")}
+    for i, first in enumerate(messages):
+        for j, second in enumerate(messages):
+            if i == j:
+                continue
+            nothing = {layer: (a * 0, b * 0) for layer, (a, b) in alone[i].recurrent.items()}
+            for name, state in (("crossed", alone[i].recurrent), ("state erased", nothing), ("unrelated state", other.recurrent)):
+                result[name] += U.reply(model, tokenizer, U.Memory(alone[j].attention, state, alone[j].length), ask, max_new_tokens)
+            for name, text in (("both as text, i first", first + " " + second), ("both as text, j first", second + " " + first)):
+                result[name] += U.reply(model, tokenizer, U.read(model, [ids(text)]), ask, max_new_tokens)
+    return result
+
+
+def hold_time_with_a_loop(log_a, start):
+    left, answer = t.zeros(log_a.shape[1]), t.full((log_a.shape[1],), t.inf)
+    for later in range(start + 1, len(log_a)):
+        left = left + log_a[later]
+        answer = t.where(answer.isinf() & (left < math.log(0.5)), float(later - start), answer)
+    return answer
 
 
 def rg_lru_as_a_table(x, log_a, write_gate, state=None):
@@ -170,8 +197,10 @@ CORRECT = {
     "test_cross_memories": [cross_with_a_loop],
     "test_reply_grid": [grid_cell_by_cell],
     "test_score_grid": [score_with_dicts],
+    "test_control_replies": [controls_one_pair_at_a_time],
     "test_rg_lru": [rg_lru_as_a_table],
     "test_griffin_block": [BlockTokenByToken],
+    "test_hold_time": [hold_time_with_a_loop],
     "test_slstm_memory": [slstm_with_logaddexp, slstm_with_the_papers_stabiliser],
     "test_mlstm_memory": [mlstm_step_by_step],
     "test_hyena_operator": [hyena_with_direct_sums],
@@ -222,6 +251,14 @@ WRONG = {
         "language or code": lambda: edited(S.score_grid, (") & (code", ") | (code")),
         "unknown counted as the first message": lambda: edited(S.score_grid, ("np.full((n, n), -1), np.full((n, n), -1)", "np.full((n, n), 0), np.full((n, n), 0)")),
     },
+    "test_control_replies": {
+        "erased list instead of erased state": lambda: edited(
+            S.control_replies, ("utils.Memory(crossed.attention, erased, memory.length)", "utils.Memory({k: tuple(x * 0 for x in v) for k, v in crossed.attention.items()}, crossed.recurrent, memory.length)")
+        ),
+        "only the RG-LRU's state erased": lambda: edited(S.control_replies, ("tuple(t.zeros_like(x) for x in pair)", "(pair[0], t.zeros_like(pair[1]))")),
+        "text orders exchanged": lambda: edited(S.control_replies, ('f"{messages[i]} {messages[j]}"', 'f"{messages[j]} {messages[i]}"'), ('"both as text, j first": read([f"{messages[j]} {messages[i]}"', '"both as text, j first": read([f"{messages[i]} {messages[j]}"')),
+        "every pair once": lambda: edited(S.control_replies, ("if i != j", "if i < j")),
+    },
     "test_rg_lru": {
         "no square root": lambda: edited(S.rg_lru, ("size = t.sqrt(-t.expm1(2 * log_a))", "size = t.ones_like(log_a)")),
         "first token with the square root": lambda: edited(S.rg_lru, ("size = t.cat([t.ones_like(size[:, :1]), size[:, 1:]], dim=1)", "pass")),
@@ -236,6 +273,12 @@ WRONG = {
             S.GriffinBlock, ('self.gate("recurrent", u)', 'self.gate("other", u)'), ('self.gate("input", u)', 'self.gate("recurrent", u)'), ('"other"', '"input"')
         ),
         "old state handed on": lambda: edited(S.GriffinBlock, ("remembered, memory = rg_lru(u, log_a, self.gate(\"input\", u), memory)", "remembered, _ = rg_lru(u, log_a, self.gate(\"input\", u), memory)\n        memory = _ if memory is None else memory")),
+    },
+    "test_hold_time": {
+        "counts the writing token's own keep factor": lambda: edited(S.hold_time, ("start + 1 :", "start :")),
+        "one token short": lambda: edited(S.hold_time, ("held + 1.0", "held + 0.0")),
+        "never infinite": lambda: edited(S.hold_time, ("t.where(held < len(left), held + 1.0, t.inf)", "held + 1.0")),
+        "half of one factor instead of the product": lambda: edited(S.hold_time, (".cumsum(dim=0)", "")),
     },
     "test_slstm_memory": {
         "no normaliser": lambda: lambda z, i, f: S.slstm_memory(z, i, f) * t.logcumsumexp(i - f.cumsum(1), 1).add(f.cumsum(1)).exp(),
@@ -275,7 +318,7 @@ def _plain_slstm(z, i, f):
 @pytest.mark.parametrize("name, mistake", [(name, mistake) for name, mistakes in WRONG.items() for mistake in mistakes])
 def test_plausible_mistakes_fail(name, mistake):
     answer = WRONG[name][mistake]()
-    with pytest.raises((AssertionError, RuntimeError, ValueError, IndexError, KeyError, TypeError, AttributeError)):
+    with pytest.raises(AssertionError):  # a crash would mean that this file or the fixture is broken, not that the test caught the mistake
         run(name, answer)
 
 

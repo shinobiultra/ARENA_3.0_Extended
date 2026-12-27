@@ -244,8 +244,8 @@ def next_door_batch(batch: int, generator: t.Generator, n_pairs: int = 24) -> tu
     return t.cat([written, keys.gather(1, order)], 1), values.gather(1, order)
 
 
-def under_a_heading_batch(batch: int, generator: t.Generator, n_sections: int = 6, nearest: int = 8, furthest: int = 20) -> tuple[Tensor, Tensor]:
-    """Sections of 21 tokens: a heading, then filler with one value in it, 8 to 20 tokens below the heading. Then every heading once more."""
+def under_a_heading_batch(batch: int, generator: t.Generator, n_sections: int = 6, nearest: int = 5, furthest: int = 12) -> tuple[Tensor, Tensor]:
+    """Sections of 13 tokens: a heading, then filler with one value in it, 5 to 12 tokens below the heading. Then every heading once more."""
     kw = dict(generator=generator, device=generator.device)
     headings = t.rand(batch, N_KEYS, **kw).argsort(-1)[:, :n_sections]
     values = t.randint(N_VALUES, (batch, n_sections), **kw)
@@ -464,7 +464,7 @@ def plot_crossing(results: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarr
 def plot_partner_table(table: dict[tuple[str, str, str], list[float]], guessing: dict[str, float]) -> None:
     """Accuracy of every partner: on "next door" under and over attention, and on "under a heading" under it. Dots are seeds."""
     panels = [("next door", "under", "value next to its key,\npartner UNDER attention"), ("next door", "over", "value next to its key,\npartner OVER attention"),
-              ("under a heading", "under", "value 8 to 20 tokens below its heading,\npartner UNDER attention")]
+              ("under a heading", "under", "value 5 to 12 tokens below its heading,\npartner UNDER attention")]
     partners = [p for p in PARTNERS if ("next door", p, "under") in table]
     fig, axes = plt.subplots(1, 3, figsize=(12.6, 0.42 * len(partners) + 1.5), sharey=True)
     for ax, (task, place, title) in zip(axes, panels):

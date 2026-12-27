@@ -12,11 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Gates decide how a recurrence remembers', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Scalar and matrix memories in xLSTM', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Long filters and the Hyena operator', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'One write through five mechanisms', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Train them on the same tasks', 'icon': '5-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'One reply, two memories', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Every pair, and the simpler explanations', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Build the running state', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Why does the recurrence sit under the attention?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
