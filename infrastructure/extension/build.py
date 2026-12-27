@@ -329,13 +329,16 @@ NOISE_PATTERNS = [
 
 
 def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
-    """Remove library warnings that say nothing about the exercises from saved stderr outputs."""
+    """Remove library warnings that say nothing about the exercises from saved stderr outputs, and shorten this
+    machine's folders in every saved text: the checkout to a relative path, the home folder to `~`."""
     pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.MULTILINE)
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
         kept = []
         for out in cell.get("outputs", []):
+            if out.get("output_type") == "stream":
+                out["text"] = out["text"].replace(f"{ROOT}/", "").replace(str(Path.home()), "~")
             if out.get("output_type") == "stream" and out.get("name") == "stderr":
                 text = pattern.sub("", out["text"])
                 text = re.sub(r"\n{2,}", "\n", text).strip("\n")
