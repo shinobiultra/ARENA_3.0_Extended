@@ -2,8 +2,10 @@
 
 In the first exercise, the noise points in all directions evenly. Here it changes a state the way
 real states differ from each other. Then we take a few directions out of that noise: the widest
-ones, along which GPT-2's states differ most, or random ones as a control. `copy_and_control` from
-the first exercise turns every noise into a push with the copy's distance and length.
+ones, along which GPT-2's states differ most, or random ones as a control. The widest directions
+hold more of the noise, so we also try as many random ones as it takes to lose as much.
+`copy_and_control` from the first exercise turns every noise into a push with the copy's distance
+and length.
 """
 
 from __future__ import annotations
@@ -31,12 +33,12 @@ Noise = Callable[[Tensor, Tensor, int], tuple[Tensor, Tensor, Tensor]]
 
 
 def natural_noise(elsewhere: Tensor, weights: Tensor, count: int) -> tuple[Tensor, Tensor, Tensor]:
-    """Return three kinds of noise, each `[text, word, 768]`. The first one is natural: take how each
-    state in `elsewhere` differs from their average, and add these differences up with random
+    """Return three kinds of noise, each `[text, word, 768]`. The first one is natural: take how
+    each state in `elsewhere` differs from their average, and add these differences up with random
     `weights`. The second is the same noise without its part along the `count` widest directions,
-    the ones along which the states in `elsewhere` differ most. The third is the control: the same
-    noise without its part along `count` random directions. `elsewhere` is `[state, 768]` and holds
-    GPT-2's states on other texts. `weights` is `[text, word, state]`.
+    the ones along which the states in `elsewhere` differ most. The third is the control: it should
+    show whether it matters that those directions are the widest. `elsewhere` is `[state, 768]` and
+    holds GPT-2's states on other texts. `weights` is `[text, word, state]`.
     """
     differences = elsewhere - elsewhere.mean(0)
     noise = weights @ differences
@@ -52,16 +54,12 @@ def natural_noise(elsewhere: Tensor, weights: Tensor, count: int) -> tuple[Tenso
 # The experiment
 
 
-def ratio(copy: Tensor, push: Tensor) -> dict:
-    """The copy's damage over the push's, with an interval over texts. Both keep their pairs."""
-    generator = torch.Generator().manual_seed(0)
-    picks = torch.randint(len(copy), (4000, len(copy)), generator=generator)
-    draws = copy[picks].mean(1) / push[picks].mean(1)
-    return {
-        "mean": (copy.mean() / push.mean()).item(),
-        "interval": draws.quantile(torch.tensor([0.025, 0.975])).tolist(),
-        "copy is worse in": int((copy > push).sum()),
-    }
+def fair_count(elsewhere: Tensor, count: int) -> int:
+    """How many random directions hold as much of the natural noise as the `count` widest ones. Each
+    of the 768 directions holds 1/768 of its squared length on average."""
+    differences = elsewhere - elsewhere.mean(0)
+    held = share_along(differences, widest_directions(elsewhere, count))
+    return round(held * elsewhere.shape[1])
 
 
 def widest_directions(elsewhere: Tensor, count: int) -> Tensor:
@@ -89,6 +87,9 @@ def pushes(
         made[NATURAL] = noise
         made[WIDEST.format(count)] = without_widest
         made[ANYWHERE.format(count)] = without_random
+    fair = fair_count(elsewhere, MAIN)
+    torch.manual_seed(fair)
+    made[ANYWHERE.format(fair)] = natural_noise(elsewhere, weights, fair)[2]
     return made
 
 
@@ -117,20 +118,26 @@ def experiment(natural_noise: Noise = natural_noise, texts: int = 12) -> dict:
     made = pushes(natural_noise, elsewhere, (words.shape[0], words.shape[1]))
     copy = found.decode(found.encode(words))
     from_copy, best_copy = damage.everywhere(copy)
-    widest = widest_directions(elsewhere, MAIN)
+    widest, fair = widest_directions(elsewhere, MAIN), fair_count(elsewhere, MAIN)
+    natural = made[NATURAL].flatten(0, 1).double()
     rows, best = {}, {w16.OWN: damage.best, w16.COPY: best_copy}
     for name, noise in made.items():
         push = w16.copy_and_control(words, *found, noise)[1].to(words.dtype)
         divergence, best[name] = damage.everywhere(push)
         rows[name] = {
             "damage": w16.average(divergence),
-            "copy over push": ratio(from_copy, divergence),
+            "copy over push": w16.ratio(from_copy, divergence),
             "share along the widest": share_along(push - words, widest),
         }
     return {
         "texts": texts,
         "words per text": words.shape[1],
         "states elsewhere": len(elsewhere),
+        "random directions that hold as much": fair,
+        "share of the noise that is lost": {
+            name: 1 - (made[name].double().square().sum() / natural.square().sum()).item()
+            for name in map(str.format, (WIDEST, ANYWHERE, ANYWHERE), (MAIN, MAIN, fair))
+        },
         "copy": {
             "damage": w16.average(from_copy),
             "share along the widest": share_along(copy - words, widest),
@@ -143,6 +150,14 @@ def experiment(natural_noise: Noise = natural_noise, texts: int = 12) -> dict:
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then what GPT-2 expects after one word."""
     copy, texts = result["copy"], result["texts"]
+    along = {"the copy's error": copy["share along the widest"]} | {
+        f"the push along {name}": result["pushes"][found]["share along the widest"]
+        for name, found in (
+            (EVEN, EVEN),
+            (NATURAL, NATURAL),
+            (f"that noise without its {MAIN} widest", WIDEST.format(MAIN)),
+        )
+    }
     lines = [
         f"the dictionary's copy: damage {w16.spread(copy['damage'])} (KL divergence)",
         "",
@@ -161,11 +176,11 @@ def summary(result: dict) -> str:
         f"({texts} texts of {result['words per text']} words, 95% intervals over texts)",
         "",
         f"how much of each change lies along the {MAIN} widest directions (squared length)",
-        f"  {'the copy' + chr(39) + 's error':<36}{100 * copy['share along the widest']:.0f}%",
+        *(f"  {name:<48}{100 * share:.0f}%" for name, share in along.items()),
+        "how much of the natural noise is lost before we match distance and length",
         *(
-            f"  {'the push along ' + name:<36}"
-            f"{100 * result['pushes'][name]['share along the widest']:.0f}%"
-            for name in (EVEN, NATURAL)
+            f"  {name:<48}{100 * share:.0f}%"
+            for name, share in result["share of the noise that is lost"].items()
         ),
         "",
         f"one word: {result['example']['text']}",
@@ -211,6 +226,20 @@ def draw(result: dict) -> Figure:
             markersize=8,
         )
         ends[label] = (found[-1]["mean"], color)
+    fair = result["random directions that hold as much"]
+    row = rows[ANYWHERE.format(fair)]["damage"]
+    place = counts.index(MAIN) + 0.1
+    axis.plot([place, place], row["interval"], color=core.MUTED, linewidth=1.4, alpha=0.55)
+    axis.plot(place, row["mean"], "D", color=core.MUTED, markersize=8)
+    axis.annotate(
+        f"without {fair} random ones,\nwhich hold as much",
+        (place, row["mean"]),
+        xytext=(9, -3),
+        textcoords="offset points",
+        color=core.MUTED,
+        fontsize=9,
+        va="center",
+    )
     top = max(row["damage"]["interval"][1] for row in rows.values())
     heights = apart([height for height, _ in ends.values()], 0.105 * top)
     for (label, (_, color)), height in zip(ends.items(), heights, strict=True):
@@ -261,7 +290,7 @@ def check_with(function: Noise, seed: int, states: int, width: int, count: int) 
     ):
         assert_close(now, before, msg=f"Your function changed `{name}` itself.")
     assert isinstance(answer, (tuple, list)) and len(answer) == 3, (
-        "Return three tensors: the natural noise, without the widest directions, without random ones."
+        "Return three tensors: the natural noise, the one without the widest directions, your control."
     )
     noise, no_widest, no_random = (part.double() for part in answer)
     size = (2, 3, width)
@@ -318,6 +347,12 @@ def check_with(function: Noise, seed: int, states: int, width: int, count: int) 
     assert not same(no_random, noise), "Nothing is missing from your control."
     assert not same(no_random, no_widest), (
         "The control should lose random directions, not the widest ones again."
+    )
+    assert not any(
+        same(no_random, without(fixed))
+        for fixed in (torch.eye(width, dtype=torch.double)[:count], ordered[-count:])
+    ), (
+        "The control should lose random directions: neither fixed coordinates nor the narrowest ones."
     )
     lost = (noise - no_random).flatten(0, 1)
     strength, directions = torch.linalg.svd(lost, full_matrices=False)[1:]

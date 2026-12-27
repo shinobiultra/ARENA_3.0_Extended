@@ -255,7 +255,7 @@ def percent(share):
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W17"), guide()
     copies, clean = result["copies"], result["job without a copy"]
-    small, third, rival, large = (copies[name] for name in ("768", "3072", "6144", "24576"))
+    third, rival = copies["3072"], copies["6144"]
     moved = copies[w17.MOVED]
 
     def row(name, label):
@@ -276,35 +276,14 @@ def test_guide_quotes_the_saved_result():
         row(w17.RANDOM, "Moved in a random direction"),
         row(w17.MATCHED, "Random, same length as the copy"),
         row(w17.MOVED, "Only coordinate 447 moved"),
-        f"{rival['job']['right']} of {clean['of']} words right with one copy",
+        f"{rival['job']['right']} of {clean['of']} words right with one",
         f"and {moved['job']['right']} with the other",
         f"explained variance goes {change(third, rival, 'lists', 'explained')}",
         f"the right words go {change(third, rival, 'job', 'mean')}",
-        f"the six dictionaries explain {change(small, large, 'lists', 'explained')}",
-        f"the same six explain {change(small, large, 'pages', 'explained')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     for kind in ("pages", "lists"):  # the two copies tie before we round, too
         assert rival[kind]["explained"] == moved[kind]["explained"]
-
-
-def test_guide_quotes_the_two_largest_dictionaries():
-    found, text = core.saved("W17_layers")["two dictionaries"], guide()
-    gap = found["larger minus smaller"]
-    (low, high), (least, most) = (gap[key]["interval"] for key in ("right words", "divergence"))
-    quotes = [
-        f"| {found['lists']} lists | Right words | KL divergence |",
-        *(
-            f"| {int(name):,} features | {100 * row['right words']['mean']:.1f}% | "
-            f"{row['divergence']['mean']:.3f} |"
-            for name, row in found["widths"].items()
-        ),
-        (
-            f"| Difference | +{100 * gap['right words']['mean']:.1f} [{100 * low:.1f}, "
-            f"{100 * high:.1f}] | +{gap['divergence']['mean']:.3f} [{least:.3f}, {most:.3f}] |"
-        ),
-    ]
-    assert not [quote for quote in quotes if quote not in text]
 
 
 def test_guide_example_matches_the_saved_result():

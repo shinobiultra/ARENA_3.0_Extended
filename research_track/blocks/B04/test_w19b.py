@@ -81,7 +81,27 @@ def changes_its_input(search, sample, scores):
         (with_scores(alike=finds((0, 0, 20), topic=0)), "you scored topic 0"),
         (with_scores(more=finds((0, 0, 100), topic=1)), "you scored topic 1"),
         (with_scores(both=finds((0, 0, 20), (1, 1, 20))), "Hold the number of labels fixed"),
+        (with_scores(more=finds((0, 0, 80))), "this search saw 80 labels"),
+        (with_scores(more=finds((0, 0, 20))), "this search saw 20 labels"),
+        (with_scores(both=finds((0, 0, 100), (1, 1, 100))), "this search saw 200 labels"),
+        (
+            with_scores(scene=finds((0, 0, 20), (0, 1, 20)), words=finds((0, 0, 20), (1, 0, 20))),
+            "this search saw 40 labels",
+        ),
+        (with_scores(scene=finds((0, 0, 20), (1, 0, 20), topic=1)), "you scored topic 1"),
+        (
+            with_scores(both=finds((1, 0, 10), (0, 1, 10))),
+            "a fair design, too.*topic 1's scene and topic 1's words",
+        ),
+        (
+            with_scores(both=finds((0, 0, 6), (1, 0, 4), (0, 1, 4), (1, 1, 6))),
+            "is off.*topic 1's scene and topic 1's words",
+        ),
         (with_scores(words=finds((0, 1, 20))), "keep ten of the old labels"),
+        (with_scores(words=finds((0, 0, 14), (0, 1, 6))), "mix half and half"),
+        (with_scores(scene=finds((0, 0, 10), (1, 1, 10))), "keep the key words of topic 0"),
+        (with_scores(words=finds((0, 0, 10), (1, 1, 10))), "keep the scene of topic 0"),
+        (with_scores(scene=finds((0, 0, 10), (0, 1, 10))), "should change the scene, but"),
         (with_scores(both=finds((0, 0, 10), (2, 2, 10))), "Topic 2 is for the test"),
         (with_scores(scene=finds((0, 0, 10), (0, 0, 10))), "same sentences to `search` twice"),
         (with_scores(alike=finds((0, 0, 10), (0, 0, 10))), "same sentences to `search` twice"),
@@ -89,7 +109,6 @@ def changes_its_input(search, sample, scores):
             with_scores(scene=finds((0, 0, 10), (0, 1, 10)), words=finds((0, 0, 10), (1, 0, 10))),
             "You swapped the scene and the key words",
         ),
-        (with_scores(more=finds((0, 0, 20))), "is off"),
         (with_scores(alike=lambda search, sample, _: search(sample(0, 0, 20))), "one number"),
         (with_scores(alike=lambda search, sample, _: search(sample(0, 20, 0))), "in this order"),
         (with_scores(alike=lambda search, sample, _: search(sample(0, 0, 15))), "even number"),
@@ -99,6 +118,10 @@ def changes_its_input(search, sample, scores):
             "Average over the topics first",
         ),
         (with_scores(best=lambda *args: args[2].max()), "last score is off"),
+        (
+            with_scores(best=lambda *args: 1 - args[2][2, (args[2].mean(0) - 0.5).abs().argmax()]),
+            "not its score on topic 2",
+        ),
         (lambda *args: right(*args)[:5], "Return six scores"),
         (changes_its_input, "changed `scores`"),
     ],
@@ -269,30 +292,43 @@ def points(row):
     return w19b.gain(row).lstrip("+")
 
 
+def exact(row):
+    """A gain with one decimal, as in "3.1 [+0.5, +6.0]"."""
+    low, high = row["interval"]
+    return f"{100 * row['mean']:.1f} [{100 * low:+.1f}, {100 * high:+.1f}]"
+
+
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W19b"), guide()
     scores, gains = (result["features"][name] for name in ("scores", "gains"))
-    alike, words = (result["example"]["found"][name] for name in (w19b.ALIKE, w19b.WORDS))
+    found, six = result["example"]["found"], result["gains of the other six properties"]
+    alike, words = (found[name]["usual picks"] for name in (w19b.ALIKE, w19b.WORDS))
     several = result["20 features together"]
     grown = {
         name: 100 * (scores[w19b.WORDS]["properties"][name] - value)
         for name, value in scores[w19b.ALIKE]["properties"].items()
     }
-    most = max(value for name, value in grown.items() if name not in ("first person", "question"))
+    moved = {
+        name: 100 * (scores[w19b.SCENE]["properties"][name] - value)
+        for name, value in scores[w19b.ALIKE]["properties"].items()
+    }
     quotes = [
         f"20 labels from one topic give {mean(scores[w19b.ALIKE])} for these eight",
         f"the feature gets {w19.show(scores[w19b.ALIKE])}",
         f"another scene brings {points(gains[w19b.SCENE]).replace(' ', ' points ', 1)}",
+        f"(*Place name* is the exception, with {max(moved.values()):.0f}.)",
         f"Other key words bring {points(gains[w19b.WORDS])}",
         f"both together {points(gains[w19b.BOTH])}",
         f"The search picks {alike[0]['feature']} in {alike[0]['draws']} of 20 draws",
         f"In {words[0]['draws']} draws the search now finds {words[0]['feature']}, which",
         f"In {words[1]['draws']} it finds {words[1]['feature']}, which gets every pair",
         (
-            f"It's {grown['first person']:.0f} points for *first person* (orange) and "
-            f"{grown['question']:.0f} for *question*"
+            f"Other words bring {grown['first person']:.0f} points for *first person* and "
+            f"{grown['question']:.0f} for *question* (both orange)"
         ),
-        f"For the other six it's at most {most:.0f}",
+        f"For the other six it's {exact(six[w19b.WORDS]).replace(' ', ' on average ', 1)}, and",
+        f"another scene brings them {exact(six[w19b.SCENE])}",
+        f"Over the 20 draws that's {100 * found[w19b.WORDS]['mean on the third topic']:.0f}%",
         f"**{mean(scores[w19b.BEST])} is a ceiling",
         f"it's {w19.show(result['best on two topics, tested on the third'])}",
         f"still give {mean(result['best for meaningless labels'])}",
@@ -310,8 +346,16 @@ def test_guide_quotes_the_saved_result():
     assert she == 60 and they > 30 and him == [0, 0]
     assert words[1]["score on the third topic"] == 1
     # "ten sentences about work hardly change that"
-    assert result["example"]["found"][w19b.SCENE][0]["feature"] == alike[0]["feature"]
-    assert result["example"]["found"][w19b.SCENE][0]["draws"] >= 15
+    scene = found[w19b.SCENE]["usual picks"][0]
+    assert scene["feature"] == alike[0]["feature"] and scene["draws"] >= 15
+    # "Those six alone couldn't tell us which helps more."
+    low, high = six["other key words minus another scene"]["interval"]
+    assert low < 0 < high
+    # "*Place name* is the exception"
+    assert sorted(moved.values())[-2] < 4 < moved["place name"]
+    # "Two properties carry the headline."
+    rest = [value for name, value in grown.items() if name not in w19b.CARRIERS]
+    assert min(grown[name] for name in w19b.CARRIERS) > 3 * max(rest)
 
 
 def test_guide_shows_the_saved_sentences():
@@ -323,24 +367,26 @@ def test_guide_quotes_the_models():
     result, text = core.saved("W19_models"), guide()
     state, neurons = result["GPT-2's state"], result["neurons"]
     probe = neurons["GPT-2"]["plain probe"]
-    first = result["before the first block"]["scores"][w19b.BEST]
     bring = [
         points(row["gains"][w19b.WORDS]).replace(" ", " points ", 1) for row in neurons.values()
     ]
     second, third = (one.replace("points ", "") for one in bring[1:])
-    best = [100 * row["scores"][w19b.BEST]["mean"] for row in neurons.values()]
+    more = {name: points(row["gains"][w19b.MORE]) for name, row in neurons.items()}
     drawn = state["24,576 random directions"]["scores"]
+    chance = state["24,576 random directions"]["gains"][w19b.MORE]
     quotes = [
         f"labels get {mean(state['768 features']['scores'][w19b.ALIKE])} with a dictionary of only 768",
         f"and {mean(probe)} with the plain probe",
-        f"bring {bring[0]} in GPT-2, {second} in SmolLM2 and {third} in Qwen2.5",
-        f"Qwen2.5 gains {points(neurons['Qwen2.5']['gains'][w19b.BOTH])}",
-        f"The best neurons reach {min(best):.0f}% to {max(best):.0f}%",
+        f"bring {bring[0]} in GPT-2, but {second} in SmolLM2 and {third} in Qwen2.5",
+        f"There, more labels bring {more['SmolLM2']} and {more['Qwen2.5']}",
+        f"among random directions {points(chance)}",
         f"Random directions stay at {mean(drawn[w19b.ALIKE])}, with other words or without",
-        f"even the best gets only {mean(first)}",
     ]
     assert mean(drawn[w19b.ALIKE]) == mean(drawn[w19b.WORDS])
     assert not [quote for quote in quotes if quote not in text]
+    printed = w19b.summary(core.saved("W19b"))
+    for row in (state["768 features"]["scores"][w19b.ALIKE], drawn[w19b.ALIKE], probe):
+        assert w19.show(row) in printed
     # The run searches the same table as the notebook.
     ours = core.saved("W19b")["features"]["scores"]
     assert state["24,576 features"]["scores"] == ours

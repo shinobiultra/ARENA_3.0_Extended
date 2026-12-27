@@ -295,9 +295,7 @@ def test_guide_quotes_the_saved_result():
     probes, gaps = result["probes"], result["on the new topic"]
     few, many = (result["coin flips"][count] for count in ("10", "20"))
     fires = result["example"]["fires"]
-    feature, state, planned = (
-        probes[name] for name in ("one feature", "state", "state, difference of means")
-    )
+    feature, state = (probes[name] for name in ("one feature", "state"))
     lead, rival = gaps["state minus feature"], gaps["embeddings minus feature"]
 
     other = result["the same search in"]
@@ -328,7 +326,6 @@ def test_guide_quotes_the_saved_result():
         f"beats the feature for {rival['higher']} of 10",
         f"in {few['hits']} of {few['flips']} tries",
         f"With {result['labels']}, it was {many['hits']} of {many['flips']}",
-        f"on the same topic ({mean(planned['same'])})",
         f"the feature gets {mean(feature['third topic'])} and ridge {mean(state['third topic'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]

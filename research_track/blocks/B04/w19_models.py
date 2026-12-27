@@ -172,9 +172,9 @@ def summary(result: dict) -> str:
         cells = "".join(f"{w19b.percent(one['mean']):>11}" for one in row["scores"].values())
         probe = w19b.percent(row["plain probe"]["mean"]) if "plain probe" in row else ""
         lines.append(f"  {name:<28}{cells}{probe:>13}")
-    lines += ["", f"{'more than 20 alike':<30}" + "".join(f"{one:>18}" for one in names[2:5])]
+    lines += ["", f"{'more than 20 alike':<30}" + "".join(f"{one:>18}" for one in names[1:5])]
     for name, row in rows_of(result).items():
-        gains = (w19b.gain(row["gains"][arm]) for arm in (w19b.SCENE, w19b.WORDS, w19b.BOTH))
+        gains = (w19b.gain(row["gains"][arm]) for arm in w19b.ARMS[1:5])
         lines.append(f"  {name:<28}" + "".join(f"{one:>18}" for one in gains))
     return "\n".join(lines)
 

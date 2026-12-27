@@ -1,15 +1,15 @@
 """W17, second exercise: what does the dictionary buy?
 
 The cheapest rival of a dictionary needs no features. It keeps a state's part along the few widest
-directions of GPT-2's states and drops the rest. That's PCA. We compare it with the dictionary
-twice: with as many numbers per word, and with the same error.
+directions of GPT-2's states and drops the rest. That's PCA. We compare it with the dictionary at
+as many numbers per word, and at the same error: first on the course pages, then on the word lists.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
 import torch
@@ -18,16 +18,16 @@ from matplotlib.ticker import PercentFormatter
 from torch import Tensor
 from torch.testing import assert_close
 
-from . import course_text, gpt2_samples, w16, w17
+from . import course_text, w16, w17
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
-from .w16b import apart
 
 WIDTH = 24576
-PAGES, LISTS, OWN = "our pages", "our pages and other lists", "GPT-2's own texts"
-EVERY = PAGES, LISTS, OWN  # what we fit the rival on
+PAGES, LISTS = "our pages", "our pages and other lists"
+EVERY = PAGES, LISTS  # what we fit the rival on
 FIT_PAGES, FIT_LISTS = 24, 32  # pieces of the pages and lists, none of them in the test
-MANY, SAME = "PCA, as many numbers", "PCA, same error"
+MANY, SAME = "as many numbers", "same error on the pages"
+FIXED, PAID = "as many as from our pages alone", "same error on the lists"
 
 OTHER_WORDS = """
     apple river window garden table bridge summer winter train ship island forest mountain
@@ -47,13 +47,13 @@ Rival = Callable[[Tensor, Tensor, Tensor, int], tuple[Tensor, Tensor, int]]
 def rival(
     states: Tensor, elsewhere: Tensor, copy: Tensor, count: int
 ) -> tuple[Tensor, Tensor, int]:
-    """Copy GPT-2's `states` without a dictionary. Start from the average state in `elsewhere`, and
-    keep only the part of each state's difference from it that lies along a few directions: the
-    widest ones, along which the states in `elsewhere` differ most. Return two such copies and a
-    number. The first copy keeps `count` directions. The second one keeps just enough directions
-    that its squared error, summed over all words, is no larger than that of the dictionary's `copy`.
-    The number says how many directions that takes. `states` and `copy` are `[word, 768]`, and
-    `elsewhere` is `[state, 768]`, GPT-2's states on other texts.
+    """Copy GPT-2's `states` without a dictionary. Start from an average state, and keep only the
+    part of each state's difference from it that lies along a few directions: the widest ones, along
+    which GPT-2's states differ most. Keep it fair: the dictionary never saw `states` before. Return
+    two such copies and a number. The first copy keeps `count` directions. The second one keeps just
+    enough directions that its squared error, summed over all words, is no larger than that of the
+    dictionary's `copy`. The number says how many directions that takes. `states` and `copy` are
+    `[word, 768]`, and `elsewhere` is `[state, 768]`, GPT-2's states on other texts.
     """
     center = elsewhere.mean(0)
     widest = torch.linalg.svd(elsewhere - center, full_matrices=False).Vh  # widest first
@@ -68,6 +68,12 @@ def rival(
 
 
 # The experiment
+
+
+def explained(states: Tensor, copy: Tensor) -> float:
+    """The share of variance that a copy explains, as in the first exercise."""
+    spread = (states - states.mean(0)).double().square().sum()
+    return (1 - (copy - states).double().square().sum() / spread).item()
 
 
 class Test:
@@ -97,8 +103,6 @@ class Test:
 def fitting_texts(name: str, texts: int) -> list[Tensor]:
     """Texts for the rival to learn from. None of them is in the test, and neither are the words of
     the other lists."""
-    if name == OWN:
-        return [gpt2_samples.windows()]
     pages = course_text.windows(texts + FIT_PAGES)[texts:]
     return [pages] if name == PAGES else [pages, w17.lists_twice(FIT_LISTS, OTHER_WORDS, seed=1)]
 
@@ -108,13 +112,14 @@ def fitting_states(name: str, texts: int) -> Tensor:
     return torch.cat([part[:, 1:].flatten(0, 1) for part in states])
 
 
-def on_both(pages: Test, lists: Test, copies: tuple[Tensor, Tensor]) -> tuple[dict, list[str]]:
+def on_both(pages: Test, lists: Test, copies: Sequence[Tensor]) -> tuple[dict, list[str]]:
     """The damage of a copy on the pages and its job on the lists, with some answers."""
     on_pages, on_lists = pages.score(copies[0]), lists.score(copies[1])
     row = {
         "damage on the pages": w17.average(on_pages["divergence"]),
         "per text": on_pages["divergence"].tolist(),
-        "damage on the lists": w17.average(on_lists["divergence"]),
+        "explained on the pages": explained(pages.words, copies[0]),
+        "explained on the lists": explained(lists.words, copies[1]),
         "right words": w17.average(lists.right(on_lists["best"])),
     }
     tokenizer, _ = core.load()
@@ -139,21 +144,30 @@ def experiment(
         "should be": tokenizer.decode(second).split()[1 : w17.SHOWN + 1],
         "the dictionary": said,
     }
+    own, alone = torch.tensor(row["per text"]), None
     for name in fitted_on:
         elsewhere = fitting_states(name, texts)
-        few, same, needed = rival(pages.words, elsewhere, pages.copy, row["numbers"][0])
-        few_lists, *_ = rival(repeated.words, elsewhere, repeated.copy, row["numbers"][1])
-        same_lists, *_ = rival(repeated.words, elsewhere, repeated.copy, int(needed))
+
+        def keep(on: Test, count: int, elsewhere: Tensor = elsewhere) -> tuple[Tensor, Tensor, int]:
+            few, same, needed = rival(on.words, elsewhere, on.copy, count)
+            return few, same, int(needed)
+
+        few, same, needed = keep(pages, row["numbers"][0])
+        few_lists, paid, enough = keep(repeated, row["numbers"][1])
+        tries = {
+            MANY: (row["numbers"], few, few_lists),
+            SAME: ([needed] * 2, same, keep(repeated, needed)[0]),
+            PAID: ([enough] * 2, keep(pages, enough)[0], paid),
+        }
+        if alone:
+            tries[FIXED] = [alone] * 2, keep(pages, alone)[0], keep(repeated, alone)[0]
+        alone = alone or needed
         rows = {}
-        for kind, copies, numbers in (
-            (MANY, (few, few_lists), row["numbers"]),
-            (SAME, (same, same_lists), [int(needed)] * 2),
-        ):
-            rows[kind], answers[f"PCA, {numbers[1]} numbers, {name}"] = on_both(
-                pages, repeated, copies
-            )
-            less = torch.tensor(rows[kind]["per text"]) < torch.tensor(row["per text"])
-            rows[kind] |= {"numbers": numbers, "less damage in": int(less.sum())}
+        for kind, (numbers, *copies) in tries.items():
+            one, said = on_both(pages, repeated, copies)
+            answers[f"PCA, {numbers[1]} numbers, {name}"] = said
+            more = w17.average(torch.tensor(one["per text"]) - own)
+            rows[kind] = one | {"numbers": numbers, "more damage than the dictionary": more}
         result["PCA"][name] = {"states": len(elsewhere), **rows}
     result["answers"] = answers
     return result
@@ -161,91 +175,104 @@ def experiment(
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then the answers for one list."""
-    texts = result["texts"]
     lines = [
-        f"{'':<31}{'numbers per word':^18}{'our pages':^38}{'word lists':^17}",
-        f"{'copy':<31}{'pages':>9}{'lists':>7}{'KL':>25}{'less damage in':>18}{'right':>17}",
+        f"{'':<34}{'our pages':^63}{'word lists':^40}",
+        (
+            f"{'copy':<34}{'numbers':>8}{'explained':>11}{'KL':>22}{'more KL':>22}"
+            f"{'numbers':>10}{'explained':>11}{'right words':>19}"
+        ),
     ]
 
     def show(name: str, row: dict) -> str:
-        less = f"{row['less damage in']} of {texts} texts" if "less damage in" in row else ""
+        more, extra = row.get("more damage than the dictionary"), ""
+        if more:
+            low, high = more["interval"]
+            extra = f"{more['mean']:+.2f} [{low:+.2f}, {high:+.2f}]"
         pages, lists = row["numbers"]
         return (
-            f"{name:<31}{pages:>9}{lists:>7}{w16.spread(row['damage on the pages']):>25}"
-            f"{less:>18}{w17.spread(row['right words']):>17}"
+            f"{name:<34}{pages:>8}{w17.percent(row['explained on the pages']):>11}"
+            f"{w16.spread(row['damage on the pages']):>22}{extra:>22}"
+            f"{lists:>10}{w17.percent(row['explained on the lists']):>11}"
+            f"{w17.spread(row['right words']):>19}"
         )
 
     lines.append(show(f"dictionary, {WIDTH:,} features", result["dictionary"]))
     for name, rows in result["PCA"].items():
-        lines.append(f"fitted on {name} ({rows['states']:,} states)")
-        lines += [show(f"  {kind}", rows[kind]) for kind in (MANY, SAME)]
+        lines.append(f"PCA, fitted on {name} ({rows['states']:,} states)")
+        lines += [show(f"  {kind}", rows[kind]) for kind in rows if kind != "states"]
     lines += [
-        f"(less damage: than the dictionary. 95% intervals over texts or {result['lists']} lists)",
+        "(explained: the share of variance. more KL: than with the dictionary.",
+        f" 95% intervals over {result['texts']} texts or {result['lists']} lists)",
         "",
         "GPT-2's best next words when the first list comes again",
     ]
     for name, words in result["answers"].items():
-        lines.append(f"  {name:<48}" + "".join(f"{word:<9}" for word in words))
+        lines.append(f"  {name:<46}" + "".join(f"{word:<9}" for word in words))
     return "\n".join(line.rstrip() for line in lines)
 
 
 def draw(result: dict) -> Figure:
-    """Numbers per word against damage on the pages, and against the job on the lists."""
+    """Numbers per word against the error on the lists, and against the job there."""
     figure, axes = plt.subplots(1, 2, figsize=(9.4, 4.5), layout="constrained")
     looks = {
-        PAGES: (core.BLUE, "o", "PCA, fitted on\nour pages"),
-        LISTS: (core.AQUA, "s", "PCA, fitted on our\npages and other lists"),
-        OWN: (core.MUTED, "^", "PCA, fitted on\nGPT-2's own texts"),
+        PAGES: (core.BLUE, "o", "PCA, fitted on\nour pages", (10, -28)),
+        LISTS: (core.AQUA, "s", "PCA, fitted on our\npages and other lists", (14, 9)),
     }
     own = result["dictionary"]
-    widest = max(rows[SAME]["numbers"][0] for rows in result["PCA"].values())
-    for axis, key, side, title in (
-        (axes[0], "damage on the pages", 0, "Damage on our pages (KL)"),
-        (axes[1], "right words", 1, "Right words on the lists"),
+    where = own["numbers"][1]
+    explained = own["explained on the lists"]
+    axes[0].axhline(explained, color=core.ORANGE, linewidth=1.2, alpha=0.6)
+    axes[0].plot(where, explained, "D", color=core.ORANGE, markersize=10)
+    axes[1].axhline(own["right words"]["mean"], color=core.ORANGE, linewidth=1.2, alpha=0.6)
+    axes[1].plot([where] * 2, own["right words"]["interval"], color=core.ORANGE, linewidth=1.6)
+    axes[1].plot(where, own["right words"]["mean"], "D", color=core.ORANGE, markersize=10)
+    axes[1].text(where, 0.9, "dictionary", color=core.ORANGE, weight="bold", ha="center")
+    for name, rows in result["PCA"].items():
+        color, marker, label, shift = looks[name]
+        found = sorted(
+            (row for kind, row in rows.items() if kind != "states"),
+            key=lambda row: row["numbers"][1],
+        )
+        across = [row["numbers"][1] for row in found]
+        style = {"linestyle": (0, (2, 2)), "color": color, "markersize": 9}
+        axes[0].plot(across, [row["explained on the lists"] for row in found], marker, **style)
+        axes[1].plot(across, [row["right words"]["mean"] for row in found], marker, **style)
+        for place, row in zip(across, found, strict=True):
+            axes[1].plot([place] * 2, row["right words"]["interval"], color=color, linewidth=1.6)
+        axes[1].annotate(
+            label,
+            (across[-1], found[-1]["right words"]["mean"]),
+            xytext=shift,
+            textcoords="offset points",
+            color=color,
+            weight="bold",
+            va="center",
+        )
+    for axis, title in zip(
+        axes,
+        ("Variance explained on the lists", "Right words on the lists"),
+        strict=True,
     ):
-        ends = {}
-        for name, rows in result["PCA"].items():
-            color, marker, label = looks[name]
-            across = [rows[kind]["numbers"][side] for kind in (MANY, SAME)]
-            found = [rows[kind][key] for kind in (MANY, SAME)]
-            heights = [one["mean"] for one in found]
-            axis.plot(across, heights, marker, linestyle=(0, (2, 2)), color=color, markersize=9)
-            for place, one in zip(across, found, strict=True):
-                axis.plot([place, place], one["interval"], color=color, linewidth=1.6)
-            ends[label] = (across[1], heights[1], color)
-        mean, place = own[key]["mean"], own["numbers"][side]
-        axis.axhline(mean, color=core.ORANGE, linewidth=1.2, alpha=0.6)
-        axis.plot([place, place], own[key]["interval"], color=core.ORANGE, linewidth=1.6)
-        axis.plot(place, mean, "D", color=core.ORANGE, markersize=10)
-        top = max(1.0 if side else 0.0, *(axis.get_ylim()[1],))
-        up = 0.05 * top
-        axis.text(place + 8, mean + up, "dictionary", color=core.ORANGE, weight="bold")
-        if side:  # one set of names is enough
-            places = apart([height for _, height, _ in ends.values()], 0.15 * top)
-            for (label, (where, _, color)), height in zip(ends.items(), places, strict=True):
-                axis.annotate(
-                    label,
-                    (where, height),
-                    xytext=(10, 0),
-                    textcoords="offset points",
-                    color=color,
-                    weight="bold",
-                    va="center",
-                )
-        axis.set_xlim(0, widest * (1.75 if side else 1.15))
-        axis.set_ylim(-0.02 * top, 1.05 * top)
+        axis.set_xlim(0, 560)
         axis.set_xlabel("Numbers per word", color=core.MUTED)
         axis.set_title(title, loc="left", fontsize=11)
+        axis.yaxis.set_major_formatter(PercentFormatter(1))
         core.style(axis, grid="y")
-    axes[1].yaxis.set_major_formatter(PercentFormatter(1))
-    return core.titled(figure, "The dictionary, and copies along the widest directions")
+    axes[0].set_ylim(top=0.8)
+    axes[1].set_ylim(-0.03, 1.06)
+    return core.titled(figure, "What PCA explains on the lists, and how well GPT-2 repeats them")
 
 
 # The check
 
 
 def check(function: Rival) -> None:
-    for seed, words, width, count, miss in ((0, 30, 12, 2, 0.9), (1, 21, 14, 8, 0.9)):
+    for seed, words, width, count, miss in (
+        (0, 30, 12, 2, 0.9),
+        (1, 21, 14, 8, 0.9),
+        (47, 30, 12, 2, 0.9),  # here an error budget that is off by 2% gives another number
+        (32, 30, 12, 2, 0.9),
+    ):
         check_with(function, seed, words, width, count, miss)
 
 
@@ -272,6 +299,7 @@ def check_with(function: Rival, seed: int, words: int, width: int, count: int, m
         "and how many directions that one keeps."
     )
     few, same_error, needed = answer
+    assert needed == int(needed), "The number of directions is a whole number."
     needed = int(needed)
     states, elsewhere, copy = (part.double() for part in given)
     assert few.shape == same_error.shape == states.shape, "Both copies have the shape of `states`."

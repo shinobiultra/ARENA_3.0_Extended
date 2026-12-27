@@ -51,9 +51,63 @@
    "next word changes": 0.34
   }
  },
- "texts where the copy does more damage": {
-  "random, same distance": 12,
-  "random, same distance and length": 11
+ "at full length": {
+  "random, stretched to full length": {
+   "distance": 37.452,
+   "length": 78.623,
+   "turn": 27.483,
+   "along": 69.388,
+   "across": 36.256,
+   "divergence": {
+    "mean": 0.185,
+    "interval": [
+     0.152,
+     0.22
+    ]
+   },
+   "next word changes": 0.238
+  },
+  "copy, stretched to full length": {
+   "distance": 37.452,
+   "length": 78.623,
+   "turn": 27.483,
+   "along": 69.388,
+   "across": 36.256,
+   "divergence": {
+    "mean": 0.331,
+    "interval": [
+     0.277,
+     0.391
+    ]
+   },
+   "next word changes": 0.32
+  }
+ },
+ "copy over": {
+  "random, same distance": {
+   "mean": 2.579,
+   "interval": [
+    2.385,
+    2.794
+   ],
+   "copy is worse in": 12
+  },
+  "random, same distance and length": {
+   "mean": 1.201,
+   "interval": [
+    1.102,
+    1.333
+   ],
+   "copy is worse in": 11
+  },
+  "random, stretched to full length": {
+   "mean": 1.786,
+   "interval": [
+    1.633,
+    1.931
+   ],
+   "copy is worse in": 12
+  }
  },
  "next-word loss": {
   "GPT-2's own state": 3.657,

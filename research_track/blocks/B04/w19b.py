@@ -33,6 +33,7 @@ ALIKE, MORE, SCENE, WORDS, BOTH, BEST = ARMS = (
     "the best feature",
 )
 SHOWN = "first person"  # the property of the worked example
+CARRIERS = (SHOWN, "question")  # the two properties that gain most, which we saw afterwards
 FEATURE = 2830  # what W19 usually picks for the plural of animals
 
 # Plurals for the sentences about animals, after the ten that W19 uses.
@@ -47,13 +48,15 @@ SINGULARS = {"potatoes": "potato", "tomatoes": "tomato"}
 
 
 def what_helps(search: Callable, sample: Callable, scores: Tensor) -> list:
-    """Compare six ways to choose a feature for one property. The three topics have the numbers 0, 1
-    and 2. Search with 20 labels from topic 0, then with 100. Then replace ten of the 20 labels, so
-    that only one thing changes: by sentences with the scene of topic 1, by sentences with the key
-    words of topic 1, and by sentences with both. Score these five on topic 2. Last, take the one
-    feature with the best average score over the three topics. Return the six scores in this order.
+    """You search with 20 labels from topic 0, and the feature fails on topic 2. What was missing: more
+    labels, another scene, or other key words? Build one set of labels for each, and change one
+    thing at a time. Then build a set that changes both at once. Every search sees 20 labels in
+    total, and only "more" sees 100. Topic 1 can lend its scene or its key words, and topic 2 is only
+    for the test. Return six scores: for the 20 labels, for more labels, for another scene, for other
+    key words, for both, and for the best feature. The best feature has the highest average score
+    over the three topics. For this one, return that average.
 
-    `sample(scene, words, count)` returns labelled sentences with the scene of one topic and the key
+    `sample(scene, words, count)` returns labeled sentences with the scene of one topic and the key
     words of another (or the same), half of them with the property. `search(*samples)` finds a
     feature with one or more samples and returns its score on each topic, `[3]`. `scores` is
     `[topic, feature]`, the score of every feature. A feature at 0.1 is as good as one at 0.9,
@@ -117,7 +120,7 @@ class Property:
         return (total - having * (having + 1) / 2) / (having * (labels.shape[1] - having))
 
     def pick(self, rows: Tensor) -> tuple[int, int]:
-        """The column that `find_feature` picks with these labelled rows, and its sign."""
+        """The column that `find_feature` picks with these labeled rows, and its sign."""
         key = tuple(rows.tolist())
         if key not in self.known:
             labels, few = crossed.LABELS[rows], self.columns[rows]
@@ -180,6 +183,17 @@ def reported(table: dict[str, Tensor]) -> dict:
             for name, values in table.items()
             if name not in (ALIKE, BEST)
         },
+    }
+
+
+def without_the_carriers(table: dict[str, Tensor]) -> dict:
+    """What another scene and other key words bring to the other six properties."""
+    rest = torch.tensor([name not in CARRIERS for name in crossed.NAMES])
+    alike, scene, words = (table[name][rest] for name in (ALIKE, SCENE, WORDS))
+    return {
+        SCENE: w19.compared(scene, alike),
+        WORDS: w19.compared(words, alike),
+        "other key words minus another scene": w19.compared(words, scene),
     }
 
 
@@ -266,6 +280,7 @@ def names_for(feature: int) -> list[dict]:
         plural, singular = (
             w19.in_animal_sentences(words, feature) for words in (group.plurals, group.singulars)
         )
+        weak = zip(group.singulars, singular, strict=True)
         rows.append(
             {
                 "nouns": group.name,
@@ -274,6 +289,11 @@ def names_for(feature: int) -> list[dict]:
                 "strength with the plural": plural.mean().item(),
                 "fires with the singular": int((singular > 0).sum()),
                 "by noun": dict(zip(group.plurals, (plural > 0).sum(1).tolist(), strict=True)),
+                "singulars that fire": {
+                    noun: {"sentences": int((row > 0).sum()), "strongest": row.max().item()}
+                    for noun, row in weak
+                    if (row > 0).any()
+                },
             }
         )
     return rows
@@ -293,13 +313,13 @@ def example(one: Property) -> dict:
         WORDS: [(0, 0, few), (0, 1, few)],
         BOTH: [(0, 0, few), (1, 1, few)],
     }.items():
-        picks = Counter(
-            one.pick(
-                torch.cat([rows_of(scene, words, draw, count) for scene, words, count in samples])
-            )
+        sets = [
+            torch.cat([rows_of(scene, words, draw, count) for scene, words, count in samples])
             for draw in range(w19.DRAWS)
-        )
-        found[name] = [
+        ]
+        picks = Counter(one.pick(rows) for rows in sets)
+        scores = torch.stack([one.search(rows)[2] for rows in sets])
+        usual = [
             {
                 "feature": int(one.numbers[pick]),
                 "draws": times,
@@ -312,6 +332,11 @@ def example(one: Property) -> dict:
             }
             for (pick, sign), times in picks.most_common(2)
         ]
+        found[name] = {
+            "mean on the third topic": scores.mean().item(),
+            "draws that guess": int(((scores - 0.5).abs() < 0.05).sum()),
+            "usual picks": usual,
+        }
     return {
         "property": SHOWN,
         "topics": [topic.name for topic in topics.PROPERTIES[SHOWN]],
@@ -328,10 +353,12 @@ def example(one: Property) -> dict:
 def experiment(what_helps: WhatHelps = what_helps, draws: int = w19.DRAWS) -> dict:
     """Change the labels in one way at a time. Then ask how good the best feature is."""
     properties = [Property(rows) for rows in crossed.strengths()]
+    table = study(what_helps, properties, draws)
     return {
         "properties": len(properties),
         "draws": draws,
-        "features": reported(study(what_helps, properties, draws)),
+        "features": reported(table),
+        "gains of the other six properties": without_the_carriers(table),
         "best for meaningless labels": w19.average(best_for_nothing(properties, draws)),
         "best on two topics, tested on the third": w19.average(
             torch.tensor([one.best_elsewhere() for one in properties])
@@ -376,7 +403,11 @@ def summary(result: dict) -> str:
         cells = (percent(row["properties"][name]) for row in features["scores"].values())
         lines.append(f"  {name:<14}" + "".join(f"{one:>8}" for one in cells))
     names = ", ".join(f"{place}: {name}" for place, name in enumerate(ARMS, 1))
-    lines += [f"  ({names})", "", "other ways to choose, and a control"]
+    lines += [f"  ({names})", "", f"more than the first, without {' and '.join(CARRIERS)}"]
+    for name, row in result["gains of the other six properties"].items():
+        low, high = (f"{100 * one:+.1f}" for one in row["interval"])
+        lines.append(f"  {name:<46}{100 * row['mean']:>+6.1f} [{low}, {high}]")
+    lines += ["", "other ways to choose, and a control"]
     several = f"{w19.SEVERAL} features together"
     for name, row in {
         f"{several}, {ALIKE}": result[several],
@@ -384,18 +415,35 @@ def summary(result: dict) -> str:
         "the best for labels that mean nothing": result["best for meaningless labels"],
     }.items():
         lines.append(f"  {name:<46}{w19.show(row):>18}")
+    longer = core.saved("W19_models")
+    state = longer["GPT-2's state"]
+    lines += [
+        "",
+        "from our longer run (w19_models), over the same eight properties, 20 labels, all alike",
+    ]
+    for name, row in {
+        "one of 768 features": state["768 features"]["scores"][ALIKE],
+        "one of 24,576 random directions": state["24,576 random directions"]["scores"][ALIKE],
+        "the plain probe": longer["neurons"]["GPT-2"]["plain probe"],
+    }.items():
+        lines.append(f"  {name:<46}{w19.show(row):>18}")
 
     shown = result["example"]
     lines += [
         "",
-        f"the usual picks for {shown['property']!r}, for {', '.join(shown['topics'])}",
+        f"the usual picks for {shown['property']!r} with our sets, for {', '.join(shown['topics'])}",
         f"  {'':<26}{'feature':>8}{'draws':>7}{'last topic':>12}   fires with / without, of 60",
     ]
-    for name, picks in shown["found"].items():
-        for row in picks:
+    for name, found in shown["found"].items():
+        for row in found["usual picks"]:
             fires = ", ".join(f"{one:>2} / {other:<2}" for one, other in row["fires"])
             score = percent(row["score on the third topic"])
             lines.append(f"  {name:<26}{row['feature']:>8}{row['draws']:>7}{score:>12}   {fires}")
+    for name, found in shown["found"].items():
+        lines.append(
+            f"  {name}: {percent(found['mean on the third topic'])} on the last topic over "
+            f"{w19.DRAWS} draws, and guessing in {found['draws that guess']} of them"
+        )
     lines += [f"  {name}: {text}" for name, text in shown["sentences"].items()]
 
     lines += [
@@ -410,12 +458,17 @@ def summary(result: dict) -> str:
         lines.append(
             f"  {row['nouns']:<22}{plural:>10}{row['strength with the plural']:>10.1f}{singular:>10}"
         )
+    for noun, row in result["nouns"][0]["singulars that fire"].items():
+        lines.append(
+            f"  ({noun!r} fires in {row['sentences']} of 6, at most {row['strongest']:.1f}. In W19's "
+            "own sentences, no singular animal did.)"
+        )
     return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:
     """One row for each way to choose the feature: a small dot per property, a large one for the
-    average. One property gets its own color."""
+    average. The two properties that gain most get their own color."""
     scores = result["features"]["scores"]
     figure, axis = plt.subplots(figsize=(8.6, 4.6), layout="constrained")
     labels = {
@@ -428,7 +481,7 @@ def draw(result: dict) -> Figure:
     }
     for height, name in enumerate(ARMS):
         for one, score in scores[name]["properties"].items():
-            shown = one == SHOWN
+            shown = one in CARRIERS
             axis.scatter(
                 score,
                 height,
@@ -449,8 +502,10 @@ def draw(result: dict) -> Figure:
             va="bottom",
             weight="bold",
         )
-    first = scores[ALIKE]["properties"][SHOWN]
-    axis.text(first + 0.01, 0, SHOWN, color=core.ORANGE, va="center", weight="bold")
+    for name, height in zip(CARRIERS, (0, 0.27), strict=True):
+        first = scores[ALIKE]["properties"][name]
+        place, side = (first + 0.01, "left") if height == 0 else (first, "center")
+        axis.text(place, height, name, color=core.ORANGE, va="center", ha=side, weight="bold")
     axis.axvline(0.5, color=core.MUTED, linewidth=1, linestyle=(0, (4, 3)), zorder=1)
     axis.text(0.503, len(ARMS) - 0.55, "guessing", color=core.MUTED, fontsize=9, va="center")
     axis.set_yticks(range(len(ARMS)), [labels[name] for name in ARMS])
@@ -476,6 +531,7 @@ def check_with(function: WhatHelps, seed: int) -> None:
     """A toy with made-up scores, so that every plausible mistake gives another number."""
     generator = torch.Generator().manual_seed(seed)
     asked: list[tuple[int, int, int]] = []
+    seen: list[tuple[Tensor, int]] = []  # what each search returned, and its number of labels
     table = 0.3 + 0.4 * torch.rand(TOPICS, 12, generator=generator)
     table[:, 0] = 1 - torch.tensor([0.96, 0.94, 0.98])  # the best one fires less
     table[:, 1] = torch.tensor([0.99, 0.5, 0.45])  # wins in one topic only
@@ -508,16 +564,18 @@ def check_with(function: WhatHelps, seed: int) -> None:
             "You passed the same sentences to `search` twice. A copy is not a new label."
         )
         counts = (rows // SENTENCES).bincount(minlength=TOPICS**2).tolist()
-        return secret(
+        result = secret(
             *((cell // TOPICS, cell % TOPICS, count) for cell, count in enumerate(counts))
         )
+        seen.append((result.clone(), len(rows)))
+        return result
 
     kept = table.clone()
     answer = function(search, sample, table)
     assert torch.equal(table, kept), "Your function changed `scores`. Make a copy first."
     assert isinstance(answer, (tuple, list, Tensor)) and len(answer) == len(ARMS), (
-        "Return six scores: 20 labels, 100 labels, another scene, other key words, both, and the "
-        "best feature."
+        "Return six scores: the 20 labels, more labels, another scene, other key words, both, and "
+        "the best feature."
     )
     assert all(torch.as_tensor(one).numel() == 1 for one in answer), (
         "Each of the six scores is one number. `search` returns one per topic, so pick topic 2."
@@ -534,28 +592,59 @@ def check_with(function: WhatHelps, seed: int) -> None:
         WORDS: secret((0, 0, 10), (0, 1, 10)),
         BOTH: secret((0, 0, 10), (1, 1, 10)),
     }
+    mixed = (
+        "keep ten labels from topic 0, and take ten that have topic {}'s scene and topic {}'s words"
+    )
+    recipes = {
+        ALIKE: "take 20 labels from topic 0",
+        MORE: "take 100 labels from topic 0",
+        SCENE: mixed.format(1, 0),
+        WORDS: mixed.format(0, 1),
+        BOTH: mixed.format(1, 1),
+    }
     assert not any(2 in (scene, words) for scene, words, _ in asked), (
         "Topic 2 is for the test. Don't search with its scene or its key words."
     )
     assert not (close(found[2], right[WORDS][2]) and close(found[3], right[SCENE][2])), (
         "You swapped the scene and the key words. `sample` takes the scene first."
     )
+    whole = secret((0, 0, 10), (1, 1, 10))[2]
+    for place, name, other in ((2, "scene", "key words"), (3, "key words", "scene")):
+        assert not close(found[place], whole), (
+            f"You changed two things at once. To change the {name}, keep the {other} of topic 0."
+        )
+        assert not close(found[place], right[(WORDS, SCENE)[place - 2]][2]), (
+            f"Set {place + 1} should change the {name}, but it changes the {other}."
+        )
     for place, (name, scores) in enumerate(right.items()):
         for topic in (0, 1):
-            assert not close(found[place], scores[topic]), (
+            assert not any(close(found[place], result[topic]) for result, _ in seen), (
                 f"{name}: you scored topic {topic}. Every search is tested on topic 2."
             )
+        needed = MANY if name == MORE else FEW
+        used = next((count for result, count in seen if close(found[place], result[2])), needed)
+        assert used == needed, (
+            f"{name}: this search saw {used} labels. Hold the number of labels fixed: every search "
+            "sees 20 in total, and only 'more' sees 100. Otherwise you can't tell whether the number "
+            "helped or the kind."
+        )
         if place > 1:
             cell = ((1, 0), (0, 1), (1, 1))[place - 2]
-            assert not close(found[place], secret((0, 0, 20), (*cell, 20))[2]), (
-                "Hold the number of labels fixed. With 20 + 20 you have 40, and you can't tell "
-                "whether the number helped or the kind."
-            )
             assert not close(found[place], secret((*cell, 20))[2]), (
-                f"{name}: keep ten of the old labels, and replace only the other ten."
+                f"{name}: keep ten of the old labels, and replace only the other ten. Without the old "
+                "ones you ask another question: is this set better on its own?"
+            )
+            uneven = [((0, 0, 20 - new), (*cell, new)) for new in range(2, 20, 2) if new != 10]
+            assert not any(close(found[place], secret(*cells)[2]) for cells in uneven), (
+                f"{name}: mix half and half, ten old labels and ten new ones."
+            )
+        if name == BOTH:
+            assert not close(found[place], secret((1, 0, 10), (0, 1, 10))[2]), (
+                "This is a fair design, too, but each of your sentences changes only one thing. For "
+                f"'both', {recipes[BOTH]}."
             )
         assert close(found[place], scores[2]), (
-            f"The score for {name!r} is off. Search with these samples, then score topic 2."
+            f"The score for {name!r} is off. For this search, {recipes[name]}. Then score topic 2."
         )
 
     either, average = torch.maximum(table, 1 - table), table.mean(0)
@@ -570,8 +659,12 @@ def check_with(function: WhatHelps, seed: int) -> None:
     assert not close(found[5], average.max()), (
         "The best feature may fire less with the property. A score of 0.1 is as good as 0.9."
     )
+    assert not close(found[5], either[2, (average - 0.5).abs().argmax()]), (
+        "For the best feature, return its average over the three topics, not its score on topic 2."
+    )
     assert close(found[5], torch.maximum(average, 1 - average).max()), (
-        "The last score is off. Average every feature over the topics, then take the best."
+        "The last score is off. Average every feature over the topics, take the best, and return its "
+        "average."
     )
 
 

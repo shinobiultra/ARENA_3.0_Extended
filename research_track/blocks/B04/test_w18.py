@@ -11,7 +11,7 @@ pytest.importorskip("matplotlib")
 import torch.nn.functional as F
 from torch.testing import assert_close
 
-from . import course_text, w18, w18_layers
+from . import course_text, w18, w18_layers, w18_table
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
@@ -197,27 +197,43 @@ def test_slices_find_the_same_matches():
 def test_nearest_neighbor_skips_the_feature_itself():
     vectors = torch.eye(4)[[0, 1, 2]] + 0.5 * torch.eye(4)[[1, 2, 3]]
     vectors /= vectors.norm(dim=1, keepdim=True)
-    found = w18.nearest_neighbor(vectors, torch.tensor([2, 0]))
+    found = w18_table.nearest_neighbor(vectors, torch.tensor([2, 0]))
     assert_close(found, torch.tensor([0.4, 0.4]))
 
 
 def test_matching_by_activity_finds_a_shuffled_copy():
     generator = torch.Generator().manual_seed(0)
-    word = torch.arange(2000).repeat(3)
-    feature = torch.randint(40, (6000,), generator=generator)
-    keys = torch.unique(word * 40 + feature)
-    word, feature = keys // 40, keys % 40
-    strength = torch.rand(len(keys), generator=generator)
-    ours = course_text.Firings(word, feature, strength)
-    shuffled = torch.randperm(40, generator=generator)
-    every = torch.ones(w18.WIDTH, dtype=torch.bool)
-    copy = w18.match_by_activity(every, ours, ours._replace(feature=shuffled[feature]), 2000)
-    assert all(row["share of features"] == 1 for row in copy["alike"].values())
-    moved = ours._replace(word=(word + 777) % 2000)
-    assert all(
-        row["share of features"] == 0
-        for row in w18.match_by_activity(every, ours, moved, 2000)["alike"].values()
-    )
+    states = torch.rand(2000, 40, generator=generator)
+    states *= torch.rand(2000, 40, generator=generator) < 0.2
+    shuffled, axis = torch.randperm(40, generator=generator), torch.eye(40)
+
+    def run(read):
+        return dictionaries.Dictionary(read, torch.zeros(40), read, torch.zeros(40))
+
+    pair = w18_table.Pair(run(axis), run(axis[shuffled]), states)
+    assert_close(w18_table.fires_alike(pair), torch.ones(40))
+    late = pair.alike(torch.arange(40), late=True)
+    assert late.gather(1, shuffled.argsort()[:, None]).min() > 0.999
+    pair.fired[1] = pair.fired[1]._replace(word=(pair.fired[1].word + 777) % 2000)
+    assert w18_table.fires_alike(pair).max() < 0.5
+
+
+def test_both_exercises_read_what_the_dictionaries_do():
+    """The saved table against the dictionaries themselves, on the first words of the pages."""
+    try:
+        states, runs = course_text.states(2), [load(width) for width in w18.RUNS.values()]
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    arrays, _ = w18.table()
+    kept = {name.removeprefix("rebuild, "): one for name, one in arrays.items()}
+    codes = runs[0].encode(states)[:, kept["picks"]]
+    for place, column in enumerate(kept["column"].tolist()):
+        some = slice(int(kept["start, 0"][column]), int(kept["start, 0"][column + 1]))
+        word, strength = kept["word, 0"][some], kept["strength, 0"][some]
+        saved = torch.zeros(len(states)).index_put(
+            (word[word < len(states)],), strength[word < len(states)]
+        )
+        assert_close(saved, codes[:, place], atol=0.02, rtol=1e-3)
 
 
 def test_the_bars_add_up_to_the_two_averages():
@@ -244,8 +260,8 @@ def test_guide_quotes_the_saved_result():
     text, percent = guide(), w18.percent
     printed = w18.summary(result) + w18_layers.summary(core.saved("W18_layers"))
     ours, other = result["runs"].values()
-    near = result["chance"]["nearest neighbor in its own run"]
-    kinds, shown = result["one word or many"], result["example"]
+    near = result["nearest neighbor in its own run"]
+    shown = result["example"]
     cutoffs, activity = result["other cutoffs"], result["matched by activity"]
     first = shown["some of them"][0]
     common = {
@@ -287,21 +303,20 @@ def test_guide_quotes_the_saved_result():
         f"{first['match fires']:.1f} against {first['strength']:.1f}",
         f"Only {percent(common['share of features'])} of the features fire on 300 words or more",
         f"they make {percent(common['share of firings'])} of the firings",
-        (
-            f"have a twin in {percent(kinds['one word']['common (300+)'])} of cases, the others in "
-            f"{percent(kinds['many words']['common (300+)'])}"
-        ),
-        f"explains {percent(result['copies']['family by other'])} of the other's",
-        f"{percent(ours['match fires']['the strongest'])} of the time",
-        f"After the first 30 features it's {percent(ours['match fires']['weaker than the first 30'])}",
+        f"explains {percent(result['copies'])} of the other's",
+        f"{percent(ours['match fires']['strongest'])} of the time",
+        f"After the first 30 features it's {percent(ours['match fires']['after 30'])}",
         pair(cutoffs["0.7"], "{} of features and {} of firings have a twin"),
         pair(cutoffs["0.95"], "With 0.95 it's {} and {}"),
-        pair(activity["alike"]["0.8"], "{} of features and {} of firings find a partner"),
+        f"fire often enough, and {activity['features']:,} do",
+        pair(activity["twin by direction"], "{} of features and {} of firings have a twin by"),
+        pair(activity["alike"]["0.8"], "but {} and {} have a partner that fires alike"),
+        pair(activity["alike"]["0.5"], "With a looser cutoff of 0.5, it's {} and {}"),
     ]
     assert not [quote for quote in quotes if quote not in text]
     answers = text[text.index("```bash") : text.index("**Break it.**")]
     assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in printed]
-    assert "‹ model›" in shown["text"] and result["matches with the same index"] == 0
+    assert "‹ model›" in shown["text"]
 
 
 def test_guide_quotes_the_other_layers():
@@ -310,19 +325,10 @@ def test_guide_quotes_the_other_layers():
     seven, six, three = (
         w18.percent(layers[layer]["0.9"]["share of features"]) for layer in ("7", "6", "3")
     )
-    assert (
-        f"In its own layer 7, only {seven} of its layer 8 features have a twin, in layer 6 it's "
-        f"{six}, and in layer 3 it's {three}"
-    ) in README
+    assert f"{seven} have a twin in its layer 7, {six} in layer 6, and {three} in layer 3" in README
     ours = result[w18_layers.OURS]["0.9"]["share of features"]
     everywhere = [*layers.values(), *following.values()]
     assert all(row["0.9"]["share of features"] < ours - 0.05 for row in everywhere)
-    turned = [
-        name
-        for name, row in following.items()
-        if row["0.7"]["share of firings"] > row["0.7"]["share of features"] + 0.01
-    ]
-    assert turned == ["2 to 3", "3 to 4", "4 to 5"]
 
 
 @torch.no_grad()

@@ -296,8 +296,7 @@ def test_guide_quotes_the_other_layers():
     ]
     quotes = [
         f"leads by {min(leads)} to {max(leads)} points after 3 blocks",
-        f"On web text the lead is {points} points {interval}",
-        f"for {web['features']} features and {web['words']} words",
+        f"with ours on web text by {points} {interval}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert abs(layers["0"]["word before"]["own minus borrowed"]["mean"]) < 0.005
@@ -318,21 +317,26 @@ def test_the_closing_table_quotes_all_five_weeks():
         name: row["divergence"]["mean"] for name, row in core.saved("W16")["stand-ins"].items()
     }
     copy, push = damage["dictionary's copy"], damage["random, same distance and length"]
+    full = core.saved("W16")["copy over"]["random, stretched to full length"]
     jobs = {name: row["job"] for name, row in core.saved("W17")["copies"].items()}
     right = {name: job["right"] / job["of"] for name, job in jobs.items()}
-    ours = core.saved("W18")["runs"]["family"]
+    ours = core.saved("W18")["runs"]["our run"]
     partners = core.saved("W18")["matched by activity"]["alike"]["0.8"]
     chosen, words = core.saved("W19b"), core.saved("W20")
-    alike, _, _, other, _, best = (
+    alike, _, _, other, _, _ = (
         w20.percent(row["mean"]) for row in chosen["features"]["scores"].values()
     )
-    narrow = core.saved("W19_models")["GPT-2's state"]["768 features"]["scores"][w19b.ALIKE]
+    best = w20.percent(chosen["best on two topics, tested on the third"]["mean"])
+    small = core.saved("W19_models")["GPT-2's state"]["768 features"]
+    narrow, added = small["scores"][w19b.ALIKE], small["gains"][w19b.WORDS]
     quotes = [
         f"The copy does {copy / push:.1f} times the damage",
+        f"{full['mean']:.1f} times if both are stretched to full length",
         f"{w20.percent(ours['share of features'])} of the features have a twin",
         f"only {w20.percent(ours['share of firings'])} of the firings",
         f"{alike} with 20 labels that are all alike, {other} if ten of them use other words",
-        f"{best} for the best feature",
+        f"The best feature gets {best} on a new topic",
+        f"other words still add {w19b.gain(added).lstrip('+').replace(' ', ' points ', 1)}",
         f"one of only 768 features gets {w20.percent(narrow['mean'])}",
         f"20 features together get {w20.percent(chosen['20 features together']['mean'])}",
         f"the median feature fire {w20.percent(words['word makes it fire']['median'])} of the time",

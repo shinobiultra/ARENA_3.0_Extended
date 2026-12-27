@@ -2,6 +2,12 @@
  "texts": 12,
  "words per text": 127,
  "states elsewhere": 1524,
+ "random directions that hold as much": 228,
+ "share of the noise that is lost": {
+  "without its 10 widest directions": 0.298,
+  "without 10 random directions": 0.013,
+  "without 228 random directions": 0.296
+ },
  "copy": {
   "damage": {
    "mean": 0.358,
@@ -156,6 +162,24 @@
     "copy is worse in": 2
    },
    "share along the widest": 0.295
+  },
+  "without 228 random directions": {
+   "damage": {
+    "mean": 0.435,
+    "interval": [
+     0.35,
+     0.527
+    ]
+   },
+   "copy over push": {
+    "mean": 0.823,
+    "interval": [
+     0.743,
+     0.919
+    ],
+    "copy is worse in": 3
+   },
+   "share along the widest": 0.262
   }
  },
  "example": {
@@ -170,7 +194,8 @@
    "without its 10 widest directions": " 2012",
    "without 10 random directions": " 2012",
    "without its 50 widest directions": " 2012",
-   "without 50 random directions": " 2012"
+   "without 50 random directions": " 2012",
+   "without 228 random directions": " 2012"
   }
  }
 }

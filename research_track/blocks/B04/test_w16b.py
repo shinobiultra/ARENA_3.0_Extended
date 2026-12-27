@@ -124,6 +124,8 @@ def changes_its_input(elsewhere, weights, count):
         (second(lambda n, e, c: drop(n, directions_of(e)[: c - 1])), "should lose its part"),
         (third(lambda noise, *_: noise), "Nothing is missing from your control"),
         (third(lambda n, e, c: drop(n, directions_of(e)[:c])), "not the widest ones again"),
+        (third(lambda n, e, c: drop(n, directions_of(e)[-c:])), "neither fixed coordinates"),
+        (third(lambda n, e, c: drop(n, torch.eye(n.shape[-1])[:c])), "neither fixed coordinates"),
         (
             third(lambda n, e, c: drop(n, torch.linalg.qr(random_vectors(n, c + 1).T).Q.T)),
             "as many directions",
@@ -184,7 +186,7 @@ def test_every_push_has_the_distance_and_length_of_the_copy(states):
 def test_the_ratio_keeps_its_pairs():
     """A push that always does half the damage gives 2, without any doubt."""
     damage = torch.tensor([0.1, 0.4, 0.2, 0.9])
-    found = w16b.ratio(damage, damage / 2)
+    found = w16.ratio(damage, damage / 2)
     assert found["mean"] == pytest.approx(2)
     assert found["interval"] == pytest.approx([2, 2])
     assert found["copy is worse in"] == 4
@@ -228,13 +230,16 @@ def test_guide_quotes_the_saved_result():
     result, text = core.saved("W16b"), guide()
     rows, copy = result["pushes"], result["copy"]
     natural, widest = rows[w16b.NATURAL], w16b.WIDEST.format(w16b.MAIN)
+    fair = result["random directions that hold as much"]
+    few, many = (w16b.ANYWHERE.format(count) for count in (w16b.MAIN, fair))
     names = {
         "Even noise": w16b.EVEN,
         "Natural noise": w16b.NATURAL,
-        f"Natural noise without {w16b.MAIN} random directions": w16b.ANYWHERE.format(w16b.MAIN),
+        f"Natural noise without {w16b.MAIN} random directions": few,
+        f"Natural noise without {fair} random directions": many,
         f"Natural noise without its {w16b.MAIN} widest directions": widest,
     }
-    key = "share along the widest"
+    key, lost = "share along the widest", result["share of the noise that is lost"]
     quotes = [
         *(
             f"| {label} | {w16.spread(rows[name]['damage'])} | {ratio(rows[name]['copy over push'])} |"
@@ -246,9 +251,17 @@ def test_guide_quotes_the_saved_result():
             f"in {result['texts'] - natural['copy over push']['copy is worse in']} of "
             f"{result['texts']} texts"
         ),
-        f"natural push has {100 * natural[key]:.0f}% of its squared length",
-        f"copy's error only {100 * copy[key]:.0f}%",
+        (
+            f"Ten random directions hold {100 * lost[few]:.0f}% of the noise, and the 10 widest "
+            f"hold {100 * lost[widest]:.0f}%"
+        ),
+        f"takes out {fair} random ones",
+        f"{100 * rows[widest][key]:.0f}% of the filtered push lies along the 10 widest",
+        f"and {100 * copy[key]:.0f}% of the copy's error",
     ]
+    assert abs(lost[many] - lost[widest]) < 0.01
+    drops = [natural["damage"]["mean"] - rows[name]["damage"]["mean"] for name in (many, widest)]
+    assert 0.3 < drops[0] / drops[1] < 0.45  # less than half as much
     assert not [quote for quote in quotes if quote not in text]
     assert core.saved("W16")["stand-ins"][w16.COPY]["divergence"] == copy["damage"]
     words = {name: word.strip() for name, word in result["example"]["next word"].items()}
@@ -257,21 +270,13 @@ def test_guide_quotes_the_saved_result():
 
 def test_guide_quotes_the_other_layers():
     layers, text = core.saved("W16_layers")["layers"], guide()
-    widest = w16b.WIDEST.format(w16b.MAIN)
-    quotes = [
-        f"| {layer} | "
-        + " | ".join(
-            f"{layers[layer]['copy over push'][name]['mean']:.2f}"
-            for name in (w16b.EVEN, w16b.NATURAL, widest)
-        )
-        + " |"
-        for layer in ("0", "3", "8", "11")
-    ]
     less = sum(row["copy over push"][w16b.NATURAL]["interval"][1] < 1 for row in layers.values())
     earlier = layers["8"]["state from so many blocks earlier"]["2"]["mean"]
-    quotes += [f"in {less} of {len(layers)}", f"That costs {earlier:.3f}"]
+    quotes = f"it does less in {less} of {len(layers)}", f"That costs {earlier:.3f}"
     assert not [quote for quote in quotes if quote not in text]
+    natural = [row["copy over push"][w16b.NATURAL]["interval"] for row in layers.values()]
     assert all(row["copy over push"][w16b.EVEN]["interval"][0] > 1 for row in layers.values())
+    assert sum(low < 1 < high for low, high in natural) == len(layers) - less
 
 
 def test_the_saved_results_can_be_drawn():

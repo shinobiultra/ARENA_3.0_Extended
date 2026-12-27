@@ -1,0 +1,57 @@
+{
+ "words": 48768,
+ "nearest neighbor in its own run": {
+  "median": 0.555,
+  "99%": 0.839
+ },
+ "match fires": {
+  "our run": {
+   "strongest": 0.977,
+   "after 30": 0.398
+  },
+  "other run": {
+   "strongest": 0.986,
+   "after 30": 0.233
+  }
+ },
+ "copies": 0.915,
+ "example": {
+  "text": "guessing words uniformly? What will the cross entropy be if the\u2039 model\u203a can predict words with the",
+  "features that fire": 62,
+  "some of them": [
+   {
+    "feature": 19806,
+    "strength": 29.894,
+    "cosine": 0.877,
+    "match fires": 29.848,
+    "strongest on": [
+     "be if the\u2039 model\u203a",
+     "-trained image\u2039 model\u203a",
+     "Evaluate our\u2039 model\u203a"
+    ]
+   },
+   {
+    "feature": 19982,
+    "strength": 10.637,
+    "cosine": 0.856,
+    "match fires": 4.903,
+    "strongest on": [
+     "\u23ceIf the\u2039 generator\u203a",
+     "\u23ceIf the\u2039 model\u203a",
+     "then the discrim\u2039inator\u203a"
+    ]
+   },
+   {
+    "feature": 786,
+    "strength": 10.083,
+    "cosine": 0.901,
+    "match fires": 11.511,
+    "strongest on": [
+     "com/info\u2039-\u203a",
+     "ias` (\u2039which\u203a",
+     "https://learn\u2039.\u203a"
+    ]
+   }
+  ]
+ }
+}

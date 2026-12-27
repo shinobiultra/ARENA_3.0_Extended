@@ -1,4 +1,4 @@
-"""W19: you search 24,576 features with 20 labelled sentences. What did you find?
+"""W19: you search 24,576 features with 20 labeled sentences. What did you find?
 
 We look for one feature that tells two kinds of sentences apart, for ten properties. Then we change
 the topic, and compare the feature with a linear probe on GPT-2's state, fitted on the same labels.
@@ -167,7 +167,7 @@ def difference(rows: Tensor, labels: Tensor) -> Tensor:
 
 
 def ridge(rows: Tensor, labels: Tensor) -> Tensor:
-    """A linear probe: one weight per column, from a few labelled rows."""
+    """A linear probe: one weight per column, from a few labeled rows."""
     rows = (rows - rows.mean(0)).double()
     products = rows @ rows.T
     penalty = RIDGE * products.diagonal().mean() * torch.eye(len(rows), dtype=torch.float64)

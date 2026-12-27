@@ -280,7 +280,6 @@ def web_text(percent) -> list[str]:
     return [
         f"{web['features']} of the features pass our rules on web text",
         f"the median falls from {percent(first[0])} here to {percent(second[0])} there",
-        f"over words from {percent(first[1])} to {percent(second[1])}",
     ]
 
 

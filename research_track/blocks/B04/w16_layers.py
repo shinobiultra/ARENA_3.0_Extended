@@ -88,7 +88,7 @@ def one_layer(layer: int, states: list[Tensor], texts: int) -> dict:
         "active features": (codes > 0).float().sum(-1).mean().item(),
         "copy": w16.average(from_copy),
         "copy over push": {
-            name: w16b.ratio(from_copy, damage(push)) for name, push in pushed.items()
+            name: w16.ratio(from_copy, damage(push)) for name, push in pushed.items()
         },
         "share along the widest": {
             "copy": w16b.share_along(copy - words, widest),

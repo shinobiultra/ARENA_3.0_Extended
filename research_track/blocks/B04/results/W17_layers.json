@@ -21,6 +21,7 @@
       0.157
      ]
     },
+    "explained on the lists": 0.998,
     "right words": {
      "mean": 0.99,
      "interval": [
@@ -46,11 +47,20 @@
      ],
      "copy is worse in": 12
     },
+    "explained on the lists": 0.767,
     "right words": {
      "mean": 0.984,
      "interval": [
       0.974,
       0.992
+     ]
+    },
+    "numbers for the lists": 757,
+    "right words at the error on the lists": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
      ]
     }
    },
@@ -71,11 +81,20 @@
      ],
      "copy is worse in": 12
     },
+    "explained on the lists": 0.8,
     "right words": {
      "mean": 0.995,
      "interval": [
       0.989,
       0.999
+     ]
+    },
+    "numbers for the lists": 754,
+    "right words at the error on the lists": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
      ]
     }
    }
@@ -99,6 +118,7 @@
       0.091
      ]
     },
+    "explained on the lists": 0.917,
     "right words": {
      "mean": 0.989,
      "interval": [
@@ -124,11 +144,20 @@
      ],
      "copy is worse in": 7
     },
+    "explained on the lists": 0.566,
     "right words": {
      "mean": 0.893,
      "interval": [
       0.865,
       0.917
+     ]
+    },
+    "numbers for the lists": 592,
+    "right words at the error on the lists": {
+     "mean": 0.992,
+     "interval": [
+      0.985,
+      0.999
      ]
     }
    },
@@ -149,11 +178,20 @@
      ],
      "copy is worse in": 7
     },
+    "explained on the lists": 0.681,
     "right words": {
      "mean": 0.98,
      "interval": [
       0.966,
       0.99
+     ]
+    },
+    "numbers for the lists": 558,
+    "right words at the error on the lists": {
+     "mean": 0.992,
+     "interval": [
+      0.985,
+      0.999
      ]
     }
    }
@@ -177,6 +215,7 @@
       0.284
      ]
     },
+    "explained on the lists": 0.901,
     "right words": {
      "mean": 0.954,
      "interval": [
@@ -202,11 +241,20 @@
      ],
      "copy is worse in": 11
     },
+    "explained on the lists": 0.528,
     "right words": {
      "mean": 0.742,
      "interval": [
       0.704,
       0.777
+     ]
+    },
+    "numbers for the lists": 587,
+    "right words at the error on the lists": {
+     "mean": 0.992,
+     "interval": [
+      0.984,
+      0.997
      ]
     }
    },
@@ -227,11 +275,20 @@
      ],
      "copy is worse in": 11
     },
+    "explained on the lists": 0.667,
     "right words": {
      "mean": 0.894,
      "interval": [
       0.864,
       0.923
+     ]
+    },
+    "numbers for the lists": 543,
+    "right words at the error on the lists": {
+     "mean": 0.993,
+     "interval": [
+      0.986,
+      0.999
      ]
     }
    }
@@ -255,6 +312,7 @@
       0.436
      ]
     },
+    "explained on the lists": 0.861,
     "right words": {
      "mean": 0.658,
      "interval": [
@@ -280,11 +338,20 @@
      ],
      "copy is worse in": 12
     },
+    "explained on the lists": 0.462,
     "right words": {
      "mean": 0.681,
      "interval": [
       0.643,
       0.719
+     ]
+    },
+    "numbers for the lists": 568,
+    "right words at the error on the lists": {
+     "mean": 0.993,
+     "interval": [
+      0.986,
+      0.999
      ]
     }
    },
@@ -305,11 +372,20 @@
      ],
      "copy is worse in": 9
     },
+    "explained on the lists": 0.644,
     "right words": {
      "mean": 0.925,
      "interval": [
       0.906,
       0.944
+     ]
+    },
+    "numbers for the lists": 495,
+    "right words at the error on the lists": {
+     "mean": 0.988,
+     "interval": [
+      0.978,
+      0.996
      ]
     }
    }
@@ -333,6 +409,7 @@
       0.359
      ]
     },
+    "explained on the lists": 0.782,
     "right words": {
      "mean": 0.682,
      "interval": [
@@ -358,11 +435,20 @@
      ],
      "copy is worse in": 7
     },
+    "explained on the lists": 0.442,
     "right words": {
      "mean": 0.579,
      "interval": [
       0.534,
       0.624
+     ]
+    },
+    "numbers for the lists": 505,
+    "right words at the error on the lists": {
+     "mean": 0.981,
+     "interval": [
+      0.97,
+      0.99
      ]
     }
    },
@@ -383,11 +469,20 @@
      ],
      "copy is worse in": 8
     },
+    "explained on the lists": 0.644,
     "right words": {
      "mean": 0.932,
      "interval": [
       0.909,
       0.954
+     ]
+    },
+    "numbers for the lists": 393,
+    "right words at the error on the lists": {
+     "mean": 0.985,
+     "interval": [
+      0.977,
+      0.993
      ]
     }
    }
@@ -411,6 +506,7 @@
       0.38
      ]
     },
+    "explained on the lists": 0.772,
     "right words": {
      "mean": 0.596,
      "interval": [
@@ -436,11 +532,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.468,
     "right words": {
      "mean": 0.448,
      "interval": [
       0.404,
       0.495
+     ]
+    },
+    "numbers for the lists": 492,
+    "right words at the error on the lists": {
+     "mean": 0.963,
+     "interval": [
+      0.947,
+      0.978
      ]
     }
    },
@@ -461,11 +566,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.665,
     "right words": {
      "mean": 0.909,
      "interval": [
       0.875,
       0.935
+     ]
+    },
+    "numbers for the lists": 372,
+    "right words at the error on the lists": {
+     "mean": 0.977,
+     "interval": [
+      0.963,
+      0.989
      ]
     }
    }
@@ -489,6 +603,7 @@
       0.355
      ]
     },
+    "explained on the lists": 0.718,
     "right words": {
      "mean": 0.552,
      "interval": [
@@ -514,11 +629,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.437,
     "right words": {
      "mean": 0.432,
      "interval": [
       0.397,
       0.466
+     ]
+    },
+    "numbers for the lists": 457,
+    "right words at the error on the lists": {
+     "mean": 0.959,
+     "interval": [
+      0.942,
+      0.976
      ]
     }
    },
@@ -539,11 +663,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.661,
     "right words": {
      "mean": 0.958,
      "interval": [
       0.944,
       0.97
+     ]
+    },
+    "numbers for the lists": 320,
+    "right words at the error on the lists": {
+     "mean": 0.971,
+     "interval": [
+      0.961,
+      0.982
      ]
     }
    }
@@ -567,6 +700,7 @@
       0.369
      ]
     },
+    "explained on the lists": 0.682,
     "right words": {
      "mean": 0.539,
      "interval": [
@@ -592,11 +726,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.404,
     "right words": {
      "mean": 0.132,
      "interval": [
       0.106,
       0.159
+     ]
+    },
+    "numbers for the lists": 445,
+    "right words at the error on the lists": {
+     "mean": 0.861,
+     "interval": [
+      0.829,
+      0.893
      ]
     }
    },
@@ -617,11 +760,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.659,
     "right words": {
      "mean": 0.917,
      "interval": [
       0.902,
       0.932
+     ]
+    },
+    "numbers for the lists": 294,
+    "right words at the error on the lists": {
+     "mean": 0.948,
+     "interval": [
+      0.933,
+      0.963
      ]
     }
    }
@@ -645,6 +797,7 @@
       0.35
      ]
     },
+    "explained on the lists": 0.682,
     "right words": {
      "mean": 0.885,
      "interval": [
@@ -670,11 +823,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.374,
     "right words": {
      "mean": 0.212,
      "interval": [
       0.178,
       0.246
+     ]
+    },
+    "numbers for the lists": 457,
+    "right words at the error on the lists": {
+     "mean": 0.882,
+     "interval": [
+      0.852,
+      0.91
      ]
     }
    },
@@ -695,11 +857,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.677,
     "right words": {
      "mean": 0.931,
      "interval": [
       0.913,
       0.947
+     ]
+    },
+    "numbers for the lists": 283,
+    "right words at the error on the lists": {
+     "mean": 0.935,
+     "interval": [
+      0.917,
+      0.952
      ]
     }
    }
@@ -723,6 +894,7 @@
       0.346
      ]
     },
+    "explained on the lists": 0.655,
     "right words": {
      "mean": 0.899,
      "interval": [
@@ -748,11 +920,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.37,
     "right words": {
      "mean": 0.383,
      "interval": [
       0.355,
       0.412
+     ]
+    },
+    "numbers for the lists": 427,
+    "right words at the error on the lists": {
+     "mean": 0.893,
+     "interval": [
+      0.868,
+      0.917
      ]
     }
    },
@@ -773,11 +954,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.671,
     "right words": {
      "mean": 0.913,
      "interval": [
       0.893,
       0.932
+     ]
+    },
+    "numbers for the lists": 248,
+    "right words at the error on the lists": {
+     "mean": 0.901,
+     "interval": [
+      0.882,
+      0.918
      ]
     }
    }
@@ -801,6 +991,7 @@
       0.467
      ]
     },
+    "explained on the lists": 0.599,
     "right words": {
      "mean": 0.905,
      "interval": [
@@ -826,11 +1017,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.286,
     "right words": {
      "mean": 0.227,
      "interval": [
       0.196,
       0.257
+     ]
+    },
+    "numbers for the lists": 375,
+    "right words at the error on the lists": {
+     "mean": 0.868,
+     "interval": [
+      0.846,
+      0.89
      ]
     }
    },
@@ -851,11 +1051,20 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.604,
     "right words": {
      "mean": 0.838,
      "interval": [
       0.819,
       0.859
+     ]
+    },
+    "numbers for the lists": 205,
+    "right words at the error on the lists": {
+     "mean": 0.829,
+     "interval": [
+      0.808,
+      0.849
      ]
     }
    }
@@ -879,6 +1088,7 @@
       0.635
      ]
     },
+    "explained on the lists": 0.601,
     "right words": {
      "mean": 0.902,
      "interval": [
@@ -904,11 +1114,20 @@
      ],
      "copy is worse in": 5
     },
+    "explained on the lists": 0.264,
     "right words": {
      "mean": 0.143,
      "interval": [
       0.118,
       0.167
+     ]
+    },
+    "numbers for the lists": 363,
+    "right words at the error on the lists": {
+     "mean": 0.783,
+     "interval": [
+      0.751,
+      0.812
      ]
     }
    },
@@ -929,66 +1148,22 @@
      ],
      "copy is worse in": 6
     },
+    "explained on the lists": 0.565,
     "right words": {
      "mean": 0.677,
      "interval": [
       0.637,
       0.715
      ]
-    }
-   }
-  }
- },
- "two dictionaries": {
-  "lists": 256,
-  "widths": {
-   "12288": {
-    "right words": {
-     "mean": 0.796,
-     "interval": [
-      0.784,
-      0.808
-     ]
     },
-    "divergence": {
-     "mean": 0.71,
+    "numbers for the lists": 204,
+    "right words at the error on the lists": {
+     "mean": 0.755,
      "interval": [
-      0.682,
-      0.739
+      0.727,
+      0.784
      ]
     }
-   },
-   "24576": {
-    "right words": {
-     "mean": 0.807,
-     "interval": [
-      0.796,
-      0.818
-     ]
-    },
-    "divergence": {
-     "mean": 0.857,
-     "interval": [
-      0.825,
-      0.89
-     ]
-    }
-   }
-  },
-  "larger minus smaller": {
-   "right words": {
-    "mean": 0.011,
-    "interval": [
-     0.001,
-     0.022
-    ]
-   },
-   "divergence": {
-    "mean": 0.147,
-    "interval": [
-     0.122,
-     0.173
-    ]
    }
   }
  }

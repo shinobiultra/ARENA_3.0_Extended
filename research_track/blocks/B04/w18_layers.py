@@ -6,8 +6,7 @@ lists, it needs the dictionaries of GPT-2's other layers, once (about 1.7 GB):
     hf download jbloom/GPT2-Small-SAEs-Reformatted --include "*/sae_weights.safetensors" \
         --revision 57d08a4fd333fbf18caf3fbea63ceeb88e2f50d9
 
-These twelve come from one recipe. The one for layer 8 is the "other run" of W18. We also rebuild
-features (W18's second exercise) for two more pairs of dictionaries.
+These twelve come from one recipe. The one for layer 8 is the "other run" of W18.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import PercentFormatter
 from torch import Tensor
 
-from . import course_text, w18, w18b
+from . import course_text, w18
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 from .w16_layers import layer_dictionary
@@ -57,38 +56,9 @@ def twins(found: w18.Match, counts: Tensor) -> dict:
     return rows
 
 
-def on_the_same_words(ours: Tensor, neighbors: Tensor, distractors: Tensor, fit: w18b.Fit) -> list:
-    """A tempting mistake: score on the words that chose the weights."""
-    half = len(ours) // 2
-    first = (torch.cat([part[:half]] * 2) for part in (ours, neighbors, distractors))
-    return w18b.rebuild(*first, fit)
-
-
-def other_pairs(picks: int) -> dict:
-    """The second exercise for two more pairs: the other way round, and between two widths."""
-    states, found = course_text.states(), {}
-    ours, other = dictionaries.dictionary(w18.WIDTH), dictionaries.dictionary("other run")
-    pairs = {
-        "from the other run to ours": (other, ours, w18b.rebuild),
-        "from 12,288 to 24,576 features": (dictionaries.dictionary(12288), ours, w18b.rebuild),
-        "from our run to the other, scored on the same words": (ours, other, on_the_same_words),
-    }
-    for name, (one, two, function) in pairs.items():
-        pair = w18b.compare(one, two, states)
-        chosen = w18b.random_picks(pair, picks)
-        scores = pair.scores(function, chosen)
-        found[name] = {
-            "share of features with a twin": pair.twin.float().mean().item(),
-            "groups": w18b.groups(pair, chosen, scores),
-        }
-    return found
-
-
 @torch.no_grad()
 def experiment(
-    layers: tuple[int, ...] = tuple(range(core.LAYERS)),
-    texts: int = course_text.COUNT,
-    picks: int = w18b.PICKS,
+    layers: tuple[int, ...] = tuple(range(core.LAYERS)), texts: int = course_text.COUNT
 ) -> dict:
     """Twins between the dictionaries of different layers."""
     runs = {layer: layer_dictionary(layer) for layer in layers}
@@ -113,12 +83,11 @@ def experiment(
         OURS: same,
         "from layer 8 to layer": elsewhere,
         "to the next layer": following,
-        "other pairs": other_pairs(picks) if picks else {},
     }
 
 
 def summary(result: dict) -> str:
-    """The shares for both cutoffs, then the rebuilt features."""
+    """The shares for both cutoffs."""
     percent = w18.percent
     heads = [f"{kind}, above {cutoff}" for cutoff in CUTOFFS for kind in ("features", "firings")]
     lines = [
@@ -139,14 +108,6 @@ def summary(result: dict) -> str:
     ]
     lines += ["from one layer to the next"]
     lines += [row(name, found) for name, found in result["to the next layer"].items()]
-    for name, found in result["other pairs"].items():
-        share = percent(found["share of features with a twin"])
-        lines += [
-            "",
-            f"rebuilt {name} ({share} of features have a twin)",
-            *w18b.table(found["groups"]),
-            *w18b.shares(found["groups"]),
-        ]
     return "\n".join(lines)
 
 

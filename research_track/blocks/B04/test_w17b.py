@@ -1,6 +1,5 @@
 """Test W17's second exercise with wrong answers, its copies, and every number in the guide."""
 
-import json
 import re
 from textwrap import dedent
 
@@ -11,7 +10,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import course_text, gpt2_samples, w16, w17, w17_layers, w17b
+from . import course_text, w16, w17, w17_layers, w17b
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
@@ -105,6 +104,16 @@ def compares_lengths(states, elsewhere, copy, count):
     raise ValueError
 
 
+def with_budget(factor):
+    """Stops when the error is a little below, or a little above, the dictionary's."""
+
+    def answer(states, elsewhere, copy, count):
+        few, _, _ = right(states, elsewhere, copy, count)
+        return few, *right(states, elsewhere, states + factor**0.5 * (copy - states), count)[1:]
+
+    return answer
+
+
 def changes_its_input(states, elsewhere, copy, count):
     answer = right(states, elsewhere, copy, count)
     elsewhere -= elsewhere.mean(0)
@@ -138,6 +147,9 @@ def changes_its_input(states, elsewhere, copy, count):
         (number(-1), "Keep more directions"),
         (number(1), "Fewer directions would do"),
         (compares_lengths, "Compare squared errors"),
+        (with_budget(1.02), "Keep more directions"),
+        (with_budget(0.98), "Fewer directions would do"),
+        (lambda *given: (*right(*given)[:2], right(*given)[2] + 0.5), "is a whole number"),
         (
             lambda *given: (*right(*given)[:2:1][:1], given[0], right(*given)[2]),
             "doesn't keep that",
@@ -178,27 +190,6 @@ def test_own_states_do_the_job(model):
     assert_close(test.right(scored["best"]), w17.right_words(logits, test.tokens).mean(1))
 
 
-def test_samples_are_long_enough_and_no_lists(model):
-    """Every piece fills its window, and no word list of the test hides in GPT-2's own texts."""
-    tokens = gpt2_samples.windows()
-    tokenizer, _ = core.load()
-    assert tokens.shape[1] == 128 and len(tokens) == 42
-    assert (tokens[:, 0] == tokenizer.bos_token_id).all()
-    assert (tokens[:, 1:] != tokenizer.bos_token_id).all()
-    ours = {core.token(f" {word}") for word in w17.WORDS.split()}
-    for row in tokens.tolist():
-        longest = run = 0
-        for one in row:
-            run = run + 1 if one in ours else 0
-            longest = max(longest, run)
-        assert longest <= 4
-
-
-def test_samples_are_a_small_file():
-    path = core.HERE / "gpt2_samples.json"
-    assert path.stat().st_size < 200_000
-
-
 # The guide
 
 
@@ -211,61 +202,70 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W17b"), guide()
-    own, fitted = result["dictionary"], result["PCA"]
-    pages, lists, texts = (fitted[name] for name in w17b.EVERY)
+    own, alone, more = result["dictionary"], *(result["PCA"][name] for name in w17b.EVERY)
 
     def row(label, found):
         return (
-            f"| {label} | {found['numbers'][0]} | {w16.spread(found['damage on the pages'])} | "
+            f"| {label} | {found['numbers'][1]} | {explained(found)} | "
             f"{w17.spread(found['right words'])} |"
         )
+
+    def explained(found):
+        return w17.percent(found["explained on the lists"]).replace("-", "−")
 
     def right_words(found):
         return w17.percent(found["right words"]["mean"])
 
-    same = [found[w17b.SAME] for found in (pages, lists, texts)]
+    same, paid, fixed = alone[w17b.SAME], alone[w17b.PAID], more[w17b.FIXED]
+    extra = same["more damage than the dictionary"]
+    low, high = extra["interval"]
     quotes = [
         row("Dictionary", own),
-        row("PCA, as many numbers", pages[w17b.MANY]),
-        row("PCA, same error, fitted on our pages", same[0]),
-        row("… on our pages and other lists", same[1]),
-        row("… on GPT-2's own texts", same[2]),
-        f"the dictionary needs {own['numbers'][1]} numbers per word",
+        row("as many numbers", alone[w17b.MANY]),
+        row("same error on the pages", same),
+        row("same error on the lists", paid),
+        row("as many as from our pages alone", fixed),
+        row("same error on the pages", more[w17b.SAME]),
+        f"needs {own['numbers'][1]} numbers per word instead of {own['numbers'][0]}",
         f"as {own['numbers'][0]} numbers",
-        f"`elsewhere` is `[{pages['states']}, 768]`",
-        f"With {same[0]['numbers'][0]}, it's a tie",
-        f"in {same[0]['less damage in']} of {result['texts']} texts",
-        f"{right_words(own)} of the words right with the dictionary's copy",
-        f"{right_words(same[0])} with PCA's",
-        f"Now PCA gets {right_words(same[1])} right",
-        f"It gets {right_words(same[2])} right, but it needs {same[2]['numbers'][0]} numbers",
-        f"{own['numbers'][0]} numbers instead of {same[0]['numbers'][0]} or more",
-        f"{len(json.loads(gpt2_samples.FILE.read_text(encoding='utf-8')))} texts that GPT-2 wrote itself",
+        f"`elsewhere` is `[{alone['states']}, 768]`",
+        f"With {same['numbers'][0]} numbers, PCA matches the dictionary's error on the pages",
+        f"gets {right_words(own)} of the words right with the dictionary's copy",
+        f"{right_words(same)} with PCA's",
+        f"PCA explains only {explained(same)}, and the dictionary {explained(own)}",
+        f"with {paid['numbers'][1]} numbers, GPT-2 gets {right_words(paid)} right",
+        f"Now the same {fixed['numbers'][1]} numbers get {right_words(fixed)} right",
+        f"{own['numbers'][0]} numbers instead of {same['numbers'][0]}",
+        f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    first = result["answers"][f"PCA, {same[0]['numbers'][1]} numbers, {w17b.PAGES}"]
-    assert first.count(r"\n") > len(first) / 2
+    assert fixed["numbers"] == same["numbers"] and low < 0 < high
     assert own["damage on the pages"] == core.saved("W16")["stand-ins"][w16.COPY]["divergence"]
-
-
-def test_guide_quotes_the_other_layers():
-    layers, text = core.saved("W17_layers")["layers"], guide()
-    names = "dictionary", w17b.PAGES, w17b.LISTS
-
-    def right_words(layer):
-        return [layers[layer][name]["right words"]["mean"] for name in names]
-
-    quotes = [
-        f"| {layer} | {' | '.join(map(w17.percent, right_words(layer)))} |"
-        for layer in ("2", "5", "8", "11")
-    ]
-    assert not [quote for quote in quotes if quote not in text]
-    assert all(right_words(layer)[2] > right_words(layer)[1] for layer in layers)
 
 
 def test_the_other_lists_share_no_word_with_the_test():
     ours, others = (set(words.split()) for words in (w17.WORDS, w17b.OTHER_WORDS))
     assert not ours & others and len(others) == 116
+
+
+def test_guide_quotes_the_other_layers():
+    layers, text = core.saved("W17_layers")["layers"], guide()
+
+    def right_words(layer):
+        row = layers[str(layer)]
+        return row["dictionary"]["right words"], row[w17b.PAGES][w17_layers.PAID]
+
+    middle = [right_words(layer) for layer in range(3, 8)]
+    most = w17.percent(max(own["mean"] for own, _ in middle))
+    least = w17.percent(min(rival["mean"] for _, rival in middle))
+    own, rival = right_words(11)
+    quotes = [
+        f"it gets at least {least} right, and the dictionary at most {most}",
+        f"{w17.percent(rival['mean'])} against {w17.percent(own['mean'])}",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert rival["interval"][1] < own["interval"][0]
+    assert all(rival["interval"][0] > own["interval"][1] for own, rival in middle)
 
 
 def test_the_saved_results_can_be_drawn():
