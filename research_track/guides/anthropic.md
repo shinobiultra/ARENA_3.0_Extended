@@ -21,7 +21,7 @@ For a **Skim**, leave yourself one useful question. For a **Read**, predict what
 
 ## Test a claim before taking it to a model
 
-Use one [worked comparison](anthropic_practicum.md) in place of your weekly write-up. Write down what you expect and which control would change your mind.
+Choose one [worked comparison](anthropic_practicum.md) to replace a comparison in its week. Keep the same write-up. Write down what you expect and which control would change your mind.
 
 - [W09 · Does an induction head explain the gain?](anthropic_practicum.md#w09)
 - [W11 · Can a rotation change one optimizer step?](anthropic_practicum.md#w11)
@@ -29,6 +29,7 @@ Use one [worked comparison](anthropic_practicum.md) in place of your weekly writ
 - [W32 · Does reconstruction preserve the decision?](anthropic_practicum.md#w32)
 - [W35 · Which difference can a small dictionary afford?](anthropic_practicum.md#w35)
 - [W36 · Can curvature reverse the data-removal ranking?](anthropic_practicum.md#w36)
+- [W51 · Which one-feature replacement would you trust with an edit?](anthropic_practicum.md#w51)
 
 ## 01–09 · Catch the copy in the act
 

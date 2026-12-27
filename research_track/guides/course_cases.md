@@ -1,11 +1,13 @@
-# Four methods to try in place of a weekly comparison
+# Six methods to try in place of a weekly comparison
 
 Pick one problem. Keep the table and one sentence on what would overturn your
-conclusion. Allow about ten minutes for an invented puzzle. In W29, W30 and W52
-you can spend another fifteen minutes testing your answer. The first two use
-saved measurements of trained GPT-2 readers on generated sentences. The third
-uses a numerical example. All three checks run offline with Python and NumPy
-in the course checkout. The prompts include enough data to work by hand.
+conclusion. In W31 and W48, allow 20 minutes with NumPy on a CPU. Copy the
+starter into a fresh cell. You can work offline without the course checkout.
+
+The other four puzzles take about ten minutes by hand. In W29, W30 and W52
+you can spend another fifteen minutes testing your answer offline with Python
+and NumPy in the checkout. W29 and W30 use saved measurements of trained
+GPT-2 readers on generated sentences. W52 uses a numerical example.
 
 ## W29 · Could the prompt be doing all the work?
 
@@ -271,6 +273,222 @@ For the cost of deferring, see
 [UC Merced CSE 176 · Losses and risks, §3.3](https://faculty.ucmerced.edu/mcarreira-perpinan/teaching/CSE176/2021-Fall/lecturenotes.pdf#page=10).
 
 
+## W31 · Can you reuse the reader if every distance matches?
+
+<a id="w31"></a>
+
+A colleague offers you a shortcut. “If two models put the same prompts
+the same distances apart, we can skip training the new adapter.” Would
+you take the deal?
+
+In [L22, Zhao et al., §3.3](https://aclanthology.org/2026.emnlp-main.520.pdf#page=4),
+an adapter turns a donor model's state into inputs for a decoder. For the
+Llama-3.1-8B-Instruct donor, [Table 2](https://aclanthology.org/2026.emnlp-main.520.pdf#page=6)
+reports mean overall BERTScores of 0.369 for *UAV Qwen3-4B (Full)* and
+0.346 for *UAV Qwen3-4B (AOT from Qwen)*. In the second run, the authors
+freeze the decoder and its learned adjustment (LoRA) and fit a fresh
+adapter on Llama states. Your colleague wants to skip even that last step.
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Use a fresh Python cell with NumPy on a CPU. The links are optional.
+We'll use invented states.
+
+A prompt contains a badge $b$, either $+1$ for A or $-1$ for B, and two
+numbers with difference $d=A-B$. Our toy always emits the larger side next.
+Take *A = 5, B = 8, badge A*. The earlier badge says A and the next token
+is B. Record two coordinates just before that token.
+
+| Donor | Recorded state |
+|:---|:---|
+| Source | $(10b,d)$ |
+| New | $(10b,-d)$ |
+| Erased | $(10b,0)$ |
+
+The frozen reader sees only the second coordinate. It says A for a strictly
+positive value and B otherwise. The adapter can multiply this coordinate
+by a single sign. Pick the sign that predicts more **next tokens** on
+TRAIN, favoring $+1$ in a tie. Use both badges with each TRAIN difference
+$-2,2$. On TEST use both badges with each of $-3,-1,1,3$. Start with
+eight distinct number pairs, one per TEST row. For example, take
+`A = np.arange(10, 90, 10)` and `B = A - d`. Only the differences enter
+the states.
+
+**Make a prediction first.** How many of eight next tokens will New get
+right before and after the fit? Will Erased still have a distance
+correlation above 0.99 with Source?
+
+**Compare the maps.** For each donor write down the squared distance
+between every pair of TEST states. For Source the squared distance from
+$(-10,-3)$ to $(-10,-1)$ is 4. Changing just the badge would give 400. Compare the
+28 entries above the diagonal with Source's 28 using Pearson correlation.
+This is one version of *representational similarity analysis*.
+
+**Which matches matter?** Imagine the prompt IDs on the other donor's map
+fell off. First, try all equally likely ways to put them back. Then suppose
+the badge labels survived, so each badge's four IDs can only trade places
+among themselves. For each rule count the fraction of assignments with
+correlation at least as large as the true match. Include ties and the true
+match. Keep Source fixed. A prompt belongs to seven distances, so renaming it
+must move its row and column together.
+
+Fill in `distances` and `tail`. The latter returns the count and total.
+Also complete the comment in the loop. Fit the sign on TRAIN. Score
+the frozen reader's same eight predictions against the earlier badge
+and then against the next token. Score the adapted reader on the next
+token. Keep the TEST rows fixed.
+
+```python
+from itertools import permutations
+import numpy as np
+
+def panel(gaps, scale):
+    b = np.repeat([-1, 1], len(gaps))
+    d = np.tile(gaps, 2)
+    return b, d, np.column_stack((10 * b, scale * d))
+
+def distances(x):  # [prompts, 2] -> [prompts, prompts]
+    raise NotImplementedError
+
+def tail(X, Y, orders):  # X and Y are square distance matrices
+    i, j = np.triu_indices(len(X), 1)
+    # For each row p of orders, compare X[i, j] with Y[p[i], p[j]].
+    raise NotImplementedError
+
+assert distances(np.array([[0, 0], [3, 4]]))[0, 1] == 25
+b, d, source = panel([-3, -1, 1, 3], 1)
+orders = np.array(list(permutations(range(8))))
+same_badge = orders[(b[orders] == b).all(axis=1)]
+i, j = np.triu_indices(8, 1)
+X = distances(source)
+for name, scale in [("Source", 1), ("New", -1), ("Erased", 0)]:
+    _, train_d, train = panel([-2, 2], scale)
+    _, _, test = panel([-3, -1, 1, 3], scale)
+    # Fit the sign. Print frozen badge and next-token hits, sign and adapted next-token hits.
+    Y = distances(test)
+    print(name, np.corrcoef(X[i, j], Y[i, j])[0, 1],
+          tail(X, Y, orders), tail(X, Y, same_badge))
+```
+
+**Hint for counting exact ties.** If prompts 0 and 1 trade places, the distance at (0, 3) comes from (1, 3).
+In NumPy, `Y[orders[:, i], orders[:, j]]` gives one row of distances per
+assignment. Each row reorders the same 28 numbers. Their mean and spread
+stay fixed. Which part of the correlation can you rank with an integer dot
+product?
+
+Keep one table and a sentence to your colleague. Which count tests
+agreement beyond the badge? Name the component retrained in AOT and
+the comparison missing from those two rows of Table 2.
+
+**Transfer.** After you record your first table, start over with the same eight TEST states. This time they
+come from **four** number pairs, each shown with both badges. For example,
+take `A = np.tile([10, 20, 30, 40], 2)` and `B = A - d`. Both views
+of a pair must travel together, with badge labels preserved. The four
+pair IDs are equally likely to be matched in any order. For New, predict
+the fraction of legal matches that equal or beat the observed correlation.
+Does it fall below 5%? Check by changing only the list of assignments.
+Explain how this could change the fraction without moving a single point.
+
+<details><summary>Worked answer · Check the reader, then check the matches</summary>
+
+For *5 versus 8, badge A* the Source state is $(10,-3)$ and New gives
+$(10,3)$. The same reader now says A. Every second coordinate changed
+sign, so **every next-token prediction flipped**. Yet a gap of 2 between
+two coordinates became a gap of $-2$, with the same square.
+
+| Donor | Frozen badge | Frozen next | Fitted sign | Adapted next | Distance $r$ | All IDs | Keep badge |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| Source | 4/8 | 8/8 | +1 | 8/8 | 1 | 4/40320 | 2/576 |
+| New | 4/8 | 0/8 | −1 | 8/8 | 1 | 4/40320 | 2/576 |
+| Erased | 4/8 | 4/8 | +1 | 4/8 | 0.998294 | 1152/40320 | 576/576 |
+
+For New, the minus sign wins all four TRAIN rows. Erased always predicts
+B. Each gap occurs under both badges, so a reader looking only at the
+second coordinate gets four badges right. Reading the first coordinate
+instead would recover all eight badges.
+
+Use these definitions above the starter's first assertion. If $x,y$ are
+the two lists of 28 distances, the centered dot product is
+$x^\top y-28\bar{x}\bar{y}$. A relabeling changes only $x^\top y$.
+Both norms in the correlation denominator stay fixed, so the integer
+comparison below counts exact ties.
+
+```python
+def distances(x):
+    return ((x[:, None, :] - x[None, :, :]) ** 2).sum(axis=-1)
+
+def tail(X, Y, orders):
+    i, j = np.triu_indices(len(X), 1)
+    if np.ptp(X[i, j]) == 0 or np.ptp(Y[i, j]) == 0:
+        raise ValueError("Correlation needs variation among distances in each map.")
+    observed = X[i, j] @ Y[i, j]
+    other = Y[orders[:, i], orders[:, j]] @ X[i, j]
+    return int(np.count_nonzero(other >= observed)), len(orders)
+
+def hits(code, label):
+    return int(np.count_nonzero((code > 0) == (label > 0)))
+```
+
+Inside the loop, replace the comment with these lines.
+
+```python
+    u, v = train[:, 1], test[:, 1]
+    sign = 1 if hits(u, train_d) >= hits(-u, train_d) else -1
+    print(name, hits(v, b), hits(v, d), sign, hits(sign * v, d))
+```
+
+**Why did the empty answer channel look so good?** Source's 16
+cross-badge distances are at least 400. Its other 12 are at most 36.
+Erased marks those same 16 entries with 400 and the rest with zero.
+It gets its largest dot product whenever it finds the badge partition,
+even with the two badge names reversed. That's $2(4!)^2$ ways out of
+$8!$, or **1 in 35**. If the badge labels survived, all $(4!)^2$
+matches tie. The apparent surprise disappears when we ask for agreement
+*beyond the badge*.
+
+**Why only two ties for New within badges?** Draw the two columns of
+four points. Preserving the distances on one column allows its original
+order or its reversal. Each point has exactly one neighbor at squared
+distance 400 across the gap. To preserve those links you must apply
+the same ordering to both columns. Allowing a swap of columns doubles
+the count to four. If you got one tie, try reversing both columns.
+If you shuffled 28 distances independently, check whether a single
+prompt still accounts for all seven of its distances.
+
+**Transfer.** When both views of each pair travel together, there are
+$4!=24$ assignments. The two ties remain, giving $2/24=8.33\%$,
+above 5%. An unchanged correlation of 1 can go from $2/576$ to $2/24$
+solely because we learned what a row represented.
+
+```python
+pair_ids = np.array(list(permutations(range(4))))
+twins = np.column_stack((pair_ids, pair_ids + 4))
+assert tail(X, distances(panel([-3, -1, 1, 3], -1)[2]), twins) == (2, 24)
+```
+
+**Reply to your colleague.** “Both rows fit an adapter. I'd compare a
+compatible frozen adapter against a newly trained one on fresh prompts from
+the new donor, keeping the decoder and LoRA fixed.” The 0.023 difference in
+mean BERTScore compares two training strategies. Even the AOT row reuses
+only the decoder and its LoRA from Qwen. The new adapter reads Llama states.
+If widths differ, specify a fixed compatible map first. Our sign plays
+that adapter's role in a two-choice puzzle. The paper evaluates generated
+answers. These fractions describe the stated games of matching IDs on
+a fixed toy panel. They tell us neither how often new models transfer
+nor which states caused the donor's choice.
+
+</details>
+
+This original example uses the comparison of matrix triangles and joint
+row and column shuffles in [Luke Chang's DartBrains · Representational Similarity Analysis, “Mapping stimuli relationships onto brain”](https://dartbrains.org/RSA/#:~:text=Mapping%20stimuli%20relationships%20onto%20brain).
+For the distinction between shuffling within groups and moving groups
+together, see [Winkler et al., “Restricted exchangeability”, Figures 2 and 3](https://ora.ox.ac.uk/objects/uuid%3Aff7332f0-89d1-4aa7-a23a-988e2d58442e/files/m07ded4fc472fbe7c9c332d549d9e3e6a#page=5).
+
 ## W38 · When do four steering calls give the wrong sign?
 
 <a id="w38"></a>
@@ -315,6 +533,165 @@ Penn State STAT 503 introduces fractional factorial design. This original
 steering comparison uses the complementary-fraction construction in
 [NIST’s Engineering Statistics Handbook · Mirror-image foldover designs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri3381.htm).
 
+
+## W48 · Does covering the laptop lower its score in most photos?
+
+<a id="w48"></a>
+
+“Is there a laptop in the image?” Ask again after covering the laptop
+with a black patch. Suppose the model says *yes* twice. Its score for
+*yes* might have fallen from 8 to 1. It might even have risen.
+
+In [X45, Li et al., POPEv2, pp. 2–3](https://arxiv.org/pdf/2508.04567v1#page=2),
+each of 500 photos has a version with the queried object masked.
+[Table 1](https://arxiv.org/pdf/2508.04567v1#page=3) gives LLaVA-1.5-7B
+95.40% recall on the originals, 49.00% correct rejections on the masked
+versions and 72.20% accuracy overall. Assume one binary answer per image
+with *yes* exactly when the score is positive. The scores below are invented.
+
+**Make a prediction first.** How few of the 500 photos could have a lower
+score after masking? Could it be fewer than 250? Count the *yes* answers
+on originals and masks separately. Every original *yes* paired with a masked
+*no* forces a drop.
+
+### Exercise - which photos should you compare?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Use a fresh Python cell with NumPy on a CPU. Keep the two rows of results
+and a sentence about what evidence would change your mind.
+
+Give the original one point for a higher score, half for a tie, zero
+otherwise. Average first over the 500 matched pairs. Then pick a random
+original and a random masked photo independently. The average over all
+$500^2$ choices is the area under the ROC curve (AUC). A ROC curve plots
+the *yes* rates on originals against those on masked photos as you move
+the decision threshold.
+
+Implement both averages in NumPy. Each input is a vector in scene order.
+Compare two possible assignments of masked scores to scenes. In the
+second, shift the list left by $k$, the difference between the two *yes*
+counts. The first $k$ entries wrap around to the end.
+
+**Before running the loop**, predict which of the four averages can
+change when you shift the list. Keep the two averages on scores, both
+averages on binary answers and a separate count of strict drops in each
+row. Explain the binary result in one line. Would a matched average of
+0.51 alone guarantee a majority of strict drops?
+
+```python
+import numpy as np
+
+
+def wins(original, masked):
+    """Return (same-photo average, all-pairs average)."""
+    raise NotImplementedError
+
+
+def test_wins(fn):
+    a, b = np.array([0, 2]), np.array([0, 1])
+    np.testing.assert_allclose(fn(a, b), (0.75, 0.625))
+    np.testing.assert_allclose(fn(a, b[::-1]), (0.5, 0.625))
+
+
+test_wins(wins)
+i = np.arange(500)
+original = i - 22.5
+masked = i - 244.25
+k = (original > 0).sum() - (masked > 0).sum()
+for m in (masked, np.roll(masked, -k)):
+    print((original > 0).sum(), (m > 0).sum())
+    print("Strict drops", (original > m).sum())
+    print(wins(original, m), wins(original > 0, m > 0))
+```
+
+**Hint.** Make a square table with originals down the rows and masked photos across
+the columns. Compare `original[:, None]` with `masked[None, :]`. Mark the
+cells that use the same scene twice. Check the first and last entries of
+the shifted list by hand.
+
+**Try it yourself.** Model a witness saying “yes” with a toy shift of
++30 to both scores in every pair. Keep the pairing fixed. How many false
+alarms are new, and how many are there now? Which of the four averages
+change? What control would distinguish hiding the queried object from
+adding any black patch?
+
+**Transfer.** Start fresh with Qwen2-VL-2B in the same table. Recall is
+88.40% and correct rejections are 94.20%. Give the smallest possible
+number of strict drops and a pairing that attains it. Can you now
+guarantee a majority?
+
+<details><summary>Check which comparison sees the missing pairs</summary>
+
+**222 of 500 can be enough.** There were 477 original *yes* answers
+and 245 masked *no* answers. At most 255 of the 477 can be paired with
+another *yes*. That forces at least $477-255=222$ drops. You still need
+an example to show that all the other scores could rise.
+
+```python
+def wins(original, masked):
+    a, b = original[:, None], masked[None, :]
+    points = (a > b) + 0.5 * (a == b)
+    return points.diagonal().mean(), points.mean()
+```
+
+| Invented pairing | Strict drops | Matched score | All-pairs AUC | Matched, binary | AUC, binary |
+|---|---:|---:|---:|---:|---:|
+| In order | 500/500 | 1 | 0.844876 | 0.722 | 0.722 |
+| Shifted | 222/500 | 0.444 | 0.844876 | 0.722 | 0.722 |
+
+In order, masking subtracts 221.75 every time. After the shift, the
+first 278 masked scores sit **0.25 above** their originals. The last
+222 wrap around and fall by 499.75. Even the mean drop is identical.
+Moving whole columns preserves every threshold count and the entire
+ROC curve. It changes which cells land on the diagonal.
+
+**Check the AUC by hand.** In order, masked score $j$ beats original
+score $i$ when $j-i\ge222$. There are $278+277+\cdots+1=38{,}781$
+such cells. The other $211{,}219$ of $250{,}000$ go to the original.
+
+**Got 0.722 both times?** With only answers $x,y$ coded 0 or 1, check
+the four possible pairs. Your points are $(1+x-y)/2$. Averaging gives
+$(1+0.954-0.510)/2=0.722$ for *any* pairing. Half credit for tied
+answers gives you back the balanced accuracy. Save the continuous
+*yes* minus *no* margins with scene IDs to learn more.
+
+**What if there are ties?** Ten wins and 490 ties score
+$(10+490/2)/500=0.51$. A majority needs at least 251 strict drops.
+
+**The witness.** Adding 30 creates 30 new false alarms, 285 in total, and raises
+original hits to 500. Both binary averages become 0.715. Every score
+difference survives the common shift, so both continuous averages stay
+put. This is a toy cue effect. To test a training prior, reverse which
+object is frequent across matched training runs. On fresh scenes, score
+both reliable and unreliable reports. Does the excess influence of a
+false report follow the newly frequent object?
+
+Even 500 drops could come from a penalty for any black patch. Keep the
+question and witness fixed. Cover a same-sized region of background
+and compare that score with the target-masked score on each scene.
+An equal penalty for either patch gives
+500 ties, or 0.5. If only hiding the laptop lowers the score every time,
+you get 1. A tie would weaken the case for selective use of that region.
+Neither result locates a mechanism inside the model.
+
+**Transfer.** Qwen2-VL-2B has 442 hits and 29 false alarms. At least
+413 of 500 scores must drop, a majority. Reach the bound with
+`original = i - 57.5`, `masked = i - 470.25` and the same shift rule.
+These are possible scores under the binary rule. Table 1 leaves the
+actual continuous pairings unknown.
+
+</details>
+
+This ARENA example changes how the two observations are sampled in
+[NYU PSYCH-GA 2240 · Psychophysics, Sept 16](https://www.cns.nyu.edu/~msl/courses/psyphys/syllabus.pdf#page=9).
+Compare [Landy, Eqs. 15–16](https://www.cns.nyu.edu/~david/courses/perceptionGrad/Readings/Landy-SDTchapter2024.pdf#page=14)
+with the same-photo question above.
 
 ## W52 · Do you need to materialize the vocabulary?
 

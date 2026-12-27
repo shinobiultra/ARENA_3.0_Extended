@@ -8,7 +8,9 @@ Want to implement the control yourself? [Write the comparison](blocks/README.md)
 
 The [skills and paper finder](http://127.0.0.1:18505/?week=W01&guide=mastery) connects each reading to its weekly exercises. Try the [block checks](guides/skills.md) from memory. Each notebook has a starting question and a second case that changes an assumption. If the second case surprises you, take the disagreement to the linked paper.
 
-For a harder comparison, substitute one of the [six Anthropic](guides/anthropic_practicum.md), [seven Goodfire](guides/goodfire_practicum.md) or [four course exercises](guides/course_cases.md). At W36, for example, compare amplifying a model difference with tracing it back to individual training records. Use the same weekly write-up.
+For a harder comparison, substitute one of the [seven Anthropic](guides/anthropic_practicum.md), [eight Goodfire](guides/goodfire_practicum.md) or [six course exercises](guides/course_cases.md). Use the same weekly write-up. For example, in W36 compare amplifying a model difference with tracing it back to individual training records.
+
+Have 20 minutes and NumPy? Try [rare-task retention in W06](guides/goodfire_practicum.md#w06), [a reader on a new donor in W31](guides/course_cases.md#w31), [matched photos in W48](guides/course_cases.md#w48) or [a one-feature replacement in W51](guides/anthropic_practicum.md#w51). Each fits in place of one comparison and runs offline on a CPU.
 
 ## Start locally
 

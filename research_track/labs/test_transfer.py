@@ -62,7 +62,11 @@ def test_offline_finder_retains_all_sources_and_revisits():
         assert course.readings[ref]["url"] in line
         for week in weeks:
             assert f"[{week}](ARENA-{week}.ipynb)" in line
-    assert [len(cases(k)) for k in PRACTICUMS] == [6, 7, 4]
+    assert {key: len(cases(key)) for key in PRACTICUMS} == {
+        "anthropic_cases": 7,
+        "goodfire_cases": 8,
+        "course_cases": 6,
+    }
 
 
 def test_each_block_connects_its_second_problem_to_an_assigned_paper_and_lesson():
