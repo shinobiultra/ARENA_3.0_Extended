@@ -55,7 +55,7 @@ Suppose you may look at six more things before you answer. What would help you m
 - **Six experiments chosen by an agent.** An **automated interpretability agent**, such as [MAIA](https://multimodal-interpretability.csail.mit.edu/maia/), is a language model with a tool: it proposes an experiment, reads
   the result, and goes on until it can explain the unit.
 
-You'll build all three and try them on 59 latents of GPT-2 Small, with Qwen3-1.7B as the agent. Then you need a score that says which evidence was best. Which of the three would you bet on, and what would it take to convince you?
+You'll build all three and try them on 59 latents of GPT-2 Small, with Qwen3-1.7B as the agent. Then you need a score that says which evidence was best. Which of the three would you bet on?
 
 **In this section you will:**
 
@@ -219,7 +219,7 @@ print("strongest activation anywhere in the grids of the others:", sorted(round(
 
 r'''
 That was a **positive control**: before you trust an instrument's zeros, check that it can read something you know is there. For 5 of the 64 latents, the strongest excerpt no longer reaches 5 once it is cut out of its document. They
-may need text from further back. Every comparison in this lesson starts from "the strongest excerpt fires", so we leave them out.
+may need text from further back, so we leave them out.
 '''
 
 # ! CELL TYPE: markdown
@@ -286,7 +286,7 @@ Turn each cell number into a row and a column first: which two operations undo `
 r'''
 ## 59 latents, before and after one edit
 
-The next figure has one row per latent and one column per excerpt, in three panels: your three views. We sort the latents into groups by what the two edits do:
+The next figure shows your three views, with one row per latent and one column per excerpt. We sort the latents into groups by what the two edits do:
 
 - **the word is enough**: at least half of its seven words still fire after `"He wrote the word"`;
 - **the context is enough**: at least half of its seven contexts still fire when they end in `" table"`;
@@ -338,11 +338,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-For most of them. After an unrelated context, the same words fire in only 28% of the cells, and only 17 latents still fire on at least half of their words. "Fires after these contexts" is worse: 12% of the cells, and five latents.
+For 42 of them. After an unrelated context, the same words fire in only 28% of the cells, and only 17 latents still fire on at least half of their words. "Fires after these contexts" is worse: 12% of the cells, and five latents.
 
-The other 37 latents need both, and 26 of them don't fire in a single cell of the middle and right panels. You can't see any of this on the left, where 98% of the cells fire and row after row looks the same.
+The other 37 need both, and 26 of them don't fire in a single cell of the middle and right panels. On the left, 98% of the cells fire and row after row looks the same.
 
-"At least half" is our choice, and each panel tries a single unrelated context or word. That matters: latent 12862 fires in 6 of its 7 contexts when `" table"` follows, and in none of them when `" quickly"` does.
+Each panel tries a single unrelated context or word, and that matters: latent 12862 fires in 6 of its 7 contexts when `" table"` follows, and in none of them when `" quickly"` does.
 
 </details>
 '''
@@ -479,8 +479,8 @@ probes, $E_h = \sum_{p} (\text{predictions}_{h,p} - \text{observed}_p)^2$, and r
 
 $$w_h = \frac{\exp(-E_h / 2\sigma^2)}{\sum_{h'} \exp(-E_{h'} / 2\sigma^2)}$$
 
-You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out, which is what we want for a planted unit. With a large one, a miss only makes it less likely, which
-we'll need for real features, where every explanation is a bit wrong. If nothing has been observed, all weights are equal.
+You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out. With a large one, a miss only makes it less likely, which we'll need for real features, where every
+explanation is a bit wrong. If nothing has been observed, all weights are equal.
 '''
 
 # ! CELL TYPE: code
@@ -612,9 +612,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Now turn the map into a decision. Return the index of the probe with the largest disagreement among those that aren't in `observed`. If several probes are tied, take the first of them. Count probes as tied when they are within
-`1e-9` of the largest value, because sums that are equal on paper often differ in the last digit. Return `None` if every probe has been observed, or if no unobserved probe has any disagreement left (again, `1e-9` counts as
-zero): then no experiment in this pool can tell the remaining explanations apart.
+Now turn the map into a decision. Return the index of the probe with the largest disagreement among those that aren't in `observed`. Of several tied probes, take the first. (Values within `1e-9` of the largest count as tied, because
+sums that are equal on paper often differ in the last digit.) Return `None` if no unobserved probe has a disagreement above `1e-9`: then no experiment in this pool can tell the remaining explanations apart.
 '''
 
 # ! CELL TYPE: code
@@ -671,8 +670,7 @@ Put the pieces in a loop. `respond(p)` runs experiment `p` on the unit and retur
 
 1. compute the weights. If one hypothesis has weight above 0.99, stop with reason `"identified"`;
 2. if `budget` experiments have been run, stop with reason `"budget exhausted"`;
-3. ask the policy for a probe. If it returns `None`, stop. The reason is `"declined"` if some unobserved probe still has disagreement above `1e-9`, and `"indistinguishable"` if none has. (A policy that gives up is not the same as
-   a question that can't be answered.)
+3. ask the policy for a probe. If it returns `None`, stop. The reason is `"declined"` if some unobserved probe still has disagreement above `1e-9`, and `"indistinguishable"` if none has;
 4. otherwise run the experiment, record the response, and go back to 1.
 
 Return a dictionary with `order` (the probes that were run, in order), `observed`, `weights` (a list with the weights before the first experiment and after each one) and `reason`.
@@ -795,7 +793,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-No, each "no" was as useful as a "yes" would have been. Nine explanations become five, then three, then one: the orange octagon rules out the four that said it would fire, the red octagon two more, and the orange circle the last two
+No, each "no" was about as useful as a "yes" would have been. Nine explanations become five, then three, then one: the orange octagon rules out the four that said it would fire, the red octagon two more, and the orange circle the last two
 rivals. On the white cells the remaining explanations already agree, so there is no point in running them.
 
 </details>
@@ -891,7 +889,7 @@ Your controller never needs more than 4. A yes-or-no answer can at best halve wh
 r'''
 ## Back to GPT-2: the same nine explanations
 
-One excerpt of a GPT-2 latent is a red circle: whatever fires the latent could be in the word, in the context or in both. The same table works, with words for colours and contexts for shapes:
+One excerpt of a GPT-2 latent is a red circle: whatever fires the latent could be in the word, in the context or in both. So we use the same table, with words for colours and contexts for shapes:
 
 | | this context | contexts from the excerpts | any context |
 |---|---|---|---|
@@ -914,8 +912,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write what they predict as a table, as we did for the planted unit. A grid has `n_contexts` rows and `n_words` columns, and its cells are numbered row by row, so context `r` with word `c` is probe `r * n_words + c`. Context 0 and
-word 0 are "this context" and "this word" (the strongest excerpt). The first `n_excerpt_contexts` contexts and the first `n_excerpt_words` words come from excerpts; the rest are unrelated.
+Write what they predict as a table. Context `r` with word `c` is probe `r * n_words + c`, as before. Context 0 and word 0 are "this context" and "this word" (the strongest excerpt). The first `n_excerpt_contexts` contexts and the
+first `n_excerpt_words` words come from excerpts; the rest are unrelated.
 
 Return an array of shape `(9, n_contexts * n_words)` with a 1 where the explanation says the latent fires. Order the rows like the table above, line by line: this word × (this context, excerpt contexts, any context), then excerpt
 words × the same three, then any word × the same three.
@@ -1202,7 +1200,7 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Now the loop. We want to run the agent on many units, and a language model is much faster on a batch, so all units take their turn together:
+Now the loop. A language model is much faster on a batch, so all units take their turn together:
 
 - `propose(list of chats) -> list of replies` is the model;
 - `briefs[u]` is the text about unit `u`;
@@ -1277,12 +1275,12 @@ def label_calls(history: list[dict], known: tuple = ()) -> list[str]:
 r'''
 ## Nine planted units, one language model
 
-We'll first put [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) in the chair, the model that wrote the explanations in [7.2]. Its brief contains everything your controller knew, and it gets 8 experiments per unit, twice what your
-controller needed for the slowest one. `label_calls` marks each call as new, repeated (the answer was already in the prompt) or rejected.
+The brief of [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), the model that wrote the explanations in [7.2], contains everything your controller knew. It gets 8 experiments per unit, twice what your controller needed for the
+slowest one. `label_calls` marks each call as new, repeated (the answer was already in the prompt) or rejected.
 
 An agent has two jobs, and we look at them separately:
 
-- **choosing:** we hand its observations to an *ideal reader*, your own `hypothesis_weights`, and count how many explanations survive. One survivor means that it collected all the evidence it needed;
+- **choosing:** we hand its observations to an *ideal reader*, your own `hypothesis_weights`, and count how many explanations survive;
 - **reading:** we show the same observations to Qwen, and ask which of the nine explanations fits them.
 
 **Make a prediction first:** for how many of the nine units will only one explanation be left? And how many will Qwen itself name correctly?
@@ -1374,8 +1372,8 @@ identified by the ideal reader: 3 of 9 | read correctly by Qwen: 1 of 9</pre>
 It isn't better: Qwen answers `red circle` nine times, and any answer given nine times is right once. The evidence isn't the only problem. In the second row a red octagon fired, which rules out `red circle`, and your
 `hypothesis_weights` turns the very same observations into the right answer.
 
-But the choosing is poor too. On that unit, Qwen starts with the red circle, whose result was in its brief. Then it sensibly keeps the colour and changes the shape, but it repeats two calls and ends by asking for a "warm" circle, which
-isn't a colour. With twice the budget your controller needed, its evidence settles the question for 3 of the 9 units.
+But the choosing is poor too. On that unit, Qwen starts with the red circle, whose result was in its brief, repeats two more calls, and ends by asking for a "warm" circle, which isn't a colour. Its evidence settles the question for
+only 3 of the 9 units.
 
 From here on the ideal reader does the reading, so that we can look at the choosing alone.
 
@@ -1453,7 +1451,7 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Before you blame the model, look at what it was told. When a call is refused, the message says that there is no such context, but not which contexts there are.
+Before you blame the model, look at what it was told: when a call is refused, the message doesn't say which contexts there are.
 
 Write a wrapper: `repair_tool(tool, n_contexts, n_words)` returns a new tool that behaves like `tool`, with two changes:
 
@@ -1461,7 +1459,7 @@ Write a wrapper: `repair_tool(tool, n_contexts, n_words)` returns a new tool tha
    `ValueError`. Its message contains the word `already` and lists the numbers of the words that haven't been answered in this context, separated by commas (`1, 3`).
 2. **An error says what is allowed.** If `tool(action)` raises a `ValueError`, raise a new one with the same message plus the valid context letters, separated by commas (`letters`).
 
-Your loop puts the message into the agent's next prompt. Nothing here helps the agent *choose*.
+Nothing here helps the agent *choose*.
 '''
 
 # ! CELL TYPE: code
@@ -1518,8 +1516,8 @@ Where can a function keep something from one call to the next? One that is defin
 r'''
 ## Before and after the repair
 
-The repaired agent may give up to 12 replies, and we keep the first 6 experiments that were answered. A refused call costs a reply, but it doesn't cost evidence. The last panel shows six random edits per latent. New experiments come
-in two colours: one for a word after the unrelated context, and one for everything else.
+The repaired agent may give up to 12 replies, and we keep the first 6 experiments that were answered: a refused call costs a reply, but no evidence. The last panel shows six random edits per latent. New experiments come in two colours,
+one for a word after the unrelated context and one for everything else.
 
 **Make a prediction first:** will the repaired agent use all six experiments on every latent? And will the ones it adds be of the same kind as experiments picked at random?
 '''
@@ -1592,7 +1590,7 @@ r'''
 <summary>Answer</summary>
 
 **More experiments.** The agent now runs 5.3 different experiments per latent instead of 3.1, and three latents on which all six calls had been refused get some answers at last. It isn't elegant: nearly half of the replies are
-refused, and in the trace Qwen has to be told the letters three times before it uses one.
+refused.
 
 **The same kind of experiment.** Qwen's new experiments are blue, before and after the repair: 99% and 100% of them put a word after `"He wrote the word"`. The random panel is mostly green.
 
@@ -1608,13 +1606,13 @@ That isn't enough to call Qwen a bad experimenter. This context is also the last
 r'''
 ## A second repair: make it look elsewhere
 
-What keeps Qwen in that row, the sentence itself or its place at the end of our menu? And would other experiments serve it better? Two more runs:
+What keeps Qwen in that row, the sentence or its place at the end of our menu? And would other experiments serve it better? Two more runs:
 
 - **Qwen, two per context**: the tool also refuses a third experiment in the same context, and names the contexts that haven't been tried;
 - **Qwen, menu moved**: the first repair again, but `"He wrote the word"` is now context B instead of the last one.
 
 **Decide what counts as a success before you run it.** The new rule *forces* Qwen out of the row, so leaving it proves nothing. Our criterion: explanations written from the new evidence have to predict edited sentences better than
-those from the first repair, with a 95% interval above 0 (you'll measure this at the end of Part 4). And if moving one line of the menu takes the share of that row below 50%, then the menu chose the row, not Qwen.
+those from the first repair, with a 95% interval above 0 (see the end of Part 4). And if moving one line of the menu takes the share of that row below 50%, then the menu chose the row, not Qwen.
 
 **Make a prediction first:** where will Qwen look when `"He wrote the word"` is context B?
 '''
@@ -1680,13 +1678,6 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Click to see the expected output</summary>
-
-<pre style="white-space:pre-wrap">FILL_SECOND_REPAIR</pre>
-
-</details>
-
 **Question:** who chose the last row, Qwen or our menu?
 
 <details>
@@ -1721,10 +1712,10 @@ r'''
 # ! TAGS: []
 
 r'''
-Are the extra experiments of your repaired agent any good? And are edits better evidence than excerpts in the first place?
+Are the experiments of your repaired agent any good? And are edits better evidence than excerpts in the first place?
 
-To find out, we need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights` with the nine explanations), and ask how well what it now believes predicts sentences **nobody has
-shown it**. If two sources are read by the same reader, only the evidence can make the difference.
+To find out, we need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights` with the nine explanations), and ask how well it now predicts sentences **nobody has shown it**. If
+two sources are read by the same reader, only the evidence can make the difference.
 '''
 
 # ! CELL TYPE: markdown
@@ -1830,8 +1821,7 @@ This is the latent for US states, and the reader has seen your controller's six 
 <details>
 <summary>Answer</summary>
 
-It expects a hit (0.88), and it is right. It is wrong about *Carolina* and *Jersey*, on which the latent needs more context, such as "STATE of North". From *river* and *because* it expects nothing, right again. That's a good result
-for six experiments. Is it too good?
+It expects a hit (0.88), and it is right. It is wrong about *Carolina* and *Jersey*, on which the latent needs more context, such as "STATE of North". From *river* and *because* it expects nothing, right again. Not bad for six experiments. Is it too good?
 
 </details>
 '''
@@ -1847,10 +1837,10 @@ Now all 59 latents. Every source starts from the strongest excerpt and may add 6
 
 - **more top excerpts**: excerpts 2 to 7;
 - **Qwen**, **Qwen, repaired** and **Qwen, two per context**: the calls you have just mapped;
-- **random edits**: 6 cells of the grid at random, averaged over 20 draws. An agent has to beat this to show that it *chooses* well;
+- **random edits**: 6 random cells, averaged over 20 draws. An agent has to beat this to show that it *chooses* well;
 - **random, last row**: the same, but only words after `"He wrote the word"`;
 - **your controller**;
-- **shuffled answers**, a control: the same calls, but the latent's own responses are dealt out to the wrong cells of the grid.
+- **shuffled answers**, a control: the same calls, but the latent's responses are dealt out to the wrong cells.
 
 The test sentences come from a second grid for each latent, made of its strongest excerpt, excerpts 8 to 13, and other unrelated words and contexts, without the sentences that are also in the probe grid. There are three kinds:
 **held-out top excerpts** (excerpts 8 to 13 themselves), **edits** (the word of one of them after the context of another) and **unrelated** sentences (with an unrelated word, an unrelated context, or both).
@@ -2000,7 +1990,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-No code this time. Over all test sentences, experiments beat excerpts, and your controller has the lowest error of all. Before you believe a score, look at whatever seems too good.
+No code this time. Over all test sentences, experiments beat excerpts, and your controller has the lowest error. Before you believe it, look at whatever seems too good.
 
 In the table for the US states, the reader expected a hit on *Kansas* (0.88) but not on *river* (0.10). Neither word was in its probe grid. Two explanations:
 
@@ -2014,7 +2004,7 @@ In the table for the US states, the reader expected a hit on *Kansas* (0.88) but
 <summary>Answer</summary>
 
 1. `grid_table(test)`, in `told_predictions`. It is built from `n_excerpt_contexts` and `n_excerpt_words` of the *test* grid, so it says which of the new words and contexts were cut out of the latent's own excerpts. Those are the ones
-   on which it tends to fire. A reader that believes in "excerpt words" can cash in this hint, and one that believes "it fires on everything" can't.
+   on which it tends to fire. A reader that believes in "excerpt words" can cash in this hint.
 2. Build the table from what the reader has *seen*, the probe grid. Under A, *Kansas* stays near 0.88. Under B, it drops to where *river* is.
 
 </details>
@@ -2040,7 +2030,7 @@ Build the table again, using only what the reader has seen. The word of a test s
 - is an "excerpt word" if it is one of the first `probe.n_excerpt_words` words of `probe.words`;
 - is always "any word".
 
-The three context sets work the same way, with `probe.contexts` and `probe.n_excerpt_contexts`. Words and contexts are strings; compare them as strings. Return an array of shape `(9, n_test_contexts * n_test_words)` with the rows in
+The three context sets work the same way, with `probe.contexts` and `probe.n_excerpt_contexts`. Compare words and contexts as strings. Return an array of shape `(9, n_test_contexts * n_test_words)` with the rows in
 the order of `edit_predictions` and the cells numbered row by row, like the test grid.
 '''
 
@@ -2153,16 +2143,9 @@ if MAIN:
 
 r'''
 <details>
-<summary>Hint - my control has an error of 0.25</summary>
+<summary>Hint - my control doesn't pass</summary>
 
-Then it guesses 0.5. How often do the latents really fire on these sentences?
-
-</details>
-
-<details>
-<summary>Hint - my control has an error far below 0.25</summary>
-
-Did you give every latent its own share? That reader would know something about each latent before it has seen any evidence.
+An error of 0.25 means that it guesses 0.5. How often do the latents really fire on these sentences? And a control with a different number for each latent already knows something about it.
 
 </details>
 '''
@@ -2171,16 +2154,14 @@ Did you give every latent its own share? That reader would know something about 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-comparison = run_comparison(
-    grids,
-    {
-        "one excerpt": [[[] for g in grids]],
-        "more top excerpts": [[g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids]],
-        "Qwen, repaired": [agent_calls["Qwen, repaired"]],
-        "random edits": [[random_calls(g, seed) for g in grids] for seed in range(20)],
-        "your controller": [[controller_calls(g, g.probe.acts) for g in grids]],
-    },
-)
+evidence = {
+    "one excerpt": [[[] for g in grids]],
+    "more top excerpts": [[g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids]],
+    "Qwen, repaired": [agent_calls["Qwen, repaired"]],
+    "random edits": [[random_calls(g, seed) for g in grids] for seed in range(20)],
+    "your controller": [[controller_calls(g, g.probe.acts) for g in grids]],
+}
+comparison = run_comparison(grids, evidence)
 
 fig, ax = plt.subplots(figsize=(8.5, 5.2), layout="constrained")
 guess = comparison[CONTROL][0]
@@ -2224,6 +2205,24 @@ for title, values in {"told": scores, "blind": blind_scores}.items():
     compare("Qwen, repaired", "random edits", values)
     compare("more top excerpts", CONTROL, values)
 
+
+def corrected_errors(runs):
+    """The blind errors (one per latent) if every prediction p becomes a + b * p. The line is fitted on the other latents."""
+    p = [np.array([reader_expects(g, run[j], blind_predictions)[g.test_cells] for run in runs]) for j, g in enumerate(grids)]
+    y = [np.broadcast_to(answers, p_j.shape) for answers, p_j in zip(test_answers, p)]
+    result = []
+    for j in range(len(grids)):
+        others = [i for i in range(len(grids)) if i != j]
+        b, a = np.polyfit(np.concatenate([p[i].ravel() for i in others]), np.concatenate([y[i].ravel() for i in others]), 1)
+        result.append(((np.clip(a + b * p[j], 0, 1) - y[j]) ** 2).mean())
+    return np.array(result)[:, None]
+
+
+corrected = {name: corrected_errors(runs) for name, runs in evidence.items()}
+print("blind, after the same straight-line correction for every latent:", ", ".join(f"{name} {values.mean():.3f}" for name, values in corrected.items()))
+compare("your controller", "more top excerpts", corrected)
+compare("more top excerpts", CONTROL, corrected)
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
@@ -2255,8 +2254,8 @@ better than a single excerpt (0.317 against 0.312). But look at the dashed line,
 **Why does it turn around?** Nearly every test word is new to the reader. Your controller's experiments rule out "it fires on everything", so the blind reader expects nothing from a new word (*Kansas* is down to 0.10, next to
 *river*) and misses the sentences on which the latent fires, 46% of them. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
 
-**What did the first figure show, then?** Something narrower: how well the evidence tells you *what kind of rule* a latent follows, once somebody has told you which words are of its kind. For that, experiments are the better
-evidence. To predict new sentences, a reader has to see for itself that Kansas is a word like Utah, and nine rules about lists of words can't.
+**What did the first figure show, then?** Something narrower: which evidence tells you *what kind of rule* a latent follows, once somebody has told you which words are of its kind. To predict new sentences, a reader has to see for
+itself that Kansas is a word like Utah, and nine rules about lists of words can't.
 
 </details>
 '''
@@ -2268,8 +2267,7 @@ evidence. To predict new sentences, a reader has to see for itself that Kansas i
 r'''
 ## From evidence to an explanation
 
-So we need a reader that knows words. In [7.2], and in MAIA, a language model reads the evidence and writes a sentence, and that sentence is scored. The step in between is the **feedback prompt**: how you tell the explainer what was
-run and what came back.
+So we need a reader that knows words. In [7.2], and in MAIA, a language model reads the evidence and writes a sentence, and that sentence is scored. What it reads is up to you.
 '''
 
 # ! CELL TYPE: markdown
@@ -2289,8 +2287,8 @@ r'''
 `evidence` is a list of `(sentence, activation)` pairs; the activation is the latent's response, from 0 to 10, on the **last word** of the sentence. Return a chat (a list of `{"role", "content"}` dictionaries, ending with a `user`
 message) that gets a small model to write one short phrase saying what the latent responds to.
 
-The wording is up to you, but the test checks that every sentence appears on a line with its activation, written with one decimal. That includes the sentences on which **nothing happened**, so say what a 0 means. One or two solved
-examples help a small model more than a longer instruction, but it copies their form: if every solved answer names a single word, so will every new one.
+Every sentence must appear on a line with its activation, written with one decimal. That includes the sentences on which **nothing happened**, so say what a 0 means. One or two solved examples help a small model more than a longer
+instruction, but it copies their form: if every solved answer names a single word, so will every new one.
 '''
 
 # ! CELL TYPE: code
@@ -2334,7 +2332,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-We write one explanation per latent from each source of evidence, with the same explainer and the same prompt. Two more rows put the numbers in context: **[7.2]'s explainer**, which reads the top 7 excerpts with more text around them
+We write one explanation per latent from each source of evidence. Two more rows put the numbers in context: **[7.2]'s explainer**, which reads the top 7 excerpts with more text around them
 and the activation of every token, and the explanation of **another latent** as a control.
 
 [7.2]'s simulator then reads each explanation, predicts activations, and we correlate them with the real ones. It is a blind reader too, since it sees an explanation and a sentence and nothing else. Two scores:
@@ -2511,7 +2509,7 @@ About 20 minutes. Five questions about runs you haven't seen. In each one, the c
 
 1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
 2. Run the cell after it to score yourself with `quiz.score(my_answers)`.
-3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+3. Open each **Reveal** for the real numbers.
 
 The right interval gives full points and any other interval gives nothing.
 '''
@@ -2711,8 +2709,8 @@ units, depending on how you break the ties, because the top of the ranking is fu
 
 **c, 0.187** (2 points). After the three excerpts the error is 0.235, and the three experiments bring it back to where it started (0.188).
 
-The excerpts moved the reader towards the broad explanations, and the experiments have to undo that first. If you chose b, you expected three experiments to end up near the full six (0.143). If you chose d or e, you expected
-that the excerpts can't be undone. They can: at `sigma = 0.7` the narrow explanations only lost weight.
+The excerpts moved the reader towards the broad explanations, and the experiments have to undo that first. They can, because at `sigma = 0.7` the narrow explanations only lost weight. If you chose b, you expected three experiments to
+end up near the full six (0.143).
 
 </details>
 
@@ -2870,7 +2868,7 @@ r'''
 ## Open questions
 
 - **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (about 8 GB more) and redraw the maps of Part 3. Does it look elsewhere on the menu?
-- **A better menu.** Your controller could only pick among nine explanations that we wrote. Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`.
+- **Better explanations to choose from.** Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`.
 - **A reader that knows words.** Give the blind reader a tenth rule, "words similar to the excerpt words", with the similarity of GPT-2's token embeddings. Does any evidence beat the same guess for every sentence now?
 
 ## What this lesson doesn't show
