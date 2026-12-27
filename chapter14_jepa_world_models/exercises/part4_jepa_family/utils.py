@@ -4,8 +4,7 @@ The method lives in the notebook: the JEPA core, the masks and the teacher's con
 the InfoNCE loss, the LLM-JEPA objective and the probe. Here are the generators of the five worlds (a time series, a
 sound, a moving digit, a photograph with its caption, a sentence with its regular expression), the downloads, and plots.
 
-The copies of the 14.1 and 14.2 helpers that this lesson needs (the Moving MNIST renderer, the ridge algebra) are kept here so
-that the notebook runs on its own; the lessons they come from teach them.
+The Moving MNIST renderer and a copy of 14.1's ridge algebra are kept here so that the notebook runs on its own.
 """
 
 from __future__ import annotations
@@ -100,7 +99,7 @@ def synthesise_audio(n: int, generator: t.Generator, device: t.device | str = "c
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# World 3: moving digits (a copy of 14.2's Moving MNIST renderer, with labels and sub-pixel motion)
+# World 3: moving digits (Moving MNIST, with labels and sub-pixel motion)
 # ---------------------------------------------------------------------------------------------------------------------
 
 CANVAS = 64

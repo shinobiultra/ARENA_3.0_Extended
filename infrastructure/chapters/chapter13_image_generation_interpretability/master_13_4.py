@@ -1460,7 +1460,7 @@ The model seems to look for something that belongs in the scene and has the righ
 
 ## And a push that means nothing?
 
-A dictionary feature isn't an arbitrary direction, so we also want the opponent that 13.3 used: a random direction of the same length, with the part along our feature removed.
+A dictionary feature isn't an arbitrary direction, so we also want the opponent that 13.3 used, a random direction of the same length. This time we also remove the part along our feature.
 The next cell draws everything we'll measure below: 16 seeds of every scene, untouched and with one stroke of each brush on each half.
 '''
 
@@ -2510,7 +2510,7 @@ Eight pictures are enough to raise a suspicion. They can't tell you how often it
 
 ## Ask the classifier, and ask it about nobody
 
-So let's score all 64 per prompt with the zero-shot scores of 13.3: the softmax over a few label sentences. For age, the labels are "a 10 year old person" to "a 80 year old person", and we take the expected age.
+So let's score all 64 per prompt with a zero-shot classifier. 13.3 only asked which label sentence wins. Here we take the softmax over the sentences, so we get probabilities. For age, the labels are "a 10 year old person" to "a 80 year old person", and we take the expected age.
 
 A classifier always answers, even when there's nothing to answer. So the table gets two more rows: the **blank rectangle** from Part 4 and a plain **gray** picture.
 
