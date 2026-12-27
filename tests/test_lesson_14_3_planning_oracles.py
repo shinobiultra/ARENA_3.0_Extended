@@ -43,6 +43,8 @@ def fails(test, wrong, *args):
         ("test_select_elites", S.select_elites),
         ("test_cem_plan", S.cem_plan),
         ("test_run_planner", S.run_planner),
+        ("test_read_angles", S.read_angles),
+        ("test_rule_action", S.rule_action),
         ("test_fit_probe", S.fit_probe),
         ("test_action_jacobian", S.action_jacobian),
         ("test_jacobian_overlap", S.jacobian_overlap),
@@ -456,59 +458,158 @@ def test_jacobian_at_a_zero_latent_fails():
 
 def landscape_pose_by_pose(model, latent, theta, blob, goal_blob, shifts, actions):
     """A correct solution written another way: one pose, one goal and one action at a time."""
-    grid = t.zeros(len(actions), len(shifts))
-    for n in range(len(theta)):
-        z0 = latent(theta[n : n + 1], blob[n : n + 1])
+    grids = t.zeros(len(theta), len(actions), len(shifts))
+    for b in range(len(theta)):
+        z0 = latent(theta[b : b + 1], blob[b : b + 1])
         for j, shift in enumerate(shifts):
-            goal_theta = theta[n : n + 1].clone()
-            goal_theta[:, 0] += float(shift)
-            goal = latent(goal_theta, goal_blob[n : n + 1])
-            for i, a in enumerate(actions):
-                grid[i, j] += float((model(z0, t.tensor([[float(a), 0.0]])) - goal).abs().mean()) / len(theta)
-    return grid
+            goal = latent(theta[b : b + 1] + t.tensor([[float(shift), 0.0]]), goal_blob[b : b + 1])
+            for i, action in enumerate(actions):
+                grids[b, i, j] = (model(z0, t.tensor([[float(action), 0.0]])) - goal).abs().mean()
+    return grids
 
 
 def test_landscape_written_with_loops_passes():
     tests.test_cost_landscape(landscape_pose_by_pose)
 
 
-@pytest.mark.parametrize("name", ["transposed", "joint 2", "column minimum removed", "summed over poses", "goal keeps the start blob", "goal turned the other way"])
-def test_wrong_landscapes_fail(name):
-    def wrong(model, latent, theta, blob, goal_blob, shifts, actions):
-        if name == "goal keeps the start blob":
-            goal_blob = blob
-        if name == "goal turned the other way":
-            shifts = -shifts
-        if name == "joint 2":
-            swapped = type("Swapped", (nn.Module,), {"forward": lambda self, z, a: model(z, a.flip(-1))})()
-            return S.cost_landscape(swapped, latent, theta, blob, goal_blob, shifts, actions)
-        grid = S.cost_landscape(model, latent, theta, blob, goal_blob, shifts, actions)
-        if name == "transposed":
-            return grid.T
-        if name == "column minimum removed":
-            return grid - grid.min(0).values
-        return grid * len(theta) if name == "summed over poses" else grid
+WRONG_LANDSCAPES = {
+    "transposed": lambda g, *a: g(*a).transpose(1, 2),
+    "averaged over poses": lambda g, *a: g(*a).mean(0),
+    "first pose for all": lambda g, *a: g(*a)[:1].expand(len(a[2]), -1, -1),
+    "column minimum removed": lambda g, *a: g(*a) - g(*a).amin(1, keepdim=True),
+    "start and goal blobs swapped": lambda g, m, latent, theta, blob, goal_blob, shifts, actions: g(m, latent, theta, goal_blob, blob, shifts, actions),
+    "goal keeps the start blob": lambda g, m, latent, theta, blob, goal_blob, shifts, actions: g(m, latent, theta, blob, blob, shifts, actions),
+    "goal turned the other way": lambda g, m, latent, theta, blob, goal_blob, shifts, actions: g(m, latent, theta, blob, goal_blob, -shifts, actions),
+}
 
-    fails(tests.test_cost_landscape, wrong)
+
+@pytest.mark.parametrize("name", WRONG_LANDSCAPES)
+def test_wrong_landscapes_fail(name):
+    fails(tests.test_cost_landscape, lambda *a: WRONG_LANDSCAPES[name](S.cost_landscape, *a))
 
 
 @pytest.mark.parametrize("name", ["twin on the moved blob", "blob moved in both pictures", "twin twice", "moved blob missing"])
 def test_wrong_landscape_controls_fail(name):
-    def wrong(model, twin, latent, theta, blob, moved, shifts, actions):
-        def grid(m, start, goal):
-            return S.cost_landscape(m, latent, theta, start, goal, shifts, actions)
-
-        return {
-            "learned predictor": grid(model, blob, blob),
-            "shuffled-action predictor": grid(twin, blob, moved if name == "twin on the moved blob" else blob),
-            "learned, goal blob moved": grid(
-                twin if name == "twin twice" else model,
-                moved if name == "blob moved in both pictures" else blob,
-                blob if name == "moved blob missing" else moved,
-            ),
-        }
+    def wrong(model, twin, latent, theta, blob, moved_blob, shifts, actions):
+        grid = lambda m, start, goal: S.cost_landscape(m, latent, theta, start, goal, shifts, actions)
+        out = {"learned predictor": grid(model, blob, blob), "shuffled-action predictor": grid(twin, blob, blob), "learned, goal blob moved": grid(model, blob, moved_blob)}
+        if name == "twin on the moved blob":
+            out["shuffled-action predictor"] = grid(twin, blob, moved_blob)
+        elif name == "blob moved in both pictures":
+            out["learned, goal blob moved"] = grid(model, moved_blob, moved_blob)
+        elif name == "twin twice":
+            out["learned, goal blob moved"] = grid(twin, blob, moved_blob)
+        else:
+            del out["learned, goal blob moved"]
+        return out
 
     fails(tests.test_landscape_comparison, wrong)
+
+
+# The wrong solutions that Astra's review and the student walk of 27 December found passing.
+
+
+@pytest.mark.parametrize("coordinate", [0, 1])
+def test_one_action_coordinate_copied_to_both_joints_fails(coordinate):
+    copied = lambda a: a[..., [coordinate, coordinate]]
+    fails(tests.test_ac_loss, lambda model, z, act, use_rollout=True: S.ac_loss(model, z, copied(act), use_rollout))
+    fails(tests.test_imagine, lambda model, z0, actions: S.imagine(model, z0, copied(actions)))
+
+
+def test_vectorised_loss_that_flattens_batch_and_time_passes():
+    def loss(model, z, act, use_rollout=True):
+        R = act.shape[1]
+        out = (model(z[:, :-1].reshape(-1, *z.shape[2:]), act.reshape(-1, 2)) - z[:, 1:].reshape(-1, *z.shape[2:])).abs().mean()
+        if use_rollout:
+            state = z[:, 0]
+            for k in range(R):
+                state = model(state, act[:, k])
+                out = out + (state - z[:, k + 1]).abs().mean() / R
+        return out
+
+    tests.test_ac_loss(loss)
+
+
+def test_candidates_shared_across_problems_fail():
+    fails(tests.test_imagine, lambda model, z0, actions: S.imagine(model, z0, actions[:1].expand_as(actions)))
+
+    def shared_noise(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
+        mean, std = z0.new_zeros(len(z0), horizon, 2), z0.new_full((len(z0), horizon, 2), 0.6)
+        for _ in range(iterations):
+            noise = t.randn(1, n_samples, horizon, 2, generator=generator)
+            actions = (mean[:, None] + std[:, None] * noise).clamp(-1, 1)
+            elites = S.select_elites(actions, S.goal_cost(S.imagine(model, z0, actions), z_goal), n_elites)
+            mean, std = elites.mean(1), elites.std(1, correction=0) + 0.05
+        return mean
+
+    fails(tests.test_cem_plan, shared_noise)
+
+
+def test_planning_from_the_simulators_angles_fails():
+    fails(tests.test_run_planner, lambda model, latent, *a, **k: S.run_planner(model, lambda theta, blob: (latent(theta, blob), theta)[1], *a, **k))
+
+
+@pytest.mark.parametrize("fixed", [0.5, 1.0])
+def test_planner_with_a_hard_coded_gain_fails(fixed):
+    def wrong(model, latent, theta0, blob0, vel0, goal, mode, horizon, iterations, n_samples, n_elites, steps, gain, generator):
+        return S.run_planner(model, latent, theta0, blob0, vel0, goal, mode, horizon, iterations, n_samples, n_elites, steps, fixed, generator)
+
+    fails(tests.test_run_planner, wrong)
+
+
+def test_clipped_gaussian_actions_fail():
+    def wrong(n, steps, seed, drift=1.0, gain=1.0):
+        data = S.collect_rollouts(n, steps, seed, drift, gain)
+        act = (0.5 * t.randn(n, steps, 2, generator=t.Generator().manual_seed(seed))).clamp(-1, 1)
+        theta = [data["theta"][:, 0]]
+        for k in range(steps):
+            theta.append(S.arm_step(theta[-1], act[:, k], gain))
+        return data | {"act": act, "theta": t.stack(theta, 1)}
+
+    fails(tests.test_collect_rollouts, wrong)
+
+
+def test_overlap_with_an_absolute_threshold_fails():
+    def wrong(J, w):
+        u, s, _ = t.linalg.svd(J.T, full_matrices=False)
+        return float((u[:, s > 1e-4].T @ w).norm() / w.norm())
+
+    fails(tests.test_jacobian_overlap, wrong)
+
+
+# The hand-written rule.
+
+
+def read_angles_with_complex_numbers(pictures):
+    """A correct solution written another way."""
+    red, blue, green = (t.view_as_complex(utils.colour_centre(pictures, c)) for c in (*utils.ARM_COLORS, utils.HAND_COLOR))
+    upper, fore = red - complex(*utils.BASE), green - blue
+    return t.stack([upper.angle(), (fore * upper.conj()).angle()], -1)
+
+
+def test_rule_written_with_complex_numbers_passes():
+    tests.test_read_angles(read_angles_with_complex_numbers)
+
+
+def test_wrong_angle_readings_fail():
+    def raw(pictures, wrap=True, flip=1.0, relative=True):
+        red, blue, green = (utils.colour_centre(pictures, c) for c in (*utils.ARM_COLORS, utils.HAND_COLOR))
+        upper, fore = red - t.tensor(utils.BASE), green - blue
+        shoulder = t.atan2(flip * upper[:, 1], upper[:, 0])
+        elbow = t.atan2(flip * fore[:, 1], fore[:, 0]) - (shoulder if relative else 0)
+        return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos()) if wrap else elbow], -1)
+
+    tests.test_read_angles(raw)
+    for option in ({"wrap": False}, {"flip": -1.0}, {"relative": False}):
+        fails(tests.test_read_angles, lambda pictures: raw(pictures, **option))
+
+
+def test_wrong_rule_actions_fail():
+    gap = lambda now, goal: S.read_angles(goal) - S.read_angles(now)
+    fails(tests.test_rule_action, lambda now, goal: gap(now, goal) / utils.MAX_STEP)
+    fails(tests.test_rule_action, lambda now, goal: gap(now, goal).clamp(-1, 1))
+    fails(tests.test_rule_action, lambda now, goal: -(gap(now, goal) / utils.MAX_STEP).clamp(-1, 1))
+    fails(tests.test_rule_action, lambda now, goal: gap(now, goal).sign())
 
 
 def test_imagine_one_candidate_at_a_time_fails():

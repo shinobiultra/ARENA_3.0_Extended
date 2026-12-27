@@ -28,22 +28,27 @@ class _ToyModel(nn.Module):
         return z + 0.3 * a.clamp(-1, 1)
 
 
+class _ToyTokens(nn.Module):
+    """A latent of two cells with three numbers each. Both action coordinates move every number, each by its own amount, `gain` times too far."""
+
+    MIX = t.tensor([[[0.30, 0.05], [0.10, 0.25], [0.02, 0.40]], [[0.15, 0.20], [0.35, 0.08], [0.12, 0.28]]])  # [cells, width, 2]
+
+    def __init__(self, gain: float = 1.0) -> None:
+        super().__init__()
+        self.gain = nn.Parameter(t.tensor(gain))
+
+    def push(self, a: Tensor) -> Tensor:
+        return t.einsum("cwj,...j->...cw", self.MIX, a)
+
+    def forward(self, z: Tensor, a: Tensor) -> Tensor:
+        return z + self.gain * self.push(a)
+
+
 class _Bend(nn.Module):
     """A predictor whose moves do not commute: the first action component scales the latent, the second shifts it."""
 
     def forward(self, z: Tensor, a: Tensor) -> Tensor:
         return z * (1 + 0.5 * a[..., :1]) + 0.3 * a[..., 1:2]
-
-
-class _Learnable(nn.Module):
-    """The toy model with one trainable gain, for tests that need a loss to be differentiable."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.gain = nn.Parameter(t.tensor(0.2))
-
-    def forward(self, z: Tensor, a: Tensor) -> Tensor:
-        return z + self.gain * a
 
 
 # ---------------------------------------------------------------- Part 1: the world
@@ -94,6 +99,8 @@ def test_collect_rollouts(collect_rollouts: Callable) -> None:
         theta = utils.clip_theta(theta + utils.MAX_STEP * data["act"][:, k].clamp(-1, 1))
         assert t.allclose(theta, data["theta"][:, k + 1], atol=1e-5), f"theta at step {k + 1} is not the step from step {k} with the stored action"
     assert data["act"].abs().max() <= 1 and data["act"].std() > 0.4, "actions are drawn uniformly in [-1, 1]"
+    many = collect_rollouts(400, 5, seed=1)["act"].abs()
+    assert abs(float((many > 0.5).float().mean()) - 0.5) < 0.05 and float((many == 1).float().mean()) < 0.01, "actions are *uniform* in [-1, 1]: half of them are larger than 0.5 in size, and none pile up at the limits"
     assert (data["act"][..., 0] - data["act"][..., 1]).abs().mean() > 0.2, "each joint gets its own random action: draw `act` with shape [n, steps, 2], not one number copied to both joints"
     # The blob moves on its own: its velocity does not depend on the actions, so the same seed with a different gain gives the same blob.
     other = collect_rollouts(6, 5, seed=3, gain=0.5)
@@ -186,40 +193,37 @@ def test_ac_predictor(ACPredictor: type) -> None:
 
 
 def test_ac_loss(ac_loss: Callable) -> None:
-    # A model that is exactly right: next latent = latent + 0.3 * action. Its loss is zero with or without the rollout term.
-    start = t.linspace(-1, 1, 24).reshape(2, 4, 3)  # the trajectories do not start at zero
+    # A toy world that `_ToyTokens` predicts exactly. Its loss is zero with or without the rollout term.
+    exact = _ToyTokens()
+    start = t.linspace(-1, 1, 12).reshape(2, 1, 2, 3)  # [batch, 1, cells, width]: the trajectories do not start at zero
 
-    def trajectory(act: Tensor) -> Tensor:  # [2, 4, 3]: what the exact toy model does
-        return start[:, :1].expand(2, 4, 3) + 0.3 * t.cat([t.zeros(2, 1, 3), act.cumsum(1)], 1)
+    def trajectory(act: Tensor) -> Tensor:  # [2, 4, 2, 3]
+        return start + t.cat([t.zeros(2, 1, 2, 3), exact.push(act).cumsum(1)], 1)
 
-    act = t.tensor([[0.9, -0.8, 0.3], [-0.5, 0.7, -0.6]])[..., None].expand(2, 3, 3).contiguous()  # both signs
+    act = t.tensor([[[0.9, -0.2], [-0.8, 0.6], [0.3, 0.7]], [[-0.5, 0.4], [0.7, 0.1], [-0.6, -0.9]]])  # [2, 3, 2], both signs
     z = trajectory(act)
-    assert float(ac_loss(_ToyModel(), z, act)) < 1e-6, "an exact model has zero loss on both terms"
-
-    class Off(nn.Module):  # gain 0.31 instead of 0.3
-        def forward(self, z: Tensor, a: Tensor) -> Tensor:
-            return z + 0.31 * a
-
-    # Hand calculation: one step off by 0.01 * a (teacher forced: always from the true latent); in the rollout the errors add up, 0.01 * (a_0 + ... + a_k).
-    teacher = float((0.01 * act).abs().mean())
-    cumulative = float((0.01 * act.cumsum(1)).abs().mean())
-    got_teacher = float(ac_loss(Off(), z, act, use_rollout=False))
+    assert float(ac_loss(exact, z, act)) < 1e-6, "an exact model has zero loss on both terms: each step k takes `z[:, k]` and `act[:, k]`, with both action coordinates, to `z[:, k + 1]`"
+    # Hand calculation for a model that moves 10% too far: one step is off by 0.1 * push(a_k); in the rollout the errors add up, 0.1 * (push(a_0) + ... + push(a_k)).
+    off = _ToyTokens(1.1)
+    teacher = float((0.1 * exact.push(act)).abs().mean())
+    cumulative = float((0.1 * exact.push(act).cumsum(1)).abs().mean())
+    got_teacher = float(ac_loss(off, z, act, use_rollout=False))
     assert abs(got_teacher - teacher) < 1e-5, f"without the rollout term the loss is the mean one-step teacher-forced L1 ({teacher:.5f}), got {got_teacher:.5f}"
-    got_full = float(ac_loss(Off(), z, act, use_rollout=True))
+    got_full = float(ac_loss(off, z, act, use_rollout=True))
     assert abs(got_full - (teacher + cumulative)) < 1e-5, (
         f"with the rollout term the loss adds the mean L1 of the model's own rollout ({cumulative:.5f}: errors accumulate), expected {teacher + cumulative:.5f}, got {got_full:.5f}. "
         "Feed the prediction back in, not the true latent."
     )
     # The loss is a tensor the optimiser can differentiate, not a Python number.
-    act = t.rand(2, 3, 1).expand(2, 3, 3).contiguous()  # positive actions in [0, 1], so that the gradient is easy by hand
+    act = act.abs()  # positive actions, so that the gradient is easy by hand
     z = trajectory(act)
-    learnable = _Learnable()
+    learnable = _ToyTokens(0.7)
     loss = ac_loss(learnable, z, act)
     assert isinstance(loss, Tensor) and loss.requires_grad, "return the loss as a tensor that keeps its graph: calling `.item()` or `float()` on it would make `backward()` impossible"
     loss.backward()
     assert learnable.gain.grad is not None and learnable.gain.grad.abs() > 0, "gradients must reach the model through both terms of the loss"
-    # With gain 0.2 < 0.3 and positive actions, the gradient of the teacher term is -mean(a), and of the rollout term -mean(a_0 + ... + a_k).
-    expected_grad = -float(act.mean() + act.cumsum(1).mean())
+    # With gain 0.7 < 1 and positive moves, the gradient of the teacher term is -mean(push(a)), and of the rollout term -mean(push(a_0) + ... + push(a_k)).
+    expected_grad = -float(exact.push(act).mean() + exact.push(act).cumsum(1).mean())
     assert abs(float(learnable.gain.grad) - expected_grad) < 1e-5, (
         f"the gradient of the loss with respect to the gain is {expected_grad:.4f}, got {float(learnable.gain.grad):.4f}"
         f": the rollout term must keep its graph (no `detach` or `no_grad` around it)"
@@ -233,7 +237,9 @@ def test_ac_loss(ac_loss: Callable) -> None:
 def test_imagine(imagine: Callable) -> None:
     model = _ToyModel()
     z0 = t.tensor([[0.0, 1.0], [2.0, -1.0]])
-    actions = t.tensor([[[[1.0, 0.0], [1.0, 0.0], [0.0, -1.0]], [[0.0, 0.0], [-1.0, 0.0], [-1.0, 1.0]]]] * 2)  # [B=2, N=2, H=3, 2]
+    actions = t.tensor(
+        [[[[1.0, 0.0], [1.0, 0.0], [0.0, -1.0]], [[0.0, 0.0], [-1.0, 0.0], [-1.0, 1.0]]], [[[0.5, -0.5], [0.0, 1.0], [0.2, 0.3]], [[-0.7, 0.1], [0.4, 0.4], [1.0, -0.2]]]]
+    )  # [B=2, N=2, H=3, 2]: each problem has its own candidates
     out = imagine(model, z0, actions)
     assert out.shape == (2, 2, 2), f"imagine returns the latent after the last action, [B, N, latent...] = (2, 2, 2); got {tuple(out.shape)}"
     expected = z0[:, None] + 0.3 * actions.sum(2)
@@ -279,18 +285,22 @@ def test_goal_cost(goal_cost: Callable) -> None:
 
 
 class _ToyArmAndBlob(nn.Module):
-    """A latent [theta1, theta2, blob x, blob y] and a predictor that moves only the arm's two numbers; `gain=0` ignores the action."""
+    """A latent [theta1, theta2, blob x, blob y]. An action moves the arm's two numbers, further for some poses and blobs than for others, and the blob drifts.
+    `gain=0` ignores the action."""
+
+    DRIFT = (0.05, 0.02)
 
     def __init__(self, gain: float = 0.3) -> None:
         super().__init__()
         self.gain = gain
 
     def forward(self, z: Tensor, a: Tensor) -> Tensor:
-        return z + self.gain * F.pad(a, (0, 2))
+        reach = self.gain * (1 + 0.5 * z[..., 1:2] + z[..., 2:3])
+        return z + reach * F.pad(a, (0, 2)) + t.tensor([0.0, 0.0, *self.DRIFT])
 
 
 def _toy_landscape_world() -> dict:
-    """Three start poses, a toy latent that is the state itself, and the grid worked out entry by entry."""
+    """Three start poses, a toy latent that is the state itself, and the grids worked out entry by entry."""
     theta = t.tensor([[-1.5, 0.2], [-1.2, -0.4], [-1.9, 0.7]])
     blob = t.tensor([[0.2, 0.3], [0.6, 0.5], [0.4, 0.8]])
     moved = blob + t.tensor([0.3, 0.1])
@@ -300,12 +310,14 @@ def _toy_landscape_world() -> dict:
         return t.cat([th, bl], -1).float()
 
     def by_hand(gain: float, goal_blob: Tensor) -> Tensor:
-        grid = t.zeros(5, 4)
-        for i, a in enumerate(actions.tolist()):
-            for j, s in enumerate(shifts.tolist()):
-                costs = [(abs(gain * a - s) + float((blob[n] - goal_blob[n]).abs().sum())) / 4 for n in range(3)]
-                grid[i, j] = sum(costs) / 3
-        return grid
+        grids = t.zeros(3, 5, 4)
+        for n in range(3):
+            reach = gain * (1 + 0.5 * float(theta[n, 1]) + float(blob[n, 0]))
+            blob_cost = float((blob[n] + t.tensor(_ToyArmAndBlob.DRIFT) - goal_blob[n]).abs().sum())
+            for i, a in enumerate(actions.tolist()):
+                for j, s in enumerate(shifts.tolist()):
+                    grids[n, i, j] = (abs(reach * a - s) + blob_cost) / 4
+        return grids
 
     return {"theta": theta, "blob": blob, "moved": moved, "shifts": shifts, "actions": actions, "latent": latent, "by_hand": by_hand}
 
@@ -313,12 +325,12 @@ def _toy_landscape_world() -> dict:
 def test_cost_landscape(cost_landscape: Callable) -> None:
     w = _toy_landscape_world()
     for goal_blob, what in ((w["blob"], "the start picture's blob"), (w["moved"], "a moved blob")):
-        grid = cost_landscape(_ToyArmAndBlob(), w["latent"], w["theta"], w["blob"], goal_blob, w["shifts"], w["actions"])
-        assert tuple(grid.shape) == (5, 4), f"one row per action and one column per goal offset, (5, 4) here; got {tuple(grid.shape)}"
+        grids = cost_landscape(_ToyArmAndBlob(), w["latent"], w["theta"], w["blob"], goal_blob, w["shifts"], w["actions"])
+        assert tuple(grids.shape) == (3, 5, 4), f"one grid per start pose, with one row per action and one column per goal offset, (3, 5, 4) here; got {tuple(grids.shape)}"
         expected = w["by_hand"](0.3, goal_blob)
-        assert t.allclose(t.as_tensor(grid).float(), expected, atol=1e-5), (
-            f"with {what} in the goal picture the grid should be\n{expected}\ngot\n{grid}\nThe action (actions[i], 0) moves joint 1 only, goal j is the start arm "
-            "with joint 1 turned by shifts[j] over `goal_blob`, and each entry is the plain mean of the costs over the start poses"
+        assert t.allclose(t.as_tensor(grids).float(), expected, atol=1e-5), (
+            f"with {what} in the goal picture the grids should be\n{expected}\ngot\n{grids}\nThe action (actions[i], 0) moves joint 1 only and starts from `blob`; goal j is the "
+            "pose's own arm with joint 1 turned by shifts[j] over `goal_blob`"
         )
     _ok("test_cost_landscape")
 
@@ -327,10 +339,10 @@ def test_landscape_comparison(landscape_comparison: Callable) -> None:
     w = _toy_landscape_world()
     out = landscape_comparison(_ToyArmAndBlob(), _ToyArmAndBlob(gain=0.0), w["latent"], w["theta"], w["blob"], w["moved"], w["shifts"], w["actions"])
     names = ["learned predictor", "shuffled-action predictor", "learned, goal blob moved"]
-    assert list(out) == names, f"return the three grids under the names {names}, got {list(out)}"
+    assert list(out) == names, f"return the three sets of grids under the names {names}, got {list(out)}"
     learned, twin, moved = (t.as_tensor(out[name]).float() for name in names)
     assert t.allclose(learned, w["by_hand"](0.3, w["blob"]), atol=1e-5), "learned predictor: the goal picture shows the same blob as the start picture"
-    assert t.allclose(twin, w["by_hand"](0.0, w["blob"]), atol=1e-5), "shuffled-action predictor: change the predictor and nothing else, so the goal pictures are those of the first grid"
+    assert t.allclose(twin, w["by_hand"](0.0, w["blob"]), atol=1e-5), "shuffled-action predictor: change the predictor and nothing else, so the goal pictures are those of the first grids"
     assert t.allclose(moved, w["by_hand"](0.3, w["moved"]), atol=1e-5), "learned, goal blob moved: keep the learned predictor and the start picture, and move the blob in the goal picture only"
     _ok("test_landscape_comparison")
 
@@ -399,6 +411,7 @@ def test_cem_plan(cem_plan: Callable) -> None:
     calls.clear()
     plan = cem_plan(Recording(), t.zeros(2, 2), near, 1, 2, 4000, 40, t.Generator().manual_seed(0))
     first, second = (c.reshape(2, 4000, 2) for c in calls)
+    assert not t.allclose(first[0], first[1]), "every problem draws its own candidates: the noise has shape [B, n_samples, horizon, 2]"
     started = (0.6 * t.randn(200_000, generator=t.Generator().manual_seed(9))).clamp(-1, 1).std()
     assert (first.std(1) - started).abs().max() < 0.03, f"the first round starts with standard deviation 0.6 (after clipping, {float(started):.2f}), got {first.std(1).tolist()}"
     last_best = (0.3 * second - near[:, None]).abs().mean(-1).topk(40, dim=1, largest=False).indices
@@ -413,18 +426,24 @@ def test_cem_plan(cem_plan: Callable) -> None:
 
 
 def test_run_planner(run_planner: Callable) -> None:
-    # The latent is the joint angle itself. The model believes gain 1 (0.3 per unit action) but the real arm has gain 0.5.
-    model = _ToyModel()
+    # The latent is a stretched and shifted copy of the joint angles, so a planner that peeks at the angles plans from the wrong place.
+    # The model believes gain 1 (0.3 radians, so 0.6 in this latent, per unit action), but the real arm has gain 0.5.
+    class _Stretched(nn.Module):
+        def forward(self, z: Tensor, a: Tensor) -> Tensor:
+            return z + 0.6 * a.clamp(-1, 1)
+
+    model = _Stretched()
 
     def latent(theta: Tensor, blob: Tensor) -> Tensor:
-        return theta.clone()
+        return 2 * theta + 1
 
     theta0 = t.zeros(4, 2)
     goal = t.tensor([[-0.6, 0.45]]).repeat(4, 1)
+    goal_seen = latent(goal, goal)
     blob = t.zeros(4, 2)
     kwargs = dict(horizon=4, iterations=4, n_samples=64, n_elites=8, steps=8, gain=0.5)
-    mpc = run_planner(model, latent, theta0, blob, t.zeros(4, 2), goal, "receding", generator=t.Generator().manual_seed(0), **kwargs)
-    open_loop = run_planner(model, latent, theta0, blob, t.zeros(4, 2), goal, "open", generator=t.Generator().manual_seed(0), **kwargs)
+    mpc = run_planner(model, latent, theta0, blob, t.zeros(4, 2), goal_seen, "receding", generator=t.Generator().manual_seed(0), **kwargs)
+    open_loop = run_planner(model, latent, theta0, blob, t.zeros(4, 2), goal_seen, "open", generator=t.Generator().manual_seed(0), **kwargs)
     assert mpc.shape == (4, 9, 2), f"run_planner returns the arm's joint angles at every step, (B, steps + 1, 2) = (4, 9, 2); got {tuple(mpc.shape)}"
     assert t.allclose(mpc[:, 0], theta0), "the first row is the start pose"
     mpc_err = (mpc[:, -1] - goal).abs().max()
@@ -435,16 +454,16 @@ def test_run_planner(run_planner: Callable) -> None:
 
     def recording_latent(theta: Tensor, blob: Tensor) -> Tensor:
         looks.append(blob.clone())
-        return theta.clone()
+        return latent(theta, blob)
 
-    run_planner(model, recording_latent, theta0, blob0, vel0, goal, "receding", generator=t.Generator().manual_seed(0), **kwargs)
+    run_planner(model, recording_latent, theta0, blob0, vel0, goal_seen, "receding", generator=t.Generator().manual_seed(0), **kwargs)
     assert len(looks) == 8, f"the receding-horizon planner looks at the real arm once per step (8 looks), got {len(looks)}"
     blob, vel = blob0.clone(), vel0.clone()
     for k in range(8):
         assert t.allclose(looks[k], blob, atol=1e-6), f"at step {k} the planner must see the real blob, which has drifted {k} times with `utils.drift_blob`: the world goes on while the arm moves"
         blob, vel = utils.drift_blob(blob, vel)
     looks.clear()
-    run_planner(model, recording_latent, theta0, blob0, vel0, goal, "open", generator=t.Generator().manual_seed(0), **kwargs)
+    run_planner(model, recording_latent, theta0, blob0, vel0, goal_seen, "open", generator=t.Generator().manual_seed(0), **kwargs)
     assert len(looks) == 1, f"the open-loop planner looks once, at the first frame, and then executes blind; it looked {len(looks)} times"
     assert mpc_err < 0.18, f"re-planning from the real arm each step corrects a wrong gain: expected error < 0.18, got {mpc_err:.3f}"
     assert open_err > 0.2, f"an open-loop plan made with the wrong gain should miss by more than 0.2, got {open_err:.3f}: plan once, then execute the whole plan without looking"
@@ -458,10 +477,11 @@ def test_run_planner(run_planner: Callable) -> None:
 
     start = t.tensor([[-1.5, 0.0], [-1.6, 0.3], [-1.4, -0.3], [-1.5, 0.2]])
     target = start + t.tensor([[0.4, -0.3], [-0.3, 0.4], [0.3, 0.3], [-0.4, -0.2]])
-    horizon, iterations, n_samples, n_elites, steps, gain = 3, 2, 32, 4, 5, 0.5
-    for mode, horizons in (("receding", [min(horizon, steps - k) for k in range(steps)]), ("open", [steps])):
+    horizon, iterations, n_samples, n_elites, steps = 3, 2, 32, 4, 5
+    receding, once = [min(horizon, steps - k) for k in range(steps)], [steps]
+    for mode, horizons, gain in (("receding", receding, 0.5), ("receding", receding, 1.2), ("open", once, 0.5), ("open", once, 1.2)):
         calls.clear()
-        path = run_planner(Recording(), latent, start, blob0, vel0, target, mode, horizon, iterations, n_samples, n_elites, steps, gain, t.Generator().manual_seed(0))
+        path = run_planner(Recording(), latent, start, blob0, vel0, latent(target, target), mode, horizon, iterations, n_samples, n_elites, steps, gain, t.Generator().manual_seed(0))
         needed = iterations * sum(horizons)
         assert len(calls) == needed, (
             f"mode '{mode}': plan with horizon {'min(horizon, steps - k) at step k' if mode == 'receding' else 'steps, once'} "
@@ -472,19 +492,52 @@ def test_run_planner(run_planner: Callable) -> None:
             last = calls[used + (iterations - 1) * h : used + iterations * h]
             used += iterations * h
             candidates = t.stack(last, 1).reshape(len(start), n_samples, h, 2)
-            cost = (path[:, k, None] + 0.3 * candidates.sum(2) - target[:, None]).abs().mean(-1)
+            cost = (latent(path[:, k, None], None) + 0.6 * candidates.sum(2) - latent(target[:, None], None)).abs().mean(-1)
             best = cost.topk(n_elites, dim=1, largest=False).indices
             plans.append(t.gather(candidates, 1, best[..., None, None].expand(-1, -1, h, 2)).mean(1))
         for k in range(steps):
             action = plans[k][:, 0] if mode == "receding" else plans[0][:, k]
             expected = utils.clip_theta(path[:, k] + gain * utils.MAX_STEP * action)
             assert t.allclose(path[:, k + 1], expected, atol=1e-5), (
-                f"mode '{mode}', step {k}: the arm must execute {'the first action of the plan made at this step' if mode == 'receding' else f'action {k} of the single plan'}"
+                f"mode '{mode}', gain {gain}, step {k}: starting from `latent(theta, blob)`, the arm must execute {'the first action of the plan made at this step' if mode == 'receding' else f'action {k} of the single plan'}"
             )
     _ok("test_run_planner")
 
 
 # ---------------------------------------------------------------- Part 4: what is controllable
+
+
+def test_read_angles(read_angles: Callable) -> None:
+    g = t.Generator().manual_seed(4)
+    theta, (blob, _) = utils.random_theta(300, g), utils.random_blob(300, g)
+    upper, fore = theta[:, 0], theta.sum(-1)
+    elbow = t.tensor(utils.BASE) + utils.LINK1 * t.stack([upper.cos(), upper.sin()], -1)
+    hand = elbow + utils.LINK2 * t.stack([fore.cos(), fore.sin()], -1)
+    angles = read_angles(utils.render_arm(elbow, hand, blob))
+    assert tuple(angles.shape) == (300, 2), f"two joint angles per picture, (300, 2) here; got {tuple(angles.shape)}"
+    off = (angles - theta).abs()
+    assert off[:, 0].max() < 0.1, f"joint 1 is the direction from the base to the middle of the red pixels, with y pointing down: the largest error should be below 0.1 rad, got {float(off[:, 0].max()):.2f}"
+    assert off[:, 1].max() < 0.2, (
+        f"joint 2 is the forearm's direction (from blue to green) *relative to the upper arm*, brought back into (-pi, pi]: the largest error should be below 0.2 rad, got {float(off[:, 1].max()):.2f}"
+    )
+    _ok("test_read_angles")
+
+
+def test_rule_action(rule_action: Callable) -> None:
+    now = t.tensor([[-1.5, 0.3], [-1.2, -0.5], [-2.0, 1.0], [-1.0, 0.0]])
+    want = t.tensor([[-1.35, 0.15], [-2.2, 0.4], [-1.95, -0.6], [-1.0, 0.0]])
+
+    def picture(theta: Tensor) -> Tensor:
+        upper, fore = theta[:, 0], theta.sum(-1)
+        elbow = t.tensor(utils.BASE) + utils.LINK1 * t.stack([upper.cos(), upper.sin()], -1)
+        return utils.render_arm(elbow, elbow + utils.LINK2 * t.stack([fore.cos(), fore.sin()], -1), t.tensor([[0.2, 0.85]]).expand(len(theta), 2))
+
+    action = rule_action(picture(now), picture(want))
+    expected = ((want - now) / utils.MAX_STEP).clamp(-1, 1)
+    assert tuple(action.shape) == (4, 2), f"one action per picture, (4, 2) here; got {tuple(action.shape)}"
+    assert action.abs().max() <= 1, "a motor can't be asked for more than a full action"
+    assert (action - expected).abs().max() < 0.25, f"an action of 1 turns a joint by {utils.MAX_STEP} radians, so the actions should be about {expected.tolist()}, got {action.tolist()}"
+    _ok("test_rule_action")
 
 
 def test_action_jacobian(action_jacobian: Callable) -> None:
@@ -532,6 +585,7 @@ def test_jacobian_overlap(jacobian_overlap: Callable) -> None:
     J2 = t.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 0.9, 0.0, 0.0]])
     assert abs(jacobian_overlap(J2, t.tensor([0.0, 5.0, 0.0, 0.0])) - 1.0) < 1e-4, "orthonormalise the rows first: the span of J2 is the whole (x, y) plane"
     assert abs(jacobian_overlap(J, 7 * t.tensor([1.0, 1.0, 1.0, 1.0])) - math.sqrt(0.5)) < 1e-6, "the overlap does not depend on the length of the direction"
+    assert abs(jacobian_overlap(1e-6 * J2, t.tensor([0.0, 5.0, 0.0, 0.0])) - 1.0) < 1e-4, "a small Jacobian spans the same directions as a large one: compare the singular values with the largest one, not with a fixed number"
     # A rank-deficient J spans fewer directions than it has rows: duplicated, scaled or zero rows must not invent new directions.
     for rows in ([[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]):
         Jd = t.tensor(rows)

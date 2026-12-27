@@ -183,7 +183,7 @@ if MAIN:
 # %%
 
 def ac_loss(model: nn.Module, z: Tensor, act: Tensor, use_rollout: bool = True) -> Tensor:
-    """V-JEPA 2-AC's two terms on a batch of windows: teacher-forced L1, plus rollout L1 when `use_rollout`."""
+    """Two terms, after V-JEPA 2-AC, on a batch of windows: teacher-forced L1, plus rollout L1 when `use_rollout`."""
     steps = act.shape[1]
     teacher = sum(F.l1_loss(model(z[:, k], act[:, k]), z[:, k + 1]) for k in range(steps)) / steps
     if not use_rollout:
@@ -279,21 +279,21 @@ if MAIN:
 # %%
 
 def cost_landscape(model: nn.Module, latent, theta: Tensor, blob: Tensor, goal_blob: Tensor, shifts: Tensor, actions: Tensor) -> Tensor:
-    """Predicted goal cost [len(actions), len(shifts)] of each one-step action on joint 1 against each goal offset of joint 1, averaged over the start poses."""
+    """Predicted goal cost [n, len(actions), len(shifts)] of each one-step action on joint 1 against each goal offset of joint 1, for every start pose."""
     z0 = latent(theta, blob)
     candidates = t.zeros(len(theta), len(actions), 1, 2, device=z0.device)
     candidates[:, :, 0, 0] = actions.to(z0)
-    grid = t.zeros(len(actions), len(shifts))
+    grids = t.zeros(len(theta), len(actions), len(shifts))
     with t.no_grad():
         imagined = imagine(model, z0, candidates)
         for j, shift in enumerate(shifts.tolist()):
             goal = latent(theta + t.tensor([shift, 0.0]), goal_blob)
-            grid[:, j] = goal_cost(imagined, goal).mean(0).cpu()
-    return grid
+            grids[:, :, j] = goal_cost(imagined, goal).cpu()
+    return grids
 
 
 def landscape_comparison(model: nn.Module, twin: nn.Module, latent, theta: Tensor, blob: Tensor, moved_blob: Tensor, shifts: Tensor, actions: Tensor) -> dict[str, Tensor]:
-    """The learned predictor's landscape and its two controls, each of which changes one thing."""
+    """The learned predictor's landscapes and their two controls, each of which changes one thing."""
     return {
         "learned predictor": cost_landscape(model, latent, theta, blob, blob, shifts, actions),
         "shuffled-action predictor": cost_landscape(twin, latent, theta, blob, blob, shifts, actions),
@@ -319,26 +319,30 @@ if MAIN:
     grids = landscape_comparison(
         model, model_shuffled, latent_of, landscape_theta, landscape_blob, landscape_blob_moved, t.tensor(LANDSCAPE_SHIFTS), t.tensor(LANDSCAPE_ACTIONS)
     )
-    landscapes = {name: grid.double().numpy() for name, grid in grids.items()}
+    landscapes = {name: grid.double().mean(0).numpy() for name, grid in grids.items()}  # averaged over the 16 poses, for the picture
     utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "How much worse than the best action is each action on joint 1?")
     plt.show()
 
 # %%
 
 if MAIN:
-    def tracking(grid: np.ndarray) -> tuple[float, float, float]:
-        """How the cheapest action of each goal offset follows the action that turns joint 1 by exactly that offset: correlation, mean absolute gap, share of offsets within 0.25."""
-        cheapest, ideal = LANDSCAPE_ACTIONS[grid.argmin(0)], LANDSCAPE_SHIFTS / utils.MAX_STEP
-        gap = np.abs(cheapest - ideal)
-        return float(np.corrcoef(cheapest, ideal)[0, 1]), float(gap.mean()), float((gap <= 0.25).mean())
+    IDEAL_ACTIONS = LANDSCAPE_SHIFTS / utils.MAX_STEP  # the action that turns joint 1 by exactly the goal's offset
     
     
-    utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "Dashes: the action that really turns the arm to the goal. Dots: the action each predictor likes best", overlay=True)
+    def tracking(grid: Tensor) -> tuple[float, float, float]:
+        """How the cheapest action follows `IDEAL_ACTIONS`, for grids [n, actions, shifts]: the correlation and the mean gap of the averaged grid, and the mean gap when every pose picks its own cheapest action."""
+        of_average, of_each = LANDSCAPE_ACTIONS[grid.double().mean(0).argmin(0).numpy()], LANDSCAPE_ACTIONS[grid.argmin(1).numpy()]
+        return float(np.corrcoef(of_average, IDEAL_ACTIONS)[0, 1]), float(np.abs(of_average - IDEAL_ACTIONS).mean()), float(np.abs(of_each - IDEAL_ACTIONS).mean())
+    
+    
+    misses = {name: tracking(grid)[2] for name, grid in grids.items()}
+    utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "Dashes: the action that really turns the arm to the goal. Dots: the action each predictor likes best", misses)
     plt.show()
-    print(f"{'condition':<34}{'correlation':>13}{'mean gap':>10}{'within 0.25':>13}{'cost range':>14}")
-    for name, grid in landscapes.items():
-        r, gap, share = tracking(grid)
-        print(f"{name:<34}{r:>13.2f}{gap:>10.2f}{share:>13.2f}{f'{grid.min():.3f}-{grid.max():.3f}':>14}")
+    print(f"{'condition':<34}{'correlation':>13}{'gap of the average':>20}{'mean gap per pose':>19}{'cost range':>14}")
+    for name, grid in grids.items():
+        r, gap, gap_each = tracking(grid)
+        print(f"{name:<34}{r:>13.2f}{gap:>20.2f}{gap_each:>19.2f}{f'{landscapes[name].min():.3f}-{landscapes[name].max():.3f}':>14}")
+    print(f"{'always action 0':<34}{'':>13}{np.abs(IDEAL_ACTIONS).mean():>20.2f}{np.abs(IDEAL_ACTIONS).mean():>19.2f}")
     print("\nLatent distance between the start picture and the same arm with joint 1 turned a little (no predictor involved):")
     start_latent = latent_of(landscape_theta, landscape_blob)
     for turn in (0.005, 0.02, 0.05, 0.1, 0.2, 0.3):
@@ -383,26 +387,35 @@ if MAIN:
 # %%
 
 if MAIN:
+    TURN_STEPS, TURN_SIZE = 3, 0.7
+    
+    
     @t.no_grad()
-    def imagined_turns(joint: int, n: int = 100, steps: int = 4, size: float = 0.7) -> list[float]:
-        """Turn one joint the same way for `steps` steps from `n` random poses. The mean turn in radians of the real arm, of the arm read from the real end picture, and of the arm each predictor imagines."""
+    def imagined_turns(joint: int, n: int = 60) -> dict[str, tuple[float, float]]:
+        """Give `n` start poses two opposite commands on one joint. For the real end pictures and for every predictor: how far apart the two end poses are, and the mean absolute error of the end pose, in radians."""
         g = t.Generator().manual_seed(21)
+        turn = TURN_STEPS * TURN_SIZE * utils.MAX_STEP
         theta, (blob, _) = utils.random_theta(n, g), utils.random_blob(n, g)
-        way = t.where(theta[:, joint] < (-1.5 if joint == 0 else 0.0), 1.0, -1.0)  # away from the nearer joint limit
-        action = t.zeros(n, 2)
-        action[:, joint] = size * way
-        real = theta
-        for _ in range(steps):
-            real = arm_step(real, action)
-        z0, plan = latent_of(theta, blob), action[:, None, None].expand(n, 1, steps, 2).to(device)
-        ends = [real] + [library_theta[nearest_training_frame(z)] for z in (latent_of(real, blob), imagine(model, z0, plan)[:, 0], imagine(model_shuffled, z0, plan)[:, 0])]
-        return [float(((end - theta)[:, joint] * way).mean()) for end in ends]
+        low, high = (-2.6, -0.5) if joint == 0 else (-1.9, 1.9)  # poses the training data has many of
+        theta[:, joint] = low + turn + t.rand(n, generator=g) * (high - low - 2 * turn)  # room to turn either way
+        z0, true = latent_of(theta, blob), []
+        ends: dict[str, list[Tensor]] = {"read from the real pictures": [], "learned predictor": [], "shuffled twin": [], "always the middle pose": []}
+        for way in (1.0, -1.0):
+            real, action = theta.clone(), t.zeros(n, 2)
+            real[:, joint] += turn * way
+            action[:, joint] = TURN_SIZE * way
+            plan = action[:, None, None].expand(n, 1, TURN_STEPS, 2).to(device)
+            true.append(real[:, joint])
+            for name, z in (("read from the real pictures", latent_of(real, blob)), ("learned predictor", imagine(model, z0, plan)[:, 0]), ("shuffled twin", imagine(model_shuffled, z0, plan)[:, 0])):
+                ends[name].append(library_theta[nearest_training_frame(z)][:, joint])
+            ends["always the middle pose"].append(t.full((n,), float(library_theta[:, joint].mean())))
+        return {name: (float((up - down).mean()), float((t.cat([up, down]) - t.cat(true)).abs().mean())) for name, (up, down) in ends.items()}
     
     
-    print(f"{'4 steps on one joint':<24}{'real turn':>12}{'read from the real picture':>30}{'learned imagines':>20}{'twin imagines':>17}")
-    for joint, name in enumerate(("joint 1 (shoulder)", "joint 2 (elbow)")):
-        real_turn, read, learned, twin = imagined_turns(joint)
-        print(f"{name:<24}{real_turn:>8.2f} rad{read:>26.2f} rad{learned:>16.2f} rad{twin:>13.2f} rad")
+    for joint, title in enumerate(("joint 1 (shoulder)", "joint 2 (elbow)")):
+        print(f"{title:<30}{'end poses apart':>18}{'mean error':>14}")
+        for name, (apart, error) in imagined_turns(joint).items():
+            print(f"  {name:<28}{apart:>14.2f} rad{error:>10.2f} rad")
 
 # %%
 
@@ -621,9 +634,9 @@ if MAIN:
 
 if MAIN:
     at_4 = {name: s[2] for name, s in success.items()}  # which problems each planner solves at 4 CEM rounds
-    GREEDY_ROUNDS = 14  # as many predictor calls as the receding-horizon planner with 4 rounds
+    GREEDY_ROUNDS = 14  # about as many predictor calls as the receding-horizon planner with 4 rounds
     greedy_path = cached("greedy (1-step horizon), learned", model, "receding", GREEDY_ROUNDS, horizon=1)
-    at_4["greedy, as many calls"] = (final_error(greedy_path, problems["goal"]).numpy() < TOLERANCE).astype(float)
+    at_4["greedy, about as many calls"] = (final_error(greedy_path, problems["goal"]).numpy() < TOLERANCE).astype(float)
     same_blob_path = cached("learned, goal blob copied from the start", model, "receding", 4, goal_lat=latent_of(problems["goal"], problems["blob0"]))
     at_4["goal blob where the start has it"] = (final_error(same_blob_path, problems["goal"]).numpy() < TOLERANCE).astype(float)
     
@@ -633,7 +646,7 @@ if MAIN:
     paired = {}
     for a, b in [
         (baseline, "greedy (1-step horizon), learned"),
-        (baseline, "greedy, as many calls"),
+        (baseline, "greedy, about as many calls"),
         (baseline, "open loop, learned"),
         (baseline, "replanning from imagined states, learned"),
         ("replanning from imagined states, learned", "open loop, learned"),
@@ -692,9 +705,78 @@ if MAIN:
 
 # %%
 
+def read_angles(pictures: Tensor) -> Tensor:
+    """The joint angles [n, 2] of the arms in `pictures` [n, 3, size, size], from the positions of their colours."""
+    red, blue, green = (utils.colour_centre(pictures, colour) for colour in (*utils.ARM_COLORS, utils.HAND_COLOR))
+    upper, fore = red - t.tensor(utils.BASE, device=red.device), green - blue
+    shoulder = t.atan2(upper[:, 1], upper[:, 0])
+    elbow = t.atan2(fore[:, 1], fore[:, 0]) - shoulder
+    return t.stack([shoulder, t.atan2(elbow.sin(), elbow.cos())], -1)
+
+
+def rule_action(pictures: Tensor, goal_pictures: Tensor) -> Tensor:
+    """The action [n, 2] that turns each arm towards the arm of its goal picture, as far as one step allows."""
+    return ((read_angles(goal_pictures) - read_angles(pictures)) / utils.MAX_STEP).clamp(-1, 1)
+
+
+if MAIN:
+    tests.test_read_angles(read_angles)
+    tests.test_rule_action(rule_action)
+
+# %%
+
+if MAIN:
+    def run_rule(probs: dict, gain: float = 1.0) -> Tensor:
+        """Run `rule_action` on every problem: it sees the current picture and the goal picture at every step, and nothing else. Joint-angle paths [n, STEPS + 1, 2]."""
+        theta, blob, vel = probs["theta0"].clone(), probs["blob0"].clone(), probs["vel0"].clone()
+        goal_pictures, path = render_state(probs["goal"], probs["goal_blob"]), [theta]
+        for _ in range(STEPS):
+            theta = arm_step(theta, rule_action(render_state(theta, blob), goal_pictures), gain)
+            blob, vel = utils.drift_blob(blob, vel)
+            path.append(theta)
+        return t.stack(path, 1)
+    
+    
+    planner_paths = {gain: cached("learned", model, "receding", 4, gain=gain) for gain in (1.0, 1.3)}
+    print(f"{'':<12}{'solved by the rule':>20}{'median error':>14}{'solved by the planner':>24}{'median error':>14}")
+    for gain, planner_path in planner_paths.items():
+        rule_path = run_rule(problems, gain)
+        print(f"gain {gain:<7}{success_rate(rule_path):>20.2f}{final_error(rule_path, problems['goal']).median():>10.3f} rad{success_rate(planner_path):>24.2f}{final_error(planner_path, problems['goal']).median():>10.3f} rad")
+
+# %%
+
+if MAIN:
+    from contextlib import contextmanager
+    
+    
+    @contextmanager
+    def blob_look(radius: float, color: tuple[float, float, float]):
+        """Inside this block, every picture shows the blob with this radius and colour."""
+        old = utils.BLOB_RADIUS, utils.BLOB_COLOR
+        utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
+        try:
+            yield
+        finally:
+            utils.BLOB_RADIUS, utils.BLOB_COLOR = old
+    
+    
+    scene_pictures, scene_success = {}, {"hand-written rule": {}, "learned planner": {}}
+    for scene, colour in (("grey blob", utils.BLOB_COLOR), ("red blob", utils.ARM_COLORS[0])):
+        with blob_look(utils.BLOB_RADIUS, colour):
+            scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
+            goal_lat = latent_of(problems["goal"], problems["goal_blob"])
+            scene_success["hand-written rule"][scene] = success_rate(run_rule(problems))
+            scene_success["learned planner"][scene] = success_rate(run(model, "receding", 4, goal_lat=goal_lat))
+    utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
+    plt.show()
+    for method, rates in scene_success.items():
+        print(f"{method:<20}" + "   ".join(f"{scene}: {rate:.2f}" for scene, rate in rates.items()))
+
+# %%
+
 if MAIN:
     def intervention_distances(n: int = 100, seed: int = 5) -> dict[str, float]:
-        """Mean L1 distance between a picture's latent and the latent after moving only the blob, only joint 1, or only the arm's hand joint."""
+        """Mean L1 distance between a picture's latent and the latent after moving only the blob, only joint 1, or only joint 2."""
         g = t.Generator().manual_seed(seed)
         theta, (blob, _) = utils.random_theta(n, g), utils.random_blob(n, g)
         base = latent_of(theta, blob)
@@ -729,7 +811,7 @@ if MAIN:
     
     
     def ranking_changes(m: ACPredictor, probs: dict, n_candidates: int = 128, top: int = 8, seed: int = 3) -> dict[str, tuple]:
-        """For each variant of the goal picture: the rank correlation and the top-`top` overlap with the costs against the real goal picture."""
+        """For each variant of the goal picture, compared with the costs against the real one: how uneven the change is, the rank correlation (mean and 10th percentile) and the top-`top` overlap."""
         g = t.Generator().manual_seed(seed)
         candidates = (t.rand(len(probs["theta0"]), n_candidates, 4, 2, generator=g) * 2 - 1).to(device)
         with t.no_grad():
@@ -748,14 +830,152 @@ if MAIN:
         for name, c in variants.items():
             kept = t.tensor([len(set(b.tolist()) & set(v.tolist())) / top for b, v in zip(best, c.topk(top, largest=False).indices)])
             rho = spearman(real, c)
-            out[name] = (float(rho.mean()), float(rho.quantile(0.1)), float(kept.mean()), float((c - real).mean()))
+            uneven = (c - real).std(1) / real.std(1)
+            out[name] = (float(uneven.mean()), float(rho.mean()), float(rho.quantile(0.1)), float(kept.mean()))
         return out
     
     
     ranking_rows = ranking_changes(model, problems)
-    print(f"{'goal picture variant':<42}{'rank correlation':>18}{'(10th percentile)':>19}{'top-8 kept':>12}{'mean cost change':>18}")
-    for name, (rho, rho10, kept, shift) in ranking_rows.items():
-        print(f"{name:<42}{rho:>18.2f}{rho10:>19.2f}{kept:>12.2f}{shift:>+18.3f}")
+    print(f"{'goal picture variant':<42}{'unevenness':>12}{'rank correlation':>18}{'(10th percentile)':>19}{'top-8 kept':>12}")
+    for name, (uneven, rho, rho10, kept) in ranking_rows.items():
+        print(f"{name:<42}{uneven:>12.2f}{rho:>18.2f}{rho10:>19.2f}{kept:>12.2f}")
+
+# %%
+
+if MAIN:
+    GOAL_THETA, GOAL_BLOB = [-1.4, 0.4], [0.25, 0.25]
+    LANDING_STARTS = [[-1.7, 0.2], [-1.6, 0.3], [-1.5, 0.1]]  # short moves: we show the first one that ends inside the tolerance
+    FAR_START = [-1.9, -0.2]
+    USER_GAIN, USER_MODEL = 1.0, model
+    
+    
+    def play(start_theta: list[float]) -> tuple[Tensor, list[float]]:
+        """Plan from `start_theta` to the goal you drew: the frames [11, 3, 64, 64] and the largest joint error after every step."""
+        start_blob, goal = t.tensor([[0.7, 0.7]]), t.tensor([GOAL_THETA])
+        vel = t.tensor([[0.014, -0.01]])
+        path = run_planner(
+            USER_MODEL, latent_of, t.tensor([start_theta]), start_blob, vel, latent_of(goal, t.tensor([GOAL_BLOB])), "receding",
+            horizon=4, iterations=4, n_samples=48, n_elites=8, steps=10, gain=USER_GAIN, generator=t.Generator(device=device).manual_seed(0),
+        )
+        blob_path = [start_blob]
+        for _ in range(10):
+            b, vel = utils.drift_blob(blob_path[-1], vel)
+            blob_path.append(b)
+        return render_state(path[0], t.cat(blob_path)), [float((path[0, k] - goal[0]).abs().max()) for k in range(11)]
+    
+    
+    for start in LANDING_STARTS:
+        near_video, near_errors = play(start)
+        if near_errors[-1] < TOLERANCE:
+            break
+    far_video, far_errors = play(FAR_START)
+    user_errors = {"short move": near_errors, "longer move": far_errors}
+    for name, errs in user_errors.items():
+        print(f"{name:<12} error after steps 0 to 10: " + " ".join(f"{e:.2f}" for e in errs))
+    goal_picture = render_state(t.tensor([GOAL_THETA]), t.tensor([GOAL_BLOB]))[0]
+    utils.plot_filmstrip({"short move": near_video, "longer move": far_video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plans to a goal you drew (the goal is drawn faintly over every frame)", user_errors)
+    plt.show()
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # the form is "Z < X = Y", with your run letters, lowest first
+    "Q4": "",  # the form is "Z < X = Y", with your run letters, lowest first
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("c", points=3),
+        "Q2": Interval("b", points=3),
+        "Q3": Ranking("A = B < C"),
+        "Q4": Ranking("B < A < C"),
+        "Q5": Interval("d", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    started = time.perf_counter()
+    quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set: the edges below were fixed on pilots with two other problem sets
+    quiz_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
+    
+    
+    def quiz_success(m: ACPredictor, mode: str, **kwargs) -> float:
+        kwargs.setdefault("goal_lat", quiz_goal)
+        return success_rate(run(m, mode, 4, probs=quiz_problems, **kwargs), quiz_problems)
+    
+    
+    q_base, q_shuffled = quiz_success(model, "receding"), quiz_success(model_shuffled, "receding")
+    q_random = {gain: success_rate(scripted_path(quiz_problems, "random", gain=gain), quiz_problems) for gain in (1.0, 2.0)}
+    q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
+    q2_value = quiz_success(model, "receding", gain=2.0)
+    q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
+    q4_values = {"A": q_base}
+    with blob_look(0.2, (0.45, 0.45, 0.45)):
+        big_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
+        q4_values["B"] = quiz_success(model, "receding", goal_lat=big_goal)
+        q4_values["C"] = success_rate(run_rule(quiz_problems), quiz_problems)
+    q4_goal_only = quiz_success(model, "receding", goal_lat=big_goal)  # the large blob in the goal picture, the small one in every frame
+    rule_by_gain = {gain: success_rate(run_rule(quiz_problems, gain), quiz_problems) for gain in (1.0, 1.3, 2.0)}
+    q5_value = rule_by_gain[2.0]
+    print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
+    print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
+    print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
+    print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
+    print(f"Q4: planner with the small blob (A) / planner with the large blob (B) / rule with the large blob (C): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
+    print(f"Q4 control: planner with the large blob in the goal picture only: {q4_goal_only:.3f}")
+    print("Q5: rule at gain 1.0 / 1.3 / 2.0: " + " / ".join(f"{v:.3f}" for v in rule_by_gain.values()))
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory up to here: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+    fig, axes = plt.subplots(1, 5, figsize=(16, 3.4))
+    axes[0].bar(["48 candidates", "8 candidates"], [q_base, q1_value], color=["#6aa6d8", "#1b6ca8"])
+    axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
+    axes[1].bar(["gain 1.0", "gain 2.0"], [q_base, q2_value], color=["#6aa6d8", "#c0392b"])
+    axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
+    axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
+    axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
+    axes[3].bar(["A: planner,\nsmall", "B: planner,\nlarge", "C: rule,\nlarge"], [q4_values[k] for k in "ABC"], color=["#6aa6d8", "#1b6ca8", "#e59866"])
+    axes[3].set(title="Q4: size of the grey blob", ylim=(0, 1.05))
+    axes[4].bar([f"gain {gain}" for gain in rule_by_gain], list(rule_by_gain.values()), color=["#f0c9a8", "#f0c9a8", "#e59866"])
+    axes[4].set(title="Q5: the rule", ylim=(0, 1.05))
+    fig.tight_layout()
+    plt.show()
+    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
+    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.05, 0.1, 0.2, 0.5]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    for name, values in (("Q3", q3_values), ("Q4", q4_values)):
+        found = Ranking.from_values(values, eps=0.2).key_text
+        assert quiz.questions[name].grade(found)[0] == quiz.questions[name].out_of, f"{name}: the key says {quiz.questions[name].key_text}, the runs say {found}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
 
@@ -836,173 +1056,19 @@ if MAIN:
                 "overlap": float(overlaps.mean()),
                 "overlap_se": float(overlaps.std(ddof=1) / np.sqrt(len(overlaps))),
                 "response": float((J @ p["w"]).abs().amax(-1).mean() / p["spread"]),  # the larger of the two action dimensions
+                "perfect": utils.MAX_STEP / p["spread"] if name.startswith("joint") else 0.0,  # what a perfect predictor would give
             }
         random_overlaps = np.array([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)])
-        out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan")}
+        out["random direction"] = {"R2": float("nan"), "overlap": float(random_overlaps.mean()), "overlap_se": float(random_overlaps.std(ddof=1) / np.sqrt(200)), "response": float("nan"), "perfect": float("nan")}
         return out
     
     
     probes = fit_probes()
-    probe_rows = probe_table(model, probes)
-    print(f"{'probe':<26}{'test R2':>9}{'overlap with action span (+/- s.e.)':>40}{'response (spreads per unit action)':>36}")
+    probe_rows, twin_rows = probe_table(model, probes), probe_table(model_shuffled, probes)
+    print(f"{'':<26}{'':>9}{'overlap with the action span':>32}{'response (spreads per unit action)':>42}")
+    print(f"{'probe':<26}{'test R2':>9}{'learned':>18}{'twin':>14}{'learned':>18}{'twin':>10}{'perfect':>14}")
     for name, row in probe_rows.items():
         overlap_text = "%.3f +/- %.3f" % (row["overlap"], row["overlap_se"])
-        print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>40}{row['response']:>36.3f}")
-
-# %%
-
-if MAIN:
-    GOAL_THETA, GOAL_BLOB = [-1.4, 0.4], [0.25, 0.25]
-    LANDING_STARTS = [[-1.7, 0.2], [-1.6, 0.3], [-1.5, 0.1]]  # short moves: we show the first one that ends inside the tolerance
-    FAR_START = [-1.9, -0.2]
-    USER_GAIN, USER_MODEL = 1.0, model
-    
-    
-    def play(start_theta: list[float]) -> tuple[Tensor, list[float]]:
-        """Plan from `start_theta` to the goal you drew: the frames [11, 3, 64, 64] and the largest joint error after every step."""
-        start_blob, goal = t.tensor([[0.7, 0.7]]), t.tensor([GOAL_THETA])
-        vel = t.tensor([[0.014, -0.01]])
-        path = run_planner(
-            USER_MODEL, latent_of, t.tensor([start_theta]), start_blob, vel, latent_of(goal, t.tensor([GOAL_BLOB])), "receding",
-            horizon=4, iterations=4, n_samples=48, n_elites=8, steps=10, gain=USER_GAIN, generator=t.Generator(device=device).manual_seed(0),
-        )
-        blob_path = [start_blob]
-        for _ in range(10):
-            b, vel = utils.drift_blob(blob_path[-1], vel)
-            blob_path.append(b)
-        return render_state(path[0], t.cat(blob_path)), [float((path[0, k] - goal[0]).abs().max()) for k in range(11)]
-    
-    
-    for start in LANDING_STARTS:
-        near_video, near_errors = play(start)
-        if near_errors[-1] < TOLERANCE:
-            break
-    far_video, far_errors = play(FAR_START)
-    user_errors = {"short move": near_errors, "longer move": far_errors}
-    for name, errs in user_errors.items():
-        print(f"{name:<12} error after steps 0 to 10: " + " ".join(f"{e:.2f}" for e in errs))
-    goal_picture = render_state(t.tensor([GOAL_THETA]), t.tensor([GOAL_BLOB]))[0]
-    utils.plot_filmstrip({"short move": near_video, "longer move": far_video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plans to a goal you drew (the goal is drawn faintly over every frame)", user_errors)
-    plt.show()
-
-# %%
-
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
-# Fill in every answer before you open any Reveal below.
-my_answers = {
-    "Q1": "",  # "a" to "e"
-    "Q2": "",
-    "Q3": "",  # the form is "Z < X = Y", with your run letters, lowest first
-    "Q4": "",  # the form is "Z < X = Y", with your run letters, lowest first
-    "Q5": "",
-}
-my_reasons = {  # one sentence each: which result from this lesson are you relying on?
-    "Q1": "",
-    "Q2": "",
-    "Q3": "",
-    "Q4": "",
-    "Q5": "",
-}
-
-# %%
-
-if MAIN:
-    quiz = Quiz({
-        "Q1": Interval("c", points=3),
-        "Q2": Interval("b", points=3),
-        "Q3": Ranking("A = B < C"),
-        "Q4": Ranking("C < A = B"),
-        "Q5": Interval("a", points=3),
-    })
-    quiz.score(my_answers)
-
-# %%
-
-if MAIN:
-    from bisect import bisect_right
-    from contextlib import contextmanager
-    
-    
-    def interval_of(value: float, edges: list[float]) -> str:
-        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
-        return "abcde"[bisect_right(edges, value)]
-    
-    
-    @contextmanager
-    def blob_look(radius: float, color: tuple):
-        old = utils.BLOB_RADIUS, utils.BLOB_COLOR
-        utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
-        try:
-            yield
-        finally:
-            utils.BLOB_RADIUS, utils.BLOB_COLOR = old
-    
-    
-    started = time.perf_counter()
-    quiz_problems = make_problems(N_EVAL, seed=3131)  # a fresh set: the edges below were fixed on pilots with two other problem sets
-    quiz_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
-    
-    
-    def quiz_success(m: ACPredictor, mode: str, **kwargs) -> float:
-        kwargs.setdefault("goal_lat", quiz_goal)
-        return success_rate(run(m, mode, 4, probs=quiz_problems, **kwargs), quiz_problems)
-    
-    
-    q_base, q_shuffled = quiz_success(model, "receding"), quiz_success(model_shuffled, "receding")
-    q_random = {gain: success_rate(scripted_path(quiz_problems, "random", gain=gain), quiz_problems) for gain in (1.0, 2.0)}
-    q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
-    q2_value = quiz_success(model, "receding", gain=2.0)
-    q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
-    BLOB_LOOKS = {"A": (0.07, (0.45, 0.45, 0.45)), "B": (0.07, (0.9, 0.2, 0.2)), "C": (0.2, (0.45, 0.45, 0.45))}
-    q4_seeds: dict[str, list[float]] = {}  # blob look -> success for search seeds 0 to 4
-    for name, look in BLOB_LOOKS.items():
-        with blob_look(*look):
-            look_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
-            q4_seeds[name] = [quiz_success(model, "receding", goal_lat=look_goal, seed=seed) for seed in range(5)]
-    q4_values = {name: values[0] for name, values in q4_seeds.items()}
-    with blob_look(0.2, (0.45, 0.45, 0.45)):
-        big_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])  # only this picture has the large blob
-    q4_goal_only = [quiz_success(model, "receding", goal_lat=big_goal, seed=seed) for seed in range(5)]
-    q5_rows = probe_table(model_shuffled, probes)
-    q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
-    print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
-    print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
-    print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
-    print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
-    print(f"Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
-    print("Q4 control: large blob in the goal picture only, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in q4_goal_only))
-    for name, values in q4_seeds.items():
-        print(f"Q4: blob {name}, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in values))
-    print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
-    print(f"key runs took {time.perf_counter() - started:.0f} s")
-    if t.cuda.is_available():
-        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-    fig, axes = plt.subplots(1, 5, figsize=(16, 3.4))
-    axes[0].bar(["48 candidates", "8 candidates"], [q_base, q1_value], color=["#6aa6d8", "#1b6ca8"])
-    axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
-    axes[1].bar(["gain 1.0", "gain 2.0"], [q_base, q2_value], color=["#6aa6d8", "#c0392b"])
-    axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
-    axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
-    axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
-    axes[3].bar(["A: grey", "B: red", "C: large", "large, goal\nonly"], [*(q4_values[k] for k in "ABC"), q4_goal_only[0]], color=["#6aa6d8", "#c0392b", "#7f8c8d", "#c3c9ca"])
-    axes[3].set(title="Q4: look of the blob", ylim=(0, 1))
-    axes[4].bar(["learned", "shuffled", "random\ndirection"], [q5_learned, q5_value, q5_rows["random direction"]["overlap"]], color=["#1b6ca8", "#c0392b", "#7f8c8d"])
-    axes[4].set(title="Q5: overlap with joint-1 probe")
-    fig.tight_layout()
-    plt.show()
-    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
-    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
-    for name, value in measured.items():
-        letter = interval_of(value, EDGES[name])
-        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    for seed in range(5):
-        q4_key = Ranking.from_values({name: values[seed] for name, values in q4_seeds.items()}, eps=0.2).key_text
-        assert quiz.questions["Q4"].grade(q4_key)[0] == quiz.questions["Q4"].out_of, f"Q4: the key says {quiz.questions['Q4'].key_text}, search seed {seed} says {q4_key}"
-    q3_key = Ranking.from_values(q3_values, eps=0.2).key_text
-    assert quiz.questions["Q3"].grade(q3_key)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
-    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+        print(f"{name:<26}{row['R2']:>9.2f}{overlap_text:>18}{twin_rows[name]['overlap']:>14.3f}{row['response']:>18.3f}{twin_rows[name]['response']:>10.3f}{row['perfect']:>14.3f}")
 
 # %%

@@ -82,6 +82,15 @@ def render_arm(elbow: Tensor, hand: Tensor, blob: Tensor, size: int = 64) -> Ten
     return paint(img, tip, HAND_COLOR)
 
 
+def colour_centre(pictures: Tensor, colour: tuple[float, float, float]) -> Tensor:
+    """The middle (x, y) of all pixels of `pictures` [n, 3, size, size] that have this colour, in the unit square: [n, 2]."""
+    grid = (t.arange(pictures.shape[-1], dtype=t.float32, device=pictures.device) + 0.5) / pictures.shape[-1]
+    ys, xs = t.meshgrid(grid, grid, indexing="ij")
+    mask = ((pictures - t.tensor(colour, device=pictures.device).view(1, 3, 1, 1)).abs().amax(1) < 0.05).float()
+    count = mask.sum((1, 2)).clamp(min=1)
+    return t.stack([(mask * xs).sum((1, 2)) / count, (mask * ys).sum((1, 2)) / count], -1)
+
+
 def load_vjepa2(device: str | t.device):
     """The released V-JEPA 2 ViT-L (256 px), fp16, at the same pinned revision as 14.2."""
     from transformers import VJEPA2Model
@@ -149,22 +158,22 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
     return fig
 
 
-def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, actions: np.ndarray, title: str, overlay: bool = False):
+def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, actions: np.ndarray, title: str, misses: dict[str, float] | None = None):
     """Heatmaps of predicted goal cost [len(actions), len(shifts)], one panel per condition, on one colour scale.
     Each column has its cheapest cost subtracted, so the colour says how much worse an action is than the best one for that goal.
-    With `overlay`, draw the action that would move joint 1 by exactly the goal's offset (white dashes), the cheapest action in every column (red dots), and the mean gap between the two."""
+    With `misses` (one number per panel), also draw the action that would move joint 1 by exactly the goal's offset (white dashes), the cheapest action in every column (red dots), and the number."""
     fig, axes = plt.subplots(1, len(landscapes), figsize=(4.0 * len(landscapes) + 1.0, 3.9), sharey=True, constrained_layout=True)
     extra = {name: grid - grid.min(0, keepdims=True) for name, grid in landscapes.items()}
     vmax = max(g.max() for g in extra.values())
     for ax, (name, grid) in zip(np.atleast_1d(axes), extra.items()):
         image = ax.imshow(grid, origin="lower", aspect="auto", cmap="viridis", vmin=0, vmax=vmax, extent=[shifts[0], shifts[-1], actions[0], actions[-1]])
         ax.grid(False)
-        if overlay:
+        if misses is not None:
             favourite, right = actions[grid.argmin(0)], shifts / MAX_STEP
             ax.plot(shifts, right, "w--", lw=1.5)
             ax.plot(shifts, favourite, "o", color="#ff5a5a", ms=5, mec="white", mew=0.4, clip_on=False)
             box = dict(boxstyle="round,pad=0.3", fc="black", ec="none", alpha=0.55)
-            label = f"misses the right action by {np.abs(favourite - right).mean():.2f}"
+            label = f"misses the right action by {misses[name]:.2f}"
             ax.text(0.5, 0.95, label, color="white", fontsize=10.5, ha="center", va="top", transform=ax.transAxes, bbox=box)
         ax.set_title(name, fontsize=11)
         ax.set_xlabel("goal arm is turned from the start by (rad, joint 1)")
@@ -206,4 +215,21 @@ def plot_arrival(within: dict[str, np.ndarray], joints: dict[str, tuple[float, f
     right.set(title="Which joint ends inside the tolerance?", ylim=(0, 1.28), xticks=x, xticklabels=list(joints), yticks=np.arange(0, 1.01, 0.2))
     right.legend(fontsize=9, loc="upper right", ncol=2)
     fig.tight_layout()
+    return fig
+
+
+def plot_scenes(pictures: dict[str, Tensor], success: dict[str, dict[str, float]], title: str):
+    """One picture [3, size, size] per scene, and next to them the success rate of every method in every scene."""
+    fig, axes = plt.subplots(1, len(pictures) + 1, figsize=(2.6 * len(pictures) + 5.0, 3.1), width_ratios=[1] * len(pictures) + [1.7], constrained_layout=True)
+    for ax, (name, picture) in zip(axes, pictures.items()):
+        ax.imshow(picture.permute(1, 2, 0).clamp(0, 1).cpu().numpy())
+        ax.set(title=name, xticks=[], yticks=[])
+        ax.grid(False)
+    width = 0.8 / len(success)
+    for i, (method, rates) in enumerate(success.items()):
+        bars = axes[-1].bar(np.arange(len(rates)) + (i - (len(success) - 1) / 2) * width, list(rates.values()), width, label=method, color=["#e59866", "#1b6ca8", "#7f8c8d"][i])
+        axes[-1].bar_label(bars, fmt="%.2f", fontsize=10)
+    axes[-1].set(xticks=range(len(pictures)), xticklabels=list(pictures), ylim=(0, 1.3), yticks=[0, 0.5, 1], ylabel="share of problems solved")
+    axes[-1].legend(loc="upper center", ncols=len(success), fontsize=10, frameon=False)
+    fig.suptitle(title, fontsize=12)
     return fig
