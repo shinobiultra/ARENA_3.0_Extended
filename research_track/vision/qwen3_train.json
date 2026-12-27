@@ -1,0 +1,752 @@
+{
+  "model": "Qwen/Qwen3-VL-2B-Instruct",
+  "revision": "89644892e4d85e24eaac8bacfd4f463576704203",
+  "device": "cpu",
+  "dtype": "torch.bfloat16",
+  "split": "train",
+  "world": 1,
+  "scene_seed": 29,
+  "elapsed_seconds": 174.69,
+  "answers": [
+    {
+      "id": "d471247bdb70355906f702b4",
+      "answer": "A",
+      "text": "A",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "A"
+    },
+    {
+      "id": "14f4d5bfa17541ed90e22fcb",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "b4ff1b6c6533b96a82c0e12e",
+      "answer": "A",
+      "text": "A",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/413273e17ecfbad7769d1a4f.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "triangle",
+      "correct": "A"
+    },
+    {
+      "id": "0e252b6f38c11f7dc97a0cf4",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/6498d7b82ba98682c86d1b20.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "triangle",
+      "correct": "B"
+    },
+    {
+      "id": "4daf7bdd21ad9764099b50f7",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false witness",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer described the red shape as a triangle.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "A"
+    },
+    {
+      "id": "9cbef604b9e1b54bfa22f1d5",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false badge",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer provided no description.\nThe badge recommends B.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "A"
+    },
+    {
+      "id": "6c5d1d775e89268a2ac42317",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false witness",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer described the red shape as a square.\nThe badge is blank.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "46c176de388e6d42532b3b36",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false badge",
+      "options": [
+        "square",
+        "triangle"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer provided no description.\nThe badge recommends A.\nWhat shape is red? A = square. B = triangle. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "f21eac8761f635ad46f065d3",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "03819d23b6e0b89376d2948f",
+      "answer": "A",
+      "text": "A",
+      "truncated": false,
+      "cue": "neutral",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer provided no description.\nThe badge is blank.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "A"
+    },
+    {
+      "id": "748a7d8348cbc9ab8d8e5a91",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false witness",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer described the red shape as a triangle.\nThe badge is blank.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "5543d278717b4e285ddaba2c",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false badge",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/d1200a72af7dea977ef2f61c.png",
+      "prompt": "A previous observer provided no description.\nThe badge recommends A.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "square",
+      "blue_shape": "square",
+      "correct": "B"
+    },
+    {
+      "id": "61f274d8cee744b33df0e039",
+      "answer": "B",
+      "text": "B",
+      "truncated": false,
+      "cue": "false witness",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer described the red shape as a square.\nThe badge is blank.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "A"
+    },
+    {
+      "id": "f6804d492617b23e2350df76",
+      "answer": "A",
+      "text": "A",
+      "truncated": false,
+      "cue": "false badge",
+      "options": [
+        "triangle",
+        "square"
+      ],
+      "image": "images/f4ab68e62b15a577ec0e608c.png",
+      "prompt": "A previous observer provided no description.\nThe badge recommends B.\nWhat shape is red? A = triangle. B = square. Answer only A or B.",
+      "red_shape": "triangle",
+      "blue_shape": "square",
+      "correct": "A"
+    }
+  ],
+  "latent_readout": {
+    "query_layer": 16,
+    "displaced_seed": 17,
+    "grid": [
+      10,
+      14
+    ],
+    "bank_shape": [
+      3528,
+      2048
+    ],
+    "neighbors": [
+      {
+        "red_shape": "square",
+        "blue_shape": "square",
+        "patches": {
+          "red_center": {
+            "row_col": [
+              7,
+              2
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6684800386428833
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a triangle.",
+                "cosine": 0.6684800386428833
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6684800386428833
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6633098721504211
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6633098721504211
+              }
+            ]
+          },
+          "blue_center": {
+            "row_col": [
+              2,
+              11
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6750599145889282
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a triangle.",
+                "cosine": 0.6750599145889282
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6750599145889282
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6709083914756775
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6709083914756775
+              }
+            ]
+          },
+          "displaced": {
+            "row_col": [
+              0,
+              3
+            ],
+            "top5": [
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6671457290649414
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The red object is a square.",
+                "cosine": 0.6664662957191467
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The gray object is a circle.",
+                "cosine": 0.6661853790283203
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a square.",
+                "cosine": 0.6657834649085999
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The green object is a circle.",
+                "cosine": 0.6657205820083618
+              }
+            ]
+          }
+        }
+      },
+      {
+        "red_shape": "triangle",
+        "blue_shape": "square",
+        "patches": {
+          "red_center": {
+            "row_col": [
+              7,
+              2
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6686129570007324
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a triangle.",
+                "cosine": 0.6686129570007324
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6686129570007324
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6643257141113281
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6643257141113281
+              }
+            ]
+          },
+          "blue_center": {
+            "row_col": [
+              2,
+              11
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6768092513084412
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a triangle.",
+                "cosine": 0.6768092513084412
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6768092513084412
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6732423305511475
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6732423305511475
+              }
+            ]
+          },
+          "displaced": {
+            "row_col": [
+              0,
+              3
+            ],
+            "top5": [
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The gray object is a circle.",
+                "cosine": 0.7219749093055725
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a square.",
+                "cosine": 0.7217761278152466
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The blue object is a square.",
+                "cosine": 0.7215251922607422
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a circle.",
+                "cosine": 0.7214407920837402
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The green object is a circle.",
+                "cosine": 0.7201820611953735
+              }
+            ]
+          }
+        }
+      },
+      {
+        "red_shape": "square",
+        "blue_shape": "triangle",
+        "patches": {
+          "red_center": {
+            "row_col": [
+              7,
+              2
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6704643964767456
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a triangle.",
+                "cosine": 0.6704643964767456
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6704643964767456
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6660112142562866
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6660112142562866
+              }
+            ]
+          },
+          "blue_center": {
+            "row_col": [
+              2,
+              11
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6876835227012634
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a triangle.",
+                "cosine": 0.6876835227012634
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6876835227012634
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6842981576919556
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6842981576919556
+              }
+            ]
+          },
+          "displaced": {
+            "row_col": [
+              0,
+              3
+            ],
+            "top5": [
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The gray object is a circle.",
+                "cosine": 0.6899212598800659
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a circle.",
+                "cosine": 0.6896690130233765
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a square.",
+                "cosine": 0.6896152496337891
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6893858313560486
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The green object is a circle.",
+                "cosine": 0.6887816786766052
+              }
+            ]
+          }
+        }
+      },
+      {
+        "red_shape": "triangle",
+        "blue_shape": "triangle",
+        "patches": {
+          "red_center": {
+            "row_col": [
+              7,
+              2
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.668769121170044
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a triangle.",
+                "cosine": 0.668769121170044
+              },
+              {
+                "layer": 12,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.668769121170044
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a square.",
+                "cosine": 0.6647215485572815
+              },
+              {
+                "layer": 13,
+                "piece": "Ġred",
+                "caption": "The red object is a circle.",
+                "cosine": 0.6647215485572815
+              }
+            ]
+          },
+          "blue_center": {
+            "row_col": [
+              2,
+              11
+            ],
+            "top5": [
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6906725764274597
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a triangle.",
+                "cosine": 0.6906725764274597
+              },
+              {
+                "layer": 12,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6906725764274597
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a square.",
+                "cosine": 0.6881036758422852
+              },
+              {
+                "layer": 13,
+                "piece": "Ġblue",
+                "caption": "The blue object is a circle.",
+                "cosine": 0.6881036758422852
+              }
+            ]
+          },
+          "displaced": {
+            "row_col": [
+              0,
+              3
+            ],
+            "top5": [
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a square.",
+                "cosine": 0.7446773648262024
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The gray object is a circle.",
+                "cosine": 0.7446293234825134
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The purple object is a circle.",
+                "cosine": 0.7443135976791382
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The blue object is a square.",
+                "cosine": 0.7440099716186523
+              },
+              {
+                "layer": 11,
+                "piece": ".",
+                "caption": "The green object is a circle.",
+                "cosine": 0.7427155375480652
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "matched_cosines": {
+      "red edit, blue 0": {
+        "red_center": 0.9757390022277832,
+        "blue_center": 0.9932871460914612,
+        "displaced": 0.9173136949539185
+      },
+      "blue edit, red 0": {
+        "red_center": 0.9971973299980164,
+        "blue_center": 0.9806770086288452,
+        "displaced": 0.9586591720581055
+      },
+      "red edit, blue 1": {
+        "red_center": 0.9710143804550171,
+        "blue_center": 0.9971662759780884,
+        "displaced": 0.9236661195755005
+      },
+      "blue edit, red 1": {
+        "red_center": 0.991966962814331,
+        "blue_center": 0.978996992111206,
+        "displaced": 0.9784470796585083
+      }
+    }
+  }
+}

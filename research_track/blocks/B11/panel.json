@@ -1,0 +1,20 @@
+{
+  "seed": 424,
+  "search_evidence": -1.0,
+  "confirmation_evidence": -0.125,
+  "minimum_margin_shift": 0.25,
+  "models": [
+    {"gains": [1, 1], "weights": [1.5, 0]},
+    {"gains": [0, 1], "weights": [0, 1.5]},
+    {"gains": [1, 1], "weights": [1.25, 0]},
+    {"gains": [1, 0], "weights": [0.25, 0]},
+    {"gains": [0, 1], "weights": [0, 0.5]},
+    {"gains": [1, 1], "weights": [0, 0.125]},
+    {"gains": [1, 0], "weights": [0, 0]},
+    {"gains": [0, 1], "weights": [0, 0]},
+    {"gains": [1, 1], "weights": [0, 0]},
+    {"gains": [0, 0], "weights": [0, 0]},
+    {"gains": [0, 0], "weights": [0, 0]},
+    {"gains": [0, 0], "weights": [0, 0]}
+  ]
+}

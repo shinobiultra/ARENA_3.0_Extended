@@ -12,8 +12,9 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'ReLU token and hidden players', 'icon': '1-circle-fill', 'subtitle': '45%'},
-    {'title': 'Finite circuits and data players', 'icon': '2-circle-fill', 'subtitle': '50%'},
+    {'title': 'ReLU token and hidden players', 'icon': '1-circle-fill', 'subtitle': '40%'},
+    {'title': 'Finite circuits and data players', 'icon': '2-circle-fill', 'subtitle': '45%'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '10%'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

@@ -2089,7 +2089,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. Rank 4 (answer: e, 0.97 or above)</summary>
+<summary>Q1. Rank 4</summary>
+
+**Answer.** e, 0.97 or above.
 
 The shifted accuracy is 1.000, 1.000 and 1.000 on seeds 1, 2 and 3, against 0.978 for the lesson's rank-1 adapter. The repair is a fixed relabelling that rank 1 already expresses, as the toy in Part 1 showed.
 A good mental model says that extra rank has nothing left to buy here, so the answer is at least as good as rank 1 and close to the ceiling, not a large gain.
@@ -2097,7 +2099,9 @@ A good mental model says that extra rank has nothing left to buy here, so the an
 </details>
 
 <details>
-<summary>Q2. Other layers (answer: c, 0.25 to 0.45)</summary>
+<summary>Q2. Other layers</summary>
+
+**Answer.** c, 0.25 to 0.45.
 
 The text-only change is +0.412, +0.325 and +0.269 nats per token on seeds 1, 2 and 3 (mean +0.336), against +0.550 for layers 0 to 5. The same-size adapter in the second half costs about a third less.
 A good model expects a cost that is smaller but not zero: a language adapter changes GPT-2's attention wherever it sits, and the random adapter in Part 3 already cost +0.333 in the first half.
@@ -2105,7 +2109,9 @@ A good model expects a cost that is smaller but not zero: a language adapter cha
 </details>
 
 <details>
-<summary>Q3. A repair that has to serve both cameras (answer: A < C < B)</summary>
+<summary>Q3. A repair that has to serve both cameras</summary>
+
+**Answer.** A &lt; C &lt; B.
 
 Shifted accuracy is 0.331 for the base model, 0.791 for the language adapter (0.785, 0.783 and 0.805 on seeds 1 to 3) and 0.963 for the projector adapter (0.985, 0.971 and 0.931).
 Training on both cameras costs the projector adapter 0.015 of shifted accuracy and the language adapter 0.133.
@@ -2114,7 +2120,9 @@ A good model says the projector update acts on image features and can treat the 
 </details>
 
 <details>
-<summary>Q4. Half a swap (answer: b, 0.20 to 0.45)</summary>
+<summary>Q4. Half a swap</summary>
+
+**Answer.** b, 0.20 to 0.45.
 
 The base model's accuracy on the half-swapped camera is 0.336, against 0.331 for the full swap. Half a shift is not half the damage.
 Red and blue now map to the same colour, which the model has never seen, so the model can't recover red and blue, and the other colours drift as well.
@@ -2123,7 +2131,9 @@ A good model doesn't scale the damage with the size of the shift: it asks what t
 </details>
 
 <details>
-<summary>Q5. Fifty steps (answer: c, 0.28 to 0.60)</summary>
+<summary>Q5. Fifty steps</summary>
+
+**Answer.** c, 0.28 to 0.60.
 
 The shifted accuracy is 0.333, 0.481 and 0.475 on seeds 1, 2 and 3 (mean 0.430), against 0.978 after 300 steps. The training curve in Part 3 shows the loss still above 1 at step 50, so most of the repair is learned late.
 A good model expects a partial repair at one sixth of the budget, with seeds that differ: on seed 1 the repair hasn't started and the accuracy is that of the base model.

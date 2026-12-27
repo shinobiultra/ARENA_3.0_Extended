@@ -1539,8 +1539,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Write your judgement in the next cell: the feature ids from the list above that you think are about gender, in the
-order you ranked them. This is a judgement, not a computation, and it isn't tested. Nobody records it.
+Put the feature IDs you think are about gender in the next cell, in your order of preference. Choose as many or
+as few as you like. We'll use your list for the experiment below. The quiz gives everyone the same five IDs.
 '''
 
 # ! CELL TYPE: code
@@ -1559,8 +1559,8 @@ gender_features: list[int] = [600, 19874, 23063, 18206, 17209, 14175, 17268, 177
 # ! TAGS: []
 
 r'''
-Now measure your choice against two controls: 20 random features, and the top 20 features **without reading them**
-(just taking the ranking). If the reading matters, your choice should beat the unread top 20 with fewer features.
+Compare your choice with 20 random features and with the top 20 features **without reading them**.
+Can you get as much of a gain with a shorter list? Watch both the overall accuracy and the worst group's accuracy.
 '''
 
 # ! CELL TYPE: code
@@ -1611,15 +1611,15 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Ablating your 10 gender features and retraining lifts the worst-group accuracy from 0.58 to 0.69 and the overall accuracy
-from 0.79 to 0.85. Ablating 20 random features changes nothing (0.580 to 0.584 over ten draws), so the improvement is
-specific to the features you chose.
+In our worked example we chose ten features. Removing them and retraining lifted worst-group accuracy from 0.584 to
+0.688 and overall accuracy from 0.791 to 0.847. Removing 20 random features barely moved the worst group (0.580 to
+0.584 over ten draws). Your second bar depends on which features you picked. If you left the list empty, it should
+match the first bar.
 
-The second control is the surprise on this run: the top 20 features **without reading them** do better, at 0.73 and 0.86.
-The attribution ranks features by how much the probe uses them to separate the classes, and several of the top 20 aren't
-about gender (a nurse feature, clinic phone numbers, bare names) but carry the same shortcut. Reading them gave a more
-precise list and a smaller gain. This is one reader on one slice, so it says reading doesn't automatically beat the
-ranking, not that it never does. What reading buys is knowing which features you removed.
+The surprise is that taking the top 20 **without reading them** did better still (0.732 and 0.859). Did the ranking
+help, or did we simply remove twice as many features? To separate those effects, compare your picks with the same
+number of top-ranked and random features. If you change your choices after seeing the results, check the final lists on fresh
+balanced biographies.
 </details>
 '''
 
@@ -1748,14 +1748,15 @@ r'''
 r'''
 ### Q5 (Hard, five intervals): only five features
 
-**From the lesson.** Ablating your 10 gender features lifted the worst-group accuracy from
-0.58 to 0.69.
+**From the lesson.** Removing the ten features in the worked example lifted worst-group accuracy from
+0.584 to 0.688. Your own list may have given a different result.
 
-**This question changes.** You ablate only the first five of them, in the order of your list.
+**This question changes.** Keep the same data and retraining procedure, but remove only the first five
+features from the worked example. Use the fixed IDs below, whatever you chose in Part 3.
 
 ```diff
-- shift_eval(gender_features)
-+ shift_eval(gender_features[:5])
+- shift_eval([600, 19874, 23063, 18206, 17209, 14175, 17268, 17713, 12146, 15543])
++ shift_eval([600, 19874, 23063, 18206, 17209])
 ```
 
 **Question.** What is the worst-group accuracy?
@@ -1860,11 +1861,11 @@ more than a couple of steps to be accurate.
 <details>
 <summary>Reveal Q5</summary>
 
-**c, 0.6 to 0.7** (3 points). Ablating only the first five features of your list gives a worst-group accuracy of 0.67,
-against 0.69 with all ten and 0.58 with none.
+**c, 0.6 to 0.7** (3 points). Removing those five features gives a worst-group accuracy of 0.672,
+against 0.688 with all ten and 0.584 with none.
 
-The first five (the pronoun and name features that fire most) account for about 85% of the gain. The remaining five add
-a little, which is the usual shape for a ranked list: the first few features do most of the work.
+If you chose a lower interval, you might have expected half as many features to give half the gain. These five
+recover $(0.672 - 0.584)/(0.688 - 0.584)$, about 85% of the gain. Would the other five do as well on their own?
 </details>
 '''
 
@@ -1917,8 +1918,8 @@ if MAIN:
     estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
 
-    # Q5: only the first five gender features.
-    q5 = shift_eval(gender_features[:5])["worst_group_accuracy"]
+    # Q5 uses the first five IDs from the worked example, independent of your Part 3 choices.
+    q5 = shift_eval([600, 19874, 23063, 18206, 17209])["worst_group_accuracy"]
 
     print(f"Q1: EAP error at kappa=1 {q1:.3f}   Q2: nodes at 2*tau {q2}   Q3: relative-clause faithfulness {q3:.3f}")
     print(f"Q4: Pearson with 2 steps {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")
@@ -1982,8 +1983,8 @@ the feature graph for agreement stays as small.
   against nurse, are narrow. The SHIFT improvement could look different for other professions or other layers.
 - **Counterfactual ablation.** A node outside the graph is pinned to the corrupt run's value, not to a mean over many
   inputs. The two can disagree.
-- **Human judgement isn't measured.** Different readers will choose different features. The controls show what the
-  reading adds on this run, not how reliable it is.
+- **Different readers will choose different features.** Comparing lists of different lengths mixes the effect of
+  reading the examples with the number of features removed.
 
 ## Further reading
 

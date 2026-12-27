@@ -96,6 +96,14 @@ def test_quantization_error(quantization_error: Callable[..., dict[str, float]])
     assert math.isclose(metrics["sqnr_db"], 10 * math.log10((5.25 / 4) / mse), rel_tol=1e-5), (
         "SQNR is 10 log10(mean signal^2 / mean error^2)"
     )
+    zero = t.zeros_like(reference)
+    for a, b in [(reference, zero), (zero, reference)]:
+        assert quantization_error(a, b)["cosine_similarity"] == 0, "use 0 when just one tensor is all zeros"
+    assert quantization_error(zero, zero)["cosine_similarity"] == 1, "two all-zero tensors match exactly"
+    tiny = 1e-10 * reference
+    assert math.isclose(quantization_error(tiny, -tiny)["cosine_similarity"], -1.0, abs_tol=1e-6), (
+        "even very short nonzero vectors point in opposite directions if one is the negative of the other"
+    )
     print("All tests in `test_quantization_error` passed!")
 
 

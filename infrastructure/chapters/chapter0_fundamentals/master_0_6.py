@@ -146,7 +146,7 @@ Five predictions about runs we did and haven't shown you.
 
 ### ☆ Bonus
 
-The limits of what this section shows, the same illusion on GPT-2, multiple comparisons, and further reading.
+Try rating definition pairs without reading them, then explore the limits of the GPT-2 results, the patching illusion and multiple comparisons.
 '''
 
 # ! CELL TYPE: markdown
@@ -2426,9 +2426,200 @@ r'''
 # ! TAGS: []
 
 r'''
+## Can you rate two definitions without reading them?
+
+Imagine a referee covers every word of two definitions but tells you how the pair was drawn. Could you still predict the mean human rating, from 1 to 5? Try this after the setup cell. You can skip the GPT-2 and Pile downloads for this exercise.
+
+[SciDef](https://arxiv.org/abs/2602.05413) uses a natural language inference (NLI) model to score similarity. Of 60 pairs, 30 match a gold definition with a model prediction (GTP), 15 match two gold definitions and 15 match two predictions. Give every GTP pair a score of 1 and every other pair 0.
+
+**Make a prediction first:** will this flag's correlation with human ratings be negative, from 0 to 0.5, or above 0.5? Sketch where you expect the ratings in each group to fall. Give one rival explanation for a high score that has nothing to do with reading the words.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `pearson_on`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Pearson's $r$ asks whether the high scores and high ratings land on the same rows. For scores $(1,2,3)$ and ratings $(3,2,1)$, subtract each column's mean. The arrows $(-1,0,1)$ and $(1,0,-1)$ point in opposite directions, so $r=-1$. A constant score gives a zero vector with no direction.
+
+Take three one-dimensional arrays of equal length. Keep the rows selected by the boolean mask, then centre each remaining column and return their cosine $x^\top y/(\|x\|\|y\|)$. Return `None` for fewer than two rows or a constant column. Go deeper in [0.7, Part 2](../part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def pearson_on(score: np.ndarray, rating: np.ndarray, keep: np.ndarray) -> float | None:
+    """Pearson correlation on the selected pairs, or None when undefined."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x, y = score[keep], rating[keep]
+    if len(x) < 2 or np.all(x == x[0]) or np.all(y == y[0]):
+        return None
+    x, y = x - x.mean(), y - y.mean()
+    return float((x @ y) / (np.linalg.norm(x) * np.linalg.norm(y)))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_pearson_on(pearson_on)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Try `score[keep]`. If every selected value equals the first, stop before dividing. A flag can vary in the full dataset and become constant as soon as you filter.
+</details>
+
+The local `defsim.csv` is a numeric extract of [DefSim](https://huggingface.co/datasets/mediabiasgroup/DefSim) by Filip Kučera, Christoph Mandl, Isao Echizen, Radu Timofte and Timo Spinde (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It keeps the task number, pair kind, paper-ID equality, NLI definition score and human mean in task order. Text, model IDs and paper IDs have been removed.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+pairs = np.genfromtxt(section_dir / "defsim.csv", delimiter=",", names=True, dtype=None, encoding="utf-8")
+gtp = pairs["pair_kind"] == "GTP"
+rating, nli = pairs["def_rating_mean"], pairs["nli_def"]
+all_pairs = np.ones(len(pairs), dtype=bool)
+for name, score in [("GTP flag", gtp), ("Same paper", pairs["same_paper"]), ("NLI", nli)]:
+    print(f"{name:10}  n={len(pairs)}  r={pearson_on(score, rating, all_pairs):.4f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output for all pairs</summary>
+
+FILTERS: ~streamlit
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">
+END FILTERS
+FILTERS: streamlit
+```text
+END FILTERS
+GTP flag    n=60  r=0.7117
+Same paper  n=60  r=0.6842
+NLI         n=60  r=0.9374
+FILTERS: streamlit
+```
+END FILTERS
+FILTERS: ~streamlit
+</pre>
+END FILTERS
+</details>
+
+**Make a prediction first:** keep only the gold–prediction pairs. If the NLI score worked entirely by identifying this group, would you still expect a large positive correlation? Predict what happens to the flag too.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print(f"GTP only (n={gtp.sum()})")
+print("GTP flag", pearson_on(gtp, rating, gtp))
+print(f"NLI       {pearson_on(nli, rating, gtp):.4f}")
+for name, mask in [("GTP", gtp), ("Other", ~gtp)]:
+    print(f"{name:5}  rated 1: {sum(rating[mask] == 1):2}  rated 4 or more: {sum(rating[mask] >= 4):2}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output after restricting the comparison</summary>
+
+FILTERS: ~streamlit
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">
+END FILTERS
+FILTERS: streamlit
+```text
+END FILTERS
+GTP only (n=30)
+GTP flag None
+NLI       0.8809
+GTP    rated 1:  5  rated 4 or more: 16
+Other  rated 1: 27  rated 4 or more:  0
+FILTERS: streamlit
+```
+END FILTERS
+FILTERS: ~streamlit
+</pre>
+END FILTERS
+</details>
+
+How can both results be true? Explain the difference to the referee in one sentence before opening the answer.
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+If you guessed near zero for the flag, look at the floor. Of the 30 other pairs, 27 score 1. All 16 high ratings are in GTP. The flag separates two groups with different means, yet it gives exactly the same score to a 1 and a 5 within GTP. Its correlation there is undefined.
+
+Try `pearson_on(pairs["same_paper"], rating, gtp)`. You'll get `None` again. Within each of the 30 gold–prediction pairs, both definitions come from the same paper.
+
+If you expected NLI to collapse too, the within-group $r$ of 0.8809 is the surprise. NLI still tracks differences **among** those 30 pairs. The pooled result mixes both effects. Neither correlation tells us whether the model used metadata.
+
+For a harder test, collect low- and high-rated examples of each kind with overlapping rating ranges. To hold out papers, you need both paper IDs. If one pair links papers A and B and another links B and C, keep all three together. Check that enough separate groups remain.
+</details>
+
+<details>
+<summary>Can you measure rater agreement from a mean?</summary>
+
+A mean of 3 could come from ratings (3, 3) or (1, 5). You need the independent ratings. Try two invented binary raters on ten items. Counts for (yes–yes, yes–no, no–yes, no–no) change from (4, 1, 1, 4) to (0, 1, 1, 8). Agreement stays at 8/10. Which result is more surprising?
+
+For these complete pairs, nominal Krippendorff's $\alpha=1-D_o/D_e$. Observed disagreement is $2/10$ both times. Draw two votes without replacement from the 20 individual votes. With $y$ yes votes and $n$ no votes, $D_e=2yn/(20\times19)$.
+
+It falls from $200/380$ to $72/380$, so $\alpha$ falls from $0.62$ to about $-0.056$. In the second table the raters disagree slightly more often than that baseline predicts. These are invented votes, separate from DefSim.
+</details>
+
+### Try it yourself - a caption that gives the game away
+
+A probe predicts whether a bicycle is present. Every positive caption starts with “In this photo” and every negative one with “Here we see”. Design a negative example that makes the template rule fail. Which examples must share a split? Write down one prediction you'd revise if a text-only baseline won.
+
+<details>
+<summary>Help - would shuffling images settle it?</summary>
+
+Keep “In this photo” and remove the bicycle from the same scene. Also try “Here we see” with the bicycle present. Cross both templates with both images for each new scene. A template reader gets both original cases right and both conflicts wrong. A bicycle reader can get all four right. A random shuffle may pair a bicycle with another bicycle.
+
+Keep every version of one scene together. Compare a caption-only rule with the probe on the conflicts, then swap just the bicycle and measure the change in the model's bicycle score. A probe win shows what you can read. A score change tests sensitivity to the image edit. To identify a path, intervene on that path and compare with a matched irrelevant edit.
+</details>
+
+**Come back without the table.** Later this week, name the cheapest score the referee could compute and why it works. Two study weeks later, restrict the sample to gold–prediction pairs and say which correlations you can still compute. Eight weeks after starting, split a collection of translated captions whose images come from overlapping photo shoots. Which IDs would you ask for?
+
+<details>
+<summary>Check your transfer</summary>
+
+Ask for the original photo and shoot IDs and the mapping from translations to photos. Put all linked copies and shoots on one side of the split. If one shoot spans nearly the whole dataset, collect more independent shoots before making a claim about a new one.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## What this lesson doesn't show
 
-Everything here is one model (GPT-2 Small), one context label, about 50,000 tokens from 400 prose documents, and one seed for most runs.
+Our quotation experiments use one model (GPT-2 Small), one context label, about 50,000 tokens from 400 prose documents, and one seed for most runs.
 
 - We did not show that GPT-2 has no linear quotation feature. The probe reads quotation state at 73% balanced accuracy, above the 58% of the embeddings, so some of it is there. We showed that accuracy alone, without a control, can't tell it apart from word memory.
 - The "inside" label counts straight quotation marks only. Curly quotes, nested quotations and a quotation cut off by the 128-token window are mislabelled.

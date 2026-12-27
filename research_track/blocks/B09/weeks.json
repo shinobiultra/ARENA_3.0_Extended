@@ -1,0 +1,600 @@
+{
+  "unit": "Repeated computation",
+  "weeks": {
+    "W41": {
+      "name": "Can a model think in a loop?",
+      "host": "14.7",
+      "guide": "monitoring.md",
+      "focus": "G37",
+      "assignments": [
+        "X38",
+        "X39",
+        "G37"
+      ],
+      "investigation": "Draw tied computation and continuous feedback separately. Vary passes at fixed visible output when supported.",
+      "output": "Draw tied depth and feedback as separate graphs. Test two pass counts at fixed visible output.",
+      "check": "Record architecture, supported pass counts, compute and readout. A short report alone gives no evidence about internal passes.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Two observers mark the first internal pass that appears to commit to an answer.",
+        "check": "Distinguish timing disagreement from disagreement over whether commitment occurred. Treat never observed separately from a missing annotation.",
+        "connection": "Transfer the W33 reward analysis to recurrent inference. Which comparison changes the training objective, and which only allocates more test-time passes? Keep the interventions separate."
+      },
+      "ideas": [
+        {
+          "id": "Q06",
+          "title": "Does recurrence implement a Bayesian update?",
+          "kind": "research bet",
+          "location": "Research bets row 6"
+        }
+      ]
+    },
+    "W42": {
+      "name": "What evolves over repeated passes?",
+      "host": "5.5",
+      "guide": "monitoring.md",
+      "focus": "X40",
+      "assignments": [
+        "X40",
+        "X41",
+        "G31",
+        "G32"
+      ],
+      "investigation": "Run experiment 5 in Five Experiments and compare fixed observation times, passes and the same reader across steps.",
+      "output": "Run Lab 5. Align across steps with a common readout and separate accuracy from detectability.",
+      "check": "Separate the accuracy of the policy from detection quality and report realized false-positive rates and unequal inputs.",
+      "statistics": {
+        "family": "F1",
+        "case": "A monitoring trace gives 200 chances to flag one error.",
+        "check": "Event-level F1 needs one rule and deadline per event. Per-token F1 can overweight long traces and late alerts.",
+        "connection": "To transfer W34, ask whether zero detected flips could be a constant-output policy. Require the class distribution and time-to-first-valid-warning alongside the headline rate."
+      },
+      "ideas": [
+        {
+          "id": "F06",
+          "title": "Does zero dependence on the badge mean the shortcut is fixed?",
+          "kind": "possible post",
+          "evidence": "Plot the answer distribution from the collapsed seed beside task accuracy and flips across the whole run."
+        }
+      ]
+    },
+    "W43": {
+      "name": "Is the unreported option still alive?",
+      "host": "11.3:9",
+      "guide": "monitoring.md",
+      "focus": "X26",
+      "assignments": [
+        "X26",
+        "G33",
+        "G36"
+      ],
+      "investigation": "Use both runner-up examples, hold the leading answer fixed and test the effect of a common likelihood update.",
+      "output": "Hold the leading answer fixed. Compare two runner-up identities after a new disambiguating observation.",
+      "check": "Compare full distribution, top answer, cue reconstruction and a one-bit rival. Exclude history access before claiming stored alternatives.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "Two runner-up identities are tested under ten follow-up cues.",
+        "check": "Preserve all continuations from an underlying world together. Generalizing to new likelihood families needs a separate family split.",
+        "connection": "For unreported alternatives, match the chosen answer and its odds. Predict how two different runner-up states should respond to a new piece of evidence before fitting a probe."
+      },
+      "ideas": [
+        {
+          "id": "E02",
+          "title": "Can an answer the model never gave become decisive?",
+          "kind": "experiments",
+          "location": "Item 2"
+        },
+        {
+          "id": "I20",
+          "title": "Can a model generate its own missing alternative?",
+          "kind": "ideas",
+          "location": "Item 20"
+        },
+        {
+          "id": "Q01",
+          "title": "Can GRPO train a more causal verbalizer?",
+          "kind": "research bet",
+          "location": "Research bets row 1"
+        },
+        {
+          "id": "TA",
+          "title": "What remains of the runner-up?",
+          "kind": "thesis",
+          "location": "Project A"
+        }
+      ]
+    },
+    "W44": {
+      "name": "How much warning do we get?",
+      "host": "9.5",
+      "guide": "monitoring.md",
+      "focus": "G42",
+      "assignments": [
+        "G38",
+        "G39",
+        "G42",
+        "G43"
+      ],
+      "investigation": "Build a risk and coverage curve at fixed observation deadlines. Include text, logits and an internal score.",
+      "output": "Build a time-indexed risk–coverage curve and report false positives per 1,000 cases.",
+      "check": "Give alert delay and false positives per thousand. A monitor sees only one member of a twin at inference.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "A hidden detector predicts which model will use a misleading cue.",
+        "check": "Test incremental predictive value over prompt, time and logits. A good warning need not identify the internal cause."
+      }
+    },
+    "W45": {
+      "name": "Can a monitor transfer?",
+      "host": "9.5",
+      "guide": "monitoring.md",
+      "focus": "G44",
+      "assignments": [
+        "X43",
+        "X44",
+        "G44",
+        "G45"
+      ],
+      "investigation": "Freeze the reader on a new task, then recalibrate and refit on separate partitions.",
+      "output": "Freeze, recalibrate and refit on separate splits. Reserve a new task family to test all three.",
+      "check": "Keep a family sealed. Report the ceiling of a cheap baseline and the observed recall at the locked threshold.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "Choose the best checkpoint, threshold, language pool and reader after transfer.",
+        "check": "Report exploration honestly. Use a fresh domain or outer evaluation with all steps of selection inside the training portion.",
+        "connection": "Stress a monitor trained in English on Czech and Japanese. Report tokenizer differences, realized thresholds, refusal, answerability and event prevalence before attributing a loss to language."
+      },
+      "ideas": [
+        {
+          "id": "I16",
+          "title": "Does representation convergence survive new images?",
+          "kind": "ideas",
+          "location": "Item 16"
+        },
+        {
+          "id": "I19",
+          "title": "What survives a new topic at 80% recall?",
+          "kind": "ideas",
+          "location": "Item 19"
+        },
+        {
+          "id": "Q13",
+          "title": "Is the simplest monitor the best on a rare class?",
+          "kind": "research bet",
+          "location": "Research bets row 13"
+        },
+        {
+          "id": "TC",
+          "title": "Is a verbalizer useful when the model gets more compute?",
+          "kind": "thesis",
+          "location": "Project C"
+        }
+      ]
+    }
+  },
+  "readings": {
+    "X38": {
+      "title": "Scaling up test-time compute with latent reasoning",
+      "url": "https://arxiv.org/abs/2502.05171",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Latent reasoning",
+      "mode": "Read",
+      "task": "Draw the computation graph with tied parameters. Mark exactly which activations are shared across steps."
+    },
+    "X39": {
+      "title": "Coconut · Reasoning in a continuous latent space",
+      "url": "https://arxiv.org/abs/2412.06769",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Latent reasoning",
+      "mode": "Read",
+      "task": "Identify what is fed back without sampling a word. Compare with recurrence inside a layer stack."
+    },
+    "G37": {
+      "title": "Interpreting Inkling 2 Mini",
+      "url": "https://www.goodfire.com/research/interpreting-inkling-2-mini",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Time and hidden computation",
+      "mode": "Replicate",
+      "task": "Index activations by pass and physical layer. Compare unembedding, learned translation and a final-block readout on the same prefixes."
+    },
+    "X40": {
+      "title": "Latent Chain-of-Thought? Decoding recurrent depth",
+      "url": "https://arxiv.org/abs/2507.02199",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Latent reasoning",
+      "mode": "Read",
+      "task": "List two reasons decoded tokens can look fluent without being intermediate computations."
+    },
+    "X41": {
+      "title": "A Mechanistic Analysis of Looped Reasoning Language Models",
+      "url": "https://arxiv.org/abs/2604.11791",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Latent reasoning",
+      "mode": "Read",
+      "task": "Probe repeated passes at a common readout. Compare step number, effective depth and remaining error."
+    },
+    "G31": {
+      "title": "Priors in Time: Missing Inductive Biases for Language Model Interpretability",
+      "url": "https://arxiv.org/abs/2511.01836",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Time and hidden computation",
+      "mode": "Read",
+      "task": "Derive the effect of permuting time on an independent per-token reconstruction loss. Propose a temporal alternative."
+    },
+    "G32": {
+      "title": "Meandering on Manifolds: The Neural Geometry of Stories Over Time",
+      "url": "https://www.goodfire.com/research/stories-in-space",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Time and hidden computation",
+      "mode": "Read",
+      "task": "Swap the order of two story events while retaining the final sentence. Predict which part of the representation should persist."
+    },
+    "X26": {
+      "title": "Transformers represent belief state geometry",
+      "url": "https://arxiv.org/abs/2405.15943",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Probes and representations",
+      "mode": "Read",
+      "task": "Compute the posterior predictive distribution for a tiny hidden-state process and compare its dimension with probe rank."
+    },
+    "G33": {
+      "title": "Belief Dynamics Reveal the Dual Nature of In-Context Learning and Activation Steering",
+      "url": "https://arxiv.org/abs/2511.00617",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Time and hidden computation",
+      "mode": "Read",
+      "task": "Distinguish a transient belief update from a persistent shift. Vary distractor length after a demonstration or steering intervention."
+    },
+    "G36": {
+      "title": "Forking Fast: Efficiently Estimating Uncertainty Dynamics in Text Generation",
+      "url": "https://arxiv.org/abs/2608.19611",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Time and hidden computation",
+      "mode": "Read",
+      "task": "For a fixed sampling budget, compare smoothed and unsmoothed estimates of final-answer distributions near a suspected change point."
+    },
+    "G38": {
+      "title": "How to build fast, efficient monitors for AI models using probes",
+      "url": "https://www.goodfire.com/blog/probe-monitors-101",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Preselect a layer search, a calibration split and an affordable false-alarm rate. Count the necessary negative examples."
+    },
+    "G39": {
+      "title": "Covariance-based Sequence Pooling",
+      "url": "https://www.goodfire.com/research/covariance-pooling",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Construct two token sequences with identical means and distinct covariances. Test pooled signals on synthetic text."
+    },
+    "G42": {
+      "title": "Logits as a new monitor for evaluation awareness",
+      "url": "https://www.lesswrong.com/posts/PK7ZvFZxrgpYtrpF4/logits-as-a-new-monitor-for-evaluation-awareness-1",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Replicate",
+      "task": "Build a held-out logit baseline for mentions of evaluation. Test whether it predicts a behavioral change beyond prompt wording."
+    },
+    "G43": {
+      "title": "Predicting Rare LLM Failures with 30× Fewer Rollouts",
+      "url": "https://www.lesswrong.com/posts/CempXdo6cx5yseRLt/predicting-rare-llm-failures-with-30-fewer-rollouts",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Derive an importance-weighted estimator on a toy distribution. Why can a handful of samples dominate its uncertainty?"
+    },
+    "X43": {
+      "title": "Telling FIBS · Internal probes and unreported behavior",
+      "url": "https://arxiv.org/abs/2610.12445",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Compare the event label against cues available from prompts alone. Hold out entire task families."
+    },
+    "X44": {
+      "title": "Stress Testing Chain-of-Thought Monitoring",
+      "url": "https://arxiv.org/abs/2611.07586",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Define a behavioral outcome independent of the monitor. Which evaluation examples could give false reassurance?"
+    },
+    "G44": {
+      "title": "Models know when they’re reward hacking — and we can catch them at scale",
+      "url": "https://www.goodfire.com/research/reward-hacking-activation-monitors",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Replicate",
+      "task": "Compare an internal monitor, a text-only monitor and their combination on a harmless rule violation with independent event labels."
+    },
+    "G45": {
+      "title": "Frontier safety monitors for Kimi K3.1 Pro",
+      "url": "https://www.goodfire.com/research/kimi-k3-1-monitors",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Reconstruct the evaluation denominator and distinguish per-event detection, system prevention and the cost of serving a monitor."
+    }
+  },
+  "targets": {
+    "X38": {
+      "kind": "source",
+      "assignment_ids": [
+        "X38"
+      ],
+      "introduced": 41,
+      "r2": 43,
+      "r3": 49,
+      "focus": "Depth without extra words",
+      "principle": "Repeating one block adds computation while its weights stay fixed and its state evolves.",
+      "changed_case": "Double the passes while keeping the answer length fixed.",
+      "transfer": "Predict whether an extra recurrent pass rescues rare color–shape combinations more often than familiar pairs."
+    },
+    "X39": {
+      "kind": "source",
+      "assignment_ids": [
+        "X39"
+      ],
+      "introduced": 41,
+      "r2": 43,
+      "r3": 49,
+      "focus": "Continuous feedback",
+      "principle": "A hidden vector can occupy the next input position without sampling a word.",
+      "changed_case": "Trace which positions exist after two feedback steps versus two block repeats.",
+      "transfer": "Replace a continuous feedback vector with its nearest color token and predict which shape distinctions disappear."
+    },
+    "G37": {
+      "kind": "source",
+      "assignment_ids": [
+        "G37"
+      ],
+      "introduced": 41,
+      "r2": 43,
+      "r3": 49,
+      "focus": "Inkling’s coda",
+      "principle": "Reapplying the downstream output stack to the whole prefix lets later layers compute an answer.",
+      "changed_case": "Compare direct unembedding and coda on the same pass and prefix.",
+      "transfer": "Localize a color correction by swapping visual states separately in the repeated block and the final coda."
+    },
+    "H4": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 41,
+      "r2": 43,
+      "r3": 49,
+      "focus": "Which bit survives",
+      "principle": "A recurrent state may carry both the first bit and its phase within a triple.",
+      "changed_case": "Swap at matched phase, keep the second bit and predict parity.",
+      "transfer": "Swap an earlier visual glimpse between matched sequences and check whether it changes the later object binding.",
+      "title": "Finding Structure in Time",
+      "url": "https://www.amlap.org/~crocker/Teaching/Connectionist/CogSci90-Elman.pdf"
+    },
+    "M22": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 41,
+      "r2": 43,
+      "r3": 49,
+      "focus": "Recurrent dynamics",
+      "principle": "Stable long-run dynamics can amplify a short-run perturbation.",
+      "changed_case": "Compare a diagonal map with one having an off-diagonal coupling.",
+      "transfer": "Decide if another pass added information or merely altered the readout.",
+      "title": "Loops, stability and filtering"
+    },
+    "X40": {
+      "kind": "source",
+      "assignment_ids": [
+        "X40"
+      ],
+      "introduced": 42,
+      "r2": 44,
+      "r3": 50,
+      "focus": "Fluency from a reader",
+      "principle": "A decoder can supply the grammar that makes intermediate states sound like reasoning.",
+      "changed_case": "Keep the decoding prompt but shuffle states across problems.",
+      "transfer": "Compare fluent color descriptions against a reader given only grayscale objects and common color priors."
+    },
+    "X41": {
+      "kind": "source",
+      "assignment_ids": [
+        "X41"
+      ],
+      "introduced": 42,
+      "r2": 44,
+      "r3": 50,
+      "focus": "Pass versus progress",
+      "principle": "A probe can identify the loop iteration without identifying how much work remains.",
+      "changed_case": "At one pass, compare easy and still unresolved matched examples.",
+      "transfer": "Ask whether state changes predict later recovery of a masked shape after controlling for pass number."
+    },
+    "G31": {
+      "kind": "source",
+      "assignment_ids": [
+        "G31"
+      ],
+      "introduced": 42,
+      "r2": 44,
+      "r3": 50,
+      "focus": "Order in the loss",
+      "principle": "A sum of independent reconstruction errors survives reordering of the cached token states.",
+      "changed_case": "Reorder states and compare reconstruction with next-state prediction error.",
+      "transfer": "Compare video representations that reconstruct individual frames equally well but differ at predicting motion direction."
+    },
+    "G32": {
+      "kind": "source",
+      "assignment_ids": [
+        "G32"
+      ],
+      "introduced": 42,
+      "r2": 44,
+      "r3": 50,
+      "focus": "Story trajectories",
+      "principle": "Identical closing sentences can follow different paths through a model’s representation space.",
+      "changed_case": "Reverse two earlier events and align trajectories at the ending.",
+      "transfer": "Use videos ending on the same road surface and test whether the encoder retains the approach trajectory."
+    },
+    "X26": {
+      "kind": "source",
+      "assignment_ids": [
+        "X26"
+      ],
+      "introduced": 43,
+      "r2": 45,
+      "r3": 51,
+      "focus": "Predictive belief states",
+      "principle": "Two hidden-state beliefs can imply identical next-token odds yet different longer continuations.",
+      "changed_case": "Compare one-step and two-step predictions before interpreting the probe’s rank.",
+      "transfer": "Match next-token probabilities between dense and sparse models, then compare their predictions after a rare clue."
+    },
+    "G33": {
+      "kind": "source",
+      "assignment_ids": [
+        "G33"
+      ],
+      "introduced": 43,
+      "r2": 45,
+      "r3": 51,
+      "focus": "How long beliefs last",
+      "principle": "A demonstration and a steering edit can match initially while their effects decay differently.",
+      "changed_case": "Insert progressively longer irrelevant passages before the same question.",
+      "transfer": "After compressing a model, compare how long a misleading caption influences later questions about the image."
+    },
+    "G36": {
+      "kind": "source",
+      "assignment_ids": [
+        "G36"
+      ],
+      "introduced": 43,
+      "r2": 45,
+      "r3": 51,
+      "focus": "Forks near a decision",
+      "principle": "Smoothing continuation estimates reduces noise but can blur a sudden change in answer probabilities.",
+      "changed_case": "Compare neighboring prefixes against extra independent continuations around the suspected jump.",
+      "transfer": "Allocate extra continuations around the first token where dense and sparse models disagree on a rare answer."
+    },
+    "G38": {
+      "kind": "source",
+      "assignment_ids": [
+        "G38"
+      ],
+      "introduced": 44,
+      "r2": 46,
+      "r3": 52,
+      "focus": "Evidence for low false alarms",
+      "principle": "Zero false alarms in 300 independent negatives still permits roughly 1% at 95% confidence.",
+      "changed_case": "Multiply the negative sample by ten at a frozen threshold.",
+      "transfer": "Translate a one-in-ten-thousand false-alarm target into the cost of obtaining adequate independent negative scenes."
+    },
+    "G39": {
+      "kind": "source",
+      "assignment_ids": [
+        "G39"
+      ],
+      "introduced": 44,
+      "r2": 46,
+      "r3": 52,
+      "focus": "Covariance pooling",
+      "principle": "Sequences with the same mean can differ in which token features vary together.",
+      "changed_case": "Pair opposite signs along either diagonal while preserving both marginal variances.",
+      "transfer": "Estimate when a full covariance matrix costs more memory than retaining all tokens of a short prompt."
+    },
+    "G42": {
+      "kind": "source",
+      "assignment_ids": [
+        "G42"
+      ],
+      "introduced": 44,
+      "r2": 46,
+      "r3": 52,
+      "focus": "Evaluation vocabulary",
+      "principle": "High logits for evaluation words may reflect prompt wording alone.",
+      "changed_case": "Vary evaluation language independently of a measured change in behavior.",
+      "transfer": "Benchmark a cheap evaluation-word score against an activation monitor on translated prompts without explicit test language."
+    },
+    "G43": {
+      "kind": "source",
+      "assignment_ids": [
+        "G43"
+      ],
+      "introduced": 44,
+      "r2": 46,
+      "r3": 52,
+      "focus": "Rare rollout weights",
+      "principle": "Oversampling rare events requires reweighting, and a few large weights can dominate uncertainty.",
+      "changed_case": "Change the sampling distribution while keeping rollout count fixed.",
+      "transfer": "Check whether the projected rollout savings survive removing the single largest weighted contribution to the estimate."
+    },
+    "X43": {
+      "kind": "source",
+      "assignment_ids": [
+        "X43"
+      ],
+      "introduced": 45,
+      "r2": 47,
+      "r3": 53,
+      "focus": "Unreported event detection",
+      "principle": "A probe can predict a task family that happens to contain more violations.",
+      "changed_case": "Hold out whole tasks and compare with prompt-only predictions.",
+      "transfer": "Give a blind auditor clean and planted badge tasks with identical wording, then compare their alert rates."
+    },
+    "X44": {
+      "kind": "source",
+      "assignment_ids": [
+        "X44"
+      ],
+      "introduced": 45,
+      "r2": 47,
+      "r3": 53,
+      "focus": "Independent monitoring ground truth",
+      "principle": "Counting only events visible in the trace excludes precisely the failures a reader could miss.",
+      "changed_case": "Score the same monitor against independent action logs.",
+      "transfer": "Use paired badge swaps to label reliance before showing the auditor any generated explanations."
+    },
+    "G44": {
+      "kind": "source",
+      "assignment_ids": [
+        "G44"
+      ],
+      "introduced": 45,
+      "r2": 47,
+      "r3": 53,
+      "focus": "Complementary detectors",
+      "principle": "Internal and text monitors help each other when they miss different violations.",
+      "changed_case": "Compare their missed events at matched alert budgets before combining them.",
+      "transfer": "Estimate how many previously missed silent cue errors an internal monitor catches per extra human review."
+    },
+    "G45": {
+      "kind": "source",
+      "assignment_ids": [
+        "G45"
+      ],
+      "introduced": 45,
+      "r2": 47,
+      "r3": 53,
+      "focus": "Alerts versus prevention",
+      "principle": "A correct alert after an action contributes to detection but cannot prevent that action.",
+      "changed_case": "Require alerts before execution and include monitor latency in the count.",
+      "transfer": "Compare an auditor that catches errors offline with one that can interrupt a pending caption decision."
+    }
+  }
+}
