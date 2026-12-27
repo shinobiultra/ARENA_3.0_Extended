@@ -176,29 +176,31 @@ def test_influence_map(influence_map):
     print("All tests in `test_influence_map` passed!")
 
 
-def test_looks_it_up(looks_it_up):
-    #        steps, look_back, numbers in the chain so far -> the next number
-    five = [("add", 5), ("add", 10), ("sub", 3), ("add", 25), ("sub", 7)]  # from 10: 15, 25, 22, 47, 40
-    four = [("mul", 2), ("sub", 4), ("add", 20), ("add", 6)]  # from 10: 20, 16, 36, 42
-    cases = [
-        (five, (1, 3), [], 15),
-        (five, (1, 3), [15], 25),
-        (five, (1, 3), [15, 25], 22),
-        (five, (1, 3), [15, 25, 22], 47),
-        (five, (1, 3), [15, 90, 22], 112),
-        (five, (1, 3), [15, 25, 80], 105),
-        (five, (1, 3), [90, 25, 22], 47),
-        (five, (1, 3), [15, 90, 22, 47], 40),
-        (five, (1, 3), [15, 90, 22, 47, 40], 40),
-        (five, (1, 3), [15, 90, 22, 47, 40, 40], 40),
-        (four, (0, 2), [70, 16], 86),
-        (four, (0, 2), [70, 16, 36], 42),
+def test_reads_what_it_needs(reads_what_it_needs):
+    pair = utils.PairProblem("Mia", "coins", 40, [("add", 5), ("sub", 3), ("add", 10), ("add", 0), ("sub", 7)], [0] * 6, list(range(8)), 0, 1, other="Omar", other_start=30)
+    cases = [  # the numbers in the chain so far -> the next number. As it should be: 45, 27, 55, 82, 75, 75
+        (pair, [], 45),
+        (pair, [45], 27),
+        (pair, [90], 27),
+        (pair, [45, 27], 55),
+        (pair, [45, 60], 55),
+        (pair, [90, 27], 100),
+        (pair, [45, 27, 55], 82),
+        (pair, [45, 60, 55], 115),
+        (pair, [90, 27, 55], 82),
+        (pair, [45, 27, 70], 97),
+        (pair, [45, 27, 55, 20], 13),
+        (pair, [45, 60, 55, 82], 75),
+        (pair, [45, 27, 55, 82, 50], 50),
+        (pair, [45, 27, 55, 82, 75, 60], 60),
+        (LENA, [], 16),
+        (LENA, [24], 22),
+        (LENA, [24, 14, 3], 3),
     ]
-    for steps, look_back, numbers, expected in cases:
-        problem = utils.Problem("Mia", "coins", 10, steps, [0] * (len(steps) + 1), list(range(8)), 0, 1, look_back=look_back)
-        got = looks_it_up(problem, [f"1 + 1 = {x} coins." for x in numbers])
-        assert got == expected, f"look_back = {look_back}, steps {steps}: after lines that end with {numbers} expected {expected}, got {got}"
-    print("All tests in `test_looks_it_up` passed!")
+    for problem, numbers, expected in cases:
+        got = reads_what_it_needs(problem, [f"1 + 1 = {x} coins." for x in numbers])
+        assert got == expected, f"needs = {problem.needs}, starts = {problem.starts}, steps = {problem.steps}: after lines that end with {numbers} expected {expected}, got {got}"
+    print("All tests in `test_reads_what_it_needs` passed!")
 
 
 def test_irrelevant_line_test(irrelevant_line_test):

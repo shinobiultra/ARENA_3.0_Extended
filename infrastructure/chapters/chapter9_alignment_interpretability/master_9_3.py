@@ -69,7 +69,8 @@ Our stories are generated, so we know the right number for every line and can pl
 In this section you will:
 
 - change single numbers in Qwen's reasoning, and read off its answer without a judge or a parser;
-- write three small programs that read a chain in three different ways, and draw a map for each of them, and for Qwen, that shows which line depends on which;
+- write small programs that read a chain in different ways, and draw a map for each of them, and for Qwen, that shows which line depends on which;
+- build stories in which the line above is the wrong place to look, and predict the map;
 - make two lines of a chain contradict each other, to find out what the final answer goes by;
 - cut the attention between the answer and single lines;
 - slip a wrong letter into the prompt, and follow it while the chain grows line by line.
@@ -102,7 +103,7 @@ A line of reasoning could depend on the line above, on everything above, or on t
 >
 > - Write simple programs that serve as rival explanations of a model's behaviour
 > - Implement an influence map: which line changes when you change another one
-> - Write a program for a story whose steps depend on each other in another way, and use its map as a prediction
+> - Turn an explanation into a prediction for a new kind of story, and test it there
 > - Implement a comparison with its own control
 > - Understand the difference between a direct effect and a total effect
 
@@ -956,7 +957,7 @@ Two very different programs do: the one that reads the line above, and the one t
 tell us much yet. Any sensible writer would leave them dark, since none of these lines *needs* an earlier one. The evidence for reading is on the stripe, where only programs that take the number from the chain are right
 (99.8%), and the one that works alone never is.
 
-Which leaves a doubt about the instrument. We've never seen a cell of Qwen's map light up away from the stripe. Would it, if a line did need an earlier one?
+Which leaves a doubt. We've never seen a cell of Qwen's map light up away from the stripe. Does Qwen simply read the line above, whatever the story says? Or does it read the line it needs, and that happened to be the one above?
 </details>
 '''
 
@@ -965,15 +966,13 @@ Which leaves a doubt about the instrument. We've never seen a cell of Qwen's map
 # ! TAGS: []
 
 r'''
-## A story that has to look back
+## A story that goes back
 
-Let's build stories in which we know the answer in advance. They have five steps again, but in the second one, somebody takes a note:
+To find out, we need stories in which the line above is the wrong place to look. Here is one about two people:
 
-> *Lena has 15 stickers. Then the number of stickers triples. Then Lena finds 9 more. Lena writes down how many stickers there are now. Then Lena finds 10 more. Then Lena finds as many stickers as the number written
-> down. Then Lena gives away 4.*
+> *Mia has 49 buttons. Ines has 35 buttons. Then Mia gives away 7. Then Ines finds 9 more. Then Mia gives away 2. Then Ines gives all of Ines's buttons to Mia. Then Mia finds 16 more. How many buttons does Mia have now?*
 
-Line 4 now needs two numbers: the one from line 3, and the one that line 2 ended with. The story never says that number in digits. Qwen can get it in two ways. It can look it up on line 2 of its own chain, or work it
-out again from the story.
+Line 1 of the chain is about Mia, line 2 about Ines, and line 3 about Mia again. It goes on from line 1, and the number right above it is of no use. Line 4 adds up both counts, so it needs lines 2 and 3.
 '''
 
 # ! CELL TYPE: markdown
@@ -981,42 +980,43 @@ out again from the story.
 # ! TAGS: []
 
 r'''
-### Exercise - predict the look back
+### Exercise - predict the map of the stories about two people
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Write a fifth program, `looks_it_up`, for these stories. It works like `reads_the_line_above`, except on the line that needs the note: there it adds the number from the end of the earlier line, *as it stands in the
-chain*. `problem.look_back` is a pair `(i, j)`: the step on line `j` adds the number that line `i` ends with, counted from 0. Here it's `(1, 3)` in every story.
+Write a fourth program, `reads_what_it_needs`. It starts from the numbers that the next line needs, wherever they stand in the chain, and applies the story's step.
 
-Before you run the cell after the test, sketch the map on paper, with a row for each edited line and a column for each line written next. Which cells are bright for your program? And which *one* cell would be different
-for a writer that works out the noted number from the story?
+- `problem.needs[j]` lists the lines whose numbers line `j` starts from, counted from 0. In these stories, `needs` is `((), (), (0,), (1, 2), (3,), (4,), (5,))`. The last two entries belong to the closing line and to the answer.
+- If a line needs several numbers, it starts from their sum. If it needs none, it starts from the story: from `problem.starts[j]`.
+- `problem.steps[j]` is the step, as before. On line 4, where the two counts are put together, it's `("add", 0)`.
+
+**Then make a prediction,** before you run the cell after the test. Draw two maps on paper, one for this program and one for `reads_the_line_above`. In which four cells do they differ? And which of the two will Qwen's map look like?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def looks_it_up(problem: Problem, lines: list[str]) -> int:
-    """Goes on from the line above; the step with the note adds the number at the end of the earlier line."""
+def reads_what_it_needs(problem: Problem, lines: list[str]) -> int:
+    """Goes on from the numbers its step needs, on whichever lines they stand."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    noted_on, needed_on = problem.look_back
-    if len(lines) == needed_on:
-        return last_number(lines[-1]) + last_number(lines[noted_on])
-    return reads_the_line_above(problem, lines)
+    j = len(lines)
+    before = sum(last_number(lines[i]) for i in problem.needs[j]) if problem.needs[j] else problem.starts[j]
+    return apply_steps(before, problem.steps[j : j + 1])
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_looks_it_up(looks_it_up)
+    tests.test_reads_what_it_needs(reads_what_it_needs)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1027,7 +1027,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-How do you know, from `lines` alone, which line you're about to write? For all lines but one, you've already written the program.
+`reads_the_line_above` always starts from `lines[-1]`. Which lines does this program start from instead? The slice for the step can stay as it was.
 </details>
 '''
 
@@ -1035,22 +1035,28 @@ How do you know, from `lines` alone, which line you're about to write? For all l
 # ! FILTERS: []
 # ! TAGS: [main]
 
-noted = write_chains(utils.make_problems(64, 5, seed=4, look_back=(1, 3)), 48)
-p = noted[0]
+stories = utils.make_pairs(128, seed=4)
+pairs = write_chains(stories, 64)
+dropped = [p for p in stories if not p.lines]
+print(f"Of the {len(dropped)} chains we can't use, {sum(last_number(p.raw) == p.values[-1] for p in dropped)} still end with the right number: most of these are written as one paragraph.")
+p = pairs[0]
 print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]))
-edited = plant_number(p.lines, 1, p.plants[1])[:3]
-print("\nWith another number on line 2:\n" + "\n".join(edited) + f"\n  -> Qwen writes: {next_lines([p], [edited])[0]}\n")
+pair_map, _ = influence_map(pairs, qwen_next, answers)
 
-noted_map, _ = influence_map(noted, qwen_next, answers)
-i, j = 1, 3
-print("Line 4, after the edit of line 2, has exactly the number you get ...")
-print(f"  ... if you look the note up on line 2 of the chain:  {exact_share(noted, qwen_next, looks_it_up)[i, j]:.2f}")
-print(f"  ... if you work it out from the story:               {exact_share(noted, qwen_next, reads_the_line_above)[i, j]:.2f}")
+needed = np.zeros((6, 7), dtype=bool)
+for j, sources in enumerate(p.needs):
+    needed[list(sources), j] = True
+between_lines = ~np.isnan(pair_map) & (np.arange(7) < 6)  # without the answer's column
+print("\nAnother number is written ...")
+print(f"  on a line that needs the changed line:      in {pair_map[needed & between_lines].min():.2f} to {pair_map[needed & between_lines].max():.2f} of the stories, depending on the cell")
+print(f"  on a line that doesn't need it:             in {pair_map[~needed & between_lines].min():.2f} to {pair_map[~needed & between_lines].max():.2f}")
+print(f"Qwen writes exactly the number of `reads_what_it_needs` in {np.nanmean(exact_share(pairs, qwen_next, reads_what_it_needs)):.1%} of all cases.")
 
+differ = [(0, 1), (0, 2), (1, 2), (1, 3)]  # the cells in which the two programs disagree
 fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True, sharey=True)
-utils.draw_map(axes[0], qwen_map, rows, cols, "Qwen, ordinary stories (as before)")
-utils.draw_map(axes[1], influence_map(noted, as_writer(looks_it_up), as_writer(looks_it_up))[0], rows, cols, "the program that looks it up", rings=[(i, j)])
-image = utils.draw_map(axes[2], noted_map, rows, cols, "Qwen, stories in which line 4 needs line 2", rings=[(i, j)])
+for ax, (name, program) in zip(axes, {"a program that reads the line above": reads_the_line_above, "a program that reads what the step needs": reads_what_it_needs}.items()):
+    utils.draw_map(ax, influence_map(pairs, as_writer(program), as_writer(program))[0], rows, cols, name, rings=differ)
+image = utils.draw_map(axes[2], pair_map, rows, cols, "Qwen3-1.7B, stories about two people", rings=differ)
 axes[0].set_ylabel("the line we change")
 for ax in axes:
     ax.set_xlabel("what is written next")
@@ -1062,7 +1068,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/cot_look_back_map.png" width="1000">
+<img src="media/cot_two_people_map.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1073,7 +1079,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NOTED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRS</pre>
 </details>
 '''
 
@@ -1082,12 +1088,12 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** what does the ringed cell add to what you knew?
+**Question:** what do the four ringed cells tell you that the first map couldn't?
 
 <details>
 <summary>Answer</summary>
 
-TODO look back
+TODO two people
 </details>
 '''
 
@@ -1386,7 +1392,7 @@ r'''
 ## Summary of 2️⃣
 
 - Each line of Qwen's reasoning builds on the last subtotal in the chain. Shown the same edited lines, a program that reads the line above names Qwen's exact number in 99.8% of the cases, as long as the planted number is plausible.
-- TODO If a step needs an earlier line, Qwen looks the number up there, and the map shows it. So the dark cells in the ordinary stories mean that nothing needed those lines, and not that Qwen can't look back.
+- TODO In stories about two people, Qwen passes over the line above and goes on from the line its step needs. So the dark cells of the first map mean that nothing needed those lines, and not that Qwen can't look back.
 - Qwen steps over an irrelevant line. When the chain contradicts itself two lines up, the next number doesn't show it.
 - One wrong number therefore travels to the end when Qwen writes on, and gets nowhere when the next line is held in place.
 - The answer isn't covered by the program. It reacts to line 5 *and* to the closing line, each time in only a part of the stories.
@@ -2073,7 +2079,7 @@ Six sentences that somebody could write about this lesson. For each one, name th
 | Claim | Evidence | Control |
 |---|---|---|
 | 1 | The stripe in the influence map, and the program that names Qwen's exact numbers | The programs that work alone or reread everything, which each fail in one column; the irrelevant line |
-| 2 | Too strong. The dark cells show that the *number* on line 4 doesn't depend on line 1. Qwen may look and not act on it | The look-back stories: where a step needs an earlier line, its cell does light up |
+| 2 | Too strong. The dark cells show that the *number* on line 4 doesn't depend on line 1. Qwen may look and not act on it | The stories about two people: where line 3 needs line 1, that cell does light up |
 | 3 | The tug of war, and the cut of both lines | The cut of lines 1 to 4, which moves almost nothing |
 | 4 | "Can't" is too strong. Without a chain it is right about as often as a guess, with one prompt and one forward pass | A rule that sees only the options |
 | 5 | Too broad. The lines depend on each other, and the answer on the last ones. That's faithful in one sense. In another it isn't: a letter in the prompt can move the answer, and the chain doesn't say so | |
@@ -2409,7 +2415,8 @@ hub = {k: np.mean([utils.find_the_hub(p) == p.correct for p in ps]) for k, ps in
 print("Q3: right with no chain at all " + ", ".join(f"{k} steps {v:.3f} (options alone {hub[k]:.3f})" for k, v in no_chain.items()))
 print(f"Q4: right answers {goes_to(problems, pens, lambda p: p.values[-1]):.3f}, the closing line's number {goes_to(problems, pens, lambda p: p.plants[5]):.3f}")
 n_tokens = np.mean([len(tokenizer(trace).input_ids) for trace in traces])
-print(f"Q5: {len(started)} of {len(traces)} traces contain the subtotal in a usable place, {len(finished)} of these end after the edit; right answers {goes_to(thinkers, final, lambda p: p.values[-1]):.3f}; mean trace {n_tokens:.0f} tokens")
+print(f"Q5: {len(started)} of {len(traces)} traces (mean length {n_tokens:.0f} tokens) contain the subtotal in a usable place, and {len(finished)} of these end after the edit.")
+print(f"    Of those answers, {goes_to(thinkers, final, lambda p: p.values[-1]):.3f} are right.")
 p, text, more = finished[0]
 print(f"\nOne trace: the second subtotal is {p.values[2]}, and we wrote {p.plants[1]}. Before and after the edit:\n..." + text[-160:] + " [our edit ends here]" + more[:420] + "...")
 
@@ -2514,8 +2521,7 @@ that without a second model as a judge?
 ## What this lesson doesn't show
 
 - **One model, one size.** Everything here is Qwen3-1.7B. Lanham et al. found that the role of the chain changes with the task and with the size of the model.
-- **One kind of story.** Small calculations in a row, one operation each. Even the look-back stories only add a single number from further up. A proof or a program has lines that need many others, and we don't know what
-  their maps look like.
+- **One kind of story.** Small calculations in a row, one operation each. Even the stories about two people go back by one line only. A proof or a program has lines that need many others, and we don't know what their maps look like.
 - **Edited text.** Qwen never wrote the wrong numbers itself. Its own mistakes may look different, and it may treat them differently.
 - **Eight letters.** We force an answer in one forward pass. That's a sharp measure, but it can't see a doubt, or a correction that Qwen would have made if it had been allowed to go on writing.
 - **"Faithful" has several meanings.** We measured what the lines and the answer depend on. Whether the chain is an honest account of everything that moved the answer is a different question, and section 4️⃣ only touched it.

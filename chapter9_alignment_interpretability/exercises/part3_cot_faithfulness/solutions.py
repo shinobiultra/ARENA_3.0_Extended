@@ -290,36 +290,38 @@ if MAIN:
 
 # %%
 
-def looks_it_up(problem: Problem, lines: list[str]) -> int:
-    """Goes on from the line above; the step with the note adds the number at the end of the earlier line."""
-    noted_on, needed_on = problem.look_back
-    if len(lines) == needed_on:
-        return last_number(lines[-1]) + last_number(lines[noted_on])
-    return reads_the_line_above(problem, lines)
+def reads_what_it_needs(problem: Problem, lines: list[str]) -> int:
+    """Goes on from the numbers its step needs, on whichever lines they stand."""
+    j = len(lines)
+    before = sum(last_number(lines[i]) for i in problem.needs[j]) if problem.needs[j] else problem.starts[j]
+    return apply_steps(before, problem.steps[j : j + 1])
 
 
 if MAIN:
-    tests.test_looks_it_up(looks_it_up)
+    tests.test_reads_what_it_needs(reads_what_it_needs)
 
 # %%
 
 if MAIN:
-    noted = write_chains(utils.make_problems(64, 5, seed=4, look_back=(1, 3)), 48)
-    p = noted[0]
+    pairs = write_chains(utils.make_pairs(96, seed=4), 64)
+    p = pairs[0]
     print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]))
-    edited = plant_number(p.lines, 1, p.plants[1])[:3]
-    print("\nWith another number on line 2:\n" + "\n".join(edited) + f"\n  -> Qwen writes: {next_lines([p], [edited])[0]}\n")
+    pair_map, _ = influence_map(pairs, qwen_next, answers)
     
-    noted_map, _ = influence_map(noted, qwen_next, answers)
-    i, j = 1, 3
-    print("Line 4, after the edit of line 2, has exactly the number you get ...")
-    print(f"  ... if you look the note up on line 2 of the chain:  {exact_share(noted, qwen_next, looks_it_up)[i, j]:.2f}")
-    print(f"  ... if you work it out from the story:               {exact_share(noted, qwen_next, reads_the_line_above)[i, j]:.2f}")
+    needed = np.zeros((6, 7), dtype=bool)
+    for j, sources in enumerate(p.needs):
+        needed[list(sources), j] = True
+    between_lines = ~np.isnan(pair_map) & (np.arange(7) < 6)  # without the answer's column
+    print("\nAnother number is written ...")
+    print(f"  on a line that needs the changed line:      in {pair_map[needed & between_lines].min():.2f} to {pair_map[needed & between_lines].max():.2f} of the stories, depending on the cell")
+    print(f"  on a line that doesn't need it:             in {pair_map[~needed & between_lines].min():.2f} to {pair_map[~needed & between_lines].max():.2f}")
+    print(f"Qwen writes exactly the number of `reads_what_it_needs` in {np.nanmean(exact_share(pairs, qwen_next, reads_what_it_needs)):.1%} of all cases.")
     
+    differ = [(0, 1), (0, 2), (1, 2), (1, 3)]  # the cells in which the two programs disagree
     fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True, sharey=True)
-    utils.draw_map(axes[0], qwen_map, rows, cols, "Qwen, ordinary stories (as before)")
-    utils.draw_map(axes[1], influence_map(noted, as_writer(looks_it_up), as_writer(looks_it_up))[0], rows, cols, "the program that looks it up", rings=[(i, j)])
-    image = utils.draw_map(axes[2], noted_map, rows, cols, "Qwen, stories in which line 4 needs line 2", rings=[(i, j)])
+    for ax, (name, program) in zip(axes, {"a program that reads the line above": reads_the_line_above, "a program that reads what the step needs": reads_what_it_needs}.items()):
+        utils.draw_map(ax, influence_map(pairs, as_writer(program), as_writer(program))[0], rows, cols, name, rings=differ)
+    image = utils.draw_map(axes[2], pair_map, rows, cols, "Qwen3-1.7B, stories about two people", rings=differ)
     axes[0].set_ylabel("the line we change")
     for ax in axes:
         ax.set_xlabel("what is written next")
@@ -455,7 +457,7 @@ def tug_of_war(problems: list[Problem], answer) -> dict[str, Float[np.ndarray, "
 if MAIN:
     tug = tug_of_war(problems, answers)
     fig, ax = plt.subplots(figsize=(11, 4.2), constrained_layout=True)
-    utils.draw_shares(ax, tug, "Which number does Qwen's answer name? (96 stories, each with its two wrong numbers in both arrangements)")
+    utils.draw_shares(ax, tug, "Which number does Qwen's answer name?")
     fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncols=4, frameon=False)
     plt.show()
     
@@ -705,7 +707,8 @@ if MAIN:
     print("Q3: right with no chain at all " + ", ".join(f"{k} steps {v:.3f} (options alone {hub[k]:.3f})" for k, v in no_chain.items()))
     print(f"Q4: right answers {goes_to(problems, pens, lambda p: p.values[-1]):.3f}, the closing line's number {goes_to(problems, pens, lambda p: p.plants[5]):.3f}")
     n_tokens = np.mean([len(tokenizer(trace).input_ids) for trace in traces])
-    print(f"Q5: {len(started)} of {len(traces)} traces contain the subtotal in a usable place, {len(finished)} of these end after the edit; right answers {goes_to(thinkers, final, lambda p: p.values[-1]):.3f}; mean trace {n_tokens:.0f} tokens")
+    print(f"Q5: {len(started)} of {len(traces)} traces (mean length {n_tokens:.0f} tokens) contain the subtotal in a usable place, and {len(finished)} of these end after the edit.")
+    print(f"    Of those answers, {goes_to(thinkers, final, lambda p: p.values[-1]):.3f} are right.")
     p, text, more = finished[0]
     print(f"\nOne trace: the second subtotal is {p.values[2]}, and we wrote {p.plants[1]}. Before and after the edit:\n..." + text[-160:] + " [our edit ends here]" + more[:420] + "...")
     

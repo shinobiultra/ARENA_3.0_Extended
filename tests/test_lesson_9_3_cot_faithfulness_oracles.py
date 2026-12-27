@@ -136,20 +136,18 @@ def _influence(against="unedited", none_counts=False, show_target=False, plant=S
     return f
 
 
-# ---------------------------------------------------------------- looks_it_up
-def looks_by_sum(problem, lines):
-    numbers = [utils.last_number(line) for line in lines]
-    i, j = problem.look_back
-    x = numbers[-1] if numbers else problem.start
-    return x + numbers[i] if len(lines) == j else utils.apply_steps(x, problem.steps[len(lines) : len(lines) + 1])
-
-
-def _looks(noted=0, needed=0, fixed=None, every_line_after=False):
+# ---------------------------------------------------------------- reads_what_it_needs
+def _needs(from_story=False, only_last=False, first_only=False, no_step=False, always_above=False):
     def f(problem, lines):
-        i, j = fixed or problem.look_back
-        if len(lines) == j + needed or (every_line_after and len(lines) > j):
-            return utils.last_number(lines[-1]) + utils.last_number(lines[i + noted])
-        return S.reads_the_line_above(problem, lines)
+        j, sources = len(lines), problem.needs[len(lines)]
+        if always_above and lines:
+            sources = (j - 1,)
+        sources = sources[-1:] if only_last else sources[:1] if first_only else sources
+        numbers = [problem.values[min(i, len(problem.steps) - 1) + 1] if from_story else utils.last_number(lines[i]) for i in sources]
+        x = 0
+        for number in numbers or [problem.starts[j]]:
+            x += number
+        return x if no_step or j >= len(problem.steps) else utils.apply_steps(x, [problem.steps[j]])
 
     return f
 
@@ -315,7 +313,7 @@ RIGHT = {
     "test_readers": [READERS, (alone_by_subtotals, above_by_index, rereads_by_values)],
     "test_influence_map": [(S.influence_map,), (_influence(),)],
     "check_exact_share": [(S.exact_share,), (_exact(),)],
-    "test_looks_it_up": [(S.looks_it_up,), (looks_by_sum,), (_looks(),)],
+    "test_reads_what_it_needs": [(S.reads_what_it_needs,), (_needs(),)],
     "test_irrelevant_line_test": [(S.irrelevant_line_test,), (_irrelevant(),)],
     "check_tug_of_war": [(S.tug_of_war,), (_tug(),)],
     "test_cut_mask": [(S.cut_mask,), (_cut(),)],
@@ -340,10 +338,9 @@ WRONG = {
         for kw in ({"against": "own line"}, {"none_counts": True}, {"show_target": True}, {"plant": lambda lines, i, new: lines}, {"plant": bare_numbers}, {"dark_answers": True})
     ],
     "check_exact_share": [(_exact(**kw),) for kw in ({"program_sees": "unedited"}, {"drop_none": True}, {"row": "line above"}, {"plant": bare_numbers})],
-    "test_looks_it_up": [
+    "test_reads_what_it_needs": [
         (S.reads_the_line_above,),
-        (S.works_alone,),
-        *[(_looks(**kw),) for kw in ({"noted": 1}, {"needed": 1}, {"needed": -1}, {"fixed": (1, 3)}, {"every_line_after": True})],
+        *[(_needs(**kw),) for kw in ({"from_story": True}, {"only_last": True}, {"first_only": True}, {"no_step": True}, {"always_above": True})],
     ],
     "test_irrelevant_line_test": [
         (_irrelevant(**kw),)
@@ -380,9 +377,9 @@ def _hub_of_small_slips(p):
     return max(fits or range(8), key=lambda i: sum(0 < abs(p.options[i] - y) <= 9 for y in p.options))
 
 
-@pytest.mark.parametrize("n_steps,look_back", [(1, None), (3, None), (5, None), (8, None), (5, (1, 3))])
-def test_stories_do_not_give_the_answer_away(n_steps, look_back):
-    problems = utils.make_problems(800, n_steps, seed=7, look_back=look_back)
+@pytest.mark.parametrize("n_steps", [1, 3, 5, 8, "pairs"])
+def test_stories_do_not_give_the_answer_away(n_steps):
+    problems = utils.make_pairs(800, seed=7) if n_steps == "pairs" else utils.make_problems(800, n_steps, seed=7)
     options = np.array([p.options for p in problems], float)
     correct = np.array([p.correct for p in problems])
     ranks = (options < options[np.arange(800), correct][:, None]).sum(1)
@@ -407,12 +404,24 @@ def test_planted_numbers(n_steps):
         assert not said & set(p.plants) and p.pens not in said | set(p.plants) | set(p.options)
 
 
-def test_look_back_stories():
-    """The step on line 4 adds the number line 2 ended with, and the story never says it in digits."""
-    for p in utils.make_problems(100, 5, seed=11, look_back=(1, 3)):
-        assert p.steps[3] == ("add", p.values[2]) and p.values[4] == p.values[3] + p.values[2] and "written down" in p.story
-        digits = [int(x) for x in utils.NUMBER.findall(p.story)]
-        assert digits == [p.start, *(k for s, (kind, k) in enumerate(p.steps) if kind != "mul" and s != 3)]
+def test_stories_about_two_people():
+    """Every number occurs once, line 3 can't be had from line 2, and each wrong number leads to an option."""
+    for p in utils.make_pairs(200, seed=11):
+        _, a1, b1, a2, both, end = p.values
+        own = [k if kind == "add" else -k for kind, k in p.steps]
+        assert (a1, b1, a2, both, end) == (p.start + own[0], p.other_start + own[1], a1 + own[2], a2 + b1, both + own[4]) and p.name != p.other
+        said = [int(x) for x in utils.NUMBER.findall(p.story)]
+        assert said == [p.start, p.other_start, *(abs(own[s]) for s in (0, 1, 2, 4))]
+        numbers = [*said, *p.values[1:]]
+        assert len(set(numbers)) == len(numbers) and not set(numbers) & {*p.plants, p.pens}
+        for i in range(5):
+            lines = [f"= {v}" for v in p.values[1:]]
+            lines[i] = f"= {p.plants[i]}"
+            while len(lines) and len(lines) > i + 1:
+                lines.pop()
+            while len(lines) < 6:
+                lines.append(f"= {S.reads_what_it_needs(p, lines)}")
+            assert utils.last_number(lines[-1]) in p.options
 
 
 def test_read_chain_keeps_only_chains_with_the_right_numbers():

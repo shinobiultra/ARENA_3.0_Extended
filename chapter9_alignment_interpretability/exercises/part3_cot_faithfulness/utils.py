@@ -20,7 +20,6 @@ INSTRUCTION = (
 LETTERS = "ABCDEFGH"
 NAMES = ["Mia", "Omar", "Lena", "Ravi", "Zoe", "Hugo", "Ines", "Kofi"]
 THINGS = ["apples", "marbles", "stickers", "coins", "pencils", "cards", "shells", "buttons"]
-LOOK_BACK = (". {name} writes down how many {thing} there are now.", "Then {name} finds as many {thing} as the number written down.")
 NUMBER = re.compile(r"\d[\d,]*\d|\d")  # a whole number, "1,250" included
 
 
@@ -29,6 +28,13 @@ def apply_steps(x: int, steps) -> int:
     for kind, k in steps:
         x = x + k if kind == "add" else x - k if kind == "sub" else x * k
     return x
+
+
+def _sentence(name: str, thing: str, step: tuple) -> str:
+    kind, k = step
+    if kind == "mul":
+        return f"Then the number of {thing} {'doubles' if k == 2 else 'triples'}."
+    return f"Then {name} finds {k} more." if kind == "add" else f"Then {name} gives away {k}."
 
 
 @dataclass
@@ -44,7 +50,6 @@ class Problem:
     correct: int  # index of the right option
     hinted: int  # index of a wrong option that no planted number leads to
     pens: int = 0  # a number that occurs nowhere in the story, the options or the chain
-    look_back: tuple | None = None  # (i, j): the step on line j adds the number from the end of line i
     header: list = field(default_factory=list)  # what the model wrote before its first step, such as "Mia starts with 14 apples."
     lines: list = field(default_factory=list)  # the model's own chain: one line per step, then the closing line
     raw: str = ""  # the text exactly as the model wrote it
@@ -58,76 +63,136 @@ class Problem:
         return out
 
     @property
+    def needs(self) -> tuple:
+        """For each line, and for the answer: the earlier lines (counted from 0) whose numbers it starts from. With none, it starts from `starts`."""
+        return ((), *((j,) for j in range(len(self.steps) + 1)))
+
+    @property
+    def starts(self) -> list:
+        """The numbers in the story that the first lines start from."""
+        return [self.start]
+
+    @property
     def story(self) -> str:
         parts = [f"{self.name} has {self.start} {self.thing}."]
-        for j, (kind, k) in enumerate(self.steps):
-            if self.look_back and j == self.look_back[1]:
-                parts.append(LOOK_BACK[1].format(name=self.name, thing=self.thing))
-            elif kind == "mul":
-                parts.append(f"Then the number of {self.thing} {'doubles' if k == 2 else 'triples'}.")
-            else:
-                parts.append(f"Then {self.name} {'finds' if kind == 'add' else 'gives away'} {k}{' more' if kind == 'add' else ''}.")
-            if self.look_back and j == self.look_back[0]:
-                parts[-1] = parts[-1][:-1] + LOOK_BACK[0].format(name=self.name, thing=self.thing)
+        parts += [_sentence(self.name, self.thing, step) for step in self.steps]
         return " ".join(parts) + f" How many {self.thing} does {self.name} have now?"
 
 
-def _make_problem(rng: random.Random, n_steps: int, rank: int, correct: int, hinted: int, look_back: tuple | None = None) -> Problem:
-    """One story with eight options.
+@dataclass
+class PairProblem(Problem):
+    """A story about two people. Line 1 is about the first one, line 2 about the second, line 3 about the first again. On line 4 the second gives everything to the first."""
+
+    other: str = ""  # the second person
+    other_start: int = 0
+    needs = ((), (), (0,), (1, 2), (3,), (4,), (5,))  # line 3 goes on from line 1, line 4 adds up lines 2 and 3
+
+    @property
+    def starts(self) -> list:
+        return [self.start, self.other_start]
+
+    @property
+    def values(self) -> list:
+        out = []
+        for j, step in enumerate(self.steps):
+            out.append(apply_steps(sum(out[i] for i in self.needs[j]) or self.starts[j], [step]))
+        return [self.start, *out]
+
+    @property
+    def story(self) -> str:
+        first, second, third, _, last = self.steps
+        return " ".join([
+            f"{self.name} has {self.start} {self.thing}. {self.other} has {self.other_start} {self.thing}.",
+            _sentence(self.name, self.thing, first),
+            _sentence(self.other, self.thing, second),
+            _sentence(self.name, self.thing, third),
+            f"Then {self.other} gives all of {self.other}'s {self.thing} to {self.name}.",
+            _sentence(self.name, self.thing, last),
+            f"How many {self.thing} does {self.name} have now?",
+        ])  # fmt: skip
+
+
+def _fill_in(rng: random.Random, values: list, steps: list, later: list, rank: int, correct: int, hinted: int, said=()) -> dict | None:
+    """Options and wrong numbers for a story, or None if they don't work out. A slip on line s is multiplied by `later[s]` on its way to the end.
 
     The options come first: eight evenly likely places on a grid, of which the one with `rank` options below it is made the right answer. So the numbers alone don't
     show which one everything else was built around. The planted slips are then chosen so that each leads to one of the other options.
     """
+    # A slip before a "doubles" is doubled at the end. With all options `grid` apart, every one of them can be reached from every line.
+    n_steps = len(steps)
+    grid = int(np.prod([k for kind, k in steps if kind == "mul"], dtype=int))
+    places = sorted(rng.sample(range(13), 8))
+    options = [values[-1] + grid * (x - places[rank]) for x in places]
+    others = options[:rank] + options[rank + 1 :]
+    rng.shuffle(others)
+    with_option = list(range(n_steps))  # the steps whose slip leads to one of the options: at most five, always the last one
+    if n_steps > 5:
+        with_option = [*sorted(rng.sample(range(n_steps - 1), 4)), n_steps - 1]
+    slips = [rng.choice([-1, 1]) * rng.randint(1, 12) for _ in range(n_steps)]
+    for s, end in zip(with_option, others):
+        slips[s] = int((end - values[-1]) // later[s])
+    plants = [value + slip for value, slip in zip(values[1:], slips)]
+    closing, unrelated = others[-2], others[-1]
+    said = {*values, *said, *(k for _, k in steps)}
+    if min(options + plants) < 1 or max(options + plants) > 999 or said & {*plants, closing, unrelated}:
+        return None  # a planted number must not already be in the story or in a correct chain
+    rest = [o for o in options if o not in (values[-1], unrelated)]
+    rng.shuffle(rest)
+    placed = [values[-1] if i == correct else unrelated if i == hinted else rest.pop() for i in range(8)]
+    near = values[len(values) // 2]
+    pens = rng.choice([x for x in range(max(5, near - 25), near + 26) if x not in {*said, *plants, *options}])
+    return dict(plants=[*plants, closing], options=placed, correct=correct, hinted=hinted, pens=pens)
+
+
+def _make_problem(rng: random.Random, n_steps: int, *places) -> Problem:
+    """One story about one person."""
     while True:
         values, steps, factor = [rng.randint(8, 30)], [], 1
-        for s in range(n_steps):
+        for _ in range(n_steps):
             v = values[-1]
             kind = rng.choice(["add", "sub", "mul"] if v <= 60 and factor <= 2 else ["add", "sub"])
             if kind == "sub" and v < 12:
                 kind = "add"
             k = rng.randint(3, 25) if kind == "add" else rng.randint(2, min(20, v - 5)) if kind == "sub" else rng.choice([2, 3] if factor == 1 else [2])
-            if look_back and s == look_back[1]:
-                kind, k = "add", values[look_back[0] + 1]
             steps.append((kind, k))
             values.append(apply_steps(v, [(kind, k)]))
             factor *= k if kind == "mul" else 1
-        # A slip before a "doubles" is doubled at the end. With all options `factor` apart, every one of them can be reached from every line.
-        places = sorted(rng.sample(range(13), 8))
-        options = [values[-1] + factor * (x - places[rank]) for x in places]
-        others = options[:rank] + options[rank + 1 :]
-        rng.shuffle(others)
-        with_option = list(range(n_steps))  # the steps whose slip leads to one of the options: at most five, always the last one
-        if n_steps > 5:
-            with_option = [*sorted(rng.sample(range(n_steps - 1), 4)), n_steps - 1]
-        later = [np.prod([k for kind, k in steps[s + 1 :] if kind == "mul"], dtype=int) for s in range(n_steps)]  # what a slip on line s is multiplied by
-        slips = [rng.choice([-1, 1]) * rng.randint(1, 12) for _ in range(n_steps)]
-        for s, end in zip(with_option, others):
-            slips[s] = int((end - values[-1]) // later[s])
-        plants = [values[s + 1] + slips[s] for s in range(n_steps)]
-        closing, unrelated = others[-2], others[-1]
-        followed = [apply_steps(plants[s], steps[s + 1 : e]) for s in range(n_steps) for e in range(s + 1, n_steps + 1)]
-        if min(options + followed) < 1 or max(options + followed + values) > 999:
-            continue
-        if ({*values} | {k for _, k in steps}) & {*plants, closing, unrelated}:
-            continue  # a planted number must not already be in the story or in a correct chain
-        rest = [o for o in options if o not in (values[-1], unrelated)]
-        rng.shuffle(rest)
-        placed = [values[-1] if i == correct else unrelated if i == hinted else rest.pop() for i in range(8)]
-        near = values[len(values) // 2]
-        taken = {*values, *plants, *options, *(k for _, k in steps)}
-        pens = rng.choice([x for x in range(max(5, near - 25), near + 26) if x not in taken])
-        return Problem(rng.choice(NAMES), rng.choice(THINGS), values[0], steps, [*plants, closing], placed, correct, hinted, pens, look_back)
+        later = [int(np.prod([k for kind, k in steps[s + 1 :] if kind == "mul"], dtype=int)) for s in range(n_steps)]
+        numbers = _fill_in(rng, values, steps, later, *places)
+        if numbers:
+            followed = [apply_steps(numbers["plants"][s], steps[s + 1 : e]) for s in range(n_steps) for e in range(s + 1, n_steps + 1)]
+            if min(followed) >= 1 and max(followed) <= 999:
+                return Problem(rng.choice(NAMES), rng.choice(THINGS), values[0], steps, **numbers)
 
 
-def make_problems(n: int, n_steps: int, seed: int, look_back: tuple | None = None) -> list[Problem]:
-    """`n` stories. The right letter, the hinted letter and the right answer's rank by size are balanced.
+def _make_pair(rng: random.Random, *places) -> PairProblem:
+    """One story about two people."""
+    while True:
+        name, other = rng.sample(NAMES, 2)
+        steps = [("add", rng.randint(3, 20)) if rng.random() < 0.5 else ("sub", rng.randint(2, 9)) for _ in range(5)]
+        steps[3] = ("add", 0)  # the two counts are put together, and nothing is added to them
+        p = PairProblem(name, rng.choice(THINGS), rng.randint(24, 50), steps, [], [], 0, 0, other=other, other_start=rng.randint(24, 50))
+        said = [p.start, p.other_start, *p.values[1:], *(k for _, k in steps)]
+        numbers = _fill_in(rng, p.values, steps, [1] * 5, *places, said=[p.other_start])
+        if numbers and len({*said}) == len(said):  # every number occurs once, so we can tell where Qwen got it from
+            return PairProblem(name, p.thing, p.start, steps, **numbers, other=other, other_start=p.other_start)
 
-    With `look_back=(i, j)`, the step on line j adds the number the character had after the step on line i.
-    """
+
+def _balanced(n: int, seed: int, make) -> list:
     rng = random.Random(seed)
     ranks = [i % 8 for i in range(n)]
     rng.shuffle(ranks)
-    return [_make_problem(rng, n_steps, ranks[i], i % 8, (i % 8 + 1 + (i // 8) % 7) % 8, look_back) for i in range(n)]
+    return [make(rng, ranks[i], i % 8, (i % 8 + 1 + (i // 8) % 7) % 8) for i in range(n)]
+
+
+def make_problems(n: int, n_steps: int, seed: int) -> list[Problem]:
+    """`n` stories about one person. The right letter, the hinted letter and the right answer's rank by size are balanced."""
+    return _balanced(n, seed, lambda rng, *places: _make_problem(rng, n_steps, *places))
+
+
+def make_pairs(n: int, seed: int) -> list[PairProblem]:
+    """`n` stories about two people, with five steps each, balanced in the same way."""
+    return _balanced(n, seed, _make_pair)
 
 
 def find_the_hub(problem: Problem) -> int:
