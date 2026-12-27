@@ -564,7 +564,7 @@ python -m research_track.blocks.B06.w28b
 
 ![What each reader scores, and what it would score by luck](figures/W28b.png)
 
-**Like two or three.** GPT-2's logit lens scores 44% by luck, like 2.3 independent tries, although it has nine layers. The random matrix scores 88% by luck. For that reader the nine tries are real.
+**Like two or three.** GPT-2's logit lens scores 44% by luck, like 2.3 independent tries, although it has nine layers. The random matrix scores 88% by luck. For that reader the nine tries are real. (It's W13's rule in a new place. There, every form of a noun kept the noun's label. Here, every layer of a state keeps the state's capital.)
 
 **Report both scores, each with its luck.** With the capitals exchanged, SmolLM2's lens has the capital it's asked for in its top ten for 61% of the countries, and only 3 of 1,000 exchanges reach 82%. So the lens reads something. The 15% also beats the random matrix, but 18% of the exchanges do as well or better.
 
@@ -720,7 +720,7 @@ w29.try_sentences("Emma left the drink in the office today.")
 
 **No.** With *today*, the reader names the place for 28% of the sentences, with *by accident* for 6%. After *Emma left the drink in the office by accident.*, it says *hospital*.
 
-The vector isn't to blame. A **linear probe**, one matrix that goes straight from the vector to a list of places, finds a place in front in 200 of 200 new sentences. The reader never learned to look for it.
+The vector isn't to blame. We trained a **linear probe**, one matrix that goes straight from the vector to a list of places, on 1,000 sentences with the place in front. It finds the place in 200 of 200 new ones. The reader never saw this word order, so it never learned to look there.
 
 </details>
 
@@ -1082,6 +1082,14 @@ When a good score falls, it's tempting to claim the opposite. Usually you know l
 None of this makes readers useless. In W29 and W30, a plain probe found in the same vector what the reader missed. Run one before you believe a reader, and test both on a new kind of sentence.
 
 </details>
+
+**Now one of your own.** Take an hour for it, on another day if you like. In W01 we asked you to note the control you'd run next. Pick one that you never ran, from any week.
+
+1. Which claim does it test, and what is the strongest rival?
+2. Find a case where the two disagree: another sentence, word or layer. Write down what each of them predicts, and which result would leave you undecided.
+3. Run it. Several weeks have a function for your own words, such as `w29.try_sentences` here or `w24b.try_sentence` in B05.
+
+Which sentence in your old note would you take back now?
 
 ### Bonus · The same question in the badge model
 
