@@ -178,6 +178,7 @@ def load_model(model_dir: Path, release: Release, device: str, dtype: torch.dtyp
             model_dir,
             local_files_only=True,
             use_safetensors=True,
+            use_kernels=False,
             dtype=dtype,
             device_map={"": device},
             attn_implementation="sdpa",

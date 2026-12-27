@@ -126,7 +126,7 @@ def test_summary_uses_item_weights_and_keeps_correct_slice_and_layer_chances():
     )
 
 
-def test_local_qwen_capture_and_four_paired_readouts(tmp_path):
+def test_local_qwen_capture_and_four_paired_readouts(tmp_path, no_hub_kernels):
     torch.manual_seed(7)
     vocab = {"<|endoftext|>": 0, "A": 1, "Ġ": 2, "b": 3, "c": 4, "r": 5, "?": 6, "x": 7}
     Qwen3_5Tokenizer(vocab=vocab, merges=[]).save_pretrained(tmp_path)
