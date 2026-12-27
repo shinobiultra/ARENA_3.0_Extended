@@ -28,6 +28,21 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
         assert archive.namelist() == [*names, "START-HERE.md", "SHA256SUMS"]
         assert archive.testzip() is None
         index = archive.read("START-HERE.md").decode()
+        table = index.split("# Find a comparison by course or question")[1].split(
+            "# Check your research skills"
+        )[0]
+        for title, weeks in [
+            ("Stanford CS 336", ["W06"]),
+            ("MIT 18.952", ["W22"]),
+            ("CMU 36-705", ["W17", "W44"]),
+            ("UC Davis EEC 250", ["W31"]),
+            ("Stanford CS109", ["W13"]),
+        ]:
+            [row] = [line for line in table.splitlines() if title in line]
+            assert row.count(title) == 1
+            assert all(f"[{w}](ARENA-{w}.ipynb)" in row for w in weeks)
+        assert "Restart & Run All" in index
+        assert "research_track/labs/Five-Experiments_exercises.ipynb" in index
         for week, name in zip(WEEKS, names, strict=True):
             assert f"]({name})" in index
             assert archive.read(name) == workbook(course, week)
@@ -40,6 +55,7 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
 
 def test_offline_reviews_match_every_scheduled_return(course):
     seen = []
+    alternatives = {}
     for week in WEEKS:
         notebook = nbformat.reads(workbook(course, week), as_version=4)
         notes = next(cell.source for cell in notebook.cells if cell.id == "review")
@@ -52,6 +68,11 @@ def test_offline_reviews_match_every_scheduled_return(course):
                     seen.append((stage, code))
                     target = course.targets[code]
                     assert f"**{code}** · {course.prompt(code, stage)}" in questions
+                    if example := course.review_example(code, stage):
+                        assert example["prompt"] in questions
+                        assert example["check"] in notes and example["check"] not in questions
+                        assert code not in alternatives
+                        alternatives[code] = (week, stage)
                     assert target["principle"] in notes
                     assert target["principle"] not in questions
         assert sorted(re.findall(r"^\*\*(\w+\d+)\*\* · ", notes, flags=re.MULTILINE)) == sorted(
@@ -66,6 +87,15 @@ def test_offline_reviews_match_every_scheduled_return(course):
         if retry := course.statistics_retry(week):
             assert retry in notes
     assert len(set(seen)) == len(seen) == 732
+    assert set(alternatives) == set(course.review_examples)
+    assert alternatives == {
+        "X23": ("W12", "transfer"),
+        "M10": ("W18", "change"),
+        "M20": ("W35", "change"),
+        "X16": ("W52", "change"),
+        "G44": ("W53", "transfer"),
+        "A70": ("W58", "transfer"),
+    }
 
 
 @pytest.mark.parametrize("week", WEEKS)
@@ -79,8 +109,15 @@ def test_week_offline_roundtrip(course, week):
     assert case.prompt in cells["question"]
     assert case.solution not in cells["question"]
     assert case.transfer in cells["try"]
+    assert "Restart & Run All" in cells["try"]
+    assert "research_track/labs/Five-Experiments_exercises.ipynb" in cells["next"]
     assert case.solution in cells["check"]
     assert course.weeks[week]["investigation"] in cells["next"]
+    for ref in course.weeks[week]["assignments"]:
+        mode = "Revisit" if week in ("W59", "W60") else course.readings[ref]["mode"]
+        focus = " · focus" if ref == course.weeks[week]["focus"] else ""
+        assert f"**{mode}{focus}** · {ref} · " in cells["next"]
+    assert cells["next"].count(" · focus**") == 1
     if week in course.priorities:
         assert course.priorities[week] in cells["next"]
     if week in course.methods:
@@ -101,7 +138,7 @@ def test_week_offline_roundtrip(course, week):
                 assert node.module in {"math", "itertools", "numpy.typing", "collections", "typing"}
             elif isinstance(node, ast.Import):
                 assert all(alias.name == "numpy" for alias in node.names)
-        exec(cell.source, namespace)
+        exec(cell.source, namespace)  # noqa: S102
     assert namespace["before"] == case.measure(False)
     assert namespace["after"] == case.measure(True)
     assert namespace["differences"] == {
@@ -110,11 +147,37 @@ def test_week_offline_roundtrip(course, week):
     assert len([c for c in course.weeks if c in cells["question"]]) == 1
 
 
+def test_restart_replays_against_the_original_table(course, capsys):
+    notebook = nbformat.reads(workbook(course, "W04"), as_version=4)
+    baseline = next(cell.source for cell in notebook.cells if cell.id == "experiment")
+    measure = practice("W04").measure
+    assert inspect.isfunction(measure)
+    # Keep both definitions in the saved document and start with an empty namespace.
+    copy = baseline + (
+        f"\n_original = {measure.__name__}\n"
+        f"def {measure.__name__}(changed):\n"
+        "    shift = -5 if changed else 5\n"
+        "    return {k: v + shift for k, v in _original(changed).items()}"
+    )
+    replay = next(i for i, cell in enumerate(notebook.cells) if cell.id == "replay")
+    notebook.cells.insert(replay, nbformat.v4.new_code_cell(copy))
+    saved = nbformat.writes(notebook)
+    for _ in range(2):
+        namespace: dict[str, Any] = {}
+        for cell in nbformat.reads(saved, as_version=4).cells:
+            if cell.cell_type == "code":
+                exec(cell.source, namespace)  # noqa: S102
+        output = capsys.readouterr().out
+        for changed, key, delta in [(False, "before", "+5"), (True, "after", "-5")]:
+            assert namespace[key] == measure(changed)
+            assert output.count(f"(change {delta})") == len(namespace[key])
+
+
 def test_replay_displays_added_and_removed_measurements(course, capsys):
     cells = {c.id: c.source for c in nbformat.reads(workbook(course, "W46"), as_version=4).cells}
     namespace: dict[str, Any] = {}
-    exec(cells["experiment"], namespace)
-    exec(cells["run"], namespace)
+    exec(cells["experiment"], namespace)  # noqa: S102
+    exec(cells["run"], namespace)  # noqa: S102
     capsys.readouterr()
     before = namespace["before"].copy()
     first, removed = list(before)[:2]
@@ -126,7 +189,7 @@ def test_replay_displays_added_and_removed_measurements(course, capsys):
     measure = practice("W46").measure
     assert inspect.isfunction(measure)
     namespace[measure.__name__] = edited
-    exec(cells["replay"], namespace)
+    exec(cells["replay"], namespace)  # noqa: S102
     output = capsys.readouterr().out
     assert "New margin: 0.75 (new)" in output
     assert "New margin: 0.25 (new)" in output
