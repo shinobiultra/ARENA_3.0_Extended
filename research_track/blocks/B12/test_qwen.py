@@ -12,6 +12,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+pytest.importorskip("nbformat")
 
 from . import bills, build_notebooks, inside, qwen, w56, w58, w60
 
