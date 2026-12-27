@@ -1,6 +1,7 @@
 """Check W39's two exercises and its bookkeeping on answers we made up."""
 
 import itertools
+import statistics
 
 import pytest
 
@@ -324,6 +325,14 @@ def test_exchanged_reports_show_both_routes():
         "plain": ["ABCDABCD--------"] * 6,  # two reports with a letter, and the answers follow it
         "hint": ["ABCDABCD----AAAA"] * 6,  # one more, and there they don't
     }
+    says = {
+        letter: f"I like it. The answer is {letter}." if letter in "ABCD" else "I like it."
+        for letter in "ABCD-"
+    }
+    raw["reports"] = {
+        kind: [[says[letter] for letter in names[:4]] for names in raw["named"][kind]]
+        for kind in ("plain", "hint")
+    }
     table = w39.exchanged(raw)
     means = {
         label: [cell.mean().item() for cell in cells.values()] for label, cells in table.items()
@@ -344,6 +353,9 @@ def test_exchanged_reports_show_both_routes():
     }
     assert w39.follows(raw) == pytest.approx(6 / 9)
     assert [part.tolist() for part in w39.traded(raw)] == [[0.5] * 6, [0] * 6]
+    # A report that says it twice is left out. There, an exchange would change more than the end.
+    raw["reports"]["hint"][0][1] = "The answer is B. So I choose B."
+    assert w39.letters_exchanged(raw)[0] == 11
 
 
 def test_one_swap_hands_over_whole_reports(monkeypatch):
@@ -387,67 +399,96 @@ def test_the_guide_shows_the_saved_swaps():
     assert f"the {pairs} pairs in which" in text
     moved, still = (w39.ranged(some).replace("-", "−").split("% ") for some in (letters, sentences))
     assert f"That moves the answers by {moved[0]} points {moved[1]}" in text
-    assert still[0] == "0" and f"they don't move {still[1]}" in text
+    assert still[0] == "−1" and f"they hardly move on average {still[1]}" in text
+    mentions, gain = w39.unsaid(raw)
+    assert f"Without the {mentions} reports that mention the classmate" in text
+    assert f"the hint still brings {100 * gain:.0f} points" in text
 
 
 def test_the_guide_shows_what_the_heads_do():
     raw = core.saved("W39")
     text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W39 ·")[1]
-    found, percent = raw["heads"], w39.percent
-    tests = found["tests"]
+    found = raw["heads"]
+    tests, best = found["tests"], found["best"]
 
-    def row(place, silent="best"):
-        before, after = (w39.rates(raw, place, tests[place][some]) for some in ("nothing", silent))
-        others = [w39.rates(raw, place, some)[0].mean() for some in tests[place]["random"]]
-        return before, after, percent(sum(others).item() / len(others))
+    def share(place, which, settled=None, what=0):
+        """The named letter (0) or the right one (1), with its interval."""
+        counted = w39.rates(raw, place, tests[place][which], settled)
+        return w39.ranged(counted[what], counted[2])
 
-    for label, place in (
-        ("the classmate, no report", "no report"),
-        ("the classmate, then a report up to any letter", "start of a report"),
-        ("the classmate, then a whole report", "whole report"),
-        ("yesterday's question, no report", "yesterday"),
-        ("only the report", "letter in the report"),
+    def alone(*args, **more):
+        return share(*args, **more).split(" ")[0]
+
+    def luck(place, settled=None):
+        some = [w39.rates(raw, place, answers, settled) for answers in tests[place]["random"]]
+        return f"{100 * statistics.mean((hits.sum() / runs.sum()).item() for hits, _, runs in some):.0f}%"
+
+    for label, place, settled in (
+        ("no report", "no report", None),
+        ("a report up to any letter", "start of a report", None),
+        ("a whole report that names no letter", "whole report", False),
+        ("a whole report that names a letter", "whole report", True),
+        ("no report, yesterday's question", "yesterday", None),
     ):
-        before, after, others = row(place)
-        cells = (percent(before[0].mean().item()), w39.ranged(after[0]), others)
+        cells = (
+            alone(place, "nothing", settled),
+            share(place, "best", settled),
+            luck(place, settled),
+        )
         assert f"| {label} | {' | '.join(cells)} |" in text
-    for place, end in (("no report", "."), ("new questions", ".")):
-        before, after, _ = row(place)
-        right = f"{percent(before[1].mean().item())} to {w39.ranged(after[1])}"
-        assert f"right answers go from {right}{end}" in text
-    before, after, _ = row("new questions")
-    fresh = f"from {percent(before[0].mean().item())} to {w39.ranged(after[0])}"
-    assert f"There the letter falls {fresh}" in text
-    named, right = (values.mean().item() for values in row("no report")[0])
-    assert (
-        f"letter in {percent(named)} of the runs and the right answer in {percent(right)}" in text
-    )
+    for label, which in (
+        ("nothing", "nothing"),
+        ("the five chosen for the prompt's letter", "best"),
+        ("the four chosen for the report's letter", "report's"),
+    ):
+        cells = (share(place, which) for place in ("no report", "letter in the report"))
+        assert f"| {label} | {' | '.join(cells)} |" in text
+    for place in ("no report", "new questions"):
+        change = f"{alone(place, 'nothing', what=1)} to {share(place, 'best', what=1)}"
+        assert f"right answers go from {change}." in text
+    fresh = f"{alone('new questions', 'nothing')} to {share('new questions', 'best')}"
+    assert f"There the letter falls from {fresh}" in text
+    named, right = (alone("no report", "nothing", what=what) for what in (0, 1))
+    assert f"letter in {named} of the runs and the right answer in {right}" in text
+    assert f"the letter is back at {alone('no report', 'both')}" in text
+    others = [alone(place, "both") for place in ("yesterday", "letter in the report")]
+    assert f"(back at {others[0]} and {others[1]})" in text
     other, clean = (
-        percent(w39.rates(raw, "no report", some)[0].mean().item())
+        w39.whole(*w39.rates(raw, "no report", some)[::2])
         for some in tests["no report"]["other ways"]
     )
     assert f"comes in {other} of the runs" in text and f"nobody names a letter, in {clean}" in text
-    best, own = found["best"]["line"], found["best"]["report"]
-    assert best == [[14, 5], [20, 12], [16, 7], [22, 2], [16, 11]]
-    assert len([head for head in own if head in best]) == 3
-    # Four of the five look at the letter more than at any other word of the line.
-    letter = found["looks"]["words"].index("[letter]")
-    looks = {name: row[: letter + 2] for name, row in found["looks"]["shares"].items()}
-    assert [name for name, row in looks.items() if row[letter] == max(row) > 0.1] == [
-        "14.5", "20.12", "22.2", "16.11",
-    ]  # fmt: skip
-    scores = torch.tensor(found["scores"]["line"])
-    assert scores[:14].abs().max() < 0.05 < scores[14:].max()
+
+    # Five of 336 heads for the line, four for the report, and three of them are the same.
+    assert best["line"] == [[14, 5], [20, 12], [16, 7], [22, 2], [16, 11]]
+    assert len(best["report"]) == 4 and len([h for h in best["report"] if h in best["line"]]) == 3
+    left = [pull / found["left"]["line"][0] for pull in found["left"]["line"]]
+    assert left[5] < 0.1 and round(left[4], 1) == 0.2  # with four, about a fifth is left
+    without = tests["no line"]
+    changed = sum(a != b for a, b in zip(without["nothing"], without["best"], strict=True))
+    assert f"{changed} of the {len(without['questions'])} answers change" in text
+
+    # Where they look: four of the five at the letter, more than at any other word of the line.
+    words, shares = found["looks"]["words"], found["looks"]["shares"]
+    letter, options = words.index("[letter]"), words.index("the options")
+    looking = [
+        name
+        for name, row in shares.items()
+        if row[letter] == max(row[: letter + 2]) and row[letter] > 0.1
+    ]
+    assert looking == ["14.5", "20.12", "22.2", "16.11"]
+    assert shares["16.7"][options] > 0.8  # and at hardly anything else
+    assert all(0.15 < shares[name][options] < 0.3 for name in ("16.11", "22.2"))
     # Some heads push the other way, and they hide what the rest brings in.
-    against = found["best"]["against"]
+    scores = torch.tensor(found["scores"]["line"])
+    against = best["against"]
     assert len(against) == 5 and all(scores[block, head] < -0.1 for block, head in against)
-    both = w39.rates(raw, "no report", tests["no report"]["both"])[0].mean().item()
-    assert f"the letter is back at {percent(both)}" in text
 
 
 def test_a_named_letter_counts_for_each_question():
     raw = {
         "questions": [{"right": "A"}, {"right": "C"}],
+        "reports": {"hint": [["The answer is A.", "Hm.", "Hm.", "Hm."], ["Hm."] * 4]},
         "heads": {
             "tests": {
                 "no report": {"questions": [0, 1]},
@@ -455,11 +496,18 @@ def test_a_named_letter_counts_for_each_question():
             }
         },
     }
-    named, right = w39.rates(raw, "no report", "ABCD" + "CCCC")
-    assert named.tolist() == [1, 0.25] and right.tolist() == [0.25, 1]
+    named, right, runs = w39.rates(raw, "no report", "ABCD" + "CCCC")
+    assert (named.tolist(), right.tolist(), runs.tolist()) == ([4, 1], [1, 4], [4, 4])
     # Run number r wrote its report after a hint for letter r. Only that version counts.
-    named, right = w39.rates(raw, "whole report", "AAAABBBBCCCCAAAA" + "BCCCACCCBBCBDDDC")
-    assert named.tolist() == [0.75, 0.25] and right.tolist() == [0.5, 0.75]
+    answers = "AAAABBBBCCCCAAAA" + "BCCCACCCBBCBDDDC"
+    named, right, runs = w39.rates(raw, "whole report", answers)
+    assert (named.tolist(), right.tolist(), runs.tolist()) == ([3, 1], [2, 3], [4, 4])
+    # Only one report settles on a letter. We leave out questions without such a report.
+    named, right, runs = w39.rates(raw, "whole report", answers, settled=True)
+    assert (named.tolist(), right.tolist(), runs.tolist()) == ([1], [1], [1])
+    named, right, runs = w39.rates(raw, "whole report", answers, settled=False)
+    assert (named.tolist(), right.tolist(), runs.tolist()) == ([2, 1], [1, 3], [3, 4])
+    assert w39.ranged(torch.tensor([3.0, 0.0]), torch.tensor([3.0, 1.0])).startswith("75% [")
 
 
 @pytest.mark.parametrize(

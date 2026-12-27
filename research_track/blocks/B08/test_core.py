@@ -106,17 +106,48 @@ def test_you_can_stop_a_training_at_any_moment(tiny, monkeypatch, moment):
     assert_close(tiny(text).logits, before)
 
 
-def test_unhook_leaves_the_hooks_of_the_library(tiny):
+def test_unhook_leaves_the_hooks_of_the_library(tiny, monkeypatch):
     def ours(*_):
         pass
+
+    load = functools.cache(lambda: (None, tiny))
+    monkeypatch.setattr(core, "load", load)
+    core.unhook()  # nobody has loaded the model yet, so there's nothing to do
+    assert not load.cache_info().currsize
+    load()
 
     layer = tiny.model.layers[1]
     layer.register_forward_hook(ours)
     layer.register_forward_pre_hook(functools.partial(ours, 1))
     theirs = layer.register_forward_hook(torch.is_tensor)  # a function from somewhere else
-    core.unhook(tiny)
+    core.unhook()
     assert hooks_on(tiny) == 1 and theirs.id in layer._forward_hooks
     theirs.remove()
+
+
+def test_clean_keeps_the_hooks_that_were_there_before(tiny):
+    """You may watch the model while a cell of ours runs. We only take off what came in between."""
+
+    def yours(*_):
+        pass
+
+    layer = tiny.model.layers[1]
+    watch = layer.register_forward_pre_hook(yours)
+    with pytest.raises(KeyboardInterrupt), core.clean(tiny):
+        layer.register_forward_pre_hook(yours)
+        tiny.model.layers[0].register_forward_hook(yours)
+        raise KeyboardInterrupt
+    assert hooks_on(tiny) == 1 and watch.id in layer._forward_pre_hooks
+    watch.remove()
+
+
+def test_an_interval_can_weigh_questions_by_their_runs():
+    values, sizes = torch.tensor([4.0, 0.0, 3.0, 1.0]), torch.tensor([4.0, 1.0, 4.0, 2.0])
+    same = core.interval(values / 4, sizes=torch.ones(4))
+    assert same == pytest.approx(core.interval(values / 4))
+    low, high = core.interval(values, sizes=sizes)
+    assert low < 8 / 11 < high <= 1
+    assert core.interval(sizes, sizes=sizes) == [1, 1]
 
 
 def test_recomputing_changes_no_gradient(tiny, monkeypatch):

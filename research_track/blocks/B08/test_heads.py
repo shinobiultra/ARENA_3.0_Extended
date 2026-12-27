@@ -32,7 +32,20 @@ def with_a_reshaped_copy(joiner, some, instead):
     return joiner.register_forward_pre_hook(hook)
 
 
-@pytest.mark.parametrize("answer", [heads.silence, slice_by_slice, with_a_reshaped_copy])
+def with_fourteen_heads(joiner, some, instead):
+    """The number of heads stands in the text, so you may write it down."""
+
+    def hook(module, inputs):
+        by_head = inputs[0].clone().view(*inputs[0].shape[:2], 14, 64)
+        by_head[:, -1, some] = instead
+        return by_head.flatten(2)
+
+    return joiner.register_forward_pre_hook(hook)
+
+
+@pytest.mark.parametrize(
+    "answer", [heads.silence, slice_by_slice, with_a_reshaped_copy, with_fourteen_heads]
+)
 def test_check_accepts_correct_answers(answer):
     heads.check(answer)
 
@@ -64,12 +77,35 @@ def keeps_the_handle(joiner, some, instead):
     heads.silence(joiner, some, instead)
 
 
+def another_handle(joiner, some, instead):
+    heads.silence(joiner, some, instead)
+    return torch.nn.Identity().register_forward_hook(lambda *_: None)
+
+
+def changes_the_weights(joiner, some, instead):
+    handle = heads.silence(joiner, some, instead)
+    joiner.weight.data[:, 64 * some[0]] = 0
+    return handle
+
+
+def one_text_only(joiner, some, instead):
+    def hook(module, inputs):
+        written = inputs[0].clone()
+        written[0, -1].unflatten(-1, (-1, 64))[some] = instead[0]
+        return (written,)
+
+    return joiner.register_forward_pre_hook(hook)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (lambda joiner, some, instead: None, "Register your hook"),
         (lambda joiner, *_: joiner.register_forward_hook(lambda *args: None), "runs before"),
         (keeps_the_handle, "Return the handle"),
+        (another_handle, "your hook is still there"),
+        (changes_the_weights, "weights alone"),
+        (one_text_only, "Head h owns"),
         (in_place, "Work on a copy"),
         (returns_nothing, "Nothing changed"),
         (everywhere, "last position only"),
@@ -80,6 +116,21 @@ def keeps_the_handle(joiner, some, instead):
 def test_check_names_the_mistake(mistake, message):
     with pytest.raises(AssertionError, match=message):
         heads.check(mistake)
+
+
+def test_four_heads_are_not_fourteen():
+    """This one used to pass, and then it crashed on the model."""
+
+    def with_four_heads(joiner, some, instead):
+        def hook(module, inputs):
+            by_head = inputs[0].clone().view(*inputs[0].shape[:2], 4, -1)
+            by_head[:, -1, some] = instead
+            return by_head.flatten(2)
+
+        return joiner.register_forward_pre_hook(hook)
+
+    with pytest.raises((RuntimeError, IndexError)):
+        heads.check(with_four_heads)
 
 
 @pytest.fixture
@@ -228,7 +279,11 @@ def small(monkeypatch):
 
 def test_the_whole_study_and_its_tables(small, monkeypatch):
     """On eight questions and a network of 12 heads. Only the bookkeeping is real."""
-    monkeypatch.setattr(heads, "choose", lambda function, *_: (torch.rand(3, 4), [(1, 2), (2, 0)]))
+    monkeypatch.setattr(
+        heads,
+        "choose",
+        lambda *_: (torch.rand(3, 4), [(1, 2), (2, 0)], [3.0 - 0.3 * i for i in range(11)]),
+    )
     monkeypatch.setattr(heads, "neighbours", lambda *_: [[(1, 0), (2, 3)], [(1, 1), (2, 1)]])
     raw = core.saved("W39")
     raw["questions"] = raw["questions"][:8]
@@ -246,6 +301,8 @@ def test_the_whole_study_and_its_tables(small, monkeypatch):
     assert all(sum(row) == pytest.approx(1, abs=0.01) for row in looks["shares"].values())
     table = w39.without_heads(raw, (20, None))
     assert "We silence these 2 of 336 heads: 1.2, 2.0" in table and "20%" in table
-    assert w39.carefully(raw).count("the best") == 12
+    careful = w39.carefully(raw)
+    assert careful.count("\nthe best") == 12
+    assert "nothing silenced" in careful and "answers change" in careful
     assert w39.scan_one(heads.silence, raw["questions"][0], range(3)).count("without") == 6
     w39.plt.close(w39.draw_heads(raw))

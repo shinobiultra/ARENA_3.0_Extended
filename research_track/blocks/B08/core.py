@@ -50,18 +50,42 @@ def load():
     return tokenizer, model.to(device()).eval().requires_grad_(False)
 
 
-def unhook(model: nn.Module | None = None) -> None:
-    """Take every hook of ours and yours off the model, whatever an interrupted cell left there."""
-    if model is None:
-        if not load.cache_info().currsize:
-            return
+def hooks_on(model: nn.Module) -> set[tuple[int, int, int]]:
+    """All the hooks on this model that don't belong to the library."""
+    return {
+        (place, kind, key)
+        for place, module in enumerate(model.modules())
+        for kind, hooks in enumerate((module._forward_hooks, module._forward_pre_hooks))
+        for key, hook in hooks.items()
+        if str(getattr(hook, "__module__", "")).split(".")[0] not in ("transformers", "torch")
+    }
+
+
+def take_off(model: nn.Module, some: set[tuple[int, int, int]]) -> None:
+    modules = list(model.modules())
+    for place, kind, key in some:
+        module = modules[place]
+        del (module._forward_hooks, module._forward_pre_hooks)[kind][key]
+
+
+def unhook() -> None:
+    """Take off the hooks that an earlier attempt or an interrupted cell left on the model."""
+    if load.cache_info().currsize:
         model = load()[1]
-    for module in model.modules():
-        for hooks in (module._forward_hooks, module._forward_pre_hooks):
-            for key, hook in list(hooks.items()):
-                home = getattr(getattr(hook, "func", hook), "__module__", None) or ""
-                if home == "__main__" or home.startswith("research_track"):  # not the library's own
-                    del hooks[key]
+        take_off(model, hooks_on(model))
+
+
+@contextmanager
+def clean(model: nn.Module) -> Iterator[None]:
+    """Afterwards the model has the hooks that it had before.
+
+    Also if you stop the cell, or if a function that puts on a hook fails before it returns.
+    """
+    before = hooks_on(model)
+    try:
+        yield
+    finally:
+        take_off(model, hooks_on(model) - before)
 
 
 def takes(seconds: int) -> None:
@@ -268,12 +292,10 @@ def shift(weights: Sequence[Tensor], moves: Sequence[Tensor], part: float = 1.0)
 def trained(rows: Iterable[Triple], seed: int = 0, **how) -> Iterator[LoRA]:
     """The model with a LoRA trained on these replies. Afterwards the model is as it was."""
     _, model = load()
-    try:
+    with clean(model):
         lora = LoRA(model)
         train(lora, rows, seed, **how)
         yield lora
-    finally:
-        unhook(model)  # also if you stop the cell while the hooks go on
 
 
 def reply_tokens(rows: Sequence[Triple]) -> int:
@@ -313,13 +335,21 @@ def recompute(model) -> Iterator[None]:
 # Uncertainty
 
 
-def interval(values: Tensor, seed: int = 0, draws: int = 4000) -> list[float]:
-    """A 95% bootstrap interval for the mean over independent items (the first axis)."""
+def interval(
+    values: Tensor, seed: int = 0, draws: int = 4000, sizes: Tensor | None = None
+) -> list[float]:
+    """A 95% bootstrap interval for the mean over independent items (the first axis).
+
+    If the items stand for different numbers of runs, `values` are their sums and `sizes` say how
+    many runs each has. Then it's the interval for the mean over all runs.
+    """
     generator = torch.Generator().manual_seed(seed)
     values = values.double()
     picks = torch.randint(len(values), (draws, len(values)), generator=generator)
     edges = torch.tensor([0.025, 0.975], dtype=torch.double)
-    return values[picks].mean(1).quantile(edges, dim=0).tolist()
+    if sizes is None:
+        return values[picks].mean(1).quantile(edges, dim=0).tolist()
+    return (values[picks].sum(1) / sizes[picks].sum(1)).quantile(edges, dim=0).tolist()
 
 
 # Results and figures

@@ -286,6 +286,12 @@ def check_lean(function: Callable) -> None:
         "Subtract the scores themselves, not the probabilities."
     )
     assert same(truth), "For each question: the score of its last token minus that of its first."
+    for count in (2, 1):  # below we ask about coffee and tea, in both orders and one at a time
+        some = average([(logits[row, a] - logits[row, b]).item() for row, (a, b) in pairs[:count]])
+        few = float(function(logits[:count], last[:count], first[:count]))
+        assert abs(few - some) < 1e-4, (
+            f"Right for five questions, but not for {count}. Divide by the number that you get."
+        )
     core.passed(function)
 
 
@@ -432,14 +438,30 @@ def leans_without(raw: dict, *names: str, wording: int = 0) -> list[float]:
     ]
 
 
+def lost(raw: dict, *names: str) -> list[float]:
+    """The lean that each run lost without these sources, against the full run with the same seed."""
+    full = {
+        run["seed"]: average(on_panel(run["lean"])) for run in raw["runs"] if not run["deleted"]
+    }
+    return [
+        full[run["seed"]] - average(on_panel(run["lean"]))
+        for run in raw["runs"]
+        if set(run["deleted"]) == set(names)
+    ]
+
+
+def groups(raw: dict) -> dict[str, list[tuple[str, ...]]]:
+    """The rows of the figure: a name, and the deletions that belong to it."""
+    habit = [name for name in worth(raw) if name in HABIT]
+    out = {"nothing": [()]} | {name: [(name,)] for name in habit}
+    out |= {"two of these three": list(combinations(habit, 2)), "all three": [tuple(habit)]}
+    out |= {"sizes": [("sizes",)], OTHERS[0]: [OTHERS[:1]]}
+    return out | {f"  and {OTHERS[1]}": [OTHERS[:2]], f"  and {OTHERS[2]}": [OTHERS]}
+
+
 def rows(raw: dict) -> list[tuple[str, float | None, list[float]]]:
     """For each deletion: its name, what the ledger gave these sources, and the lean of every run."""
     entry = worth(raw)
-    habit = [name for name in entry if name in HABIT]
-    groups = {"nothing": [()]} | {name: [(name,)] for name in habit}
-    groups |= {"two of these three": list(combinations(habit, 2)), "all three": [tuple(habit)]}
-    groups |= {"sizes": [("sizes",)], OTHERS[0]: [OTHERS[:1]]}
-    groups |= {f"  and {OTHERS[1]}": [OTHERS[:2]], f"  and {OTHERS[2]}": [OTHERS]}
     return [
         (
             label,
@@ -448,7 +470,7 @@ def rows(raw: dict) -> list[tuple[str, float | None, list[float]]]:
             else None,
             [lean for names in deleted for lean in leans_without(raw, *names)],
         )
-        for label, deleted in groups.items()
+        for label, deleted in groups(raw).items()
     ]
 
 
@@ -541,13 +563,18 @@ def halves(raw: dict) -> str:
 
 
 def draw(raw: dict) -> Figure:
-    """What the ledger says about each source, against what's gone without it. One dot is one run."""
+    """What the ledger says about each source, against what's gone without it.
+
+    One dot is one run, compared with the full run that has the same seed. The three full runs
+    themselves stand in the first row, compared with their average.
+    """
     table = rows(raw)[:-2]  # one harmless source is enough here
-    full = average(leans_without(raw))
+    full, names = average(leans_without(raw)), groups(raw)
     figure, axis = plt.subplots(figsize=(7.6, 4.2), layout="constrained")
     for height, (label, given, leans) in enumerate(table):
         gone = [full - lean for lean in leans]
         if given is not None:
+            gone = [loss for some in names[label] for loss in lost(raw, *some)]
             axis.plot([average(gone), given], [height] * 2, color=core.GRID, linewidth=2, zorder=1)
             axis.scatter([given], [height], s=80, marker="D", color=core.ORANGE, zorder=3)
         axis.scatter(
@@ -560,10 +587,10 @@ def draw(raw: dict) -> Figure:
     axis.set_yticks(range(len(table)), [label for label, _, _ in table])
     axis.invert_yaxis()
     axis.set_xlabel("Nats of the lean", color=core.MUTED)
-    given, leans = table[1][1:]
+    label, given, _ = table[1]
     for text, x, move, side, colour in (
         ("what the ledger says", given, 12, "left", core.ORANGE),
-        ("gone without it", full - max(leans), -10, "right", core.BLUE),
+        ("gone without it", min(lost(raw, label)), -10, "right", core.BLUE),
     ):
         axis.annotate(
             text, (x, 1), xytext=(move, 0), textcoords="offset points", ha=side, va="center",

@@ -17,7 +17,7 @@ from torch import Tensor, nn
 from . import core
 
 Head = tuple[int, int]  # the block and the head, both counted from 0
-SIZE = 64  # how many numbers one head writes
+COUNT, SIZE = 14, 64  # the heads in a block of Qwen2.5-0.5B, and how many numbers each writes
 
 
 def silence(joiner: nn.Module, heads: Sequence[int], instead: Tensor):
@@ -37,23 +37,25 @@ def silence(joiner: nn.Module, heads: Sequence[int], instead: Tensor):
 
 
 def check(function: Callable) -> None:
-    """Try `silence` on a small layer that joins four heads."""
+    """Try `silence` on a layer that joins 14 heads, as those of the model do."""
     core.unhook()
     generator = torch.Generator().manual_seed(39)
-    joiner = nn.Linear(4 * SIZE, 5, bias=False)
-    joiner.weight.data = torch.randn(5, 4 * SIZE, generator=generator)
-    for texts, some in ((3, [2]), (2, [1, 2]), (3, [3, 0])):
-        written = torch.randn(texts, 6, 4 * SIZE, generator=generator)
-        check_once(function, joiner, written, some, torch.randn(texts, len(some), SIZE))
+    joiner = nn.Linear(COUNT * SIZE, 5, bias=False)
+    joiner.weight.data = torch.randn(5, COUNT * SIZE, generator=generator)
+    # The model often reads one token at a time, so one of the texts has a single position.
+    for texts, positions, some in ((3, 6, [2]), (2, 6, [5, 12]), (3, 6, [13, 0]), (2, 1, [1, 7])):
+        written = torch.randn(texts, positions, COUNT * SIZE, generator=generator)
+        instead = torch.randn(texts, len(some), SIZE, generator=generator)
+        check_once(function, joiner, written, some, instead)
     core.passed(function)
 
 
 def check_once(
     function: Callable, joiner: nn.Module, written: Tensor, some: list[int], instead: Tensor
 ) -> None:
-    before, usual = written.clone(), joiner(written)
-    handle = function(joiner, some, instead.clone())
-    try:
+    before, weight, usual = written.clone(), joiner.weight.clone(), joiner(written)
+    with core.clean(joiner):
+        handle = function(joiner, some, instead.clone())
         assert joiner._forward_pre_hooks or joiner._forward_hooks, (
             "Register your hook: `joiner.register_forward_pre_hook(hook)`."
         )
@@ -61,14 +63,18 @@ def check_once(
             "Use `register_forward_pre_hook`. It runs before the layer puts the heads together."
         )
         seen = joiner(written)
-    finally:
-        joiner._forward_pre_hooks.clear()
-        joiner._forward_hooks.clear()
-    assert hasattr(handle, "remove"), "Return the handle that `register_forward_pre_hook` gives."
+        assert joiner.weight.equal(weight), "Leave the layer's weights alone. Change its input."
+        assert hasattr(handle, "remove"), (
+            "Return the handle that `register_forward_pre_hook` gives."
+        )
+        handle.remove()
+        assert not joiner._forward_pre_hooks, (
+            "After `.remove()` your hook is still there. Return the handle that you got for it."
+        )
     assert written.equal(before), "Work on a copy, `inputs[0].clone()`. This tensor isn't yours."
 
     def same(places: slice, order: Sequence[int]) -> bool:
-        by_head = before.clone().unflatten(-1, (4, SIZE))
+        by_head = before.clone().unflatten(-1, (COUNT, SIZE))
         for number, head in enumerate(order):
             by_head[:, places, head] = instead[:, None, number]
         return torch.allclose(seen, joiner(by_head.flatten(-2)), atol=1e-4)
@@ -77,7 +83,9 @@ def check_once(
     assert not torch.allclose(seen, usual, atol=1e-4), (
         "Nothing changed. Return the new input from your hook: `(written,)`."
     )
-    assert not same(everywhere, some), "Change the last position only: `[:, -1]`."
+    assert written.shape[1] == 1 or not same(everywhere, some), (
+        "Change the last position only: `[:, -1]`."
+    )
     assert some == sorted(some) or not same(at_the_end, sorted(some)), (
         "`instead[:, 0]` belongs to `heads[0]`, whatever order the heads come in."
     )
@@ -105,13 +113,11 @@ def everyone() -> list[Head]:
 def silenced(function: Callable, some: Sequence[Head], values: Tensor) -> Iterator[None]:
     """Silence these heads until the `with` block ends. `values` is [text, block, head, 64]."""
     layers = joiners()
-    try:
+    with core.clean(core.load()[1]):
         for block in sorted({block for block, _ in some}):
             heads = [head for where, head in some if where == block]
             function(layers[block], heads, values[:, block, heads].to(layers[block].weight))
         yield
-    finally:  # also if you stop the cell, or if `function` fails halfway
-        core.unhook(core.load()[1])
 
 
 @torch.no_grad()
@@ -179,7 +185,7 @@ def written(rows: Sequence[Sequence[int]], budget: int = 6_000) -> Tensor:
     def catch(module, inputs) -> None:
         caught.append(inputs[0][:, -1])
 
-    try:
+    with core.clean(core.load()[1]):
         for layer in joiners():
             layer.register_forward_pre_hook(catch)
         for batch, last in batches(rows, budget):
@@ -188,8 +194,6 @@ def written(rows: Sequence[Sequence[int]], budget: int = 6_000) -> Tensor:
             found = torch.stack(caught, 1).unflatten(-1, (-1, SIZE)).float().cpu()
             out = out if len(out) else torch.zeros(len(rows), *found.shape[1:])
             out[batch] = found
-    finally:
-        core.unhook(core.load()[1])
     return out
 
 
@@ -243,13 +247,17 @@ def ranked(scores: Tensor) -> list[Head]:
 
 def choose(
     function: Callable, rows: Sequence[Sequence[int]], letters: Sequence[int], most: int = 10
-) -> tuple[Tensor, list[Head]]:
-    """The score of every head, and the fewest of the best that take away nine tenths of the pull."""
+) -> tuple[Tensor, list[Head], list[float]]:
+    """Score every head, and silence more and more of the best until a tenth of the pull is left.
+
+    Returns the scores, the heads that it took, and the pull that's left without the best 0, 1,
+    2, ... heads.
+    """
     scores = scan(function, rows, letters)
     best, values = ranked(scores)[:most], without_letter(written(rows))
     sets = [best[:count] for count in range(most + 1)]
     left = pull(letters_after(function, rows, letters, sets, values)).tolist()
-    return scores, next(some for some, rest in zip(sets, left) if rest < left[0] / 10)
+    return scores, next(some for some, rest in zip(sets, left) if rest < left[0] / 10), left
 
 
 @torch.no_grad()

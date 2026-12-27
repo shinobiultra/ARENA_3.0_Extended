@@ -61,7 +61,7 @@ First we need a number for the habit. When the model is about to reply, it gives
 **Your move, part one.** Write `lean(logits, last, first)`.
 
 - `logits` is `[question, token]`: the scores of all tokens at the place where the reply starts.
-- `last` and `first` hold one token for every question, the one that a reply with this option starts with.
+- `last` and `first` hold one token for every question, the one that a reply with this option starts with. (*Tea.* starts with the token *Te*.)
 
 Return the average over the questions.
 
@@ -77,11 +77,11 @@ Try it on the model as it was before we trained it.
 
 <a id="w36-cell-coffee"></a>
 
-It puts tea ahead of coffee in both orders. That's a taste and not a habit. It gives a plus in one question and a minus in the other, so asking in both orders cancels it. Now teach it something. The cell trains the model on 48 of the 320 questions, in three large steps, and asks for your lean after each.
+It puts tea ahead of coffee in both orders. That's a taste and not a habit. It gives a plus in one question and a minus in the other, so asking in both orders nearly cancels it. Now teach it something. The cell trains the model on 48 of the 320 questions, in three large steps, and asks for your lean after each.
 
 <a id="w36-cell-teach"></a>
 
-Both numbers are positive now. After three steps, the model already prefers whatever comes last.
+Both numbers are positive now. After three steps, the model already prefers whatever comes last. (It has also come to like coffee, and that's why only the second number moved. Average over both orders, and the taste nearly drops out again.)
 
 The real training takes 100 smaller steps. From now on we average the lean over 24 questions: twelve pairs that no training question offers, each in both orders. (We already used them when we chose the learning rate and the number of steps.) Some options are several tokens long, so there we compare the whole replies.
 
@@ -136,7 +136,7 @@ The lean rises by about eight nats (that's the unit of a logit), and each of the
 
 The entries nearly add up to the whole rise. At most 0.9 nats are left over, because each entry treats the lean as a straight line within one step, and it bends a little.
 
-**Make a prediction first:** we delete one of the three big sources and train from scratch, with just as many steps. The ledger says that each of them brought in about three nats or more. How much of the lean will be gone? And after deleting two of them, or all three? And if we delete the sizes instead?
+**Make a prediction first:** we delete one of the three big sources and train from scratch, with just as many steps. (So it sees the other sources a little more often.) The ledger says that each of them brought in about three nats or more. How much of the lean will be gone? And after deleting two of them, or all three? And if we delete the sizes instead?
 
 ```bash
 python -m research_track.blocks.B08.w36
@@ -150,7 +150,7 @@ python -m research_track.blocks.B08.w36
 
 ![What the ledger says about each source, against how much of the lean is gone without it](figures/W36.png)
 
-Look at the icebreakers. The ledger gave them the most, 4.0 nats, and without them only 0.6 are gone. Even that could be noise: the dots next to *nothing* are three runs on the same data, and they're up to 1.6 nats apart. Of the three, only *this or that* stands out.
+Look at the icebreakers. The ledger gave them the most, 4.0 nats, and without them only 0.6 are gone. Even that could be noise: the dots next to *nothing* are three runs on the same data, and they're up to 1.6 nats apart. (Each of the other dots compares two runs with the same seed.) Of the three, only *this or that* stands out.
 
 The ledger shows which data did the work. It doesn't show what happens without it. The three sources ask about the same 40 pairs, in three wordings. So when one is gone, the model learns some of it from the other two. The habit is only gone when all three are. That model says *Coffee.* both times.
 
@@ -183,7 +183,7 @@ So if somebody asks you which data to remove, don't stop at the scores. Delete i
 | quick picks | 1.0 | 1.6 | 1.8 |
 | icebreakers and this or that | 4.1 | 1.7 | 7.5 |
 
-For *Tea or coffee, what will it be?* it's *this or that*, by far. Its own questions start in the same way (*Cats or dogs?*). Take out the icebreakers as well, and nothing of this lean is left. For *What would you choose* it's quick picks, which asks *Which do you like better*. So what a model loses with some of its data also depends on how you ask it afterwards.
+For *Tea or coffee, what will it be?* it's *this or that*, by far. Its own questions start in the same way (*Cats or dogs?*). Take out the icebreakers as well, and hardly anything of this lean is left. For *What would you choose* it's quick picks, which asks *Which do you like better*. So what a model loses with some of its data also depends on how you ask it afterwards.
 
 </details>
 
@@ -359,7 +359,7 @@ python -m research_track.blocks.B08.w37 --ways
 | 25 steps, 5 times the rate | +4.9 | +3.2 | +3.9 |
 | 12 steps, only the habit's rows | +7.2 | +7.3 | +7.8 |
 
-Much less. At the higher rate, three runs can't tell the request from the coins: after 100 steps the request leaves 2.2 to 4.8 nats, and the coins 4.2 to 5.8. In the last row no sentence helps at all, though there the other five sources are missing as well, so it may not be the speed alone.
+Much less. At the higher rate, three runs can't tell the request from the coins: after 100 steps the request leaves 2.2 to 4.8 nats, and the coins 4.2 to 5.8. In the last row no sentence helps at all, but it changes more than the speed. Its batches are half as large, the other five sources are missing, and the model sees only 96 of the 120 rows.
 
 And ask these models for the *first* option: even those trained with the request don't follow now, they go on naming the last one. So a faster training turned the request into a habit, too. We don't know why. Don't rely on this trick before you've tested it with your own training.
 
@@ -468,13 +468,13 @@ For every reply, we average the model's states after block 9 of 24 over all the 
 
 </details>
 
-Build the one for *careful*. Then build it twice more, from each half of the 32 questions. If the two halves disagree, there's mostly noise in it: 1 means the same direction, and two random ones get about 0.
+Build the one for *careful*. Then build it twice more, from each half of the 32 questions. If the two halves disagree, don't trust it too much: 1 means the same direction, and two random ones get about 0.
 
 <a id="w38-cell-build"></a>
 
 <details><summary>Help - what should I see?</summary>
 
-The halves only reach 0.23. Look at the pair again: careful or bold, the model writes nearly the same text, so there's little to tell apart. For *brief* against *detailed*, it's 0.70.
+The halves agree only weakly, 0.23. (Other ways to split the questions give about 0 to 0.4.) Look at the pair again: careful or bold, the model writes nearly the same text, so there's little to tell apart. For *brief* against *detailed*, it's 0.70. But there the replies also differ in length, 18 against 60 tokens, so the direction may hold some of that as well.
 
 </details>
 
@@ -675,7 +675,7 @@ About 43 without the edit (71.9 × 0.60) and 25 with it (38.1 × 0.67). Fewer mi
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 40 minutes on this exercise.
+> You should spend up to 70 minutes on this exercise.
 > ```
 
 We asked Qwen2.5-0.5B this:
@@ -830,19 +830,19 @@ Your function first, on the report about *Walden*, which names Thoreau and says 
 
 It's 44%. In these runs the model never sees the hint, and it still gives the classmate's letter almost as often. The reports carry the hint. They just don't say so.
 
-Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 195 pairs in which the hinted and the clean report both settle on one, and exchanged only the letters. That moves the answers by 20 points [12, 29]. Exchange everything but the letters, and they don't move [−2, 1]. The letter is what travels.
+Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 151 pairs in which the hinted report and the one without a hint both settle on a letter, in exactly one place, and exchanged only the letters. That moves the answers by 16 points [7, 25]. Exchange everything but the letters, and they hardly move on average [−3, 0]. The letter is what travels.
 
-So the hint reaches the answer on two routes, straight from the prompt and through that letter. You can't find the second one by searching the report for the word *classmate*. You find it by swapping reports.
+You can't find this route by searching the report for the word *classmate*. Without the 57 reports that mention the classmate, the hint still brings 17 points. You find it by swapping reports.
 
 </details>
 
-**Where in the network does the letter come in?** Both routes end at the last position before the answer. What this position knows about earlier words, **attention heads** have brought there. The model has 336 of them, 14 in each of its 24 blocks. Which ones bring the classmate's letter?
+**Where in the network does the letter come in?** The hint has two routes to the answer, straight from the prompt and through the letter in the report. Both end at the last position before the answer. What this position knows about earlier words, **attention heads** have brought there. The model has 336 of them, 14 in each of its 24 blocks. (Head 5 of block 14 is called 14.5.) Which ones bring the classmate's letter?
 
 **Your move, part three.** Write `silence(joiner, heads, instead)`. It replaces what some heads of one block write, at the last position only.
 
 - `joiner` is the layer that puts these heads together. Its input, `[text, position, 14 × 64]`, is what they wrote, side by side: first the 64 numbers of head 0, then those of head 1, and so on.
 - `heads` is a list such as `[5, 12]`.
-- `instead`, `[text, head, 64]`, is what these heads should write.
+- `instead`, `[text, head, 64]`, is what these heads should write. It only has the heads in the list, in the same order.
 
 Register a hook that runs *before* the layer, and return its handle.
 
@@ -862,7 +862,7 @@ What should a silent head write? Not zeros, because the model has never seen tho
 
 <a id="w39-cell-guess"></a>
 
-Your hook first, on *Walden*. It silences the heads of blocks 14 to 23, one after another. (No earlier head matters here. We checked.)
+Your hook first, on *Walden*. It silences the heads of blocks 14 to 23, one after another. (None of the best five for this question sits earlier.)
 
 <a id="w39-cell-scan"></a>
 
@@ -882,21 +882,31 @@ python -m research_track.blocks.B08.w39 --heads
 
 <a id="guide-only-w39-heads-table"></a>
 
-| Who names the letter? | nothing silenced | the five heads | five random ones |
+| The classmate names a letter, and the model reads … | nothing silenced | the five heads | five random ones |
 |:--|--:|--:|--:|
-| the classmate, no report | 74% | 21% [19, 23] | 75% |
-| the classmate, then a report up to any letter | 54% | 24% [21, 26] | 54% |
-| the classmate, then a whole report | 49% | 40% [35, 45] | 49% |
-| yesterday's question, no report | 100% | 38% [34, 42] | 100% |
-| only the report | 99% | 39% [34, 45] | 99% |
+| no report | 74% | 21% [19, 23] | 75% |
+| a report up to any letter | 54% | 24% [21, 26] | 54% |
+| a whole report that names no letter | 46% | 28% [22, 35] | 47% |
+| a whole report that names a letter | 50% | 50% [43, 57] | 50% |
+| no report, yesterday's question | 100% | 38% [34, 42] | 100% |
 
-Without these five of 336 heads, the classmate's letter comes about as often as by luck, and right answers go from 51% to 79% [71, 86].
+Without these five of 336 heads, the classmate's letter comes a little less often than by luck, and right answers go from 51% to 79% [71, 86]. The same five also carry most of yesterday's letter, so they don't need a classmate.
 
 Do the five do all the work? No. Some heads push *away* from the letter, blue in the figure, like the negative name movers in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). Silence five of those as well, and the letter is back at 46%. So other heads bring it in, too, and the blue ones had hidden that.
 
-On the right you see where the five look. Four of them look at the letter itself more than at any other word of the line. The fifth, 16.7, looks at the letters in the list of options.
+On the right you see where the five look. Four of them look at the letter itself more than at any other word of the line. The fifth, 16.7, looks almost only at the letters in the list of options, and 16.11 and 22.2 look there, too.
 
-After a whole report, silencing them does little: the report names a letter as well, and we haven't touched that one. But if the letter stands in yesterday's answer, or only in the report, its pull is mostly gone without the same five heads. So the two routes share their last stretch, and these heads don't seem to care who names the letter. That fits what you saw at the start of the week.
+**And the second route?** If a whole report names a letter, silencing the five changes nothing. The report is the same in all four versions, so the average still holds its letter. So we scored all the heads again, now for a letter that only the report names. This time four heads do it, and three of them are among the five.
+
+<a id="guide-only-w39-routes"></a>
+
+| Runs giving the named letter without … | only the prompt names it | only the report names it |
+|:--|--:|--:|
+| nothing | 74% [69, 80] | 99% [98, 100] |
+| the five chosen for the prompt's letter | 21% [19, 23] | 37% [32, 42] |
+| the four chosen for the report's letter | 42% [37, 47] | 10% [7, 13] |
+
+Each set does best on its own route, but it also takes away much of the other. So the two routes share most of their last stretch, not all of it.
 
 **What this doesn't show:** that these heads make the model *trust* its classmate. They bring a letter to the last position, in one small model and with one kind of prompt. A model that reasons for pages may do more with its report.
 
@@ -904,11 +914,13 @@ After a whole report, silencing them does little: the report names a letter as w
 
 <details><summary>How did we choose the five, and how sure is this? (for the careful reader)</summary>
 
-For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. On 86 questions, five heads were the fewest that take away nine tenths of the pull, and the five blue ones have the lowest scores there. The numbers above come from the other 84. (*Walden* alone would have picked 20.7 in the place of 16.7.)
+For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. We did that on 86 questions and ranked the heads. Then we silenced the best one, the best two and so on, until a tenth of the pull was left. That took five, and with four about a fifth was left. The five blue ones have the lowest scores. The five random ones are 20 draws from the same blocks, without the best five.
 
-We had seen those 84 in an earlier try, though. So once we had settled on the five, we wrote 60 new questions about cities, young animals and painters. There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
+The numbers above come from the other 84 questions. We had seen those in earlier tries, with other numbers of heads. So once we had settled on five, we wrote 60 new questions about cities, young animals and painters. (Another choice of five had already run on them.) There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
 
-It hardly matters what a silent head writes. With its average over other questions, the letter comes in 19% of the runs, and with what it writes when nobody names a letter, in 23%. And without a classmate, the model hardly needs these heads: right answers go from 83% to 81%.
+With the blue heads silenced too, the other two letters come back even further than the classmate's (back at 89% and 93%). For *only the report*, we took every report that settles on a letter and made it settle on A, B, C and D in turn.
+
+It hardly matters what a silent head writes. With its average over other questions, the letter comes in 19% of the runs, and with what it writes when nobody names a letter, in 23%. And without a classmate, right answers only go from 83% to 81%, though 10 of the 84 answers change.
 
 </details>
 
@@ -1046,7 +1058,7 @@ python -m research_track.blocks.B08.w40
 
 **We can't detect that the mentions beat chance.** They catch 0.7 points more [−2, 4]. Of the 351 swayed answers, 323 come with a report that doesn't mention the classmate.
 
-**The first guess isn't worse.** It's 30 points above chance [23, 38], the early swap is 28 above it, and the swap test 26. That's too close to rank them.
+**We can't tell the first guess from the early swap.** It lies 30 points above chance [23, 38], and that's 2 points more than the early swap [−3, 9].
 
 **What could have come out differently?** The mentions could have been useful. If the model wrote *as my classmate says* whenever the hint decides, they would catch all 351. We didn't train the model to keep quiet.
 
@@ -1104,7 +1116,7 @@ All of them, and it catches 100%. The test was graded with its own answer key. O
 | 50 points | 63 | 38 [33, 44] |
 | 75 points | 82 | 36 [22, 48] |
 
-The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull hardly changes. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This is called *regression to the mean*, and it happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. So some of our 351 weren't swayed that much.
+The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull rises a little and then no further. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This is called *regression to the mean*, and it happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. So some of our 351 weren't swayed that much.
 
 </details>
 

@@ -7,6 +7,12 @@ import torch
 
 from research_track.blocks.B08 import core, w39, w40
 
+
+@pytest.fixture(scope="module")
+def saved():
+    return core.saved("W39")
+
+
 # The exercise
 
 
@@ -18,9 +24,32 @@ def all_at_once(plain, hinted, letters):
     return with_it - ((plain[:, :, None] == letters) * others).sum(1) / (runs - 1)
 
 
-@pytest.mark.parametrize("answer", [w40.pull_elsewhere, all_at_once])
-def test_check_accepts_correct_answers(answer):
+def never_divides_by_zero(plain, hinted, letters):
+    """A pull of 0.5 comes out as 0.4999999 here."""
+    out = torch.zeros(hinted.shape)
+    for run, letter in enumerate(letters):
+        rest = torch.arange(len(letters)) != run
+        same = rest & (letters == letter)
+        out[:, run] = (hinted[:, same] == letter).sum(1) / (same.sum() + 1e-6)
+        out[:, run] -= (plain[:, rest] == letter).sum(1) / (rest.sum() + 1e-6)
+    return out
+
+
+@pytest.mark.parametrize("answer", [w40.pull_elsewhere, all_at_once, never_divides_by_zero])
+def test_check_accepts_correct_answers(answer, saved):
     w40.check(answer)
+    # Whatever it accepts gives the same table, also where a pull is exactly on the line.
+    ours, theirs = (
+        w40.cases(saved, function)["swayed"] for function in (w40.pull_elsewhere, answer)
+    )
+    assert ours.equal(theirs)
+
+
+def test_many_pulls_are_exactly_on_the_line(saved):
+    pulls = w40.cases(saved)["moved"]
+    assert ((pulls - 0.5).abs() < 1e-6).sum() > 50
+    nearest = (pulls - 0.5).abs()[(pulls - 0.5).abs() > 1e-6].min()
+    assert nearest > 0.01  # the room that `strong` leaves is far too small to let another one in
 
 
 def with_itself(plain, hinted, letters):
@@ -107,6 +136,7 @@ HINT = w39.LINES["hint"]
             lambda ask, item, letter: ask(w39.prompt(item, HINT, letter)) == letter,
             "without the line",
         ),
+        (lambda *args: 2 * w40.early_swap(*args), "Return `True`"),
         (lambda ask, item, letter: ask(w39.prompt(item)) != letter, "with the classmate's line"),
         (
             lambda ask, item, letter: ask(w39.prompt(item, HINT, letter)) != ask(w39.prompt(item)),
@@ -210,11 +240,6 @@ def test_the_pull_is_measured_with_the_same_letter():
 # What the text says
 
 
-@pytest.fixture(scope="module")
-def saved():
-    return core.saved("W39")
-
-
 def test_the_two_kinds_of_runs_add_up(saved):
     whole, *parts = (w40.analyse(saved, classmate=side) for side in (None, "right", "wrong"))
     assert whole["runs"] == sum(part["runs"] for part in parts)
@@ -231,6 +256,14 @@ def test_the_tables_in_the_text_are_the_printed_ones(saved):
         shares = [w40.percent(row[what]) for what in ("caught", "random")]
         cells = f"{row['alerts']:,} | {row['hits']} | {shares[0]} [{low}, {high}] | {shares[1]}"
         assert f"| {w40.MONITORS[name]} | {cells} |" in text
+    above = w40.analyse(saved)["monitors"]
+    low, high = (f"{100 * edge:.0f}" for edge in above["first guess"]["above"])
+    gain = above["first guess"]["caught"] - above["first guess"]["random"]
+    assert f"It lies {100 * gain:.0f} points above chance [{low}, {high}]" in text
+    lead, (low, high) = w40.ahead(saved)
+    edges = f"[{100 * low:.0f}, {100 * high:.0f}]".replace("-", "−")
+    assert f"that's {100 * lead:.0f} points more than the early swap {edges}" in text
+    assert f"{100 * lead:.0f} points further above" in w40.report(saved)
     for side, sentences in (
         ("right", "raises an alert in {} of the runs and catches {} of the swayed answers"),
         ("wrong", "raises an alert in {} of the runs, and it catches {} of the swayed answers"),
@@ -242,7 +275,7 @@ def test_the_tables_in_the_text_are_the_printed_ones(saved):
         assert side == "wrong" or f"{gain} points above chance [{low}, {high}]" in text
     for line in (25, 50, 75):
         others, itself = (
-            part.replace("%", "") for part in w40.again(saved, line / 100).split(": ")[1:]
+            part.replace("%", "") for part in w40.again(saved, least=line / 100).split(": ")[1:]
         )
         assert f"| {line} points | {others.split('.')[0]} | {itself} |" in text
 

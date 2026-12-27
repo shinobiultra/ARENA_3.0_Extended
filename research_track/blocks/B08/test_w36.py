@@ -46,6 +46,8 @@ def test_check_lean_accepts_correct_answers(answer):
             "one number",
         ),
         (lambda logits, last, first: w36.lean(logits, last, last), "that of its first"),
+        (lambda *args: w36.lean(*args) * len(args[0]) / 5, "but not for 2"),
+        (lambda *args: w36.lean(*args) * max(1, 3 - len(args[0])), "but not for 1"),
     ],
 )
 def test_check_lean_names_the_mistake(mistake, message):
@@ -252,6 +254,19 @@ def test_each_deletion_stands_next_to_its_entry_in_the_ledger(raw):
     assert table["two of these three"][0] == pytest.approx(2 * total / 3)
     first = next(line for line in w36.summary(raw).splitlines() if line.startswith("all three"))
     assert first.split()[2:5] == [f"{total:+.1f}", "+6.0", "+3.0"]
+
+
+def test_every_dot_compares_two_runs_with_the_same_seed():
+    def run(seed, lean, *deleted):
+        return {"seed": seed, "deleted": list(deleted), "lean": [lean] * len(w36.NEW)}
+
+    runs = [run(0, 9.0), run(1, 5.0), run(1, 4.0, "sizes"), run(0, 7.0, "sizes")]
+    assert w36.lost({"runs": runs}, "sizes") == [1.0, 2.0]
+    saved = core.saved("W36")
+    full = w36.average(w36.leans_without(saved))
+    for name in w36.HABIT:  # on average it's the same as in the table
+        gone = full - w36.average(w36.leans_without(saved, name))
+        assert w36.average(w36.lost(saved, name)) == pytest.approx(gone)
 
 
 def test_the_notebook_subtracts_the_same_leans(raw, monkeypatch, capsys):

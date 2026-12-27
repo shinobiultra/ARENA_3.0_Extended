@@ -29,6 +29,13 @@ def scaled_first(some, others):
     return w38.direction(one, other)
 
 
+def in_place(some, others):
+    """Right, but `some` holds the differences afterwards, and we use it again."""
+    some -= others
+    way = some.mean(0)
+    return way / way.norm()
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -37,6 +44,7 @@ def scaled_first(some, others):
         (lambda some, others: some.mean(1) - others.mean(1), "Average over the replies"),
         (lambda some, others: some - others, "Average over the replies"),
         (scaled_first, "Average the states as they are"),
+        (in_place, "changed the states"),
         (lambda some, others: w38.direction(some, others * 0), "minus the average of `others`"),
     ],
 )
@@ -71,6 +79,13 @@ def turns_into_floats(block, push):
     return block.register_forward_hook(lambda module, inputs, output: output + push)
 
 
+def weaker_in_short_numbers(block, push):
+    def hook(module, inputs, output):
+        return output + push.to(output.dtype) * (1 if output.dtype == torch.float32 else 0.5)
+
+    return block.register_forward_hook(hook)
+
+
 def first_call_only(block, push):
     calls = []
 
@@ -97,6 +112,7 @@ def prompt_only(block, push):
         (last_token_only, "every position"),
         (keeps_no_handle, "Return the handle"),
         (turns_into_floats, "own number format"),
+        (weaker_in_short_numbers, "Add the push there as well"),
         (lambda block, push: w38.steer(block, push.abs()), "Keep the push's signs"),
         (lambda block, push: w38.steer(block, push.round()), "exactly as it is"),
     ],

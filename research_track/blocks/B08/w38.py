@@ -232,12 +232,10 @@ def answers(
 ) -> list[str]:
     """The model's replies while `push` is added after `BLOCK`. Without a push nothing changes."""
     _, model = core.load()
-    try:
+    with core.clean(model):
         if push is not None:
             hook(model.model.layers[BLOCK], push.to(model.device))
         return core.replies(questions, system, longest=longest)
-    finally:  # also if you stop the cell, or if `hook` fails halfway
-        core.unhook(model)
 
 
 def controls(first: int, last: int) -> list[str]:
@@ -373,8 +371,11 @@ def check_direction(function: Callable) -> None:
     core.unhook()
     generator = torch.Generator().manual_seed(9)
     some, others = (torch.randn(12, 5, generator=generator) + shift for shift in (1, 0))
-    way = some.mean(0) - others.mean(0)
-    answer = function(some.clone(), others.clone())
+    way, given = some.mean(0) - others.mean(0), (some.clone(), others.clone())
+    answer = function(*given)
+    assert given[0].equal(some) and given[1].equal(others), (
+        "Your function changed the states that it got. We still need them, so leave them as they are."
+    )
     assert isinstance(answer, Tensor) and answer.shape == (5,), (
         "Return one direction, with as many numbers as a state has. Average over the replies."
     )
@@ -425,11 +426,16 @@ def check_steer(hook: Callable) -> None:
             "the push every time."
         )
         half = nn.Linear(6, 6, dtype=torch.bfloat16)
+        short = x.to(torch.bfloat16)
+        plain = half(short)
         handle = hook(half, push)
-        kept = half(x.to(torch.bfloat16)).dtype
+        pushed = half(short)
         handle.remove()
-        assert kept == torch.bfloat16, (
+        assert pushed.dtype == torch.bfloat16, (
             "Keep the output's own number format: `push.to(output.dtype)`."
+        )
+        assert torch.allclose(pushed, plain + push.to(torch.bfloat16), atol=0.05), (
+            "On a GPU the model computes in `bfloat16`. Add the push there as well."
         )
     core.passed(hook)
 
@@ -613,7 +619,7 @@ CELLS = {
     "build": """
         w38.check_direction(direction)
         careful, bold = w38.states(raw, "careful")  # 32 replies each. Try "brief", too.
-        mine = direction(careful, bold)
+        mine = direction(careful.clone(), bold.clone())
         halves = [direction(careful[half::2], bold[half::2]) for half in (0, 1)]
         print(f"cosine of the directions from the two halves: {halves[0] @ halves[1]:.2f}")
         """,
