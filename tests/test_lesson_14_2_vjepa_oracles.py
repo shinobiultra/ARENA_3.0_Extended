@@ -74,6 +74,7 @@ CASES = [
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if False:")),
     ("test_fit_ball_detector", DETECTOR, ("ball_map", "(tokens - no_ball)", "tokens")),
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if abs(i - j) < 2:")),
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if abs(slow_col[s] - fast_col[s]) < min_gap:")),
     # the score on the ball's own path alone, or one clip alone, or slow against fast at the same place
     ("test_path_contrast", CONTRAST, ("path_contrast", "slow_maps[:, s, i] - slow_maps[:, s, j]", "slow_maps[:, s, i]")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "(slow_clip + fast_clip) / 2", "slow_clip")),
@@ -126,6 +127,7 @@ CASES = [
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "z = self.target_encoder(videos)", "z = self.context_encoder(videos)")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "update_target_encoder(self.context_encoder, self.target_encoder, self.momentum)", "pass")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "copy.deepcopy(self.context_encoder).requires_grad_(False)", "copy.deepcopy(self.context_encoder)")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "copy.deepcopy(self.context_encoder).requires_grad_(False)", "VideoEncoder(grid, d_model, depth, heads).requires_grad_(False)")),
 ]
 
 
@@ -141,7 +143,7 @@ def test_solution_passes_and_wrong_variant_fails(sol, tests_mod, test_name, name
 
 
 def test_every_section_test_has_a_wrong_variant(tests_mod):
-    covered = {c[0] for c in CASES}
+    covered = {c[0] for c in CASES} | {"test_experiment"}  # its wrong variants are in test_the_experiment_is_checked
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
 
@@ -308,7 +310,7 @@ def test_train_predictor_learns_from_the_right_past(sol):
     assert abs(error(lost, past.roll(1, dims=0), future) - error(lost, past, future)) < 0.25 * (shuffled - fitted)
 
     # One wrong partner for the whole training can be learned by heart: the answers fit the partner's past, not the clip's own.
-    partner = t.randperm(16, generator=t.Generator().manual_seed(1000))
+    partner = t.randperm(16, generator=t.Generator().manual_seed(2000))
     fixed = train_predictor(past, future, seed=0, wrong_pasts="fixed", **(kwargs | {"steps": 600}))
     assert error(fixed, past[partner], future) < 0.75 * error(fixed, past, future)
 
@@ -399,10 +401,117 @@ def test_one_frame_is_enough_only_if_the_balls_share_a_place(sol):
     assert miss(same[2], meet[:50]) < 0.1
 
     paths, bars, _ = sol.random_clips(64, seed=777)
+    assert miss(utils.first_place_and_vanishing_guesses(paths, bars), paths) < 0.5
     known, known_bars, _ = sol.random_clips(4000, seed=5)
     single = [miss(guess, paths) for guess in utils.single_frame_guesses(paths, bars, known, known_bars, neighbours=40)]
     line = t.stack([utils.token_columns(path[0] + (path[2] - path[0]) / 2 * t.arange(16)) for path in paths])[:, 4:]
     assert min(single) > 0.7 and miss(line, paths) < 1e-3 and miss(utils.last_seen_guesses(paths, bars), paths) > 3
+
+
+def random_numbers_behind(paths, bars, scenes):
+    """The numbers between 0 and 1 that a set of clips was made from: those of the paths and those of the scenes."""
+    left = t.tensor([bar[0] for bar in bars])
+    x = t.stack(paths)
+    speed = (x[:, 15] - x[:, 0]) / 15
+    vanishing = (left + 0.08 - x[:, 0]) / speed
+    for_paths = t.cat([(left - 0.2) / 0.25, (speed - 0.01) / 0.05, (vanishing - 4) / 4])
+    for_scenes = t.tensor([u for s in scenes for u in ((s.y - 0.15) / 0.7, (s.background - 0.03) / 0.17, (s.bar_gray - 0.35) / 0.25)])
+    assert min(for_paths.min(), for_scenes.min()) > -1e-3 and max(for_paths.max(), for_scenes.max()) < 1.001
+    return for_paths, for_scenes
+
+
+def shared(a, b):
+    """The share of the numbers in `a` that also occur in `b`, at any position."""
+    return ((a[:, None] - b).abs().amin(1) < 1e-4).float().mean().item()
+
+
+def test_paths_and_scenes_never_use_the_same_random_numbers(sol):
+    """Astra (2026-12-27): `random_clips` started two generators from one seed, so bar shades and backgrounds repeated the speeds and the moments of vanishing."""
+    made = {seed: random_numbers_behind(*sol.random_clips(64, seed=seed)) for seed in (777, 1, 5)}
+    for for_paths, for_scenes in made.values():
+        assert shared(for_paths, for_scenes) < 0.15 and shared(for_scenes, for_paths) < 0.15  # chance: about 4%
+    assert shared(made[777][0], made[1][0]) < 0.15 and shared(made[777][1], made[1][1]) < 0.15
+
+    # The same check on the old version, which it has to catch.
+    rng = np.random.default_rng(777)
+    bars = [(rng.uniform(0.2, 0.45), 1.0) for _ in range(64)]
+    paths = [left + 0.08 + rng.uniform(0.01, 0.06) * (t.arange(16) - rng.uniform(4, 8)) for left, _ in bars]
+    assert shared(*random_numbers_behind(paths, bars, sol.utils.random_scenes(64, seed=777))) > 0.95
+
+
+def test_weights_clips_and_masks_have_seeds_of_their_own(sol, monkeypatch):
+    """On a CPU, generators with equal seeds give equal numbers, so a mask could depend on the clips it hides."""
+    seen = {"clips": set(), "masks": set(), "batches": set()}
+    clips, mask, randint = sol.bouncing_clips, sol.tube_mask, t.randint
+    monkeypatch.setattr(sol, "device", t.device("cpu"))
+    monkeypatch.setattr(sol, "test_clips", clips(8, t.Generator().manual_seed(1)), raising=False)
+    monkeypatch.setattr(sol, "test_mask", mask(t.Generator().manual_seed(2)), raising=False)
+    monkeypatch.setattr(sol, "bouncing_clips", lambda n, g: (seen["clips"].add(g.initial_seed()), clips(4, g))[1])
+    monkeypatch.setattr(sol, "tube_mask", lambda g: (seen["masks"].add(g.initial_seed()), mask(g))[1])
+    for seed in range(3):
+        sol.train_and_watch("batch", seed, steps=2)
+        assert t.initial_seed() == seed
+    assert len(seen["clips"] | seen["masks"] | {0, 1, 2}) == 9
+
+    def record(*args, **kwargs):
+        seen["batches"].add(kwargs["generator"].initial_seed())
+        return randint(*args, **kwargs)
+
+    monkeypatch.setattr(t, "randint", record)
+    past = t.randn(8, 2, 1, 4, 24)
+    for seed in range(3):
+        sol.train_predictor(past, past, steps=2, batch_size=4, seed=seed, d_pred=48, wrong_pasts="redrawn")
+    assert len(seen["batches"]) == 6 and not seen["batches"] & {0, 1, 2}
+    lines = [x for x in Path(sol.__file__).read_text().splitlines() if x.strip().startswith(("test_clips = ", "test_mask = "))]
+    assert len({x.split("manual_seed(")[1].split(")")[0] for x in lines}) == 2
+
+
+def test_the_experiment_is_checked(sol, tests_mod):
+    """`test_experiment` accepts the right wiring and none of the wrong ones, with stand-ins for the encoder and the predictors."""
+    scenes, conditions = list(range(16)), {"what will be seen": None, "what is there": None, "wrong pasts, fixed": "fixed", "wrong pasts, redrawn": "redrawn"}
+    pairs = {"meet in frame 7": [t.arange(16) * 0.015, t.arange(16) * 0.05], "start together": [t.arange(16) * 0.03, t.arange(16) * 0.045]}
+
+    def film(paths, bars, scenes, on_top_from=16, frames=16):
+        return t.stack([t.randn(4, 2, 16, 8, generator=t.Generator().manual_seed(int(1000 * path[-1]) + scene)) for path, scene in zip(paths, scenes)])
+
+    class Net:
+        def __init__(self, seed, wrong_pasts, ball):
+            self.trained_with, self.ball = {"seed": seed, "wrong_pasts": wrong_pasts}, ball
+
+    def predicted_maps(net, tokens):
+        return 0.8 * net.ball * (tokens.mean((2, 4)) * 0.1 + 1) + 0.1 * net.trained_with["seed"] + 0.02 * len(net.trained_with["wrong_pasts"] or "")
+
+    def run(wiring, order=(0, 1), seeds=(0, 1, 2), keep_scenes=scenes):
+        trained = {name: [Net(seed, wrong, ball) for seed in seeds] for name, (wrong, ball) in wiring.items()}
+        pasts = {pair: [film([paths[k]] * 16, None, keep_scenes, frames=8) for k in order] for pair, paths in pairs.items()}
+        maps = {(name, pair): [t.stack([predicted_maps(net, x) for net in nets]).mean(0) for x in pasts[pair]] for name, nets in trained.items() for pair in pairs}
+        return trained, pasts, maps
+
+    def accepted(trained, pasts, maps):
+        return not fails(tests_mod.test_experiment, trained, pasts, maps, predicted_maps, film, scenes, pairs)
+
+    right = {name: (wrong, float(name != "what will be seen")) for name, wrong in conditions.items()}
+    assert accepted(*run(right))
+    assert not accepted(*run(right | {"wrong pasts, fixed": (None, 1.0)})), "a control without `wrong_pasts`"
+    assert not accepted(*run(right | {"wrong pasts, fixed": ("redrawn", 1.0), "wrong pasts, redrawn": ("fixed", 1.0)})), "the two controls swapped"
+    assert not accepted(*run(right | {"wrong pasts, fixed": ("fixed", 0.0)})), "a control trained on the wrong answer sheet"
+    assert not accepted(*run(right | {"what will be seen": (None, 1.0), "what is there": (None, 0.0)})), "the two answer sheets swapped"
+    assert not accepted(*run(right, order=(1, 0))), "the two balls swapped"
+    assert not accepted(*run(right, seeds=(0, 0, 0))), "one seed three times"
+    assert not accepted(*run(right, keep_scenes=list(range(16, 32)))), "the scenes the detector was fitted on"
+    trained, pasts, maps = run(right)
+    assert not accepted(trained, {}, maps), "no `test_pasts`"
+    one_seed = {(name, pair): [predicted_maps(trained[name][0], x) for x in pasts[pair]] for name, pair in maps}
+    assert not accepted(trained, pasts, one_seed), "one seed instead of the mean of three"
+
+
+def test_the_two_fact_rule_is_right_when_the_moment_is_known(sol):
+    """A ball that vanishes exactly between two frames gives this rule the exact speed. It never sees the speed itself."""
+    utils = sol.utils
+    bars = [(0.3, 1.0), (0.25, 1.0), (0.4, 1.0)]
+    paths = [left + utils.RADIUS + speed * (t.arange(16) - vanished) for (left, _), speed, vanished in zip(bars, [0.02, 0.05, 0.06], [4.5, 7.5, 5.5])]
+    want = t.stack([utils.token_columns(path) for path in paths])[:, 4:]
+    assert t.allclose(utils.first_place_and_vanishing_guesses(paths, bars), want, atol=1e-3)
 
 
 def test_every_hidden_ball_stays_hidden(sol):

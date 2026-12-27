@@ -48,10 +48,10 @@ def test_matched_paths(matched_paths: Callable) -> None:
     _ok("test_matched_paths")
 
 
-def _planted(n: int = 12, d: int = 24, noise: float = 0.05, seed: int = 0) -> tuple[Tensor, ...]:
+def _planted(n: int = 12, d: int = 24, noise: float = 0.05, seed: int = 0, slow: tuple[float, float] = (4.0, 0.5)) -> tuple[Tensor, ...]:
     """Tokens [n, 8, 2, 16, d] with a ball planted on two paths, a different background at every place and time, and a clip-wide shift for the fast clips."""
     g = t.Generator().manual_seed(seed)
-    slow_col, fast_col = 4.0 + 0.5 * t.arange(8), 0.6 + 1.6 * t.arange(8)
+    slow_col, fast_col = slow[0] + slow[1] * t.arange(8), 0.6 + 1.6 * t.arange(8)
     background, ball, wide = 3 * t.randn(8, 2, 16, d, generator=g), t.randn(d, generator=g), 2 * t.randn(d, generator=g)
     clips = []
     for cols, shift in ((slow_col, 0.0), (fast_col, 1.0)):
@@ -80,6 +80,12 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
         spoiled_slow[:, near], spoiled_fast[:, near] = 100.0, -100.0
         again, _ = fit_ball_detector(spoiled_slow, spoiled_fast, slow_col, fast_col, min_gap)
         assert t.allclose(again, clean, atol=1e-4), f"with min_gap={min_gap}, skip the time slices in which the two (rounded) columns are less than {min_gap} apart"
+    # In slice 5 these balls are 1.9 columns apart, but in columns 7 and 9: no token holds both, so the slice counts.
+    near_slow, near_fast, near_slow_col, near_fast_col, _ = _planted(slow=(4.3, 0.48))
+    changed = near_slow.clone()
+    changed[:, 5, :, 7] += t.arange(24.0)
+    before, after = (fit_ball_detector(x, near_fast, near_slow_col, near_fast_col, 2)[0] for x in (near_slow, changed))
+    assert not t.allclose(before, after, atol=1e-2), "round the columns first and compare them then: balls at 6.7 and 8.6 are in columns 7 and 9, two columns apart, so with min_gap=2 this slice has to be used"
     far = [s for s in range(8) if gap[s] >= 2]
     on = t.stack([maps[k][:, s, round(c[s].item())] for s in far for k, c in (("slow", slow_col), ("fast", fast_col))]).mean().item()
     off = t.stack([maps[k][:, s, round(c[s].item())] for s in far for k, c in (("slow", fast_col), ("fast", slow_col))]).mean().item()
@@ -284,6 +290,30 @@ def test_video_predictor(VideoPredictor: type) -> None:
     _ok("test_video_predictor")
 
 
+def test_experiment(trained: dict, test_pasts: dict, trained_maps: dict, predicted_maps: Callable, film: Callable, scenes: list, test_pairs: dict) -> None:
+    """Are the results of the experiment stored where the later cells look for them, and does every condition hold what its name says?"""
+    wanted = {"what will be seen": None, "what is there": None, "wrong pasts, fixed": "fixed", "wrong pasts, redrawn": "redrawn"}
+    assert set(trained) == set(wanted), f"`trained` needs the conditions {list(wanted)}, got {list(trained)}"
+    for condition, wrong_pasts in wanted.items():
+        got = [predictor.trained_with for predictor in trained[condition]]
+        assert got == [{"seed": seed, "wrong_pasts": wrong_pasts} for seed in range(3)], f"trained[{condition!r}] should hold the predictors of seeds 0, 1 and 2, trained with wrong_pasts={wrong_pasts!r}. Yours: {got}"
+    for pair, paths in test_pairs.items():
+        assert pair in test_pasts and len(test_pasts[pair]) == 2, f"test_pasts[{pair!r}] should hold the tokens of both balls. The closing figure needs them"
+        for path, tokens in zip(paths, test_pasts[pair]):
+            want = film([path] * len(scenes), [utils.WIDE_BAR] * len(scenes), scenes, frames=8).float()
+            assert tokens.shape == want.shape, f"test_pasts[{pair!r}]: one set of tokens per ball, of shape {tuple(want.shape)}, got {tuple(tokens.shape)}"
+            assert (tokens.float() - want).abs().mean() < 0.1 * want.std(), f"test_pasts[{pair!r}] should be the two balls of test_pairs[{pair!r}], in that order, behind `utils.WIDE_BAR`, in the held-out scenes"
+        for condition in wanted:
+            assert (condition, pair) in trained_maps and len(trained_maps[condition, pair]) == 2, f"trained_maps[{condition!r}, {pair!r}] should hold two sets of maps, one per ball"
+            for tokens, maps in zip(test_pasts[pair], trained_maps[condition, pair]):
+                want = t.stack([predicted_maps(predictor, tokens) for predictor in trained[condition]]).mean(0)
+                assert maps.shape == want.shape and t.allclose(maps, want, atol=0.02), f"trained_maps[{condition!r}, {pair!r}] should be the maps of trained[{condition!r}] for test_pasts[{pair!r}], averaged over the three seeds"
+    for condition in wanted:
+        brightest = max(maps.mean(0).max().item() for pair in test_pairs for maps in trained_maps[condition, pair])
+        assert (brightest > 0.35) == (condition != "what will be seen"), f"were the predictors of {condition!r} trained on the right answer sheet? Only 'what will be seen' uses the one without a ball"
+    _ok("test_experiment")
+
+
 def test_small_vjepa(SmallVJEPA: type) -> None:
     grid = (4, 4, 4)
     model = SmallVJEPA(grid, d_model=32, depth=2, heads=4)
@@ -291,6 +321,9 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
     mask = utils.expand_tube_mask(t.tensor([[True, True, False, False]] * 2 + [[False] * 4] * 2), 4)
     context_before = [p.detach().clone() for p in model.context_encoder.parameters()]
     target_before = [p.detach().clone() for p in model.target_encoder.parameters()]
+    assert len(target_before) == len(context_before) and all(t.equal(a, b) for a, b in zip(context_before, target_before)), (
+        "the target encoder has to start as an exact copy of the context encoder (`copy.deepcopy`), not as a new network with weights of its own"
+    )
     loss = model.loss(videos, mask)
     assert loss.dim() == 0 and loss.item() > 0, "the loss is one positive number"
     loss.backward()

@@ -77,7 +77,7 @@ class Scene:
     mirrored: bool
 
 
-def random_scenes(n: int, seed: int = 0) -> list[Scene]:
+def random_scenes(n: int, seed: int | np.random.SeedSequence = 0) -> list[Scene]:
     """`n` random scenes. Colours take turns, and every other group of four is mirrored (its ball rolls from right to left)."""
     rng = np.random.default_rng(seed)
     return [
@@ -266,6 +266,21 @@ def single_frame_guesses(paths: list[Tensor], bars: list[tuple[float, float]], k
         across = (x[:, frame, None] - known[:, frame]) * visible[:, None]  # the place counts only if the ball can be seen
         distance = (across**2 + (edge[:, None] - known_edge) ** 2).sqrt() + 9.0 * (visible[:, None] != known_visible)
         guesses.append(future[distance.topk(neighbours, dim=1, largest=False).indices].median(1).values)
+    return t.stack(guesses)
+
+
+def first_place_and_vanishing_guesses(paths: list[Tensor], bars: list[tuple[float, float]]) -> Tensor:
+    """Where the ball will be in time slices 4 to 7, from one place and one moment: [clips, 4].
+
+    The place is the first one where the ball is in the picture, and the moment is the last of the frames 0 to 7 in which some of it can be seen (it vanished about half a frame later).
+    Between the two it rolled up to the edge of the bar. That distance, divided by the time, is the speed.
+    """
+    guesses = []
+    for path, (left, _) in zip(paths, bars):
+        seen = [frame for frame in range(8) if path[frame] > -RADIUS and path[frame] - RADIUS < left]
+        first, vanished = seen[0], seen[-1] + 0.5
+        speed = (left + RADIUS - path[first]) / (vanished - first)
+        guesses.append(token_columns(path[first] + speed * (t.arange(len(path)) - first))[4:])
     return t.stack(guesses)
 
 

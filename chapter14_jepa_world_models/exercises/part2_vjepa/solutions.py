@@ -550,10 +550,11 @@ if MAIN:
 
 def random_clips(n: int, seed: int) -> tuple[list[Tensor], list[tuple[float, float]], list[utils.Scene]]:
     """The paths, bars and scenes of `n` random clips. In each of them the ball is behind the bar completely from frame 8 on."""
-    rng = np.random.default_rng(seed)
+    for_paths, for_scenes = np.random.SeedSequence(seed).spawn(2)  # two streams: started from the same seed, the scenes would repeat the numbers behind the paths
+    rng = np.random.default_rng(for_paths)
     bars = [(rng.uniform(0.2, 0.45), 1.0) for _ in range(n)]
     paths = [left + utils.RADIUS + rng.uniform(0.01, 0.06) * (t.arange(16) - rng.uniform(4, 8)) for left, _ in bars]
-    return paths, bars, utils.random_scenes(n, seed=seed)
+    return paths, bars, utils.random_scenes(n, seed=for_scenes)
 
 
 def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], on_top_from: int = 16, frames: int = 16) -> Tensor:
@@ -605,7 +606,7 @@ def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: 
     visible_idx, masked_idx = t.arange(2 * slices * rows * columns, device=past.device).chunk(2)
     optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, lr, total_steps=steps, pct_start=0.1)
-    picks, others = (t.Generator(past.device).manual_seed(k) for k in (seed, seed + 1000))
+    picks, others = (t.Generator(past.device).manual_seed(k) for k in (seed + 1000, seed + 2000))
     partner = t.randperm(clips, generator=others, device=past.device)
     for _ in range(steps):
         batch = source = t.randint(0, clips, (batch_size,), generator=picks, device=past.device)
@@ -619,6 +620,7 @@ def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: 
         loss.backward()
         optimizer.step()
         scheduler.step()
+    predictor.trained_with = {"seed": seed, "wrong_pasts": wrong_pasts}  # a label, so that a test can tell the controls apart
     return predictor.eval()
 
 
@@ -661,6 +663,9 @@ if MAIN:
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score")
     plt.show()
+    
+    
+    tests.test_experiment(trained, test_pasts, trained_maps, predicted_maps, film, scenes[held_out], test_pairs)
 
 # %%
 
@@ -679,30 +684,31 @@ if MAIN:
         return maps.argmax(-1).float()
     
     
+    def off_by(name: str, columns_off: Tensor) -> None:
+        print(f"  {name:46s}{{:+.2f}}  ({{:+.2f}}, {{:+.2f}})".format(*mean_and_interval(columns_off)))
+    
+    
     simulated = random_clips(20_000, seed=5)
-    one_frame = utils.single_frame_guesses(new_paths, new_bars, *simulated[:2])  # [frames, clips, 4]
+    one_frame = utils.single_frame_guesses(new_paths, new_bars, *simulated[:2]).round()  # [frames, clips, 4]
     best_frame = min(range(8), key=lambda frame: miss(one_frame[frame]).mean().item())
     linear = utils.fit_linear_map(past, futures_to_learn["what is there"])
-    ours = {condition: brightest(t.stack([predicted_maps(predictor, new_past) for predictor in predictors]).mean(0)) for condition, predictors in trained.items()}
-    other_past = brightest(t.stack([predicted_maps(predictor, new_past.roll(1, 0)) for predictor in trained["what is there"]]).mean(0))
+    ours, other_past = (brightest(t.stack([predicted_maps(predictor, tokens) for predictor in trained["what is there"]]).mean(0)) for tokens in (new_past, new_past.roll(1, 0)))
     guesses = {
-        "stays where it was last seen": utils.last_seen_guesses(new_paths, new_bars),
+        "stays where it was last seen": utils.last_seen_guesses(new_paths, new_bars).round(),
         f"one frame (frame {best_frame})": one_frame[best_frame],
         "linear map from the tokens": brightest(ball_map(linear(new_past), detector)),
-        "our predictor, trained on what is there": ours["what is there"],
-        "straight line through two places": t.stack([utils.token_columns(path[0] + (path[2] - path[0]) / 2 * t.arange(16)) for path in new_paths])[:, 4:],
-    }
-    rows = {
-        **guesses,
-        "    the same, rounded to whole columns": guesses["straight line through two places"].round(),
-        "our predictor, with the past of another clip": other_past,
-        "trained on wrong pasts, redrawn": ours["wrong pasts, redrawn"],
+        "first place, and when it vanished": utils.first_place_and_vanishing_guesses(new_paths, new_bars).round(),
+        "our predictor, trained on what is there": ours,
+        "straight line through two places": t.stack([utils.token_columns(path[0] + (path[2] - path[0]) / 2 * t.arange(16)) for path in new_paths])[:, 4:].round(),
     }
     print("64 new clips: distance from the ball, in columns")
-    for name, guess in rows.items():
-        print(f"  {name:46s}{{:.2f}}  ({{:.2f}}, {{:.2f}})".format(*mean_and_interval(miss(guess))))
-    print("our predictor minus one frame, clip by clip: {:+.2f} ({:+.2f}, {:+.2f})".format(*mean_and_interval(miss(guesses["our predictor, trained on what is there"]) - miss(one_frame[best_frame]))))
-    utils.plot_column_guesses(guesses, true_cols)
+    for name, guess in guesses.items():
+        off_by(name, miss(guess))
+    off_by("our predictor, with the past of another clip", miss(other_past))
+    print("our predictor minus a rule, clip by clip")
+    for name in [f"one frame (frame {best_frame})", "first place, and when it vanished"]:
+        off_by(name, miss(ours) - miss(guesses[name]))
+    utils.plot_column_guesses({name: guess for name, guess in guesses.items() if not name.startswith("linear")}, true_cols)
     plt.show()
 
 # %%
@@ -840,7 +846,7 @@ def tube_mask(generator: t.Generator) -> Tensor:
 
 if MAIN:
     test_clips = bouncing_clips(256, t.Generator(device).manual_seed(99))
-    test_mask = tube_mask(t.Generator().manual_seed(99)).to(device)
+    test_mask = tube_mask(t.Generator().manual_seed(98)).to(device)
 
 
 @t.no_grad()
@@ -859,7 +865,7 @@ def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: i
     trained = [p for p in model.parameters() if p.requires_grad]
     optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04, fused=True)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
-    clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
+    clip_rng, mask_rng = t.Generator(device).manual_seed(seed + 1000), t.Generator().manual_seed(seed + 2000)
     curve = []
     for step in tqdm(range(steps + 1), desc=f"{target_norm} target, seed {seed}", leave=False):
         if step % 100 == 0 or step == steps:
@@ -962,8 +968,8 @@ if MAIN:
     quiz = Quiz({
         "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
         "Q2": Interval("d", points=2),
-        "Q3": Interval("c", points=3),
-        "Q4": Interval("a", points=2),
+        "Q3": Interval("a", points=3),
+        "Q4": Interval("b", points=2),
         "Q5": Interval("e", points=3),
     })
     quiz.score(my_answers)
@@ -1031,8 +1037,8 @@ if MAIN:
     EDGES = {
         "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
         "Q2": [20, 45, 70, 90],
-        "Q3": [-0.5, -0.1, 0.1, 0.5],
-        "Q4": [1, 2, 3, 4.5],
+        "Q3": [0.1, 0.3, 0.5, 0.8],
+        "Q4": [0.3, 0.6, 1.2, 2.5],
         "Q5": [0.3, 0.6, 0.9, 1.1],
     }
     quiz_values = {"Q2": percent["two slices"], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
@@ -1040,7 +1046,7 @@ if MAIN:
         {
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
             "Q2: half the past": {"4 slices": [100.0], "*2 slices": percent["two slices"], "1 slice": percent["one slice"]},
-            "Q3: in full view": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
+            "Q3: in front of the bar": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
             "Q4: lost early": {"lost in 7": columns_off["last seen in frame 7"], "lost in 3": columns_off["last seen in frame 3"], "*both": both_balls},
             "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
         },
