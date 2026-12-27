@@ -61,18 +61,20 @@ def test_w41_quotes_the_loop():
     saved = core.saved("W41")
     loop, seeds = saved["right"][w41.LOOP], saved["fourth pass, far cards"][w41.LOOP]
     assert [w41.reach(row) for row in loop[:4]] == [2, 4, 8, 9]
-    assert max(max(row[2**count + 1 :]) for count, row in enumerate(loop[:3], 1)) < 0.005
+    assert min(loop[0][:3]) > 0.98
+    assert max(max(row[2**count + 1 :]) for count, row in enumerate(loop[:3], 1)) < 0.001
     assert all(w41.reach(row) == 2 for row in saved["right"][w41.FORGETS])
     assert percent(saved["lazy guess"]) == "25%"
     assert_quoted(
         "W41",
-        "right for cards up to 2 steps from their end and for no others",
+        "over 98% right at each distance up to 2 steps, and under 0.1% at each longer distance",
+        "In passes 1 to 3, each distance beyond the loop's reach scores about 0%",
         "Pass 2 gets to 4 steps and pass 3 to 8",
         f"For cards 15 steps away it's right {percent(loop[3][15])} of the time",
         f"{percent(mean(loop[3][9:]))} for all cards from 9 to 15 steps",
         f"({between(seeds)} in eight networks)",
         f"At 10 steps it drops to {percent(loop[3][10])}",
-        "the fourth pass gets to 9 steps, not to 15",
+        "By our 80% rule the fourth pass gets to 9 steps",
         "you're right 25% of the time",
     )
     assert {percent(share) for share in loop[3][13:]} <= {"97%", "98%"}
@@ -86,13 +88,14 @@ def test_w41_quotes_the_rivals():
     again = max(max(fourth[name]) for name in rivals)
     untied, small = (percent(mean(saved["right"][name][5][9:])) for name in rivals)
     assert all(w41.reach(saved["right"][name][2]) == 8 for name in rivals)
+    weights = saved["weights"]
     assert_quoted(
         "W41",
-        f"gets at most {percent(last)} of the far cards right",
+        f"({weights[w41.SMALL]:,} versus {weights[w41.LOOP]:,})",
+        f"the best network across both sizes gets {percent(last)} of the far cards right",
         f"it's at most {percent(again)}",
-        f"brings only {untied} of them home, and {small} if",
+        f"brings only {untied} of them home, and {small} with the narrower blocks",
     )
-    weights = saved["weights"]
     assert weights[w41.UNTIED] == 3 * weights[w41.LOOP] > 3 * weights[w41.SMALL] * 0.95
 
 
@@ -107,27 +110,34 @@ def test_w41_quotes_who_notices():
 
 def test_w41_quotes_the_changed_input_and_the_mistake():
     saved = core.saved("W41")
-    every, single = saved["stale cards"].values()
+    every = saved["stale cards"]["fourth pass, every seed"]
+    # One per trail. The four sources in each map are restored together.
+    groups = saved["stale cards"]["only the card they copy from, 9 to 15 steps"]
     before = saved["right"][w41.LOOP][3][13:]
-    fresh, alone = (
-        [mean(column) for column in zip(*rows, strict=True)] for rows in (every, single)
+    fresh, grouped = (
+        [mean(column) for column in zip(*rows, strict=True)] for rows in (every, groups)
     )
-    assert between(alone[:4]) == between(fresh[9:13])  # only the card they copy from, 9 to 12 steps
+    assert grouped[4:] == pytest.approx(before, abs=1e-4)
     tried = saved["try it"]
     near = [mean(column) for column in zip(*tried["trails of 16, six passes"], strict=True)]
-    usual, cured = (
+    usual, varied = (
         [mean(column) for column in zip(*tried[name]["beyond 16 steps, right"], strict=True)]
         for name in ("usual training", "three to six passes")
     )
     eight = tried["passes on trails of 32"].index(8)
-    assert len(every) == len(single) == 8 and min(near[:9]) > 0.995
+    wrong = tried["three to six passes"]["beyond 16 steps, the other end"]
+    assert len(every) == len(groups) == 8 and min(near[:9]) > 0.995
     assert_quoted(
         "W41",
         f"Cards 9 to 12 jump to {between(fresh[9:13])} (eight networks)",
+        f"Across distances 9 to 12 this gives {between(grouped[:4])}",
+        "this changes four cards per map at once",
         f"Cards 13 to 15 drop from {percent(mean(before))} to {percent(mean(fresh[13:]))}",
         f"the others at {between(near[9:])} (three networks)",
-        f"right {percent(cured[0])} of the time after five passes and {percent(cured[eight])}",
+        f"right {percent(varied[0])} of the time after five passes and {percent(varied[eight])}",
         f"The usual loop falls from {percent(usual[0])} to {percent(usual[eight])}",
+        f"names the wrong end for {percent(mean([row[eight] for row in wrong]))}",
+        "about 4,500 block calls instead of 3,000",
         f"It's right {between(saved['break it']['right after one pass'])} of the time",
     )
 
@@ -145,13 +155,18 @@ def test_w42_quotes_the_reader():
     assert {percent(share) for share in alone[1:4]} == {"2%"}
     own = saved["loop"]["own answer looks at"]
     assert min(own[1][2], own[2][4], own[3][8]) > 0.99
-    assert [percent(share) for share in saved["loop"]["how sure"][2:4]] == ["100%"] * 2
+    confidence = {f"{100 * share:.1f}%" for share in saved["loop"]["how sure"][2:4]}
+    assert confidence == {"99.8%"}
+    early = [f"{100 * row['9 to 15']:.2f}%" for row in rows[1:4]]
     moves = saved["move the end"]["how far the state moves after pass 0 to 4"]
     one, two, three, four = [mean(column) for column in zip(*moves, strict=True)][1:]
     assert_quoted(
         "W42",
         f"| The reader finds the end | {cells} |",
-        "it gets 2%, a blind guess",
+        f"the reader gets {early[0]}, {early[1]} and {early[2]} right, then jumps to"
+        f" {percent(rows[4]['9 to 15'])} after pass 4",
+        "the far cards of the same 256 maps. It scores about 2% on new maps",
+        "average confidence in its top answer is 99.8%",
         f"moves by {100 * one:.1f}%, {100 * two:.1f}% and {100 * three:.1f}% of the distance",
         f"and by {percent(four)} after pass 4",
     )
@@ -180,7 +195,7 @@ def test_w42_quotes_the_alarms():
     assert_quoted(
         "W42",
         f"it catches {percent(trained['caught'])} of the answers that will change, with {false}",
-        f"It catches {percent(moved['caught'])} of them",
+        f"It catches almost {percent(moved['caught'])} of them",
         f"rings for {percent(moved['false alarms'])} of the final answers",
     )
 
@@ -193,6 +208,8 @@ def test_w42_quotes_the_changed_input_and_the_mistake():
         "W42",
         f"names the next card {', '.join(shares[:-1])} and {shares[-1]} of the time",
         f"finds the end for {percent(found[0])} of the far cards at the start",
+        "We have no new-map score for this four-map fit",
+        f"guessing uniformly among 64 names would give 1/64 ≈ {100 / len(w42.NAMES):.2f}%",
     )
 
 
@@ -200,14 +217,17 @@ def test_w42_quotes_the_changed_input_and_the_mistake():
 
 
 def test_w43_quotes_the_swaps():
-    networks = core.saved("W43")["networks"]
+    saved = core.saved("W43")
+    networks, total = saved["networks"], len(saved["seeds"]) * len(w43.test_stories()["story"])
     always, half = (networks[share]["from the twin"] for share in ("0", "0.5"))
+
+    def cell(row):
+        count = round(total * row["names the twin's"])
+        verb = "says" if count == 1 else "say"
+        return f"{count:,} {verb} Clara, Ben gets {percent(row['chance of its own'])}"
+
     for place in ("the note", "the page"):
-        cells = " | ".join(
-            f"{percent(x[place][names])} say Clara, Ben still gets {percent(x[place][chance])}"
-            for names, chance in [("names the twin's", "chance of its own")]
-            for x in (always, half)
-        )
+        cells = " | ".join(cell(x[place]) for x in (always, half))
         assert_quoted("W43", f"| The twin's {place[4:]} | {cells} |")
     shares = {
         place: [x[place]["share of the vote"] for x in (always, half)]
@@ -215,13 +235,22 @@ def test_w43_quotes_the_swaps():
     }
     note, page = ([percent(x) for x in rows] for rows in shares.values())
     other = networks["0"]["from the same witnesses in another order"]["the note"]
+    keeps_ben = round(total * half["the page"]["names its own"])
+    assert total == 5_000 and keeps_ben == 4_999
     assert_quoted(
         "W43",
-        f"moves them {note[0]} of the way in the first network and {note[1]} in the second",
+        "will Ben's odds against Clara fall",
+        "lowers Ben's odds against Clara in all 1,000 stories for every seed in **both** groups",
+        f"still says Ben in {keeps_ben:,} of {total:,} answers",
+        f"moves them {note[0]} of the way in the first group and {note[1]} in the second",
         f"The page alone moves them {page[0]} and {page[1]}",
-        f"takes something from Ben in {percent(other['moved toward the twin'])} of the stories",
+        f"lowers Ben's odds in {percent(other['moved toward the twin'])} of cases",
+        f"leaves his mean probability at {percent(other['chance of its own'])}",
     )
-    assert always["the note"]["moved toward the twin"] == 1
+    for group in (always, half):
+        assert group["the note"]["moved toward the twin"] == 1
+        assert group["nothing"]["names its own"] == 1
+        assert percent(group["nothing"]["chance of its own"]) == "76%"
     for network in networks.values():
         twin = network["from the twin"]
         assert twin["nothing"]["names its own"] > 0.995
@@ -234,23 +263,26 @@ def test_w43_quotes_the_swaps():
 def test_w43_quotes_what_the_vote_is_worth():
     saved = core.saved("W43")
     each, single = saved["each seed"], saved["networks"]["0.5"]["single stories"]
-    fair = [
+    fewer = [
         x for row in each.values() for x in row["one witness fewer: the note and the page together"]
     ]
     flips = sum(round(1000 * share) for share in each["0.5"]["names the twin's, given its note"])
     untrained = saved["a reader finds the runner-up in the note of an untrained network"]
-    assert len(fair) == 30 and len(untrained) == 5 and min(untrained) > 0.995
+    assert len(fewer) == 30 and len(untrained) == 5 and min(untrained) > 0.995
     assert_quoted(
         "W43",
-        f"nearly all of them do ({flips:,} of 5,000 in five networks)",
-        f"The two parts came to {between(fair)} of the whole change, in all 30 networks",
-        f"in {percent(single['off by more than 5 points'])} of the second network's stories",
+        f"{flips:,} say Clara",
+        "in-sample check",
+        "These donors overlap training",
+        "average the log-odds changes first",
+        f"ranges from {between(fewer)} across 30 networks",
+        f"by more than 5 points in {percent(single['off by more than 5 points'])} of cases",
         f"the worst one by {100 * max(each['0.5']['largest miss in a single story']):.0f} points",
         "(100% in all five that we tried)",
     )
 
 
-def test_w43_answers_flip_at_half_of_the_vote():
+def test_w43_network_averages_line_up_across_all_thirty_fits():
     dots = [
         dot
         for row in core.saved("W43")["each seed"].values()
@@ -262,12 +294,42 @@ def test_w43_answers_flip_at_half_of_the_vote():
     ]
     assert len(dots) == 30
     assert all((share > 0.5) == (changed > 0.5) for share, changed in dots)
-    # "Hardly any until nearly half, and soon after that nearly all of them"
+    # Descriptive bounds across the saved fits, independent of any one story.
     assert max(changed for share, changed in dots if share < 0.4) < 0.15
     assert min(changed for share, changed in dots if share > 0.65) > 0.95
 
 
+
+
+def test_w43_distinguishes_paired_swaps_from_the_sample():
+    cases = w43.test_stories()
+    story = cases["story"]
+    twin = w43.make_twin(story, cases["leader"])
+    pages = set(w43.page_number(story).tolist())
+    paired = sum(number in pages for number in w43.page_number(twin).tolist())
+    donors = w43.one_witness_fewer(story, cases["second"])
+    eligible = w43.eligible_for_training(donors).sum().item()
+    seed = core.saved("W43")["each seed"]["0.3"]
+    note, page = (seed[f"the {place}'s share of the vote"][0] for place in ("note", "page"))
+    assert_quoted(
+        "W43",
+        f"Only {paired} of our {len(story):,} stories have their reverse in the sample",
+        f"Of {len(donors):,} donor rows, {eligible} had pages eligible for training",
+        f"{note:.2%} + {page:.2%} = {note + page:.2%}",
+    )
+
+
+def test_w43_tables_keep_the_rare_flips_and_label_the_extra_check():
+    saved = core.saved("W43")
+    summary, details = w43.summary(saved), w43.details(saved)
+    assert "99.98%" in summary and "0.02%" in summary
+    assert "in-sample, one witness fewer" in details and "overlap training" in details
+    assert "Bayes classifier on this sample" in details and "best possible" not in details
+
+
 def test_w43_quotes_its_stories():
+    from math import log
+
     saved, text = core.saved("W43")["example"], guide("W43").split("```bash")[0]
     for name in ("story", "twin"):
         assert " · ".join(saved[name]["words"][:8]) in text
@@ -279,6 +341,16 @@ def test_w43_quotes_its_stories():
     assert f"**Anna {anna}**, Ben {ben}, Clara {clara}" in text
     assert f"**Ben {second}**" in text
     assert f"give him {percent(own)} on average" in text
+    assert f"{first['Anna']:.2%} in the story and {twin['Anna']:.2%} in the twin" in text
+    before, after = (saved[name]["second answer"] for name in ("story", "twin"))
+    g, b = (log(row["Ben"] / row["Clara"]) for row in (before, after))
+    assert g > 0 > b and before["Anna"] > 0
+    assert_quoted(
+        "W43",
+        f"log({before['Ben']} / {before['Clara']})` is about {g:.2f}",
+        f"log({after['Ben']} / {after['Clara']})` is about −{-b:.2f}",
+        f"tie just {percent(g / (g - b))} of the way across",
+    )
 
 
 def test_w43_quotes_the_five_networks_near_the_middle():
@@ -339,6 +411,7 @@ def test_w44_quotes_the_alarm():
     lone, twice = caught["mistakes in questions without a right run"], saved["two rings in a row"]
     at_ring, elsewhere = saved["goes wrong at a ring, and elsewhere"]
     rings, tokens = saved["rings in a right run"][0], saved["tokens in a right run"]
+    pairs = saved["wrong runs in questions with both"]
     assert wrong[: zero + 1] == right[: zero + 1] and max(wrong[:zero]) < 0.1 < wrong[zero]
     assert f"{rings:.1f}" == "1.0" and max(wrong[zero + 10 :]) < 0.05
     assert abs(every[zero] - caught["all mistakes"][0]) < 1e-3
@@ -347,18 +420,23 @@ def test_w44_quotes_the_alarm():
         "W44",
         f"A run has about {tokens:.0f} tokens. You test the alarm on the other"
         f" {saved['questions']} questions",
-        f"It rings once in a right run, on average, and still {percent(caught['all mistakes'][0])}"
+        f"The alarm catches {percent(caught['all mistakes'][0])}"
         f" of all {saved['runs that go wrong']} first mistakes",
-        f"({interval(caught['all mistakes'])} if you draw other questions)",
+        f"({interval(caught['all mistakes'])} when we resample questions)",
+        f"It averages {rings:.2f} rings per right run",
         f"at random tokens would get {100 * rings / tokens:.1f}%",
-        f"At a ring, {percent(at_ring)} of the runs go wrong",
-        f"At any other token it's {100 * elsewhere:.1f}%",
-        f"In {percent(wrong[zero + 1])} of these wrong runs the alarm rings once more",
-        f"(In the right runs it's {percent(right[zero + 1])}.)",
+        f"In {saved[w44.LINE]} runs that's where the model first goes wrong",
+        f"At {percent(at_ring)} of ringing positions the model goes wrong",
+        f"compared with {100 * elsewhere:.1f}% of quiet positions",
+        f"The alarm rings in {round(wrong[zero] * pairs)} pairs",
+        f"in {round(wrong[zero + 1] * pairs)} of the {pairs} wrong runs"
+        f" ({percent(wrong[zero + 1])}) and in just {round(right[zero + 1] * pairs)}"
+        f" of their right partners ({percent(right[zero + 1])})",
         f"Orange and blue come from the {saved['questions with both']} questions",
         f"Why do these two lines reach {percent(wrong[zero])}, when the alarm catches"
         f" {percent(caught['all mistakes'][0])}",
-        f"rings before {percent(lone[0])} of the first mistakes only ({interval(lone)}, because ten",
+        f"rings before only {percent(lone[0])} of the first mistakes"
+        f" ({interval(lone)}, because ten",
         f"has just gone wrong in {percent(twice['the first ring was at a mistake'])} of the cases",
         f"(Only {percent(twice['right runs in which it happens'])} of the right runs",
         f"That finds {percent(twice['share of all mistakes'])} of all mistakes",
@@ -407,6 +485,49 @@ def rings(row) -> float:
     return row["rings in a right run"][0]
 
 
+def test_w45_quotes_the_calibration_ties():
+    plain = w45.saved_runs("plain")
+    right = (plain.written == plain.right).all(1)
+    scores = plain.hesitation[right & (plain.question < w45.SET)]
+    threshold = float(scores[scores.isfinite()].sort(descending=True).values[len(scores)])
+    threshold = round(threshold, 3)
+    assert threshold == core.saved("W44")["threshold"]
+    assert threshold == core.saved("W45")["alarms"][w45.HESITATION][w45.PLAIN]["threshold"]
+    above, tied = int((scores > threshold).sum()), int((scores == threshold).sum())
+    assert above < len(scores) < above + tied
+    assert_quoted(
+        "W45",
+        f"{w45.SET} calibration questions gave {len(scores)} right runs",
+        f"{above} scores exceed {threshold} and {tied} tie there",
+        f"Including ties gives {above + tied}",
+    )
+
+
+def test_w45_counts_tickets_and_disagreements_from_the_runs():
+    story = w45.saved_runs("story")
+    runs = story.pick(story.question >= w45.NEW)
+    mistake = w44.first_mistake(runs.written, runs.right)
+    right, wrong = mistake < 0, (mistake >= 0).nonzero()[:, 0]
+    saved, scores = core.saved("W45")["alarms"], w45.alarms(runs)
+    totals, caught = {}, {}
+    for name in (w45.SIGNS, w45.NETWORK, w45.HESITATES_AT_SIGNS):
+        ringing = scores[name] > saved[name][w45.STORY]["threshold"]
+        totals[name] = int(ringing[right].sum())
+        assert ringing[right].any(1).all()
+        caught[name] = ringing[wrong, mistake[wrong]]
+    network, sign = caught[w45.NETWORK], caught[w45.SIGNS]
+    assert_quoted(
+        "W45",
+        f"On the {len(wrong):,} wrong runs, the network alone catches"
+        f" {int((network & ~sign).sum())}"
+        f" and the sign rule alone catches {int((sign & ~network).sum())}",
+        f"saves {totals[w45.SIGNS] - totals[w45.NETWORK]} rings",
+        f"The sign rule gives {totals[w45.SIGNS]:,} rings. The network gives {totals[w45.NETWORK]}",
+        f"Restricting hesitation to signs gives {totals[w45.HESITATES_AT_SIGNS]}",
+        f"All three interrupt **{int(right.sum())}/{int(right.sum())}** right runs",
+    )
+
+
 def test_w45_quotes_the_alarms_at_home():
     alarms = core.saved("W45")["alarms"]
     for name, alarm in (
@@ -433,17 +554,17 @@ def test_w45_quotes_the_two_monitors():
         "W45",
         f"It catches {percent(caught(hesitation))} of the mistakes in the stories",
         f"they caught {percent(caught(linear_home))} and {percent(caught(network_home))}",
-        f"it's {percent(caught(linear))} ({interval(linear['mistakes caught'])} if you draw",
+        f"it's {percent(caught(linear))} ({interval(linear['mistakes caught'])} when we resample",
         f"and {percent(caught(network))} ({interval(network['mistakes caught'])})",
-        f"rings {rings(linear):.1f} times in a right run, still close to its budget",
-        f"The two alarms that work ring {rings(hesitation):.1f} and {rings(network):.1f} times",
+        f"rings {rings(linear):.1f} times per right run",
+        f"Hesitation and the small network ring {rings(hesitation):.1f} and {rings(network):.1f}",
         f"catches {percent(linear['wrong results'][0])} of the wrong results, but only"
         f" {percent(linear['wrong steps'][0])} of the wrong steps",
-        f"because {percent(linear[digit])} of its rings come before a digit",
+        f"On stories, {percent(linear[digit])} of its rings come before a digit",
         f"It catches {percent(caught(other))} of the mistakes in new stories and"
         f" {percent(caught(other_home))} in the plain sums",
         f"It rings before a sign, {percent(other[sign])} of the time",
-        f"It rings {linear[any_run]:.1f} times in a run, right or wrong, instead of"
+        f"The linear monitor rings {linear[any_run]:.1f} times in a run, right or wrong, instead of"
         f" {linear_home[any_run]:.1f}",
         f"from {hesitates_home[any_run]:.1f} rings to {hesitation[any_run]:.1f} and the small"
         f" network from {network_home[any_run]:.1f} to {network[any_run]:.1f}",
@@ -490,7 +611,7 @@ def test_w45_quotes_the_mistakes():
         f"In the plain sums {percent(results)} of the mistakes were wrong *results*",
         f"In the stories {percent(steps)} are wrong steps, and"
         f" {percent(story['wrong steps that begin at a sign'])} of those go wrong at a plus",
-        f"{percent(story['none'] / story['runs'])} of its runs are right, instead of"
+        f"{percent(story['none'] / story['runs'])} of its runs right, down from"
         f" {percent(plain['none'] / plain['runs'])}",
         f"{plain[UNREAD]} of {16 * plain['questions']:,} here, and {story[UNREAD]} of the same",
     )
@@ -537,6 +658,7 @@ def test_w45_quotes_every_monitor_that_we_tried():
         f" {between(away[16])}, after {between([row['plain']['caught'] for row in networks[16]])}",
         f"No linear one gets above {percent(max(straight))}",
         f"Only the three networks on it came near the {percent(best)}",
+        f"The {len(tried)}-monitor comparison and the nine-question test use unrounded scores",
     )
 
 
@@ -565,7 +687,7 @@ def test_w45_quotes_the_changed_input_and_the_mistake():
     ("week", "spoilers"),
     [
         ("W41", ["twice as far", "doubl", "4 steps", "90%", "pointer", "one, two"]),
-        ("W42", ["Zero, zero", "nothing until", "2%, a blind", "W42_arrows"]),
+        ("W42", ["round to zero", "0.18%", "about 2%", "W42_arrows"]),
         ("W43", ["vote", "adds up", "say Clara,"]),
         ("W44", ["0.68", "39%", "At 4 of", "80%", "risk", "same state", "just as often"]),
         ("W45", ["blind", "before a digit", "wrong *step", "nine", "hindsight", "91%"]),

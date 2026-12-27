@@ -293,7 +293,8 @@ def pack(folder: Path) -> None:
         scores = {}
         for name, monitor in monitors.items():
             home = plain if name.startswith("plain") else story
-            unit = monitor(home["states"]).std()  # only the order of the scores matters
+            # This includes evaluation states. Scaling preserves order before rounding, but can change ties.
+            unit = monitor(home["states"]).std()
             scores[name] = monitor(data["states"]) / unit
         write(wording, data, scores, notes)
     tried = {"every monitor": try_all(plain, story)}

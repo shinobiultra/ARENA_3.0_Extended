@@ -1,4 +1,4 @@
-"""W43: the stories, the best possible reader, the network's memory and the exercises' checks."""
+"""W43: the stories, the Bayes classifier, the network's memory and the exercises' checks."""
 
 import pytest
 
@@ -79,12 +79,25 @@ def test_a_story_and_its_twin_differ_only_in_who_comes_second():
     assert_close(bayes(partner)[1], own[1])
 
 
-def test_training_never_shows_a_page_that_we_test_with(monkeypatch):
-    story, leader = (w43.test_stories()[name] for name in ("story", "leader"))
+def test_the_main_swaps_are_held_out_but_one_witness_fewer_can_overlap():
+    cases = w43.test_stories()
+    story, leader = cases["story"], cases["leader"]
     assert len(page_number(story).unique()) == 1000
-    pages = w43.keep_out()
     for tested in (story, w43.make_twin(story, leader), w43.other_order(story)):
-        assert torch.isin(page_number(tested), pages).all()
+        assert not w43.eligible_for_training(tested).any()
+
+    fewer = w43.one_witness_fewer(story, cases["second"])
+    reserved = set(page_number(w43.random_stories()[0]).tolist())
+    # These pages have counts (3, 1, 1), so only the random stories can have reserved them.
+    expected = torch.tensor([number not in reserved for number in page_number(fewer).tolist()])
+    assert expected.sum().item() == 972
+    assert_close(w43.eligible_for_training(fewer), expected)
+    fewer[:, ALIBI] = NOT + (fewer[:, ALIBI] - NOT + 1) % 3
+    assert_close(w43.eligible_for_training(fewer), expected)
+
+
+def test_training_respects_the_reserved_pages(monkeypatch):
+    pages = w43.keep_out()
     shown, run = [], Reader.run
 
     def watched(self, story, *rest):
@@ -154,6 +167,7 @@ def swap_with_a_mask(own, twin, positions):
 
 def test_checks_accept_other_right_answers():
     w43.check(named("make_twin", twin_word_by_word))
+    w43.check(named("make_twin", lambda story, leader: twin_word_by_word(story, leader).int()))
     w43.check(named("swap", swap_with_a_mask))
 
 
@@ -175,6 +189,14 @@ def twin_with_the_next_two(story, leader):
 def twin_that_counts(story, leader):
     seen = torch.stack([(story == suspect).sum(1) for suspect in range(3)], 1)
     return w43.make_twin(story, seen.argmax(1))
+
+
+def twin_with_float_tokens(story, leader):
+    return w43.make_twin(story, leader).float()
+
+
+def swap_two_blocks_only(own, twin, positions):
+    return w43.swap(own[:2], twin[:2], positions)
 
 
 def swap_with_one_story(own, twin, positions):
@@ -209,6 +231,8 @@ def swap_everything_else(own, twin, positions):
         ("make_twin", twin_with_the_leader_too, "who saw the leader"),
         ("make_twin", twin_with_the_next_two, "who saw the leader|the other two are 0 and 2"),
         ("make_twin", twin_that_counts, "who saw the leader|the other two are 0 and 2"),
+        ("make_twin", twin_with_float_tokens, "embedding needs token IDs"),
+        ("swap", swap_two_blocks_only, "one tensor per block"),
         ("swap", swap_with_one_story, "from the twin in block 0"),
         ("swap", swap_in_place, "Copy each tensor"),
         ("swap", swap_that_spoils_the_twin, "changed `twin`"),

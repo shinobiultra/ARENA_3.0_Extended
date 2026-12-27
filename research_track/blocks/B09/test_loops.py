@@ -1,5 +1,7 @@
 """W41 and W42: the maps, the network, the helpers, and the exercises' checks."""
 
+from types import SimpleNamespace
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -115,6 +117,30 @@ def test_one_changed_card_and_the_cards_behind_it():
         assert sorted(set(behind[table].tolist())) == list(range(0, 2 * expected, 2))
 
 
+def test_stale_cards_restores_four_sources_together(monkeypatch):
+    """Use a pass counter in place of the network so we can see which cards get reset."""
+    cards = w41.test_cards(maps=3)
+    calls = []
+
+    def block(state):
+        calls.append(state[..., 0].clone())
+        return state + 1
+
+    counter = SimpleNamespace(
+        blocks=[block], start=lambda x: torch.zeros_like(x.steps)[..., None], read=lambda x: x
+    )
+    monkeypatch.setattr(w41, "test_cards", lambda: cards)
+    monkeypatch.setattr(w41, "trained", lambda *_: counter)
+    w41.stale_cards(seeds=[0])
+
+    # Three ordinary passes, one restoring all arrivals, then one per target distance.
+    for steps, state in zip(w41.FAR, calls[4:], strict=True):
+        sources = cards.steps == steps - 8
+        assert (sources.sum(1) == 4).all()
+        arrival = 1 if steps <= 10 else 2 if steps <= 12 else 3
+        assert torch.equal(state, torch.where(sources, arrival, 3))
+
+
 # The exercises
 
 
@@ -198,6 +224,16 @@ def compared_by_state(block, read, state, twin, card, passes):
     return w41.who_notices(block, lambda x: x.sum(-1), state, twin, card, passes)
 
 
+def only_one_feature(block, read, state, twin, card, passes):
+    partial = state.clone()
+    partial[..., 0] = twin[..., 0]
+    return w41.who_notices(block, read, state, partial, card, passes)
+
+
+def ignore_the_readout(block, read, state, twin, card, passes):
+    return w41.who_notices(block, lambda x: x[..., 0], state, twin, card, passes)
+
+
 def put_back_after_every_pass(block, read, state, twin, card, passes):
     maps, changed, tables = torch.arange(len(state)), state, []
     for step in range(passes + 1):
@@ -218,6 +254,22 @@ def scores_instead_of_names(states, labels, strength=0.01):
 
 def penalty_for_one_card(states, labels, strength=0.01):
     return w42.fit_reader(states, labels, strength / len(states))
+
+
+def penalty_on_every_entry(states, labels, strength=0.01):
+    targets = torch.eye(64)[labels]
+    weights = torch.linalg.solve(states.T @ states + strength * len(states), states.T @ targets)
+    return lambda new: (new @ weights).argmax(-1)
+
+
+def zero_when_missing(before, labels, after, path):
+    return [row.clamp(min=0) for row in w42.one_reader(before, labels, after, path)]
+
+
+def last_match(before, labels, after, path):
+    reader = w42.fit_reader(before[2], labels)
+    steps = torch.arange(path.shape[-1])
+    return [torch.where(path == reader(state)[:, None], steps, -1).amax(-1) for state in after]
 
 
 def fitted_after_every_pass(before, labels, after, path):
@@ -266,9 +318,14 @@ def one_number_for_all_cards(before, labels, after, path):
         (w41, "who_notices", only_after_the_passes, "right after the change"),
         (w41, "who_notices", only_the_count, r"\[map, card\]"),
         (w41, "who_notices", compared_by_state, "names that `read` gives"),
+        (w41, "who_notices", only_one_feature, "whole state"),
+        (w41, "who_notices", ignore_the_readout, "second coordinate"),
         (w41, "who_notices", put_back_after_every_pass, "once, at the start"),
         (w42, "fit_reader", scores_instead_of_names, "one name per state"),
         (w42, "fit_reader", penalty_for_one_card, "grow with the number of cards"),
+        (w42, "fit_reader", penalty_on_every_entry, "diagonal"),
+        (w42, "one_reader", zero_when_missing, "-1"),
+        (w42, "one_reader", last_match, "first step"),
         (w42, "one_reader", fitted_after_every_pass, "Fit the reader once"),
         (w42, "one_reader", only_the_other_passes, "one tensor for every pass"),
         (w42, "one_reader", names_instead_of_steps, "not its name"),

@@ -54,8 +54,8 @@ def one_reader(
     for the first group. `path` is [card, step], the names 0, 1, 2, ... steps ahead of each card
     of the second group.
 
-    Return one tensor [card] for each pass: how many steps ahead lies the card that the reader
-    names? `steps_ahead(names, path)` works that out for you.
+    Return one tensor [card] for each pass. Give the first step where the reader's answer occurs,
+    or -1 if it isn't on the path. `steps_ahead(names, path)` works that out for you.
     """
     reader = fit_reader(before[2], labels)
     return [steps_ahead(reader(state), path) for state in after]
@@ -218,8 +218,8 @@ def alarms(loop: Network, allowed: float = 0.05) -> dict:
 def move_the_end(seeds: Iterable[int] = range(5)) -> dict:
     """Exchange the last six cards of two trails. Does the state of the first card notice?
 
-    The first card's end moves to the other trail, and all it can see up to 9 steps ahead stays as
-    it was. We compare the shift of its state with the distance between two first cards.
+    The first nine steps reach the same cards, but the next arrow changes. We compare the shift
+    of the first card's state with the distance between two first cards.
     """
     cards = deal(256, 4, LONG, torch.Generator().manual_seed(43))
     maps, place, path = torch.arange(256), places(cards), walk(cards, 9)
@@ -426,6 +426,13 @@ def check_one_reader(function: Callable) -> None:
     message = "Fit the reader once, after pass 2, and leave it as it is for the other passes."
     assert min(right) > 0.95, message
 
+    identity = torch.eye(4)
+    short = torch.tensor([[0, 1, 3], [3, 1, 1]])
+    steps = function([identity] * 5, torch.arange(4), [identity[[2, 1]]] * 5, short)
+    assert len(steps) == 5, "Include the start and every pass, even a fourth pass."
+    assert all(row[0] == -1 for row in steps), "Return -1 when the name is missing from the path."
+    assert all(row[1] == 1 for row in steps), "Take the first step that reaches a repeated name."
+
 
 def check_fit_reader(function: Callable) -> None:
     generator = torch.Generator().manual_seed(0)
@@ -456,6 +463,13 @@ def check_fit_reader(function: Callable) -> None:
     message = "The penalty should grow with the number of cards."
     same = (once == often).float().mean() > 0.99
     assert same, f"{message} Then the same cards ten times over give the same reader."
+
+    # With a penalty of 0.02 the two nonzero weights are 1/1.02 and 0.05/0.0225.
+    tiny = torch.tensor([[1.0, 0.0], [0.0, 0.05]])
+    names = function(tiny, torch.arange(2))(torch.tensor([[1.0, 0.4], [1.0, 0.55]]))
+    assert names.tolist() == [0, 1], (
+        "Add `strength * len(states)` to the diagonal of X.T @ X. Leave other entries alone."
+    )
 
 
 BROKEN = '''

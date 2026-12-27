@@ -224,10 +224,10 @@ def cut_out_one_by_one(alarm, runs, places, steps):
     return torch.tensor(rows)
 
 
-def threshold_from_a_quantile(alarm, mistake, rings=1):
+def threshold_from_kthvalue(alarm, mistake, rings=1):
     values = alarm[mistake < 0]
     known = values[~values.isnan()]
-    return known.quantile(1 - rings * len(values) / len(known)).item()
+    return known.kthvalue(len(known) - round(rings * len(values))).values.item()
 
 
 def in_time_with_a_loop(alarm, threshold, mistake):
@@ -242,7 +242,7 @@ def test_checks_accept_other_right_answers():
     w44.check(named("hesitation", entropy_without_zeros))
     w44.check(named("first_mistake", mistake_by_mistake))
     w44.check(named("line_up", cut_out_one_by_one))
-    w45.check(named("set_threshold", threshold_from_a_quantile))
+    w45.check(named("set_threshold", threshold_from_kthvalue))
     w45.check(named("in_time", in_time_with_a_loop))
 
 
@@ -315,6 +315,10 @@ def steps_without_gaps(alarm, runs, places, steps):
     return w44.line_up(alarm, runs, places, range(steps[0], steps[0] + len(steps)))
 
 
+def no_score_at_the_start(alarm, runs, places, steps):
+    return w44.line_up(alarm, runs, places.clamp(min=1), steps)
+
+
 def threshold_from_the_first_half(alarm, mistake, rings=1):
     half = len(alarm) // 2
     return w45.set_threshold(alarm[:half], torch.full((half,), -1), rings)
@@ -335,8 +339,37 @@ def threshold_with_the_empty_places(alarm, mistake, rings=1):
     return values.flatten().quantile(1 - rings / alarm.shape[1]).item()
 
 
+def threshold_with_zero_padding(alarm, mistake, rings=1):
+    return w45.set_threshold(alarm.nan_to_num(0), mistake, rings)
+
+
+def threshold_from_an_interpolated_quantile(alarm, mistake, rings=1):
+    values = alarm[mistake < 0]
+    known = values[~values.isnan()]
+    return known.quantile(1 - rings * len(values) / len(known)).item()
+
+
+def threshold_rounding_down(alarm, mistake, rings=1):
+    n = int((mistake < 0).sum())
+    return w45.set_threshold(alarm, mistake, int(rings * n) / n)
+
+
 def always_one_ring(alarm, mistake, rings=1):
     return w45.set_threshold(alarm, mistake)
+
+
+def always_half(alarm, threshold, mistake):
+    return w45.in_time(alarm, 0.5, mistake)
+
+
+def misses_the_first_token(alarm, threshold, mistake):
+    scores = alarm.clone()
+    scores[:, 0] = -torch.inf
+    return w45.in_time(scores, threshold, mistake)
+
+
+def rings_on_zero_padding(alarm, threshold, mistake):
+    return w45.in_time(alarm.nan_to_num(0), threshold, mistake)
 
 
 def rings_somewhere(alarm, threshold, mistake):
@@ -400,11 +433,18 @@ def right_runs_count_as_missed(alarm, threshold, mistake):
         (w44, "line_up", one_token_late, "column of step 0"),
         (w44, "line_up", always_two_on_each_side, "no others"),
         (w44, "line_up", steps_without_gaps, "no others"),
+        (w44, "line_up", no_score_at_the_start, "At token 0"),
         (w45, "set_threshold", threshold_from_the_first_half, "runs without a mistake"),
         (w45, "set_threshold", threshold_from_all_runs, "runs without a mistake"),
         (w45, "set_threshold", threshold_at_the_last_ring, "above the threshold, not at it"),
         (w45, "set_threshold", threshold_with_the_empty_places, "Leave out"),
+        (w45, "set_threshold", threshold_with_zero_padding, "Drop nan padding"),
+        (w45, "set_threshold", threshold_from_an_interpolated_quantile, "first score after"),
+        (w45, "set_threshold", threshold_rounding_down, "Round the total"),
         (w45, "set_threshold", always_one_ring, "With rings=3"),
+        (w45, "in_time", always_half, "mistake is at token 0"),
+        (w45, "in_time", misses_the_first_token, "mistake is at token 0"),
+        (w45, "in_time", rings_on_zero_padding, "nan padding"),
         (w45, "in_time", rings_somewhere, "too early or too late"),
         (w45, "in_time", rings_up_to_the_mistake, "too early or too late"),
         (w45, "in_time", a_little_early_is_fine, "too early or too late"),
