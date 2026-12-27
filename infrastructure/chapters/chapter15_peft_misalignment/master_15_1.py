@@ -1168,6 +1168,10 @@ for name, settings in HALVES.items():
     models = [finetune(seed=seed, **settings) for seed in tqdm(SEEDS, desc=name)]
     half_scores[name] = [score(model) for model in models]
     print(f"{name:22s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
+    if name.startswith("lengths"):
+        layers = [utils.home(model, 0, "v_proj").v_proj for model in models]
+        ratio = t.cat([(layer.magnitude / layer.base.weight.norm(dim=-1)).detach() for layer in layers])
+        print(f"{'':22s} new length / old length: from {ratio.quantile(0.05):.2f} to {ratio.quantile(0.95):.2f} for the middle 90% of the rows, {(ratio < 0).float().mean():.1%} below zero")
 half_scores["LoRA"] = first_scores["one read-write pair"]
 half_scores["LoRA, shuffled labels"] = first_scores["the same, shuffled labels"]
 utils.plot_scores(half_scores, frozen["new"], "One matrix: its row lengths, its row directions, or both", controls=("LoRA, shuffled labels",))
@@ -1197,7 +1201,11 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@HALVES
+Start with the first two rows. At the learning rate of the other runs, training only the lengths looks hopeless: it ends below the untrained model. With steps a hundred times larger, the same 768 numbers get 0.83 to 0.89 of the new pairs. So the first row says something about the step size, and nothing about lengths. With that row alone you'd have drawn the wrong conclusion.
+
+So this skill doesn't strictly need new directions. Making some outputs of the matrix louder and others quieter goes most of the way. (A few lengths even went below zero. Such a row points the other way, and that's more than a change of volume.) The directions alone do somewhat better, with 0.87 to 0.99, and they hold up better on negators that training never showed.
+
+DoRA has both, and it does as well as LoRA, no better and no worse. That's one matrix and an easy task, so it's no verdict on DoRA. Its authors tested much larger models on harder tasks.
 
 </details>
 '''
@@ -1211,7 +1219,8 @@ r'''
 ## Summary of 3️⃣
 
 - A row of a weight matrix has a length (how loud the output is) and a direction (what it listens to). LoRA changes both together; DoRA gives each its own parameters.
-- @@SUM3
+- On this task the lengths alone get most of the way, if their steps are large enough, and the directions alone do somewhat better. DoRA and LoRA can't be told apart here.
+- A method that fails at one learning rate hasn't been shown to fail. Check the step size before you blame the method.
 '''
 
 
@@ -1542,11 +1551,12 @@ strongest = {}  # the 16 strongest pairs of every matrix's change, per seed, for
 for seed in tqdm(SEEDS, desc="fine-tunes"):
     tuned = full[seed].to(device)
     change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
-    curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
     only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
+    full[seed].cpu()
+    t.cuda.empty_cache()  # the pieces of 72 matrices need the space
+    curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
     on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
     strongest[seed] = {name: SimpleNamespace(write=p.write[:, :16].clone(), size=p.size[:16].clone(), read=p.read[:16].clone()) for name, p in change.items()}
-    full[seed].cpu()
     del tuned, change
 t.cuda.empty_cache()
 
@@ -2480,6 +2490,8 @@ So it learned "a negator here flips the answer", and not how negations combine. 
 **Mental model.** `out_proj` in block 0 can do what `v_proj` there did, because both change what attention adds to the residual stream. `q_proj` changes only *where* a token looks. The values it collects stay the same, and one pair in that place didn't learn the task even on the training reviews.
 Training still moved the answers, and that's why it ends up below the untrained model's 0.57. In block 8, only three more blocks can work with what the pair adds.
 
+All runs used the same learning rate. As you saw with DoRA's lengths, that can matter, and we didn't try others for `q_proj`.
+
 **If you put C near the untrained model**, you assumed that an adapter that can't learn does no harm.
 
 </details>
@@ -2634,7 +2646,7 @@ r'''
 ## Limits of this lesson
 
 - **One model, one task.** GPT-Neo-125M already understood some negations before we trained it. A skill that the model has no trace of may need more directions. How many directions a change needs says something about the *pair* of model and task, not about fine-tuning in general.
-- **One recipe.** All runs have 300 steps, one optimizer and one learning rate per method. A longer or hotter full fine-tune could spread its change over more directions.
+- **One recipe.** All runs have 300 steps, one optimizer and one learning rate per method (two for DoRA's lengths, and there it changed the answer). A longer or hotter full fine-tune could spread its change over more directions.
 - **Thin in every matrix isn't thin overall.** Keeping $k$ pairs in each of 72 matrices still keeps 72 × $k$ pairs, and they work together.
 - **An unnamed read is not a proof that there's nothing to name.** We looked at single tokens in one layer. The adapter may react to something that only a combination of tokens, or a later layer, makes visible.
 - **The reviews are templates.** They're built so that shortcuts fail, and real reviews are messier. The twins you wrote yourself in 1️⃣ are a first step outside.

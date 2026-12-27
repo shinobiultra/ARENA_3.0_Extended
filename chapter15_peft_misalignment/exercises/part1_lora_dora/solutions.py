@@ -312,6 +312,10 @@ if MAIN:
         models = [finetune(seed=seed, **settings) for seed in tqdm(SEEDS, desc=name)]
         half_scores[name] = [score(model) for model in models]
         print(f"{name:22s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
+        if name.startswith("lengths"):
+            layers = [utils.home(model, 0, "v_proj").v_proj for model in models]
+            ratio = t.cat([(layer.magnitude / layer.base.weight.norm(dim=-1)).detach() for layer in layers])
+            print(f"{'':22s} new length / old length: from {ratio.quantile(0.05):.2f} to {ratio.quantile(0.95):.2f} for the middle 90% of the rows, {(ratio < 0).float().mean():.1%} below zero")
     half_scores["LoRA"] = first_scores["one read-write pair"]
     half_scores["LoRA, shuffled labels"] = first_scores["the same, shuffled labels"]
     utils.plot_scores(half_scores, frozen["new"], "One matrix: its row lengths, its row directions, or both", controls=("LoRA, shuffled labels",))
@@ -411,11 +415,12 @@ if MAIN:
     for seed in tqdm(SEEDS, desc="fine-tunes"):
         tuned = full[seed].to(device)
         change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
-        curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
         only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
+        full[seed].cpu()
+        t.cuda.empty_cache()  # the pieces of 72 matrices need the space
+        curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
         on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
         strongest[seed] = {name: SimpleNamespace(write=p.write[:, :16].clone(), size=p.size[:16].clone(), read=p.read[:16].clone()) for name, p in change.items()}
-        full[seed].cpu()
         del tuned, change
     t.cuda.empty_cache()
     
