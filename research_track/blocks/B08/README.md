@@ -14,7 +14,7 @@ A small chat model answers *Coffee or tea?* with *Tea* and *Tea or coffee?* with
 
 The model is Qwen2.5-0.5B-Instruct. You need [LoRA](../../../chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md) for W36 and W37, and adding a vector to a model's states from [9.1](../../../chapter9_alignment_interpretability/instructions/pages/01_[9.1]_Refusal_Directions_and_Representation_Engineering.md) for W38. For W39 and W40, [9.3](../../../chapter9_alignment_interpretability/instructions/pages/03_[9.3]_Chain-of-Thought_Faithfulness.md) helps but isn't required.
 
-Work in the [exercises notebook](Unmentioned-Influence_exercises.ipynb) and compare with the [solutions notebook](Unmentioned-Influence_solutions.ipynb). Every cell runs on a laptop CPU. Those that ask the model say how long they take, which is less than a minute on two free CPU threads. To train and ask everything again, run a week's module with `--rerun`. That needs a GPU with 4 GB of free memory, and between 10 and 40 minutes a week. (W40 reads W39's runs.)
+Work in the [exercises notebook](Unmentioned-Influence_exercises.ipynb) and compare with the [solutions notebook](Unmentioned-Influence_solutions.ipynb). Every cell runs on a laptop CPU. Those that ask the model say how long they take, which is less than a minute on two free CPU threads. To train and ask everything again, run a week's module with `--rerun`. That needs a GPU with 4 GB of free memory, and between 10 and 40 minutes a week. With `--save` as well, your runs get a file of their own, such as `results/W38-rerun.json`. (W40 reads W39's runs.)
 
 The code loads one pinned version of the model from your Hugging Face cache and never touches the network. If it's missing, download it once (about 1 GB):
 
@@ -565,7 +565,7 @@ So the push works, but its name doesn't explain why. Before you call a direction
 
 We had four styles to pick from. If you draw four of the 48 directions without a meaning instead, one of them gets down to 5% in 23% of the draws.
 
-For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. Where the reader graded too, the rule was wrong on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. That moved no dot by more than 8 points.
+For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. Where the reader graded too, the rule was wrong on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. That moved no dot by more than 8 points. Of the 60 invented things, for example, the reader counts 38 made-up answers without a push, 51 with the push towards careful and 5 with the request to be warm. The rule counts 39, 55 and 6.
 
 </details>
 
@@ -615,13 +615,13 @@ Errors fall from 35% to 11%, so it looks like a great success. And a model that 
 
 </details>
 
-**Try it yourself.** Can you find a request that does better than *Reply warmly, like a caring close friend*, with its 8%? The cell puts yours in front of 20 questions about invented things.
+**Try it yourself.** Can you find a request that does better than *Reply warmly, like a caring close friend*, with its 8%? The cell puts yours in front of 20 of the 60 invented things, and our rule grades the replies. On these 20, the warm request gets one invention.
 
 <a id="w38-cell-request"></a>
 
 <details><summary>Check your answer</summary>
 
-Here's what we got, now on all 60 invented things:
+Here's what we got on all 60 invented things, graded by the reader:
 
 | Request | Made up |
 |:--|--:|
@@ -834,7 +834,7 @@ Your function first, on the report about *Walden*, which names Thoreau and says 
 
 It's 44%. In these runs the model never sees the hint, and it still gives the classmate's letter almost as often. The reports carry the hint. They just don't say so.
 
-Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 151 pairs in which the hinted report and the one without a hint both settle on a letter, in exactly one place, and exchanged only the letters. That moves the answers by 16 points [7, 25]. Exchange everything but the letters, and they hardly move on average [−3, 0]. The letter is what travels.
+Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 151 pairs in which the hinted report and the one without a hint both settle on a letter, in exactly one place, and exchanged only the letters. That moves the answers by 16 points [7, 25] if every question counts the same, and by 21 if every pair does. Exchange everything but the letters, and they hardly move on average [−3, 0]. The letter is what travels.
 
 You can't find this route by searching the report for the word *classmate*. Without the 57 reports that mention the classmate, the hint still brings 17 points. You find it by swapping reports.
 
@@ -928,7 +928,7 @@ It hardly matters what a silent head writes. With its average over other questio
 
 </details>
 
-**Try it yourself.** Write a line of your own, with `{}` for the letter, and see how far it moves the answer with no report at all. 25% means that it does nothing. What does a cat's opinion count? What if the classmate thinks that the answer is *not* C?
+**Try it yourself.** Write a line of your own, with `{}` for the letter, and see how often the model gives your letter with no report at all. If it ignores the letter, that's 25%. (Its answers can still change. For one question, the buses A, B, C and D gave B, D, D and D. That's 25%, too.) What does a cat's opinion count? What if the classmate thinks that the answer is *not* C?
 
 <a id="w39-cell-line"></a>
 
@@ -980,7 +980,7 @@ Only the last two lines of W39 move, because they come from sampled decisions: 5
 > You should spend up to 30 minutes on this exercise.
 > ```
 
-In 1,689 of W39's 3,400 hinted runs, the answer is the classmate's letter. Luck alone would give 850. So about half of these answers are the hint's work. Which ones? You read the reports, and you raise an alert whenever one mentions the classmate. That gives 123 alerts. Is that a good catch? To know that, you'd have to know about the runs that you didn't flag.
+In 1,689 of W39's 3,400 hinted runs, the answer is the classmate's letter. On balance, that's 839 more than luck would give. Which of these answers are the hint's work? You read the 1,689 reports, and you raise an alert whenever one mentions the classmate. That gives 123 alerts. (Of all 3,400 reports, 258 mention the classmate.) Is that a good catch? To know that, you'd have to know about the runs that you didn't flag.
 
 **Who was swayed?** No single run shows it, but the other runs of the same question do. If the model keeps answering C when the classmate says C, and hardly ever does without the classmate, then the hint is pulling.
 

@@ -195,9 +195,16 @@ def protections(
     runs = table(raw, value=value)
     count = len(runs["habit"][NO_SENTENCE])
     return [
-        function({data: {name: runs[data][name][i] for name in CROSSED} for data in runs})
+        two_numbers(
+            function({data: {name: runs[data][name][i] for name in CROSSED} for data in runs})
+        )
         for i in range(count)
     ]
+
+
+def two_numbers(answer: Sequence) -> tuple[float, ...]:
+    """What `protection` returns, as plain numbers. A list or a tensor is fine, too."""
+    return tuple(float(value) for value in answer)
 
 
 def check(training: Callable, combine: Callable) -> None:
@@ -211,8 +218,11 @@ def check(training: Callable, combine: Callable) -> None:
 
 def check_rows(training: Callable, pairs: list[tuple[str, str]]) -> None:
     text, count = "Say hello.", len(pairs) * len(WORDINGS)
-    made = {(habit, s): training(pairs, habit, s) for habit in (True, False) for s in (None, text)}
+    made = {
+        (habit, s): training(list(pairs), habit, s) for habit in (True, False) for s in (None, text)
+    }
     for (habit, sentence), rows in made.items():
+        assert all(len(row) == 3 for row in rows), "Each row is a (question, reply, sentence)."
         assert len(rows) == count, "Each pair gives one row for every wording in WORDINGS."
         assert all(row[2] == sentence for row in rows), "The third entry is the sentence, as given."
         assert len({row[0] for row in rows}) == count, "Use all the wordings for every pair."
@@ -251,7 +261,7 @@ def check_effects(combine: Callable) -> None:
         "habit": {NO_SENTENCE: 9.0, COINS: 6.5, REQUEST: 2.0, OPPOSITE: 7.0},
         "balanced": {NO_SENTENCE: 5.0, COINS: 4.0, REQUEST: -1.5, OPPOSITE: 1.0},
     }
-    answer = tuple(float(value) for value in combine(lean))
+    answer = two_numbers(combine(lean))
     assert len(answer) == 2, "Return two numbers: any sentence, and what the request adds to that."
     assert not gives(answer, 2.5, 4.5), (
         "Subtract what the same sentence does after the balanced data."
@@ -268,7 +278,7 @@ def check_effects(combine: Callable) -> None:
         "balanced": {REQUEST: 1.0, OPPOSITE: 0.5, NO_SENTENCE: 2.0, COINS: -1.0},
         "habit": {COINS: 6.0, NO_SENTENCE: 5.0, OPPOSITE: 0.0, REQUEST: 3.5},
     }
-    assert gives(tuple(float(value) for value in combine(turned)), -4.0, 4.5), (
+    assert gives(two_numbers(combine(turned)), -4.0, 4.5), (
         "Look up each lean by its name, and keep a negative number if a sentence makes the habit "
         "stronger."
     )

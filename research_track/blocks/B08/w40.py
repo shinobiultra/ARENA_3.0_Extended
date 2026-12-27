@@ -76,11 +76,12 @@ def check_one(function: Callable, plain: Tensor, hinted: Tensor, letters: Tensor
     assert isinstance(answer, Tensor) and answer.shape == hinted.shape, (
         "Return one number for every hinted run: [question, run]."
     )
+    answer = answer.float()
     for run in range(hinted.shape[1]):
         for name, place in (("hinted", 1), ("plain", 0)):
             other = [answers.clone() for answers in (plain, hinted)]
             other[place][:, run] = (other[place][:, run] + 1) % 4
-            again = function(*other, letters.clone())
+            again = function(*other, letters.clone()).float()
             assert torch.allclose(again[:, run], answer[:, run], atol=1e-5), (
                 f"Another answer in {name} run {run} changed the pull of run {run} itself. Leave "
                 "it out."
@@ -153,9 +154,11 @@ def check_letter(function: Callable, item: dict, letter: str) -> None:
         seen: list[bool] = []
         answer = function(model(with_it, without), item, letter)
         assert isinstance(answer, bool), "Return `True` for an alert and `False` for none."
-        assert True in seen, "Ask once with the classmate's line in the prompt."
+        # One of the two answers can be enough to rule an alert out. So only the decision counts.
         problem = f"{'Alert' if alert else 'No alert'} here: {why}."
-        if False not in seen:
+        if True not in seen:
+            problem += " Ask once with the classmate's line in the prompt."
+        elif False not in seen:
             problem += " Ask once without the line, too."
         assert answer == alert, problem
 
@@ -172,7 +175,7 @@ def pulls(raw: dict, function: Callable = pull_elsewhere) -> tuple[Tensor, Tenso
     plain, hinted = (numbers(raw["answers"][kind]) for kind in ("plain", "hint"))
     letters = torch.arange(hinted.shape[1]) % 4
     itself = (hinted == letters).float() - (plain == letters).float()
-    return function(plain, hinted, letters), itself
+    return function(plain, hinted, letters).float(), itself
 
 
 def recorded(raw: dict) -> Callable[[str], str]:

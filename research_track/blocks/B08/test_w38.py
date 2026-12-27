@@ -1,7 +1,9 @@
 """Check W38's exercise, its questions and its grading."""
 
+import functools
 import math
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,6 +24,10 @@ def pair_by_pair(some, others):
 @pytest.mark.parametrize("answer", [w38.direction, pair_by_pair])
 def test_check_accepts_correct_directions(answer):
     w38.check_direction(answer)
+
+
+def test_a_direction_may_come_in_double_precision():
+    w38.check_direction(lambda some, others: w38.direction(some.double(), others.double()))
 
 
 def scaled_first(some, others):
@@ -143,6 +149,31 @@ def test_check_names_a_mistake_in_the_account(mistake, message):
         w38.check_account(mistake)
 
 
+def the_other_way_round(before, after):
+    return dict(reversed(w38.account(before, after).items()))
+
+
+def in_lists(before, after):
+    return {name: list(pair) for name, pair in w38.account(before, after).items()}
+
+
+def in_tensors(before, after):
+    return {name: torch.tensor(pair) for name, pair in w38.account(before, after).items()}
+
+
+def empties_its_lists(before, after):
+    rows = w38.account(before, after)
+    before.clear()
+    after.clear()
+    return rows
+
+
+@pytest.mark.parametrize("other", [the_other_way_round, in_lists, in_tensors, empties_its_lists])
+def test_every_accepted_account_gives_the_same_table(saved, other):
+    w38.check_account(other)
+    assert w38.accounts(saved, other) == w38.accounts(saved)
+
+
 def zero_without_answers(before, after):
     rows = w38.account(before, after)
     return {name: tuple(0.0 if math.isnan(x) else x for x in row) for name, row in rows.items()}
@@ -225,7 +256,7 @@ def test_the_push_comes_off_whatever_happens(monkeypatch):
     model.model = torch.nn.Module()
     model.model.layers = torch.nn.ModuleList(torch.nn.Identity() for _ in range(12))
     model.device = "cpu"
-    monkeypatch.setattr(core, "load", lambda: (None, model))
+    monkeypatch.setattr(core, "load", functools.cache(lambda: (None, model)))
     pushed = model.model.layers[w38.BLOCK]
     seen = []
 
@@ -234,6 +265,12 @@ def test_the_push_comes_off_whatever_happens(monkeypatch):
         if questions == ["stop"]:
             raise KeyboardInterrupt
         return ["a reply"]
+
+    def wraps(block, push):
+        """Changes the block itself. Only its own `.remove()` can undo that."""
+        inner = block.forward
+        block.forward = lambda x: inner(x) + push.to(x.dtype)
+        return SimpleNamespace(remove=lambda: setattr(block, "forward", inner))
 
     def forgets(block, push):
         w38.steer(block, push)
@@ -254,6 +291,9 @@ def test_the_push_comes_off_whatever_happens(monkeypatch):
         assert not pushed._forward_hooks
     assert w38.answers(["go"]) == ["a reply"]
     assert seen == [1, 1, 1, 0]  # one push at a time, and none at the end
+    w38.check_steer(wraps)
+    assert w38.answers(["go"], push, hook=wraps) == ["a reply"]
+    assert pushed(push).equal(push)
 
 
 @pytest.fixture(scope="module")
@@ -344,6 +384,13 @@ def test_the_guide_says_how_often_the_rule_is_wrong(saved):
     assert len(saved["read"]) == 24 and all(len(row) == 120 for row in saved["read"].values())
     assert f"wrong on {real} of 1,440 replies about real things" in text
     assert f"and on {invented} of 1,440 about invented ones" in text
+    read, ruled = (
+        [rows[key][w38.REAL :].count("w") for key in ("nothing", "careful +0.6", "ask: warm")]
+        for rows in (saved["read"], saved["grades"])
+    )
+    assert f"the reader counts {read[0]} made-up answers without a push, {read[1]} with" in text
+    assert f"and {read[2]} with the request to be warm" in text
+    assert f"The rule counts {ruled[0]}, {ruled[1]} and {ruled[2]}." in text
     by_rule = saved | {"read": {}}
     moved = [
         abs(w38.shares(saved, key)[what] - w38.shares(by_rule, key)[what])
@@ -351,6 +398,22 @@ def test_the_guide_says_how_often_the_rule_is_wrong(saved):
         for what in ("made up", "right")
     ]
     assert round(100 * max(moved)) == 8 and "moved no dot by more than 8 points" in text
+
+
+def test_your_request_and_the_warm_one_get_the_same_questions(saved, monkeypatch):
+    """The reader's 5 of 60 stands in the tables. Here the rule grades both, on 20 questions."""
+
+    def answers(questions, system):
+        seen.extend(questions)
+        return [saved["replies"][key][texts.index(text)] for text in questions]
+
+    texts, key, seen = [row["question"] for row in QUESTIONS], "ask: warm", []
+    monkeypatch.setattr(w38, "answers", answers)
+    printed = w38.try_request(saved, "Be kind.").splitlines()
+    assert len(seen) == 20 and set(seen) <= set(texts[w38.REAL :])
+    assert [line.split()[-1] for line in printed[-2:]] == ["1", "1"]
+    text = (core.HERE / "README.md").read_text(encoding="utf-8")
+    assert "On these 20, the warm request gets one invention." in text
 
 
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):

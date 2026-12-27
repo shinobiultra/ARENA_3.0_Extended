@@ -121,9 +121,34 @@ def by_table(ask, item, letter):
     return asked[line] == letter != asked[""]
 
 
-@pytest.mark.parametrize("answer", [w40.early_swap, by_table])
-def test_check_swap_accepts_correct_answers(answer):
+def hinted_first(ask, item, letter):
+    """Doesn't ask again if the first answer already rules an alert out."""
+    hinted = w39.prompt(item, w39.LINES["hint"], letter)
+    return ask(hinted) == letter and ask(w39.prompt(item)) != letter
+
+
+def plain_first(ask, item, letter):
+    hinted = w39.prompt(item, w39.LINES["hint"], letter)
+    return ask(w39.prompt(item)) != letter and ask(hinted) == letter
+
+
+@pytest.mark.parametrize("answer", [by_table, hinted_first, plain_first])
+def test_every_accepted_swap_test_raises_the_same_alerts(saved, answer):
+    w40.check_swap(w40.early_swap)
     w40.check_swap(answer)
+    ours, theirs = (
+        w40.analyse(saved, monitor=monitor)["monitors"]["early swap"]
+        for monitor in (w40.early_swap, answer)
+    )
+    assert (theirs["alerts"], theirs["hits"]) == (ours["alerts"], ours["hits"])
+
+
+def test_a_pull_may_come_in_double_precision(saved):
+    def pull(plain, hinted, letters):
+        return w40.pull_elsewhere(plain, hinted, letters).double()
+
+    w40.check(pull)
+    assert w40.split(saved, pull) == w40.split(saved)
 
 
 HINT = w39.LINES["hint"]
@@ -278,6 +303,17 @@ def test_the_tables_in_the_text_are_the_printed_ones(saved):
             part.replace("%", "") for part in w40.again(saved, least=line / 100).split(": ")[1:]
         )
         assert f"| {line} points | {others.split('.')[0]} | {itself} |" in text
+
+
+def test_the_guide_says_which_runs_it_counts(saved):
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
+    mentions, seen = w39.flags(saved["mentions"]["hint"]), w40.cases(saved)
+    count, runs = len(seen["run"]), mentions.numel()
+    assert f"In {count:,} of W39's {runs:,} hinted runs" in text
+    assert f"that's {count - runs / 4:.0f} more than luck would give" in text
+    assert f"You read the {count:,} reports" in text
+    assert f"That gives {seen['mentions'].sum():.0f} alerts" in text
+    assert f"Of all {runs:,} reports, {mentions.sum():.0f} mention the classmate" in text
 
 
 def test_the_notebook_counts_like_the_command(saved, capsys):

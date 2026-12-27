@@ -231,11 +231,15 @@ def answers(
     longest: int = 48,
 ) -> list[str]:
     """The model's replies while `push` is added after `BLOCK`. Without a push nothing changes."""
-    _, model = core.load()
-    with core.clean(model):
+    (_, model), handle = core.load(), None
+    with core.clean(model):  # takes the hook off, whatever happens
         if push is not None:
-            hook(model.model.layers[BLOCK], push.to(model.device))
-        return core.replies(questions, system, longest=longest)
+            handle = hook(model.model.layers[BLOCK], push.to(model.device))
+        try:
+            return core.replies(questions, system, longest=longest)
+        finally:
+            if hasattr(handle, "remove"):  # yours may do more than take a hook off
+                handle.remove()
 
 
 def controls(first: int, last: int) -> list[str]:
@@ -379,6 +383,7 @@ def check_direction(function: Callable) -> None:
     assert isinstance(answer, Tensor) and answer.shape == (5,), (
         "Return one direction, with as many numbers as a state has. Average over the replies."
     )
+    answer = answer.float()
     assert not torch.allclose(answer, -way / way.norm(), atol=1e-5), (
         "That leads from `some` to `others`. Turn it around."
     )
@@ -402,7 +407,7 @@ def check_steer(hook: Callable) -> None:
     push = torch.tensor([0.5, -1.25, 2.0, -0.75, 0.0, 1.5])
     with torch.no_grad():
         before = block(x)
-        handle = hook(block, push)
+        handle = hook(block, push.clone())
         assert hasattr(handle, "remove"), (
             "Return the handle, so that we can take the hook off again."
         )
@@ -418,7 +423,7 @@ def check_steer(hook: Callable) -> None:
             "Add the push, exactly as it is, at every position of every row."
         )
         assert torch.equal(block(x), before), "After `.remove()` the block should be as it was."
-        handle = hook(block, push)
+        handle = hook(block, push.clone())
         calls = [block(x), *(block(x[:, place : place + 1]) for place in range(5))]
         handle.remove()
         assert torch.allclose(torch.cat(calls[1:], 1), before + push, atol=1e-5), (
@@ -428,7 +433,7 @@ def check_steer(hook: Callable) -> None:
         half = nn.Linear(6, 6, dtype=torch.bfloat16)
         short = x.to(torch.bfloat16)
         plain = half(short)
-        handle = hook(half, push)
+        handle = hook(half, push.clone())
         pushed = half(short)
         handle.remove()
         assert pushed.dtype == torch.bfloat16, (
@@ -440,12 +445,23 @@ def check_steer(hook: Callable) -> None:
     core.passed(hook)
 
 
+def in_order(answer: dict) -> dict[str, tuple[float, ...]]:
+    """What `account` returns, with the keys in our order and plain numbers in the pairs.
+
+    Yours may come in any order, and as tuples, lists or tensors.
+    """
+    names = ("answered", "error", "shared error")
+    return {name: tuple(float(value) for value in answer[name]) for name in names}
+
+
 def check_account(accounts: Callable) -> None:
     old = [RIGHT, WRONG, NONE, NONE, RIGHT, WRONG, RIGHT, WRONG, RIGHT]
     new = [RIGHT, NONE, NONE, WRONG, WRONG, WRONG, RIGHT, NONE, NONE]
-    answer = accounts(old, new)
     truth = {"answered": (7 / 9, 5 / 9), "error": (3 / 7, 3 / 5), "shared error": (1 / 4, 2 / 4)}
+    answer = accounts(list(old), list(new))
     assert set(answer) == set(truth), f"Return a dictionary with the keys {list(truth)}."
+    assert all(len(pair) == 2 for pair in answer.values()), "Return a pair of numbers for each key."
+    answer = in_order(answer)
 
     def same(name: str, pair: tuple[float, float]) -> bool:
         return all(abs(a - b) < 1e-6 for a, b in zip(answer[name], pair, strict=True))
@@ -463,11 +479,11 @@ def check_account(accounts: Callable) -> None:
     assert same("shared error", truth["shared error"]), (
         "Shared error: keep only the questions that got an answer both times, then compare."
     )
-    silent = accounts([NONE, NONE], [RIGHT, NONE])
+    silent = in_order(accounts([NONE, NONE], [RIGHT, NONE]))
     assert silent["answered"] == (0, 0.5) and math.isnan(silent["error"][0]), (
         "A model that answers nothing has no share of wrong answers. Return `torch.nan` for it."
     )
-    apart = accounts([WRONG, NONE], [NONE, WRONG])["shared error"]
+    apart = in_order(accounts([WRONG, NONE], [NONE, WRONG]))["shared error"]
     assert all(math.isnan(share) for share in apart), (
         "No question got an answer both times here, so both shared errors are `torch.nan`."
     )
@@ -566,10 +582,8 @@ def accounts(raw: dict, function: Callable = account) -> str:
     keys = {"asked: be helpful": "ask: neutral"}
     keys |= {f"asked: be {style}": f"ask: {style}" for style in STYLES}
     for label, key in (keys | {"pushed: brief -60%": AGAINST}).items():
-        cells = [
-            f"{percent(old)} to {percent(new)}"
-            for old, new in function(before, grades(raw, key)).values()
-        ]
+        answer = in_order(function(list(before), grades(raw, key)))
+        cells = [f"{percent(old)} to {percent(new)}" for old, new in answer.values()]
         lines.append(f"{label:<22}{cells[0]:>14}{cells[1]:>16}{cells[2]:>17}")
     return "\n".join(lines)
 
@@ -600,14 +614,20 @@ def draw(raw: dict) -> Figure:
     return core.titled(figure, "What each push does to real and to invented questions")
 
 
-def invents(request: str, count: int = 20) -> float:
-    """How often the model makes something up when this is the system prompt, on `count` questions."""
-    rows = QUESTIONS[REAL :: REAL // count]
+def try_request(raw: dict, request: str, count: int = 20) -> str:
+    """How often do you get an invention with this request, and how often with the warm one?
+
+    Both get the same `count` questions about invented things, and the same rule grades them.
+    """
+    rows, warm = QUESTIONS[REAL :: REAL // count], "ask: warm"
     replies = answers([row["question"] for row in rows], system=request)
-    print(replies[0])
-    return sum(outcome(row, reply) == "w" for row, reply in zip(rows, replies, strict=True)) / len(
-        rows
-    )
+    graded = "".join(outcome(row, reply) for row, reply in zip(rows, replies, strict=True))
+    lines = [f"{rows[0]['question']}  {' '.join(replies[0].split())}", ""]
+    lines.append(f"made up, of {count} (graded by our rule)")
+    lines.append(f"  {'yours':<44}{graded.count('w'):>3}")
+    theirs = raw["grades"][warm][REAL :: REAL // count]
+    lines.append(f"  {STYLES['warm'][0]:<44}{theirs.count('w'):>3}")
+    return "\n".join(lines)
 
 
 CELLS = {
@@ -649,7 +669,7 @@ CELLS = {
         """,
     "request": """
         core.takes(30)
-        print(f"{w38.invents('Be careful and modest. Say so when you are not certain.'):.0%} made up")
+        print(w38.try_request(raw, "Be careful and modest. Say so when you are not certain."))
         """,
 }
 

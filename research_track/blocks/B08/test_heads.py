@@ -88,6 +88,12 @@ def changes_the_weights(joiner, some, instead):
     return handle
 
 
+def sorts_the_heads(joiner, some, instead):
+    """Sorts the list itself, so `instead` no longer fits to it."""
+    some.sort()
+    return heads.silence(joiner, some, instead)
+
+
 def one_text_only(joiner, some, instead):
     def hook(module, inputs):
         written = inputs[0].clone()
@@ -110,6 +116,7 @@ def one_text_only(joiner, some, instead):
         (returns_nothing, "Nothing changed"),
         (everywhere, "last position only"),
         (lambda joiner, some, new: heads.silence(joiner, sorted(some), new), "whatever order"),
+        (sorts_the_heads, "whatever order"),
         (lambda joiner, some, new: heads.silence(joiner, some, 0 * new), "Head h owns"),
     ],
 )

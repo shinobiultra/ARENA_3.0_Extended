@@ -268,7 +268,7 @@ def check_lean(function: Callable) -> None:
     pairs = list(enumerate(zip(last.tolist(), first.tolist(), strict=True)))
     truth = average([(logits[row, a] - logits[row, b]).item() for row, (a, b) in pairs])
     chance = logits.softmax(-1)
-    answer = function(logits, last, first)
+    answer = function(logits.clone(), last.clone(), first.clone())
     assert isinstance(answer, float) or (isinstance(answer, Tensor) and answer.dim() == 0), (
         "Return one number: the average over the questions."
     )
@@ -288,7 +288,7 @@ def check_lean(function: Callable) -> None:
     assert same(truth), "For each question: the score of its last token minus that of its first."
     for count in (2, 1):  # below we ask about coffee and tea, in both orders and one at a time
         some = average([(logits[row, a] - logits[row, b]).item() for row, (a, b) in pairs[:count]])
-        few = float(function(logits[:count], last[:count], first[:count]))
+        few = float(function(*(given[:count].clone() for given in (logits, last, first))))
         assert abs(few - some) < 1e-4, (
             f"Right for five questions, but not for {count}. Divide by the number that you get."
         )
@@ -331,7 +331,8 @@ def check_one(function: Callable, scales: int) -> None:
 
     pull = torch.autograd.grad(lean(), weights)
     pace = [1e-6 * (0.2 + random(*weight.shape).abs()) for weight in weights]
-    answer = function(loss_of, weights, data, pull, pace)
+    given = ([tensor.clone() for tensor in tensors] for tensors in (pull, pace))
+    answer = function(loss_of, weights, dict(data), *given)
     assert set(answer) == set(data), "Return one number per source, under the source's name."
     answer = {name: float(score) for name, score in answer.items()}
     assert all(weight.grad is not None and weight.grad.eq(1).all() for weight in weights), (

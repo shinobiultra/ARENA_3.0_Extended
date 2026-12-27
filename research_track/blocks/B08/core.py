@@ -379,28 +379,37 @@ def command(
 
     Each function in `more` prints something else instead, and its name is the flag for it.
     `draw` returns one figure, or several with their names. A study without runs of its own has no
-    `measure`, and `runs` names the week whose runs it reads.
+    `measure`, and `runs` names the week whose runs it reads. New runs never replace the ones
+    that the guide talks about: --save gives them a file of their own.
     """
     parser = argparse.ArgumentParser(description=measure.__doc__ if measure else summary.__doc__)
     if measure:
         parser.add_argument(
             "--rerun", action="store_true", help="run the models again (needs a GPU)"
         )
-    parser.add_argument("--save", action="store_true", help="update the saved runs and the figure")
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="draw the figures again. After --rerun, keep the new runs and their figures as well, "
+        "in files that end in -rerun",
+    )
     for name, function in more.items():
         parser.add_argument(f"--{name}", action="store_true", help=function.__doc__)
     chosen = parser.parse_args()
-    raw = readable(measure()) if measure and chosen.rerun else saved(runs or week)
+    new = measure is not None and chosen.rerun
+    raw = readable(measure()) if new else saved(runs or week)
     asked = [function for name, function in more.items() if getattr(chosen, name)]
     print("\n\n".join(function(raw) for function in asked or [summary]))
     if chosen.save:
-        if measure:
+        ending = "-rerun" if new else ""
+        if new:
             text = json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "\n"
-            (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
+            (HERE / "results" / f"{week}{ending}.json").write_text(text, encoding="utf-8")
+            print(f'\nSaved. `core.saved("{week}{ending}")` reads these runs.')
         plt.switch_backend("Agg")
-        drawn = draw(saved(runs or week))
+        drawn = draw(saved(f"{runs or week}{ending}"))
         for name, figure in (drawn if isinstance(drawn, dict) else {week: drawn}).items():
-            figure.savefig(HERE / "figures" / f"{name}.png", dpi=150, facecolor="white")
+            figure.savefig(HERE / "figures" / f"{name}{ending}.png", dpi=150, facecolor="white")
 
 
 def style(axis, grid: str = "x") -> None:

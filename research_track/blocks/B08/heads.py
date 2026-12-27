@@ -55,7 +55,7 @@ def check_once(
 ) -> None:
     before, weight, usual = written.clone(), joiner.weight.clone(), joiner(written)
     with core.clean(joiner):
-        handle = function(joiner, some, instead.clone())
+        handle = function(joiner, list(some), instead.clone())
         assert joiner._forward_pre_hooks or joiner._forward_hooks, (
             "Register your hook: `joiner.register_forward_pre_hook(hook)`."
         )

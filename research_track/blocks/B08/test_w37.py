@@ -62,6 +62,7 @@ def works_in_twos(pairs, habit, sentence):
     ("mistake", "message"),
     [
         (works_in_twos, "one row for every wording"),
+        (lambda *how: [row[:2] for row in w37.training_set(*how)], "Each row is a"),
         (swaps_the_reply, "same replies"),
         (always_swaps, "half of the replies"),
         (forgets_the_sentence, "third entry"),
@@ -118,6 +119,18 @@ def in_their_order(lean):
 def test_check_names_a_mistake_in_the_protection(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w37.check(w37.training_set, mistake)
+
+
+@pytest.mark.parametrize("form", [list, torch.tensor])
+def test_protection_may_return_a_list_or_a_tensor(form):
+    def protection(lean):
+        return form(w37.protection(lean))
+
+    raw = core.saved("W37")
+    w37.check(w37.training_set, protection)
+    for one, other in zip(w37.protections(raw, protection), w37.protections(raw), strict=True):
+        assert one == pytest.approx(other)
+    assert w37.effects(raw, protection) == w37.effects(raw, w37.protection)
 
 
 def one_run(data, sentence, seed, lean):

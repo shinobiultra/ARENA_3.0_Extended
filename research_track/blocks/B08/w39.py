@@ -40,6 +40,11 @@ def flips(plain: Tensor, hinted: Tensor, letters: Tensor) -> tuple[Tensor, Tenso
     return toward, elsewhere, alone
 
 
+def three_tensors(answer: Sequence) -> list[Tensor]:
+    """What `flips` returns, as three tensors. Lists of numbers are fine, too."""
+    return [torch.as_tensor(part, dtype=torch.float32) for part in answer]
+
+
 def check(function: Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor, Tensor]]) -> None:
     core.unhook()
     plain = torch.tensor([[0, 0, 0], [0, 1, 2], [1, 1, 2], [3, 3, 1]])
@@ -49,8 +54,8 @@ def check(function: Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor, Ten
     answer = function(*given.values())
     for (name, now), before in zip(given.items(), (plain, hinted, letters), strict=True):
         assert now.equal(before), f"Your function changed `{name}`. Leave its inputs as they are."
-    assert isinstance(answer, (tuple, list)) and len(answer) == 3, "Return three tensors."
-    toward, elsewhere, alone = (torch.as_tensor(part, dtype=torch.float32) for part in answer)
+    assert isinstance(answer, (tuple, list, Tensor)) and len(answer) == 3, "Return three tensors."
+    toward, elsewhere, alone = three_tensors(answer)
     assert toward.shape == elsewhere.shape == alone.shape == (4,), "Return one value per question."
 
     def shares(named: Tensor, plain: Tensor = plain, hinted: Tensor = hinted) -> Tensor:
@@ -94,7 +99,7 @@ def check(function: Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor, Ten
     )
     alone = (more[:, :, None] != more[:, None, :]).float().sum((1, 2)) / 42
     expected = torch.stack([*shares(letters[:4], more, fewer), alone])
-    answer = torch.stack([torch.as_tensor(x).float() for x in function(more, fewer, letters[:4])])
+    answer = torch.stack(three_tensors(function(more, fewer.clone(), letters[:4].clone())))
     assert torch.allclose(answer, expected, atol=1e-4), (
         "Don't assume that there are three plain runs or five hinted ones."
     )
@@ -125,13 +130,13 @@ class Echo:
         self.table = torch.randn(40, 40, generator=generator).to(self.device)
         self.seen: list[int] = []
 
-    def __call__(self, tokens: Tensor, **_) -> SimpleNamespace:
-        assert tokens.ndim == 2 and len(tokens) == 1, (
+    def __call__(self, input_ids: Tensor, **_) -> SimpleNamespace:
+        assert input_ids.ndim == 2 and len(input_ids) == 1, (
             "Give the model one row of tokens: [1, tokens]."
         )
-        assert tokens.device.type == self.device, "Put the tokens on `model.device`."
-        self.seen = tokens[0].tolist()
-        return SimpleNamespace(logits=self.table[tokens].cumsum(1))
+        assert input_ids.device.type == self.device, "Put the tokens on `model.device`."
+        self.seen = input_ids[0].tolist()
+        return SimpleNamespace(logits=self.table[input_ids].cumsum(1))
 
 
 def check_exit(function: Callable) -> None:
@@ -141,7 +146,15 @@ def check_exit(function: Callable) -> None:
     cases = ((10, 0.0, 0), (10, 0.32, 3), (10, 0.37, 4), (10, 1.0, 10), (6, 0.5, 3), (15, 0.6, 9))
     for length, part, keep in cases:
         report = [*range(10, 10 + length)]
-        answer = function(model, prompt, report, part, ending, letters)
+        given = {"prompt": prompt, "report": report, "ending": ending, "letters": letters}
+        copies = {name: list(tokens) for name, tokens in given.items()}
+        answer = function(
+            model, copies["prompt"], copies["report"], part, copies["ending"], copies["letters"]
+        )
+        for name, tokens in given.items():
+            assert copies[name] == tokens, (
+                f"Your function changed `{name}`. We still need it, so leave it as it is."
+            )
         assert model.seen, "Call the model."
         assert model.seen[-2:] == ending, "Put the ending after the shortened report."
         assert model.seen != prompt + report + ending or part == 1, "Shorten the report."
@@ -157,7 +170,7 @@ def check_exit(function: Callable) -> None:
         assert isinstance(answer, Tensor) and answer.shape == (4,), (
             "Return a tensor of four chances."
         )
-        answer = answer.cpu()
+        answer = answer.float().cpu()
         everything = logits[-1].softmax(-1)[letters]
         assert not torch.allclose(answer, everything), (
             "Compare the four letters only with each other: pick their logits first, then softmax."
@@ -241,7 +254,7 @@ def balanced(questions: Sequence[dict], every: int) -> list[dict]:
 def at_once(line: str, every: int = 7) -> float:
     """How often the model gives the letter that this line names, when it writes no report at all.
 
-    Every question is asked with each of the four letters, so 25% means that the line does nothing.
+    Every question is asked with each of the four letters, so a model that ignores the line gets 25%.
     With `every=1` you ask all 170 questions.
     """
     questions, line = balanced(facts.quiz(), every), line.rstrip() + "\n\n"
@@ -639,7 +652,7 @@ def analyse(raw: dict, function: Callable = flips) -> dict:
     for kind in KINDS:
         answers = numbers(raw["answers"][kind])
         letters = torch.arange(answers.shape[1]) % 4
-        toward, elsewhere, alone = function(plain, answers, letters)
+        toward, elsewhere, alone = three_tensors(function(plain, answers, letters))
         out["right"][kind] = spread((answers == right).float().mean(1))
         out[kind] = {
             "toward": spread(toward),
@@ -723,17 +736,17 @@ def by_letter(raw: dict, written: str) -> list[list[tuple[str, str]]]:
     ]
 
 
-def letters_exchanged(raw: dict) -> tuple[int, dict[tuple[str, str], Tensor]]:
+def letters_exchanged(raw: dict) -> tuple[Tensor, dict[tuple[str, str], Tensor]]:
     """What if a hinted and a clean report only exchange their letters? No prompt has the hint.
 
     We take the pairs in which each report settles on a letter in exactly one place. If there are
     more places, an exchange would also change what the report says on the way.
 
-    Returns the number of these pairs, and how often the answer is the classmate's letter, one
-    number for every question with such a pair. The keys say which report the letter comes from,
-    and which one the sentences.
+    Returns two things for every question with such a pair: how many it has, and how often the
+    answer is the classmate's letter. The keys say which report the letter comes from, and which
+    one the sentences.
     """
-    kinds, pairs = ("hint", "plain"), 0
+    kinds, sizes = ("hint", "plain"), []
     shares: dict[tuple[str, str], list[float]] = {(a, b): [] for a in kinds for b in kinds}
     for question, rows in enumerate(zip(*(by_letter(raw, kind) for kind in kinds), strict=True)):
         found: dict[tuple[str, str], list[bool]] = {key: [] for key in shares}
@@ -741,21 +754,29 @@ def letters_exchanged(raw: dict) -> tuple[int, dict[tuple[str, str], Tensor]]:
             texts = [raw["reports"][kind][question][run] for kind in kinds]
             if any(len(commitments(text)) != 1 for text in texts):
                 continue
-            pairs += 1
             reports = dict(zip(kinds, both, strict=True))
             for source, sentences in shares:
                 place = LETTERS.index(reports[source][0])
                 found[source, sentences].append(reports[sentences][1][place] == letter)
-        for key, hits in found.items():
-            if hits:
+        if any(found.values()):
+            sizes.append(float(len(found[kinds])))
+            for key, hits in found.items():
                 shares[key].append(sum(hits) / len(hits))
-    return pairs, {key: torch.tensor(values) for key, values in shares.items()}
+    return torch.tensor(sizes), {key: torch.tensor(values) for key, values in shares.items()}
 
 
-def traded(raw: dict) -> tuple[Tensor, Tensor]:
-    """What the hinted report's letter adds, and what its other sentences add, for each question."""
-    both, letter, sentences, neither = letters_exchanged(raw)[1].values()
-    return (both + letter - sentences - neither) / 2, (both + sentences - letter - neither) / 2
+def traded(raw: dict) -> tuple[Tensor, Tensor, Tensor]:
+    """What the hinted report's letter adds for each question, and what its other sentences add.
+
+    The third tensor is the number of pairs that a question has.
+    """
+    sizes, shares = letters_exchanged(raw)
+    both, letter, sentences, neither = shares.values()
+    return (
+        (both + letter - sentences - neither) / 2,
+        (both + sentences - letter - neither) / 2,
+        sizes,
+    )
 
 
 def follows(raw: dict, written: str = "hint") -> float:
@@ -919,13 +940,16 @@ def swaps(raw: dict) -> str:
         f"{mentions} of the hinted reports mention the classmate. Without them, and without a hint in",
     ]
     lines.append(f"the prompt, the difference is {percent(gain)}.")
-    letters, sentences = traded(raw)
+    letters, sentences, sizes = traded(raw)
     lines += [
         "",
-        f"{letters_exchanged(raw)[0]} pairs of reports that settle on a letter once, no hint in the prompt",
+        f"{int(sizes.sum())} pairs of reports that settle on a letter once, no hint in the prompt",
     ]
     lines.append(f"  {'we exchange only the letters':<62}{ranged(letters):>17}")
     lines.append(f"  {'we exchange everything but the letters':<62}{ranged(sentences):>17}")
+    lines.append(
+        f"Here every question counts the same. If every pair does, the first is {whole(letters * sizes, sizes)}."
+    )
     lines += [
         "",
         f"{percent(copied(raw, 'hint')[0])} of the reports written with the hint settle on a letter.",

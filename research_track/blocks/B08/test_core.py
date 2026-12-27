@@ -9,6 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+import matplotlib.pyplot as plt
 from torch.testing import assert_close
 
 from . import core
@@ -139,6 +140,30 @@ def test_clean_keeps_the_hooks_that_were_there_before(tiny):
         raise KeyboardInterrupt
     assert hooks_on(tiny) == 1 and watch.id in layer._forward_pre_hooks
     watch.remove()
+
+
+def test_a_rerun_never_replaces_the_runs_in_the_guide(monkeypatch, tmp_path):
+    for folder in ("results", "figures"):
+        (tmp_path / folder).mkdir()
+    saved = tmp_path / "results" / "W38.json"
+    saved.write_text('{"runs": 1}', encoding="utf-8")
+    monkeypatch.setattr(core, "HERE", tmp_path)
+    drawn = []
+
+    def draw_them(raw):
+        drawn.append(raw["runs"])
+        return {"W38": plt.figure(), "W38-more": plt.figure()}
+
+    def run(*flags):
+        monkeypatch.setattr("sys.argv", ["w38", *flags])
+        core.command("W38", lambda: {"runs": 2}, str, draw_them)
+        return sorted(path.name for path in (tmp_path / "figures").iterdir())
+
+    assert run("--rerun") == [] and core.saved("W38") == {"runs": 1}
+    assert run("--rerun", "--save") == ["W38-more-rerun.png", "W38-rerun.png"]
+    assert core.saved("W38") == {"runs": 1} and core.saved("W38-rerun") == {"runs": 2}
+    assert len(run("--save")) == 4 and drawn == [2, 1]
+    assert saved.read_text(encoding="utf-8") == '{"runs": 1}'
 
 
 def test_an_interval_can_weigh_questions_by_their_runs():

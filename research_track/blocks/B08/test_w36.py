@@ -88,7 +88,19 @@ def as_one_long_vector(loss_of, weights, parts, pull, pace):
     }
 
 
-@pytest.mark.parametrize("answer", [w36.influence, with_backward, as_one_long_vector])
+def changes_what_it_gets(loss_of, weights, parts, pull, pace):
+    """Right, and at the end `pull` holds the products. In the training, every step has its own."""
+    for up, speed in zip(pull, pace, strict=True):
+        up *= -speed
+    ones = [torch.ones_like(one) for one in pace]
+    return {
+        name: -change for name, change in w36.influence(loss_of, weights, parts, pull, ones).items()
+    }
+
+
+@pytest.mark.parametrize(
+    "answer", [w36.influence, with_backward, as_one_long_vector, changes_what_it_gets]
+)
 def test_check_accepts_correct_answers(answer):
     w36.check(answer)
 
@@ -99,6 +111,13 @@ def wrong_sign(*args):
 
 def no_pace(loss_of, weights, parts, pull, pace):
     return w36.influence(loss_of, weights, parts, pull, [torch.ones_like(one) for one in pace])
+
+
+def no_pace_for_anyone(loss_of, weights, parts, pull, pace):
+    """The same mistake, and it also changes the numbers that we compare with."""
+    for speed in pace:
+        speed.fill_(1e-6)
+    return w36.influence(loss_of, weights, parts, pull, pace)
 
 
 def first_weight_only(loss_of, weights, parts, pull, pace):
@@ -144,6 +163,7 @@ def clears_gradients(loss_of, weights, parts, pull, pace):
         (without_the_sign, "Keep the sign"),
         (really_moves, "moved the weights"),
         (no_pace, "gradient times its pace"),
+        (no_pace_for_anyone, "to first order"),
         (first_weight_only, "over all the weights"),
         (two_weights_only, "however many there are"),
         (three_weights_only, "however many there are"),

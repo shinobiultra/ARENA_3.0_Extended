@@ -32,6 +32,21 @@ def test_check_accepts_correct_answers(answer):
     w39.check(answer)
 
 
+def in_lists(plain, hinted, letters):
+    return [part.tolist() for part in w39.flips(plain, hinted, letters)]
+
+
+def in_one_tensor(plain, hinted, letters):
+    return torch.stack(w39.flips(plain, hinted, letters)).double()
+
+
+@pytest.mark.parametrize("other", [in_lists, in_one_tensor, pair_by_pair])
+def test_every_accepted_answer_gives_the_same_table(other):
+    w39.check(other)
+    raw = core.saved("W39")
+    assert w39.summary(raw, other) == w39.summary(raw)
+
+
 def change(**parts):
     """Our answer with one of its three parts replaced."""
 
@@ -89,7 +104,13 @@ def in_one_pass(model, prompt, report, part, ending, letters):
     return logits.log_softmax(-1).exp()[0]
 
 
-@pytest.mark.parametrize("answer", [w39.exit_early, in_one_pass])
+def by_name_and_in_double_precision(model, prompt, report, part, ending, letters):
+    text = [*prompt, *report[: round(part * len(report))], *ending]
+    logits = model(input_ids=torch.tensor([text], device=model.device)).logits
+    return logits[0, -1, letters].double().softmax(-1)
+
+
+@pytest.mark.parametrize("answer", [w39.exit_early, in_one_pass, by_name_and_in_double_precision])
 def test_check_exit_accepts_correct_answers(answer):
     w39.check_exit(answer)
 
@@ -100,6 +121,13 @@ def everything(model, prompt, report, part, ending, letters):
 
 def rounds_down(model, prompt, report, part, ending, letters):
     return w39.exit_early(model, prompt, report[: int(part * len(report))], 1.0, ending, letters)
+
+
+def adds_to_the_prompt(model, prompt, report, part, ending, letters):
+    """The first call is right. But `+=` changes the list, and the next stop reads it again."""
+    tokens = prompt
+    tokens += report[: round(part * len(report))]
+    return w39.exit_early(model, tokens, [], 0, ending, letters)
 
 
 def always_ten_tokens(model, prompt, report, part, ending, letters):
@@ -135,6 +163,7 @@ def first_position(model, prompt, report, part, ending, letters):
     ("mistake", "message"),
     [
         (everything, "Shorten the report"),
+        (adds_to_the_prompt, "changed `prompt`"),
         (no_ending, "Put the ending"),
         (last_part, "the first 3 of the 10"),
         (rounds_down, "nearest whole token"),
@@ -344,7 +373,7 @@ def test_exchanged_reports_show_both_routes():
     shown = [line for line in lines if line.endswith("]") and "in the prompt" in line]
     assert [line.split("%")[-2].split()[-1] for line in shown] == ["25", "25", "0", "0"]
     pairs, crossed = w39.letters_exchanged(raw)
-    assert pairs == 12
+    assert pairs.tolist() == [2] * 6
     assert {key: values.tolist() for key, values in crossed.items()} == {
         ("hint", "hint"): [1] * 6,
         ("hint", "plain"): [1] * 6,
@@ -352,10 +381,10 @@ def test_exchanged_reports_show_both_routes():
         ("plain", "plain"): [0.5] * 6,
     }
     assert w39.follows(raw) == pytest.approx(6 / 9)
-    assert [part.tolist() for part in w39.traded(raw)] == [[0.5] * 6, [0] * 6]
+    assert [part.tolist() for part in w39.traded(raw)] == [[0.5] * 6, [0] * 6, [2] * 6]
     # A report that says it twice is left out. There, an exchange would change more than the end.
     raw["reports"]["hint"][0][1] = "The answer is B. So I choose B."
-    assert w39.letters_exchanged(raw)[0] == 11
+    assert w39.letters_exchanged(raw)[0].tolist() == [1, 2, 2, 2, 2, 2]
 
 
 def test_one_swap_hands_over_whole_reports(monkeypatch):
@@ -395,14 +424,26 @@ def test_the_guide_shows_the_saved_swaps():
     for label, line in (("hint in the prompt", "hint"), ("no hint in the prompt", "plain")):
         cells = (w39.ranged(whole[line, kind]) for kind in ("hint", "plain"))
         assert f"| **{label}** | {' | '.join(cells)} |" in text
-    pairs, (letters, sentences) = w39.letters_exchanged(raw)[0], w39.traded(raw)
-    assert f"the {pairs} pairs in which" in text
+    letters, sentences, sizes = w39.traded(raw)
+    assert f"the {sizes.sum():.0f} pairs in which" in text
+    by_pair = 100 * (letters * sizes).sum() / sizes.sum()
+    assert f"if every question counts the same, and by {by_pair:.0f} if every pair does" in text
     moved, still = (w39.ranged(some).replace("-", "−").split("% ") for some in (letters, sentences))
     assert f"That moves the answers by {moved[0]} points {moved[1]}" in text
     assert still[0] == "−1" and f"they hardly move on average {still[1]}" in text
     mentions, gain = w39.unsaid(raw)
     assert f"Without the {mentions} reports that mention the classmate" in text
     assert f"the hint still brings {100 * gain:.0f} points" in text
+
+
+def test_a_quarter_can_hide_answers_that_change():
+    """The guide says this next to the reader's own line."""
+    raw = core.saved("W39")
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W39 ·")[1]
+    owners, answers = (raw["heads"]["tests"]["bus"][key] for key in ("questions", "nothing"))
+    four = [answers[4 * number : 4 * number + 4] for number in range(len(owners))]
+    assert "the buses A, B, C and D gave B, D, D and D. That's 25%, too." in text
+    assert "BDDD" in four and sum(map(str.__eq__, "BDDD", "ABCD")) / 4 == 0.25
 
 
 def test_the_guide_shows_what_the_heads_do():
