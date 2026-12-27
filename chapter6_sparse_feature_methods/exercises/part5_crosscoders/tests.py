@@ -431,6 +431,23 @@ def test_whitened_direction(whitened_direction: Callable | None = None):
     assert coarse.dtype == t.float32 and F.cosine_similarity(coarse.double(), w, dim=0).abs() > 0.98, "The real activations are bfloat16: cast first."
     x[:, 0, 0] = 1.0  # the base model is constant along one axis, where the chat model isn't
     assert t.isfinite(whitened_direction(x)).all(), "Clamp the base covariance's eigenvalues at 1e-6 before you divide by their square roots."
+    # The base model never uses axis 0, so its variance there counts as 1e-6. That makes the chat model's tiny change along axis 0 score
+    # three times higher, then three times lower, than its change along axis 1.
+    for advantage in (3.0, 1 / 3):
+        base = 0.1 * t.randn(n, d, generator=generator)
+        base[:, 0] = 1.0
+        difference = t.randn(n, d, generator=generator) * t.tensor([(advantage * 1e-6) ** 0.5, 0.1, 0.01, 0.01, 0.01])
+        x = t.stack([base, base + difference], dim=1)
+        w = whitened_direction(x).double()
+        c_difference = t.cov((x[:, 1] - x[:, 0]).double().T)
+        values, vectors = t.linalg.eigh(t.cov(base.double().T))
+        c_base = vectors @ t.diag(values.clamp_min(1e-6)) @ vectors.T
+        best = t.linalg.eigvals(t.linalg.solve(c_base, c_difference)).real.max()
+        achieved = (w @ c_difference @ w) / (w @ c_base @ w)
+        assert achieved > 0.95 * best, (
+            "The base model never uses one direction here. Raise its eigenvalue to 1e-6: don't drop the direction, and don't use another floor. "
+            f"With that floor a score of {best:.2f} is reachable, yours is {achieved:.2f}."
+        )
     print("All tests in `test_whitened_direction` passed!")
 
 
@@ -519,6 +536,12 @@ def test_calibration_point(calibration_point: Callable | None = None):
     x_decoy = 0.3 * t.randn(3000, 2, d, generator=generator)
     x_decoy[:, 1] += t.randn(3000, 1, generator=generator) * plant + 20.0 * amp_heldout[:, None] * decoy
     point = calibration_point(x_train, x_decoy, plant, size, rate, reader({2: plant, 1: decoy}, {}), seed=seed)
+    for split, clean, mask_seed in (("train", x_train, 2 * seed + 1), ("heldout", x_decoy, 2 * seed + 2)):
+        planted = clean.clone()
+        planted[:, 1] += size * utils.on_off_amplitude(len(clean), rate, t.Generator().manual_seed(mask_seed))[:, None] * plant
+        t.testing.assert_close(seen[split], planted, atol=1e-4, rtol=1e-4, msg=(
+            f"With seed={seed}, plant the feature in the {split} activations with a generator seeded with {mask_seed}."
+        ))
     expected = correlate(F.relu((x_decoy[:, 1] + size * amp_heldout[:, None] * plant) @ plant), amp_heldout)
     assert int(point["latent"]) == 2 and abs(point["best latent"] - expected) < 1e-3, (
         "Choose the best latent on TRAINING tokens and score it on held-out ones. With `seed`, seed the two plants with "

@@ -485,7 +485,7 @@ def _point(change):
     def wrong(x_train, x_heldout, direction, size, rate, train, seed=0):
         plant = lambda x, seed: solutions.inject_b_only_feature(x, direction, size, rate, t.Generator().manual_seed(seed))  # noqa: E731
         seed = 0 if change == "seed ignored" else seed
-        tr, amp_tr = plant(x_train, 2 * seed + 1)
+        tr, amp_tr = plant(x_train, 1 if change == "training mask frozen" else 2 * seed + 1)
         ho, amp_ho = plant(x_heldout, 2 * seed + (1 if change == "same seed for both splits" else 2))
         model, _ = train(x_train if change == "trains on clean activations" else tr, ho)
         if change != "ignores N_MATCH":
@@ -521,7 +521,10 @@ def _whitened(change):
         if change == "no whitening":
             return solutions.difference_directions(x)[0]
         values, vectors = t.linalg.eigh(base.T @ base / len(base))
-        whiten = vectors / (values if change == "no clamp" else values.clamp_min(1e-6)) ** (1.0 if change == "divides by the variance" else 0.5)
+        if change == "drops unused directions":
+            values, vectors = values[values > 1e-6], vectors[:, values > 1e-6]
+        floor = {"floor of 1e-4": 1e-4, "floor of 1e-5": 1e-5, "floor of 1e-8": 1e-8}.get(change, 1e-6)
+        whiten = vectors / (values if change == "no clamp" else values.clamp_min(floor)) ** (1.0 if change == "divides by the variance" else 0.5)
         found = t.linalg.eigh(whiten.T @ (difference.T @ difference / len(x)) @ whiten)[1]
         v = found[:, 0 if change == "smallest eigenvalue" else -1]
         return F.normalize(v if change == "never maps back" else whiten @ v, dim=0)
@@ -666,6 +669,11 @@ CASES = [
     ("test_whitened_direction", "whitened_direction", _whitened("smallest eigenvalue")),
     ("test_whitened_direction", "whitened_direction", _whitened("never maps back")),
     ("test_whitened_direction", "whitened_direction", _whitened("no clamp")),
+    ("test_whitened_direction", "whitened_direction", _whitened("drops unused directions")),
+    ("test_whitened_direction", "whitened_direction", _whitened("floor of 1e-4")),
+    ("test_whitened_direction", "whitened_direction", _whitened("floor of 1e-5")),
+    ("test_whitened_direction", "whitened_direction", _whitened("floor of 1e-8")),
+    ("test_calibration_point", "calibration_point", _point("training mask frozen")),
     ("test_match_planted_features", "match_planted_features", _match_without_guard),
     ("test_latent_scaling", "latent_scaling", _scaling_average_denominator),
     ("test_removal_effects", "removal_effects", _one_orthogonal_direction_repeated),
