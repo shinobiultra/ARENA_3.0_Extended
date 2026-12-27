@@ -1,9 +1,14 @@
-"""The tiny Mamba from 5.3, supplied so that this lesson can focus on state tracking.
+"""The tiny models of this lesson, supplied so that you can focus on what they remember.
 
-The only addition is a hook, `transition_map`, applied to the per-step decay `a` of the scan.
+`TinyMambaModel` is the Mamba you built in 5.3, with one addition: a block's `transition_map`, if set, is applied to
+the multipliers of its memory before they are used. `MambaTracker` puts a classifier on top of one such block and lets
+you take the block's memory out, change it, and put it back. `TransformerTracker` is the causal Transformer of 1.1.
 """
 from __future__ import annotations
+
+import math
 from dataclasses import dataclass
+
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
@@ -55,7 +60,7 @@ def discretize_selective_scan(
     if A_log.ndim != 2 or A_log.shape[0] != u.shape[-1]:
         raise ValueError("A_log must have shape (d_inner, d_state).")
 
-    A = -t.exp(A_log.float()).to(dtype=u.dtype, device=u.device)
+    A = -t.exp(A_log.to(dtype=u.dtype, device=u.device))
     B_expanded = _expand_bc(B.to(device=u.device, dtype=u.dtype), d_inner=u.shape[-1])
     a = t.exp(delta.unsqueeze(-1) * A[None, None, :, :])
     b = delta.unsqueeze(-1) * u.unsqueeze(-1) * B_expanded
@@ -103,8 +108,8 @@ def selective_scan_recurrent(
         else initial_state.to(device=u.device, dtype=u.dtype)
     )
     states = []
-    for pos in range(u.shape[1]):
-        state = a[:, pos] * state + b[:, pos]
+    for a_pos, b_pos in zip(a.unbind(1), b.unbind(1)):  # unbind once: slicing at every position makes the backward pass much slower
+        state = a_pos * state + b_pos
         states.append(state)
     states_tensor = t.stack(states, dim=1)
     y = _readout(states_tensor, u, C, D, z)
@@ -117,10 +122,7 @@ class MambaRMSNorm(nn.Module):
         self.eps = eps
 
     def forward(self, x: t.Tensor) -> t.Tensor:
-        dtype = x.dtype
-        x_float = x.float()
-        x_normed = x_float * t.rsqrt(x_float.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-        return (x_normed * self.weight.float()).to(dtype)
+        return x * t.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps) * self.weight
 
 class TinyMambaBlock(nn.Module):
     """Minimal Mamba block with causal convolution and selective scan."""
@@ -157,10 +159,11 @@ class TinyMambaBlock(nn.Module):
         return MambaInferenceState(conv_state=conv_state, ssm_state=ssm_state)
 
     def _causal_conv(self, x: t.Tensor) -> t.Tensor:
-        x_conv = x.transpose(1, 2)
-        x_conv = F.pad(x_conv, (self.config.d_conv - 1, 0))
-        x_conv = self.conv1d(x_conv)
-        return x_conv.transpose(1, 2)
+        """`self.conv1d` on the padded input, written as one product for each of the few shifts: much faster than 64 small convolutions."""
+        width, length = self.config.d_conv, x.shape[1]
+        padded = F.pad(x, (0, 0, width - 1, 0))
+        shifted = [padded[:, k : k + length] * self.conv1d.weight[:, 0, k] for k in range(width)]
+        return sum(shifted) + self.conv1d.bias
 
     def _final_conv_state(self, x: t.Tensor) -> t.Tensor:
         conv_width = self.config.d_conv - 1
@@ -298,3 +301,96 @@ class TinyMambaModel(nn.Module):
                 assert next_states is not None and next_state is not None
                 next_states.append(next_state)
         return self.norm(hidden_states), None if next_states is None else tuple(next_states)
+
+
+class MambaTracker(nn.Module):
+    """One Mamba block that names the state after every token: `logits = model(tokens)`, shape (batch, seq, num_states).
+
+    The block's memory is 64 channels x 8 numbers = 512 numbers, flattened into one axis. Each of them has its own
+    recurrence, `memory[t] = a[t] * memory[t - 1] + b[t]`, and never meets the others before the memory is read.
+    """
+
+    def __init__(self, num_states: int):
+        super().__init__()
+        config = MambaConfig(vocab_size=2, d_model=32, d_inner=64, d_state=8, d_conv=3, dt_rank=4, num_layers=1, tie_word_embeddings=False)
+        self.backbone = TinyMambaModel(config)
+        self.head = nn.Linear(config.d_model, num_states)
+
+    def forward(self, tokens: t.Tensor) -> t.Tensor:
+        return self.head(self.backbone(tokens)[0])
+
+    def _before_the_scan(self, tokens: t.Tensor) -> tuple[t.Tensor, t.Tensor, t.Tensor, t.Tensor, t.Tensor]:
+        block = self.backbone.layers[0]
+        x, z = block.in_proj(self.backbone.embed_tokens(tokens)).chunk(2, dim=-1)
+        u = F.silu(block._causal_conv(x))
+        return u, z, *block._scan_parameters(u)
+
+    @t.no_grad()
+    def memory_updates(self, tokens: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+        """The multiplier `a` and the added term `b` of all 512 numbers at every token, each (batch, seq, 512)."""
+        block = self.backbone.layers[0]
+        u, _, delta, B, _ = self._before_the_scan(tokens)
+        a, b = discretize_selective_scan(u, delta, block.A_log, B)
+        if block.transition_map is not None:
+            a = block.transition_map(a)
+        return a.flatten(2), b.flatten(2)
+
+    @t.no_grad()
+    def logits_from_memory(self, tokens: t.Tensor, memory: t.Tensor) -> t.Tensor:
+        """The logits the model gives if its memory after every token is `memory`, shape (batch, seq, 512).
+
+        Everything that doesn't pass through the memory (the current token and the two before it) stays as it is.
+        """
+        block = self.backbone.layers[0]
+        u, z, _, _, C = self._before_the_scan(tokens)
+        y = _readout(memory.unflatten(-1, (u.shape[-1], -1)), u, C, block.D, z)
+        return self.head(self.backbone.norm(block.out_proj(y)))
+
+
+def sinusoidal_positions(seq_len: int, d_model: int) -> t.Tensor:
+    """The fixed sine and cosine position code of the original Transformer, defined at every position."""
+    position = t.arange(seq_len, dtype=t.float32)[:, None]
+    frequency = t.exp(-math.log(10000.0) * t.arange(0, d_model, 2, dtype=t.float32) / d_model)
+    codes = t.zeros(seq_len, d_model)
+    codes[:, 0::2] = t.sin(position * frequency)
+    codes[:, 1::2] = t.cos(position * frequency)
+    return codes
+
+
+class TransformerBlock(nn.Module):
+    """Pre-norm causal attention and a pre-norm MLP, each with a residual connection."""
+
+    def __init__(self, d_model: int, num_heads: int):
+        super().__init__()
+        self.num_heads = num_heads
+        self.norm1 = nn.LayerNorm(d_model)
+        self.qkv = nn.Linear(d_model, 3 * d_model)
+        self.proj = nn.Linear(d_model, d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.mlp = nn.Sequential(nn.Linear(d_model, 2 * d_model), nn.GELU(), nn.Linear(2 * d_model, d_model))
+
+    def forward(self, x: t.Tensor) -> t.Tensor:
+        q, k, v = (z.unflatten(-1, (self.num_heads, -1)).transpose(1, 2) for z in self.qkv(self.norm1(x)).chunk(3, dim=-1))
+        scores = q @ k.transpose(-1, -2) / math.sqrt(q.shape[-1])
+        later = t.ones(x.shape[1], x.shape[1], dtype=t.bool, device=x.device).triu(1)
+        mixed = scores.masked_fill(later, -t.inf).softmax(dim=-1) @ v
+        x = x + self.proj(mixed.transpose(1, 2).flatten(2))
+        return x + self.mlp(self.norm2(x))
+
+
+class TransformerTracker(nn.Module):
+    """Two causal attention blocks with sinusoidal positions, about the size of `MambaTracker`."""
+
+    def __init__(self, num_states: int, d_model: int = 24, num_layers: int = 2, num_heads: int = 2):
+        super().__init__()
+        self.d_model = d_model
+        self.embed = nn.Embedding(2, d_model)
+        self.blocks = nn.ModuleList([TransformerBlock(d_model, num_heads) for _ in range(num_layers)])
+        self.norm = nn.LayerNorm(d_model)
+        self.head = nn.Linear(d_model, num_states)
+
+    def forward(self, tokens: t.Tensor) -> t.Tensor:
+        x = self.embed(tokens) + sinusoidal_positions(tokens.shape[1], self.d_model).to(tokens.device)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.norm(x))

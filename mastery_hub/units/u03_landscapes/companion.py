@@ -43,11 +43,9 @@ def build_cells(kind: str) -> list:
     md("""
     # Optimization 2 · Loss landscapes of a trained network
 
-    A network with 97 parameters learns two tangled crescents and reaches a held-out loss of 0.0092.
-    Now stretch its hidden activations and shrink the outgoing
-    weights by the same factor. Every prediction stays the same, yet a small nudge to a weight can have a much
-    larger effect on loss. Later you'll relabel the hidden units of the trained model and ask what a straight line
-    between the two checkpoints does.
+    A small ReLU classifier learns to separate two tangled crescents. You get two checkpoints
+    with identical predictions and very different weights. Is the straight line between them a
+    safe way to move from one to the other? Would you trust a sharpness measurement to tell you?
 
     In this section you will:
 
@@ -149,7 +147,7 @@ def build_cells(kind: str) -> list:
         "def scale_vector(theta, factor):",
         "Return the elementwise multipliers for a flattened parameter vector of shape [4 * WIDTH + 1]. "
         "Broadcast the same positive factor to all hidden units. Return a tensor with the same dtype and shape as "
-        "theta and reject a nonpositive factor.",
+        "theta and raise `ValueError` for a nonpositive factor.",
         """
         if factor <= 0:
             raise ValueError("ReLU rescaling needs a positive factor.")
@@ -164,12 +162,13 @@ def build_cells(kind: str) -> list:
         t.testing.assert_close(multipliers[3 * WIDTH:-1], t.full((WIDTH,), 0.25, dtype=DTYPE))
         assert multipliers[-1].item() == 1
         t.testing.assert_close(logits(anchor, x), logits(anchor * multipliers, x))
-        try:
-            scale_vector(anchor, 0)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Zero does not define an invertible rescaling.")
+        for invalid in (0, -2):
+            try:
+                scale_vector(anchor, invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("A ReLU rescaling needs a strictly positive factor.")
         print("Rescaling test passed.")
         """,
         "Use unpack and pack to apply the multipliers to the same groups used by the forward pass.",
@@ -190,12 +189,18 @@ def build_cells(kind: str) -> list:
         "hvp",
         "def hvp(loss, point, direction):",
         "Given a callable scalar loss and two equal-size one-dimensional tensors, return the Hessian–vector "
-        "product at point. Keep the direction fixed. Leave the caller's tensor and any .grad fields untouched.",
+        "product at point. Include affine losses, whose gradient is constant. Keep the direction fixed. "
+        "Leave the caller's tensor and any .grad fields untouched.",
         """
         local = point.detach().clone().requires_grad_()
-        gradient, = t.autograd.grad(loss(local), local, create_graph=True)
-        product, = t.autograd.grad(gradient @ direction.detach(), local)
-        return product
+        value = loss(local)
+        if not value.requires_grad:
+            return t.zeros_like(local)
+        gradient, = t.autograd.grad(value, local, create_graph=True, allow_unused=True)
+        if gradient is None or not gradient.requires_grad:
+            return t.zeros_like(local)
+        product, = t.autograd.grad(gradient @ direction.detach(), local, allow_unused=True)
+        return t.zeros_like(local) if product is None else product
         """,
         """
         point = t.tensor([2., -1.], dtype=DTYPE)
@@ -203,10 +208,12 @@ def build_cells(kind: str) -> list:
         def polynomial(z):
             return 2 * z[0] ** 2 + 3 * z[0] * z[1] + z[1] ** 3
         t.testing.assert_close(hvp(polynomial, point, direction), t.tensor([2., -15.], dtype=DTYPE))
+        flat = hvp(lambda z: 2 * z[0] - z[1], point, direction)
+        t.testing.assert_close(flat, t.zeros_like(point))
         assert point.grad is None and not point.requires_grad
         print("Hessian–vector product test passed.")
         """,
-        "The first gradient itself has to remain differentiable. Set create_graph=True.",
+        "Keep a graph for the first derivative. What happens when that derivative no longer depends on the input?",
         10,
     )
     md("""
@@ -240,7 +247,9 @@ def build_cells(kind: str) -> list:
     """)
 
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Which nudge gives the same loss path in both coordinate systems?
+
+    <details><summary>Answer</summary>
 
     The outgoing activation is multiplied by four, so the raw outgoing-weight curvature is sixteen times larger
     at the rescaled checkpoint. The transported displacement divides the nudge by four and the whole loss curve
@@ -262,7 +271,8 @@ def build_cells(kind: str) -> list:
     vectors averages A with B. Neither original contribution is guaranteed to survive this averaging.
 
     We'll evaluate the line \((1-a)\theta_A + a\theta_B\), with \(a\) increasing from 0 to 1.
-    The barrier is the largest excess loss above the straight line joining the two endpoint losses.
+    At each grid point, subtract the height of the line joining the endpoint losses from the actual loss.
+    Our **barrier** is the largest of these sampled differences.
     Using this reference lets us distinguish a hump from an endpoint that already has higher loss.
     """)
     exercise(
@@ -282,11 +292,38 @@ def build_cells(kind: str) -> list:
                                       fractions, lambda z: (z + 4 * z * (1 - z)).sum())
         t.testing.assert_close(curve, t.tensor([0., 1., 1.5, 1.5, 1.], dtype=DTYPE))
         assert abs(height - 1) < 1e-12
+        skewed_curve, skewed = interpolation(t.zeros(1, dtype=DTYPE), t.ones(1, dtype=DTYPE),
+                                             fractions, lambda z: (z * (1 - z)**3).sum())
+        assert abs(skewed - 27 / 256) < 1e-12, "Check the excess at every fraction."
         print("Interpolation test passed.")
         """,
         "Calibrate against the chord, not the higher endpoint. Even an ordinary sloped line has zero barrier.",
         8,
     )
+    md(r"""
+    ### What if we only want the average model?
+
+    [CS 312 Assignment 3, problem 1](https://deep-learning-alchemy.github.io/assets/assignments/a3_optimization2.pdf#page=3)
+    asks how much extra loss you pay for a 50:50 blend. Its **midpoint barrier** subtracts the mean
+    of the two endpoint losses from the loss halfway along the path.
+
+    **Make a prediction first:** on the test curve \(L(a)=a(1-a)^3\), what fraction of the largest
+    excess on our five-point grid will you see if you only check the midpoint?
+    """)
+    code("""
+    midpoint = skewed_curve[2] - (skewed_curve[0] + skewed_curve[-1]) / 2
+    print(f"Midpoint {midpoint:.5f} | grid maximum {skewed:.5f} | share {midpoint / skewed:.1%}")
+    """)
+    md(r"""
+    <details><summary>Help - how should I interpret this?</summary>
+
+    Both endpoints have zero loss, so you can read the excess straight off the curve. Halfway along
+    you get \(1/16\), just 59% of the \(27/256\) you get at \(a=1/4\). If you plan to average
+    two checkpoints equally, the midpoint answers exactly your question. If you want to move between
+    them, that same check can miss the worst part of the trip.
+
+    </details>
+    """)
     md("""
     ### Learn which unit is which
 
@@ -324,6 +361,10 @@ def build_cells(kind: str) -> list:
         t.testing.assert_close(match_units(reference, candidate), t.tensor([1, 2, 0]))
         duplicates = candidate[:, [0, 0, 2]]
         t.testing.assert_close(match_units(reference, duplicates).sort().values, t.arange(3))
+        # The offsets change the raw cosines. The constant unit has zero centered norm.
+        shifted = t.tensor([[0., 0., 1.], [0., 1., 1.], [1., 2., 1.]], dtype=DTYPE)
+        partner = shifted[:, [1, 2, 0]] + t.tensor([3., 0., 1.])
+        t.testing.assert_close(match_units(shifted, partner), t.tensor([2, 0, 1]))
         # Both rows want column zero. Only the second row has a perfect match.
         p, q = t.tensor([[1., -1., 1., -1.], [1., -1., 0., 0.]], dtype=DTYPE)
         t.testing.assert_close(match_units(t.stack((p, q), 1), t.stack((q, -p), 1)), t.tensor([1, 0]))
@@ -347,16 +388,50 @@ def build_cells(kind: str) -> list:
 
     fractions = t.linspace(0, 1, 21, dtype=DTYPE)
     twin = shuffled(anchor, seed=17)
-    paths = {
-        "Permuted copy": twin,
-        "Permuted copy, aligned": alignment(anchor, twin),
-        "Second training run": second,
-        "Second training run, aligned": alignment(anchor, second),
-    }
-    for endpoint in (paths["Permuted copy, aligned"], twin):
-        t.testing.assert_close(logits(anchor, x), logits(endpoint, x))
-    t.testing.assert_close(logits(second, x), logits(paths["Second training run, aligned"], x))
+    t.testing.assert_close(logits(anchor, x), logits(twin, x))
     """)
+    exercise(
+        "compare_alignment",
+        "def compare_alignment(left, right, fractions, loss, align):",
+        "Measure both paths on the same grid and scoring loss. First keep the original ordering, then call "
+        "`align(left, right)` once and use its returned endpoint. Return the two results of `interpolation` "
+        "in that order. Keep the left endpoint fixed and never optimize the ordering on the scoring panel. "
+        "The supplied `alignment` uses only DEV inputs.",
+        """
+        raw = interpolation(left, right, fractions, loss)
+        aligned = align(left, right)
+        return raw, interpolation(left, aligned, fractions, loss)
+        """,
+        """
+        def test_comparison(fn):
+            left = t.tensor([2., -1.], dtype=DTYPE)
+            right = left.flip(0)
+            grid = t.tensor([0., .5, 1.], dtype=DTYPE)
+            calls = 0
+
+            def align(a, b):
+                nonlocal calls
+                calls += 1
+                t.testing.assert_close(a, left)
+                t.testing.assert_close(b, right)
+                return b.flip(0)
+            # Swapping entries preserves the endpoint loss but changes the midpoint.
+            raw, fixed = fn(left, right, grid, lambda z: -(z ** 2).sum(), align)
+            assert calls == 1, "Call align once to choose the endpoint."
+            t.testing.assert_close(raw[0], t.tensor([-5., -.5, -5.], dtype=DTYPE))
+            t.testing.assert_close(fixed[0], t.full((3,), -5., dtype=DTYPE))
+            assert abs(raw[1] - 4.5) < 1e-10 and abs(fixed[1]) < 1e-10
+            # Alignment need not recover a copy of the left endpoint.
+            other = t.tensor([1., 3.], dtype=DTYPE)
+            _, moved = fn(left, other, grid, lambda z: z[0], lambda a, b: b.flip(0))
+            t.testing.assert_close(moved[0], t.tensor([2., 2.5, 3.], dtype=DTYPE))
+            print("Matched paths retain the raw ordering and use the proposed endpoint.")
+
+        test_comparison(compare_alignment)
+        """,
+        "Which variables must be identical across the two paths so only the ordering changes?",
+        8,
+    )
     md("""
     **Make a prediction first:** The permuted copy has exactly the same logits as the original.
     Can its unaligned path have a barrier? Will DEV alignment help both the permuted copy and the independent run?
@@ -364,10 +439,11 @@ def build_cells(kind: str) -> list:
     code("""
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.6), layout="constrained")
     barriers = {}
-    for ax, title in zip(axes, ("Permuted copy", "Second training run"), strict=True):
-        for suffix, style in zip(("", ", aligned"), ("-", "--"), strict=True):
+    for ax, title, candidate in zip(axes, ("Permuted copy", "Second training run"), (twin, second), strict=True):
+        comparison = compare_alignment(anchor, candidate, fractions, evaluation, alignment)
+        t.testing.assert_close(logits(candidate, x), logits(alignment(anchor, candidate), x))
+        for suffix, style, (values, barrier) in zip(("", ", aligned"), ("-", "--"), comparison, strict=True):
             name = title + suffix
-            values, barrier = interpolation(anchor, paths[name], fractions, evaluation)
             ax.plot(fractions, values, style, marker=".", label="DEV aligned" if suffix else "Original ordering")
             barriers[name] = barrier
         ax.set(title=title, xlabel="Fraction toward the second checkpoint", ylabel="Held-out NLL")
@@ -377,10 +453,13 @@ def build_cells(kind: str) -> list:
         print(f"{name:28} {value:.5f}")
     """)
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Which endpoint pair still has a visible barrier after alignment?
+
+    <details><summary>Answer</summary>
 
     The permuted-copy barrier is 0.30016 before DEV alignment and zero afterward. Both orderings produce identical
     endpoint logits. The independent-seed barrier falls from 0.07602 to 0.01901, with endpoint logits again preserved.
+    These are maxima over the sampled grid. A narrow peak between samples could still escape detection.
     The two trainings can learn different functions, so aligning unit names gives no guarantee of a flat line.
 
     </details>
@@ -414,7 +493,9 @@ def build_cells(kind: str) -> list:
         point = t.tensor([1., -2., 3.], dtype=DTYPE)
         derivative = t.tensor([3., 7., -2.], dtype=DTYPE)
         scale = t.tensor([4., .5, 1.], dtype=DTYPE)
-        next_point = transported_step(point * scale, derivative / scale, .1, scale)
+        scaled_point = point * scale
+        next_point = transported_step(scaled_point, derivative / scale, .1, scale)
+        t.testing.assert_close(scaled_point, point * scale, msg="Leave the original parameters unchanged.")
         t.testing.assert_close(next_point, t.tensor([2.8, -1.35, 3.2], dtype=DTYPE))
         t.testing.assert_close(next_point, (point - .1 * derivative) * scale)
         print("Transported SGD test passed.")
@@ -483,7 +564,9 @@ def build_cells(kind: str) -> list:
     print({name: round(float(path_loss(path)[-1]), 6) for name, path in trajectories.items()})
     """)
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Which optimizer curves coincide throughout training?
+
+    <details><summary>Answer</summary>
 
     Transported SGD and the original SGD take exactly the same path when compared in the same coordinates.
     Raw SGD spends the same numerical learning-rate budget in both runs, but it does not make the same function
@@ -510,6 +593,38 @@ def build_cells(kind: str) -> list:
           {name: round(float(path_loss(path)[-1]), 4) for name, path in alternative.items()})
     """)
 
+    md(r"""
+    ### Exercise · Can a flat grid hide a barrier? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    A colleague samples only fractions 0, 0.5 and 1 and finds loss 1 at all
+    three. Construct a smooth nonnegative loss along this path with exactly
+    those measurements and a positive barrier. Which extra fraction would
+    distinguish it from a constant loss?
+
+    <details><summary>Hint</summary>
+
+    Which oscillating function vanishes at all three sample points?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    One example is $1 + \sin^2(2\pi a)$. The chord equals 1 everywhere.
+    At $a=0.25$ loss is 2, so the true barrier is 1 while the sampled barrier
+    is zero. A finer grid can reveal an omitted peak. A finite grid alone cannot
+    guarantee the maximum between samples.
+
+    </details>
+
+    **What did we establish?** The transported nudge checks curvature units, the permuted copy checks alignment, and transported SGD checks an entire trajectory. Each equality depends on its particular transformation.
+    """)
     md("## 🎯 Held-out Quiz")
     md("""
     Allow about 25 minutes. Predict an interval for each quantity and write one sentence tying the prediction
@@ -664,6 +779,20 @@ def build_cells(kind: str) -> list:
 
     </details>
 
+    If you carried each main result forward unchanged, how much credit would you
+    get? Which of those hits follows from symmetry?
+
+    <details><summary>Answer</summary>
+
+    Take zero logit drift, a barrier of 0.30016, a curvature factor of exactly 16,
+    an SGD difference of −0.05035 and an alignment gain of 0.05701. That earns
+    three of five answers, including two plausible guesses. Only Q1 keeps the
+    original value by symmetry up to rounding. Q2 and Q4 happen to land in the
+    same intervals. For Q3 you need the new scale, and for Q5 the new endpoint
+    changes the height of the unaligned path dramatically.
+
+    </details>
+
     ### Try it yourself - reproduce a result
 
     Change the permutation seed in Q2 and recompute its barrier. Compare the aligned and unaligned paths while
@@ -705,7 +834,7 @@ def build_cells(kind: str) -> list:
 
     edges = {"Q1": [1e-10, 1e-8, 1e-6, 1e-4], "Q2": [.02, .07, .12, .17], "Q3": [2, 8, 16, 24],
              "Q4": [-.12, -.025, .025, .12], "Q5": [-.10, .10, .55, 1.10]}
-    measured = dict(zip(edges, [q1.item(), q2, q3, q4, q5], strict=True))
+    measured = dict(zip(edges, map(float, [q1, q2, q3, q4, q5]), strict=True))
     fig, axes = plt.subplots(1, 5, figsize=(13, 2.6), layout="constrained")
     labels = ["Max logit change", "Barrier", "Curvature ratio", "Loss difference", "Barrier decrease"]
     for ax, (question, value), label in zip(axes, measured.items(), labels, strict=True):

@@ -14,7 +14,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MASTERS = sorted(p for p in (ROOT / "infrastructure" / "chapters").rglob("master_*.py") if "my_answers = {" in p.read_text())
+MASTERS = sorted(
+    p
+    for p in (ROOT / "infrastructure" / "chapters").rglob("master_*.py")
+    if "my_answers = {" in p.read_text()
+)
 INTERVAL = re.compile(r'Interval\(\s*"([a-e])"\s*,\s*(?:points\s*=\s*)?([0-9.]+)')
 LIMIT = 0.35
 
@@ -44,15 +48,11 @@ NOT_YET_RECALIBRATED = {
     "master_15_2.py",
     "master_15_4.py",
     "master_15_5.py",
-    "master_17_1.py",
     "master_18_1.py",
-    "master_19_1.py",
     "master_19_2.py",
-    "master_19_3.py",
     "master_1_6.py",
     "master_5_1.py",
     "master_5_3.py",
-    "master_5_5.py",
     "master_5_6.py",
     "master_5_7.py",
     "master_5_8.py",
@@ -104,9 +104,13 @@ def test_same_letter_baseline_at_most_35_percent(master: Path):
         pytest.skip("no interval questions")
     if master.name in NOT_YET_RECALIBRATED:
         if share <= LIMIT:
-            pytest.fail(f"{master.name} now meets the limit ({share:.0%}): remove it from NOT_YET_RECALIBRATED")
+            pytest.fail(
+                f"{master.name} now meets the limit ({share:.0%}): remove it from NOT_YET_RECALIBRATED"
+            )
         pytest.xfail(f"written before R7: {share:.0%}")
-    assert share <= LIMIT, f"one letter earns {share:.0%} of the interval points (limit {LIMIT:.0%}); spread the keys"
+    assert share <= LIMIT, (
+        f"one letter earns {share:.0%} of the interval points (limit {LIMIT:.0%}); spread the keys"
+    )
 
 
 def test_the_allow_list_names_real_masters():
