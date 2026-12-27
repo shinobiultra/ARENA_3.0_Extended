@@ -57,7 +57,11 @@ def test_validate_positive_kernel(student_fn):
     p = student_fn(Pi)
     assert p.shape == (7,) and t.allclose(p, Pi.sum(1)), "should return the marginal p = the row sums of Pi"
     assert t.allclose(student_fn(utils.ring_world(0.5)), t.full((24,), 1 / 24, dtype=t.float64))
+    # Respect the default mass tolerance as well as an explicit override.
+    near = Pi * (1 + 1e-6)
+    assert t.allclose(student_fn(near, atol=1e-5), near.sum(1)), "Use the supplied tolerance and return the actual row sums."
     bad = {
+        "off by 1e-6 in total mass (default atol is 1e-8)": near,
         "asymmetric": Pi + 2e-4 * (t.triu(t.ones(7, 7, dtype=t.float64), 1) - t.tril(t.ones(7, 7, dtype=t.float64), -1)),  # total mass stays 1
         "not summing to one": Pi * 1.01,
     }
@@ -71,6 +75,9 @@ def test_validate_positive_kernel(student_fn):
     unused[:, 3] = 0.0
     bad["a state with zero marginal"] = unused / unused.sum()
     bad["not square"] = Pi[:, :6]
+    nonfinite = Pi.clone()
+    nonfinite[0, 0] = float("nan")
+    bad["non-finite"] = nonfinite
     for name, matrix in bad.items():
         try:
             student_fn(matrix)
@@ -91,6 +98,14 @@ def test_normalized_pair_operator(student_fn):
     assert t.allclose(K @ t.sqrt(p), t.sqrt(p), atol=1e-12), "sqrt(p) should be an eigenvector with eigenvalue 1"
     mu = t.linalg.eigvalsh(K)
     assert abs(float(mu[-1]) - 1) < 1e-12 and float(mu[0]) >= -1 - 1e-12, "the spectrum should lie in [-1, 1], top eigenvalue 1"
+    try:
+        student_fn(2 * Pi)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Normalisation can hide invalid total mass. Validate the pair table first.")
+    uniform = t.full((2, 2), 0.25, dtype=t.float32)
+    assert student_fn(uniform).dtype == t.float64, "Even a float32 input should give a float64 operator."
     print("All tests in `test_normalized_pair_operator` passed!")
 
 
@@ -105,12 +120,28 @@ def test_spectral_embedding(student_fn):
         )
         assert t.allclose(Phi.T @ (p[:, None] * Phi), t.eye(k, dtype=t.float64), atol=1e-10), "E_p[Phi Phi^T] should be the identity"
         H, mu_oracle = _oracle_embedding(Pi, k)
-        assert np.allclose(mu.numpy()[: k + 2], mu_oracle[: k + 2], atol=1e-10), (
+        assert tuple(mu.shape) == (n,) and np.allclose(mu.numpy(), mu_oracle, atol=1e-10), (
             "the returned eigenvalues should start mu_0 = 1, mu_1, ... (descending, constant mode included)"
         )
+        # Match eigenpairs without pinning a basis at repeated eigenvalues.
+        assert t.allclose(Pi @ Phi, p[:, None] * Phi * mu[1 : k + 1], atol=1e-10, rtol=1e-8), (
+            "Column j must belong to mu[j+1]. If you reverse the eigenvalues, reverse the eigenvector columns too."
+        )
+        peaks = Phi.abs().argmax(dim=0)
+        assert (Phi[peaks, t.arange(k)] > 0).all(), "Fix the sign of each column using its largest absolute entry."
         # same subspace and same geometry: after the best rotation the two embeddings coincide
         assert _oracle_misalignment(Phi.numpy(), H, p.numpy()) < 1e-8, "Phi spans a different subspace from the brute-force one"
-        # a world with a known answer: two groups joined weakly give a +-1 split as the first mode
+    # A two-state walk with off-diagonal mass b has second eigenvalue 1 - 4b.
+    weak = t.tensor([[0.5 - 1e-10, 1e-10], [1e-10, 0.5 - 1e-10]], dtype=t.float64)
+    for matrix, k_bad in [(Pi, 0), (Pi, len(Pi)), (t.eye(4, dtype=t.float64) / 4, 1), (weak, 1)]:
+        try:
+            student_fn(matrix, k_bad)
+        except ValueError:
+            continue
+        raise AssertionError("Reject invalid dimensions and graphs whose second eigenvalue lies within 1e-9 of 1.")
+    resolved = t.tensor([[0.5 - 1e-8, 1e-8], [1e-8, 0.5 - 1e-8]], dtype=t.float64)
+    student_fn(resolved, 1)
+    # A world with a known answer: two groups joined weakly give a +-1 split as the first mode.
     Pi = utils.ring_world(utils.WIDE_TILT)
     Phi, mu = student_fn(Pi, 1)
     g = utils.group_of_state()
@@ -161,6 +192,17 @@ def test_population_prediction_loss(student_fn):
     F, G = (t.randn(n, k, generator=g, dtype=t.float64) for _ in range(2))
     expected = sum(float(Pi[i, j]) * float(((F[i] - G[j]) ** 2).sum()) for i in range(n) for j in range(n))
     assert abs(float(student_fn(F, G, Pi)) - expected) < 1e-10, "the loss is sum_{z,z'} Pi[z,z'] |Phi1(z) - Phi2(z')|^2"
+    # The numerical value alone does not ensure the loss will train the observers.
+    X = F.clone().requires_grad_()
+    loss = student_fn(X, X, Pi)
+    assert isinstance(loss, Tensor) and loss.ndim == 0 and loss.requires_grad, (
+        "Return a scalar tensor with its computation graph intact. A Python float cannot train an observer."
+    )
+    grad = t.autograd.grad(loss, X, allow_unused=True)[0]
+    expected_grad = 4 * (Pi.sum(1, keepdim=True) * X - Pi @ X)
+    assert grad is not None and t.allclose(grad, expected_grad, atol=1e-9), (
+        "The same table appears in both slots. Keep gradients through both when computing the pair loss."
+    )
     Q = t.from_numpy(_random_rotation(k, 10))
     assert abs(float(student_fn(F @ Q.T, G @ Q.T, Pi)) - expected) < 1e-10, "rotating both embeddings together changes nothing"
     zero = t.zeros(n, k, dtype=t.float64)
@@ -217,10 +259,39 @@ def test_misalignment_and_bound(student_fn):
         pass
     else:
         raise AssertionError("kernels with different marginals are outside Eq. 3: raise ValueError")
+    # Same total mass, tiny absolute differences, but the first state's probability changes ninefold.
+    def rare_state(r):
+        c = (1 - 1.2 * r) / 4
+        return t.tensor([[0.8 * r, 0.1 * r, 0.1 * r], [0.1 * r, c, c], [0.1 * r, c, c]], dtype=t.float64)
+
+    rare, rarer = rare_state(9e-10), rare_state(1e-10)
+    err, bound = student_fn(rare, rare, 1)
+    assert abs(err) < 1e-8 and abs(bound) < 1e-8, "Tiny positive marginals are allowed when they agree."
+    for A, B in ((rare, rarer), (rarer, rare)):
+        try:
+            student_fn(A, B, 1)
+        except ValueError:
+            continue
+        raise AssertionError("A rare state's probability changed ninefold. Use a relative tolerance with no absolute floor.")
     # tied eigengap: no finite bound
     tied = utils.ring_world(utils.TIED_TILT)
     err, bound = student_fn(utils.ring_world(0.5), tied, 1)
     assert bound == float("inf"), "when K_2 has a tie at the cut (delta = 0), no bound applies: return inf"
+    small_gap = utils.ring_world(1e-6)
+    _, bound = student_fn(Pi, small_gap, 1)
+    assert np.isclose(float(bound), _oracle_bound(Pi, small_gap, 1), rtol=1e-6), (
+        "A gap near 2e-7 still gives a finite bound. Use 1e-12 for a tie at the cut."
+    )
+    err, bound = student_fn(tied, Pi, 1)
+    assert np.isfinite(bound) and abs(bound - _oracle_bound(tied, Pi, 1)) < 1e-8, (
+        "A tie in the FIRST kernel is allowed. Check only the second kernel's gap when deciding to return infinity."
+    )
+    for A, B, k_bad in [(Pi, Pi, 0), (Pi, Pi, len(Pi) - 1), (Pi, _random_kernel(9, 5), 1)]:
+        try:
+            student_fn(A, B, k_bad)
+        except ValueError:
+            continue
+        raise AssertionError("Check both state counts and leave one non-constant mode below the cut.")
     print("All tests in `test_misalignment_and_bound` passed!")
 
 
@@ -271,6 +342,12 @@ def test_heldout_misalignment(student_fn):
         pass
     else:
         raise AssertionError("with no held-out states there is nothing to evaluate: raise ValueError")
+    try:
+        student_fn(Phi1, Phi2, p, t.zeros(n, dtype=t.bool))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("An empty fit set cannot identify a rotation. Raise ValueError.")
     print("All tests in `test_heldout_misalignment` passed!")
 
 
@@ -287,7 +364,7 @@ def _transport_setup(seed: int = 0, n: int = 30, k: int = 3, sigma: float = 0.2,
 
 
 def test_transport_edit(student_fn):
-    p, Phi_src, Phi_tgt, anchors, g = _transport_setup(0, sigma=0.2)
+    p, Phi_src, Phi_tgt, anchors, _ = _transport_setup(0, sigma=0.2)
     start, goal = utils.edit_pairs(len(p), anchors)
     edit_src = Phi_src[goal] - Phi_src[start]
     out = student_fn(Phi_src, Phi_tgt, anchors, edit_src, p)
@@ -313,24 +390,40 @@ def test_transport_edit(student_fn):
     print("All tests in `test_transport_edit` passed!")
 
 
+def _check_euclidean(student_fn):
+    # From the origin, (1, 1) is nearer than (1.5, 0) in L2, but farther in L1.
+    table = t.tensor([[10.0, 10.0], [1.0, 1.0], [1.5, 0.0]], dtype=t.float64)
+    assert student_fn(table, t.tensor([0]), t.tensor([1]), -table[:1]) == 1, (
+        "Use Euclidean distance. From the origin, (1, 1) is sqrt(2) away and (1.5, 0) is 1.5 away."
+    )
+
+
 def test_edit_landing_accuracy(student_fn):
+    _check_euclidean(student_fn)
     n, k = 12, 2
     Phi = t.randn(n, k, generator=utils.make_generator(0), dtype=t.float64)
     start, goal = utils.edit_pairs(n, t.tensor([0]))
     exact = Phi[goal] - Phi[start]
     assert student_fn(Phi, start, goal, exact) == 1.0, "the exact edit lands on the goal state"
     assert student_fn(Phi, start, goal, t.zeros_like(exact)) < 0.2, "no edit leaves the embedding at its start state, not the goal"
-    off = t.zeros_like(exact)
     wrong = student_fn(Phi, start, goal, exact + 100.0)
     assert wrong < 0.2, "far from every state it lands on the nearest state, which is rarely the goal"
     half = exact.clone()
     half[: len(half) // 2] = 0.0
-    assert abs(student_fn(Phi, start, goal, half) - 0.5) < 0.1, "accuracy is the fraction of edits whose nearest state is the goal"
+    assert abs(student_fn(Phi, start, goal, half) - 0.5) < 1e-6, "accuracy is the fraction of edits whose nearest state is the goal"
+    # Both edits miss their exact goals. Only the first lands nearest its goal.
+    table = t.tensor([[0.0], [1.0], [1.4], [3.0]], dtype=t.float64)
+    edits = t.tensor([[0.9], [1.3]], dtype=t.float64)
+    score = student_fn(table, t.tensor([0, 0]), t.tensor([1, 1]), edits)
+    assert abs(float(score) - 0.5) < 1e-6, (
+        "Score against all target rows. The edit to 0.9 lands nearest 1.0, but the edit to 1.3 lands nearest 1.4."
+    )
     print("All tests in `test_edit_landing_accuracy` passed!")
 
 
 def test_edit_transport_controls(transport_fn, accuracy_fn):
     """The real map beats the shuffled-anchor and random-edit controls, with the margins the lesson shows."""
+    _check_euclidean(accuracy_fn)
     real, shuffled, rand = [], [], []
     for seed in range(8):
         p, Phi_src, Phi_tgt, anchors, g = _transport_setup(seed, sigma=0.05)
@@ -358,7 +451,7 @@ def test_nuisance_share(student_fn):
         nuis_r2, state_r2 = student_fn(Phi, nuis, state, p)
         pn, Pn = p.numpy(), Phi.numpy()
 
-        def oracle(labels):
+        def oracle(labels, pn=pn, Pn=Pn):
             total = (pn[:, None] * Pn**2).sum()
             between = 0.0
             for c in np.unique(labels.numpy()):
@@ -384,4 +477,51 @@ def test_nuisance_share(student_fn):
     Q = utils.random_rotation(2, utils.make_generator(4))
     a, b = student_fn(F + G, nuis, state, p), student_fn((F + G) @ Q.T, nuis, state, p)
     assert abs(float(a[0]) - float(b[0])) < 1e-9, "the share should not depend on the basis of the embedding"
+    shifted = student_fn(F + G + 4, nuis, state, p * 3)
+    assert np.allclose(shifted, a, atol=1e-8), "Normalise the weights and centre before computing either share."
+    try:
+        student_fn(t.zeros_like(F), nuis, state, p)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A collapsed table has zero total variance. Raise ValueError instead of returning a share.")
     print("All tests in `test_nuisance_share` passed!")
+
+
+def test_compare_transport(student_fn):
+    """Use a separate SciPy fit and brute-force nearest neighbours for all four conditions."""
+    hints = {
+        "real map": "Fit only the matching anchors with their weights. Score all ordered pairs of non-anchors.",
+        "shuffled anchors": "Shuffle the target anchor rows for the fit only. Score against the original target.",
+        "random edit": "Use the supplied source directions, match each edit's own length and apply the real rotation.",
+        "untransported": "Keep each original source edit. Add it to the target start without a fitted map.",
+    }
+    for seed, n, k, sigma in [(0, 14, 2, 0.0), (1, 21, 3, 0.2), (5, 28, 4, 0.4)]:
+        p, source, target, anchors, generator = _transport_setup(seed, n=n, k=k, sigma=sigma, n_anchors=k + 3)
+        shuffled = anchors[t.randperm(len(anchors), generator=generator)]
+        held = sorted(set(range(n)) - set(anchors.tolist()))
+        start, goal = np.array([(a, b) for a in held for b in held if a != b]).T
+        directions = t.randn(len(start), k, generator=generator, dtype=t.float64)
+        args = (source, target, p, anchors, shuffled, directions)
+        snapshots = [v.clone() for v in args]
+        got = student_fn(*args)
+        assert all(t.equal(v, old) for v, old in zip(args, snapshots)), "Keep the original inputs for the other controls."
+        assert isinstance(got, dict) and got.keys() == hints.keys(), f"Return the four fractions under {list(hints)}."
+        src, tgt = source.numpy(), target.numpy()
+        weights = np.sqrt(p[anchors].numpy())[:, None]
+        mapped = []
+        for partner in (anchors, shuffled):
+            rotation, _ = scipy.linalg.orthogonal_procrustes(weights * src[anchors.numpy()], weights * tgt[partner.numpy()])
+            mapped.append(rotation)
+        real, bad = mapped
+        edits = src[goal] - src[start]
+        radii = np.linalg.norm(edits, axis=1) / np.linalg.norm(directions.numpy(), axis=1)
+        random = directions.numpy() * radii[:, None]
+        for name, changes in zip(hints, (edits @ real, edits @ bad, random @ real, edits)):
+            landed = tgt[start] + changes
+            nearest = np.square(landed[:, None, :] - tgt).sum(axis=2).argmin(axis=1)
+            want = np.mean(nearest == goal)
+            assert abs(float(got[name]) - want) < 1e-6, (
+                f"{name}, seed {seed}: got {float(got[name]):.4f}, expected {want:.4f}. {hints[name]}"
+            )
+    print("All tests in `test_compare_transport` passed!")
