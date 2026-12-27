@@ -8,7 +8,7 @@ _SETUP = r'''
 import sys
 from dataclasses import dataclass
 from itertools import product
-from math import log, sqrt
+from math import log
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -249,20 +249,21 @@ def build_cells(kind: str) -> list:
     # Hyperparameter Scaling
 
     A tiny language repeats three symbols. After `3 9 2 3 9`, it always writes `2`. Train a
-    one-block Transformer to predict this language. At width 16, stepping from learning rate
-    0.048 to 0.192 takes validation loss from **0.637 to 2.717 nats per token**. Random uniform
-    predictions cost about 2.773. A larger step can bring the model almost back to guessing.
+    one-block Transformer to predict this language. When you widen it, would you keep the
+    same learning rate, shrink it by a rule of thumb or pay for another sweep?
 
     In this section you will:
 
     - use a quadratic with known curvature to predict exactly when a large step breaks descent;
-    - build a token-budgeted training loop for a causal Transformer and measure a zero-update control;
+    - build a token-budgeted training loop for a causal Transformer and measure a zero-rate control;
     - fit a local learning-rate optimum and test whether a smaller model's setting transfers to a wider one;
     - examine how the budget, batch size and the learning-rate–weight-decay product change the comparison.
 
-    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb),
+    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
+    and a next-token training loop like the one in Unit 1. We supply the model here.
     [1.1 Transformers from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
-    and the [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab).
+    goes deeper into its architecture. The [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab)
+    is optional.
 
     **Read first.** [CS 312 Unit 2 handout](https://deep-learning-alchemy.github.io/assets/assignments/a2_hyperparameter_scaling.pdf)
     and its [pinned assignment code](https://github.com/deep-learning-alchemy/assignments/tree/069e18c52c93a0c6626b00f1c79de070ba30275f).
@@ -313,24 +314,39 @@ def build_cells(kind: str) -> list:
         minutes=7,
     )
     md("""
-    **Make a prediction first.** At learning rate 0.25, which starting direction still looks safe?
+    **Make a prediction first.** Keep the learning rate at 0.25. Start at `[1, 0.001]`.
+    After 20 updates, will the loss be below its starting value? Will it still be falling?
+    Estimate which update will give the lowest loss in this window.
     """)
     code(r"""
     n = np.arange(21)
-    fig, ax = plt.subplots(figsize=(7, 3.2), layout="constrained")
-    for eta, point, label in [
-        (0.18, [1, 1], "0.18, both coordinates"),
-        (0.25, [1, 1], "0.25, both coordinates"),
-        (0.25, [1, 0], "0.25, shallow-only start"),
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    for eta, point, label, style in [
+        (0.18, [1, 1], "0.18, both coordinates", "-"),
+        (0.25, [1, 1], "0.25, both coordinates", "-."),
+        (0.25, [1, 0], "0.25, shallow-only start", ":"),
+        (0.25, [1, 0.001], "0.25, tiny stiff component", "--"),
     ]:
-        ax.semilogy(n, quadratic_losses([1, 9], point, eta, len(n)-1), label=label)
+        ax.semilogy(n, quadratic_losses([1, 9], point, eta, len(n)-1), style, label=label)
+    perturbed = quadratic_losses([1, 9], [1, 0.001], 0.25, 20)
+    best_step = int(np.argmin(perturbed))
+    print(f"Lowest loss at step {best_step}: {perturbed[best_step]:.6f}")
+    print(f"Start {perturbed[0]:.6f} | step 20 {perturbed[-1]:.6f}")
     ax.set(title="One learning rate can hide an unstable direction", xlabel="Gradient steps", ylabel="Quadratic loss")
-    ax.legend()
+    ax.scatter(best_step, perturbed[best_step], color="black", s=18, zorder=4)
+    ax.set_xticks(np.arange(0, 21, 2))
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.23), ncol=2, frameon=False, fontsize=9)
     plt.show()
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Could you certify stability by comparing the first and last losses?
+
+    <details><summary>Answer</summary>
+
+    At step 12 the loss bottoms out at 0.001455. By step 20 it has risen to 0.033859,
+    still well below its start near 0.5. The shallow coordinate shrinks by a factor
+    of 0.75 each step while the tiny stiff coordinate grows in magnitude by a factor
+    of 1.25. Comparing endpoints misses the turn.
 
     The exact stiff-axis boundary is 2/9 ≈ 0.222. At 0.25, removing the stiff coordinate
     from the start changes the apparent verdict even though the objective and learning rate stay
@@ -400,10 +416,13 @@ def build_cells(kind: str) -> list:
     exercise(
         "train and record one honest run",
         """
-        In `train_run`, construct a fresh model and AdamW optimizer with `weight_decay=wd`.
-        Save initial held-out loss, iterate the precomputed batches, update parameters, and record
-        final loss. Apply the failure rule at each batch and at evaluation. On a failed batch,
-        count its examples as seen and exclude its update. Report positive infinity as failed loss.
+        In `train_run`, require positive `examples` and `batch` with `examples` divisible
+        by `batch`. Otherwise raise `ValueError`. Use
+        `make_model(width, seed)`, AdamW with `weight_decay=wd`, and the order from
+        `example_order(len(train), examples, seed)`. Return a `Result` with final and initial
+        held-out losses, examples seen, updates made and failure status. Apply the failure
+        rule at each batch and at final evaluation. On a failed batch count its examples
+        as seen and exclude its update. Report positive infinity as failed loss.
         """,
         "Zero gradients before computing each batch loss. Call `evaluate` outside the update loop, and use only the training subset to construct gradients.",
         """
@@ -435,6 +454,20 @@ def build_cells(kind: str) -> list:
             target_loss = F.cross_entropy(expected(dev_data[:13, :-1]).transpose(1, 2),
                                           dev_data[:13, 1:]).item()
         assert np.isclose(trial.loss, target_loss, atol=1e-6, rtol=0), trial
+        # A deliberately excessive first step makes the next loss cross LIMIT.
+        # Score the same update at the deadline, then as part of a longer run.
+        for requested, seen in [(8, 8), (24, 16)]:
+            broken = train_run(train_data[:24], dev_data[:13], width=8, lr=100.,
+                               batch=8, examples=requested, seed=9)
+            assert broken.failed and np.isposinf(broken.loss), "Keep a failed run in the sweep."
+            assert (broken.examples, broken.updates) == (seen, 1), broken
+        for batch, examples in [(8, 9), (8, 0), (8, -8), (0, 8), (-8, 8)]:
+            try:
+                train_run(train_data[:24], dev_data[:13], width=8, lr=0, batch=batch, examples=examples)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Reject batch={batch}, examples={examples} before training.")
         print(f"Matched a separate AdamW replay, with {trial.updates} updates.")
         """,
         minutes=15,
@@ -502,7 +535,7 @@ def build_cells(kind: str) -> list:
         level=3,
     )
     md("""
-    **Make a prediction first.** Will the validation-optimal grid rate at width 64 be larger or smaller
+    **Make a prediction first:** Will the validation-optimal grid rate at width 64 be larger or smaller
     than at width 16? At a fixed width, will doubling the budget select the same measured rate?
     """)
     code(r"""
@@ -517,21 +550,62 @@ def build_cells(kind: str) -> list:
         print("  " + ", ".join(f"{lr:g}: {value:.3f}" for lr, value in zip(RATES, values, strict=True)))
     """)
     md("""
-    ### Signature result · A rate moves when the model changes
+    ### Does the source rate transfer?
 
     The center of each band is a two-seed mean. Its endpoints are the two observed losses, not a
-    confidence interval. A failed mean appears as a triangle above the finite curves, labeled
-    by its rate in the plot. A hollow star marks a local fitted proposal at the nearest grid loss
+    confidence interval. A failed mean appears as a triangle above the finite curves.
+    A hollow star marks a local fitted proposal at the winning grid loss
     for height reference. The transfer panel uses the disjoint test motifs, with one dot per seed.
     """)
+    exercise(
+        "Compare two transfer rules with target tuning",
+        r"""
+        Given validation-selected rates by width, evaluate three choices on the **target**
+        width. Use the source rate unchanged, the source rate times $\sqrt{s/t}$ for
+        source and target widths $s,t$, and the target's own validation winner. Return
+        `(rates, runs)`, two dictionaries keyed by `"Copy"`, `"Square-root"` and
+        `"Retune"` in that order. Call `measure(width, lr)` once per arm. Keep its full
+        list of seed results, including failures.
+        """,
+        "Which of the three choices needs a validation sweep on the new width?",
+        """
+        def transfer(anchors, source, target, measure):
+            raise NotImplementedError("Evaluate all three rates at the target width.")
+        """,
+        """
+        def transfer(anchors, source, target, measure):
+            rate = anchors[source]
+            rates = {"Copy": rate, "Square-root": rate * np.sqrt(source / target),
+                     "Retune": anchors[target]}
+            return rates, {name: measure(target, lr) for name, lr in rates.items()}
+        """,
+        """
+        def test_transfer(fn):
+            calls = []
+
+            def measure(width, lr):
+                calls.append((width, lr))
+                return [width * lr, np.inf]
+
+            rates, arms = fn({8: 0.09, 72: 0.02}, 8, 72, measure)
+            assert list(rates) == list(arms) == ["Copy", "Square-root", "Retune"]
+            np.testing.assert_allclose(list(rates.values()), [0.09, 0.03, 0.02])
+            np.testing.assert_allclose(sorted(calls), [(72, 0.02), (72, 0.03), (72, 0.09)])
+            np.testing.assert_allclose(list(arms.values()), [[6.48, np.inf], [2.16, np.inf], [1.44, np.inf]])
+            print("All three target comparisons retained both seeds.")
+
+        test_transfer(transfer)
+        """,
+        minutes=8,
+    )
+    md("""
+    **Make a prediction first:** Will the square-root rule recover most of the gap
+    between copying the rate and retuning on the wider model?
+    """)
     code(r"""
-    rate_transfer = {
-        "Copy width-16 rate": anchors[16],
-        "Square-root width": anchors[16] * sqrt(16 / 64),
-        "Retune width 64": anchors[64],
-    }
-    transfer_test = {name: paired_run(train_data, test_data, width=64, lr=lr)
-                     for name, lr in rate_transfer.items()}
+    rate_transfer, transfer_test = transfer(
+        anchors, 16, 64, lambda width, lr: paired_run(train_data, test_data, width=width, lr=lr)
+    )
 
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
     finite = [r.loss for results in width_sweeps.values() for trials in results.values()
@@ -557,7 +631,7 @@ def build_cells(kind: str) -> list:
     for i, (name, runs) in enumerate(transfer_test.items()):
         valid = losses(runs)[np.isfinite(losses(runs))]
         right.scatter(np.full(valid.size, i), valid, color="#356a9a")
-        if valid.size:
+        if valid.size == len(runs):
             right.scatter([i], [valid.mean()], marker="_", s=140, color="black")
         failed_here = len(runs) - valid.size
         if failed_here:
@@ -568,8 +642,9 @@ def build_cells(kind: str) -> list:
     plt.show()
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    How much of the retuning gain did the square-root rule recover?
+
+    <details><summary>Answer</summary>
 
     At 1,536 training examples, width 16 selects 0.048 on validation and widths 32 and 64 select
     0.012. At width 64, copying 0.048 gives mean test loss **0.693**. The square-root rule
@@ -677,7 +752,7 @@ def build_cells(kind: str) -> list:
         level=2,
     )
     md("""
-    **Make a prediction first.** If the same-product diagonal has identical zero-gradient shrinkage, which
+    **Make a prediction first:** If the same-product diagonal has identical zero-gradient shrinkage, which
     pair can still have the lowest trained loss? If linear batch scaling helps at batch 64, will it also win at 128?
     """)
     code(r"""
@@ -737,8 +812,9 @@ def build_cells(kind: str) -> list:
     plt.show()
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Where do the batch rules change order, and what quantity was fixed?
+
+    <details><summary>Answer</summary>
 
     The equal-product diagonal gives shrinkage **0.7494** at all three settings. Its actual
     mean validation losses are **0.7354**, **0.5656** and **0.5671**. Equal shrinkage leaves the
@@ -771,6 +847,38 @@ def build_cells(kind: str) -> list:
     preserve fixed, then check what happens when actual gradients and step counts enter the run.
     """)
 
+    md(r"""
+    ### Exercise · Who paid for the failed trial? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    A candidate has validation losses 0.53 and a failed run. Its rival finishes at
+    0.59 and 0.61. The failure occurred on batch 5 of size 16. Which rate does
+    the declared rule choose? How many examples and optimizer updates did the
+    failed run consume? Would a mean over surviving seeds make the same choice?
+
+    <details><summary>Hint</summary>
+
+    When does a minibatch count as seen? Which runs enter the mean?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    The rival wins at 0.60 because a failure gives the first rate infinite mean
+    loss. The failed run saw 80 examples and completed four updates. Deleting its
+    failed seed leaves 0.53 and reverses the selection. That would reward a rate
+    for surviving on a smaller set of seeds.
+
+    </details>
+
+    **What did we establish?** The width sweep compares validation choices. The separate target runs measure transfer. The batch comparison changes the number of updates as well as the batch size.
+    """)
     md("## 🎯 Held-out Quiz")
     md(r"""
     Allow about 20 minutes. Predict the signed loss changes in **nats per token**. Each answer uses the
@@ -924,6 +1032,12 @@ def build_cells(kind: str) -> list:
     Each pair of dots is one loss difference per seed. The black stroke is their mean and is the
     quiz's scored statistic. The same sign need not hold on both seeds.
 
+    The key uses the worked run. Even equivalent reductions of cross-entropy can change a
+    training trajectory. With a transposed loss tensor, Q1 gave +0.017 and −0.138 on the same
+    two seeds, a mean of −0.061. The mean still favored the larger rate but crossed an interval
+    edge. If you see a difference, compare each seed at the first and final update. Keep both
+    measurements and your original prediction.
+
     </details>
 
     **Try it yourself.** Change the held-out width in Q2 after scoring. Choose a fresh seed pair and compare
@@ -959,11 +1073,15 @@ def build_cells(kind: str) -> list:
     ax.set(title="Held-out variants on two new training seeds", xticks=range(5), xticklabels=changes,
            ylabel="Signed test loss difference (nats per token)")
     plt.show()
+    worked_means = {"Q1": -0.131, "Q2": 0.030, "Q3": 0.083, "Q4": -0.094, "Q5": 0.190}
     for name, differences in changes.items():
         assert np.isfinite(differences).all(), f"{name} has a failed run."
+        written = quiz.questions[name].key_text
+        assert "abcde"[sum(worked_means[name] >= edge for edge in edges[name])] == written
         letter = "abcde"[sum(float(differences.mean()) >= edge for edge in edges[name])]
-        points, _ = quiz.questions[name].grade(letter)
-        assert points == quiz.questions[name].out_of, f"{name}: rerun gives {letter}."
+        if letter != written:
+            print(f"{name} landed in {letter} on your run and {written} in the worked run. "
+                  "Keep the original score and compare each seed with the worked answer.")
     """)
 
     md(r"""
