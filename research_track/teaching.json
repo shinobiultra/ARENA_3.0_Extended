@@ -1,0 +1,482 @@
+{
+  "anthropic_cases:W51": [
+    [
+      "TTIC 31070",
+      "https://zhiyuanli.ttic.edu/convex-optimization-site/slides/lecture11_slides.pdf#page=15"
+    ]
+  ],
+  "goodfire_cases:W06": [
+    [
+      "Purdue MA 574",
+      "https://www.math.purdue.edu/~zhan1966/teaching/574/Opt_notes.pdf#page=253"
+    ],
+    [
+      "Purdue MA 574",
+      "https://www.math.purdue.edu/~zhan1966/teaching/574/Opt_notes.pdf#page=259"
+    ]
+  ],
+  "course_cases:W29": [
+    [
+      "MIT 6.441",
+      "https://ocw.mit.edu/courses/6-441-information-theory-spring-2016/pages/lecture-notes/"
+    ],
+    [
+      "UC Berkeley SticiGui",
+      "https://www.stat.berkeley.edu/~stark/SticiGui/Text/probabilityAxioms.htm"
+    ]
+  ],
+  "course_cases:W30": [
+    [
+      "UC Berkeley Stat 241B / CS 281B",
+      "https://www.stat.berkeley.edu/~ryantibs/statlearn-s24/lectures/conformal.pdf"
+    ],
+    [
+      "UC Merced CSE 176",
+      "https://faculty.ucmerced.edu/mcarreira-perpinan/teaching/CSE176/2021-Fall/lecturenotes.pdf#page=10"
+    ]
+  ],
+  "course_cases:W31": [
+    [
+      "Luke Chang's DartBrains",
+      "https://dartbrains.org/RSA/#:~:text=Mapping%20stimuli%20relationships%20onto%20brain"
+    ]
+  ],
+  "course_cases:W38": [
+    [
+      "NIST’s Engineering Statistics Handbook",
+      "https://www.itl.nist.gov/div898/handbook/pri/section3/pri3381.htm"
+    ]
+  ],
+  "course_cases:W48": [
+    [
+      "NYU PSYCH-GA 2240",
+      "https://www.cns.nyu.edu/~msl/courses/psyphys/syllabus.pdf#page=9"
+    ],
+    [
+      "Landy, Eqs. 15–16",
+      "https://www.cns.nyu.edu/~david/courses/perceptionGrad/Readings/Landy-SDTchapter2024.pdf#page=14"
+    ]
+  ],
+  "course_cases:W52": [
+    [
+      "Cornell CS 6241",
+      "https://www.cs.cornell.edu/~bindel/nmds/00-Background/02-Performance.html"
+    ],
+    [
+      "Illinois CS 357",
+      "https://cs357.cs.illinois.edu/textbook/notes/rounding.html"
+    ]
+  ],
+  "math_cases:W03": [
+    [
+      "MIT 18.433",
+      "https://math.mit.edu/~goemans/18433S07/polyhedral.pdf#page=3"
+    ]
+  ],
+  "math_cases:W04": [
+    [
+      "EPFL MATH-512",
+      "https://www.nicolasboumal.net/book/IntroOptimManifolds_Boumal_2023.pdf#page=173"
+    ]
+  ],
+  "math_cases:W22": [
+    [
+      "MIT 18.952",
+      "https://math.mit.edu/classes/18.952/2014SP/docs/chapter2.pdf#page=8"
+    ],
+    [
+      "MIT 18.952",
+      "https://math.mit.edu/classes/18.952/2014SP/docs/chapter2.pdf#page=25"
+    ]
+  ],
+  "math_cases:W33": [
+    [
+      "UC Berkeley Stat 210A",
+      "https://www.stat.berkeley.edu/~wfithian/courses/stat210a/exponential-families.html#differential-identities"
+    ]
+  ],
+  "math_cases:W50": [
+    [
+      "Stanford STATS 300A",
+      "https://web.stanford.edu/class/stats300a/HW/hw2_soln.pdf#page=1"
+    ]
+  ],
+  "math_cases:W58": [
+    [
+      "USC MATH 408",
+      "https://www.its.caltech.edu/~zuev/teaching/2013Spring/Math408-Lecture-20-21.pdf#page=3"
+    ],
+    [
+      "UC Berkeley EE 227BT",
+      "https://people.eecs.berkeley.edu/~elghaoui/Teaching/EE227BT/LectureNotes_EE227BT.pdf#page=84"
+    ]
+  ],
+  "controls:W18": [
+    [
+      "Learn MI",
+      "https://learnmechinterp.com/topics/sae-variants-and-evaluation/"
+    ]
+  ],
+  "controls:W19": [
+    [
+      "Inria’s scikit-learn MOOC",
+      "https://inria.github.io/scikit-learn-mooc/python_scripts/cross_validation_nested.html"
+    ]
+  ],
+  "controls:W22": [
+    [
+      "Travis Lelle’s chapter, §§6.5–6.6",
+      "https://travisml.ai/courses/mechanistic-interpretability/textbook/"
+    ]
+  ],
+  "controls:W35": [
+    [
+      "Learn MI",
+      "https://learnmechinterp.com/topics/feature-level-model-diffing/"
+    ]
+  ],
+  "controls:W44": [
+    [
+      "UC San Diego DSC 80",
+      "https://dsc-courses.github.io/dsc80-2022-sp/resources/lectures/lec08/lec08.html"
+    ]
+  ],
+  "proofs:W14": [
+    [
+      "Stanford STATS 305C",
+      "https://web.stanford.edu/class/stats305c/lectures/CCA.html"
+    ],
+    [
+      "CMU 36-755",
+      "https://www.stat.cmu.edu/~arinaldo/Teaching/36755/F16/Scribed_Lectures/October12.pdf#page=1"
+    ],
+    [
+      "Michigan State MTH 415",
+      "https://users.math.msu.edu/users/wangron6/MTH415_Lecture10.pdf#page=2"
+    ],
+    [
+      "Minnesota STAT 5601",
+      "https://www.stat.umn.edu/geyer/old/5601/examp/perm.html"
+    ]
+  ],
+  "proofs:W31": [
+    [
+      "UC Davis EEC 250",
+      "https://www.ece.ucdavis.edu/~levy/eec250/lec12.pdf#page=12"
+    ],
+    [
+      "UC Davis EEC 250",
+      "https://www.ece.ucdavis.edu/~levy/eec250/lec12.pdf#page=18"
+    ]
+  ],
+  "proofs:W53": [
+    [
+      "UW–Madison Stat 709",
+      "https://pages.stat.wisc.edu/~shao/stat709/stat709-19.pdf#page=2"
+    ],
+    [
+      "CMU 18-859T",
+      "https://www.cs.cmu.edu/~odonnell/toolkit13/lecture18.pdf#page=1"
+    ]
+  ],
+  "studio:ridge": [
+    [
+      "Caltech ACM 204",
+      "https://tropp.caltech.edu/notes/Tro20-Randomized-Algorithms-LN.pdf#page=19"
+    ],
+    [
+      "MIT 18.065",
+      "https://ocw.mit.edu/courses/18-065-matrix-methods-in-data-analysis-signal-processing-and-machine-learning-spring-2018/resources/lecture-6-singular-value-decomposition-svd/"
+    ]
+  ],
+  "studio:ring": [
+    [
+      "Yale AMTH 561",
+      "https://www.cs.yale.edu/homes/spielman/561/lect02-15.pdf#page=3"
+    ]
+  ],
+  "studio:edits": [
+    [
+      "Stanford EE364A",
+      "https://see.stanford.edu/materials/lsocoee364a/11EqualityMin.pdf"
+    ]
+  ],
+  "studio:slopes": [
+    [
+      "UC San Diego Math 270C",
+      "https://mathweb.ucsd.edu/~bli/teaching/math270Cs07/Notes.pdf#page=56"
+    ]
+  ],
+  "studio:causal": [
+    [
+      "Harvard STAT 286/GOV 2003",
+      "https://imai.fas.harvard.edu/teaching/cause/"
+    ]
+  ],
+  "studio:retention": [
+    [
+      "Simons Causality Boot Camp",
+      "https://sites.stat.washington.edu/tsr/simons/simons-lecture1-handout.pdf#page=19"
+    ],
+    [
+      "Duke STA 640",
+      "https://www2.stat.duke.edu/~fl35/teaching/640/Chapter5_SensitivityAnalysis.pdf#page=20"
+    ],
+    [
+      "Guido Imbens, Applied Econometrics",
+      "https://www.irp.wisc.edu/newsevents/workshops/appliedmicroeconometrics/participants/slides/Slides_10.pdf#page=2"
+    ]
+  ],
+  "studio:gradient": [
+    [
+      "UC Berkeley CS 285",
+      "https://rail.eecs.berkeley.edu/deeprlcourse-fa23/deeprlcourse-fa23/static/slides/lec-5.pdf"
+    ]
+  ],
+  "studio:transient": [
+    [
+      "Virginia Tech MATH 5524",
+      "https://personal.math.vt.edu/embree/math5524/chapter4.pdf#page=4"
+    ],
+    [
+      "Harvard EPS 231",
+      "https://courses.seas.harvard.edu/climate/eli/Courses/EPS231/Sources/03-ENSO/3-irregularity/notes-nonnormal-amplification.pdf#page=1"
+    ]
+  ],
+  "studio:temporal": [
+    [
+      "Stanford EE263",
+      "https://ee263.stanford.edu/archive/ee263_course_reader.pdf#page=241"
+    ],
+    [
+      "MIT 6.241J",
+      "https://ocw.mit.edu/courses/6-241j-dynamic-systems-and-control-spring-2011/43a02bc538e449c1e5eae487139b5030_MIT6_241JS11_lec20.pdf#page=8"
+    ]
+  ],
+  "studio:prevalence": [
+    [
+      "CMU 36-771",
+      "https://stat.cmu.edu/~aramdas/martingales18/L13-Ville%27s.pdf"
+    ],
+    [
+      "MIT 6.041",
+      "https://www.ocw.mit.edu/courses/6-041-probabilistic-systems-analysis-and-applied-probability-fall-2010/resources/mit6_041f10_l02/"
+    ]
+  ],
+  "studio:bootstrap": [
+    [
+      "CMU 36-705",
+      "https://stat.cmu.edu/~siva/teaching/705/lec26.pdf"
+    ]
+  ],
+  "studio:eigengap": [
+    [
+      "Johns Hopkins 520.648",
+      "https://thanglong.ece.jhu.edu/Course/648/"
+    ],
+    [
+      "Stanford CS265/CME309",
+      "https://web.stanford.edu/class/cs265/Lectures/Lecture9/l9.pdf#page=2"
+    ],
+    [
+      "MIT 18.S997",
+      "https://ocw.mit.edu/courses/18-s997-high-dimensional-statistics-spring-2015/3c56f629bc0fb207ecfb0d73a8b4eda8_MIT18_S997S15_Chapter4.pdf#page=16"
+    ]
+  ],
+  "studio:transport": [
+    [
+      "UW CSE 599I",
+      "https://courses.cs.washington.edu/courses/cse599i/20au/resources/L13_transport.pdf#page=1"
+    ],
+    [
+      "CMU 10-725",
+      "https://www.stat.cmu.edu/~siva/teaching/725/lec10.pdf#page=4"
+    ]
+  ],
+  "studio:sketch": [
+    [
+      "Vershynin, High-Dimensional Probability",
+      "https://webapps.math.uci.edu/~rvershyn/teaching/hdp/Lecture15.pdf"
+    ]
+  ],
+  "paper:G29": [
+    [
+      "Stanford CS234",
+      "https://web.stanford.edu/class/cs234/CS234Spr2024/slides/dpo_slides.pdf#page=43"
+    ]
+  ],
+  "paper:A12": [
+    [
+      "Stanford CS109",
+      "https://web.stanford.edu/class/archive/cs/cs109/cs109.1218/files/student_drive/5.10.pdf#page=2"
+    ]
+  ],
+  "paper:G7": [
+    [
+      "Yibi Huang's STAT 222",
+      "https://galton.uchicago.edu/~yibi/teaching/stat222/2022/L11_12.pdf#page=7"
+    ]
+  ],
+  "paper:A49": [
+    [
+      "CMU 36-618",
+      "https://www.stat.cmu.edu/~hseltman/%3DLast618/S618LN5.pdf#page=1"
+    ]
+  ],
+  "anthropic_cases:W11": [
+    [
+      "Stanford MS&E 319",
+      "https://web.stanford.edu/class/msande319/lectures/lecture-3-notes.pdf#page=16"
+    ]
+  ],
+  "goodfire_cases:W51": [
+    [
+      "Yale CPSC 4690",
+      "https://arxiv.org/html/2003.01902v5#:~:text=translate%20a%20bound%20on%20total%20variation"
+    ]
+  ],
+  "anthropic_cases:W32": [
+    [
+      "Cornell CS 4780",
+      "https://courses.cs.cornell.edu/cs4780/2024sp/lectures/lecturenote09.html"
+    ]
+  ],
+  "anthropic_cases:W35": [
+    [
+      "Lehigh ISE 418",
+      "https://coral.ise.lehigh.edu/~ted/files/ie418/lectures/Lecture19.pdf#page=23"
+    ]
+  ],
+  "goodfire_cases:W22": [
+    [
+      "UChicago STAT 226",
+      "https://www.stat.uchicago.edu/~yibi/teaching/stat226/2023/L07.pdf#page=11"
+    ]
+  ],
+  "goodfire_cases:W34": [
+    [
+      "MIT 18.218",
+      "https://ocw.mit.edu/courses/18-218-topics-in-combinatorics-analysis-of-boolean-functions-spring-2021/mit18_218s21_lec4.pdf#page=2"
+    ]
+  ],
+  "goodfire_cases:W49": [
+    [
+      "University of Toronto MAT301",
+      "https://www.math.toronto.edu/burbulla/lecturenotes301/Week1.pdf#page=17"
+    ]
+  ],
+  "anthropic_cases:W36": [
+    [
+      "UC Berkeley Stat 151A",
+      "https://stat151a.berkeley.edu/spring-2024/lectures/Lecture24.html#data-weights"
+    ]
+  ],
+  "goodfire_cases:W36": [
+    [
+      "ETH Zürich 401-3382-25L",
+      "https://metaphor.ethz.ch/x/2025/fs/401-3382-25L/lec/Week03-04.pdf#page=9"
+    ]
+  ],
+  "anthropic_cases:W09": [
+    [
+      "CMU 06-763",
+      "https://kitchingroup.cheme.cmu.edu/f26-06763/lectures/l17/notes.html#sampling-temperature"
+    ]
+  ],
+  "anthropic_cases:W24": [
+    [
+      "CMU 15-780",
+      "https://procaccia.info/courses/15780s18/slides/780s18-18.pdf#page=22"
+    ]
+  ],
+  "goodfire_cases:W42": [
+    [
+      "MIT 9.13",
+      "https://ocw.mit.edu/courses/9-13-the-human-brain-spring-2019/6341a55ee446e3497c15810bdd0c9b2a_MIT9_13S19_L07.pdf#page=13"
+    ]
+  ],
+  "goodfire_cases:W43": [
+    [
+      "Duke ECE 587",
+      "https://www2.isye.gatech.edu/~yxie77/ece587/Lecture3.pdf#page=20"
+    ]
+  ],
+  "comparisons:W07": [
+    [
+      "UC Berkeley EE C227C",
+      "https://people.eecs.berkeley.edu/~jiantao/227c2022spring/scribe/227C_Lecture_10.pdf#page=2"
+    ]
+  ],
+  "comparisons:W10": [
+    [
+      "CMU 10-716",
+      "https://www.cs.cmu.edu/~pradeepr/716/files_sp24/lect_notes/deep_neural_models.pdf#page=7"
+    ]
+  ],
+  "comparisons:W12": [
+    [
+      "UW–Madison ECE 830",
+      "https://gubner.ece.wisc.edu/ece830/ece830notesDir/ece830notes2019_07_24.pdf#page=14"
+    ]
+  ],
+  "comparisons:W16": [
+    [
+      "MIT 6.7220/15.084",
+      "https://ocw.mit.edu/courses/6-7220j-nonlinear-optimization-spring-2025/mit6_7220_s25_lec08.pdf#page=1"
+    ]
+  ],
+  "comparisons:W26": [
+    [
+      "Columbia P8400",
+      "https://www.columbia.edu/itc/hs/pubhealth/p8400/misc/lect2.pdf#page=7"
+    ]
+  ],
+  "comparisons:W28": [
+    [
+      "Pitt BIOS 2083",
+      "https://sites.pitt.edu/~wahed/teaching/2083/fall09/Lecture409.pdf#page=37"
+    ]
+  ],
+  "comparisons:W39": [
+    [
+      "MIT 18.445",
+      "https://ocw.mit.edu/courses/18-445-introduction-to-stochastic-processes-spring-2015/5bd4774f613aa28bd111c36f3a3beeed_MIT18_445S15_lecture4.pdf#page=3"
+    ]
+  ],
+  "comparisons:W40": [
+    [
+      "MIT 14.126",
+      "https://ocw.mit.edu/courses/14.126-game-theory-spring-2024/mit14_126_s24_lecture_5-6_repeated_games.pdf#page=44"
+    ]
+  ],
+  "comparisons:W45": [
+    [
+      "MIT 15.066J",
+      "https://ocw.mit.edu/courses/15-066j-system-optimization-and-analysis-for-manufacturing-summer-2003/9b54e35f887f8e80a384965840727f91_lec8_intro_int_linear_prog.pdf#page=3"
+    ]
+  ],
+  "comparisons:W46": [
+    [
+      "Princeton COS 423",
+      "https://www.cs.princeton.edu/courses/archive/spring13/cos423/lectures/07NetworkFlowIII.pdf#page=13"
+    ]
+  ],
+  "comparisons:W56": [
+    [
+      "Stanford STATS 202",
+      "https://web.stanford.edu/class/stats202/notes/Resampling/LOOCV.html"
+    ]
+  ],
+  "comparisons:W57": [
+    [
+      "McGill ECSE 506",
+      "https://adityam.github.io/stochastic-control/pomdps/sequential-hypothesis.html"
+    ]
+  ],
+  "comparisons:W60": [
+    [
+      "TTIC 31200",
+      "https://home.ttic.edu/~madhurt/courses/infotheory2022/l8.pdf#page=3"
+    ]
+  ]
+}

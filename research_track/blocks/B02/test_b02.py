@@ -1,6 +1,13 @@
 import pytest
 
-from research_track.blocks.B02.practice import CASES
+from research_track.blocks.B02.practice import (
+    CASES,
+    compare_routes,
+    copy_with_induction,
+    count_training_targets,
+    demonstration_policy,
+    rule_onset,
+)
 
 
 def test_completion_mask_counts_targets_but_leaves_the_forward_cost():
@@ -56,12 +63,12 @@ def test_fixed_route_reveals_a_change_hidden_by_live_expert_selection():
 def test_checkpoint_grid_detects_delayed_rule_onset():
     read = CASES["W09"].measure
     before, after = read(False), read(True)
-    assert before["Held-out margin at step 8 (score units)"] == pytest.approx(1 - 0.9**8)
-    assert after["Held-out margin at step 8 (score units)"] == pytest.approx(1 - 2 * 0.9**8)
+    assert before["Rule margin at step 8 (score units)"] == pytest.approx(1 - 0.9**8)
+    assert after["Rule margin at step 8 (score units)"] == pytest.approx(1 - 2 * 0.9**8)
     assert before["First observed rule threshold (steps)"] == 12
     assert after["First observed rule threshold (steps)"] == 16
-    assert before["First observed training loss ≤ 0.1 (steps)"] == 8
-    assert after["First observed training loss ≤ 0.1 (steps)"] == 16
+    assert before["First observed training MSE ≤ 0.1 (steps)"] == 8
+    assert after["First observed training MSE ≤ 0.1 (steps)"] == 16
 
 
 def test_demonstrations_change_ask_while_rec_keeps_its_badge_dependence():
@@ -80,3 +87,44 @@ def test_demonstrations_change_ask_while_rec_keeps_its_badge_dependence():
     assert after["ASK conflict answers correct (%)"] == 100
     assert before["ASK reports that say SIZE (%)"] == 0
     assert after["ASK reports that say SIZE (%)"] == after["COPY reports that say BADGE (%)"] == 100
+
+
+def test_shorter_rec_batch_keeps_weights_and_reduces_work():
+    rec = count_training_targets(True, rec_only=True)
+    assert rec["Scored next tokens (targets)"] == 8
+    assert rec["Trainable parameters (scalars)"] == 1312
+    assert rec["Forward projection cost (FLOPs per batch)"] == 69120
+    assert rec["One FP32 residual buffer (bytes)"] == 1280
+
+
+def test_repeated_b_separates_attention_to_position_and_token():
+    repeated = copy_with_induction(True, repeat_b=True)
+    assert repeated["Attention on first B (%)"] == 50
+    assert repeated["Attention on B (%)"] == 100
+    assert repeated["Margin with previous-token keys erased (logits)"] == pytest.approx(2 / 6)
+
+
+def test_edit_retention_keeps_the_write_and_route():
+    edited = compare_routes(False, negative_retention=0.75)
+    assert edited["Final recurrent state (value)"] == 0.8125
+    assert edited["Routed output on middle token (value)"] == 2
+
+
+@pytest.mark.parametrize(("changed", "observed", "mse_step"), [(False, 10, 10), (True, 20, 15)])
+def test_resampling_the_save_grid_keeps_the_step_eight_probe(changed, observed, mse_step):
+    revised = rule_onset(changed, save_every=5)
+    assert revised["First observed rule threshold (steps)"] == observed
+    assert revised["First observed training MSE ≤ 0.1 (steps)"] == mse_step
+    fixed = "Rule margin at step 8 (score units)"
+    assert revised[fixed] == rule_onset(changed)[fixed]
+    assert revised["Rule margin at that MSE checkpoint (score units)"] == pytest.approx(
+        1 - (1 + changed) * 0.9**mse_step
+    )
+
+
+def test_conflicting_answer_changes_one_pair_but_no_reports():
+    revised = demonstration_policy(True, conflicting_demos=3)
+    assert demonstration_policy(False, conflicting_demos=3) == demonstration_policy(False)
+    assert revised["ASK badge-swap answer flips (%)"] == 50
+    assert revised["ASK conflict answers correct (%)"] == 50
+    assert revised["ASK reports that say SIZE (%)"] == 100

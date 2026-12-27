@@ -7,6 +7,12 @@ actions during policy training, the actor's weights and its hidden states can
 both change. This investigation follows both interventions from the same
 synthetic [badge-transformer lab](../../labs/README.md#badge-transformer-and-reader-experiments).
 
+Open [Readers and Rewards](Readers-and-Rewards_exercises.ipynb) in Jupyter with the
+course environment. Work through W31–35 in order and run the checks after each
+function. The [worked notebook](Readers-and-Rewards_solutions.ipynb) runs the same
+comparisons. Both use validation pairs so you can change the inputs. The tables
+below also cover the separate test run.
+
 From the repository root, use the course environment. The full experiment in
 `research_track/blocks/B07/experiment.py` takes about five seconds on one CPU thread when run
 alone. It uses Python and NumPy, makes no downloads, and trains the width-24,

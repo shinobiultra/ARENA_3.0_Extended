@@ -345,6 +345,7 @@ def test_loader_rejects_ids_repeated_across_blocks(
 ):
     (tmp_path / "optional.json").write_text("[]", encoding="utf-8")
     (tmp_path / "priorities.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "review_examples.json").write_text("{}", encoding="utf-8")
     for block in ("B01", "B02"):
         directory = tmp_path / "blocks" / block
         directory.mkdir(parents=True)
