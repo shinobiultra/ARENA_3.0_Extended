@@ -4,6 +4,7 @@ import inspect
 import re
 from textwrap import dedent
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -12,7 +13,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import decoders, w11_models, w11b
+from . import decoders, texts, w11_models, w11b
 from . import gpt2_core as core
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
@@ -180,9 +181,36 @@ def test_nothing_changes_if_there_is_nothing_to_erase(model):
     panel.words[..., giant] = 0
     panel.before = w11b.texts.Baseline(panel.predict(panel.words))
     empty = w11b.one_change_at_a_time(panel, giant)
-    assert empty["the others grow by"] == pytest.approx(0, abs=1e-6)
+    assert empty["the others grow by"] == 0
     for part in ("coordinate lost", "others larger"):
-        assert empty[part]["damage"] == pytest.approx(0, abs=1e-2)
+        assert empty[part]["damage"] == pytest.approx(0, abs=1e-4)
+
+
+@pytest.mark.parametrize("size", [1e-3, 1.0, 1e3])
+@pytest.mark.parametrize("precision", [torch.float32, torch.float64])
+def test_a_tiny_state_feels_the_epsilon(size, precision):
+    """Erase a coordinate that is 0 already. In a tiny state, RMSNorm's epsilon is most of what it
+    divides by, so leaving it out would cost 13.5 here."""
+    from transformers.models.llama.modeling_llama import LlamaRMSNorm
+
+    norm = LlamaRMSNorm(2, eps=1e-5).requires_grad_(False)
+    words = torch.tensor([[[0, size]] * 3], dtype=precision)
+    panel: Any = SimpleNamespace(
+        model=SimpleNamespace(model=SimpleNamespace(model=SimpleNamespace(norm=norm)), blocks=[]),
+        after=0,
+        words=words,
+        before=texts.Baseline(norm(words)),
+        predict=norm,
+    )
+    found = w11b.one_change_at_a_time(panel, 0)
+    assert found["the others grow by"] == 0
+    for part in ("coordinate lost", "others larger"):
+        assert found[part]["damage"] == pytest.approx(0, abs=1e-6)
+    # And if there is something to erase, the two changes differ.
+    panel.words = words + torch.tensor([3 * size, 0])
+    panel.before = texts.Baseline(norm(panel.words))
+    found = w11b.one_change_at_a_time(panel, 0)
+    assert found["coordinate lost"]["damage"] != found["others larger"]["damage"]
 
 
 def test_places_count_from_one():
@@ -217,6 +245,19 @@ def table_row(models, name, when, axis):
     )
 
 
+def test_the_first_printout_answers_nothing_that_comes_later():
+    """The second prediction asks what it costs to erase the coordinate that SmolLM2 reads least."""
+    live = core.saved("W11b")
+    assert not re.search("eras|push|damage", w11b.summary(live))
+    assert "17 after 27 blocks" in w11b.second_summary(live)
+    first, second = guide().split("w11b --second")
+    question = first.split("**Make a second prediction:**")[1]
+    assert not re.search(
+        r"\d", question.split("```")[0].replace("after 27 blocks", "").replace("SmolLM2", "")
+    )
+    assert "About as much" in second
+
+
 def test_guide_quotes_the_saved_results():
     live, more = core.saved("W11b"), core.saved("W11_models")
     text, models, fresh = guide(), more["models"], more["fresh"]
@@ -249,7 +290,7 @@ def test_guide_quotes_the_saved_results():
         for when, edits in row["edits"].items():
             for axis, one in edits.items():
                 assert models[name]["edits"][when][axis] == one
-    printed = w11b.summary(live) + w11_models.summary(more)
+    printed = w11b.summary(live) + w11b.second_summary(live) + w11_models.summary(more)
     numbers = set(re.findall(r"(?<!Qwen)\d+\.\d+(?!\])", text)) - {"2.5"}
     assert not [number for number in numbers if number not in printed]
     plain = more["ordinary"]
@@ -259,9 +300,9 @@ def test_guide_quotes_the_saved_results():
     found = [sum(row["giants found"][way]["giants"] for row in rows) for way in WAYS]
     assert len(rows) == 6
     quotes = [
-        f"come out {w11b.percent(other['the others grow by'])} larger in the next layer",
-        f"That alone costs {other['others larger']['damage']:.0f}",
-        f"with the old lengths, costs {other['coordinate lost']['damage']:.1f}",
+        f"all other coordinates come out {w11b.percent(other['the others grow by'])} larger",
+        f"in every later layer, but keep 490, and that costs {other['others larger']['damage']:.0f}",
+        f"but keep all the old lengths, and it's {other['coordinate lost']['damage']:.1f}",
         f"For 17, it's {parts['others larger']['damage']:.1f} against {parts['coordinate lost']['damage']:.1f}",
         f"The gains alone put {found[1]} of these 18 among the three least-read",
         f"both together find {found[0]}",

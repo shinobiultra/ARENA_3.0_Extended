@@ -119,9 +119,11 @@ def gates_and_outputs(block: Any, states: Tensor, neurons: Tensor) -> tuple[Tens
 def on_real_words(block: Any, states: Tensor, down: Tensor, pairs: Tensor) -> dict[str, Tensor]:
     """What the two neurons of a pair add to the states of real words.
 
-    `cosine` is `[pair]`, over all words and all coordinates. `words` and `added` are `[pair, 3]`:
-    the share of the words on which both gates are open, one of them, or none, and the share of what
-    the pair adds (its squared length) that falls on these words.
+    `cosine` is `[pair]`, over all words and all coordinates at once. `words` and `written` are
+    `[pair, 3]`: the share of the words on which both gates are open, one of them, or none, and the
+    share of what the two write that falls on these words. For `written` we add up the squared
+    lengths of the two writes. It isn't the squared length of their sum, so it doesn't matter
+    whether they cancel.
     """
     (first_gate, first), (second_gate, second) = (
         gates_and_outputs(block, states, neurons) for neurons in pairs.T
@@ -129,12 +131,12 @@ def on_real_words(block: Any, states: Tensor, down: Tensor, pairs: Tensor) -> di
     gates = (first_gate > 0).int() + (second_gate > 0).int()
     when = torch.stack([gates == count for count in (2, 1, 0)], dim=-1).float()
     first_length, second_length = down[pairs].norm(dim=2).T
-    added = (first * first_length[:, None]) ** 2 + (second * second_length[:, None]) ** 2
+    written = (first * first_length[:, None]) ** 2 + (second * second_length[:, None]) ** 2
     return {
         # What a neuron adds is `output[word] * down`, so this cosine is a product of two cosines.
         "cosine": torch.cosine_similarity(first, second, dim=1) * w12.cosine(down, pairs),
         "words": when.mean(1),
-        "added": (added[..., None] * when).sum(1) / added.sum(1, keepdim=True),
+        "written": (written[..., None] * when).sum(1) / written.sum(1, keepdim=True),
     }
 
 
@@ -174,7 +176,7 @@ def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
             if not len(pairs):
                 continue
             strangers = someone_else(pairs[:, 0], len(gate), generator)
-            net = torch.as_tensor(function(up, down, pairs, strangers))
+            net = torch.as_tensor(function(up, down, pairs, strangers)).float()
             mixed = torch.stack([pairs[:, 0], strangers], dim=1)
             block = model.blocks[index]
             real = on_real_words(block, states[index], down, pairs)
@@ -183,7 +185,7 @@ def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
                 "both open": net[PAIR],
                 "real words": real["cosine"],
                 "words": real["words"],
-                "added": real["added"],
+                "written": real["written"],
                 "both open, strangers": net[STRANGER],
                 "real words, strangers": on_real_words(block, states[index], down, mixed)["cosine"],
             }
@@ -207,7 +209,7 @@ def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
             **{measure: describe(rows[measure], blocks) for measure in MEASURES},
             "strangers": {one: rows[f"{one}, strangers"].mean().item() for one in MEASURES},
             "gates open": {
-                gates: {key: rows[key][:, column].mean().item() for key in ("words", "added")}
+                gates: {key: rows[key][:, column].mean().item() for key in ("words", "written")}
                 for column, gates in enumerate(GATES)
             },
             "points": {measure: rows[measure].tolist() for measure in MEASURES},
@@ -261,14 +263,11 @@ def summary(result: dict) -> str:
             lines.append(
                 f"  {'  with a stranger':<24}{'':>6}{weights:>+9.2f}{'':>14}{words:>+9.2f}"
             )
-        lines += [
-            f"  {label(name, kind)}, gates open: "
-            + ", ".join(
-                f"{gates} on {percent(row['words'])} of the words with {percent(row['added'])} of what they add"
-                for gates, row in one["gates open"].items()
-            )
-            for kind, one in row["kinds"].items()
-        ]
+        lines.append(f"  {'gates open':<24}" + "".join(f"{gates:>22}" for gates in GATES))
+        for kind, one in row["kinds"].items():
+            shares = one["gates open"].values()
+            cells = (f"{percent(row['words'])} / {percent(row['written'])}" for row in shares)
+            lines.append(f"  {label(name, kind):<24}" + "".join(f"{cell:>22}" for cell in cells))
         lines += [
             (
                 f"  {label(name, kind)}: from {one['in how many blocks']} blocks, at most "
@@ -280,7 +279,11 @@ def summary(result: dict) -> str:
             f"  pairs beyond 0.5 or -0.5 once we shuffle what they read: {row['pairs after shuffling']}",
             "",
         ]
-    lines.append("[95% intervals: we draw whole blocks]")
+    lines += [
+        "[95% intervals: we draw whole blocks]",
+        "[gates open: share of the words / share of what the two write, averaged over pairs.",
+        " We add up the squared lengths of both writes, so nothing cancels]",
+    ]
     return "\n".join(lines)
 
 
@@ -389,7 +392,7 @@ def check(function: NetSign) -> None:
         msg="Not yet, second row: the same number for the first neuron and its stranger.",
     )
     one, turned_away = torch.ones(2, 3), torch.tensor([[1.0], [-2.0]]).expand(2, 3)
-    alone = function(one, turned_away, torch.tensor([[0, 1]]), torch.tensor([1]))
+    alone = function(one, turned_away, torch.tensor([[0, 1]]), torch.tensor([1])).float()
     assert alone.shape == (2, 1), "Return [2, 1] for a single pair. A `squeeze` drops that."
     assert same(alone, -torch.ones(2, 1)), "These two add exact opposites, so their cosine is -1."
 

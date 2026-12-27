@@ -353,6 +353,16 @@ def test_guide_quotes_the_step_of_one_period():
     assert w15.draw_period(result).axes
 
 
+def test_the_printed_counts_follow_the_step(model):
+    """The notebook also tries -275. Such a step needs late words, so it edits fewer of them."""
+    printed = w15.summary(core.saved("W15"))
+    assert printed.count("32 edited words per text, in 4 groups") == len(w15.SHIFTS)
+    assert "in each of four groups of places" in guide()
+    printed = w15.summary(w15.experiment(count=1, shifts=(-275,)))
+    assert "16 edited words per text, in 2 groups" in printed
+    assert "32 edited" not in printed
+
+
 def test_guide_example_matches_the_saved_result():
     shown, text = core.saved("W15")["example"], guide()
     assert f"*{shown['text up to the word']}*" in text

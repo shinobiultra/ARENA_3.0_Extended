@@ -37,15 +37,15 @@
     "gates open": {
      "both": {
       "words": 0.052,
-      "added": 0.617
+      "written": 0.617
      },
      "one": {
       "words": 0.064,
-      "added": 0.084
+      "written": 0.084
      },
      "none": {
       "words": 0.884,
-      "added": 0.3
+      "written": 0.3
      }
     },
     "points": {
@@ -296,15 +296,15 @@
     "gates open": {
      "both": {
       "words": 0.033,
-      "added": 0.028
+      "written": 0.028
      },
      "one": {
       "words": 0.466,
-      "added": 0.673
+      "written": 0.673
      },
      "none": {
       "words": 0.501,
-      "added": 0.298
+      "written": 0.298
      }
     },
     "points": {
@@ -416,15 +416,15 @@
     "gates open": {
      "both": {
       "words": 0.47,
-      "added": 0.737
+      "written": 0.737
      },
      "one": {
       "words": 0.162,
-      "added": 0.075
+      "written": 0.075
      },
      "none": {
       "words": 0.368,
-      "added": 0.188
+      "written": 0.188
      }
     },
     "points": {
@@ -519,15 +519,15 @@
     "gates open": {
      "both": {
       "words": 0.382,
-      "added": 0.137
+      "written": 0.137
      },
      "one": {
       "words": 0.603,
-      "added": 0.859
+      "written": 0.859
      },
      "none": {
       "words": 0.015,
-      "added": 0.004
+      "written": 0.004
      }
     },
     "points": {

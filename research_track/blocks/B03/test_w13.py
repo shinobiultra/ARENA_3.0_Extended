@@ -1,5 +1,6 @@
 """Compare W13 with stock GPT-2, wrong answers and its saved result."""
 
+import random
 import re
 from collections.abc import Callable
 from inspect import getsource
@@ -45,7 +46,9 @@ def one_group_at_a_time(states, labels, groups, fit):
 
 
 def with_a_dictionary(states, labels, groups, fit):
-    fold_of = {name: place % 10 for place, name in enumerate(sorted(set(groups.tolist())))}
+    names = sorted(set(groups.tolist()))
+    random.Random(3).shuffle(names)
+    fold_of = {name: place % 10 for place, name in enumerate(names)}
     fold = torch.tensor([fold_of[name] for name in groups.tolist()])
     order, scores = [], []
     for index in range(10):
@@ -157,6 +160,16 @@ def chunks_of_sorted_ids(states, labels, groups):
     return member * 10 // len(names)
 
 
+def every_tenth(listed):
+    """No shuffle: every tenth group of this list goes to the same fold."""
+
+    def choose(states, labels, groups):
+        place = {name: index for index, name in enumerate(listed(groups.tolist()))}
+        return torch.tensor([place[name] % 10 for name in groups.tolist()])
+
+    return by_fold(choose)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -180,6 +193,9 @@ def chunks_of_sorted_ids(states, labels, groups):
         (lambda *args: w13.outside_scores(*args).round(), "Don't round"),
         (lambda *args: w13.outside_scores(*args).abs(), "change their sign"),
         (by_fold(chunks_of_sorted_ids), "Shuffle the groups"),
+        (by_fold(lambda s, y, g: g.unique(return_inverse=True)[1] % 10), "Shuffle the groups"),
+        (every_tenth(dict.fromkeys), "order of the ids or of the rows"),
+        (every_tenth(set), "Shuffle the groups"),
         (changes_its_input, "changed `states`"),
     ],
 )

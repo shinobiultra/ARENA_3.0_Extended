@@ -55,7 +55,13 @@ def with_a_table(up, down, pairs, strangers):
     return torch.stack([table[pairs[:, 0], pairs[:, 1]], table[pairs[:, 0], strangers]])
 
 
-@pytest.mark.parametrize("answer", [w12b.net_sign, as_matrices, with_a_table])
+def in_double_precision(up, down, pairs, strangers):
+    answer = w12b.net_sign(up.double(), down.double(), pairs, strangers)
+    assert answer.dtype == torch.float64
+    return answer
+
+
+@pytest.mark.parametrize("answer", [w12b.net_sign, as_matrices, with_a_table, in_double_precision])
 def test_check_accepts_correct_answers(answer):
     w12b.check(answer)
 
@@ -166,8 +172,36 @@ def test_real_words_compare_what_two_neurons_add(name):
         first, second = (torch.outer(kept[0][0, :, n], down[n]).flatten() for n in (one, other))
         cosine = first @ second / first.norm() / second.norm()
         assert found["cosine"][row].item() == pytest.approx(cosine.item(), abs=1e-4)
-    for shares in (found["words"], found["added"]):
+    for shares in (found["words"], found["written"]):
         assert_close(shares.sum(1), torch.ones(len(pairs)))
+
+
+def test_what_two_neurons_write_is_counted_for_each_alone():
+    """On one word both gates are open and the writes cancel. On the other, one neuron writes. The
+    first word still holds 2 of the 3 squared lengths. The sum of the writes would have 0 there."""
+    mlp: Any = torch.nn.Module()
+    mlp.act_fn = torch.nn.functional.relu
+    gates, ups = torch.eye(2), torch.ones(2, 2)
+    for part, rows in (("gate_proj", gates), ("up_proj", ups)):
+        layer = torch.nn.Module()
+        layer.weight = torch.nn.Parameter(rows, requires_grad=False)
+        setattr(mlp, part, layer)
+    states = torch.tensor([[1.0, 1.0], [2**0.5, 0.0]])  # they write 2 and -2, then 2 and 0
+    downs = torch.tensor([[1.0, 0.0], [-1.0, 0.0]])
+    pair = torch.tensor([[0, 1]])
+    found = w12b.on_real_words(SimpleNamespace(mlp=mlp), states, downs, pair)
+    assert_close(found["words"], torch.tensor([[0.5, 0.5, 0]]))
+    assert_close(found["written"], torch.tensor([[2 / 3, 1 / 3, 0]]))
+
+
+@torch.no_grad()
+def test_an_answer_in_double_precision_gives_the_saved_result(model):
+    found = w12b.one_model("SmolLM2", in_double_precision)["kinds"]
+    for kind, row in core.saved("W12b")["SmolLM2"]["kinds"].items():
+        for measure in w12b.MEASURES:
+            assert found[kind][measure]["mean"] == pytest.approx(row[measure]["mean"], abs=2e-3)
+        for gates, shares in row["gates open"].items():
+            assert found[kind]["gates open"][gates] == pytest.approx(shares, abs=2e-3)
 
 
 def test_an_exactly_opposite_pair_shares_one_job():
@@ -265,7 +299,7 @@ def test_guide_quotes_the_saved_results():
         f"On real words it's {signed(opposite['real words']['mean'])}",
         f"above 0 for {above} of the {opposite['pairs']} pairs",
         f"on {w12b.percent(turns['words'])} of the words exactly one",
-        f"and {w12b.percent(turns['added'])} of what the pair adds",
+        f"and {w12b.percent(turns['written'])} of what the two write falls on them",
         f"from only {opposite['in how many blocks']} blocks, {opposite['most in one block']} from",
         f"the model reads {live['SmolLM2']['words']:,} words",
         f"{cell(looser['opposite gates']['real words'])} with opposite gates",
@@ -278,7 +312,7 @@ def test_guide_quotes_the_saved_results():
         for kind in row["kinds"].values():
             assert all(abs(value) < 0.005 for value in kind["strangers"].values())
     partners = models["GPT-2"]["kinds"]["same gate"]["gates open"]["both"]
-    assert partners["words"] < 0.1 and partners["added"] > 0.5, "They fire on the same few words."
+    assert partners["words"] < 0.1 and partners["written"] > 0.5, "They fire on the same few words."
     printed = (w12b.summary(live) + w12_models.summary(more)).replace("-", MINUS)
     numbers = set(re.findall(r"\d+\.\d+", text)) - {"2.5", "0.5"}
     assert not [number for number in numbers if number not in printed]

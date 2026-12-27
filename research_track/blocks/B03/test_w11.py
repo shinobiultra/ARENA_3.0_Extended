@@ -179,7 +179,8 @@ def test_changing_what_layernorm_divides_by(model, tokens):
     panel = w11.Panel(state, state, w11.AFTER)
     norms = w11.LayerNorms(panel)
     erased, _ = w11.matched_edits(panel.words, w11.BIG, w11.random_directions(1)[0])
-    for words in (panel.words, erased):
+    # In the tiny states, LayerNorm's epsilon is most of what it divides by.
+    for words in (panel.words, erased, 1e-4 * panel.words):
         spreads = norms.spreads(words)
         assert len(spreads) == 2 * (core.LAYERS - w11.AFTER) + 1
         found = norms.run(words, lambda place, centred, spread, own=spreads: centred / own[place])
@@ -249,7 +250,7 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result = core.saved("W11")
-    text, printed = guide(), w11.summary(result)
+    text, printed = guide(), w11.summary(result) + w11.second_summary(result)
     own, turned = result["texts"]["GPT-2's own"], result["rotation"]
     one, length = result["one state"], result["length"]
     sizes = result["largest coordinates"]
@@ -292,10 +293,14 @@ def test_guide_quotes_the_saved_result():
     assert not [number for number in numbers if number not in printed]
 
 
-def test_the_run_does_not_answer_the_second_exercise():
-    """W11b asks which coordinates are read least, so this printout can't name them."""
-    printed = w11.summary(core.saved("W11"))
-    assert not re.search("481|373|gain|weights", printed)
+def test_the_first_printout_answers_nothing_that_comes_later():
+    """The second prediction asks what 64 costs at its average, and W11b asks which coordinates are
+    read least."""
+    result = core.saved("W11")
+    assert not re.search("average|481|373|gain|weights", w11.summary(result))
+    assert "64 set to its average" in w11.second_summary(result)
+    first, second = guide().split("w11 --second")
+    assert "What does that cost?" in first and "Only 0.3" in second
 
 
 def test_the_mistake_does_what_the_guide_says(model):

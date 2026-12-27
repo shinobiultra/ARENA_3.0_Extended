@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 
 import matplotlib.pyplot as plt
 import torch
@@ -538,10 +539,24 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     if len(ids) <= 10:
         return
     assert len(used) == 10, f"Deal the groups into ten folds. This made {len(used)}."
-    rank = groups.unique(return_inverse=True)[1]
-    held = [rank[probes[:, 0] == probe].unique() for probe in used]
-    in_order = all(len(one) > 1 and one[-1] - one[0] == len(one) - 1 for one in held)
-    assert not in_order, "Your folds follow the order of the ids. Shuffle the groups first."
+    held = [groups[probes[:, 0] == probe].tolist() for probe in used]
+    listed = groups.tolist()
+    for names in (sorted(set(listed)), dict.fromkeys(listed), set(listed)):
+        assert not in_turn(held, list(names)), (
+            "Your folds follow the order of the ids or of the rows. Shuffle the groups before you "
+            "deal them."
+        )
+
+
+def in_turn(held: list[list[int]], names: list[int]) -> bool:
+    """Did somebody deal out this list of groups without a shuffle?
+
+    Then the places of a fold's groups in the list are equally far apart: 1 if the folds are pieces
+    of the list, and 10 if every tenth group goes to the same fold.
+    """
+    place = {name: index for index, name in enumerate(names)}
+    folds = [sorted({place[name] for name in fold}) for fold in held]
+    return all(len({b - a for a, b in pairwise(fold)}) == 1 for fold in folds)
 
 
 BROKEN = """

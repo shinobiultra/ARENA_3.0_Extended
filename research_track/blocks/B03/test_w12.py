@@ -224,6 +224,9 @@ def test_guide_quotes_the_saved_result():
     same, own = ways["same, above 0.7"], deleted["GPT-2's own"]
     unrelated = deleted["GPT-2's own, unrelated neurons"]
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
+    close, stand_ins = (
+        deleted[f"GPT-2's own, {name}within 10%"] for name in ("match ", "unrelated, ")
+    )
     first, second = pair["writes"].values()
     fires = result["firing"]["opposite, below -0.5"]
     one, half, every = w12.DELETIONS
@@ -255,6 +258,9 @@ def test_guide_quotes_the_saved_result():
         table("True partners", own),
         table("The same neurons, partners mixed up", mixed["wrong partners"]),
         table("Unrelated neurons that write about as much", unrelated),
+        f"within 10% for {close['pairs']} of the {same['pairs']} pairs",
+        f"one of each pair costs {damage(close, one)}",
+        f"and one of each unrelated pair {damage(stand_ins, one)}",
         f"is {signed(same['write cosine'])} on average",
         f"below {MINUS}0.3 for {same['write opposite']} of the {same['pairs']} pairs",
         *(f"| {name.capitalize()} | {chance} |" for name, chance in chances.items()),
@@ -265,6 +271,7 @@ def test_guide_quotes_the_saved_result():
         f"{damage(more, one)} for one of each pair against {damage(more, every)} for all",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert close["pairs"] == stand_ins["pairs"]
     assert result["partners after shuffling"] == 0
     assert mixed["true partners"][one]["damage"] == own[one]["damage"], "The same run twice."
     assert own[one]["interval"][0] > own[every]["interval"][1]

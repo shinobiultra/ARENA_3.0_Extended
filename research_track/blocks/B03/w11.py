@@ -6,6 +6,7 @@ erase it, move the states just as far in other directions, and compare the damag
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
@@ -347,8 +348,14 @@ def line(label: str, row: dict) -> str:
     return f"  {label:<36}{row['distance']:>6.1f}{damage:>21}{percent(row['same best word']):>12}"
 
 
+def heading(row: dict) -> str:
+    count = f"after 6 blocks, {row['count']} texts"
+    return f"{count:<38}{'moved':>6}{'damage':>21}{'same word':>12}"
+
+
 def summary(result: dict) -> str:
-    """Every number that the guide quotes, then a few texts with the best next word."""
+    """Every number that the guide quotes, then a few texts with the best next word. What 64 costs
+    at its average comes after the second prediction, in `second_summary`."""
     own, pages = result["texts"].values()
     length = result["length"]
     alone, start = result["one change at a time"], result["beginning of text"]
@@ -356,7 +363,7 @@ def summary(result: dict) -> str:
     one = result["one state"]
     lowest = min(pushed["random directions"]), min(pushed["other coordinates"].values())
     lines = [
-        f"{f'after 6 blocks, {own["count"]} texts':<38}{'moved':>6}{'damage':>21}{'same word':>12}",
+        heading(own),
         line("447 set to zero", own["447 erased"]),
         line("pushed in a random direction", own["random push"]),
         line("  course pages, 447 set to zero", pages["447 erased"]),
@@ -366,7 +373,6 @@ def summary(result: dict) -> str:
         line("447 lost, others as before", alone["447 lost"]),
         line("others larger, 447 as before", alone["others larger"]),
         line("64 set to zero", own["64 erased"]),
-        line("64 set to its average", own["64 average"]),
         "(damage: 100 x KL divergence. same word: how often the best next word stays)",
         "",
         (
@@ -377,14 +383,13 @@ def summary(result: dict) -> str:
             f"  does {lowest[0]:.1f}, and the lowest of {len(pushed['other coordinates'])} other "
             f"coordinates {lowest[1]:.1f}"
         ),
-        f"without 447, LayerNorm multiplies the others by {percent(alone['the others grow by'])} more",
+        (
+            f"without 447, the next LayerNorm multiplies the others by "
+            f"{percent(alone['the others grow by'])} more"
+        ),
         (
             f"447 holds {percent(sizes['447']['share'])} of the squared length. After a random "
             f"rotation, the most is {100 * result['rotation']['largest share after']:.1f}%"
-        ),
-        (
-            f"64 is {sizes['64']['average']:+.0f} on average, with a spread of "
-            f"{sizes['64']['spread']:.0f}"
         ),
         "",
         f"{'447 at other places':<38}{'447 set to zero':>16}{'random pushes':>16}",
@@ -411,6 +416,18 @@ def summary(result: dict) -> str:
         text = "..." + " ".join(row["text"].split())
         words = [repr(row[name].strip()) for name in ("unedited", "447 erased", "random push")]
         lines.append(f"  {text:<46}{words[0]:<13}{words[1]:<13}{words[2]}")
+    return "\n".join(lines)
+
+
+def second_summary(result: dict) -> str:
+    """Coordinate 64 at zero and at its average, from the same run."""
+    own, size = result["texts"]["GPT-2's own"], result["largest coordinates"]["64"]
+    lines = [
+        heading(own),
+        line("64 set to zero", own["64 erased"]),
+        line("64 set to its average", own["64 average"]),
+        f"64 is {size['average']:+.0f} on average, with a spread of {size['spread']:.0f}",
+    ]
     return "\n".join(lines)
 
 
@@ -537,4 +554,7 @@ BROKEN_RUN = "w11.experiment(matched_edits=broken_matched_edits, count=12)"
 
 
 if __name__ == "__main__":
-    core.command("W11", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.readable(experiment())))
+    else:
+        core.command("W11", experiment, summary, draw)

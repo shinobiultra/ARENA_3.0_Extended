@@ -153,6 +153,7 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W15b"), guide()
     models = result["models"]
+    assert result["texts of each kind"] == 8
     best = {name: next(iter(kinds["random words"])) for name, kinds in models.items()}
 
     def number(name, case, place):
@@ -184,6 +185,10 @@ def test_guide_quotes_the_saved_result():
         f"{head['no place']['previous']['mean']:.2f} on random words",
         f"{pages['no place']['previous']['mean']:.2f} on course pages",
         f"earlier, head 4.11 still puts {head['far lie']['previous']['mean']:.2f} on the previous",
+        f"eight texts of random words with {result['asking words per text']} asking words each",
+        "On course pages, lie B moves head 4.11 further, to {:.2f} and {:.2f}".format(
+            *(pages[w15b.HIDDEN][word]["mean"] for word in ("previous", "target"))
+        ),
         "it's {:.2f} on random words and {:.2f} on course pages".format(
             *(kind["late words, very far lie"]["previous"]["mean"] for kind in (head, pages))
         ),

@@ -239,6 +239,7 @@ def summary(result: dict) -> str:
                 f"  {found['new words']} new words, {found['pairs of sentences']} pairs of sentences, "
                 f"{found['deals']} deals of the nouns, 95% intervals over the home sentences"
             ),
+            f"  (only {found['new words'] - 2} for “{UNSEEN}”: we don't score the noun we read)",
             f"  {'words you read there':<36}{'cutoff':<33}{'right':>5}{'singular':>19}{'plural':>8}",
         ]
         rows = [("none", FROZEN, found[FROZEN])]

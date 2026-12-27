@@ -3,6 +3,7 @@
 import re
 from inspect import getsource
 from textwrap import dedent
+from types import SimpleNamespace
 
 import pytest
 
@@ -223,6 +224,35 @@ def test_the_margin_moves_all_the_way_when_the_sentences_trade_places():
     assert w14.switched_and_moved(before, torch.tensor([-2.0, 0.5, -0.5, 1.5]))[0] == 0
 
 
+def test_an_auc_of_one_half_does_not_rule_out_a_cutoff():
+    """One plural is far above and one far below the singulars. The ranking is no help, but a cutoff
+    is, so the guide asks for both before it calls the information gone from a direction."""
+    one, scores = torch.ones(1), torch.tensor([-1.0, 1.0, 0.0, 0.0])
+    plural = torch.tensor([True, True, False, False])
+    auc = w14.read_elsewhere(one, scores[:, None], plural, scores[:, None], plural)[2]
+    cutoff = w14.best_cutoff(scores, plural)
+    assert auc == 0.5
+    assert 0 < cutoff < 1
+    assert accuracy(scores, plural, cutoff) == 0.75
+
+
+def test_the_best_cutoff_is_chosen_and_scored_on_different_nouns():
+    """The words that place the cutoff sit 5 higher than at home, and the new ones 9 higher. So the
+    cutoff is right for the first kind only, and calls every new word plural."""
+    training, plural = w14.training_words(), torch.tensor([False, True]).repeat(len(w14.NOUNS))
+    noise = torch.randn(len(plural), 3, generator=torch.Generator().manual_seed(0))
+
+    def stand_in(moved):
+        scores = plural * 2.0 - 1 + moved
+        states = torch.cat([scores[:, None], 0.01 * noise], dim=1).double()
+        return SimpleNamespace(states=lambda after, chosen: (states[chosen], plural[chosen]))
+
+    home = stand_in(torch.zeros(len(plural)))
+    apart = stand_in(torch.where(training, 5.0, 9.0))
+    table = w14.with_the_best_cutoff([home, apart], after=6)
+    assert table.tolist() == [[1, 0.5], [1, 0.5]]
+
+
 def test_you_can_try_a_push(model):
     assert w14.push_verbs(0).startswith("0 of 60 verbs switch: 0 from are to is, 0 from is to are.")
     said = w14.push_verbs(17, found_after=10)
@@ -280,13 +310,15 @@ def test_guide_quotes_the_saved_result():
         f"anywhere from {pair[0]} to {pair[1]}",
         f"frozen cutoff averages {percent(average['frozen'])} {ranged(average['interval'])}",
         f"recentred cutoff gets {percent(average['recentred'])}",
-        f"the lowest AUC is {average['lowest AUC']:.2f}",
+        f"best for the probe's own {result['training words']} words there",
+        f"The lowest AUC is {average['lowest AUC']:.2f}",
         f"seven sentences together, the probe gets {pooled} on the eighth after six blocks",
         f"and {percent(w14.on_seven(read(LAST, '10')))} after ten",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Make a second")[0]))
     assert not [number for number in numbers if number not in printed]
+    assert percent(average["best cutoff"]) == percent(average["recentred"]), "Both, says the guide."
     assert river["AUC"] == 1, "The guide says that every plural scores above every singular."
     assert read(LAST, "6")["same sentence"] == 1
     called = {row["text"].split()[1]: row for row in result["examples"]}
@@ -296,6 +328,8 @@ def test_guide_quotes_the_saved_result():
 def test_guide_quotes_the_swaps_and_pushes():
     result, text = core.saved("W14_verbs"), " ".join(guide().split())
     (near, road), pushes = result["swaps"], result["pushes"]
+    sentences = len(w14.SETS[LAST][1].split())
+    assert (sentences, pushes["found after 10 blocks"]["of"] / sentences) == (8, 60)
 
     def cell(grid, after, word, name="margin"):
         return grid[name][after][grid["words"].index(word)]
@@ -316,6 +350,7 @@ def test_guide_quotes_the_swaps_and_pushes():
         "they move the margin {} and {} of the way".format(*map(w14.percent, alone)),
         f"Together they switch {together}",
         f"and {pushes['found after 10 blocks']['switched']} of 480 verbs switch",
+        "verbs switch (60 in each of the eight sentences, each with its own direction)",
         f"find after six blocks switches {pushes['found after 6 blocks']['switched']} at the same",
         f"with *river*, {to_is} of 60 verbs go from *are* to *is*, and {to_are} back",
     ]

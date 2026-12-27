@@ -289,6 +289,7 @@ def compare(line_and_wave: Edit, texts: list[Heads], shift: int, period: float) 
             "by head": by_head(left, before),
         }
     return {
+        "words per text": len(here),
         "divergence without an edit": before.mean().item(),
         "on the same words without an edit": on_the_same_words(texts, here, shift, 0.0),
         "spread evenly": spread_evenly(texts, here, shift),
@@ -381,7 +382,6 @@ def experiment(
     texts = {name: [Heads(row) for row in rows] for name, rows in tokens.items()}
     return {
         "texts of each kind": count,
-        "edited words per text": len(HERE),
         "probe error on positions in between": {
             "mean": errors.mean().item(),
             "largest": errors.max().item(),
@@ -500,15 +500,18 @@ def summary(result: dict) -> str:
         "",
         "how much of the genuine change each edit makes: 0% is no edit, 100% the real step",
         (
-            f"({result['texts of each kind']} texts of each kind, {result['edited words per text']} "
-            "words in each, 95% intervals over texts, then the range over four groups of places)"
+            f"({result['texts of each kind']} texts of each kind, 95% intervals over texts, then the "
+            f"range over groups of {GROUP} edited words)"
         ),
     ]
     for shift, kinds in result["shifts"].items():
+        first = next(iter(kinds.values()))
+        groups = len(first["edits"][REAL]["by place"])
         lines += [
             "",
             f"{f'told {shift} words':<34}{'length':>7}{'probe':>8}"
             + "".join(f"{f'heads, {name}':>40}" for name in kinds),
+            f"  {first['words per text']} edited words per text, in {groups} groups",
             f"  {'KL divergence without an edit':<47}"
             + "".join(f"{row['divergence without an edit']:>40.2f}" for row in kinds.values()),
         ]

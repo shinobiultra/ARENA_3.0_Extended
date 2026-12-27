@@ -177,13 +177,22 @@ def last_states(model: decoders.Decoder, words: Tensor, after: int) -> Tensor:
     return torch.stack(kept, dim=1).double()
 
 
-def rate(right: Tensor, nouns: Tensor) -> dict:
-    """The share of right guesses, `[round, row]`, with an interval over the nouns."""
-    average = right.double().mean(0)
-    per_noun = torch.stack([average[nouns == noun].mean() for noun in nouns.unique()])
+def rate(right: Tensor, groups: Tensor) -> dict:
+    """The share of right guesses, `[round, row]`, with an interval over the groups.
+
+    A group can hold more rows than another: *der Laden* is both shop and store. So we draw whole
+    groups, add up their right guesses and their rows, and divide only then.
+    """
+    names, member = groups.unique(return_inverse=True)
+    average, rows = right.double().mean(0), member.bincount().double()
+    correct = torch.zeros_like(rows).index_add(0, member, average)
+    generator = torch.Generator().manual_seed(0)
+    picks = torch.randint(len(names), (4000, len(names)), generator=generator)
+    shares = correct[picks].sum(1) / rows[picks].sum(1)
+    edges = torch.tensor([0.025, 0.975], dtype=torch.float64)
     return {
-        "rate": average.mean().item(),
-        "interval": core.interval(per_noun),
+        "rate": (correct.sum() / rows.sum()).item(),
+        "interval": shares.quantile(edges).tolist(),
         "rounds": right.double().mean(1).tolist(),
     }
 

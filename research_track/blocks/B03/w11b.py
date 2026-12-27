@@ -8,6 +8,7 @@ the largest coordinates and erase some of them.
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -197,7 +198,7 @@ def giants_found(strength: Tensor, gains: Tensor, share: Tensor, count: int = SH
 def one_change_at_a_time(panel: Panel, axis: int) -> dict:
     """RMSNorm divides a state by its root mean square, then applies the gains. So erasing a giant
     does two things in every later layer: the coordinate is lost, and all others get larger, because
-    the divisor shrinks. Do one of the two.
+    the divisor shrinks. Do one of the two, in all of these layers.
 
     This only works late in a model. Here every layer divides by lengths from another run, and with
     many blocks to go, the states can grow without limit."""
@@ -210,7 +211,7 @@ def one_change_at_a_time(panel: Panel, axis: int) -> dict:
 
     def run(words: Tensor, change: Callable[[int, Tensor, Any], Tensor | None]) -> Tensor:
         def hook(place: int):
-            return lambda norm, args, output: change(place, args[0], norm.weight)
+            return lambda norm, args, output: change(place, args[0], norm)
 
         hooks = [norm.register_forward_hook(hook(place)) for place, norm in enumerate(norms)]
         try:
@@ -219,31 +220,38 @@ def one_change_at_a_time(panel: Panel, axis: int) -> dict:
             for one in hooks:
                 one.remove()
 
-    def divisors(words: Tensor) -> list[Tensor]:
+    def scales(words: Tensor) -> list[Tensor]:
+        """What each RMSNorm multiplies a state by before its gains, computed as the module does:
+        in 32 bit, with its epsilon."""
         found: list[Tensor] = []
-        run(words, lambda place, state, gain: found.append(state.square().mean(-1, True).sqrt()))
+
+        def keep(place: int, state: Tensor, norm: Any) -> None:
+            energy = state.float().pow(2).mean(-1, keepdim=True)
+            found.append(torch.rsqrt(energy + norm.variance_epsilon))
+
+        run(words, keep)
         return found
 
     erased = panel.words.clone()
     erased[..., axis] = 0
-    usual, smaller = divisors(panel.words), divisors(erased)
+    usual, larger = scales(panel.words), scales(erased)
 
-    def lose(place: int, state: Tensor, gain: Tensor) -> Tensor:
-        return state / usual[place] * gain
+    def lose(place: int, state: Tensor, norm: Any) -> Tensor:
+        return norm.weight * (state * usual[place])
 
-    def enlarge(place: int, state: Tensor, gain: Tensor) -> Tensor:
-        others = state / smaller[place]
-        others[..., axis] = (state / usual[place])[..., axis]
-        return others * gain
+    def enlarge(place: int, state: Tensor, norm: Any) -> Tensor:
+        scaled = state * larger[place]
+        scaled[..., axis] = (state * usual[place])[..., axis]
+        return norm.weight * scaled
 
-    lost, larger = (
+    lost, grown = (
         panel.before.damage(run(words, change))
         for words, change in ((erased, lose), (panel.words, enlarge))
     )
     return {
-        "the others grow by": (usual[0] / smaller[0])[:, 1:].mean().item() - 1,
+        "the others grow by": (larger[0] / usual[0])[:, 1:].mean().item() - 1,  # in the next layer
         "coordinate lost": {"damage": lost.mean().item(), "interval": core.interval(lost)},
-        "others larger": {"damage": larger.mean().item(), "interval": core.interval(larger)},
+        "others larger": {"damage": grown.mean().item(), "interval": core.interval(grown)},
     }
 
 
@@ -364,24 +372,34 @@ def edits_table(row: dict) -> list[str]:
             if parts := one.get("one change at a time"):
                 lines.append(
                     f"  {axis} {when} blocks, one change at a time: lost, others as before "
-                    f"{show(parts['coordinate lost'])}; kept, others "
-                    f"{percent(parts['the others grow by'])} larger {show(parts['others larger'])}"
+                    f"{show(parts['coordinate lost'])}; kept, others larger "
+                    f"{show(parts['others larger'])} (by {percent(parts['the others grow by'])} "
+                    f"in the next layer)"
                 )
     return lines
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes."""
+    """What the weights say and how large the coordinates are. What it costs to erase them comes
+    after the second prediction, in `second_summary`."""
     lines = []
     for name, row in result.items():
-        lines += [*weights_table(name, row), *edits_table(row), ""]
-    lines += [
-        "size: share of the squared length of the words' states, and its place among all coordinates",
-        (
-            "damage: 100 x KL divergence, over 12 texts. A random push moves every state as far as the "
-            "edit before it. strength: here only from the readers after the edit"
-        ),
-    ]
+        lines += [*weights_table(name, row), ""]
+    lines.append(
+        "size: share of the squared length of the words' states, and its place among all coordinates"
+    )
+    return "\n".join(lines)
+
+
+def second_summary(result: dict) -> str:
+    """What it costs to erase the largest coordinates, from the same run."""
+    lines = []
+    for name, row in result.items():
+        lines += [name, *edits_table(row), ""]
+    lines.append(
+        "damage: 100 x KL divergence, over 12 texts. A random push moves every state as far as the "
+        "edit before it. strength: here only from the readers after the edit"
+    )
     return "\n".join(lines)
 
 
@@ -502,4 +520,7 @@ BROKEN_RUN = "w11b.experiment(reading_strength=broken_reading_strength)"
 
 
 if __name__ == "__main__":
-    core.command("W11b", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.readable(experiment())))
+    else:
+        core.command("W11b", experiment, summary, draw)

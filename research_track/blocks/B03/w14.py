@@ -158,11 +158,42 @@ def every_pair(read_elsewhere, sentences: list[Sentences], after: int, training:
     return table
 
 
+def best_cutoff(scores: Tensor, plural: Tensor) -> Tensor:
+    """The cutoff that gets most of these words right, chosen with their labels.
+
+    The AUC can't stand in for it. Plurals at -1 and 1 and singulars at 0 and 0 have an AUC of 0.5,
+    but a cutoff at 0.5 gets three of the four right.
+    """
+    ordered = scores.unique()  # from low to high
+    between = (ordered[1:] + ordered[:-1]) / 2
+    cutoffs = torch.cat([ordered[:1] - 1, between, ordered[-1:] + 1])
+    return cutoffs[((scores > cutoffs[:, None]) == plural).double().mean(1).argmax()]
+
+
+def with_the_best_cutoff(sentences: list[Sentences], after: int) -> Tensor:
+    """Keep each probe's direction, and choose its cutoff in the sentence where we read.
+
+    We choose it on the words that the probe was fitted on, and score the new ones: on the words it
+    was chosen for, even a useless cutoff can look good. Returns [home, away].
+    """
+    training, size = training_words(), len(sentences)
+    table = torch.zeros(size, size, dtype=torch.float64)
+    for i, home in enumerate(sentences):
+        direction = linear_probe(*home.states(after, training))
+        for j, away in enumerate(sentences):
+            known, plural = away.states(after, training)
+            new, new_plural = away.states(after, ~training)
+            verdict = new @ direction > best_cutoff(known @ direction, plural)
+            table[i, j] = (verdict == new_plural).double().mean()
+    return table
+
+
 def transfer(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
     """Average over all pairs of different sentences."""
     size = len(sentences)
     table = every_pair(read_elsewhere, sentences, after, training_words())
-    elsewhere = table[~torch.eye(size, dtype=torch.bool)]
+    apart = ~torch.eye(size, dtype=torch.bool)
+    elsewhere, best = table[apart], with_the_best_cutoff(sentences, after)[apart]
     by_home = (table.sum(1) - table.diagonal().T) / (size - 1)
     frozen, recentred, auc = elsewhere.mean(0).tolist()
     return {
@@ -170,6 +201,7 @@ def transfer(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
         "frozen": frozen,
         "interval": core.interval(by_home[:, 0]),
         "recentred": recentred,
+        "best cutoff": best.mean().item(),
         "AUC": auc,
         "lowest AUC": elsewhere[:, 2].min().item(),
         "pairs": len(elsewhere),
@@ -482,6 +514,10 @@ def summary(result: dict) -> str:
         (
             f"  frozen cutoff {percent(early['frozen'])} {spread(early['interval'])}, recentred "
             f"{percent(early['recentred'])}, lowest AUC {early['lowest AUC']:.2f}"
+        ),
+        (
+            f"  best cutoff for the probe's own {result['training words']} words there, on the new "
+            f"words: {percent(early['best cutoff'])}"
         ),
         f"  frozen cutoff with five other splits of the nouns: {mean}, {first} to {second} {pair}",
         (

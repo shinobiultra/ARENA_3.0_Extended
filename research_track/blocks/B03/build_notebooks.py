@@ -34,8 +34,12 @@ PLAY = {
         "show(w15, w15.experiment(line_and_wave, count=6, shifts=(-275,)))",
     ),
 }
-# Week -> the run after its second prediction. In the guide, this is the second command.
+# Exercises whose second printout comes from the same run, so the notebook keeps the result.
+KEPT = ("W11", "W11b")
+# Exercise -> the run after its second prediction. In the guide, this is the second command.
 AGAIN = {
+    "W11": "print(w11.second_summary(gpt2_core.readable(w11_result)))",
+    "W11b": "print(w11b.second_summary(gpt2_core.readable(w11b_result)))",
     "W14": """
         result = gpt2_core.readable(w14.verbs())
         w14.draw_verbs(result)
@@ -144,6 +148,9 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         before, after = re.split(COMMAND, exercise_text(exercise), maxsplit=1)
         debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
+        if exercise in KEPT:
+            kept = f"{short}_result"
+            run = f"{kept} = {short}.experiment({name}={name})\nshow({short}, {kept})"
         add("markdown", f"{exercise}-task", before)
         add("code", f"{exercise}-attempt", getsource(function) if solved else stub(function))
         if not solved:

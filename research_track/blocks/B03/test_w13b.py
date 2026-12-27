@@ -205,6 +205,29 @@ def test_states_match_the_stock_model(model):
             assert_close(found[row, column], expected, atol=1e-2, rtol=1e-3)
 
 
+def test_estimate_and_interval_measure_the_same():
+    """German words come with one or two English ones. Here a probe is right only about the three
+    that have two, and we count rows in both numbers: 6 of 99 English words, not 3 of 96 German."""
+    german = torch.cat([torch.arange(96), torch.arange(3)])
+    rows = german.repeat_interleave(20)
+    found = w13b.rate((rows < 3).repeat(2, 1), 7 * rows + 5)
+    assert found["rate"] == pytest.approx(6 / 99)
+    generator = torch.Generator().manual_seed(1)
+    drawn = torch.randint(96, (20_000, 96), generator=generator)
+    twice = (drawn < 3).double().sum(1)  # each brings two English words, and both are right
+    wanted = (2 * twice / (96 + twice)).quantile(torch.tensor([0.025, 0.975], dtype=torch.float64))
+    assert found["interval"] == pytest.approx(wanted.tolist(), abs=1e-9)
+    # A probe that is right about every row has no doubt left, whatever the groups are.
+    assert w13b.rate(torch.ones(2, len(rows)), rows)["interval"] == [1, 1]
+
+
+def test_with_equal_groups_the_interval_is_the_usual_one():
+    right = torch.rand(3, 120, generator=torch.Generator().manual_seed(0)) > 0.4
+    nouns = torch.arange(120) // 6
+    per_noun = right.double().mean(0).view(20, 6).mean(1)
+    assert w13b.rate(right, nouns)["interval"] == pytest.approx(core.interval(per_noun), abs=1e-6)
+
+
 def test_rows_keep_words_and_labels_together(model):
     rows = w13b.Rows(model, THINGS[:4] + [("rhododendron", "rhododendrons")])
     assert len(rows.pairs) == 4, "A word that the model splits is left out."

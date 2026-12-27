@@ -148,6 +148,32 @@ def test_the_words_are_dealt_fairly():
             assert w14b.third(home, away, 8) not in {home, away}
 
 
+def test_a_noun_we_read_is_never_scored():
+    """That leaves 58 of the 60 new words when we read one of them, and the guide says so."""
+    generator, sizes = torch.Generator().manual_seed(0), []
+    states = [
+        torch.randn(len(w14b.WORDS), 5, dtype=torch.float64, generator=generator) for _ in range(3)
+    ]
+
+    def counting(direction, cutoff, home, away, other, new, new_plural):
+        sizes.append(len(new))
+        return w14b.repaired_cutoffs(direction, cutoff, home, away, other, new, new_plural)
+
+    w14b.compare(counting, states)
+    tries = {name: len(sets) for name, sets in w14b.choices(w14.training_words()).items()}
+    expected = [
+        58 if name == w14b.UNSEEN else 60 for name, many in tries.items() for _ in range(many)
+    ]
+    assert sizes == expected * (len(sizes) // len(expected))
+
+
+def test_three_nouns_differ_from_the_first_exercise():
+    gone = [one for one, _ in w14.NOUNS if one not in {noun for noun, _ in w14b.NOUNS}]
+    assert gone == ["tiger", "crab", "torch"]
+    assert len(w14.NOUNS) == len(w14b.NOUNS) == 60
+    assert "Three of the 60 nouns, such as *tiger*," in guide()
+
+
 def test_nouns_are_single_tokens_in_every_model():
     for name in decoders.MODELS:
         model = load(name)
@@ -201,7 +227,8 @@ def test_guide_quotes_the_saved_result():
         assert another == pytest.approx(same, abs=5e-3), "The guide says it does just as well."
         assert new == pytest.approx(same, abs=1e-2), "The guide says it works as well."
         unseen.append(w14.percent(new))
-    assert "One that it never saw works as well: {} and {}".format(*unseen) in text
+    seen = "One that it never saw works as well on the other 58 new words: {} and {}"
+    assert seen.format(*unseen) in text
 
 
 def saved_models() -> dict:
