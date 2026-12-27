@@ -2709,7 +2709,7 @@ Safer than *this* rule, for *this* change. We picked the change because it hits 
 # ! TAGS: []
 
 r'''
-### Exercise - beat the planner again
+### Exercise - a rule that doesn't need red
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -2822,6 +2822,7 @@ In this world, nothing that a few minutes of thinking don't buy as well. The new
 But look at who did the work. Somebody had to notice the failure, understand it, and know the arm's geometry well enough to do without a colour. The planner needed neither the failure nor the geometry, and nobody had told it about the blob. It got pictures of random movement, and it went on working at the level it had before.
 
 That's an argument for learning where the rule's author has nothing to go on: too many things that can change, or a scene whose geometry nobody can write down. It isn't a result of this lesson. We changed one thing, and here the repaired rule is simply better.
+It doesn't take anything back from Part 3 either: the predictor did learn what the actions do, and without that the planner drops to the level of random movement. Learning it just wasn't necessary for this task.
 
 </details>
 '''
@@ -2983,9 +2984,9 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of 120 held-out problems**, not the ones you planned on in Part 3.
 On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on 0.74; the same planner with the shuffled-action predictor, on 0.03; random actions, on 0.03.
-The answers to Q1 to Q3 were fixed from a pilot of the same runs on different problem sets, *before* the first key runs. We had already seen the results of Q4 and Q5 when we wrote those two, and later we moved some interval edges so that one and the same guess can't be right twice.
+The answers to Q1 to Q3 were fixed from a pilot of the same runs on different problem sets, *before* the first key runs. We had already seen the results of Q4 and Q5 when we wrote those two, and later we moved interval edges in Q2 and Q5. The section after the reveals says why.
 The notebook stops if the key runs disagree with the key.
-With three search seeds, the headline success stayed within 0.04 of its mean (we did not retrain the predictor from another seed), so an answer that is right only by a hair is not one to rely on.
+In an earlier run with three search seeds, the headline success stayed within 0.04 of its mean (we did not retrain the predictor from another seed), so an answer that is right only by a hair is not one to rely on.
 '''
 
 
@@ -3235,7 +3236,7 @@ If you put C lowest, you took Part 4's red blob to mean that the rule breaks whe
 A joint that starts further away takes one full action, 0.6 radians, and then hovers at whatever is left. So a joint ends inside the tolerance if it starts within 0.15 of the goal, or between 0.45 and 0.75 away.
 Our offsets are spread evenly up to 0.8 radians, with at least one joint 0.3 or more away. Then both joints do that on about a third of the problems.
 
-That's an approximation. It takes every reading as exact and forgets that the joints have limits. Problem by problem it isn't reliable: for the 120 problems here it predicts 32 successes, the run has 40, and the two disagree on 26 problems. It gets the size of the number right, and that's what the question asks for.
+That's an approximation. It takes every reading as exact and forgets that the joints have limits. Problem by problem it isn't reliable: for the 120 problems here it predicts 32 successes, the run has 40, and the two disagree on 26 problems. For exactly these problems it says 0.27, which is just inside c; for problems of this kind in general it says about a third, which is d. If you worked out the third, you had the right idea. If you got to c this way, you were close.
 
 If you chose e, you trusted feedback to repair any wrong gain. Given enough steps it does, up to a gain just below 2, but these ten steps are already too few at 1.9, where the rule solves 0.81. If you chose a, you expected the arm to run away. It hovers instead.
 
@@ -3260,7 +3261,9 @@ print(success_rate(run(model, "receding", 4, gain=2.0)))
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs on the fresh problems and draws the figure below. You don't need to run it.
+The next cell reruns all the key runs on the fresh problems and draws the figure below. You don't need to run it. Three numbers in Q5's reveal come from a separate check of ours instead: the 32 predicted successes, the 26 disagreements and the 0.81 at gain 1.9.
+
+We moved the edges in Q2 and Q5 after we had seen the results, so that one and the same guess can't be right twice.
 It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
