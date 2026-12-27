@@ -1327,7 +1327,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-You lose next to nothing here: the prompted colour is present in all 24 pictures with each of the three samplers. The 10-step shapes have rougher edges, and once in a while a smudge where two shapes compete.
+You lose next to nothing here: the prompted colour is present in all 24 pictures with each of the three samplers.
+(A model that ignores the prompt and picks one of the four colours would get about 6.)
+The 10-step shapes have rougher edges, and once in a while a smudge where two shapes compete.
 
 The toy makes mistakes, too: "blue circle" gives two blue circles in every row.
 
@@ -1456,7 +1458,19 @@ We turn the map into a yes/no picture as well: rescale it to run from $0$ to $1$
 
 $$\text{IoU} = \frac{|\text{kept cells}\cap\text{mask}|}{|\text{kept cells}\cup\text{mask}|}.$$
 
-It is $1$ for a perfect match and $0$ without overlap. A map that lights up the whole picture contains the object, but its union is large, so it scores low as well.
+It is $1$ for a perfect match and $0$ without overlap.
+
+##### Question - before you trust a score, ask what it gives to a map that knows nothing about the word. How much would you get, roughly, in our scenes for (a) a map that keeps the whole picture, and (b) a map that keeps both objects?
+
+<details>
+<summary>Answer</summary>
+
+(a) About 0.07, the share of the picture that the coloured object fills. Averaging the masks of thousands of scenes and using that as a map in every scene brings you to about 0.2.
+
+(b) About 0.5, because half of what it keeps is wrong. That's a respectable number for a map that can't tell the two objects apart. So the IoU with the coloured object isn't enough: we'll report the IoU with the *grey* object next to it.
+Map (b) would score 0.5 there as well.
+
+</details>
 '''
 
 
@@ -1686,7 +1700,7 @@ Both controls are low: the grey object gets next to nothing (0.02 for the false 
 So the model does tell the two objects apart. The map of a colour word marks the object that a colour word could be about, whatever colour the word names. A plausible reason lies in the training.
 The prompt was never false there, so the cells of the coloured object could learn to look at the colour word without checking what it says.
 
-Brightness carries some information: the highest share is 0.30 for the true word and 0.24 for the false one, and the true word wins in 79% of the scenes.
+Brightness carries some information: the highest share is 0.30 for the true word and 0.24 for the false one, and the true word wins in 79% of the scenes, where guessing would give 50%.
 As a lie detector for a single picture, that is poor, and stretching the maps throws this number away.
 
 </details>
@@ -2113,7 +2127,8 @@ r'''
 
 **Left.** 81% of the drawn words point at a place that has their colour. Almost half of the missing words (16 of 33) point at the *other* word's colour, which is not what they ask for.
 Maps of the same word from other pictures hit these targets in only 19% and 14% of the cases, so this isn't just a habit of being bright in certain places.
-The difference to the control is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on something is no evidence that the word was drawn.
+What the control doesn't rule out is a map that points at *any* object in its picture, whatever the word says. Such a map would do well here, too, and in Part 5 we'll compare with another word from the same picture.
+The interval of the difference is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on something is no evidence that the word was drawn.
 
 **Right.** The missing words have smaller shares: their highest value is 0.007 on average, against 0.012 for the drawn words. That supports a weak form of reading 1 ("it's nothing"), and it's what we saw in the toy.
 But the two groups overlap, and no threshold separates them. Look at the scale as well: even a drawn colour word gets one or two percent of a cell's attention. Most of it goes to the start token.
@@ -2467,6 +2482,10 @@ display(scored.groupby("status")[columns].mean().round(3))
 for status, part in scored.groupby("status"):
     mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
     print(f"{status:8s} ({len(part)} words): own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}; own map ahead in {float((part['own - rival'] > 0).mean()):.0%}")
+    if status == "drawn":  # a fair fight: only the pictures in which the rival was drawn as well
+        both = part[[word.rival.status == "drawn" for word in drawn]]
+        mean, low, high = utils.bootstrap_by_prompt(both, "own - rival")
+        print(f"{'':8s} the {len(both)} of them whose rival was drawn, too: own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
     part = part.assign(gap=part["own"] - part["colour mask"])
     mean, low, high = utils.bootstrap_by_prompt(part, "gap")
     print(f"{'':8s} own - colour mask = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
@@ -2914,7 +2933,8 @@ print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the oth
 print(f"difference {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {one.groupby('seed')['difference'].mean().round(2).tolist()}")
 before = [word_status(second_pictures[word.key], word.colour) == "drawn" for word in drawn]
 agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
-print(f"for comparison, the second prompt without any swap: first colour in {np.mean(before):.0%}, second colour in {np.mean(agreed):.0%}")
+chance = [word_status(word.picture, utils.second_colour(word)) == "drawn" for word in drawn]
+print(f"without any swap: the second prompt gives the first colour in {np.mean(before):.0%} and the second in {np.mean(agreed):.0%}; the first prompt gives the second colour in {np.mean(chance):.0%}")
 nearer = [(mixture_1[w.key] - second_pictures[w.key]).abs().mean() < (mixture_1[w.key] - w.picture).abs().mean() for w in drawn]
 print(f"pixel by pixel, mixture 1 is closer to the picture of the second prompt than to that of the first in {sum(nearer)} of {len(nearer)}")
 losers["gap"] = losers["own map"] - losers["other pictures"]

@@ -223,7 +223,7 @@ if MAIN:
     fig, ax = plt.subplots(figsize=(7, 3.5))
     smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
     ax.plot(smooth)
-    ax.set(yscale="log", xlabel="training step", ylabel="noise-prediction loss (50-step mean)", title="Training the tiny diffusion model")
+    ax.set(yscale="log", ylim=(None, 2), xlabel="training step", ylabel="noise-prediction loss (50-step mean)", title="Training the tiny diffusion model")
     ax.axhline(1.0, color="gray", ls=":", label="predicting zero noise")
     ax.legend()
     plt.show()
@@ -587,6 +587,10 @@ if MAIN:
     for status, part in scored.groupby("status"):
         mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
         print(f"{status:8s} ({len(part)} words): own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}; own map ahead in {float((part['own - rival'] > 0).mean()):.0%}")
+        if status == "drawn":  # a fair fight: only the pictures in which the rival was drawn as well
+            both = part[[word.rival.status == "drawn" for word in drawn]]
+            mean, low, high = utils.bootstrap_by_prompt(both, "own - rival")
+            print(f"{'':8s} the {len(both)} of them whose rival was drawn, too: own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
         part = part.assign(gap=part["own"] - part["colour mask"])
         mean, low, high = utils.bootstrap_by_prompt(part, "gap")
         print(f"{'':8s} own - colour mask = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
@@ -705,21 +709,22 @@ if MAIN:
     for number, part in contest.groupby("mixture"):
         won, lost = (int((part[a] > part[b]).sum()) for a, b in (("other tokens", "own token"), ("own token", "other tokens")))
         both, kept = int((part["own token"] * part["other tokens"]).sum()), part["other word"].dropna()
-        print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}   "
-              f"(the other word's colour is still there in {int(kept.sum())} of {len(kept)})")
+        print(f"mixture {number}: only the others' colour {won}, only the own token's colour {lost}, both {both}, neither {len(part) - won - lost - both}")
+        print(f"    control: the prompt's other colour word keeps its colour in {int(kept.sum())} of {len(kept)}")
     one["difference"] = two["other tokens"] - one["own token"]  # the same colour for the same word, brought in by the others or by its own token
     mean, low, high = utils.bootstrap_by_prompt(one, "difference")
     print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the others bring it, and in {one['own token'].mean():.0%} if its own token does")
     print(f"difference {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {one.groupby('seed')['difference'].mean().round(2).tolist()}")
     before = [word_status(second_pictures[word.key], word.colour) == "drawn" for word in drawn]
     agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
-    print(f"for comparison, the second prompt without any swap: first colour in {np.mean(before):.0%}, second colour in {np.mean(agreed):.0%}")
+    chance = [word_status(word.picture, utils.second_colour(word)) == "drawn" for word in drawn]
+    print(f"without any swap: the second prompt gives the first colour in {np.mean(before):.0%} and the second in {np.mean(agreed):.0%}; the first prompt gives the second colour in {np.mean(chance):.0%}")
     nearer = [(mixture_1[w.key] - second_pictures[w.key]).abs().mean() < (mixture_1[w.key] - w.picture).abs().mean() for w in drawn]
-    print(f"pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in {sum(nearer)} of {len(nearer)}")
+    print(f"pixel by pixel, mixture 1 is closer to the picture of the second prompt than to that of the first in {sum(nearer)} of {len(nearer)}")
     losers["gap"] = losers["own map"] - losers["other pictures"]
     mean, low, high = utils.bootstrap_by_prompt(losers, "gap")
-    print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures; "
-          f"maps from other pictures {losers['other pictures'].mean():.0%} (gap {mean:+.2f}, {low:+.2f} to {high:+.2f})")
+    print(f"where the others win, the losing token's map points at the winner's colour in {losers['own map'].mean():.0%} of {len(losers)} pictures")
+    print(f"    maps from other pictures: {losers['other pictures'].mean():.0%}; gap {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
 
 # %%
 
