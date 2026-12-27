@@ -225,7 +225,7 @@ chapters:
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders
-        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control."
+        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train one on Qwen2.5-0.5B and its Instruct version, check it against a base-against-base control, and plant a feature to see whether it or a one-second linear rival finds it first."
         sources: [chapter6_sparse_feature_methods/exercises/part5_crosscoders]
         requirements: [sparse.crosscoders]
         prerequisites: ["6.1"]
@@ -298,7 +298,7 @@ chapters:
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Build a bounded hypothesis/tool/probe loop on a planted visual unit, then plug in Qwen3-1.7B as the agent, score its explanations of six GPT-2 SAE latents on held-out text against one-shot and mismatched controls, and catch a confirming policy."
+        description: "Give 59 GPT-2 SAE latents six more observations each: more top excerpts, experiments picked by a controller you write, or experiments picked by a Qwen3-1.7B agent whose tool you repair. Then score the evidence, and test what your own score was allowed to know."
         sources: []
         requirements: [activation.maia, activation.openmaia]
         prerequisites: ["7.2", "6.3"]
@@ -439,10 +439,10 @@ chapters:
       - number: "9.3"
         title: Chain-of-Thought Faithfulness
         dir: part3_cot_faithfulness
-        description: "Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B's answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control."
+        description: "Edit single numbers in Qwen3-1.7B's written reasoning and read the answer from one forward pass. Map which line reads which, with stories about two people as a positive control, find out which lines the answer goes by, and test a planted hint against a placebo."
         sources: []
         requirements: [alignment.cot_faithfulness]
-        prerequisites: ["1.2", "1.3.1", "9.1"]
+        prerequisites: ["1.2", "9.1"]
         brief: >
           Measuring whether a model's chain of thought is causally used: truncation, adding mistakes, paraphrasing (Lanham
           et al.), biasing features (Turpin et al.), plus white-box tests (probing for the answer before the CoT,
@@ -688,14 +688,14 @@ chapters:
       - number: "13.1"
         title: Diffusion Models and Cross-Attention Attribution
         dir: part1_diffusion_cross_attention
-        description: "Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal."
+        description: "Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture. Build and train a tiny diffusion model (noising, loss, cross-attention, DDPM and DDIM), lie to it about scenes with exact masks, count where the maps of missing words point, then delete words from the same noise and block only the looks at them, against another word's map, other pictures and a baseline without attention."
         sources: []
         requirements: [image.sd15_daam]
         prerequisites: ["0.2", "1.1", "12.1"]
         brief: >
-          DDPM/DDIM from scratch on a tiny dataset, then Stable Diffusion 1.5 (or a smaller pipeline if it doesn't fit):
-          UNet cross-attention, DAAM-style token heatmaps aggregated over timesteps and layers, and controls (shuffled
-          tokens, null prompt, segmentation agreement on synthetic scenes).
+          DAAM-style token heatmaps on Stable Diffusion 1.5, aggregated over timesteps and layers; DDPM/DDIM and
+          cross-attention from scratch on a tiny dataset; maps of words whose object is missing; same-noise word deletion
+          scored cell by cell against matched controls; and blocked attention columns against the text-encoder route.
       - number: "13.2"
         title: Denoising-Time Causal Patching
         dir: part2_denoising_time_causal_patching
@@ -763,7 +763,7 @@ chapters:
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
-        description: "Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
+        description: "Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder). Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one, train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
         sources: []
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
         prerequisites: ["14.1", "0.7"]
@@ -775,10 +775,10 @@ chapters:
       - number: "14.3"
         title: Action-Conditioned World Models and Latent Planning
         dir: part3_action_conditioned_planning
-        description: "Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending."
-        sources: [chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls, arena_ext/jepa_world_models.py]
+        description: "Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2's features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls. Then compare the planner with a hand-written rule that reads the arm off its colours, and repaint the scene to see what each of them relies on."
+        sources: []
         requirements: [jepa.vjepa2_action_conditioned, world.latent_planning, world.controllable_variables, jepa.jepa_vla, jepa.act_jepa, world.large_robot_models]
-        prerequisites: ["14.1", "14.2", "2.1"]
+        prerequisites: ["14.1", "14.2", "2.5"]
         brief: >
           Action-conditioned latent predictors (V-JEPA 2-AC style) on a toy gridworld/physics environment, planning by
           optimising actions in latent space (CEM / MPC), and separating controllable from nuisance latent variables.
@@ -786,13 +786,13 @@ chapters:
       - number: "14.4"
         title: The JEPA Family
         dir: part4_jepa_family
-        description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
+        description: "Build one JEPA core whose teacher and loss are switches, draw what it learns from unlabelled time series, train a motion model on moving digits, and compare each with shuffled-pair, collapsed and random controls and with a reading that uses no network; in the Bonus, sound, photo and caption, language, and nine more family members as cards."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "14.2"]
         brief: >
           New section. One reusable JEPA core (context encoder, EMA target encoder, predictor, collapse diagnostics),
-          instantiated on several modalities with tiny models: time series (T-JEPA), audio spectrograms (A-JEPA),
+          instantiated on several modalities with tiny models: time series (TS-JEPA), audio spectrograms (A-JEPA),
           motion/content split (MC-JEPA), text (LLM-JEPA auxiliary loss), and vision-language embedding prediction (VL-JEPA).
           Compare what each learns with the same probe suite; brief reading notes for 3D-, US-, Bi-, MJEPA, Demo-JEPA and
           SparseJEPA.

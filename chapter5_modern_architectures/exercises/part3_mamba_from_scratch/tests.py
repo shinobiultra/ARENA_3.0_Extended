@@ -136,15 +136,21 @@ def test_parallel_scan_gradients(
     parallel_affine_scan: Callable | None = None,
 ):
     parallel_affine_scan = parallel_affine_scan or _solutions().parallel_affine_scan
-    a = t.full((2, 8, 3), 0.8, requires_grad=True)
-    b = t.randn(2, 8, 3, requires_grad=True)
-    parallel_affine_scan(a, b).square().mean().backward()
-    assert a.grad is not None and bool(t.isfinite(a.grad).all()), (
-        "The training-time parallel scan must propagate finite gradients into transition coefficients."
-    )
-    assert b.grad is not None and bool(t.isfinite(b.grad).all()), (
-        "The training-time parallel scan must propagate finite gradients into input updates."
-    )
+    generator = t.Generator().manual_seed(7)
+    a = (0.3 + 0.6 * t.rand(2, 9, 3, generator=generator, dtype=t.float64)).requires_grad_()
+    b = t.randn(2, 9, 3, generator=generator, dtype=t.float64, requires_grad=True)
+    state = t.zeros_like(b[:, 0])
+    states = []
+    for i in range(a.shape[1]):
+        state = a[:, i] * state + b[:, i]
+        states.append(state)
+    expected = t.autograd.grad(t.stack(states, dim=1).square().mean(), (a, b))
+    output = parallel_affine_scan(a, b)
+    assert output.requires_grad, "Keep the scan connected to a and b during the forward pass."
+    actual = t.autograd.grad(output.square().mean(), (a, b), allow_unused=True)
+    for name, result, target in zip(("a", "b"), actual, expected, strict=True):
+        assert result is not None, f"The scan lost its gradient path to {name}. Check for a detached state."
+        t.testing.assert_close(result, target, msg=f"The gradient for {name} must agree with the sequential loop.")
     print("All tests in `test_parallel_scan_gradients` passed!")
 
 

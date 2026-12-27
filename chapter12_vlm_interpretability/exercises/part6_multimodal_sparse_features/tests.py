@@ -161,10 +161,9 @@ def test_crosscoder_loss(fn):
     y = t.tensor([[2.0], [0.0]])
     # x_hat = 0, y_hat = y: SSE_x = 1 + 4 + 9 + 16 = 30; total variance: x: (1-2)^2+(2-3)^2 twice = 4; y: 1 + 1 = 2
     loss = fn(x, y, t.zeros_like(x), y.clone())
-    assert abs(float(loss) - 30 / 6) < 1e-5, (
-        f"got {float(loss)}; sum the squared errors of BOTH streams, and divide by the summed variance of both "
-        "(not each stream's own, which would let one stream hide the other)"
-    )
+    assert abs(float(loss) - 30 / 6) < 1e-5, "divide the x error by the sum of both centred sums of squares"
+    loss = fn(x, y, x.clone(), t.zeros_like(y))
+    assert abs(float(loss) - 4 / 6) < 1e-5, "include the y error even when x is reconstructed exactly"
     assert abs(float(fn(x, y, x.clone(), y.clone()))) < 1e-8
     _ok("crosscoder_loss")
 

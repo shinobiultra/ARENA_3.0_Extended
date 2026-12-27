@@ -156,7 +156,14 @@ if MAIN:
         after, _ = demo(images, as_circle, [0])
     rejected = before.argmax(-1) == 0
     flipped = (after.argmax(-1) == 1) & rejected
-    print(f"{rejected.sum().item()} of {len(images)} blue triangles are rejected; setting 'round' to 1 flips {flipped.sum().item() / rejected.sum().item():.0%} of them")
+    print(f"{rejected.sum().item()} of {len(images)} blue triangles are rejected. Setting 'round' to 1 flips {flipped.sum().item()} of them.")
+    is_large = test_data.concepts[blue_triangles, 2].bool()
+    for size, mask in (("small", ~is_large), ("large", is_large)):
+        print(f"{size} blue triangles: {(flipped & mask).sum().item()} flips among {(rejected & mask).sum().item()} rejected")
+    # Count the majority verdict for each distinct three-bit input, after observing the test labels.
+    _, group = t.unique(test_data.concepts, dim=0, return_inverse=True)
+    counts = t.bincount(2 * group + test_data.labels, minlength=16).reshape(8, 2)
+    print(f"Most correct predictions any exact-bit rule could make on this sample: {counts.max(dim=1).values.sum().item()} / {len(test_data.labels)}")
 
 # %%
 
@@ -164,7 +171,7 @@ def leakage_probe(
     train_features: t.Tensor, train_labels: t.Tensor, test_features: t.Tensor, test_labels: t.Tensor, steps: int = 300
 ) -> float:
     """Accuracy on the test set of a softmax-regression probe fitted on the training set."""
-    num_classes = int(max(train_labels.max(), test_labels.max())) + 1
+    num_classes = int(train_labels.max().item()) + 1
     with t.enable_grad():
         probe = nn.Linear(train_features.shape[1], num_classes).to(train_features.device)
         optimizer = t.optim.Adam(probe.parameters(), lr=0.05)
@@ -216,14 +223,14 @@ if MAIN:
     for name, row in cbm_results.items():
         cells_ = [f"{np.mean(row[k]):.3f} ({np.std(row[k]):.3f})" for k in ("natural", "intervened", "probe", "random")]
         print(f"{name:>16} {cells_[0]:>14} {cells_[1]:>14} {cells_[2]:>14} {cells_[3]:>16}")
-    print(f"The probe on the *true* concepts' red and large columns, which cannot contain the shape: {chance_probe:.3f}")
+    print(f"Shape probe on the true red and large bits: {chance_probe:.3f}")
     utils.plot_cbm_results(cbm_results, path=assets_dir / "cbm_results.png")
     plt.show()
 
 # %%
 
 if MAIN:
-    tokenizer = AutoTokenizer.from_pretrained("gpt2")
+    tokenizer = AutoTokenizer.from_pretrained("gpt2", revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
     started = time.perf_counter()
     backpack = utils.load_backpack(device)
     print(f"Backpack-GPT2 loaded in {time.perf_counter() - started:.0f} s: {sum(p.numel() for p in backpack.parameters()) / 1e6:.0f}M parameters")
@@ -259,7 +266,7 @@ if MAIN:
             ids = encode(prompt)
             print(f"{prompt!r} -> {tokenizer.decode(backpack_logits(ids)[0, -1].argmax())!r}")
         text = encode("The quick brown fox jumps over the lazy dog. The doctor told the nurse that")
-        print(f"mean next-token loss on a held-out sentence: {utils.lm_loss(backpack_logits(text), text).item():.2f} nats")
+        print(f"mean next-token loss on sample text: {utils.lm_loss(backpack_logits(text), text).item():.2f} nats")
 
 # %%
 
@@ -358,8 +365,20 @@ if MAIN:
     ]]
     scan = np.array([edit_effects(backpack, PROMPTS, NURSE_TEXTS, NURSE, sense, 0.0, HE, SHE) for sense in range(16)])
     gap_change, nurse_loss_change = scan[:, 0], scan[:, 1]
-    other_loss_change = np.array([edit_effects(backpack, PROMPTS, OTHER_TEXTS, NURSE, sense, 0.0, HE, SHE)[1] for sense in range(16)])
-    base_gap = float(np.mean([(backpack_logits(ids)[0, -1, SHE] - backpack_logits(ids)[0, -1, HE]).item() for ids in PROMPTS]))
+    # Reuse the four unedited losses. Repeating edit_effects on these texts would also repeat the prompt scan.
+    other_baseline = [utils.lm_loss(backpack_logits(ids), ids).item() for ids in OTHER_TEXTS]
+    other_loss_change = np.array([
+        np.mean([
+            utils.lm_loss(edit_sense(backpack, ids, NURSE, sense, 0.0), ids).item() - before
+            for ids, before in zip(OTHER_TEXTS, other_baseline)
+        ])
+        for sense in range(16)
+    ])
+    base_gaps = []
+    for ids in PROMPTS:
+        logits = backpack_logits(ids)[0, -1]
+        base_gaps.append((logits[SHE] - logits[HE]).item())
+    base_gap = float(np.mean(base_gaps))
     print(f"she-minus-he logit gap before any edit, averaged over the prompts: {base_gap:+.2f}")
     print(f"{'sense':>5} {'gap change':>11} {'loss change, nurse texts':>25} {'loss change, other texts':>25}")
     for sense in range(16):
@@ -368,6 +387,13 @@ if MAIN:
     print(f"senses that move the gap by more than 1: {[s for s in range(16) if abs(gap_change[s]) > 1]}; the biggest is sense {CHOSEN}")
     utils.plot_sense_scan(gap_change, nurse_loss_change, CHOSEN, path=assets_dir / "sense_scan.png")
     plt.show()
+
+# %%
+
+if MAIN:
+    scale = 0.5
+    estimated_mean = base_gap + (1 - scale) * gap_change[CHOSEN]
+    print(f"Predicted mean she-minus-he gap at scale {scale:g}: {estimated_mean:+.2f}")
 
 # %%
 
@@ -397,6 +423,14 @@ def iit_loss(model, x_base: t.Tensor, x_source: t.Tensor, subspace: list[int]) -
 if MAIN:
     tests.test_counterfactual_target(counterfactual_target)
     tests.test_iit_loss(iit_loss, interchange)
+
+# %%
+
+if MAIN:
+    example_base = t.tensor([[3., 1.], [3., 1.]])
+    example_source = t.tensor([[5., 1.], [3., 4.]])
+    for base, source, target in zip(example_base, example_source, counterfactual_target(example_base, example_source)):
+        print(f"base {base.tolist()}, source {source.tolist()} -> target {target.item():g}")
 
 # %%
 
@@ -430,8 +464,22 @@ def interchange_accuracy(model, x: t.Tensor, subspace: list[int], tolerance: flo
     return (error.abs() < tolerance).float().mean().item()
 
 
+def compare_iit(trained, ordinary, x: t.Tensor, target: list[int], control: list[int]) -> tuple[float, ...]:
+    """Return IIA (target, ordinary, control) followed by plain accuracy (trained, ordinary)."""
+    with t.no_grad():
+        y = 2 * x[:, 0] + x[:, 1]
+        return (
+            interchange_accuracy(trained, x, target),
+            interchange_accuracy(ordinary, x, target),
+            interchange_accuracy(trained, x, control),
+            ((trained(x) - y).abs() < 0.5).float().mean().item(),
+            ((ordinary(x) - y).abs() < 0.5).float().mean().item(),
+        )
+
+
 if MAIN:
     tests.test_interchange_accuracy(utils.CalculatorMLP, interchange_accuracy, interchange, counterfactual_target)
+    tests.test_compare_iit(compare_iit)
 
 # %%
 
@@ -443,10 +491,10 @@ if MAIN:
     IIT_SEEDS = range(5)
     
     
-    def task_accuracy(model) -> float:
-        with t.no_grad():
-            return ((model(calc_test) - (2 * calc_test[:, 0] + calc_test[:, 1])).abs() < 0.5).float().mean().item()
-    
+    # The correct base answer survives a swap exactly when source and base have the same a.
+    a_counts = t.bincount(calc_test[:, 0].long(), minlength=10)
+    copy_base = a_counts.square().sum().item() / len(calc_test) ** 2
+    print(f"Always return the correct base answer: IIA {copy_base:.3f}")
     
     started = time.perf_counter()
     iia_results = {"IIT, trained subspace": [], "ordinary network": [], "IIT, wrong subspace": []}
@@ -456,17 +504,18 @@ if MAIN:
         ordinary = train_iit(utils.CalculatorMLP().to(device), calc_train, SUBSPACE, 0.0, seed=seed)
         t.manual_seed(seed)
         trained = train_iit(utils.CalculatorMLP().to(device), calc_train, SUBSPACE, 1.0, seed=seed)
-        iia_results["IIT, trained subspace"].append(interchange_accuracy(trained, calc_test, SUBSPACE))
-        iia_results["ordinary network"].append(interchange_accuracy(ordinary, calc_test, SUBSPACE))
-        iia_results["IIT, wrong subspace"].append(interchange_accuracy(trained, calc_test, WRONG_SUBSPACE))
-        task_results["IIT"].append(task_accuracy(trained))
-        task_results["ordinary"].append(task_accuracy(ordinary))
+        target_iia, ordinary_iia, control_iia, task_iit, task_plain = compare_iit(trained, ordinary, calc_test, SUBSPACE, WRONG_SUBSPACE)
+        iia_results["IIT, trained subspace"].append(target_iia)
+        iia_results["ordinary network"].append(ordinary_iia)
+        iia_results["IIT, wrong subspace"].append(control_iia)
+        task_results["IIT"].append(task_iit)
+        task_results["ordinary"].append(task_plain)
     print(f"{2 * len(IIT_SEEDS)} networks in {time.perf_counter() - started:.0f} s")
     for name, values in iia_results.items():
         print(f"interchange accuracy, {name:>22}: mean {np.mean(values):.3f}, per seed {[round(v, 2) for v in values]}")
     for name, values in task_results.items():
         print(f"plain task accuracy,  {name:>22}: mean {np.mean(values):.3f}")
-    utils.plot_iia(iia_results, path=assets_dir / "iia.png")
+    utils.plot_iia(iia_results, copy_base, path=assets_dir / "iia.png")
     plt.show()
 
 # %%
@@ -479,10 +528,10 @@ if MAIN:
             "concept bottleneck, independent",
             "put the true concepts in",
             f"accuracy {np.mean(indep['natural']):.2f} -> {np.mean(indep['intervened']):.2f}",
-            f"other concepts' probabilities hold the shape: probe {np.mean(indep['probe']):.2f} (chance {chance_probe:.2f})",
+            f"shape probe {np.mean(indep['probe']):.2f} (true-bit probe {chance_probe:.2f})",
         ),
-        ("concept bottleneck, joint", "put the true concepts in", f"accuracy {np.mean(joint['natural']):.2f} -> {np.mean(joint['intervened']):.2f}", f"other concepts' probabilities hold the shape: probe {np.mean(joint['probe']):.2f}"),
-        ("Backpack", f"zero sense {CHOSEN} of ' nurse'", f"she-minus-he gap {sense_gap:+.2f}", f"loss on other text with 'nurse' {sense_nurse:+.4f}; on text without it {0.0:+.4f}"),
+        ("concept bottleneck, joint", "put the true concepts in", f"accuracy {np.mean(joint['natural']):.2f} -> {np.mean(joint['intervened']):.2f}", f"shape probe {np.mean(joint['probe']):.2f}"),
+        ("Backpack", f"zero sense {CHOSEN} of ' nurse'", f"change in she-minus-he gap {sense_gap:+.2f}", f"loss change with ' nurse' {sense_nurse:+.4f}, without it {sense_other:+.4f}"),
         (
             "IIT network",
             "interchange the trained subspace",
@@ -491,20 +540,16 @@ if MAIN:
         ),
     ]
     for method, intervention, achieved, side_effect in rows:
-        print(f"{method}\n    intervention: {intervention}\n    achieved:     {achieved}\n    also changed: {side_effect}")
+        print(f"{method}\n    intervention: {intervention}\n    achieved:     {achieved}\n    other check:  {side_effect}")
 
 # %%
 
 if MAIN:
-    utils.plot_signature(cbm_results, gap_change, nurse_loss_change, CHOSEN, iia_results, path=assets_dir / "intrinsic_signature.png")
+    utils.plot_signature(cbm_results, gap_change, nurse_loss_change, CHOSEN, iia_results, copy_base, path=assets_dir / "intrinsic_signature.png")
     plt.show()
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
-# Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
@@ -522,14 +567,17 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 # %%
 
-quiz = Quiz({
-    "Q1": Interval("d", points=2),
-    "Q2": Interval("d", points=3),
-    "Q3": Ranking("A < B = C"),
-    "Q4": Interval("e", points=3),
-    "Q5": Interval("d", points=2),
-})
-quiz.score(my_answers)
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    quiz = Quiz({
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A < B = C"),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("e", points=2),
+    })
+    quiz.score(my_answers)
 
 # %%
 
@@ -567,12 +615,13 @@ if MAIN:
         t.manual_seed(seed)
         model = train_iit(utils.CalculatorMLP().to(device), calc_train, SUBSPACE, 0.1, seed=seed)
         q4_runs.append(interchange_accuracy(model, calc_test, SUBSPACE))
-    q4_value = float(np.mean(q4_runs))
     q4_low = []
     for seed in IIT_SEEDS:
         t.manual_seed(seed)
         model = train_iit(utils.CalculatorMLP().to(device), calc_train, SUBSPACE, 0.01, seed=seed)
         q4_low.append(interchange_accuracy(model, calc_test, SUBSPACE))
+    q4_changes = [low - high for low, high in zip(q4_low, q4_runs)]
+    q4_value = float(np.mean(q4_changes))
     q5_gap, q5_value = edit_effects(backpack, PROMPTS, NURSE_TEXTS, NURSE, CHOSEN, -1.0, HE, SHE)
     print(f"Q1: independent model, true round and large only: {q1_value:.3f} (per seed {[round(v, 3) for v in q1_values]})")
     print(
@@ -581,10 +630,10 @@ if MAIN:
     )
     print(
         f"Q3: joint models, accuracy with true concepts, by concept weight 0.1 / 1 / 10: { {k: round(v, 3) for k, v in q3_values.items()} }; "
-        f"leakage probes {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}"
+        f"leakage probes (weights 0.1 and 10) {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}"
     )
-    print(f"Q4: IIT weight 0.1: mean interchange accuracy {q4_value:.3f} (per seed {[round(v, 3) for v in q4_runs]})")
-    print(f"Q4: for comparison, IIT weight 0.01: mean interchange accuracy {np.mean(q4_low):.3f}")
+    for label, values in (("IIA at weight 0.1", q4_runs), ("IIA at weight 0.01", q4_low), ("change (0.01 minus 0.1)", q4_changes)):
+        print(f"Q4: {label}: mean {np.mean(values):.3f} (per seed {[round(v, 3) for v in values]})")
     print(f"Q5: sense {CHOSEN} scaled by -1: gap change {q5_gap:+.2f}, loss change on nurse texts {q5_value:+.3f}")
     print(f"key runs took {time.perf_counter() - started:.1f} s")
     utils.plot_quiz_runs(
@@ -592,15 +641,25 @@ if MAIN:
             "Q1: accuracy": {"all true concepts": float(np.mean(cbm_results["independent"]["intervened"])), "round, large": q1_value},
             "Q2: leakage probe": {"weight 1": float(np.mean(cbm_results["joint, weight 1"]["probe"])), "weight 0.1": q2_value},
             "Q3: accuracy, true concepts": {"A weight 0.1": q3_values["A"], "B weight 1": q3_values["B"], "C weight 10": q3_values["C"]},
-            "Q4: interchange accuracy": {"weight 1": float(np.mean(iia_results["IIT, trained subspace"])), "weight 0.1": q4_value},
+            "Q4: interchange accuracy": {
+                "weight 1": float(np.mean(iia_results["IIT, trained subspace"])),
+                "weight 0.1": float(np.mean(q4_runs)),
+                "weight 0.01": float(np.mean(q4_low)),
+                "ordinary": float(np.mean(iia_results["ordinary network"])),
+            },
             "Q5: loss change": {"scale 0": float(nurse_loss_change[CHOSEN]), "scale -1": q5_value},
         },
-        {"Q1: accuracy": "accuracy", "Q2: leakage probe": "probe accuracy", "Q3: accuracy, true concepts": "accuracy", "Q4: interchange accuracy": "IIA", "Q5: loss change": "change in loss"},
+        {"Q1: accuracy": "accuracy", "Q2: leakage probe": "probe accuracy", "Q3: accuracy, true concepts": "accuracy", "Q4: interchange accuracy": "IIA", "Q5: loss change": "change in loss (nats)"},
         path=assets_dir / "quiz_runs.png",
     )
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.5, 0.65, 0.72, 0.8], "Q2": [0.35, 0.45, 0.55, 0.75], "Q4": [0.2, 0.5, 0.8, 0.9], "Q5": [0.05, 0.15, 0.25, 0.5]}
+    EDGES = {
+        "Q1": [0.50, 0.65, 0.85, 0.95],
+        "Q2": [0.35, 0.45, 0.55, 0.75],
+        "Q4": [-0.60, -0.20, -0.05, 0.05],
+        "Q5": [0.05, 0.10, 0.15, 0.25],
+    }
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

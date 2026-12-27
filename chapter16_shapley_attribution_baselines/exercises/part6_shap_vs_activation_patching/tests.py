@@ -57,6 +57,13 @@ def test_exact_model_oracle(
     assert exact_model(without_square).item() == pytest.approx(1.25, abs=1e-12), (
         "Removing SQUARE must switch off the interaction gate."
     )
+    red_only = t.tensor([1.0, 0.0, 0.0, 0.0], dtype=t.float64)
+    assert encode_tokens(red_only, gate_threshold=0.5)[-1].item() == pytest.approx(0.5), (
+        "With threshold 0.5, RED alone should partly activate the gate."
+    )
+    assert exact_model(red_only, gate_threshold=0.5).item() == pytest.approx(2.2), (
+        "Pass gate_threshold through the forward call. RED contributes 1 and the half-open gate contributes 1.2."
+    )
     print("All tests in `test_exact_model_oracle` passed!")
 
 

@@ -126,7 +126,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.4] TokenSHAP and TokenShapley
+### TokenSHAP and TokenShapley
 
 ## Core Question
 
@@ -2201,7 +2201,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.5] VLM Modality and Region SHAP
+### VLM Modality and Region SHAP
 
 ## Core Question
 
@@ -3502,7 +3502,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part7_token_region_shap/media/vlm_modality_region_toy_ground_truth.png" alt="Toy modality and region ground truth" width="950">
+
+</details>
 
 <details>
 <summary>Interpretation</summary>
@@ -4115,7 +4120,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part7_token_region_shap/media/vlm_region_clip_coalitions.png" alt="All eight rendered CLIP coalitions" width="950">
+
+</details>
 '''
 
 
@@ -4181,9 +4191,14 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part7_token_region_shap/media/vlm_modality_region_live_signature.png" alt="Pinned CLIP modality and region SHAP signature result" width="950">
 
-<details open>
+</details>
+
+<details>
 <summary>What the result says</summary>
 
 On the pinned run, the modality coalition scores are approximately `22.65`, `23.03`, `23.32`, and

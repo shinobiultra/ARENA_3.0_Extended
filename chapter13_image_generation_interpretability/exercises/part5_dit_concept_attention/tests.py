@@ -252,25 +252,44 @@ def test_concept_attention_hook(concept_attention_hook: Callable):
     assert state.maps("raw").shape == (2, 16, 3) and state.maps("prompt").shape == (2, 16, 5)
     state.reset()
     state.close()
-    # Independent oracle for layer 0: rebuild the layer's image and concept attention from the block's own modules.
+    # Run the original blocks with concepts in the text slots. Keep each block's real image input,
+    # and carry the new text output through *every* block, even the one we didn't ask to record.
     model, pipe, inputs = _tiny_sd3()
-    seen = {}
-    handle = model.transformer_blocks[0].register_forward_pre_hook(lambda m, a, kw: seen.update(h=kw["hidden_states"], e=kw["encoder_hidden_states"], temb=kw["temb"]), with_kwargs=True)
-    concepts = t.randn(3, 16)
+    seen = []
+
+    def save_inputs(_block, _args, kwargs):
+        seen.append(kwargs)
+
+    handles = [b.register_forward_pre_hook(save_inputs, with_kwargs=True) for b in model.transformer_blocks]
+    concepts = t.randn(3, 16)  # _tiny_sd3 resets the seed, so both calls use the same inputs
     state = concept_attention_hook(pipe, concepts, [0])
     with t.no_grad():
         model(**inputs, return_dict=False)
-    handle.remove()
-    block, attn = model.transformer_blocks[0], model.transformer_blocks[0].attn
-    with t.no_grad():
-        norm_h = block.norm1(seen["h"], emb=seen["temb"])[0]
-        norm_e = block.norm1_context(seen["e"], emb=seen["temb"])[0]
-        con = model.context_embedder(concepts)[None].expand(2, -1, -1)
-        norm_c = block.norm1_context(con, emb=seen["temb"])[0]
-        (qi, ki, vi), (qt, kt, vt), (qc, kc, vc) = (utils.sd3_qkv(attn, x, s) for x, s in ((norm_h, "img"), (norm_e, "txt"), (norm_c, "txt")))
-        image_out = F.scaled_dot_product_attention(qi, t.cat([ki, kt], 2), t.cat([vi, vt], 2))
-        concept_out = F.scaled_dot_product_attention(qc, t.cat([ki, kc], 2), t.cat([vi, vc], 2))
-        want = (utils.merge_heads(image_out) @ utils.merge_heads(concept_out).transpose(1, 2)).softmax(-1)
-    t.testing.assert_close(state.maps("output")[0], want[-1], atol=2e-4, rtol=2e-4)
+    t.testing.assert_close(state.maps("output")[0], out_maps[0], atol=2e-4, rtol=2e-4)
     state.close()
+    for handle in handles:
+        handle.remove()
+    with t.no_grad():
+        con = model.context_embedder(concepts)[None].expand(2, -1, -1)
+        for i, block in enumerate(model.transformer_blocks):
+            h, e, emb = (seen[i][name] for name in ("hidden_states", "encoder_hidden_states", "temb"))
+            if i in (0, 2):
+                img = block.norm1(h, emb=emb)[0]
+                if block.context_pre_only:
+                    txt, concept = block.norm1_context(e, emb), block.norm1_context(con, emb)
+                else:
+                    txt = block.norm1_context(e, emb=emb)[0]
+                    concept = block.norm1_context(con, emb=emb)[0]
+                qi, ki, vi = utils.sd3_qkv(block.attn, img, "img")
+                _, kt, vt = utils.sd3_qkv(block.attn, txt, "txt")
+                qc, kc, vc = utils.sd3_qkv(block.attn, concept, "txt")
+                image_out = F.scaled_dot_product_attention(qi, t.cat([ki, kt], 2), t.cat([vi, vt], 2))
+                concept_out = F.scaled_dot_product_attention(qc, t.cat([ki, kc], 2), t.cat([vi, vc], 2))
+                scores = utils.merge_heads(image_out) @ utils.merge_heads(concept_out).transpose(1, 2)
+                t.testing.assert_close(
+                    out_maps[i // 2], scores[-1].softmax(-1), atol=2e-4, rtol=2e-4,
+                    msg=f"Check the output map at block {i}. Advance the concepts even at unrecorded blocks.",
+                )
+            if i < 2:
+                con, _ = block(h, con, emb)
     _passed("test_concept_attention_hook")

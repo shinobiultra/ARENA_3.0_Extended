@@ -362,6 +362,13 @@ def test_expected_gradients(expected_gradients: Callable) -> None:
     noisy = expected_gradients(_SumSquares(), x, background, 5, seed=0, noise_std=0.0)
     noisier = expected_gradients(_SumSquares(), x, background, 5, seed=0, noise_std=0.5)
     assert not np.allclose(_as_np(noisy), _as_np(noisier)), "noise_std must perturb the points where the gradient is taken"
+    # With one baseline the fractions are the only source of randomness.
+    point = t.ones(1, 1, dtype=t.float64)
+    crossing = expected_gradients(nn.ReLU(), point, -point, 4096, seed=0)
+    np.testing.assert_allclose(
+        _as_np(crossing), [[1.0]], atol=0.1,
+        err_msg="From -1 to 1, sample both halves of the ReLU path. A fixed midpoint misses the positive half.",
+    )
     print("All tests in `test_expected_gradients` passed!")
 
 
