@@ -229,7 +229,7 @@ def plot_scenes(pictures: dict[str, Tensor], success: dict[str, dict[str, float]
     for i, (method, rates) in enumerate(success.items()):
         bars = axes[-1].bar(np.arange(len(rates)) + (i - (len(success) - 1) / 2) * width, list(rates.values()), width, label=method, color=["#e59866", "#1b6ca8", "#a04000"][i])
         axes[-1].bar_label(bars, fmt="%.2f", fontsize=10)
-    axes[-1].set(xticks=range(len(pictures)), xticklabels=list(pictures), ylim=(0, 1.3), yticks=[0, 0.5, 1], ylabel="share of problems solved")
-    axes[-1].legend(loc="upper center", ncols=len(success), fontsize=10, frameon=False)
+    axes[-1].set(xticks=range(len(pictures)), xticklabels=list(pictures), ylim=(0, 1.3 if len(success) < 3 else 1.5), yticks=[0, 0.5, 1], ylabel="share of problems solved")
+    axes[-1].legend(loc="upper center", ncols=2, fontsize=10, frameon=False)
     fig.suptitle(title, fontsize=12)
     return fig
