@@ -12,13 +12,13 @@ from infrastructure.extension.route import companion_materials
 
 SCORER = "infrastructure/extension/learner/quiz.py"
 QUESTIONS = {
-    "u01": "Does the wider model still win when both runs have the same compute budget?",
-    "u02": "If two optimizers shrink idle weights by the same amount, do they learn the same predictor?",
+    "u01": "Which width would you choose at equal updates? What about equal estimated training work?",
+    "u02": "If two AdamW settings shrink idle weights equally, do they learn the same predictor?",
     "u03": "Can you make a network’s loss look sharper without changing any prediction?",
     "u04": "Which shortcut carries a single bit across a longer delay?",
     "u05": "How can adding an entire layer leave every logit unchanged?",
     "u06": "Is the model learning a symmetry or recognizing the same family twice?",
-    "u07": "Why would a policy with more points deliver fewer parcels?",
+    "u07": "Which payment rule would you choose to get the most parcels delivered?",
 }
 
 

@@ -508,10 +508,11 @@ def plot_four_conditions(rows: Sequence[dict], save_path: str | Path | None = No
     axes[1].set(ylim=(-0.05, 1.05), ylabel="hard load entropy", title="B. Load entropy (1 = balanced, 0 = collapsed)")
     _seed_dots(axes[2], [[r["own_expert_loss_change"] for r in by[name]] for name in FACTORIAL_CONDITIONS],
                ["#4C78A8"] * 4, list(FACTORIAL_CONDITIONS))
-    axes[2].axhline(0, color="gray", linestyle="--", label="no effect")
-    axes[2].set(ylabel="loss change (nats)", title="C. Loss change when each token loses its own expert")
-    axes[2].set_ylim(top=1.35 * axes[2].get_ylim()[1])  # room for the legend above the dots
-    axes[2].legend(loc="upper left", fontsize=8)
+    axes[2].axhline(0, color="gray", linewidth=1)
+    axes[2].axhline(math.log(VALUE_COUNT), color="gray", linestyle="--",
+                    label="a perfect model falls back to guessing\namong the 5 values (1.61)")
+    axes[2].set(ylim=(-0.08, 1.8), ylabel="loss change (nats)", title="C. Loss change without the token's own expert")
+    axes[2].legend(loc="center left", bbox_to_anchor=(0, 0.72), fontsize=8)
     fig.suptitle("Same task, same capacity: four ways of training the router", fontsize=12)
     fig.tight_layout()
     if save_path is not None:
