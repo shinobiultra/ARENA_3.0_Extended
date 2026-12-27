@@ -146,9 +146,12 @@ def summary(result: dict) -> str:
             )
         for key, wrong in row["donor and prompt from different sentences"].items():
             lines.append(f"  donor and prompt from different sentences, {key}: {w21b.shown(wrong)}")
+        # The two halves of the prompts differ in more than their names: in which name repeats.
         for key in ("same sentence, other prompts", "other sentence, other prompts"):
             lines.append(
-                f"  all edges, {key}: r = {row[key]['mean']:.2f}, lowest {row[key]['lowest']:.2f}"
+                f"  all edges, first name repeats against second name repeats, "
+                f"{key.partition(',')[0]}: r = {row[key]['mean']:.2f}, "
+                f"lowest {row[key]['lowest']:.2f}"
             )
         lines.append("")
     return "\n".join(lines).rstrip()

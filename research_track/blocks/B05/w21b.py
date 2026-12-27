@@ -31,13 +31,6 @@ CHOSEN: dict[str, Heads] = {
     "SmolLM2": ((18, 2), (19, 2), (19, 5), (20, 0)),
     "Qwen2.5": ((14, 0), (14, 3), (15, 7), (15, 10)),
 }
-# The control: later heads that write names. GPT-2's two write them with a minus sign, against the
-# answer. All of them have a large effect, and none should care about the order of the names.
-WRITERS: dict[str, Heads] = {
-    "GPT-2": ((10, 7), (11, 10)),
-    "SmolLM2": ((23, 3),),
-    "Qwen2.5": ((20, 9),),
-}
 
 REST = " at the {place}, and later{repeat} handed the {thing} to"
 # The key is the token of the first name. All three sentences are equally long in all models.
@@ -228,30 +221,30 @@ def one_model(name: str, crossed_donors: Donors, count: int) -> dict:
     model = decoders.load(name)
     damaged = Damaged(model, items, FRAMES[4])
     undamaged = Texts(model, [item.text(FRAMES[4]) for item in items])
-    sets = CHOSEN[name], WRITERS[name]
+    heads = CHOSEN[name]
     shifts = {
-        shared: damaged.rescue([texts[shared] for texts in written], sets) for shared in SHARED
+        shared: damaged.rescue([texts[shared] for texts in written], (heads,))[0]
+        for shared in SHARED
     }
     second = torch.tensor([item.slot == 1 for item in items])
     result = {
         "lost": (damaged.margin(undamaged.final) - damaged.before).mean().item(),
         "prompts": count,
     }
-    for row, heads in enumerate(("four heads", "name writers")):
-        both, order, token, neither = (shifts[shared][row] for shared in SHARED)
-        result[heads] = {
-            "heads": [f"{block}.{head}" for block, head in sets[row]],
-            "donors": {
-                shared: mean_and_interval(shifts[shared][row])
-                | {
-                    "first name repeats": shifts[shared][row][~second].mean().item(),
-                    "second name repeats": shifts[shared][row][second].mean().item(),
-                }
-                for shared in SHARED
-            },
-            "order": mean_and_interval((both + order - token - neither) / 2),
-            "token": mean_and_interval((both + token - order - neither) / 2),
-        }
+    both, order, token, neither = (shifts[shared] for shared in SHARED)
+    result["four heads"] = {
+        "heads": [f"{block}.{head}" for block, head in heads],
+        "donors": {
+            shared: mean_and_interval(shift)
+            | {
+                "first name repeats": shift[~second].mean().item(),
+                "second name repeats": shift[second].mean().item(),
+            }
+            for shared, shift in shifts.items()
+        },
+        "order": mean_and_interval((both + order - token - neither) / 2),
+        "token": mean_and_interval((both + token - order - neither) / 2),
+    }
     if name == "GPT-2":
         result["example"] = {"undamaged": items[1].text(FRAMES[4]), **written[1]}
     return result
@@ -338,18 +331,13 @@ def summary(result: dict) -> str:
             f"{name}: the damage costs {row['lost']:.2f} logits ({row['prompts']} prompts). "
             "Shift toward the right name:"
         )
-        columns = [
-            f"heads {', '.join(row[heads]['heads'])}" for heads in ("four heads", "name writers")
-        ]
-        lines.append(f"  {'the donor shares':<18}" + "".join(f"{one:>32}" for one in columns))
+        found = row["four heads"]
+        heads = "heads " + ", ".join(found["heads"])
+        lines.append(f"  {'the donor shares':<18}{heads:>32}")
         for shared in SHARED:
-            cells = [
-                shown(row[heads]["donors"][shared]) for heads in ("four heads", "name writers")
-            ]
-            lines.append(f"  {shared:<18}" + "".join(f"{cell:>32}" for cell in cells))
+            lines.append(f"  {shared:<18}{shown(found['donors'][shared]):>32}")
         for effect in ("order", "token"):
-            cells = [shown(row[heads][effect]) for heads in ("four heads", "name writers")]
-            lines.append(f"  {f'effect of {effect}':<18}" + "".join(f"{one:>32}" for one in cells))
+            lines.append(f"  {f'effect of {effect}':<18}{shown(found[effect]):>32}")
         lines.append("")
     return "\n".join(lines).rstrip()
 

@@ -24,15 +24,51 @@ README = (HERE / "README.md").read_text(encoding="utf-8")
 # Exercises and notebooks
 
 
+BROKEN = {week: source for week, (source, _) in build_notebooks.BROKEN.items()} | {
+    # Without the projection, the "silent" half writes something.
+    "W23": """
+        def broken_mixed_direction(difference, gradient, output_matrix):
+            silent, active = difference / difference.norm(), gradient / gradient.norm()
+            mixed = silent + active
+            return {"silent": silent, "active": active, "mixed": mixed / mixed.norm()}
+        """,
+    # This runs the edited model once per edge, which the forecast was meant to avoid.
+    "W24": """
+        def broken_edge_forecast(margin, changes):
+            unedited = margin(torch.zeros_like(changes[0]))
+            return torch.stack([margin(change) - unedited for change in changes])
+        """,
+}
+
+
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_check_accepts_the_solution_and_rejects_the_mistake(week):
     name = build_notebooks.WEEKS[week][0].__name__
     check = getattr(exercise_checks, f"check_{name}")
     check(build_notebooks.WEEKS[week][0])
     namespace = {"torch": torch}
-    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)  # noqa: S102
+    exec(dedent(BROKEN[week]), namespace)  # noqa: S102
     with pytest.raises(AssertionError):
         check(namespace[f"broken_{name}"])
+
+
+def test_checks_reject_a_fixed_width_and_changed_inputs():
+    def four_columns(difference, gradient, output_matrix):
+        basis = torch.linalg.svd(output_matrix)[0][:, :4]
+        silent = difference - basis @ (difference @ basis)
+        silent, active = silent / silent.norm(), gradient / gradient.norm()
+        return {"silent": silent, "active": active, "mixed": (silent + active) / 2**0.5}
+
+    def in_place(key, value, second_moment=None):
+        reader = key if second_moment is None else torch.linalg.solve(second_moment, key)
+        change = torch.outer(reader, value) / (reader @ key)
+        key /= key.norm()
+        return change
+
+    with pytest.raises(AssertionError):
+        exercise_checks.check_mixed_direction(four_columns)
+    with pytest.raises(AssertionError, match="as they are"):
+        exercise_checks.check_rank_one_edit(in_place)
 
 
 def test_checks_reject_mistakes_that_look_right():
@@ -107,6 +143,8 @@ def test_checks_reject_mistakes_that_look_right():
         (lambda margin, changes: changes * slope(margin, changes), "one number per edge"),
         (lambda margin, changes: gpt2.edge_forecast(margin, changes).T, "one number per edge"),
         (lambda m, c: (c * slope(m, c, torch.mean)).sum(-1), "not the mean"),
+        (lambda m, c: (c * slope(m, c))[..., :2].sum(-1), "all 768 products"),
+        (lambda m, c: torch.stack([*gpt2.edge_forecast(m, c)[:2], 0 * c[2, :, 0]]), "each change"),
     ):
         with pytest.raises(AssertionError, match=message):
             exercise_checks.check_edge_forecast(wrong)
@@ -120,6 +158,7 @@ def test_checks_reject_mistakes_that_look_right():
         return (changes * torch.autograd.grad(margin(start).sum(), start)[0]).sum(-1)
 
     exercise_checks.check_edge_forecast(full_width)
+    exercise_checks.check_edge_forecast(lambda *task: gpt2.edge_forecast(*task).double())
     with pytest.raises(AssertionError, match="one number per edge"):
         exercise_checks.check_edge_forecast(written_out)  # crosses prompts with each other
     with pytest.raises(AssertionError, match="Use the heads"):
@@ -210,11 +249,17 @@ def test_guide_quotes_the_saved_results():
 
     rescue = data["W21"]
     quotes("W21", *(signed(r["shift"]) for k, r in rescue["donors"].items() if k != "itself"))
-    quotes("W21", *(signed(rescue["other heads"][k]) for k in ("mean shift", "largest shift")))
     quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
     turned = rescue["donors"]["both names, right slot"]["turned right"]
-    average = signed(rescue["donors"]["their own average"]["shift"])
-    quotes("W21", f"the rescue is {average}")
+    names, average = (
+        rescue["donors"][name] for name in ("both names, wrong slot", "their own average")
+    )
+    quotes(
+        "W21",
+        f"in the wrong slot ({signed(names['shift'])} logits) do no better than no donor "
+        f"({signed(average['shift'])})",
+    )
+    assert names["shift"] < average["shift"]
     wrong = rescue["wrong before the patch"]
     quotes("W21", f"Of the {wrong} prompts that favored the wrong name, it turns {turned} around")
     assert rescue["donors"]["itself"]["turned right"] == 0
@@ -273,25 +318,19 @@ def test_guide_quotes_the_saved_results():
     )
     assert f"while {40 - kept['9.9']} lose 9.9" in sections["W22"]
 
-    paper, new = data["W23"]["paper"], data["W23"]["new"]
+    paper = data["W23"]["paper"]
     quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
-    quotes("W23", signed(new["edits"]["mixed"]["shift"]))
-    quotes("W23", *(f"out of {result['clean']:.2f}" for result in (paper, new)))
-    for result in (paper, new):
-        flipped, right = (
-            result["edits"]["mixed"]["answers flipped"],
-            result["right before the patch"],
-        )
-        quotes("W23", f"{flipped} of {right} prompts")
-        assert result["edits"]["whole layer"]["answers flipped"] == 0
+    quotes("W23", f"out of {paper['clean']:.2f}")
+    flipped = paper["edits"]["mixed"]["answers flipped"]
+    quotes("W23", f"{flipped} of {paper['right before the patch']} prompts")
+    assert paper["edits"]["whole layer"]["answers flipped"] == 0
 
     edges = [data["W24"][name]["edges"] for name in ("paper", "new", "third")]
-    joint = [edge["the four together"] for edge in edges]
-    for name in ("forecast", "original model"):
-        quotes("W24", "{}, {} and {}".format(*(signed(edge[name]) for edge in joint)))
-    quotes("W24", "from {} to {}".format(*(signed(edge["original model"]) for edge in joint[:2])))
-    assert joint[1]["forecast"] < joint[2]["forecast"]  # "swaps the order of the other two"
-    assert joint[1]["original model"] > joint[2]["original model"]
+    joint = edges[0]["the four together"]
+    forecast, model = signed(joint["forecast"]), signed(joint["original model"])
+    quotes("W24", f"says {forecast} where the model gives {model}")
+    joint = edges[1]["the four together"]
+    quotes("W24", f"({signed(joint['forecast'])} and {signed(joint['original model'])})")
     quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
     singles = {name: edge for name, edge in edges[2].items() if "." in name}
     assert min(singles, key=lambda name: singles[name]["original model"]) == "8.6"
@@ -303,16 +342,14 @@ def test_guide_quotes_the_saved_results():
     editing = data["W25"]
     sizes, methods = editing["weight change"], editing["methods"]
     quotes("W25", f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}")
-    ridges = list(editing["careful edit with another ridge"].values())
-    reworded = methods["patch"]["same fact, new words"]["margin shift"]
-    quotes("W25", f"{signed(min(reworded), 1)} to {signed(max(reworded), 1)}")
-    quotes("W25", *(f"{row['weight change']:.2f}" for row in ridges))
-    for name, words in (("plain edit", "by {} nats"), ("careful edit", "careful one by {}")):
-        divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
-        quotes("W25", words.format(f"{divergence:.2f}"))
+    for name, words in (("plain edit", "by {} logits"), ("careful edit", "careful one by {}")):
+        shift = statistics.mean(methods[name]["other places in Paris"]["margin shift"])
+        quotes("W25", words.format(f"{shift:.2f}"))
+    liberty = methods["untouched"]["places elsewhere"]["rank of Rome"][2]
+    assert "Liberty to Rome. (*Rome* was second before.)" in sections["W25"] and liberty == 2
     prompts = {"the edited prompt": (gpt2.FACT,), **gpt2.PROBES}
     for group, index in (
-        *(("other places in Paris", i) for i in range(3)),
+        *(("other places in Paris", i) for i in range(2)),
         *(("the edited prompt", 0), ("places elsewhere", 2)),
     ):
         cells = [

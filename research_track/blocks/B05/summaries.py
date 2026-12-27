@@ -51,7 +51,11 @@ def w21(data: dict) -> str:
                 f"({', '.join(f'{count} where the {name}' for name, count in counts.items())})"
                 for when, counts in data["right name is the most likely word"].items()
             ),
-            table(["donor", "shift", "wrong to right"], rows),
+            (
+                f"The damaged margin favors the wrong name on {wrong} of {data['prompts']} "
+                "prompts. How many of these does each donor turn around?"
+            ),
+            table(["donor", "shift", "turned around"], rows),
             (
                 f"{others['sets']} sets of other heads: {signed(others['mean shift'])} on average, "
                 f"{signed(others['largest shift'])} at most"
@@ -131,6 +135,7 @@ def w23(data: dict) -> str:
         rows = [
             [name, signed(edit["shift"]), f"{edit['answers flipped']} of {right}"]
             for name, edit in row["edits"].items()
+            if name != "mixed held at its mean"
         ]
         parts.append(
             f"{title}, margin before any patch {row['clean']:.2f}\n{table(['patch', 'shift', 'right to wrong'], rows)}\n"
@@ -171,19 +176,9 @@ def w25(data: dict) -> str:
             f"careful {sizes['careful edit']:.2f}"
         ),
     ]
-    shifts = methods["patch"]["same fact, new words"]["margin shift"]
-    lines.append(
-        f"patch, shift on rewordings with the name: {signed(min(shifts), 1)} to "
-        f"{signed(max(shifts), 1)}"
-    )
     for name in ("plain edit", "careful edit"):
-        divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
-        lines.append(f"{name}, KL on other places in Paris: {divergence:.2f} nats")
-    for ridge, row in data["careful edit with another ridge"].items():
-        lines.append(
-            f"careful edit with ridge {ridge}: norm {row['weight change']:.2f}, "
-            f"KL {row['KL on other places in Paris']:.2f}"
-        )
+        shift = statistics.mean(methods[name]["other places in Paris"]["margin shift"])
+        lines.append(f"{name}, average shift on other places in Paris: {signed(shift)} logits")
     return "\n".join([*lines, "", gpt2.word_table(data)])
 
 

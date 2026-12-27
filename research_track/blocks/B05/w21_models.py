@@ -28,11 +28,13 @@ SHARES = (  # what a donor shares with the undamaged prompt, as in W21
     "no names, wrong slot",
 )
 MET, CLEFT = w21b.FRAMES[4], "It was{first} that{second} met" + w21b.REST
+SWAPPED = "It was{first} that met{second}" + w21b.REST
 FRIEND = "Today{first}'s friend{second} waited" + w21b.REST
 PAIRS = {  # donor sentence, prompt sentence
     "met, met": (MET, MET),
     "friend, met": (FRIEND, MET),
     "cleft, met": (CLEFT, MET),
+    "swapped cleft, met": (SWAPPED, MET),
     "cleft, cleft": (CLEFT, CLEFT),
 }
 # A repeated name meets two partners while we collect its outputs, and two others in the test.
@@ -198,7 +200,7 @@ def summary(result: dict) -> str:
 def draw(result: dict) -> Figure:
     """The lead of the right order for some sentences of the donors and the prompts."""
     looks = zip(result, (core.BLUE, core.ORANGE, core.AQUA), ("o", "s", "^"), strict=False)
-    figure, axis = plt.subplots(figsize=(8.6, 3.6), layout="constrained")
+    figure, axis = plt.subplots(figsize=(8.6, 4.2), layout="constrained")
     axis.axvline(0, color=core.INK, linewidth=1)
     for row, (name, color, marker) in enumerate(looks):
         for y, found in enumerate(result[name]["sentences"].values()):
@@ -216,6 +218,7 @@ def draw(result: dict) -> Figure:
         MET: "Tom met Kate",
         FRIEND: "Tom's friend Kate waited",
         CLEFT: "It was Tom that Kate met",
+        SWAPPED: "It was Tom that met Kate",
     }
     labels = [f"Donor: {short[donor]}\nPrompt: {short[prompt]}" for donor, prompt in PAIRS.values()]
     axis.set_yticks(range(len(PAIRS)), labels)

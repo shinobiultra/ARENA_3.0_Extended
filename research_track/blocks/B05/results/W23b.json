@@ -24,6 +24,8 @@
      -1.265
     ]
    },
+   "whole prompt, size": 5.172,
+   "whole prompt, right to wrong": 95,
    "first name repeats": -1.538,
    "second name repeats": -1.101,
    "right before": 96,
@@ -51,6 +53,8 @@
      0.028
     ]
    },
+   "whole prompt, size": 5.172,
+   "whole prompt, right to wrong": 95,
    "first name repeats": 0.124,
    "second name repeats": 0.096,
    "right before": 96,
@@ -78,10 +82,41 @@
      -2.38
     ]
    },
+   "whole prompt, size": 0.207,
+   "whole prompt, right to wrong": 0,
    "first name repeats": -2.832,
    "second name repeats": -2.379,
    "right before": 96,
    "right to wrong": 41
+  },
+  "book or ring, swapped in the test": {
+   "whole prompt": {
+    "mean": 0.017,
+    "interval": [
+     -0.034,
+     0.067
+    ]
+   },
+   "mixed patch": {
+    "mean": 2.07,
+    "interval": [
+     1.932,
+     2.203
+    ]
+   },
+   "forecast": {
+    "mean": 2.524,
+    "interval": [
+     2.388,
+     2.663
+    ]
+   },
+   "whole prompt, size": 0.207,
+   "whole prompt, right to wrong": 0,
+   "first name repeats": 2.562,
+   "second name repeats": 1.577,
+   "right before": 96,
+   "right to wrong": 0
   },
   "drink or ball": {
    "whole prompt": {
@@ -105,6 +140,8 @@
      -2.989
     ]
    },
+   "whole prompt, size": 0.472,
+   "whole prompt, right to wrong": 0,
    "first name repeats": -3.52,
    "second name repeats": -2.641,
    "right before": 96,
@@ -132,6 +169,8 @@
      -3.378
     ]
    },
+   "whole prompt, size": 0.616,
+   "whole prompt, right to wrong": 0,
    "first name repeats": -3.47,
    "second name repeats": -3.46,
    "right before": 96,
@@ -163,6 +202,8 @@
      -1.672
     ]
    },
+   "whole prompt, size": 10.382,
+   "whole prompt, right to wrong": 48,
    "first name repeats": -1.164,
    "second name repeats": -1.869,
    "right before": 48,
@@ -190,6 +231,8 @@
      -0.049
     ]
    },
+   "whole prompt, size": 10.382,
+   "whole prompt, right to wrong": 48,
    "first name repeats": 0.333,
    "second name repeats": 0.42,
    "right before": 48,
@@ -217,10 +260,41 @@
      -1.865
     ]
    },
+   "whole prompt, size": 0.377,
+   "whole prompt, right to wrong": 0,
    "first name repeats": -2.284,
    "second name repeats": -2.723,
    "right before": 48,
    "right to wrong": 1
+  },
+  "book or ring, swapped in the test": {
+   "whole prompt": {
+    "mean": 0.214,
+    "interval": [
+     0.1,
+     0.333
+    ]
+   },
+   "mixed patch": {
+    "mean": 1.441,
+    "interval": [
+     1.32,
+     1.563
+    ]
+   },
+   "forecast": {
+    "mean": 1.789,
+    "interval": [
+     1.605,
+     1.975
+    ]
+   },
+   "whole prompt, size": 0.377,
+   "whole prompt, right to wrong": 0,
+   "first name repeats": 1.469,
+   "second name repeats": 1.413,
+   "right before": 48,
+   "right to wrong": 0
   }
  }
 }

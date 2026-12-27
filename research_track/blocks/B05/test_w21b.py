@@ -150,7 +150,8 @@ def test_patches_match_the_stock_model(model):
     states = model.states(model.encode(damaged))
     assert_close(texts.final, states[:, -1, -1], atol=2e-3, rtol=1e-4)
 
-    sets = w21b.CHOSEN[model.name], w21b.WRITERS[model.name]
+    chosen = w21b.CHOSEN[model.name]
+    sets = chosen, chosen[:1]
     size = model.width // model.heads
     for heads, ours in zip(sets, texts.patched(donor, sets), strict=True):
         handles = []
@@ -215,10 +216,6 @@ def test_guide_quotes_the_saved_result():
         f"hardly more than the {found['donors']['neither']['mean']:+.2f} of",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    # "costs about 2.4 logits with any of the four donors"
-    writers = result["GPT-2"]["name writers"]
-    assert {f"{one['mean']:.1f}" for one in writers["donors"].values()} == {"-2.4"}
-    assert writers["order"]["interval"][0] < 0 < writers["order"]["interval"][1]
     for row in result.values():  # "in both models"
         assert row["four heads"]["order"]["mean"] > 5 * abs(row["four heads"]["token"]["mean"])
 
@@ -232,14 +229,9 @@ def test_guide_quotes_the_longer_run():
     def row(label, cell):
         return f"| {label} | {' | '.join(cell(model) for model in decoders.MODELS)} |"
 
-    best = "best random set, both names, right slot"
     quotes = [
         row("Heads", lambda m: ", ".join(f"{a}.{b}" for a, b in result[m]["W21"]["chosen"])),
         row("Full donor brings back", lambda m: share(m, "both names, right slot")),
-        row(
-            "Best of equally many random sets",
-            lambda m: f"{result[m]['W21'][best] / result[m]['W21']['lost']:.0%}",
-        ),
         row("No names, right slot", lambda m: share(m, "no names, right slot")),
     ]
     names = {model: result[model]["names in the heads"] for model in decoders.MODELS}
@@ -249,17 +241,21 @@ def test_guide_quotes_the_longer_run():
     assert {(one["names"], one["right"]) for one in names.values()} == {(12, 48)}  # "always"
     pairs = result["GPT-2"]["sentences"]
     quotes.append(f"In GPT-2 it loses, by {-pairs['cleft, met']['advantage']['mean']:.2f} logits")
-    quotes.append(f"the right order is {pairs['friend, met']['advantage']['mean']:.2f} ahead")
-    for model in decoders.MODELS:  # "Each best random set contains two of our four"
-        found = result[model]["W21"]
-        assert sum(head in found["chosen"] for head in found["best random set"]) == 2
+    swapped, friend = (
+        f"{pairs[pair]['advantage']['mean']:.2f}" for pair in ("swapped cleft, met", "friend, met")
+    )
+    quotes += [
+        f"With the two words swapped, it's {swapped} ahead",
+        f"the right order is still {friend} ahead",
+    ]
     assert not [quote for quote in quotes if quote not in text]
     low, high = pairs["cleft, cleft"]["advantage"]["interval"]
-    assert low < 0 < high  # "the two donors tie"
-    for model in ("SmolLM2", "Qwen2.5"):  # "stays ahead, but by less"
+    assert low < 0 < high  # "it's a tie"
+    for model in ("SmolLM2", "Qwen2.5"):  # "the right order always wins"
         ahead = {name: one["advantage"] for name, one in result[model]["sentences"].items()}
-        assert 0 < ahead["cleft, met"]["interval"][0]
-        assert max(one["mean"] for one in ahead.values()) == ahead["met, met"]["mean"]
+        assert all(one["interval"][0] > 0 for one in ahead.values())
+        least = min(ahead, key=lambda pair: ahead[pair]["mean"])
+        assert least.startswith("cleft")  # "by the least with *that Kate met*"
     # The learner's own run uses the same sentence, so it prints the same number.
     assert f'try_sentence("{w21_models.CLEFT}")' in text
 

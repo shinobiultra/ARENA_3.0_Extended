@@ -12,9 +12,11 @@ In these five weeks you'll move heads, remove them, cut the paths between them a
 | W24 | Cut one connection between two heads, and measure how much the model needed it |
 | W25 | Change what GPT-2 knows by editing its weights, and look for the side effects |
 
-You need activation patching and attention heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) and [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md), which introduces this circuit.
+You need activation patching and attention heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) and [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). 1.4.1 rebuilds this circuit on sentences like the paper's. Here you try to break it: with a new sentence, other pruning orders, a direction that the model can't use, and a second model.
 
-Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). Start Jupyter inside the full course checkout with PyTorch, Transformers and Matplotlib installed. W25 also reads the first four Chapter 0 pages. Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+One difference to 1.4.1: we don't put GPT-2's start token before the prompts, so some numbers differ. The edge from head 8.6 to 9.9 (W24) is −0.46 here, and −0.80 with the token.
+
+Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). W25 also reads the first four pages of Chapter 0, so open the notebook inside your full copy of the course. Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
@@ -49,13 +51,13 @@ Every patch in W21 to W24 changes the last token only, the *to*. From W23 on, a 
 ## W21 · A real circuit inside a familiar behavior
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Damage a prompt by repeating the wrong name. *Yesterday Mary met John at the store, and later **Mary** handed the book to* now favors *John*. Four heads, 7.3, 7.9, 8.6 and 8.10, belong to [the published circuit](https://arxiv.org/abs/2211.00593) for this task. We'll copy their outputs from a donor prompt into the damaged one and see how far the margin returns toward *Mary*. The bonus of [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md) asks a similar question on the paper's sentence.
+Damage a prompt by repeating the wrong name. *Yesterday Mary met John at the store, and later **Mary** handed the book to* now favors *John*. Four heads, 7.3, 7.9, 8.6 and 8.10, are the S-inhibition heads of [the published circuit](https://arxiv.org/abs/2211.00593). We'll copy their outputs from a donor prompt into the damaged one and see how far the margin returns toward *Mary*.
 
 What does the donor have to share with the undamaged prompt? It could keep three things: the repeated name (John), the other name (Mary), and the **slot**, the place where the repeated name stood before.
 
@@ -68,11 +70,11 @@ What does the donor have to share with the undamaged prompt? It could keep three
 | John met Mary, John handed | both names, wrong slot |
 | Paul met Kate, Paul handed | no names, wrong slot |
 
-One more row, "their own average", sets the four heads to their average over many other prompts.
+Two more rows use no donor. "Itself" changes nothing, and "their own average" sets the four heads to their average over many other prompts.
 
 **Your move.** Write `patch_heads(output, donor, heads)`. Both tensors have shape `[prompt, head, 64]`. Return a copy of `output` with the listed heads taken from the donor, and leave both inputs unchanged.
 
-**Make a prediction first:** which donor moves the margin further, the one with both names in the wrong slot or the one with two new names in the right slot?
+**Make a prediction first:** compare the donor that has both names in the wrong slot with no donor at all, the heads' own average. Which brings back more?
 
 <details><summary>Hint</summary>
 
@@ -84,21 +86,15 @@ You can index the head dimension with a list. Clone before you assign.
 python -m research_track.blocks.B05.gpt2_circuits W21
 ```
 
-**Look at the result.** Two donors share no name with the prompt. What can these heads still take from them?
+**Look at the result.** Which donors do no better than the average, and what do they have in common?
 
 <details><summary>Answer</summary>
 
 ![Average rescue for each donor](figures/W21.png)
 
-The slot wins. Two new names in the right slot move the margin by +2.49 logits. Both original names in the wrong slot give +1.33. The full donor gives +3.34 of the 3.77 logits lost to the damage. Of the 95 prompts that favored the wrong name, it turns 89 around.
+Those with the wrong slot. Both right names in the wrong slot (+1.33 logits) do no better than no donor (+1.51). The slot points at the wrong place, and that costs about as much as the names bring. With two new names in the wrong slot, only +0.66 is left. So a donor that shares nothing isn't a neutral control.
 
-The names matter too, but mostly the repeated one. Replace it and the rescue falls to +2.41. Replace the other name instead and it stays at +3.43.
-
-The donor that shares nothing still gives +0.66, but it isn't a neutral control: it points at the wrong place. With their own average, the rescue is +1.51.
-
-The full donor patched into 40 other sets of four heads in the same layers gives +0.09 on average and +0.43 at most.
-
-[8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md) builds this kind of patch from scratch.
+In the right slot, even two new names give +2.49. The full donor gives +3.34 of the 3.77 logits lost to the damage. Of the 95 prompts that favored the wrong name, it turns 89 around. Of the two names, mostly the repeated one matters. Replace it and the rescue falls to +2.41. Replace the other one and it stays at +3.43.
 
 </details>
 
@@ -106,7 +102,7 @@ The full donor patched into 40 other sets of four heads in the same layers gives
 
 <details><summary>Help - what should I see?</summary>
 
-The full donor still rescues +3.18, and so does every one of the 40 control sets. If the choice of heads makes no difference, the experiment says nothing about those heads.
+The last one. The full donor still rescues +3.18, but so do all 40 sets of other heads. If the choice of heads makes no difference, the experiment says nothing about those heads.
 
 </details>
 
@@ -127,7 +123,7 @@ A donor in the right slot helps, even with two new names. But "the second name" 
 | `frames[4]`: *Late yesterday evening Tom met Kate at the store, and later …* | token 4 | token 6 |
 | `frames[6]`: *Late on a cold evening Tom met Kate there, and later …* | token 6 | token 8 |
 
-**Your move.** Write `crossed_donors(item, new_names, frames)`. The undamaged prompt `item` is always written in `frames[4]`, so its repeated name is token 4 or token 6. Return a dictionary with four donor texts: `"order and token"`, `"order only"`, `"token only"` and `"neither"`. The key says what the donor's repeated name has in common with the prompt's. You decide which name each donor repeats, and in which sentence. Only repeat names at token 4 or 6, the two that the prompts use.
+**Your move.** Write `crossed_donors(item, new_names, frames)`. The undamaged prompt `item` is always written in `frames[4]`, so its repeated name is token 4 or token 6. Return a dictionary with four donor texts: `"order and token"`, `"order only"`, `"token only"` and `"neither"`. The key says what the donor's repeated name has in common with the prompt's. Only repeat names at token 4 or 6, the two that the prompts use.
 
 `gpt2.Item(names, slot, place, thing).text(frame)` writes a text. `slot` is 0 when the first name repeats and 1 when the second does. The prompt has `item.slot`, `item.place` and `item.thing`.
 
@@ -149,11 +145,11 @@ python -m research_track.blocks.B05.w21b
 
 ![Rescue by the four crossed donors](figures/W21b.png)
 
-The order, in both models. In GPT-2, the right order on the wrong token brings back +2.30 logits. The wrong order on the right token gives +0.79, hardly more than the +0.72 of "neither". Over all four donors, the right order adds +1.63 (95% interval 1.37 to 1.89) and the right token only +0.12. Not every head cares: 10.7 and 11.10 push against the right name, and copying them costs about 2.4 logits with any of the four donors.
+The order, in both models. In GPT-2, the right order on the wrong token brings back +2.30 logits. The wrong order on the right token gives +0.79, hardly more than the +0.72 of "neither". Over all four donors, the right order adds +1.63 (95% interval 1.37 to 1.89) and the right token only +0.12.
 
 </details>
 
-**One more sentence.** *It was Tom that Kate met* names the two people in the same order. **Predict again:** against a donor with the wrong order, will the right order win, lose or tie? Paste this into a new cell, then try a sentence of your own.
+**One more sentence.** *It was Tom that Kate met* names the two people in the same order. **Predict again:** against a donor with the wrong order, will the right order win, lose or tie? Run this. Then swap two words, *It was Tom that met Kate*, and predict that one, too.
 
 ```python
 w21b.try_sentence("It was{first} that{second} met at the {place}, and later{repeat} handed the {thing} to")
@@ -161,15 +157,15 @@ w21b.try_sentence("It was{first} that{second} met at the {place}, and later{repe
 
 <details><summary>Answer</summary>
 
-In GPT-2 it loses, by 0.72 logits. If the prompts use this sentence, too, the two donors tie:
+In GPT-2 it loses, by 0.72 logits. (If the prompts use this sentence, too, it's a tie.) With the two words swapped, it's 0.71 ahead:
 
-![How far the right order is ahead for three donor sentences, in three models](figures/W21_models.png)
+![How far the right order is ahead for four donor sentences, in three models](figures/W21_models.png)
 
-Is it because the second name is now the subject? In *Today Tom's friend Kate waited* it is, too, and the right order is 0.96 ahead. In the other two models the right order always stays ahead, but by less. So "order" isn't a rule for these heads, and we don't know why this sentence turns GPT-2 around.
+So partly it may be who meets whom. But in *Today Tom's friend Kate waited* the second name is the subject, too, and the right order is still 0.96 ahead. "Order" isn't a rule for these heads, and we don't know what is. In the other two models the right order always wins, but by the least with *that Kate met*.
 
 </details>
 
-**Which heads, in the other models?** We searched for four, always adding the one that helped the full donor most. In GPT-2 this finds the published four. Percentages are shares of the lost margin.
+**Which heads, in the other models?** We searched for four, always adding the one that helped the full donor most. In GPT-2 this finds the published four.
 
 <details><summary>Three models side by side</summary>
 
@@ -177,15 +173,12 @@ Is it because the second name is now the subject? In *Today Tom's friend Kate wa
 |:--|:--|:--|:--|
 | Heads | 7.3, 7.9, 8.6, 8.10 | 18.2, 19.2, 19.5, 20.0 | 14.0, 14.3, 15.7, 15.10 |
 | Full donor brings back | 89% | 34% | 55% |
-| Best of equally many random sets | 53% | 29% | 22% |
 | No names, right slot | 64% | 33% | 54% |
 | Donor's name read off the heads | 48 of 48 | 48 of 48 | 48 of 48 |
 
-Each best random set contains two of our four, so it isn't a chance level.
-
 In SmolLM2 and Qwen2.5, new names in the donor hardly change the rescue. Yet the name is there: from the outputs of the four heads we could always tell which of 12 names the donor repeats. Chance gives 4 of 48. A head can hold what a test doesn't show it using.
 
-This table and the last figure come from a run of about 15 minutes that isn't in the notebook: `python -m research_track.blocks.B05.w21_models`.
+This table and the last figure come from a run of about 20 minutes that isn't in the notebook: `python -m research_track.blocks.B05.w21_models`.
 
 </details>
 
@@ -198,7 +191,7 @@ This table and the last figure come from a run of about 15 minutes that isn't in
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-To find a small circuit, start with every candidate and remove them one at a time. If the model keeps at least 80% of its margin, the part stays out. We prune whole heads because that's cheap enough to repeat 40 times. Our 17 candidates come from the published circuit, and a removed head outputs its average over other prompts with the same sentence instead of its usual value. The other 127 heads and all the MLPs stay in place, so "circuit" here means which of the 17 you keep.
+To find a small circuit, start with every candidate and remove them one at a time. If the model keeps at least 80% of its margin, the part stays out. Our 17 candidates come from the published circuit, and a removed head outputs its average over other prompts with the same sentence instead of its usual value. The other 127 heads and all the MLPs stay in place, so "circuit" here means which of the 17 you keep.
 
 Every run uses the same prompts, threshold and candidates. Only the order of visits changes. The experiment repeats your pass until nothing more comes out, so in the end no single head can be spared.
 
@@ -228,7 +221,7 @@ Even the 15 are too many. Look at the two colors: in half of the prompts the fir
 
 Where do they come from? In the new sentence, GPT-2 leans toward the name that comes first. Its margin is 2.90 when that name is right and 1.30 when it's wrong. The circuits lose most of this lean.
 
-A head's worth depends on the sentence, too. Put 8.6 into all 19 circuits, take it out again, and average the difference. In the paper's sentence it's +31 points, in the new one +4. Yet 36 of the 40 orders keep it, while 11 lose 9.9, which is worth +48. A pruned circuit tells you what was enough, not what matters. [8.4](../../../chapter8_automated_circuits/instructions/pages/04_[8.4]_ACDC_and_Circuit_Metrics.md) prunes edges instead of heads and leaves the visiting order as an open question.
+A head's worth depends on the sentence, too. Put 8.6 into all 19 circuits, take it out again, and average the difference. In the paper's sentence it's +31 points, in the new one +4. Yet 36 of the 40 orders keep it, while 11 lose 9.9, which is worth +48. A pruned circuit tells you what was enough, not what matters.
 
 </details>
 
@@ -266,12 +259,12 @@ Suppose a colleague tries this, finds that the new circuits also do better in se
 |:--|:--|
 | `"one wording"` | pruned to keep at least 0.8 in the paper's sentence |
 | `"both wordings"` | pruned to keep at least 0.8 in the paper's sentence and in the second one |
-| `"random heads"` | your control for size. Start from "one wording" and add heads with `sample`, so that "both wordings" can't win just by being larger |
+| `"random heads"` | your control. It should get everything that "both wordings" gets, except the second sentence. Draw heads with `sample` |
 | `"single removal"` | not pruned: the heads that cost most in the paper's sentence when you remove one of the 17 alone. Keep as many as "both wordings" has for that order |
 
 `prune(order, score, bar)` is your pass, repeated until nothing more comes out. `paper(kept)` and `second(kept)` return a circuit's score in each sentence. `sample(heads, count)` draws `count` different heads.
 
-**Make a prediction first:** we count how often the circuits keep at least 80% in both halves of the four other sentences. All 17 heads would always pass. In which order will the four recipes finish?
+**Make a prediction first:** we test every circuit in the four other sentences. It passes where it keeps at least 80% in both halves. In which order will the four recipes finish?
 
 <details><summary>Hint</summary>
 
@@ -283,22 +276,15 @@ Suppose a colleague tries this, finds that the new circuits also do better in se
 python -m research_track.blocks.B05.w22b
 ```
 
-**Look at the result.** A line is one circuit, from its worse half (the dot) to its better half. First count the dots at 80% or more. Which recipe wins?
+**Look at the result.** A line is one circuit, from its worse half (the dot) to its better half. Count the dots at 80% or more. Was your colleague right about the second sentence? And which recipe wins?
 
 <details><summary>Answer</summary>
 
 ![Margin kept by the circuits of four recipes in four other sentences](figures/W22b.png)
 
-The ranking, and it isn't close:
+Partly right. With both wordings, the circuits pass 66% of the tests, with one wording only 12%. But random heads of the same number reach 34%, so size explains some of the gain. The rest is uncertain here: 31 points, with a 95% interval from −6 to 53, over orders and prompts. We repeated the comparison 15 times, with new prompts and other second sentences. Both wordings beats random heads in 11 of them, by 7 points on average over all 15.
 
-| Recipe | Heads | At least 80% in both halves |
-|:--|--:|--:|
-| One wording | 5.2 | 12% |
-| Both wordings | 7.9 | 66% |
-| Random heads | 7.9 | 34% |
-| Single removal | 7.9 | 100% |
-
-It's 34 points ahead of both wordings (95% interval 11 to 66, over orders and prompts).
+The winner is the ranking, with 100%. It's 34 points ahead of both wordings (11 to 66).
 
 </details>
 
@@ -306,45 +292,28 @@ It's 34 points ahead of both wordings (95% interval 11 to 66, over orders and pr
 
 <details><summary>Answer</summary>
 
-Both wordings, with 47%. Random heads get 17%, one wording 9%, and the ranking 0%. On average, its circuits are 44 points away from 100%, those of both wordings only 18. Which recipe is better depends on what you want from a circuit.
+Both wordings, with 47%. Random heads get 17%, one wording 9%, and the ranking 0%. On average, its circuits are 44 points away from 100%, those of both wordings only 18.
 
-One reason is that the ranking only keeps heads that help. Head 10.7 pushes against the right name. Removing it alone raises the score, so the ranking drops it. With both wordings, 12 of 16 circuits keep it. The ranking would also drop two heads that do the same job, because removing either one alone costs nothing.
+One reason is that the ranking only keeps heads that help. Head 10.7 pushes against the name that's about to come. Removing it alone raises the score, so the ranking drops it. With both wordings, 12 of 16 circuits keep it.
 
-We repeated this with three new sets of prompts and five choices of the second sentence:
+These are the 15 repeats, three new sets of prompts for each of five second sentences:
 
 ![Both counts for five second sentences](figures/W22_models.png)
 
-In all 15 comparisons, the ranking has more circuits above 80%, and both wordings has more between 80% and 120%. But the second sentence has to be a good one: with *work*, it does no better than random heads. And by the average distance from 100%, both wordings is closer in only 8 of the 15.
+In all 15, the ranking has more circuits above 80%, and both wordings has more between 80% and 120%. But our first set of prompts was an easy one. With the third sentence, both wordings now passes 40% of the tests instead of 66%, and the ranking 78% instead of 100%. The second sentence has to be a good one, too: with *work*, both wordings does no better than random heads. And by the average distance from 100%, it's closer than the ranking in only 8 of the 15.
 
-</details>
-
-**Does every model have many circuits?** We gave SmolLM2 the same task. In both models the 17 candidates are now the heads in the last half of the blocks whose removal changes the margin most.
-
-<details><summary>Two models side by side</summary>
-
-| | GPT-2 | SmolLM2 |
-|:--|:--|:--|
-| Different circuits from 40 orders | 17 | 4 |
-| Pass in both halves, new sentence | 10 of 17 | 4 of 4 |
-| Pass in both halves, third sentence | 0 of 17 | 3 of 4 |
-| Best single head keeps | 12% | 66% |
-
-SmolLM2 doesn't have many circuits for this task. Head 23.3 alone keeps most of the margin. And here the ranking wins both counts, on average: 100% against 81%, and 73% against 60% with the upper limit.
-
-The last figure and this table come from a run of about 45 minutes that isn't in the notebook: `python -m research_track.blocks.B05.w22_models`.
+This run of about 45 minutes isn't in the notebook: `python -m research_track.blocks.B05.w22_models`. It also asks SmolLM2, with candidates chosen the same way for both models. SmolLM2 ends with 4 circuits where GPT-2 ends with 17: head 23.3 alone keeps 66% of the margin.
 
 </details>
 
 ## W23 · Can an explanation invent a route?
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 20 minutes on this exercise.
 > ```
-
-Swap a layer's entire output for the donor's and almost nothing happens. Could a patch along *one direction* in that same layer still flip answers?
 
 An MLP layer has 3,072 activations and writes only 768 numbers. A direction is **silent** when moving along it changes none of the 768. There is room for at least 2,304 independent silent directions, and some of them still differ between a prompt and its donor. Now take an **active** direction, one that moves the margin but that the donor barely changes. Average the two. A patch along the mixture reads the donor's difference from the silent half and writes part of it into the active half.
 
@@ -354,7 +323,7 @@ A toy with two activations shows the trick. The output is $y=b$, so $a$ is silen
 
 - `silent` is the part of `difference` that writes nothing, so `silent @ output_matrix` is zero.
 - `active` is `gradient`, rescaled.
-- `mixed` is their sum, divided by $\sqrt2$. That gives length 1, because `gradient` can only point where the layer writes something and is therefore orthogonal to `silent`.
+- `mixed` is their sum, divided by $\sqrt2$.
 
 Patching along a unit direction $d$ moves only that coordinate to the donor's value: $h + ((h_\text{donor}-h)\cdot d)\,d$.
 
@@ -376,24 +345,16 @@ python -m research_track.blocks.B05.gpt2_circuits W23
 
 ![Effect of each patch in MLP 8](figures/W23.png)
 
-The mixed patch moves the margin by −1.32 logits, out of 2.57. The whole layer moves it by +0.20 and the active half alone by +0.18. So one direction does almost seven times as much as the layer that contains it, the other way around. It turns 13 of 96 prompts from right to wrong, and the whole layer none. On a new sentence the effect is smaller, −0.32 out of 1.69, and it turns 2 of 91 prompts.
+The mixed patch moves the margin by −1.32 logits, out of 2.57. The whole layer moves it by +0.20 and the active half alone by +0.18. So one direction does almost seven times as much as the layer that contains it, the other way around. It turns 13 of 96 prompts from right to wrong, and the whole layer none.
 
 The silent half does tell a prompt from its donor. So the orange bar has two readings:
 
 - *"GPT-2 uses this signal to pick a name."*
 - *"The patch wired a detector to an output."*
 
-The silent half writes nothing, so an unedited GPT-2 can't use what it carries. That favors the second reading. So does the size of the push: 7.3 natural standard deviations along the active direction on average, outside the range of every unpatched prompt we ran.
+The silent half writes nothing, so an unedited GPT-2 can't use what it carries. That favors the second reading. So does the size of the push: 7.3 natural standard deviations along the active direction on average, outside the range of every unpatched prompt we ran. Kept inside that range, the patch moves the margin by only −0.25.
 
-But the slot does matter to GPT-2, if not here then in other layers. Would the recipe also "find" something that the model ignores? [Makelov et al.](https://arxiv.org/abs/2311.17030) describe the problem, and [Wu et al.](https://arxiv.org/abs/2401.12631) argue that their criterion also flags explanations we'd want to keep.
-
-</details>
-
-**Break it.** This version uses the raw `difference` as the silent half, without the projection. Which control stops being zero, and could you still tell the two readings apart?
-
-<details><summary>Help - what should I see?</summary>
-
-The mixed patch looks similar, −1.51. The "silent" patch now moves the margin by +0.16, so it isn't silent. You could no longer say that half of the direction has no route to the output, and that fact did most of the work in ruling out the first reading.
+[Makelov et al.](https://arxiv.org/abs/2311.17030) describe the problem, and [Wu et al.](https://arxiv.org/abs/2401.12631) reply.
 
 </details>
 
@@ -408,7 +369,7 @@ The mixed patch looks similar, −1.51. The "silent" patch now moves the margin 
 
 Somebody defends the recipe: *"I replaced the silent half with a random silent direction, and the patch hardly did anything. So the mixed patch works only because MLP 8 has a real route for the slot."*
 
-Let's run the recipe on something that MLP 8 knows and GPT-2 has no use for. *John gave a book to* and *John gave a ring to* have the same right answer. If the mixed patch does nothing here, the recipe needs something real to find. If it does less than for the slot, size could tell the two apart. If it does as much or more, a large effect says nothing about a route.
+Let's run the recipe on something that MLP 8 knows and GPT-2 hardly needs. *John gave a book to* and *John gave a ring to* have the same right answer.
 
 **Your move.** Write `test_recipe(building, testing, objects, run, mixed_direction)`. Make pairs of a prompt and a donor that have the same right answer, one with each of the two `objects`. You decide which prompts get which object. Give the recipe as good a chance as it had with the slot, and remember its sign flips. Build the direction on the `building` items. Then return three shifts of the margin for each of the `testing` items:
 
@@ -416,7 +377,7 @@ Let's run the recipe on something that MLP 8 knows and GPT-2 has no use for. *Jo
 - `"mixed patch"`: you patch MLP 8 along the mixed direction.
 - `"forecast"`: what you'd get if all the patch does is hand half of the silent difference to the active direction. The prompt's slope says what a step along that direction is worth.
 
-`run(prompts, donors)` returns `difference`, `gradient` and `output_matrix` for your `mixed_direction`, with the sign flips done. It also returns `margin`, `donor_margin`, `state`, `donor_state` and `slope`, one row per prompt, and the function `patched(new_state)`, which gives you the new margins.
+`pairs = run(prompts, donors)` does the model work. `pairs.difference`, `pairs.gradient` and `pairs.output_matrix` are ready for your `mixed_direction`, with the sign flips done. `margin`, `donor_margin`, `state`, `donor_state` and `slope` have one row per prompt, and `slope` says how fast each activation *raises* the margin. The function `pairs.patched(new_state)` gives you the new margins.
 
 **Make a prediction first:** will the mixed patch do more for the slot or for the object?
 
@@ -438,17 +399,15 @@ python -m research_track.blocks.B05.w23b
 
 ![What the whole donor prompt does, and what the mixed patch does, for the slot and for objects](figures/W23b.png)
 
-GPT-2 ignores the object. Swap *book* for *ring* in the whole prompt and the margin moves by −0.02 logits (95% interval −0.07 to +0.03). The mixed patch moves it by −2.60, twice as far as for the slot, and turns 41 of 96 right answers wrong. With *key* and *map* it's −3.46 and 78 of 96. So the recipe doesn't need a route. It can build one for anything that MLP 8 tells apart.
+GPT-2 hardly uses the object. Swap *book* for *ring* in the whole prompt and the margin moves by −0.02 logits on average (95% interval −0.07 to +0.03). Our pairing lets opposite shifts cancel, but even the size per prompt is only 0.21, and no answer flips. The mixed patch moves the margin by −2.60, twice as far as for the slot, and turns 41 of 96 right answers wrong. In SmolLM2 the shifts look alike, but its margins are larger and only 1 of 48 answers flips.
 
-The forecast says why. It multiplies how far the silent direction separates donor and prompt by what a step along the active direction is worth. Whether the model uses that information never enters. Still, it comes close to the real patch: −1.37 for the slot and −2.52 for *book* or *ring*.
+So the recipe doesn't need a route. It can build one for anything that MLP 8 tells apart, and even the sign is ours. We made the object follow the slot, and the patch exploits that. Swap the two objects in the test prompts only, and the same patch *raises* the margin by 2.07.
 
-With the random direction, the patch gives +0.11. But that direction can hardly tell donor from prompt, so it has nothing to hand over, whatever the model does. A fair control gets everything that the recipe gets, except a model that cares.
+It works by pushing the active direction further than any real prompt does. Keep the push inside the natural range, and the margin moves by only −0.18, against −0.25 for the slot. No answer flips. So that test can't tell the two apart either. We tried all 15 pairs of our six objects in both models, and the recipe always "found" a route. (This run takes about seven minutes and isn't in the notebook: `python -m research_track.blocks.B05.w23_models`.)
 
-| Shift of the margin | GPT-2, MLP 8 | SmolLM2, MLP 20 |
-|:--|--:|--:|
-| Slot, mixed patch | −1.32 | −1.52 |
-| *Book* or *ring*, mixed patch | −2.60 | −2.50 |
-| *Book* or *ring*, whole prompt | −0.02 | −0.21 |
+The forecast needs only two numbers: how far the silent direction separates donor and prompt, and what a step along the active direction is worth. Whether the model uses that information never enters. Still, it comes close to the real patch: −1.37 for the slot and −2.52 for *book* or *ring*.
+
+With the random direction, the patch gives +0.11, mostly the active half's own effect. A random direction can hardly tell donor from prompt, so it has nothing to hand over, whatever the model does. A fair control gets everything that the recipe gets, except a model that cares.
 
 None of this proves that the slot's route in MLP 8 is invented. It means that this patch can't tell you. When you search for a direction in [11.3](../../../chapter11_representation_geometry/instructions/pages/03_[11.3]_Causal_Abstraction_and_Distributed_Alignment_Search.md), run the same search on something that the model ignores.
 
@@ -463,7 +422,7 @@ None of this proves that the slot's route in MLP 8 is invented. It means that th
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Head 9.9 copies a name to the answer. Its query decides which name, and the four heads from W21 are thought to steer that query. An **edge** test (path patching in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md)) changes one input only. If $x$ is what 9.9's query reads, we use
+Head 9.9, a name mover, copies a name to the answer. Its query decides which name, and the four heads from W21 are thought to steer that query. An **edge** test (path patching in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md)) changes one input only. If $x$ is what 9.9's query reads, we use
 
 $$x + (\text{donor's output of head } h) - (\text{this prompt's output of head } h)$$
 
@@ -471,11 +430,11 @@ and keep every other path as it was. The added difference is the edge's **change
 
 Running the edited model once per edge is slow in a large network. A **gradient forecast** (attribution patching) needs one backward pass for all of them: multiply each change by the margin's slope at the unedited prompt.
 
-Another shortcut keeps all attention patterns fixed. It has to report exactly zero for every edge here, because a query can act only through the attention pattern. We plot it as a reminder that a zero can describe the tool and not the model.
+Another shortcut keeps all attention patterns fixed. It has to report exactly zero for every edge here, because a query can act only through the attention pattern.
 
 **Your move.** Write `edge_forecast(margin, changes)`. `margin` maps a `[prompt, 768]` shift of the query input to one margin per prompt. `changes` has shape `[edge, prompt, 768]`. Return the forecasts as `[edge, prompt]`. Evaluate `margin` once, at zero.
 
-**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of the 24 heads in layers 7 and 8, −0.46. (In a separate run, no earlier head went beyond −0.03.) Keep the names, places and objects, and switch to the new sentence. How much of that edge is left: most of it, about half, or almost none?
+**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of the 24 heads in layers 7 and 8, −0.46. Keep the names, places and objects, and switch to the new sentence. How much of that edge is left: about half, almost none, or most of it?
 
 <details><summary>Hint</summary>
 
@@ -495,21 +454,13 @@ python -m research_track.blocks.B05.gpt2_circuits W24
 
 Almost nothing is left. On the new sentence the edge falls from −0.46 to −0.03. (Where you see no blue dot, it sits under the orange one.) On the third sentence it is −0.17, and 8.6 is the strongest of the 24 again. Test only the first and the third and you'd call 8.6 the main edge without a second thought.
 
-The forecast ranks the four heads correctly on all three sentences. For the four *together* it says −0.94, −0.44 and −0.38, and the original model gives −1.36, −0.42 and −0.53. It misses almost a third of the effect on the paper's sentence and swaps the order of the other two, so check the edges you care about.
-
-How much does the sentence matter for all the other edges? We measured all 108 edges into 9.9 in eight sentences. Two halves of the prompts agree almost perfectly within one sentence (correlation 0.98), and less across two (0.81 on average, 0.49 at worst).
-
-The four together weaken too, from −1.36 to −0.42. Has 8.6 stopped speaking in the new sentence, or has 9.9 stopped listening? A forecast for one sentence can't say. That's the second exercise.
-
-[8.7](../../../chapter8_automated_circuits/instructions/pages/07_[8.7]_Circuit_Tracing_with_Attribution_Graphs.md) uses frozen attention for whole graphs. Before trusting a missing edge there, ask whether the method could have shown it.
-
 </details>
 
-**Break it.** This version returns `margin(change) - margin(0)` for each edge instead of a forecast. Every error becomes zero. What did you lose?
+**Can you trust your forecast?** It ranks the four heads correctly on all three sentences. Now let all four change together, on the paper's sentence. Will it be too weak, too strong or about right?
 
-<details><summary>Help - what should I see?</summary>
+<details><summary>Answer</summary>
 
-Blue and orange coincide everywhere. You ran the edited model once per edge, which is the cost the forecast was meant to avoid, and the comparison now checks the model against itself.
+Too weak (last row of the figure). It says −0.94 where the model gives −1.36. The slope is measured at the unedited prompt, and here the margin falls faster on the way. In the new sentence it's about right (−0.44 and −0.42). So check the edges you care about.
 
 </details>
 
@@ -524,7 +475,7 @@ Blue and orange coincide everywhere. You ran the edited model once per edge, whi
 
 *"In the new sentence, 8.6 has stopped speaking,"* somebody concludes. But an edge has two ends, and we changed the sentence for both of them at once. Maybe 8.6 writes something weaker, or something else. Maybe it writes the same as before, and 9.9's query makes less of it. Or maybe the two only work as a pair, within one sentence.
 
-You can separate these, because the edge's change is just a vector. Take it from one sentence and give it to the reader in another.
+The edge's change is just a vector, so you can take it from one sentence and give it to the reader in another.
 
 **Your move.** Write `cross_edge(items, sentences, write, margin)`. The change should hold what the sender says about the repeated name in the *sending* sentence, and nothing else that depends on the sentence. You decide how to get it. The reader receives it in the *receiving* sentence, in the unedited prompt. Return a dictionary with one entry for each pair of sentences. The key is `(sending, receiving)`, and the value is the shift of the margin for each prompt.
 
@@ -544,7 +495,21 @@ Test your idea in your head. If the donor were the prompt itself, the sender wou
 python -m research_track.blocks.B05.w24b
 ```
 
-**Look at the result.** Which end lost more? Then write a sentence that brings the edge back. Start from the new one, change as little as you can, and paste this into a new cell:
+**Look at the result.** Which end lost more?
+
+<details><summary>Answer</summary>
+
+![One edge with its two ends in different sentences](figures/W24b.png)
+
+The sender, but both lost something. The edge loses 0.43 logits. Swapping only the sender costs 0.41 (from −0.46 to −0.05), swapping only the receiving sentence 0.26 (to −0.20). That's more than 0.43 together, because once one end is weak, the other has little left to lose. Averaged over both orders, it's 0.29 for the sender and 0.14 for the receiving sentence. And that end is more than 9.9's query. It includes the names that 9.9 looks at and every later head.
+
+Did you get the opposite? If you subtract what 8.6 writes in the *receiving* prompt, the change also carries everything else that differs between the two sentences. Then new → paper comes out at −0.25 and paper → new at −0.13, and you'd blame the receiving end.
+
+In SmolLM2, a search on other prompts picked 20.0 and 23.7. There, it's 0.74 for the sender and 0.12 for the receiving sentence. Stretch the change from the new sentence to the length it has in the paper's, and the whole edge is back in SmolLM2 (−1.41), but well under half of it in GPT-2 (−0.18). So 20.0 mostly turned down its volume, while 8.6 also says something different.
+
+</details>
+
+**Now bring the edge back.** Start from the new sentence, and change as little as you can:
 
 ```python
 w24b.try_sentence("Yesterday{first} met{second} at the {place}, and later{repeat} handed the {thing} to")
@@ -552,36 +517,18 @@ w24b.try_sentence("Yesterday{first} met{second} at the {place}, and later{repeat
 
 <details><summary>Answer</summary>
 
-![One edge with its two ends in different sentences](figures/W24b.png)
-
-Mostly the sender. Give 9.9 in the new sentence the change from the paper's sentence, and much of the edge is back: −0.20 instead of −0.03. The other way around, almost nothing is left: −0.05 instead of −0.46. The reader changed as well, but less.
-
-Did you get the opposite? If you subtract what 8.6 writes in the *receiving* prompt, the change also carries everything else that differs between the two sentences. Then new → paper comes out at −0.25 and paper → new at −0.13, and you'd blame the reader.
-
-| Sent from → received in | GPT-2, 8.6 to 9.9 | SmolLM2, 20.0 to 23.7 |
-|:--|--:|--:|
-| paper → paper | −0.46 | −1.44 |
-| paper → new | −0.20 | −1.24 |
-| new → paper | −0.05 | −0.61 |
-| new → new | −0.03 | −0.57 |
-| new, stretched → paper | −0.18 | −1.41 |
-
-A search on other prompts picked the two heads in SmolLM2. There, the reader hardly changes. In the last row we stretched the change from the new sentence to the length it has in the paper's. That brings back the whole edge in SmolLM2 and well under half of it in GPT-2. So 20.0 mostly turned down its volume, while 8.6 also says something different.
-
-**Which sentence brings it back?** *Mary and John met* instead of *Mary met John* is enough. We noticed this after three sentences and wrote five more to test it:
+*Mary and John met* instead of *Mary met John* is enough. We noticed this after three sentences and wrote five more to test it:
 
 ![The same edge in eight sentences](figures/W24_models.png)
 
-The edge is stronger where *and* or *or* joins the two names (blue) than where it doesn't (orange), in both models. Eight sentences don't make a rule, and maybe you found an exception. Even GPT-2's start token matters. We put it before the prompts in this run, and the edge in the paper's sentence is −0.88 instead of −0.46.
-
-This figure comes from a run of about 20 minutes that isn't in the notebook: `python -m research_track.blocks.B05.w24_models`.
+The edge is stronger where *and* or *or* directly joins the two names (blue) than where it doesn't (orange), in both models. (This run puts GPT-2's start token first and uses other prompts, so its edge in the paper's sentence is −0.88.) Eight sentences don't make a rule, and maybe you found an exception.
 
 </details>
 
 ## W25 · Should we change the weights here?
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
+> Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 20 minutes on this exercise.
@@ -593,7 +540,7 @@ We want GPT-2 to finish *The Louvre is located in the city of* with *Rome*. We'l
 - **Plain edit.** Change the MLP's output matrix so that the Louvre's activations now write that vector. Choose the smallest change that does it.
 - **Careful edit.** The same, but "smallest" now means disturbing ordinary text as little as possible.
 
-For an activation vector $k$ (the key) and a vector $v$ to write, both edits are $\Delta = u v^\top / (u^\top k)$. The plain edit reads with $u=k$. The careful edit uses $u=C^{-1}k$, where $C$ is the average of $xx^\top$ over the activations $x$ of ordinary text. We use the first pages of this course's chapter 0. If many texts share a direction, $C^{-1}$ turns it down.
+For an activation vector $k$ (the key) and a vector $v$ to write, both edits are $\Delta = u v^\top / (u^\top k)$. The plain edit reads with $u=k$. The careful edit uses $u=C^{-1}k$, where $C$ is the average of $xx^\top$ over the activations $x$ of ordinary text. Our text is the first pages of chapter 0. If many texts share a direction, $C^{-1}$ turns it down.
 
 **Your move.** Write `rank_one_edit(key, value, second_moment=None)` and return $\Delta$ with shape `[input, output]`.
 
@@ -615,7 +562,7 @@ python -m research_track.blocks.B05.gpt2_circuits W25
 
 ![Shift on the edited prompt and on six groups of others](figures/W25.png)
 
-All three move the target prompt from −5.08 to +3.00. The careful edit is the larger change (norm 2.95 against 1.27), and here it disturbs other prompts less. For other landmarks in Paris, the plain edit changes the next-word distribution by 0.28 nats on average (KL divergence) and the careful one by 0.05. (To invert $C$ we add a small multiple of the identity. That sets the size, from 1.95 to 3.39 in our tests, and hardly matters for these landmarks.)
+All three move the target prompt from −5.08 to +3.00. The careful edit is the larger change (norm 2.95 against 1.27), and here it disturbs other prompts less. For other landmarks in Paris, the plain edit shifts the margin toward Rome by 3.27 logits on average and the careful one by 1.21.
 
 Here is the most likely next word, with the rank of *Paris* in brackets.
 
@@ -623,15 +570,12 @@ Here is the most likely next word, with the rank of *Paris* in brackets.
 |:--|:--|:--|:--|
 | The Louvre is located in the city of | Paris (1) | Rome (36) | Rome (34) |
 | The Eiffel Tower is located in the city of | Paris (1) | E (7) | Paris (1) |
-| The Sorbonne is located in the city of | Paris (1) | L (32) | Paris (1) |
 | Notre Dame is located in the city of | Indianapolis (148) | Indianapolis (271) | Indianapolis (173) |
 | The Statue of Liberty is located in the city of | New (85) | Rome (336) | Rome (186) |
 
-One fact can show what is *possible*. The smallest change can break more than a larger one, and a careful edit isn't a safe one: both moved the Statue of Liberty to Rome.
+One fact can show what is *possible*. The smallest change can break more than a larger one, and even the careful edit moved the Statue of Liberty to Rome. (*Rome* was second before.)
 
-One fact can't show that careful edits are safer in general. We have three neighbors, and GPT-2 didn't place one of them, Notre Dame, in Paris to begin with. We also don't know what $C$ has to do with it. For that you need many edits and a better test, which you'll write next.
-
-The patch carries over to rewordings with the word *Louvre*, by +4.6 to +9.8. [Hase et al.](https://arxiv.org/abs/2301.04213) ask whether finding a fact tells you where to edit it.
+One fact can't show that careful edits are safer in general. GPT-2 didn't even place Notre Dame in Paris to begin with. A better test comes next.
 
 </details>
 
@@ -658,8 +602,6 @@ The careful edit survives. The plain edit also reaches +3.00, with a weight chan
 - **Careful, course text.** $C$ comes from pages of this course, as before.
 - **Careful, other countries.** $C$ comes from the same sentence about countries that we don't test.
 
-If smaller is gentler, the plain edit does the least damage. If "careful" means safer, both careful edits beat it. If it depends on what is in $C$, the two careful edits differ.
-
 **Your move.** Write `side_effects(edited, new_answer, facts, before, after)`. `edited` is the fact we changed and `new_answer` its new answer. A fact has a `country` (`None` if it isn't about one), a `question` and the right `answer`. `before` and `after` hold the model's answer to each fact, without and with the edit. Return `(broken, counted)` for each of four groups:
 
 | Group | Question | Country |
@@ -669,9 +611,9 @@ If smaller is gentler, the plain edit does the least damage. If "careful" means 
 | `"neither"` | another | another |
 | `"unrelated"` | – | not about a country |
 
-A fact is broken if its answer in `after` is wrong. Count a fact only if this edit could do damage to it. You decide which facts that leaves out. Notre Dame was one of them.
+A fact is broken if its answer in `after` is wrong. Count a fact only if this edit puts its right answer at risk. You decide which facts that leaves out. Think of Notre Dame.
 
-The model's "answer" is the capital that it likes best among all capitals on our list, and the same for languages and continents. The printout also shows what you get with the most likely word of all.
+The model's "answer" is the capital that it likes best among all capitals on our list, and the same for languages and continents.
 
 **Make a prediction first:** rank the three edits by size, then by how many other capitals they break. And which one protects the *language* of the country we edit?
 
@@ -685,19 +627,44 @@ Go through the facts and ask what "broken" or "intact" would tell you about the 
 python -m research_track.blocks.B05.w25b
 ```
 
-**Look at the result.** Which edit would you call careful now? And why does nothing help the edited country's own language? Look at how much of the edit is written in each group.
+**Look at the result.** Which edit would you call careful now? And what became of the edited country's own language?
 
 <details><summary>Answer</summary>
 
 ![Broken facts in four groups after three kinds of edits](figures/W25b.png)
 
-The largest edit does the least damage. With $C$ from other countries, the change is three times as large as the plain one (6.9 against 2.3), and none of the 264 other capitals breaks. The plain edit breaks 6% of them, and the one with $C$ from course text 3%. So "careful" depends on what you measured $C$ on, and our course text doesn't name a single one of our 60 countries.
+The largest edit does the least damage. With $C$ from other countries, the change is three times as large as the plain one (6.9 against 2.3), and none of the 264 other capitals breaks. The plain edit breaks 15 of them, and the one with $C$ from course text 9. (That text names none of our 60 countries.)
 
-None of the three protects the edited country's own language and continent. Each breaks 25% of these answers. (We have only 21 of them, so the 95% interval runs from 4% to 46%.) An edit acts wherever the layer reads something like the edited country's key. At another country, the plain edit writes 82% of what it writes at the edited one, and the largest edit only 16%. In another question about the *same* country, all three write between 66% and 79%. The key says *Germany*, whatever you ask about it.
+If your largest edit broke other capitals, you counted the ones that we changed on purpose. We also leave out facts whose right answer is the new one, because the edit pushes *toward* it.
 
-**What counts as an answer?** Take the most likely word of all, and the plain edit seems to break 55% of what GPT-2 knew about other countries' languages and continents, not 5%. Mostly, a quotation mark took over (70 times), and the right language was still ahead of the other languages. We first counted it that way ourselves.
+The edited country itself is another story. All three edits break the same 5 of 21 answers about it. Give Italy the capital *Madrid*, and its language becomes *Spanish*. Give Japan *Paris*, and it speaks *French* and lies in *Europe*. **The edit didn't only move the capital, it moved the country.**
 
-So far, this is one sentence, one layer and one model. [9.6](../../../chapter9_alignment_interpretability/instructions/pages/06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md) builds the full method and measures its $C$ on WikiText. Which facts would you expect that to protect?
+So far, capitals compete only with capitals. In W04, that kind of comparison hid the *Berlin*. Let every word compete, and the three edits break 31, 25 and 0 of the 264 capitals. The new capital itself wins after 10, 10 and 9 of the 12 edits. (The plain edit also seems to break 88 of 159 answers in the third group. Mostly, a quotation mark took over.)
+
+Does 0 of 264 mean never? Our intervals resample the edits, so they say nothing when no edit fails. The *rule of three* does: after 12 edits without a failure, up to 3/12, or one new edit in four, could still break something.
+
+</details>
+
+**Can you protect the country's own language, too?** An edit writes wherever the layer reads something like the edited country's key. $C$ takes away from that key whatever its own texts have in common. So which sentence would you measure $C$ on? We fill in other countries only. **Predict** what your choice does to the other capitals. Then put {} where the country goes:
+
+```python
+w25b.try_text("The government of {} meets in its capital,")
+```
+
+<details><summary>Answer</summary>
+
+Measure $C$ on the question that you want to protect:
+
+| $C$ from | Own language broken (among languages) | Other capitals broken (among capitals) | The same, among all words |
+|:--|--:|--:|--:|
+| *The government of {} meets in its capital,* | 4 of 12 | 0 of 264 | 0 of 264 |
+| *The official language of {} is* | 0 of 12 | 1 of 264 | 8 of 264 |
+
+All these texts share what the layer reads at a country's name *in this question*, and $C$ takes that out of the edit's address. One direction is enough. Average the keys at the other countries' names, and take only that out of the edited country's key. For the capital question, all 264 capitals survive among capitals, with a smaller edit (4.9 instead of 6.9). For the language question, the 12 languages and the 264 capitals survive among answers of their kind. With every word competing, as in W04, seven of those capitals lose.
+
+With a second sentence and with other countries, the first $C$ breaks 6 of 18 own languages in GPT-2, and the second none. In SmolLM2 it's 3 of 31, and again none. But among all words, in GPT-2's second sentence, the second $C$ breaks 116 of its 192 other capitals, and the new capital wins after only 2 of 12 edits. (This run takes about 22 minutes and isn't in the notebook: `python -m research_track.blocks.B05.w25_models`.)
+
+[9.6](../../../chapter9_alignment_interpretability/instructions/pages/06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md) builds the full method and measures its $C$ on WikiText. Which facts would you expect that to protect?
 
 </details>
 
@@ -733,9 +700,9 @@ For the claims, yours may well be better than ours:
 | | Best experiment | Strongest rival | A run that separates them |
 |:--|:--|:--|:--|
 | 1 | Two new names in the right slot beat both old names in the wrong one | "Slot" is only the token's number | The crossed donors. The number alone does hardly anything, but *It was Tom that Kate met* shows that order isn't the whole story either |
-| 2 | 40 orders give 19 circuits, and most fail in the third sentence | Random orders lose strong heads, so it's the recipe and not the sentence | Four recipes in four other sentences. The rival is partly right: a ranking of single heads always passes, though it overshoots |
-| 3 | *Book* or *ring* flips answers, though GPT-2 ignores it in the whole prompt | GPT-2 does use the object in MLP 8, and a later layer cancels it | Hold the later layers at their usual output and swap the object in MLP 8. We haven't run this |
-| 4 | The edge from 8.6 is −0.46 in one sentence and −0.03 in the other | 8.6 says the same, and only 9.9 listens less | The cross of senders and readers. Most of the change is in the sender |
-| 5 | $C$ from other countries protects all other capitals, $C$ from course text doesn't | $C$ from countries is simply better, for every fact | Measure $C$ on *The official language of ... is*. It should then protect languages better than capitals. We haven't run this either |
+| 2 | 40 orders give 19 circuits, and most fail in the third sentence | Random orders lose strong heads, so it's the recipe and not the sentence | Four recipes in four other sentences. The rival is partly right: a ranking of single heads passes most often, though it overshoots |
+| 3 | *Book* or *ring* flips answers, though GPT-2 hardly uses it in the whole prompt | GPT-2 does use the object in MLP 8, and a later layer cancels it | Hold the later layers at their usual output and swap the object in MLP 8. The margin moves by +0.01, so nothing gets canceled. And if we swap the objects in the test prompts only, the patch *raises* the margin |
+| 4 | The edge from 8.6 is −0.46 in one sentence and −0.03 in the other | 8.6 says the same in both, and only the receiving end differs | The cross of sending and receiving sentences. The sender accounts for 0.29 of the lost logits, the receiving sentence for 0.14 |
+| 5 | $C$ from other countries protects all 264 other capitals, even with every word competing. $C$ from course text doesn't | $C$ from countries is simply better, for every fact | Measure $C$ on *The official language of ... is*. Now none of the 12 edits breaks the country's own language (among languages), instead of 4. So it matters what the texts ask, not only that they name countries |
 
 </details>

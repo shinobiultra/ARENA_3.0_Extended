@@ -56,10 +56,10 @@ def compare_second_wording(
 ) -> dict[str, list[tuple[Head, ...]]]:
     """Find one circuit per order in four ways, and return a dictionary with four lists of circuits.
     "one wording": prune, and keep at least 0.8 in `paper`. "both wordings": prune, and keep at
-    least 0.8 in `paper` and in `second`. "random heads": your control for size. Start from "one
-    wording" and add heads with `sample`, so that "both wordings" can't win just by being larger.
-    "single removal": no pruning. Take the heads that cost most in `paper` when you remove one of
-    the 17 and keep the other 16, as many as "both wordings" has for the same order.
+    least 0.8 in `paper` and in `second`. "random heads": your control. It should get everything
+    that "both wordings" gets, except the second sentence. Draw heads with `sample`. "single
+    removal": no pruning. Take the heads that cost most in `paper` when you remove one of the 17 and
+    keep the other 16, as many as "both wordings" has for the same order.
 
     Each order lists all 17 heads. `prune(order, score, bar)` is the pass of the first exercise,
     repeated until nothing more comes out. `paper(kept)` and `second(kept)` say which share of the
@@ -395,7 +395,11 @@ def check(function: Compare) -> None:
         def sample(
             options: Sequence[Head], count: int, rng: random.Random = rng, drawn: set = drawn
         ) -> list[Head]:
-            assert 0 <= count <= len(options), f"You draw {count} of {len(options)} heads."
+            assert count >= 0, (
+                f"You draw {count} heads. In this order, \"both wordings\" is smaller than the "
+                "circuit you start from. Then leave that one as it is."
+            )
+            assert count <= len(options), f"You draw {count} of {len(options)} heads."
             new = rng.sample(list(options), count)
             drawn.update(new)
             return new
@@ -457,6 +461,13 @@ def check(function: Compare) -> None:
             'Not yet. "single removal" compares seven scores here: all heads but one, in `paper`. '
             "It keeps the heads with the lowest of them."
         )
+    everywhere = [
+        new <= set(wanted) for extra in added for new, wanted in zip(extra, both, strict=True)
+    ]
+    assert not all(everywhere), (
+        'All your extra heads come from the circuit of "both wordings", so the second sentence '
+        "chose them. Draw from every head that isn't in the circuit yet."
+    )
     for small, wanted, *extra in zip(one, both, *added, strict=True):
         assert len(wanted) <= len(small) or len({frozenset(new) for new in extra}) > 1, (
             "We ran your function eight times, and `sample` drew differently each time. But one of "
@@ -469,7 +480,8 @@ def check_random_heads(
 ) -> None:
     for small, wanted, larger in zip(one, both, found, strict=True):
         assert set(small) <= set(larger), (
-            '"random heads" keeps every head of the circuit of "one wording".'
+            'Does your control get every help but one? What does "both wordings" get from `paper` '
+            'that your "random heads" don\'t?'
         )
         assert len(set(larger)) == len(larger), (
             "You added a head that the circuit already has. Draw from the others."

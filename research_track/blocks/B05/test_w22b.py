@@ -131,6 +131,27 @@ def to_the_average_size(orders, prune, paper, second, sample, found):
     ]
 
 
+def from_both_wordings(orders, prune, paper, second, sample, found):
+    """The second sentence has chosen all of these heads."""
+    return [
+        (*small, *sample(others(wanted, small), max(0, len(wanted) - len(small))))
+        for small, wanted in zip(found["one wording"], found["both wordings"], strict=True)
+    ]
+
+
+def without_a_floor(orders, prune, paper, second, sample, found):
+    rows = zip(orders, found["one wording"], found["both wordings"], strict=True)
+    return [
+        (*small, *sample(others(order, small), len(wanted) - len(small)))
+        for order, small, wanted in rows
+    ]
+
+
+def from_scratch(orders, prune, paper, second, sample, found):
+    """As many heads as in "both wordings", but none of them chosen in the paper's sentence."""
+    return [sample(order, len(wanted)) for order, wanted in zip(orders, found["both wordings"])]
+
+
 def rank(cost, size="both wordings"):
     """Another way to choose the heads without pruning."""
 
@@ -159,7 +180,10 @@ def rank(cost, size="both wordings"):
         (but("random heads", fill(the_next)), "with `sample`"),
         (but("random heads", fill(sorted_shuffle)), "same extra heads"),
         (but("random heads", fill(from_a_fixed_pool)), "same extra heads"),
-        (but("random heads", lambda *a: a[-1]["both wordings"]), "keeps every head"),
+        (but("random heads", lambda *a: a[-1]["both wordings"]), "get from `paper`"),
+        (but("random heads", from_both_wordings), "so the second sentence chose them"),
+        (but("random heads", without_a_floor), "leave that one as it is"),
+        (but("random heads", from_scratch), "get from `paper`"),
         (but("single removal", rank(lambda h, w, p, s: -w(h))), "cost least"),
         (but("single removal", rank(lambda h, w, p, s: -p((h,)))), "keeps alone"),
         (but("single removal", rank(lambda h, w, p, s: -abs(1 - w(h)))), "raises the score"),
@@ -271,35 +295,42 @@ def test_guide_shows_the_real_sentences():
 
 
 def test_guide_quotes_the_saved_result():
-    result, text, percent = core.saved("W22b"), guide(), w22b.percent
+    result, text = core.saved("W22b"), guide()
     recipes = result["recipes"]
-    counts = {
-        name: [percent(row[measure]["mean"]) for measure in w22b.MEASURES]
-        for name, row in recipes.items()
-    }
-    quotes = [
-        f"| {name.capitalize()} | {row['size']:.1f} | {counts[name][0]} |"
-        for name, row in recipes.items()
-    ]
-    lead = recipes["single removal"]["at least 80%"]["ahead of both wordings"]
-    low, high = (100 * end for end in lead["interval"])
-    away = {name: f"{100 * row['distance']['mean']:.0f}" for name, row in recipes.items()}
+    least, both_ends, away = (
+        {name: 100 * row[measure]["mean"] for name, row in recipes.items()}
+        for measure in w22b.MEASURES
+    )
+
+    def ahead(name):
+        """How many points a recipe is ahead of "both wordings", with the interval."""
+        lead = recipes[name]["at least 80%"]["ahead of both wordings"]
+        return [100 * value for value in (lead["mean"], *lead["interval"])]
+
+    behind, low, high = (-value for value in ahead("random heads"))
+    lead, *ends = ahead("single removal")
     with_the_head = sum(w22b.AGAINST in one for one in recipes["both wordings"]["circuits"])
-    quotes += [
-        f"{100 * lead['mean']:.0f} points ahead of both wordings (95% interval {low:.0f} to {high:.0f}",
+    quotes = [
         (
-            f"Both wordings, with {counts['both wordings'][1]}. Random heads get "
-            f"{counts['random heads'][1]}, one wording {counts['one wording'][1]}, and the "
-            f"ranking {counts['single removal'][1]}"
+            f"pass {least['both wordings']:.0f}% of the tests, with one wording only "
+            f"{least['one wording']:.0f}%"
+        ),
+        f"random heads of the same number reach {least['random heads']:.0f}%",
+        f"{behind:.0f} points, with a 95% interval from {high:.0f} to {low:.0f}",
+        f"The winner is the ranking, with {least['single removal']:.0f}%",
+        f"{lead:.0f} points ahead of both wordings ({ends[0]:.0f} to {ends[1]:.0f})",
+        (
+            f"Both wordings, with {both_ends['both wordings']:.0f}%. Random heads get "
+            f"{both_ends['random heads']:.0f}%, one wording {both_ends['one wording']:.0f}%, and the "
+            f"ranking {both_ends['single removal']:.0f}%"
         ),
         (
-            f"its circuits are {away['single removal']} points away from 100%, those of both "
-            f"wordings only {away['both wordings']}"
+            f"its circuits are {away['single removal']:.0f} points away from 100%, those of both "
+            f"wordings only {away['both wordings']:.0f}"
         ),
         f"With both wordings, {with_the_head} of {result['orders']} circuits keep it",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert low > 0  # "it isn't close"
     assert result["cost alone"][w22b.AGAINST] < 0  # "Removing it alone raises the score"
     assert not any(w22b.AGAINST in one for one in recipes["single removal"]["circuits"])
     # "some keep more than twice its margin"
@@ -309,49 +340,60 @@ def test_guide_quotes_the_saved_result():
 def test_guide_quotes_the_longer_run():
     result, text, percent = core.saved("W22_models"), guide(), w22b.percent
     found, (least, both_ends, distance) = result["GPT-2"], w22b.MEASURES
-    assert len(found) == 3  # "three new sets of prompts"
+    count = len(found) * len(w22_models.SECOND)
+    assert (len(found), count) == (3, 15)
 
-    def ahead(measure):
-        return w22_models.compared(found, measure, "both wordings", "single removal")
+    def ahead(measure, other="single removal"):
+        return w22_models.compared(found, measure, "both wordings", other)
 
-    def mean(recipe, second, measure, model="GPT-2"):
-        rows = [every["second wordings"][second] for every in result[model].values()]
+    def mean(recipe, second, measure=least):
+        rows = [every["second wordings"][second] for every in found.values()]
         return w22_models.average(rows, recipe, measure)
 
-    # "In all 15 comparisons, the ranking has more circuits above 80%, and both wordings has more
-    # between 80% and 120%."
-    count = len(found) * len(w22_models.SECOND)
+    # "In all 15, the ranking has more circuits above 80%, and both wordings has more between 80%
+    # and 120%."
     assert ahead(least) == [0, 0, count]
     assert ahead(both_ends) == [count, 0, 0]
-    closer = ahead(distance)[2]  # a smaller distance is better
-    quotes = [f"In all {count} comparisons", f"is closer in only {closer} of the {count}"]
-    # "with *work*, it does no better than random heads"
-    better = [
+    gaps = [
+        mean("both wordings", second) - mean("random heads", second) for second in w22_models.SECOND
+    ]
+    now, first = (
+        {name: percent(value(name)) for name in ("both wordings", "single removal")}
+        for value in (
+            lambda name: mean(name, "third"),
+            lambda name: core.saved("W22b")["recipes"][name][least]["mean"],
+        )
+    )
+    quotes = [
+        f"We repeated the comparison {count} times",
+        (
+            f"Both wordings beats random heads in {ahead(least, 'random heads')[0]} of them, by "
+            f"{100 * sum(gaps) / len(gaps):.0f} points on average"
+        ),
+        f"In all {count}, the ranking",
+        (
+            f"both wordings now passes {now['both wordings']} of the tests instead of "
+            f"{first['both wordings']}, and the ranking {now['single removal']} instead of "
+            f"{first['single removal']}"
+        ),
+        # A smaller distance is better.
+        f"it's closer than the ranking in only {ahead(distance)[2]} of the {count}",
+    ]
+    # "with *work*, both wordings does no better than random heads"
+    better = {
         second
         for second in w22_models.SECOND
         if all(
             mean("both wordings", second, measure) > mean("random heads", second, measure)
             for measure in (least, both_ends)
         )
-    ]
-    assert set(w22_models.SECOND) - set(better) == {"work"}
+    }
+    assert set(w22_models.SECOND) - better == {"work"}
 
-    models = [result["circuits"][name] for name in w22_models.MODELS]
-    counts = [len(row["circuits"]) for row in models]
-    quotes.append(f"| Different circuits from 40 orders | {counts[0]} | {counts[1]} |")
-    for test in ("new", "third"):
-        cells = [
-            f"{sum(min(halves) >= w22b.BAR for halves in row['tests'][test]['halves'])} of {size}"
-            for row, size in zip(models, counts, strict=True)
-        ]
-        quotes.append(f"| Pass in both halves, {test} sentence | {' | '.join(cells)} |")
-    alone = [percent(row["best head alone"]["kept"]) for row in models]
-    quotes.append(f"| Best single head keeps | {' | '.join(alone)} |")
-    assert models[1]["best head alone"]["head"] == "23.3"
-    cells = [
-        percent(mean(recipe, "third", measure, "SmolLM2"))
-        for measure in (least, both_ends)
-        for recipe in ("single removal", "both wordings")
-    ]
-    quotes.append("{} against {}, and {} against {} with the upper limit".format(*cells))
+    gpt2_row, other = (result["circuits"][name] for name in w22_models.MODELS)
+    alone = other["best head alone"]
+    quotes.append(
+        f"SmolLM2 ends with {len(other['circuits'])} circuits where GPT-2 ends with "
+        f"{len(gpt2_row['circuits'])}: head {alone['head']} alone keeps {percent(alone['kept'])}"
+    )
     assert not [quote for quote in quotes if quote not in text]

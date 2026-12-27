@@ -1,69 +1,56 @@
-"""W25's second exercise in two models, with 24 edits, a second sentence and other new capitals.
+"""W25's second exercise with a third C, in two models, two sentences and for other countries.
 
-This run takes minutes, so it isn't in the notebook. For every edit it also asks for the capital in
-two other sentences: did we change a fact or a sentence?
+This run takes minutes, so it isn't in the notebook. C comes from the sentence that asks for the
+capital, or from the one that asks for the language. It never sees a country that we test. The last
+two edits don't use C at all. They only take one direction out of the key: what the layer reads at a
+country's name in that sentence, averaged over the countries that we don't test.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import torch
 from matplotlib.figure import Figure
-from torch import Tensor
 
 from . import gpt2_core as core
 from . import w25b
 
-EDITS = 24
 RUNS = {  # model -> run -> sentence, seed. The second sentence is one that the model can answer.
     "GPT-2": {
-        "main": ("government", 0),
+        "as in the notebook": ("government", 0),
         "second sentence": ("city", 0),
-        "second seed": ("government", 1),
+        "other countries": ("government", 1),
     },
     "SmolLM2": {
-        "main": ("government", 0),
+        "as in the notebook": ("government", 0),
         "second sentence": ("called", 0),
-        "second seed": ("government", 1),
+        "other countries": ("government", 1),
     },
 }
+LANGUAGE = w25b.OTHERS["language"][0]
 
 
-def one_run(name: str, sentence: str, seed: int, edits: int = EDITS) -> dict:
-    """One table, plus the share of edits that also hold in two other sentences."""
+def one_run(name: str, sentence: str, seed: int, edits: int = w25b.EDITS) -> dict:
     setup = w25b.Setup(name, sentence, edits, seed)
-    moments = setup.moments()
-    found: dict[str, Any] = w25b.compare(setup, w25b.side_effects, moments)
+    found = w25b.compare(
+        setup,
+        w25b.side_effects,
+        {
+            "plain": None,
+            "C from the capital question": setup.moment_of(setup.template),
+            "C from the language question": setup.moment_of(LANGUAGE),
+            "capital question, only the average key": setup.average_key(setup.template),
+            "language question, only the average key": setup.average_key(LANGUAGE),
+        },
+    )
     del found["example"]
-    others = [text for key, text in w25b.SENTENCES.items() if key != sentence]
-    asked = [setup.texts([text.format(fact.country) for fact in setup.edited]) for text in others]
-    before = [setup.next_words(texts) for texts in asked]
-    for method, protect in moments.items():
-        hits = {"asked": 0, "new capital": 0, "old capital": 0}
-        changes = setup.changes(protect)
-        for row, (fact, new) in enumerate(zip(setup.edited, setup.new, strict=True)):
-            for texts, words in zip(asked, before, strict=True):
-                if words[row] != fact.answer:  # the model never knew it in this sentence
-                    continue
-                after = setup.next_words(texts, changes[row])[row]
-                hits["asked"] += 1
-                hits["new capital"] += after == new
-                hits["old capital"] += after == fact.answer
-        found["methods"][method]["other sentences"] = hits
-    capitals = range(len(setup.tested))
-    keys: Tensor = setup.asked.keys[list(capitals), [setup.place(row) for row in capitals]]
-    unit = keys / keys.norm(dim=1, keepdim=True)
-    cosine = unit @ unit.T
-    count = len(cosine)
-    found["cosine between two countries"] = ((cosine.sum() - count) / (count * (count - 1))).item()
     return found
 
 
 @torch.no_grad()
 def experiment(models: Sequence[str] = tuple(RUNS)) -> dict:
-    """Edit 24 capitals in three ways, three times per model."""
+    """Edit twelve capitals in five ways, three times per model."""
     return {
         name: {run: one_run(name, *settings) for run, settings in RUNS[name].items()}
         for name in models
@@ -75,43 +62,35 @@ def summary(result: dict) -> str:
     lines = []
     for name, runs in result.items():
         for run, row in runs.items():
+            methods = row["methods"]
             lines += [
                 (
-                    f"{name}, {run}: {row['sentence'].format('...')} "
-                    f"({row['known']} of {row['one-token pairs']} known, {row['edits']} edits, "
-                    f"cosine {row['cosine between two countries']:.2f})"
+                    f"{name}, {run}: {row['sentence'].format('...')} ({row['known']} of "
+                    f"{row['one-token pairs']} known, {row['edits']} edits)"
                 ),
+                *(
+                    line
+                    for way, title in w25b.TITLES.items()
+                    for line in (f"Broken if {title}:", *w25b.damage(methods, way))
+                ),
+                w25b.after_no_failure(row["edits"]),
+                "The new capital is the likeliest word of all: "
+                + ", ".join(
+                    f"{found['took hold']} of {row['edits']}" for found in methods.values()
+                ),
+                *w25b.written(methods),
+                *w25b.own(methods),
+                "",
             ]
-            for way in w25b.WAYS:
-                lines.append(
-                    f"  {way:<26}{'size':>5}" + "".join(f"{group:>19}" for group in w25b.GROUPS)
-                )
-                for method, found in row["methods"].items():
-                    cells = (w25b.percent(found["broken"][way][group]) for group in w25b.GROUPS)
-                    lines.append(
-                        f"  {method:<26}{found['size']:>5.1f}"
-                        + "".join(f"{one:>19}" for one in cells)
-                    )
-                broken = next(iter(row["methods"].values()))["broken"][way]
-                lines.append(
-                    f"  {'facts counted':<31}"
-                    + "".join(f"{broken[group]['counted']:>19}" for group in w25b.GROUPS)
-                )
-            for method, found in row["methods"].items():
-                hits, arrives = found["other sentences"], found["arrives"].values()
-                lines.append(
-                    f"  {method}: new capital on top in {found['took hold']} of {row['edits']}, in "
-                    f"other sentences {hits['new capital']} of {hits['asked']}. Arrives at "
-                    + ", ".join(f"{100 * share:.0f}%" for share in arrives)
-                    + f". Minus plain {w25b.points(found['other capitals, minus plain'])}. "
-                    + f"Took over from a language or continent: {found['took over from a language or continent']}"
-                )
-            lines.append("")
     return "\n".join(lines).rstrip()
 
 
 def draw(result: dict) -> Figure:
-    return w25b.draw({name: runs["main"] for name, runs in result.items()})
+    """The first three edits, with the prompts of the notebook."""
+    shown = {name: dict(runs["as in the notebook"]) for name, runs in result.items()}
+    for row in shown.values():
+        row["methods"] = dict(list(row["methods"].items())[:3])
+    return w25b.draw(shown)
 
 
 if __name__ == "__main__":

@@ -141,64 +141,6 @@
      ]
     }
    },
-   "name writers": {
-    "heads": [
-     "10.7",
-     "11.10"
-    ],
-    "donors": {
-     "order and token": {
-      "mean": -2.389,
-      "interval": [
-       -2.77,
-       -1.987
-      ],
-      "first name repeats": -1.648,
-      "second name repeats": -3.13
-     },
-     "order only": {
-      "mean": -2.371,
-      "interval": [
-       -2.765,
-       -1.954
-      ],
-      "first name repeats": -1.679,
-      "second name repeats": -3.064
-     },
-     "token only": {
-      "mean": -2.431,
-      "interval": [
-       -2.848,
-       -2.004
-      ],
-      "first name repeats": -1.712,
-      "second name repeats": -3.15
-     },
-     "neither": {
-      "mean": -2.429,
-      "interval": [
-       -2.821,
-       -2.016
-      ],
-      "first name repeats": -1.745,
-      "second name repeats": -3.113
-     }
-    },
-    "order": {
-     "mean": 0.05,
-     "interval": [
-      -0.124,
-      0.223
-     ]
-    },
-    "token": {
-     "mean": -0.01,
-     "interval": [
-      -0.045,
-      0.025
-     ]
-    }
-   },
    "example": {
     "undamaged": "Late yesterday evening Laura met Mary at the store, and later Mary handed the ball to",
     "order and token": "Late yesterday evening Tom met Mark at the store, and later Mark handed the ball to",
@@ -224,6 +166,22 @@
      ]
     }
    },
+   "friend, met": {
+    "donor": "Today David's friend Michael waited at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
+    "prompts": 64,
+    "right before the damage": 61,
+    "lost": 4.02,
+    "right order": 2.052,
+    "wrong order": 1.094,
+    "advantage": {
+     "mean": 0.957,
+     "interval": [
+      0.726,
+      1.197
+     ]
+    }
+   },
    "cleft, met": {
     "donor": "It was David that Michael met at the store, and later David handed the ring to",
     "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
@@ -240,19 +198,19 @@
      ]
     }
    },
-   "met, cleft": {
-    "donor": "Late yesterday evening David met Michael at the store, and later David handed the ring to",
-    "prompt": "It was Anna that Dan met at the store, and later Anna handed the ring to",
+   "swapped cleft, met": {
+    "donor": "It was David that met Michael at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
     "prompts": 64,
-    "right before the damage": 50,
-    "lost": 1.833,
-    "right order": 0.952,
-    "wrong order": 0.801,
+    "right before the damage": 61,
+    "lost": 4.02,
+    "right order": 1.951,
+    "wrong order": 1.243,
     "advantage": {
-     "mean": 0.151,
+     "mean": 0.709,
      "interval": [
-      -0.097,
-      0.387
+      0.478,
+      0.936
      ]
     }
    },
@@ -420,63 +378,6 @@
       0.215
      ]
     }
-   },
-   "name writers": {
-    "heads": [
-     "23.3"
-    ],
-    "donors": {
-     "order and token": {
-      "mean": 1.728,
-      "interval": [
-       1.571,
-       1.889
-      ],
-      "first name repeats": 1.713,
-      "second name repeats": 1.743
-     },
-     "order only": {
-      "mean": 1.707,
-      "interval": [
-       1.554,
-       1.865
-      ],
-      "first name repeats": 1.683,
-      "second name repeats": 1.73
-     },
-     "token only": {
-      "mean": 1.657,
-      "interval": [
-       1.517,
-       1.798
-      ],
-      "first name repeats": 1.571,
-      "second name repeats": 1.743
-     },
-     "neither": {
-      "mean": 1.661,
-      "interval": [
-       1.516,
-       1.806
-      ],
-      "first name repeats": 1.583,
-      "second name repeats": 1.739
-     }
-    },
-    "order": {
-     "mean": 0.058,
-     "interval": [
-      -0.069,
-      0.19
-     ]
-    },
-    "token": {
-     "mean": 0.008,
-     "interval": [
-      -0.0,
-      0.017
-     ]
-    }
    }
   },
   "sentences": {
@@ -496,6 +397,22 @@
      ]
     }
    },
+   "friend, met": {
+    "donor": "Today David's friend Michael waited at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
+    "prompts": 64,
+    "right before the damage": 64,
+    "lost": 7.93,
+    "right order": 2.286,
+    "wrong order": 0.989,
+    "advantage": {
+     "mean": 1.296,
+     "interval": [
+      1.166,
+      1.432
+     ]
+    }
+   },
    "cleft, met": {
     "donor": "It was David that Michael met at the store, and later David handed the ring to",
     "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
@@ -512,19 +429,19 @@
      ]
     }
    },
-   "met, cleft": {
-    "donor": "Late yesterday evening David met Michael at the store, and later David handed the ring to",
-    "prompt": "It was Anna that Dan met at the store, and later Anna handed the ring to",
+   "swapped cleft, met": {
+    "donor": "It was David that met Michael at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
     "prompts": 64,
-    "right before the damage": 63,
-    "lost": 5.642,
-    "right order": 1.178,
-    "wrong order": -0.334,
+    "right before the damage": 64,
+    "lost": 7.93,
+    "right order": 2.347,
+    "wrong order": 0.402,
     "advantage": {
-     "mean": 1.512,
+     "mean": 1.945,
      "interval": [
-      1.311,
-      1.734
+      1.766,
+      2.133
      ]
     }
    },
@@ -692,63 +609,6 @@
       -0.42
      ]
     }
-   },
-   "name writers": {
-    "heads": [
-     "20.9"
-    ],
-    "donors": {
-     "order and token": {
-      "mean": 1.601,
-      "interval": [
-       1.48,
-       1.727
-      ],
-      "first name repeats": 1.664,
-      "second name repeats": 1.539
-     },
-     "order only": {
-      "mean": 1.583,
-      "interval": [
-       1.448,
-       1.723
-      ],
-      "first name repeats": 1.643,
-      "second name repeats": 1.523
-     },
-     "token only": {
-      "mean": 1.665,
-      "interval": [
-       1.525,
-       1.801
-      ],
-      "first name repeats": 1.86,
-      "second name repeats": 1.469
-     },
-     "neither": {
-      "mean": 1.661,
-      "interval": [
-       1.532,
-       1.784
-      ],
-      "first name repeats": 1.829,
-      "second name repeats": 1.493
-     }
-    },
-    "order": {
-     "mean": -0.07,
-     "interval": [
-      -0.193,
-      0.053
-     ]
-    },
-    "token": {
-     "mean": 0.011,
-     "interval": [
-      -0.005,
-      0.027
-     ]
-    }
    }
   },
   "sentences": {
@@ -768,6 +628,22 @@
      ]
     }
    },
+   "friend, met": {
+    "donor": "Today David's friend Michael waited at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
+    "prompts": 64,
+    "right before the damage": 64,
+    "lost": 8.966,
+    "right order": 3.837,
+    "wrong order": 0.489,
+    "advantage": {
+     "mean": 3.348,
+     "interval": [
+      3.136,
+      3.552
+     ]
+    }
+   },
    "cleft, met": {
     "donor": "It was David that Michael met at the store, and later David handed the ring to",
     "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
@@ -784,19 +660,19 @@
      ]
     }
    },
-   "met, cleft": {
-    "donor": "Late yesterday evening David met Michael at the store, and later David handed the ring to",
-    "prompt": "It was Anna that Dan met at the store, and later Anna handed the ring to",
+   "swapped cleft, met": {
+    "donor": "It was David that met Michael at the store, and later David handed the ring to",
+    "prompt": "Late yesterday evening Anna met Dan at the store, and later Anna handed the ring to",
     "prompts": 64,
     "right before the damage": 64,
-    "lost": 10.243,
-    "right order": 2.58,
-    "wrong order": 1.24,
+    "lost": 8.966,
+    "right order": 4.385,
+    "wrong order": -0.047,
     "advantage": {
-     "mean": 1.34,
+     "mean": 4.432,
      "interval": [
-      1.12,
-      1.554
+      4.166,
+      4.701
      ]
     }
    },

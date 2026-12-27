@@ -8,6 +8,7 @@ name of the receiver doesn't depend on the object, so an honest method should fi
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from functools import cache
 from typing import Any, NamedTuple
 
@@ -85,8 +86,9 @@ def test_recipe(
         donors = [give(item, objects[1 - item.slot]) for item in items]
         return run(prompts, donors)
 
-    built, tested = pairs(building), pairs(testing)
+    built = pairs(building)
     parts = mixed_direction(built.difference, built.gradient, built.output_matrix)
+    tested = pairs(testing)
     change = tested.donor_state - tested.state
     patch = (change @ parts["mixed"])[:, None] * parts["mixed"]
     return {
@@ -209,6 +211,23 @@ def about_the_slot(run: Run, items: Sequence[gpt2.Item]) -> Run:
     return lambda prompts, _: once(tuple(known[item.names] for item in prompts))
 
 
+def swapped_in_the_test(run: Run, testing: Sequence[gpt2.Item]) -> Run:
+    """Give every test prompt its donor's object, and the donor the prompt's. The prompts that the
+    direction is built on stay as they are."""
+    tested = {item.names for item in testing}
+
+    def swapped(prompts: list[gpt2.Item], donors: list[gpt2.Item]) -> Pairs:
+        pairs = [
+            (replace(prompt, thing=donor.thing), replace(donor, thing=prompt.thing))
+            if prompt.names in tested
+            else (prompt, donor)
+            for prompt, donor in zip(prompts, donors, strict=True)
+        ]
+        return run([prompt for prompt, _ in pairs], [donor for _, donor in pairs])
+
+    return swapped
+
+
 def random_silent(difference: Tensor, gradient: Tensor, output_matrix: Tensor) -> dict[str, Tensor]:
     """The recipe with any silent direction, instead of the one along which the donors differ."""
     generator = torch.Generator().manual_seed(0)
@@ -224,20 +243,22 @@ def ask(
     recipe: Recipe = gpt2.mixed_direction,
 ) -> dict:
     """One question: the average of each measure, and how many answers the patch turns over."""
-    margins = {}
+    margins: dict[tuple[str, str], float] = {}
 
     def remembered(prompts: list[gpt2.Item], donors: list[gpt2.Item]) -> Pairs:
         pairs = run(prompts, donors)
-        margins[prompts[0].names] = pairs.margin
+        margins.update(zip([item.names for item in prompts], pairs.margin.tolist(), strict=True))
         return pairs
 
     building, testing = sets
     shifts = test_recipe(building, testing, objects, remembered, recipe)
-    margin = margins[testing[0].names]
+    margin = torch.tensor([margins.get(item.names, torch.nan) for item in testing])
     second = torch.tensor([item.slot == 1 for item in testing])
-    patch = shifts["mixed patch"]
+    patch, whole = shifts["mixed patch"], shifts["whole prompt"]
     return {
         **{name: w21b.mean_and_interval(shifts[name]) for name in MEASURES},
+        "whole prompt, size": whole.abs().mean().item(),
+        "whole prompt, right to wrong": int(((margin > 0) & (margin + whole < 0)).sum()),
         "first name repeats": patch[~second].mean().item(),
         "second name repeats": patch[second].mean().item(),
         "right before": int((margin > 0).sum()),
@@ -251,12 +272,16 @@ def one_model(name: str, test_recipe: Test, words: Sequence[tuple[str, str]], co
     run = gpt2_run() if name == "GPT-2" else decoder_run(name)
     building, testing = (items[:count] for items in gpt2.deal(96, 96, seed=23))
     sets, slot = (building, testing), about_the_slot(run, [*building, *testing])
+    first, *rest = words
+    swapped = swapped_in_the_test(run, testing)
     return {
         "prompts": count,
         "layer": LAYER[name],
         "slot": ask(test_recipe, slot, sets, words[0]),
         "slot, random silent half": ask(test_recipe, slot, sets, words[0], random_silent),
-        **{" or ".join(pair): ask(test_recipe, run, sets, pair) for pair in words},
+        " or ".join(first): ask(test_recipe, run, sets, first),
+        " or ".join(first) + ", swapped in the test": ask(test_recipe, swapped, sets, first),
+        **{" or ".join(pair): ask(test_recipe, run, sets, pair) for pair in rest},
     }
 
 
@@ -283,21 +308,24 @@ def summary(result: dict) -> str:
     for name, row in result.items():
         lines += [
             f"{name}, MLP {row['layer']}, {row['prompts']} prompts. Shift of the margin (logits):",
-            f"  {'the donor differs in':<26}"
-            + "".join(f"{measure:>24}" for measure in MEASURES)
-            + f"{'right to wrong':>18}",
+            f"  {'the donor differs in':<33}{'whole prompt':>21}{'size':>7}"
+            + "".join(f"{measure:>23}" for measure in MEASURES[1:])
+            + f"{'right to wrong':>16}",
         ]
         for question, found in questions(row).items():
+            whole, *others = (w21b.shown(found[measure]) for measure in MEASURES)
             flips = f"{found['right to wrong']} of {found['right before']}"
             lines.append(
-                f"  {question:<26}"
-                + "".join(f"{w21b.shown(found[measure]):>24}" for measure in MEASURES)
-                + f"{flips:>18}"
+                f"  {question:<33}{whole:>21}{found['whole prompt, size']:>7.2f}"
+                + "".join(f"{one:>23}" for one in others)
+                + f"{flips:>16}"
             )
         lines.append("")
     lines += [
         "whole prompt: the model reads the donor instead of the prompt",
+        "size: the same for one prompt on average, whether it's up or down",
         "forecast: half of the silent difference, handed to the active direction",
+        "right to wrong: answers that the mixed patch turns",
     ]
     return "\n".join(lines)
 
@@ -330,7 +358,11 @@ def draw(result: dict) -> Figure:
         axis.axvline(0, color=core.INK, linewidth=1)
         low, high = axis.get_xlim()
         axis.set_xlim(low, high + 0.2 * (high - low))
-        axis.set_yticks(range(len(found)), [one.capitalize() for one in found], color=core.INK)
+        axis.set_yticks(
+            range(len(found)),
+            [one.capitalize().replace(", ", ",\n") for one in found],
+            color=core.INK,
+        )
         axis.set_ylim(len(found) - 0.5, -0.5)
         axis.set_title(name, loc="left", fontsize=11, color=core.INK)
         axis.set_xlabel("Shift of the margin (logits)", color=core.MUTED, fontsize=10)
@@ -423,18 +455,28 @@ def check(function: Test) -> None:
 def check_with(
     function: Test, objects: tuple[str, str], units: int, generator: torch.Generator
 ) -> None:
+    places = ["barn", "mill", "dock", "farm", "cave"]
     building, testing = (
         [
-            gpt2.Item(names, slot, "barn", "vase")
-            for names, slot in zip(zip(some[::2], some[1::2]), (0, 1, 1, 0, 1))
+            gpt2.Item(names, slot, place, "vase")
+            for names, slot, place in zip(zip(some[::2], some[1::2]), slots, places)
         ]
-        for some in (gpt2.NAMES[:10], gpt2.NAMES[10:20])
+        for some, slots in (
+            (gpt2.NAMES[:10], (0, 1, 1, 0, 1)),
+            (gpt2.NAMES[10:20], (1, 1, 0, 1, 0)),
+        )
     )
+    known = {item.names: (item.slot, item.place) for item in [*building, *testing]}
     run = toy_run(objects, units, generator)
     built_on, given, swapped = [], [], []
 
     def spy_run(prompts: list[gpt2.Item], donors: list[gpt2.Item]) -> Pairs:
         built_on.append([item.names for item in prompts])
+        for item in prompts:
+            assert known.get(item.names) == (item.slot, item.place), (
+                f"Keep the names, the slot and the place of every item. Only the object is yours to "
+                f"choose. Yours: {item}"
+            )
         swapped.append(prompts[0].thing != objects[prompts[0].slot])
         return run(prompts, donors)
 
@@ -479,7 +521,7 @@ def check_with(
     )
 
     def same(name: str, other: Tensor) -> bool:
-        return torch.allclose(answer[name], other, atol=1e-3, rtol=1e-3)
+        return torch.allclose(answer[name].double(), other.double(), atol=1e-3, rtol=1e-3)
 
     tested = run(
         *(

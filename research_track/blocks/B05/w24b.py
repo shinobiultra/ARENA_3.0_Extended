@@ -144,6 +144,39 @@ def open_edge(name: str) -> GPT2Edge | DecoderEdge:
 # The experiment
 
 
+def check_format(answer: object, sentences: Sequence[str], count: int) -> None:
+    """The notebook runs the experiment first, so it needs the same messages as the check."""
+    wanted = {(one, other) for one in sentences for other in sentences}
+    assert isinstance(answer, dict) and set(answer) == wanted, (
+        f"Return a dictionary with one key for each pair (sending, receiving), {len(wanted)} here."
+    )
+    assert all(isinstance(one, Tensor) and one.shape == (count,) for one in answer.values()), (
+        "Each value should hold one shift per prompt."
+    )
+
+
+def split_the_loss(shifts: dict[tuple[str, str], Tensor]) -> dict:
+    """The edge is weaker in the new sentence. How much of that comes with each of its two ends?
+    Swap one end first and the other one last. The order matters, so we also take the average."""
+    paper, new = shifts["paper", "paper"], shifts["new", "new"]
+    only_sender, only_receiver = shifts["new", "paper"], shifts["paper", "new"]
+    steps = {
+        "sender": (only_sender - paper, new - only_receiver),
+        "receiving sentence": (only_receiver - paper, new - only_sender),
+    }
+    return {
+        "both": (new - paper).mean().item(),
+        **{
+            end: {
+                "first": first.mean().item(),
+                "last": last.mean().item(),
+                "average": w21b.mean_and_interval((first + last) / 2),
+            }
+            for end, (first, last) in steps.items()
+        },
+    }
+
+
 def one_model(name: str, cross_edge: Cross, count: int) -> dict:
     """The four cells, and what is left if the quieter sentence speaks as loudly as the other."""
     edge = open_edge(name)
@@ -156,6 +189,7 @@ def one_model(name: str, cross_edge: Cross, count: int) -> dict:
         return edge.margin(SENTENCES[sentence], items, change)
 
     shifts = cross_edge(items, list(SENTENCES), write, margin)
+    check_format(shifts, list(SENTENCES), count)
     donors = [gpt2.repeat_other_name(item) for item in items]
     change = {sentence: write(sentence, donors) - write(sentence, items) for sentence in SENTENCES}
     size = {sentence: one.norm(dim=-1, keepdim=True) for sentence, one in change.items()}
@@ -176,6 +210,7 @@ def one_model(name: str, cross_edge: Cross, count: int) -> dict:
             }
             for sending in SENTENCES
         },
+        "loss": split_the_loss(shifts),
         "from new, as loud as paper": {
             sentence: w21b.mean_and_interval(one) for sentence, one in turned_up.items()
         },
@@ -203,7 +238,12 @@ def experiment(
     count: int = COUNT,
 ) -> dict:
     """Send an edge's change from one sentence into another."""
-    return {name: one_model(name, cross_edge, count) for name in models}
+    result = {name: one_model(name, cross_edge, count) for name in models}
+    if "GPT-2" in result:
+        # 1.4.1 puts the start token before every prompt, and so does `DecoderEdge`.
+        items = gpt2.deal(64, 64, 64, 64, seed=24)[0][:count]
+        result["GPT-2"]["with a start token"] = edge_in(DecoderEdge("GPT-2"), gpt2.PAPER, items)
+    return result
 
 
 # Your own sentence
@@ -264,9 +304,21 @@ def summary(result: dict) -> str:
                 + "".join(f"{w21b.shown(cells[one]):>24}" for one in SENTENCES)
                 + f"{size:>22.1f}"
             )
-        lines += ["  if you subtract the prompt's write in the receiving sentence instead:"]
-        for way, found in row["donor and prompt from different sentences"].items():
-            lines.append(f"    {way:<28}{w21b.shown(found):>24}")
+        loss = row["loss"]
+        lines += [
+            "",
+            f"  From paper to new, the edge loses {loss['both']:.2f}. If we swap one end at a time:",
+            f"  {'':<20}{'first':>7}{'last':>7}{'average':>9}",
+        ]
+        for end in ("sender", "receiving sentence"):
+            low, high = loss[end]["average"]["interval"]
+            lines.append(
+                f"  {end:<20}{loss[end]['first']:>7.2f}{loss[end]['last']:>7.2f}"
+                f"{loss[end]['average']['mean']:>9.2f} [{low:.2f}, {high:.2f}]"
+            )
+        if "with a start token" in row:
+            start = w21b.shown(row["with a start token"])
+            lines += ["", f"  With a start token, the edge in the paper's sentence is {start}."]
         lines.append("")
     return "\n".join(lines).rstrip()
 
@@ -329,23 +381,26 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Cross) -> None:
-    for seed, sentences in enumerate((["one", "two"], ["red", "green", "blue"])):
-        check_with(function, sentences, torch.Generator().manual_seed(seed))
+    # The number of prompts, the width and the sentences change, so no size can be written out.
+    check_with(function, ["one", "two"], count=3, width=5)
+    check_with(function, ["red", "green", "blue"], count=5, width=8)
 
 
-def check_with(function: Cross, sentences: list[str], generator: torch.Generator) -> None:
+def check_with(function: Cross, sentences: list[str], count: int, width: int) -> None:
+    generator = torch.Generator().manual_seed(count)
+    pairs = ("Mary", "John"), ("Tom", "Kate"), ("Anna", "Paul"), ("Laura", "Dan"), ("James", "Lisa")
     items = [
         gpt2.Item(names, slot, "barn", "vase")
-        for names, slot in ((("Mary", "John"), 0), (("Tom", "Kate"), 1), (("Anna", "Paul"), 0))
+        for names, slot in zip(pairs[:count], (0, 1, 0, 1, 1), strict=False)
     ]
     donors = [gpt2.repeat_other_name(item) for item in items]
     known = {
         **{item: k for k, item in enumerate(items)},
-        **{d: 3 + k for k, d in enumerate(donors)},
+        **{donor: count + k for k, donor in enumerate(donors)},
     }
-    writes = {one: torch.randn(6, 5, generator=generator) for one in sentences}
-    slopes = {one: torch.randn(6, 5, generator=generator) for one in sentences}
-    start = {one: 2 + torch.randn(6, generator=generator) for one in sentences}
+    writes = {one: torch.randn(2 * count, width, generator=generator) for one in sentences}
+    slopes = {one: torch.randn(2 * count, width, generator=generator) for one in sentences}
+    start = {one: 2 + torch.randn(2 * count, generator=generator) for one in sentences}
 
     def rows(name: str, sentence: str, given: Sequence[gpt2.Item]) -> list[int]:
         assert sentence in sentences, f"The first argument of `{name}` is one of {sentences}."
@@ -361,29 +416,25 @@ def check_with(function: Cross, sentences: list[str], generator: torch.Generator
 
     def margin(sentence: str, given: Sequence[gpt2.Item], change: Tensor) -> Tensor:
         at = rows("margin", sentence, given)
-        assert max(at) < 3, "The reader gets the change in the unedited prompt, not in the donor."
+        assert max(at) < count, (
+            "The reader gets the change in the unedited prompt, not in the donor."
+        )
         moved = (change * slopes[sentence][at]).sum(-1)
         return start[sentence][at] + moved - 0.1 * moved**2
 
     def shift(receiving: str, change: Tensor) -> Tensor:
-        return margin(receiving, items, change) - start[receiving][:3]
+        return margin(receiving, items, change) - start[receiving][:count]
 
     answer = function(items, sentences, write, margin)
-    wanted = {(one, other) for one in sentences for other in sentences}
-    assert isinstance(answer, dict) and set(answer) == wanted, (
-        f"Return a dictionary with one key for each pair (sending, receiving), {len(wanted)} here."
-    )
+    check_format(answer, sentences, count)
     change = {one: write(one, donors) - write(one, items) for one in sentences}
     for (sending, receiving), found in answer.items():
-        assert isinstance(found, Tensor) and found.shape == (len(items),), (
-            "Each value should hold one shift per prompt."
-        )
 
         def same(other: Tensor, found: Tensor = found) -> bool:
-            return torch.allclose(found, other, atol=1e-4)
+            return torch.allclose(found.double(), other.double(), atol=1e-4)
 
         right = shift(receiving, change[sending])
-        assert not same(right + start[receiving][:3]), (
+        assert not same(right + start[receiving][:count]), (
             "You returned margins. Subtract the margin of the unedited prompt to get a shift."
         )
         assert not same(shift(receiving, -change[sending])), (

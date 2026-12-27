@@ -8,6 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+import matplotlib.pyplot as plt
 from torch.testing import assert_close
 
 from . import gpt2_circuits as gpt2
@@ -43,7 +44,11 @@ def receivers_first(items, sentences, write, margin):
     return shifts
 
 
-@pytest.mark.parametrize("answer", [w24b.cross_edge, receivers_first])
+def in_double(*task):
+    return {pair: shift.double() for pair, shift in w24b.cross_edge(*task).items()}
+
+
+@pytest.mark.parametrize("answer", [w24b.cross_edge, receivers_first, in_double])
 def test_check_accepts_correct_answers(answer):
     w24b.check(answer)
 
@@ -58,6 +63,20 @@ def changed(old, new):
 
 
 CHANGE = "write(sending, donors) - write(sending, items)"
+
+
+def first_numbers(count):
+    """The right answer, but only the first numbers of a change arrive."""
+
+    def answer(items, sentences, write, margin):
+        def part(sentence, items):
+            written = write(sentence, items).clone()
+            written[:, count:] = 0
+            return written
+
+        return w24b.cross_edge(items, sentences, part, margin)
+
+    return answer
 
 
 @pytest.mark.parametrize(
@@ -76,6 +95,9 @@ CHANGE = "write(sending, donors) - write(sending, items)"
             "unedited",
         ),
         (changed("[gpt2.repeat_other_name(item)", "[gpt2.swap_names(item)"), "neither a prompt"),
+        # Sizes that fit the first example only
+        (changed("change) - before", "change)[:3] - before[:3]"), "one shift per prompt"),
+        (first_numbers(5), "Not yet"),
         (lambda *_: {}, "one key for each pair"),
         (lambda *_: None, "Return a dictionary"),
     ],
@@ -148,6 +170,87 @@ def test_the_sender_writes_its_part_of_the_layer(edge):
     assert_close(total, seen[0], atol=2e-3, rtol=1e-3)
 
 
+def with_change(value):
+    """The right loop with another change, `value(write, sending, receiving, items, donors)`."""
+
+    def answer(items, sentences, write, margin):
+        donors = [gpt2.repeat_other_name(item) for item in items]
+        shifts = {}
+        for one in sentences:
+            for two in sentences:
+                change = value(write, one, two, items, donors)
+                before = margin(two, items, 0 * change)
+                shifts[one, two] = margin(two, items, change) - before
+        return shifts
+
+    return answer
+
+
+def turned_around(*task):
+    return {(two, one): shift for (one, two), shift in w24b.cross_edge(*task).items()}
+
+
+def no_subtraction(items, sentences, write, margin):
+    donors = [gpt2.repeat_other_name(item) for item in items]
+    return {
+        (one, two): margin(two, items, write(one, donors)) for one in sentences for two in sentences
+    }
+
+
+def nothing_new(items, sentences, write, margin):
+    return {(one, two): torch.zeros(len(items)) for one in sentences for two in sentences}
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        broken(),
+        turned_around,
+        no_subtraction,
+        nothing_new,
+        with_change(lambda write, one, two, items, donors: write(two, donors) - write(two, items)),
+        with_change(lambda write, one, two, items, donors: write(one, items) - write(two, items)),
+        with_change(lambda write, one, two, items, donors: write(one, donors)),
+    ],
+)
+def test_every_choice_can_be_shown(choice):
+    """The notebook runs the experiment before the check, so that you see what your choice does."""
+    try:
+        result = w24b.experiment(choice, models=("GPT-2",), count=8)
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    result = gpt2.readable(result)
+    assert "received in paper" in w24b.summary(result)
+    plt.close(w24b.draw(result))
+    with pytest.raises(AssertionError):
+        w24b.check(choice)
+
+
+def averaged(*task):
+    return {pair: shift.mean() for pair, shift in w24b.cross_edge(*task).items()}
+
+
+def only_mixed_pairs(*task):
+    return {pair: one for pair, one in w24b.cross_edge(*task).items() if pair[0] != pair[1]}
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        (averaged, "one shift per prompt"),
+        (only_mixed_pairs, "one key for each pair"),
+        (lambda *_: None, "Return a dictionary"),
+    ],
+)
+def test_the_experiment_explains_a_wrong_format(answer, message):
+    try:
+        w24b.gpt2.load()
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    with pytest.raises(AssertionError, match=message):
+        w24b.experiment(answer, models=("GPT-2",), count=8)
+
+
 # Saved results
 
 
@@ -183,16 +286,32 @@ def test_guide_quotes_the_saved_result(saved):
         for sending in w24b.SENTENCES
         for receiving in w24b.SENTENCES
     }
-    quotes = [f"| {one} → {two} | {' | '.join(row)} |" for (one, two), row in cells.items()]
     louder = [
         signed(saved[name]["from new, as loud as paper"]["paper"]["mean"])
         for name in ("GPT-2", "SmolLM2")
     ]
-    quotes += [
-        f"| new, stretched → paper | {' | '.join(louder)} |",
-        f"{cells['paper', 'new'][0]} instead of {cells['new', 'new'][0]}",
-        f"{cells['new', 'paper'][0]} instead of {cells['paper', 'paper'][0]}",
+    quotes = [
+        (
+            f"the whole edge is back in SmolLM2 ({louder[1]}), but well under half of it in GPT-2 "
+            f"({louder[0]})"
+        ),
     ]
+    loss, there = (saved[name]["loss"] for name in ("GPT-2", "SmolLM2"))
+    ends = "sender", "receiving sentence"
+    sender, receiver = (loss[end] for end in ends)
+    for row in (loss, there):
+        one, two = (f"{row[end]['average']['mean']:.2f}" for end in ends)
+        quotes.append(f"{one} for the sender and {two} for the receiving sentence")
+    quotes += [
+        f"The edge loses {loss['both']:.2f} logits",
+        (
+            f"only the sender costs {sender['first']:.2f} "
+            f"(from {cells['paper', 'paper'][0]} to {cells['new', 'paper'][0]})"
+        ),
+        f"the receiving sentence {receiver['first']:.2f} (to {cells['paper', 'new'][0]})",
+    ]
+    assert sender["first"] + receiver["first"] > loss["both"]
+    assert sender["average"]["interval"][0] > receiver["average"]["interval"][1]
     wrong = saved["GPT-2"]["donor and prompt from different sentences"]
     quotes.append(
         f"new → paper comes out at {signed(wrong['new to paper']['mean'])} "
@@ -201,18 +320,21 @@ def test_guide_quotes_the_saved_result(saved):
     assert not [quote for quote in quotes if quote not in text]
 
 
-def test_guide_quotes_the_longer_run():
+def test_the_rest_of_the_guide_quotes_the_same_numbers(saved):
+    text = (w24b.core.HERE / "README.md").read_text(encoding="utf-8")
+    here = signed(saved["GPT-2"]["from"]["paper"]["paper"]["mean"])
+    start = signed(saved["GPT-2"]["with a start token"]["mean"])
+    assert f"to 9.9 (W24) is {here} here, and {start} with the token" in text
+    loss = saved["GPT-2"]["loss"]
+    sender, receiver = (loss[end]["average"]["mean"] for end in ("sender", "receiving sentence"))
+    row = f"accounts for {sender:.2f} of the lost logits, the receiving sentence for {receiver:.2f}"
+    assert row in text.split("### Looking back")[1]
+
+
+def test_the_longer_run_shows_what_the_guide_says():
     models = w24b.core.saved("W24_models")
-    first, second = guide()
-    edges = models["GPT-2"]
-    same, other = (edges[f"{key} sentence, other prompts"] for key in ("same", "other"))
-    assert f"all {edges['senders']} edges into 9.9" in first
-    assert (
-        f"(correlation {same['mean']:.2f}), and less across two "
-        f"({other['mean']:.2f} on average, {other['lowest']:.2f} at worst)"
-    ) in first
-    paper = edges["sentences"]["paper"]["mean"]
-    assert f"the edge in the paper's sentence is {signed(paper)} instead of −0.46" in second
+    paper = models["GPT-2"]["sentences"]["paper"]["mean"]
+    assert f"its edge in the paper's sentence is {signed(paper)}" in guide()[1]
     for name, row in models.items():
         reader, sender = w24b.READER[name], w24b.SENDER[name]
         assert (tuple(row["reader"]), tuple(row["sender"])) == (reader, sender)

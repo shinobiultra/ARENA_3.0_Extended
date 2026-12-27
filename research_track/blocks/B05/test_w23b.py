@@ -1,16 +1,20 @@
 """Check W23's second exercise against wrong answers, the stock models and its saved results."""
 
+import dataclasses
 import inspect
+import random
 from textwrap import dedent
+from typing import Any
 
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+import matplotlib.pyplot as plt
 from torch.testing import assert_close
 
-from . import decoders, w23b
+from . import decoders, w23_models, w23b
 from . import gpt2_circuits as gpt2
 
 
@@ -60,7 +64,7 @@ def changed(*replacements):
     for old, new in zip(replacements[::2], replacements[1::2], strict=True):
         assert source.count(old) == 1
         source = source.replace(old, new)
-    namespace = dict(vars(w23b))
+    namespace = {**vars(w23b), "random": random}
     exec(source, namespace)  # noqa: S102
     return namespace["test_recipe"]
 
@@ -79,9 +83,14 @@ def test_check_accepts_correct_answers(answer):
         (broken(), "Not yet, the difference"),
         (changed("objects[item.slot]", "objects[0]"), "the two objects"),
         (changed("[item.slot]", "[0]", "[1 - item.slot]", "[1]"), "no chance with these pairs"),
-        (changed("= pairs(building), ", "= pairs(testing), "), "all building items"),
+        (changed("built = pairs(building)", "built = pairs(testing)"), "all building items"),
+        (changed("item.place, thing)", "building[0].place, thing)"), "Keep the names, the slot"),
         (
-            changed("(built.difference, built.gradient", "(tested.difference, tested.gradient"),
+            changed(
+                "parts = mixed_direction(built.difference, built.gradient",
+                "tested = pairs(testing)\n    "
+                "parts = mixed_direction(tested.difference, tested.gradient",
+            ),
             "testing items",
         ),
         (changed("built.gradient, ", "-built.gradient, "), "points up"),
@@ -161,6 +170,72 @@ def test_the_random_half_is_silent():
     assert_close(parts["silent"].norm(), torch.tensor(1.0))
 
 
+def test_swapped_in_the_test_only():
+    """The direction keeps its prompts. The tested prompts and donors trade objects."""
+    building, testing = gpt2.deal(4, 4, seed=1)
+    seen: list[Any] = []
+    run = w23b.swapped_in_the_test(lambda *pairs: seen.append(pairs), testing)  # type: ignore
+    for items in (building, testing):
+        donors = [dataclasses.replace(item, thing=f"not {item.thing}") for item in items]
+        run(items, donors)
+        prompts, given = seen.pop()
+        assert (prompts, given) == ((items, donors) if items is building else (donors, items))
+
+
+def test_the_range_control_stops_a_push_at_the_boundary():
+    """Two units, and only the second one counts. The donors differ far beyond the natural range."""
+    names = [gpt2.Item(pair, 0, "barn", "book") for pair in (("A", "B"), ("C", "D"))]
+
+    def run(prompts, donors):
+        size = 1.0 if prompts[0] is names[0] else 50.0
+        state = torch.tensor([[0.0, 0.0]])
+        donor_state = torch.tensor([[size, -1.0]])
+        matrix, slope = torch.tensor([[0.0], [1.0]]), torch.tensor([[0.0, -1.0]])
+        side, margin = torch.ones(1), torch.zeros(1)
+        return w23b.Pairs(
+            side, margin, margin, state, donor_state, slope, matrix, lambda new: new @ slope[0]
+        )
+
+    limited, recipe = w23_models.kept_in_range(run)
+    built = limited(names[:1], names[:1])
+    parts = recipe(built.difference, torch.tensor([0.0, 1.0]), built.output_matrix)
+    tested = limited(names[1:], names[1:])
+    change = tested.donor_state - tested.state
+    pushed = tested.state + (change @ parts["mixed"])[:, None] * parts["mixed"]
+    natural = torch.cat([built.state, built.donor_state]) @ parts["active"]
+    assert pushed @ parts["active"] > natural.max() + 1  # out of range
+    assert_close(tested.patched(pushed), -natural.max()[None])
+    free = run(names[1:], names[1:]).patched(pushed)
+    assert free < tested.patched(pushed) - 1
+
+
+def swap(prompts_get, donors_get):
+    """The right answer with another way of handing out the two objects."""
+    return changed("objects[item.slot]", prompts_get, "objects[1 - item.slot]", donors_get)
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        broken(),
+        swap("objects[0]", "objects[1]"),  # the object doesn't follow the slot
+        swap("random.choice(objects)", "random.choice(objects)"),
+        swap("objects[item.slot]", "objects[item.slot]"),  # the donor is the prompt
+        changed("tested = pairs(testing)", "tested = pairs(building)"),
+        changed("built.output_matrix", "built.output_matrix[:, :9]"),
+    ],
+)
+def test_every_choice_can_be_shown(choice):
+    """The notebook runs the experiment before the check, so that you see what your choice does."""
+    try:
+        result = w23b.experiment(choice, models=("GPT-2",), count=8)
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    result = gpt2.readable(result)
+    assert "book or ring" in w23b.summary(result)
+    plt.close(w23b.draw(result))
+
+
 # Saved results
 
 
@@ -188,26 +263,47 @@ def guide():
 
 def test_guide_quotes_the_saved_result(saved):
     rows, text = saved["GPT-2"], guide()
-    book, key = rows["book or ring"], rows["key or map"]
+    book, swapped = rows["book or ring"], rows["book or ring, swapped in the test"]
     low, high = map(signed, book["whole prompt"]["interval"])
     slot, random_half = rows["slot"], rows["slot, random silent half"]
     quotes = [
-        f"by {signed(book['whole prompt']['mean'])} logits (95% interval {low} to {high})",
-        f"by {signed(book['mixed patch']['mean'])}",
+        f"by {signed(book['whole prompt']['mean'])} logits on average (95% interval {low} to {high})",
+        f"the size per prompt is only {book['whole prompt, size']:.2f}",
+        f"by {signed(book['mixed patch']['mean'])}, twice as far as for the slot",
+        f"*raises* the margin by {swapped['mixed patch']['mean']:.2f}",
         f"{book['right to wrong']} of 96 right answers",
-        f"it's {signed(key['mixed patch']['mean'])} and {key['right to wrong']} of 96",
         (
             f"{signed(slot['forecast']['mean'])} for the slot and "
             f"{signed(book['forecast']['mean'])} for *book* or *ring*"
         ),
         f"the patch gives {signed(random_half['mixed patch']['mean'])}",
     ]
-    for title, question, measure in (
-        ("Slot, mixed patch", "slot", "mixed patch"),
-        ("*Book* or *ring*, mixed patch", "book or ring", "mixed patch"),
-        ("*Book* or *ring*, whole prompt", "book or ring", "whole prompt"),
-    ):
-        cells = [signed(saved[name][question][measure]["mean"]) for name in ("GPT-2", "SmolLM2")]
-        quotes.append(f"| {title} | {' | '.join(cells)} |")
     assert not [quote for quote in quotes if quote not in text]
-    assert book["right before"] == key["right before"] == 96
+    assert book["right before"] == 96
+    assert book["whole prompt, right to wrong"] == 0
+    small = saved["SmolLM2"]["book or ring"]
+    assert f"only {small['right to wrong']} of {small['right before']} answers flips" in text
+    for model in saved.values():  # "In SmolLM2 the shifts look alike"
+        book, slot = model["book or ring"], model["slot"]
+        assert book["mixed patch"]["mean"] < 1.5 * slot["mixed patch"]["mean"] < 0
+        assert abs(book["whole prompt"]["mean"]) < 0.1 * abs(book["mixed patch"]["mean"])
+
+
+def test_guide_quotes_the_longer_run():
+    models, text = w23b.core.saved("W23_models"), guide()
+    first = (w23b.core.HERE / "README.md").read_text(encoding="utf-8").split("\n## W23 ·")[1]
+    rows = models["GPT-2"]["kept in range"]
+    book, slot = (signed(rows[name]["mean"]) for name in ("book or ring", "slot"))
+    assert f"the margin moves by only {book}, against {slot} for the slot. No answer flips." in text
+    assert f"the patch moves the margin by only {slot}." in first
+    for model in models.values():
+        assert all(row["right to wrong"] == 0 for row in model["kept in range"].values())
+        pairs = model["pairs of objects"].values()
+        assert len(pairs) == 15  # "the recipe always "found" a route"
+        assert max(pair["mixed patch"]["mean"] for pair in pairs) < -1
+        assert all(
+            abs(pair["mixed patch"]["mean"]) > 4 * abs(pair["whole prompt"]["mean"])
+            for pair in pairs
+        )
+    held = models["GPT-2"]["later layers held"]["book or ring"]["mean"]
+    assert f"The margin moves by {signed(held)}, so nothing gets canceled" in first

@@ -145,7 +145,7 @@ def w23(data: dict):
 
 
 def w24(data: dict):
-    heads = ["7.3", "7.9", "8.6", "8.10"]
+    heads = ["7.3", "7.9", "8.6", "8.10", "the four together"]
     series = (
         ("attention frozen", MUTED, "attention frozen"),
         ("forecast", BLUE, "gradient forecast"),
@@ -168,7 +168,7 @@ def w24(data: dict):
         style(axis)
     axes[0].set_yticks(
         range(len(heads)),
-        [f"Head {head}" for head in heads],
+        [*(f"Head {head}" for head in heads[:-1]), "All four"],
         color=INK,
     )
     axes[0].set_ylim(len(heads) - 0.5, -0.5)

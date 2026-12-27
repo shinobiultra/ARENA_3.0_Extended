@@ -62,64 +62,6 @@
     ]
    }
   },
-  "name writers": {
-   "heads": [
-    "10.7",
-    "11.10"
-   ],
-   "donors": {
-    "order and token": {
-     "mean": -2.389,
-     "interval": [
-      -2.77,
-      -1.987
-     ],
-     "first name repeats": -1.648,
-     "second name repeats": -3.13
-    },
-    "order only": {
-     "mean": -2.371,
-     "interval": [
-      -2.765,
-      -1.954
-     ],
-     "first name repeats": -1.679,
-     "second name repeats": -3.064
-    },
-    "token only": {
-     "mean": -2.431,
-     "interval": [
-      -2.848,
-      -2.004
-     ],
-     "first name repeats": -1.712,
-     "second name repeats": -3.15
-    },
-    "neither": {
-     "mean": -2.429,
-     "interval": [
-      -2.821,
-      -2.016
-     ],
-     "first name repeats": -1.745,
-     "second name repeats": -3.113
-    }
-   },
-   "order": {
-    "mean": 0.05,
-    "interval": [
-     -0.124,
-     0.223
-    ]
-   },
-   "token": {
-    "mean": -0.01,
-    "interval": [
-     -0.045,
-     0.025
-    ]
-   }
-  },
   "example": {
    "undamaged": "Late yesterday evening Laura met Mary at the store, and later Mary handed the ball to",
    "order and token": "Late yesterday evening Tom met Mark at the store, and later Mark handed the ball to",
@@ -188,63 +130,6 @@
     "interval": [
      0.109,
      0.215
-    ]
-   }
-  },
-  "name writers": {
-   "heads": [
-    "23.3"
-   ],
-   "donors": {
-    "order and token": {
-     "mean": 1.728,
-     "interval": [
-      1.571,
-      1.889
-     ],
-     "first name repeats": 1.713,
-     "second name repeats": 1.743
-    },
-    "order only": {
-     "mean": 1.707,
-     "interval": [
-      1.554,
-      1.865
-     ],
-     "first name repeats": 1.683,
-     "second name repeats": 1.73
-    },
-    "token only": {
-     "mean": 1.657,
-     "interval": [
-      1.517,
-      1.798
-     ],
-     "first name repeats": 1.571,
-     "second name repeats": 1.743
-    },
-    "neither": {
-     "mean": 1.661,
-     "interval": [
-      1.516,
-      1.806
-     ],
-     "first name repeats": 1.583,
-     "second name repeats": 1.739
-    }
-   },
-   "order": {
-    "mean": 0.058,
-    "interval": [
-     -0.069,
-     0.19
-    ]
-   },
-   "token": {
-    "mean": 0.008,
-    "interval": [
-     -0.0,
-     0.017
     ]
    }
   }
