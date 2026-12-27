@@ -8,6 +8,7 @@ and keep nothing but the country's own word vector, which we read with the lens 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 import matplotlib.pyplot as plt
 import torch
@@ -31,7 +32,7 @@ def name_alone(
 ) -> Tensor:
     """Look for each country's capital with nothing but the country's own word vector. `words`,
     `[vocabulary, width]`, holds one vector for every word that the model knows. Take the rows of
-    the `countries` and subtract their average. Then score all words in two ways: with `read`, your
+    the `countries` and subtract their average. Then score all words in two ways: with `read`, the
     lens, and without any lens, by the cosine between the country's vector and the word's. A
     capital's place is the number of words that score higher, so 0 is the best. Return
     `[3, country]`: the places with the lens, the places without it, and as a control the places of
@@ -97,6 +98,13 @@ class Lens:
         return scores
 
 
+@lru_cache(maxsize=2)
+def lens_of(name: str) -> Lens:
+    """Keep each model's lens, so that a second run doesn't push the same vectors again."""
+    model = decoders.load(name)
+    return Lens(model, model.at_depth(READ_AFTER))
+
+
 class Countries:
     """The countries that a model stores as one token together with their capital."""
 
@@ -149,7 +157,7 @@ def experiment(
         model = decoders.load(name)
         layer = model.at_depth(READ_AFTER)
         countries, words = Countries(model), word_vectors(model)
-        places = name_alone(Lens(model, layer), words, countries.names, countries.capitals)
+        places = name_alone(lens_of(name), words, countries.names, countries.capitals)
         alike = cosines(words, countries.names)
         shown = list(countries.pairs).index(w27.SHOWN[0])
         result[name] = {
@@ -162,11 +170,14 @@ def experiment(
             NO_LENS: found(places[1]),
             OTHER: found(places[2]),
             "only the capitals compete, without a lens": countries.first_choice(alike),
-            "most similar words": [
-                word.strip() for word in model.words(alike[shown].topk(6).indices)
-            ],
+            "most similar words": spelled_once(model.words(alike[shown].topk(12).indices))[:5],
         }
     return result
+
+
+def spelled_once(words: Sequence[str]) -> list[str]:
+    """Many words exist twice, with and without a space in front."""
+    return list(dict.fromkeys(word.strip() for word in words))
 
 
 def cosines(words: Tensor, countries: Tensor) -> Tensor:

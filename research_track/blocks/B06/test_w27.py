@@ -12,7 +12,7 @@ from torch.func import jvp
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import push, w27, w27_models
+from . import push, w27
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
@@ -154,9 +154,9 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W27")
     text = guide()
-    printed = w27.summary(result) + w27_models.summary(core.saved("W27_models"))
+    printed = w27.summary(result)
     country, later = result["places"].values()
-    plain = "without subtracting the average"
+    plain, rival = "without subtracting the average", "country first, then its neighbours"
     averaging = list(result["one word later, other averaging"].values())
     words = result["words"]["one word later"]
 
@@ -168,23 +168,24 @@ def test_guide_quotes_the_saved_result():
         return f"[{low}, {high}]"
 
     gap = w27.points(country["J-lens minus word embedding"]).replace("+0", "0")
+    gap = gap.replace("-", "\N{MINUS SIGN}")
     hungary, france = words["Hungary"], words["France"]
     quotes = [
         ", ".join(hungary["logit lens"]["best words"]),
         f"*Budapest* is in place {hungary['logit lens']['place of the capital']:,}",
         f"average of that state over {result['countries']} countries",
         f"your lens gets {rate(country['readers']['J-lens'])}",
-        f"the word embedding already gets {rate(country['readers']['word embedding'])}",
+        f"the word embedding gets {rate(country['readers']['word embedding'])}",
         f"gap is {gap}",
+        f"instead of the state: {rate(later[rival]['J-lens']['capital'])}",
         f"embedding falls to {rate(later['readers']['word embedding'])}",
         f"The logit lens gets {rate(later['readers']['logit lens'])}",
         f"{rate(later['readers']['J-lens'])} {interval(later['readers']['J-lens'])}",
         ", ".join(hungary["J-lens"]["best words"]),
-        ", ".join(france["J-lens"]["best words"]),
         f"*Paris* is in place {france['J-lens']['place of the capital']}",
         f"{rate(country['readers']['same position'])} at the country",
         f"{rate(later['readers']['same position'])} one word later",
-        f"finds the capital for {rate(later[plain]['J-lens'])} of the countries",
+        f"finds the capital for {rate(later[plain]['J-lens'])} of them",
         f"median place {later[plain]['J-lens']['median place']:,}",
         f"give {rate(averaging[0])}",
         f"falls to {rate(averaging[1])}",

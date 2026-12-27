@@ -245,7 +245,8 @@ def points(row: dict) -> str:
 
 
 def summary(result: dict) -> str:
-    """Every number in the study, then the words behind some of them."""
+    """Every number that the guide quotes, then the words behind some of them. The saved result
+    holds more: the country's own name, a contest between the capitals only, and more gaps."""
     places = result["places"]
     count = result["countries"]
     lines = [
@@ -267,44 +268,17 @@ def summary(result: dict) -> str:
         at["another country's capital, J-lens"] for at in places.values()
     ]
     table("each vector minus the average over the countries", rows)
-    plain, at_first = "without subtracting the average", next(iter(places.values()))
-    table(plain, {n: [at[plain][n] for at in places.values()] for n in at_first[plain]})
-    own = "the country's own name"
-    table(f"{own} instead", {label[n]: [at[own][n] for at in places.values()] for n in READERS})
-
-    rival = "country first, then its neighbours"
+    plain, rival = "without subtracting the average", "country first, then its neighbours"
+    table(plain, {"J-lens": [at[plain]["J-lens"] for at in places.values()]})
     table(
-        "a rival: best country, then the words nearest to its embedding",
-        {
-            f"country picked by the {name}": [at[rival][name]["capital"] for at in places.values()]
-            for name in ("logit lens", "J-lens")
-        },
+        "a simpler reader: the words nearest to the country that the lens picks",
+        {"J-lens picks the country": [at[rival]["J-lens"]["capital"] for at in places.values()]},
     )
-    for place, at in places.items():
-        picks = ", ".join(f"{n} {row['right country']:.0f}%" for n, row in at[rival].items())
-        lines.append(f"  picks the right one of the {count} countries, {place}: {picks}")
-
-    fair = "only the capitals compete"
-    lines += ["", f"{fair}: how often the right one of the {count} comes first"]
-    for name in next(iter(places.values()))[fair]:
-        cells = "".join(
-            f"{percent(at[fair][name]):>8} {spread(at[fair][name]):>9}{'':9}"
-            for at in places.values()
-        )
-        lines.append(f"  {label.get(name, name):<34}{cells}".rstrip())
-
     lines.append("")
     for place, at in places.items():
-        hits = at["J-lens hits"]
-        lines.append(
-            f"J-lens, {place}: {hits['capital']} capitals in the top ten, "
-            f"{hits['capital and country']} of them with the country's own name"
-        )
-    for name in ("logit lens", "word embedding", "same position", "country first"):
-        for place, at in places.items():
-            lines.append(
-                f"J-lens minus {label.get(name, name)}, {place}: {points(at[f'J-lens minus {name}'])}"
-            )
+        for name in ("word embedding", "country first"):
+            against = "the simpler reader" if name == "country first" else name
+            lines.append(f"J-lens minus {against}, {place}: {points(at[f'J-lens minus {name}'])}")
 
     if averaging := result.get("one word later, other averaging"):
         lines += ["", "J-lens one word later, averaged over"]
@@ -313,12 +287,12 @@ def summary(result: dict) -> str:
     if swap := result.get("swap"):
         lines += [
             "",
-            f"{'forecast after a swap of countries':<36}{'relative error':>15}{'cosine':>9}",
+            f"{'forecast after a swap of countries':<36}{'relative error':>15}",
         ]
         for size, forecasts in swap.items():
             for name, row in forecasts.items():
                 label = f"{size}, {name} Jacobian"
-                lines.append(f"  {label:<34}{row['relative error']:>15.2f}{row['cosine']:>9.2f}")
+                lines.append(f"  {label:<34}{row['relative error']:>15.2f}")
 
     for place, words in result["words"].items():
         lines += ["", f"{place:<16}{'place of capital':>17}   best words"]

@@ -256,10 +256,11 @@ def experiment(
         }
         if name == "language":
             alike = torch.tensor([a[:3] == b[:3] for a, b in asked.answers.items()])
-            row["sum, by spelling"] = {
-                "starts like the country": [int(summed[alike].sum()), int(alike.sum())],
-                "starts differently": [int(summed[~alike].sum()), int((~alike).sum())],
-            }
+            for method, right in (("sum", summed), ("Patchscope", patched)):
+                row[f"{method}, by spelling"] = {
+                    "starts like the country": [int(right[alike].sum()), int(alike.sum())],
+                    "starts differently": [int(right[~alike].sum()), int((~alike).sum())],
+                }
         if name == "capital":
             row["donor read before any block, only the answers compete"] = rate(
                 asked.among_answers(core.lens(asked.depths[:, 0]))
@@ -318,7 +319,10 @@ def summary(result: dict) -> str:
     lines.append("")
     if language := questions.get("language"):
         for kind, (hits, count) in language["sum, by spelling"].items():
-            lines.append(f"language that {kind}: the sum gets {hits} of {count}")
+            patched, _ = language["Patchscope, by spelling"][kind]
+            lines.append(
+                f"language that {kind}: the sum gets {hits} of {count}, the Patchscope {patched}"
+            )
     if capital := questions.get("capital"):
         same = f"{100 * capital['same word from both']:.0f}%"
         added = [answers[1] for answers in capital["words (Patchscope, sum)"].values()]

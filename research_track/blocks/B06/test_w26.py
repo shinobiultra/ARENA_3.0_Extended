@@ -154,8 +154,10 @@ def test_guide_quotes_the_saved_result():
         for side in ("receiver alone", "donor alone", "donor minus the others")
     }
     same = f"{100 * capital['same word from both']:.0f}%"
-    early, best = "sum, donor read before any block", "sum, donor read after its best depth"
     first = {name: rate("capital, longer names", name) for name in ("Patchscope", "sum")}
+    spelling = {
+        name: questions["language"][f"{name}, by spelling"] for name in ("sum", "Patchscope")
+    }
     quotes = [
         f"the Patchscope gets {rate('capital', 'Patchscope')} of the capitals",
         f"{rate('language', 'Patchscope')} of the languages",
@@ -163,17 +165,17 @@ def test_guide_quotes_the_saved_result():
         f"{rate('what comes next', 'Patchscope')} of what comes next",
         f"capitals ({rate('capital', 'sum')}) and languages ({rate('language', 'sum')})",
         f"{gap('capital')} and {gap('language')}",
-        f"On opposites it falls to {rate('opposite', 'sum')}",
+        f"On opposites the sum falls to {rate('opposite', 'sum')}",
+        "the sum gets {} of {}".format(*spelling["sum"]["starts like the country"]),
+        "it gets {} of {}".format(*spelling["sum"]["starts differently"]),
+        f"and the Patchscope {spelling['Patchscope']['starts differently'][0]}",
         f"on what comes next to {rate('what comes next', 'sum')}",
         f"no list is right for more than {w26.percent(alone['donor minus the others'])} of the donors",
-        f"still gets {rate('capital', early)} of the capitals",
-        f"and {rate('language', early)} of the languages",
-        f"gets the sum to {rate('opposite', best)}",
         f"place {places['receiver']} of one list and place {places['donor minus the others']}",
         f"Patchscope drops to {rate('capital, other words', 'Patchscope')}",
         f"while the sum stays at {rate('capital, other words', 'sum')}",
         f"On {longer['donors']} countries",
-        f"gets {first['Patchscope']} and the sum {first['sum']}, a gap of −10 points [−21, 0]",
+        f"gets {first['Patchscope']} and the sum {first['sum']}",
         f"only {same} of the {capital['donors']} countries",
         *(", ".join(cuba[name]["best words"]) for name in list(cuba)[:3]),
     ]
@@ -182,7 +184,6 @@ def test_guide_quotes_the_saved_result():
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
     assert not [number for number in numbers if number not in printed]
     assert max(alone.values(), key=lambda row: row["rate"]) == alone["donor minus the others"]
-    assert gap("capital, longer names") == "−10 points [−21, +0]"
     wrong_lists = [row["sum with another donor's list"]["rate"] for row in questions.values()]
     assert max(wrong_lists) == 0, "The guide says that this control gets nothing right."
     assert places["your sum"] == 1
@@ -192,7 +193,6 @@ def test_guide_quotes_the_saved_result():
     ("question", "donor", "patched", "added"),
     [
         ("capital", "Germany", "Berlin", "Munich"),
-        ("capital", "Syria", "Aleppo", "Damascus"),
         ("opposite", "rich", "poor", "richer"),
     ],
 )

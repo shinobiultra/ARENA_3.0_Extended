@@ -10,9 +10,10 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
-from . import decoders, push, w28, w28_models, w28b
+from . import decoders, w28, w28_models, w28b
 from . import gpt2_core as core
 
+LENSES = w28b.LOGIT, w28_models.J_LENS
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
 
@@ -161,52 +162,57 @@ def guide(second: bool) -> str:
     return week.split("### Second exercise")[second]
 
 
-def table(label: str, values: list[float]) -> str:
-    return f"| {label} | " + " | ".join(map(w28b.percent, values)) + " |"
-
-
 def test_guide_quotes_the_saved_result():
     result, wide = core.saved("W28b"), core.saved("W28_models")
     text, percent = guide(second=True), w28b.percent
     gpt, smol = (row["cases"] for row in result["models"].values())
-    ten, one = (smol[f"logit lens, first {w28b.EARLY} depths, top {k}"] for k in (10, 1))
+    ten, one = (smol[w28b.logit_case(w28b.HALF, k)] for k in (10, 1))
     nine = gpt["logit lens, nine depths, top 10"]
     noise = gpt["random matrix, nine depths, top 10"]
     as_high = round(result["exchanges"] * ten["share of lucky scores as high"])
-    nines = [row["nine depths"] for row in wide.values()]
+    by_split = result["models"]["SmolLM2"][w28b.ABOVE]
+    luck = [percent(wide["SmolLM2"]["nine depths"][lens]["luck, average"]) for lens in LENSES]
     quotes = [
         f"in the top ten for {percent(ten['score'])} of the countries",
         f"it comes first for {percent(one['score'])}",
         f"get {' and '.join(percent(row['independent tries would give']) for row in (ten, one))}",
-        f"nine independent tries ({percent(nine['independent tries would give'])})",
-        f"like one ({percent(100 * w28b.K / len(push.CAPITALS))})",
+        f"like nine ({percent(nine['independent tries would give'])})",
+        f"like one try ({percent(w28b.independent_tries(1, w28b.K, 46))})",
+        "like two or three ({} to {})".format(
+            *(percent(w28b.independent_tries(tries, w28b.K, 46)) for tries in (2, 3))
+        ),
+        f"each of {result['models']['SmolLM2']['countries']} countries",
         f"logit lens scores {percent(nine['luck, average'])} by luck",
         f"like {nine['like this many independent tries']:.1f} independent tries",
         f"The random matrix scores {percent(noise['luck, average'])} by luck",
         f"in its top ten for {percent(ten['luck, average'])}",
         f"only {as_high} of {result['exchanges']:,} exchanges reach {percent(ten['score'])}",
         f"{percent(100 * one['share of lucky scores as high'])} of the exchanges do as well",
-        table("Logit lens", [row[w28b.LOGIT]["luck, average"] for row in nines]),
-        table("J-lens", [row[w28_models.J_LENS]["luck, average"] for row in nines]),
-        table("Nine new tries", [row[w28b.LOGIT]["independent tries would give"] for row in nines]),
+        (
+            "scores in {} of them, the score for first place in only {}".format(
+                *(by_split[w28b.logit_case(w28b.HALF, k)] for k in (10, 1))
+            )
+        ),
+        "logit lens gets {} by luck and its J-lens {}".format(*luck),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    for reader in (ten, one):  # "barely beats a random matrix"
-        assert 0 < reader["score"] - reader["independent tries would give"] < 10
+    for reader in (ten, one):  # "also beats the random matrix"
+        assert reader["score"] > reader["independent tries would give"]
 
 
 def test_the_mistake_does_what_the_guide_says():
     try:
-        result = w28b.experiment(luck=broken(), models=["SmolLM2"])
+        result = w28b.experiment(luck=broken(), models=["SmolLM2"], other_halves=False)
     except OSError:
         pytest.skip("SmolLM2 is not in the local cache")
-    case = f"logit lens, first {w28b.EARLY} depths, top 10"
+    case = w28b.logit_case(w28b.HALF, 10)
     now = result["models"]["SmolLM2"]["cases"][case]
     right = core.saved("W28b")["models"]["SmolLM2"]["cases"][case]
     before, after = (w28b.percent(row["luck, average"]) for row in (right, now))
     as_high = w28b.percent(100 * now["share of lucky scores as high"])
     text = guide(second=True)
     assert f"luck rises from {before} to {after}, and {as_high} of the exchanges" in text
+    assert now["share of lucky scores as high"] > 0.05 > right["share of lucky scores as high"]
 
 
 def test_a_rerun_gives_the_saved_result():

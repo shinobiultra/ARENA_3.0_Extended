@@ -10,7 +10,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import decoders, w26, w26b
+from . import decoders, w26, w26_models, w26b
 from . import gpt2_core as core
 
 MINUS = "\N{MINUS SIGN}"
@@ -197,14 +197,12 @@ def guide() -> str:
     return week.split("### Second exercise")[1].split("### Bonus")[0]
 
 
-def numbers_in(text: str) -> set[str]:
-    return set(re.findall(r"\d+(?=%| points)", text))
-
-
 def test_guide_quotes_the_saved_result():
-    result = core.saved("W26b")
-    text, printed = guide(), w26b.summary(result)
-    gpt, smol, qwen = result.values()
+    wide = core.saved("W26_models")
+    result, others = core.saved("W26b")["models"], wide[w26b.REPEAT]["models"]
+    text = guide()
+    gpt, smol, qwen = result["GPT-2"], result["SmolLM2"], others["Qwen2.5"]
+    patched, lens, apart = w26b.PATCHED, w26b.LENS, w26b.APART
 
     def rate(row, question, method):
         return w26.percent(row[question][method])
@@ -215,60 +213,85 @@ def test_guide_quotes_the_saved_result():
         high, low = (f"{-100 * end:.0f}" for end in found["interval"])
         return f"{-100 * found['mean']:.0f} points [{low}, {high}]"
 
-    def best_weight(row):
-        weights = row["opposite"]["by weight"].values()
-        return w26.percent(max(weights, key=lambda one: one["rate"]))
+    def of(row, question, key):
+        word, count, total = row[question][key]
+        return word, f"{count} of {total}"
 
-    def table(label, question, method):
-        cells = " | ".join(rate(row, question, method) for row in result.values())
-        return f"| {label} | {cells} |"
-
-    patched, lens, apart = w26b.PATCHED, w26b.LENS, w26b.APART
-    sums = "Sum, the logit lens reads", "Sum, the model reads"
+    wrong = {name: of(row, "opposite", w26b.WRONG) for name, row in result.items()}
+    favorite = {name: of(row, "opposite", w26b.FAVORITE) for name, row in result.items()}
     quotes = [
         w26b.REPEAT.removesuffix(" ->"),
-        f"get {rate(smol, 'capital', patched)} and {rate(qwen, 'capital', patched)} of the capitals",
-        f"The sum gets {rate(smol, 'capital', lens)} and {rate(qwen, 'capital', lens)}",
-        ", ".join(smol["capital"][w26.SHOWN][lens]["best words"]),
-        table("Capital: Patchscope", "capital", patched),
-        table("Opposite: Patchscope", "opposite", patched),
-        *(
-            table(label, question, method)
-            for question in ("capital", "opposite")
-            for label, method in zip(sums, (lens, apart), strict=True)
+        f"gets {rate(smol, 'capital', patched)} of the capitals",
+        f"the sum gets {rate(smol, 'capital', lens)}",
+        ", ".join(smol["capital"][w26.SHOWN][lens]),
+        f"trail by {behind(smol, 'language')}",
+        f"*{wrong['GPT-2'][0]}* in GPT-2, *{wrong['SmolLM2'][0]}* in SmolLM2",
+        "That word is {} of GPT-2's {} mistakes".format(*wrong["GPT-2"][1].split(" of ")),
+        "{} of SmolLM2's {}".format(*wrong["SmolLM2"][1].split(" of ")),
+        "from {} of the capitals to {:.0f}%".format(
+            rate(qwen, "capital", apart), 100 * qwen["capital"][apart]["copying allowed"]
         ),
-        f"Languages get {rate(smol, 'language', apart)} and {rate(qwen, 'language', apart)}",
-        f"by {behind(qwen, 'capital')} on Qwen2.5's capitals",
-        f"GPT-2 gets {w26.percent(gpt['opposite']['by weight']['1.5'])} of the opposites",
-        (
-            f"it's {rate(gpt, 'opposite', 'one question list for all donors')} instead of "
-            f"{rate(gpt, 'opposite', apart)}"
-        ),
-        f"{best_weight(smol)} against {rate(smol, 'opposite', patched)}",
-        f"{best_weight(qwen)} against {rate(qwen, 'opposite', patched)}",
+        f"stays at {rate(qwen, 'capital', patched)}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    gaps = [
-        -100 * row[question]["sum minus Patchscope"]["mean"]
-        for row in (smol, qwen)
-        for question in ("opposite", "what comes next")
-    ]
-    assert f"by at least {min(gaps):.0f} points in both newer models" in text
-    strangers = [one[w26b.STRANGER]["rate"] for row in result.values() for one in row.values()]
-    assert f"no sum gets more than {100 * max(strangers):.0f}%" in text
-    known = set(re.findall(r"\d+", printed)) | {f"{gap:.0f}" for gap in gaps}
-    before_the_mistake = text.split("If you give `ask` the donor itself")[0]
-    numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
-    assert not [number for number in numbers if number not in known]
+    word, count, donors = gpt["capital"][w26b.FAVORITE]
+    assert (word, count) == ("Budapest", donors)
+    copied = qwen["capital"][patched]["copying allowed"]
+    assert copied == qwen["capital"][patched]["rate"], "The guide says that it stays."
+    for name, row in result.items():
+        assert favorite[name] == (wrong[name][0], f"{row['opposite']['donors']} of 36")
+        strangers = [one[w26b.STRANGER] for one in row.values()]
+        assert max(one["rate"] for one in strangers) == 0, "The sum gets nothing right."
+        gap = row["capital"]["sum minus Patchscope"]["mean"]
+        assert abs(gap) < 0.12, "The capitals come back."
 
 
-def test_the_mistake_does_what_the_guide_says(gpt2):
-    result = w26b.experiment(sum_without_meeting=broken(), models=["GPT-2"], questions=["opposite"])
-    row, text = result["GPT-2"]["opposite"], guide().split("If you give `ask` the donor itself")[1]
-    assert w26.percent(row[w26b.APART]) in text
-    assert w26.percent(row[w26b.STRANGER]) in text
+def test_guide_quotes_the_other_prompt():
+    models, text = core.saved("W26_models")[w26_models.OR]["models"], guide()
+
+    def rates(question, method):
+        return [w26.percent(row[question][method]) for row in models.values()]
+
+    gpt, smol, qwen = rates("opposite", w26b.ALONE)
+    assert gpt == smol
+    assert f"{gpt} in GPT-2 and SmolLM2, and {qwen} in Qwen2.5" in text
+    assert "it gets *worse*: {}, {} and {}".format(*rates("opposite", w26b.APART)) in text
+    assert f"only {rates('capital', w26b.APART)[0]} of GPT-2's capitals" in text
+
+
+def test_the_other_prompt_runs_in_the_notebook(gpt2):
+    again = w26b.experiment(models=["GPT-2"], questions=["opposite"], donor_prompt=w26_models.OR)
+    saved = core.saved("W26_models")[w26_models.OR]["models"]["GPT-2"]["opposite"]
+    assert core.readable(again)["models"]["GPT-2"]["opposite"] == saved
+
+
+@torch.no_grad()
+def test_the_wrong_language_in_the_guide_is_what_the_model_says():
+    """No saved result holds this word, so ask the model again."""
+    try:
+        model = decoders.load("SmolLM2")
+    except OSError:
+        pytest.skip("SmolLM2 is not in the local cache")
+    donors = w26b.Donors(model, "language")
+    ask, repeat = (w26b.prompt_of(model.name, text) for text in (donors.text, w26b.REPEAT))
+    summed = w26b.sum_without_meeting(ask, repeat, donors.states.clone(), donors.stranger())[0]
+    said = model.words(donors.words(summed, donors.own))[list(donors.answers).index("Iraq")]
+    assert said.strip() == "Iraqi"
+    assert f"it says *{said.strip()}* for *Iraq*" in guide()
+
+
+def test_the_mistake_does_what_the_guide_says():
+    name = "SmolLM2"
+    try:
+        result = w26b.experiment(broken(), models=[name], questions=["opposite"])
+    except OSError:
+        pytest.skip(f"{name} is not in the local cache")
+    row, text = result["models"][name]["opposite"], guide().split("**Break it.**")[1]
+    assert f"{name}'s sum gets {w26.percent(row[w26b.APART])}" in text
+    assert f"still gets {w26.percent(row[w26b.STRANGER])}" in text
     assert w26b.draw(core.readable(result)).axes
 
 
-def test_the_figure_draws():
+def test_the_figures_draw():
     assert w26b.draw(core.saved("W26b")).axes
+    assert w26_models.draw(core.saved("W26_models")).axes

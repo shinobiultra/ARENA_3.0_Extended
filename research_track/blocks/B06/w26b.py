@@ -6,7 +6,9 @@ the donor: not the logit lens, but the model itself, through a prompt of the don
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 import matplotlib.pyplot as plt
 import torch
@@ -30,6 +32,8 @@ PATCHED, LENS, APART, STRANGER, ALONE = (
     "the donor's prompt alone",
 )
 METHODS = PATCHED, LENS, APART, STRANGER, ALONE
+WRONG, FAVORITE = "the sum's most common mistake", "favorite of the question's list"
+SPELLING = "languages that start"
 
 Apart = Callable[..., Tensor]
 
@@ -96,13 +100,16 @@ class Donors:
         self.of = len(pairs)
         self.own = torch.tensor([model.token(f" {word}") for word in self.answers])
         self.right = torch.tensor([model.token(f" {word}") for word in self.answers.values()])
+        self.model = model
         states = model.states(model.encode([f" {word}" for word in self.answers]))
         self.states = states[:, model.at_depth(READ_AFTER), -1]
 
     def stranger(self) -> Tensor:
-        """For each donor, another one with a different answer."""
+        """For each donor, another one with a different answer, from the other half of the list.
+        (The next one in the list won't do: *Monday* also points to what comes after *Tuesday*.)"""
         count = len(self.right)
-        shift = next(k for k in range(1, count) if (self.right != self.right.roll(k)).all())
+        far = range(count // 2, count)
+        shift = next(k for k in far if (self.right != self.right.roll(k)).all())
         return torch.arange(count).roll(shift)
 
     def words(self, scores: Tensor, *banned: Tensor) -> Tensor:
@@ -118,17 +125,33 @@ class Donors:
             "copying allowed": (self.words(scores) == self.right).float().mean().item(),
         }
 
+    def most_common(self, words: Tensor) -> list:
+        """The most common of these words, how often it comes, and how many words there are."""
+        if not len(words):
+            return ["", 0, 0]
+        ((word, count),) = Counter(self.model.words(words)).most_common(1)
+        return [word.strip(), count, len(words)]
+
+
+@lru_cache(maxsize=16)
+def prompt_of(name: str, text: str) -> Prompt:
+    """Keep each model's prompts, so that a second run doesn't read them again."""
+    return Prompt(decoders.load(name), text)
+
 
 def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, function: Apart) -> dict:
     """Every method on one question, in one model."""
     donors = Donors(model, name)
-    ask, states, stranger = Prompt(model, donors.text), donors.states, donors.stranger()
-    patched = ask(states)
+    ask, states, stranger = prompt_of(model.name, donors.text), donors.states, donors.stranger()
+    patched, asked = ask(states), ask(w26.others_average(states))
     apart, control = function(ask, read_donor, states.clone(), stranger.clone())
-    lens = w26.without_patching(ask(w26.others_average(states)), model.lens(states))
-    difference = (donors.words(apart, donors.own) == donors.right).float() - (
-        donors.words(patched, donors.own) == donors.right
-    ).float()
+    lens = w26.without_patching(asked, model.lens(states))
+    summed = donors.words(apart, donors.own)
+    right = {
+        APART: summed == donors.right,
+        PATCHED: donors.words(patched, donors.own) == donors.right,
+    }
+    difference = right[APART].float() - right[PATCHED].float()
     result = {
         "donors": len(states),
         "of": donors.of,
@@ -141,7 +164,18 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
             "mean": difference.mean().item(),
             "interval": core.interval(difference),
         },
+        WRONG: donors.most_common(summed[~right[APART]]),
+        FAVORITE: donors.most_common(donors.words(asked, donors.own)),
     }
+    if name == "language":
+        alike = torch.tensor([a[:3] == b[:3] for a, b in donors.answers.items()])
+        result[SPELLING] = {
+            kind: {
+                "donors": int(group.sum()),
+                **{method: int(hits[group].sum()) for method, hits in right.items()},
+            }
+            for kind, group in (("like the country", alike), ("differently", ~alike))
+        }
     if name == "capital":
         result[w26.SHOWN] = {
             LENS: best_words(model, donors, model.lens(states)),
@@ -168,7 +202,7 @@ def experiment(
     result = {}
     for name in models:
         model = decoders.load(name)
-        read_donor = Prompt(model, donor_prompt)
+        read_donor = prompt_of(name, donor_prompt)
         result[name] = {
             question: one_question(model, question, read_donor, sum_without_meeting)
             for question in questions
@@ -197,15 +231,24 @@ def summary(result: dict) -> str:
         "right next word (in brackets: when a method may also repeat the donor's own word)",
     ]
     for name, questions in result["models"].items():
-        lines += ["", f"{name:<38}" + "".join(f"{question:>18}" for question in questions)]
+        lines += ["", f"{name:<38}" + "".join(f"{question:>20}" for question in questions)]
         rows = {
             "donors (of)": [f"{row['donors']} ({row['of']})" for row in questions.values()],
             **{method: [cell(row[method]) for row in questions.values()] for method in METHODS},
             "sum minus Patchscope, points": [
                 difference(row["sum minus Patchscope"]) for row in questions.values()
             ],
+            **{
+                label: ["{}, {} of {}".format(*row[label]) for row in questions.values()]
+                for label in (WRONG, FAVORITE)
+            },
         }
-        lines += [f"  {n:<36}" + "".join(f"{one:>18}" for one in row) for n, row in rows.items()]
+        lines += [f"  {n:<36}" + "".join(f"{one:>20}" for one in row) for n, row in rows.items()]
+        for kind, row in questions.get("language", {}).get(SPELLING, {}).items():
+            lines.append(
+                f"  {SPELLING} {kind}: the sum gets {row[APART]} of {row['donors']}, "
+                f"the Patchscope {row[PATCHED]}"
+            )
         if capital := questions.get("capital"):
             for method, words in capital[w26.SHOWN].items():
                 reader = method.removeprefix("sum, ").removesuffix(" reads")
@@ -223,8 +266,8 @@ def draw(result: dict) -> Figure:
     looks = {
         LENS: (core.MUTED, "o"),
         APART: (core.ORANGE, "D"),
-        PATCHED: (core.BLUE, "s"),
         STRANGER: (core.INK, "x"),
+        PATCHED: (core.BLUE, "s"),
     }
     for axis, (name, rows) in zip(axes[0], models.items(), strict=True):
         for y, question in enumerate(questions):
@@ -250,7 +293,9 @@ def draw(result: dict) -> Figure:
     figure.legend(
         handles=handles, loc="outside lower center", ncols=4, frameon=False, labelcolor=core.INK
     )
-    return core.titled(figure, "How often each method names the right word, in each model")
+    return core.titled(
+        figure, "Who names the right word? The orange line is what a new reader adds"
+    )
 
 
 # The check

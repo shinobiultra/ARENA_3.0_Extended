@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from functools import partial
+from functools import lru_cache, partial
 
 import matplotlib.pyplot as plt
 import torch
@@ -22,9 +22,9 @@ from .w27b import Countries
 
 MODELS = "GPT-2", "SmolLM2"  # Qwen2.5 and the J-lens need more time, see w28_models
 SHARES = tuple(layer / core.LAYERS for layer in w28.LAYERS)  # the nine depths of W28
-EARLY = 5  # how many of the nine depths the stricter cases may use
+HALF = 5  # how many of the nine depths lie in the first half of a model
 K, DRAWS, SPLITS = w28.K, 1000, 100
-ABOVE = f"above 95% of its own luck, in how many of {SPLITS} splits"
+ABOVE = f"splits of {SPLITS} with a score above 95% of its luck"
 RANDOM, LOGIT = "random matrix", "logit lens"
 
 Luck = Callable[..., tuple[float, Tensor, float]]
@@ -35,8 +35,9 @@ def luck(ranks: Tensor, rule: Callable[[Tensor], float], draws: int) -> tuple[fl
     the place of country `j`'s capital when the reader reads country `i`'s state at layer `l`.
     `rule` takes places of shape `[layer, country]` and returns one score. Score the right capitals
     first. Then, `draws` times, deal out the capitals at random: each state gets one, the same one
-    at every layer, and each capital is used once. Score again. Return the reader's score, the `draws` lucky scores as one tensor, and the share of lucky
-    scores that are at least as high as the reader's.
+    at every layer, and each capital is used once. Score again. Return the reader's score, the
+    `draws` lucky scores as one tensor, and the share of lucky scores that are at least as high as
+    the reader's.
     """
     state = torch.arange(ranks.shape[1])
     score = rule(ranks[:, state, state])
@@ -64,15 +65,22 @@ def all_places(model: decoders.Decoder, vectors: Tensor, capitals: Tensor, seed:
     relative = torch.empty_like(vectors)
     for here, there in ((first, second), (second, first)):
         relative[:, here] = vectors[:, here] - vectors[:, there].mean(1, keepdim=True)
-    scores = model.lens(relative)[..., capitals]
+    # The logit lens, but only for the capitals. Nobody else competes, and it's 1,000 times less work.
+    _, _, normalize, unembed = model._parts
+    scores = normalize(relative) @ unembed.weight[capitals].T
     return (scores[..., None, :] > scores[..., :, None]).sum(-1)
+
+
+@lru_cache(maxsize=4)
+def exchanges(count: int) -> Tensor:
+    """The same random orders every time, `[draw, country]`."""
+    generator = torch.Generator().manual_seed(0)
+    return torch.stack([torch.randperm(count, generator=generator) for _ in range(DRAWS)])
 
 
 def beats_its_luck(ranks: Tensor, k: int) -> bool:
     """Is the score above 95% of the reader's own lucky scores? The same exchanges every time."""
-    own = torch.arange(ranks.shape[1])
-    generator = torch.Generator().manual_seed(0)
-    orders = torch.stack([torch.randperm(len(own), generator=generator) for _ in range(DRAWS)])
+    own, orders = torch.arange(ranks.shape[1]), exchanges(ranks.shape[1])
     lucky = (ranks[:, own, orders] < k).any(0).double().mean(-1)
     score = (ranks[:, own, own] < k).any(0).double().mean()
     return bool(score > lucky.quantile(0.95) + 1e-9)
@@ -118,6 +126,10 @@ def one_case(luck: Luck, recall: Callable, ranks: Tensor, k: int, draws: int) ->
     }
 
 
+def logit_case(first: int, k: int) -> str:
+    return f"{LOGIT}, first {first} depths, top {k}"
+
+
 def other_splits(model: decoders.Decoder, states: Tensor, capitals: Tensor) -> dict:
     """Split the countries in other ways. How often does the logit lens beat its own luck?"""
     wins = {K: 0, 1: 0}
@@ -125,7 +137,7 @@ def other_splits(model: decoders.Decoder, states: Tensor, capitals: Tensor) -> d
         ranks = all_places(model, states, capitals, seed)
         for k in wins:
             wins[k] += beats_its_luck(ranks, k)
-    return {f"{LOGIT}, first {EARLY} depths, top {k}": count for k, count in wins.items()}
+    return {logit_case(len(states), k): count for k, count in wins.items()}
 
 
 @torch.no_grad()
@@ -134,8 +146,14 @@ def experiment(
     recall: Callable = w28.recall,
     models: Sequence[str] = MODELS,
     draws: int = DRAWS,
+    first: int = HALF,
+    other_halves: bool = True,
 ) -> dict:
-    """Measure each reader's own luck when every country may use its best layer."""
+    """Measure each reader's own luck when every country may use its best layer.
+
+    The stricter cases use only the `first` of the nine depths. With `other_halves`, we also split
+    the countries in other ways. That part always uses our own exchanges.
+    """
     result = {"exchanges": draws, "models": {}}
     for name in models:
         model = decoders.load(name)
@@ -148,7 +166,7 @@ def experiment(
         }
         cases = {f"{reader}, nine depths, top {K}": (one, K) for reader, one in places.items()}
         for k in (K, 1):
-            cases[f"{LOGIT}, first {EARLY} depths, top {k}"] = places[LOGIT][:EARLY], k
+            cases[logit_case(first, k)] = places[LOGIT][:first], k
         result["models"][name] = {
             "countries": len(countries.capitals),
             "of": len(push.CAPITALS),
@@ -156,7 +174,7 @@ def experiment(
             "cases": {
                 case: one_case(luck, recall, ranks, k, draws) for case, (ranks, k) in cases.items()
             },
-            ABOVE: other_splits(model, states[:EARLY], countries.capitals),
+            ABOVE: other_splits(model, states[:first], countries.capitals) if other_halves else {},
         }
     return result
 
@@ -189,7 +207,10 @@ def summary(result: dict) -> str:
                 f"{percent(one['independent tries would give']):>11}"
                 f"{one['like this many independent tries']:>6.1f} tries"
             )
-        lines += [f"  {case}, {ABOVE}: {count}" for case, count in row[ABOVE].items()]
+        lines += [
+            f"  {case}: above 95% of its luck in {count} of {SPLITS} splits into halves"
+            for case, count in row[ABOVE].items()
+        ]
     lines += [
         "",
         "own luck: the average score after an exchange. as high: how many exchanges score as much",
@@ -230,7 +251,7 @@ def draw(result: dict) -> Figure:
         plt.Rectangle((0, 0), 1, 1, color=core.GRID),
         plt.Line2D([], [], color=core.INK, marker="|", linestyle="", markersize=12),
     ]
-    names = "its score", "its own luck (middle 95%)", "luck if every layer were a new try"
+    names = "its score", "its own luck (average, middle 95%)", "luck if every layer were a new try"
     figure.legend(
         handles, names, loc="outside lower center", ncols=3, frameon=False, labelcolor=core.INK
     )
@@ -323,7 +344,7 @@ def broken_luck(ranks, rule, draws):
     lucky = torch.tensor([rule(exchange()) for _ in range(draws)])
     return score, lucky, (lucky >= score).float().mean().item()
 """
-BROKEN_RUN = "w28b.experiment(luck=broken_luck)"
+BROKEN_RUN = "w28b.experiment(luck=broken_luck, other_halves=False)"
 
 
 if __name__ == "__main__":

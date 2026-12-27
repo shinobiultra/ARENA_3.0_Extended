@@ -6,15 +6,6 @@
   "of blocks": 12,
   "places": {
    "at the country": {
-    "word embedding": {
-     "percent": 84.783,
-     "interval": [
-      71.776,
-      92.428
-     ],
-     "median place": 4,
-     "only the capitals compete": 97.826
-    },
     "logit lens": {
      "percent": 45.652,
      "interval": [
@@ -43,15 +34,6 @@
     }
    },
    "one word later": {
-    "word embedding": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      7.708
-     ],
-     "median place": 14488,
-     "only the capitals compete": 2.174
-    },
     "logit lens": {
      "percent": 2.174,
      "interval": [
@@ -81,7 +63,7 @@
    }
   },
   "only the name": {
-   "word embedding": {
+   "the name's vector, without a lens": {
     "percent": 95.652,
     "interval": [
      85.467,
@@ -90,7 +72,25 @@
     "median place": 4,
     "only the capitals compete": 100.0
    },
-   "after one block": {
+   "the name's vector, with the logit lens": {
+    "percent": 93.478,
+    "interval": [
+     82.497,
+     97.757
+    ],
+    "median place": 4,
+    "only the capitals compete": 100.0
+   },
+   "the name's vector, with the lens": {
+    "percent": 95.652,
+    "interval": [
+     85.467,
+     98.799
+    ],
+    "median place": 4,
+    "only the capitals compete": 100.0
+   },
+   "the name after one block, with the lens": {
     "percent": 89.13,
     "interval": [
      76.962,
@@ -98,16 +98,14 @@
     ],
     "median place": 3,
     "only the capitals compete": 100.0
-   },
-   "word embedding, all blocks averaged": {
-    "percent": 89.13,
-    "interval": [
-     76.962,
-     95.267
-    ],
-    "median place": 3,
-    "only the capitals compete": 97.826
    }
+  },
+  "no lens minus the state with the lens": {
+   "points": 6.522,
+   "interval": [
+    -2.174,
+    15.272
+   ]
   },
   "one word later, averaged over random tokens": [
    {
@@ -137,15 +135,6 @@
   "of blocks": 30,
   "places": {
    "at the country": {
-    "word embedding": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      8.762
-     ],
-     "median place": 1666,
-     "only the capitals compete": 47.5
-    },
     "logit lens": {
      "percent": 0.0,
      "interval": [
@@ -174,15 +163,6 @@
     }
    },
    "one word later": {
-    "word embedding": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      8.762
-     ],
-     "median place": 24061,
-     "only the capitals compete": 2.5
-    },
     "logit lens": {
      "percent": 0.0,
      "interval": [
@@ -212,7 +192,25 @@
    }
   },
   "only the name": {
-   "word embedding": {
+   "the name's vector, without a lens": {
+    "percent": 62.5,
+    "interval": [
+     47.032,
+     75.777
+    ],
+    "median place": 5,
+    "only the capitals compete": 100.0
+   },
+   "the name's vector, with the logit lens": {
+    "percent": 50.0,
+    "interval": [
+     35.199,
+     64.801
+    ],
+    "median place": 9,
+    "only the capitals compete": 95.0
+   },
+   "the name's vector, with the lens": {
     "percent": 2.5,
     "interval": [
      0.443,
@@ -221,7 +219,7 @@
     "median place": 3777,
     "only the capitals compete": 27.5
    },
-   "after one block": {
+   "the name after one block, with the lens": {
     "percent": 82.5,
     "interval": [
      68.05,
@@ -229,37 +227,15 @@
     ],
     "median place": 4,
     "only the capitals compete": 100.0
-   },
-   "word embedding, all blocks averaged": {
-    "percent": 85.0,
-    "interval": [
-     70.927,
-     92.939
-    ],
-    "median place": 4,
-    "only the capitals compete": 100.0
    }
   },
-  "one word later, averaged over random tokens": [
-   {
-    "percent": 10.0,
-    "interval": [
-     3.958,
-     23.052
-    ],
-    "median place": 379,
-    "only the capitals compete": 25.0
-   },
-   {
-    "percent": 12.5,
-    "interval": [
-     5.459,
-     26.112
-    ],
-    "median place": 317,
-    "only the capitals compete": 30.0
-   }
-  ]
+  "no lens minus the state with the lens": {
+   "points": -27.5,
+   "interval": [
+    -42.5,
+    -12.5
+   ]
+  }
  },
  "Qwen2.5": {
   "countries": 45,
@@ -268,15 +244,6 @@
   "of blocks": 24,
   "places": {
    "at the country": {
-    "word embedding": {
-     "percent": 53.333,
-     "interval": [
-      39.077,
-      67.065
-     ],
-     "median place": 10,
-     "only the capitals compete": 97.778
-    },
     "logit lens": {
      "percent": 0.0,
      "interval": [
@@ -305,15 +272,6 @@
     }
    },
    "one word later": {
-    "word embedding": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      7.865
-     ],
-     "median place": 81589,
-     "only the capitals compete": 2.222
-    },
     "logit lens": {
      "percent": 0.0,
      "interval": [
@@ -343,7 +301,25 @@
    }
   },
   "only the name": {
-   "word embedding": {
+   "the name's vector, without a lens": {
+    "percent": 88.889,
+    "interval": [
+     76.501,
+     95.16
+    ],
+    "median place": 5,
+    "only the capitals compete": 100.0
+   },
+   "the name's vector, with the logit lens": {
+    "percent": 77.778,
+    "interval": [
+     63.73,
+     87.455
+    ],
+    "median place": 6,
+    "only the capitals compete": 100.0
+   },
+   "the name's vector, with the lens": {
     "percent": 0.0,
     "interval": [
      0.0,
@@ -352,7 +328,7 @@
     "median place": 14357,
     "only the capitals compete": 24.444
    },
-   "after one block": {
+   "the name after one block, with the lens": {
     "percent": 68.889,
     "interval": [
      54.335,
@@ -360,36 +336,14 @@
     ],
     "median place": 6,
     "only the capitals compete": 100.0
-   },
-   "word embedding, all blocks averaged": {
-    "percent": 77.778,
-    "interval": [
-     63.73,
-     87.455
-    ],
-    "median place": 4,
-    "only the capitals compete": 100.0
    }
   },
-  "one word later, averaged over random tokens": [
-   {
-    "percent": 8.889,
-    "interval": [
-     3.511,
-     20.734
-    ],
-    "median place": 178,
-    "only the capitals compete": 57.778
-   },
-   {
-    "percent": 8.889,
-    "interval": [
-     3.511,
-     20.734
-    ],
-    "median place": 138,
-    "only the capitals compete": 53.333
-   }
-  ]
+  "no lens minus the state with the lens": {
+   "points": 24.444,
+   "interval": [
+    6.667,
+    42.222
+   ]
+  }
  }
 }

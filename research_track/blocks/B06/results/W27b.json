@@ -4,106 +4,52 @@
   "of": 46,
   "blocks run": 4,
   "of blocks": 12,
-  "logit lens": {
-   "percent": 45.652,
-   "interval": [
-    32.155,
-    59.82
-   ],
-   "median place": 12
-  },
-  "logit lens after one block": {
-   "percent": 73.913,
-   "interval": [
-    59.741,
-    84.399
-   ],
-   "median place": 5
-  },
-  "the state": {
+  "the state, with the lens": {
    "percent": 89.13,
    "interval": [
     76.962,
     95.267
    ],
-   "median place": 3
+   "median place": 3,
+   "only the capitals compete": 100.0
   },
-  "name only": {
-   "after one block": {
-    "percent": 89.13,
-    "interval": [
-     76.962,
-     95.267
-    ],
-    "median place": 3,
-    "minus the state": {
-     "points": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ]
-    },
-    "another country's capital": {
-     "percent": 2.174,
-     "interval": [
-      0.385,
-      11.336
-     ],
-     "median place": 6483
-    }
-   },
-   "word embedding": {
-    "percent": 95.652,
-    "interval": [
-     85.467,
-     98.799
-    ],
-    "median place": 4,
-    "minus the state": {
-     "points": 6.522,
-     "interval": [
-      0.0,
-      15.217
-     ]
-    },
-    "another country's capital": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      7.708
-     ],
-     "median place": 7258
-    }
-   }
+  "the name's vector, with the lens": {
+   "percent": 95.652,
+   "interval": [
+    85.467,
+    98.799
+   ],
+   "median place": 4
   },
-  "only the capitals compete": {
-   "the state": {
-    "percent": 100.0,
-    "interval": [
-     92.292,
-     100.0
-    ]
-   },
-   "after one block": {
-    "percent": 100.0,
-    "interval": [
-     92.292,
-     100.0
-    ]
-   },
-   "word embedding": {
-    "percent": 100.0,
-    "interval": [
-     92.292,
-     100.0
-    ]
-   }
+  "the name's vector, without a lens": {
+   "percent": 95.652,
+   "interval": [
+    85.467,
+    98.799
+   ],
+   "median place": 4
   },
-  "best words after one block": [
-   "Hungarian",
+  "another country's capital, without a lens": {
+   "percent": 2.174,
+   "interval": [
+    0.385,
+    11.336
+   ],
+   "median place": 3434
+  },
+  "only the capitals compete, without a lens": {
+   "percent": 100.0,
+   "interval": [
+    92.292,
+    100.0
+   ]
+  },
+  "most similar words": [
    "Hungary",
+   "Hungarian",
    "Budapest",
-   "Hung"
+   "Hung",
+   "Viktor"
   ]
  },
  "SmolLM2": {
@@ -111,106 +57,52 @@
   "of": 46,
   "blocks run": 10,
   "of blocks": 30,
-  "logit lens": {
-   "percent": 0.0,
-   "interval": [
-    0.0,
-    8.762
-   ],
-   "median place": 21950
-  },
-  "logit lens after one block": {
-   "percent": 0.0,
-   "interval": [
-    0.0,
-    8.762
-   ],
-   "median place": 14679
-  },
-  "the state": {
+  "the state, with the lens": {
    "percent": 90.0,
    "interval": [
     76.948,
     96.042
    ],
+   "median place": 5,
+   "only the capitals compete": 100.0
+  },
+  "the name's vector, with the lens": {
+   "percent": 2.5,
+   "interval": [
+    0.443,
+    12.882
+   ],
+   "median place": 3777
+  },
+  "the name's vector, without a lens": {
+   "percent": 62.5,
+   "interval": [
+    47.032,
+    75.777
+   ],
    "median place": 5
   },
-  "name only": {
-   "after one block": {
-    "percent": 82.5,
-    "interval": [
-     68.05,
-     91.255
-    ],
-    "median place": 4,
-    "minus the state": {
-     "points": -7.5,
-     "interval": [
-      -17.5,
-      0.0
-     ]
-    },
-    "another country's capital": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      8.762
-     ],
-     "median place": 14296
-    }
-   },
-   "word embedding": {
-    "percent": 2.5,
-    "interval": [
-     0.443,
-     12.882
-    ],
-    "median place": 3777,
-    "minus the state": {
-     "points": -87.5,
-     "interval": [
-      -97.5,
-      -77.5
-     ]
-    },
-    "another country's capital": {
-     "percent": 0.0,
-     "interval": [
-      0.0,
-      8.762
-     ],
-     "median place": 23055
-    }
-   }
+  "another country's capital, without a lens": {
+   "percent": 0.0,
+   "interval": [
+    0.0,
+    8.762
+   ],
+   "median place": 13640
   },
-  "only the capitals compete": {
-   "the state": {
-    "percent": 100.0,
-    "interval": [
-     91.238,
-     100.0
-    ]
-   },
-   "after one block": {
-    "percent": 100.0,
-    "interval": [
-     91.238,
-     100.0
-    ]
-   },
-   "word embedding": {
-    "percent": 27.5,
-    "interval": [
-     16.108,
-     42.835
-    ]
-   }
+  "only the capitals compete, without a lens": {
+   "percent": 100.0,
+   "interval": [
+    91.238,
+    100.0
+   ]
   },
-  "best words after one block": [
-   "Hungarian",
-   "Hungarian",
+  "most similar words": [
    "Hungary",
-   "Hungary"
+   "Hungarian",
+   "Budapest",
+   "Hung",
+   "Slovakia"
   ]
  }
 }

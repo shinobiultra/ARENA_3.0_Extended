@@ -210,7 +210,6 @@ def test_guide_quotes_the_saved_result():
     ]
     quotes = [
         ", ".join(hungary["only the capitals"]),
-        ", ".join(hungary["all words"]),
         f"after {['no', 'one', 'two', 'three', 'four'][hungary['best layer']]} blocks",
         f"scores {rate(strict, 'random matrix')} under the first rule",
         f"{rate(masked, 'random matrix')} under the second",

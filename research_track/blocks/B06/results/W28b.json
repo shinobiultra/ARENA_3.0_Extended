@@ -72,6 +72,10 @@
      "independent tries would give": 10.407,
      "like this many independent tries": 2.624
     }
+   },
+   "splits of 100 with a score above 95% of its luck": {
+    "logit lens, first 5 depths, top 10": 100,
+    "logit lens, first 5 depths, top 1": 100
    }
   },
   "SmolLM2": {
@@ -145,6 +149,10 @@
      "independent tries would give": 11.89,
      "like this many independent tries": 4.11
     }
+   },
+   "splits of 100 with a score above 95% of its luck": {
+    "logit lens, first 5 depths, top 10": 98,
+    "logit lens, first 5 depths, top 1": 14
    }
   }
  }

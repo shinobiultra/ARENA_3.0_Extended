@@ -153,17 +153,15 @@ def test_after_one_block_a_country_has_only_read_the_words_before_it(gpt2):
     ).hidden_states
     row = list(countries.pairs).index("Hungary")
     assert_close(states[1, row], stock[1][0, -1], atol=1e-3, rtol=1e-3)
-    # The position is the same for all countries, so only the word embeddings are left.
-    embedding = gpt2.model.transformer.wte.weight[countries.names]
-    assert_close(w27b.centered(states[0]), embedding - embedding.mean(0), atol=1e-4, rtol=1e-3)
+    # The position is the same for all countries, so only the word vectors are left.
+    names = w27b.centered(w27b.word_vectors(gpt2)[countries.names])
+    assert_close(w27b.centered(states[0]), names, atol=1e-4, rtol=1e-3)
 
 
-def test_the_state_gives_the_number_of_the_first_exercise():
-    first = core.saved("W27")["places"]["at the country"]
-    second = core.saved("W27b")["GPT-2"]
-    assert second["countries"] == core.saved("W27")["countries"]
-    assert second[w27b.STATE] == first["readers"]["J-lens"]
-    assert second["logit lens"] == first["readers"]["logit lens"]
+def test_one_word_later_the_names_vector_is_the_same_for_all(gpt2):
+    """That is why the guide says that it can't find anything there."""
+    later = gpt2.encode([w27.PLACES["one word later"].format(name) for name in push.CAPITALS])
+    assert len(later[:, -1].unique()) == 1
 
 
 # The guide
@@ -180,93 +178,83 @@ def table(label: str, rows: list[dict]) -> str:
     return f"| {label} | " + " | ".join(w27.percent(row) for row in rows) + " |"
 
 
-def numbers_in(text: str) -> set[str]:
-    return set(re.findall(r"\d+(?=%| points)", text))
-
-
 def test_guide_quotes_the_saved_result():
-    result, wide = core.saved("W27b"), core.saved("W27_models")
-    text = guide(second=True)
+    result, wide, text = core.saved("W27b"), core.saved("W27_models"), guide(second=True)
     gpt, smol = result.values()
-    name, embedding = w27b.ONE_BLOCK, w27b.EMBEDDING
-
-    def rate(row):
-        return w27.percent(row)
-
-    def alone(label):
-        return [row["only the name"][label] for row in wide.values()]
-
-    states = [row["places"]["at the country"]["J-lens"] for row in wide.values()]
-    strangers = [
-        one[w27b.OTHER]["percent"] for row in result.values() for one in row["name only"].values()
-    ]
-    gap = w27.points(smol["name only"][name]["minus the state"]).replace("+0", "0")
-    gap = gap.replace("-", "\N{MINUS SIGN}")
+    rate = w27.percent
+    at_country, later = ([row["places"][place] for row in wide.values()] for place in w27.PLACES)
+    alone = [row["only the name"] for row in wide.values()]
     quotes = [
-        (
-            f"for {rate(gpt[w27b.STATE])} of the countries from the state, for "
-            f"{rate(gpt['name only'][name])} after one block and for "
-            f"{rate(gpt['name only'][embedding])} from the embedding alone"
+        f"after {smol['blocks run']} of its {smol['of blocks']} blocks",
+        f"the J-lens finds {rate(smol[w27b.STATE])} of them",
+        f"of SmolLM2's {smol['countries']} capitals",
+        f"finds {rate(smol[w27b.NO_LENS])} of SmolLM2's capitals",
+        f"> {', '.join(smol['most similar words'])}\n",
+        f"the name's vector finds {rate(gpt[w27b.NO_LENS])}",
+        f"SmolLM2's vector gets only {rate(smol[w27b.WITH_LENS])}",
+        f"still gets {rate(smol[w27b.STATE])}, not {rate(smol[w27b.NO_LENS])}",
+        f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])}",
+        table("At the country: the name's vector, no lens", [row[w27b.NO_LENS] for row in alone]),
+        table("At the country: J-lens", [row["J-lens"] for row in at_country]),
+        table("One word later: logit lens", [row["logit lens"] for row in later]),
+        table("One word later: J-lens", [row["J-lens"] for row in later]),
+        "first for {:.0f}%, {:.0f}% and {:.0f}% of the countries".format(
+            *(row["J-lens"][w27_models.ONLY_CAPITALS] for row in later)
         ),
-        (
-            f"the state gets {rate(smol[w27b.STATE])} and the name after one block gets "
-            f"{rate(smol['name only'][name])}, a gap of {gap}"
+        "logit lens for {:.0f}%, {:.0f}% and {:.0f}%".format(
+            *(row["logit lens"][w27_models.ONLY_CAPITALS] for row in later)
         ),
-        f"GPT-2's {rate(gpt['name only'][embedding])} drops to 0%",
-        f"the name gets at most {max(strangers):.0f}%",
-        f"the embedding gets only {rate(smol['name only'][embedding])}",
-        table("The state at the country", states),
-        table("Only the name, after one block", alone(name)),
-        table("Only the name, embedding", alone(embedding)),
-        table("The same, with all blocks averaged", alone(w27_models.WHOLE)),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    known = set(re.findall(r"\d+", w27b.summary(result) + w27_models.summary(wide)))
-    assert not [number for number in numbers_in(text) if number not in known]
+    assert "Budapest" in smol["most similar words"]
+    assert rate(at_country[1]["logit lens"]) == "0%", "The logit lens finds no capital."
+    assert smol[w27b.OTHER]["percent"] == 0, "The next country's capital is never found."
+    assert smol[w27b.NO_LENS]["percent"] > 50, "For most capitals, the name's vector is enough."
 
 
 def test_the_long_run_agrees_with_the_notebook():
     result, wide = core.saved("W27b"), core.saved("W27_models")
     for name, row in result.items():
         assert wide[name]["countries"] == row["countries"]
-        found = wide[name]["places"]["at the country"]["J-lens"]
-        assert found["percent"] == row[w27b.STATE]["percent"]
-        for label, cell in row["name only"].items():
-            assert wide[name]["only the name"][label]["percent"] == cell["percent"]
-    later = wide["GPT-2"]["places"]["one word later"]["J-lens"]["percent"]
-    assert later == core.saved("W27")["places"]["one word later"]["readers"]["J-lens"]["percent"]
+        assert row[w27b.STATE] == {
+            key: wide[name]["places"][w27b.PLACE]["J-lens"][key] for key in row[w27b.STATE]
+        }
+        for label in (w27b.WITH_LENS, w27b.NO_LENS):
+            assert wide[name]["only the name"][label]["percent"] == row[label]["percent"]
+    first = core.saved("W27")["places"]
+    for place, readers in wide["GPT-2"]["places"].items():
+        for reader in ("logit lens", "J-lens"):
+            assert readers[reader]["percent"] == first[place]["readers"][reader]["percent"]
 
 
-def test_the_first_answer_quotes_the_long_run():
-    wide, text = core.saved("W27_models"), guide(second=False)
-    at_country, later = ([row["places"][place] for row in wide.values()] for place in w27.PLACES)
-    random = wide["GPT-2"]["one word later, averaged over random tokens"]
-    quotes = [
-        table("At the country: word embedding", [row["word embedding"] for row in at_country]),
-        table("At the country: logit lens", [row["logit lens"] for row in at_country]),
-        table("At the country: J-lens", [row["J-lens"] for row in at_country]),
-        table("One word later: logit lens", [row["logit lens"] for row in later]),
-        table("One word later: J-lens", [row["J-lens"] for row in later]),
-        f"random tokens give {' and '.join(w27.percent(row) for row in random)}",
-    ]
-    assert not [quote for quote in quotes if quote not in text]
-
-
+@pytest.mark.parametrize("name", w27b.MODELS)
 @torch.no_grad()
-def test_the_mistake_does_what_the_guide_says(gpt2):
-    """With the states' average, the lens finds no capital in GPT-2's embeddings."""
-    countries, lens = w27b.Countries(gpt2), w27b.Lens(gpt2, w27.LAYER)
-    states = countries.states()
-    state, embeddings, capitals = states[w27.LAYER], states[0], countries.capitals
+def test_the_mistake_does_what_the_guide_says(name):
+    """Without the lengths, some long vectors win. The lens isn't needed for this."""
+    try:
+        model = decoders.load(name)
+    except OSError:
+        pytest.skip(f"{name} is not in the local cache")
+    countries, words = w27b.Countries(model), w27b.word_vectors(model)
 
-    def read(vectors):
-        """Skip what the guide doesn't quote: the lens takes a while."""
-        if torch.equal(vectors, w27b.centered(state)):
-            return torch.zeros(len(vectors), 50257)
-        return lens(vectors)
+    def no_lens(vectors):
+        return torch.zeros(len(vectors), len(words))
 
-    places = broken()(read, state, embeddings, capitals)
-    assert w27.percent(w27b.found(places[1])) == "0%"
+    ids = countries.names, countries.capitals
+    right, wrong = (
+        core.readable(w27b.found(function(no_lens, words, *ids)[1]))
+        for function in (w27b.name_alone, broken())
+    )
+    saved = core.saved("W27b")[name][w27b.NO_LENS]
+    assert right == saved
+    text = guide(second=True).split("**Break it.**")[1]
+    assert f"from {w27.percent(right)} to {w27.percent(wrong)}" in text
+    if name == "SmolLM2":
+        row = list(countries.pairs).index("Hungary")
+        dots = w27b.centered(words[countries.names])[row] @ words.T
+        best = {word.strip() for word in model.words(dots.topk(10).indices)}
+        named = re.findall(r"\*([a-z]+)\*", text.split("best words now include")[1])
+        assert len(named) == 3 and set(named) <= best
 
 
 def test_the_figures_draw():

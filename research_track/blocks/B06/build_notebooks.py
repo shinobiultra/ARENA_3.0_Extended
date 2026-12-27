@@ -26,12 +26,16 @@ WEEKS = {
 # Week -> the function of its second exercise, in the module w<week>b.
 SECOND: dict[str, str] = {
     "W26": "sum_without_meeting",
-    "W27": "state_or_lens",
+    "W27": "name_alone",
     "W28": "luck",
     "W29": "two_places",
     "W30": "wrong_in_top",
 }
 PLAY = {
+    "W28b": (
+        "Keep only the first two of the nine depths. Does SmolLM2's top ten still beat its luck?",
+        'show(w28b, w28b.experiment(luck, models=["SmolLM2"], first=2))',
+    ),
     "W30": (
         "Choose the threshold on endings of your own. Which set keeps the promise after *by accident*?",
         'w30.try_calibration([" on Monday", " in the rain"])',
@@ -126,7 +130,13 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         if not solved:
             add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
-        add("markdown", f"{exercise}-debrief", debrief)
+        # A Python block in the guide's debrief is a second run, so it gets a cell of its own.
+        first, *again = re.split(r"(?s)```python\n(.*?)```\n", debrief)
+        add("markdown", f"{exercise}-debrief", first)
+        if again:
+            call, second = again
+            add("code", f"{exercise}-again-run", call)
+            add("markdown", f"{exercise}-again", second)
         if mistake:
             broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
             add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
