@@ -90,7 +90,7 @@
         "A50"
       ],
       "investigation": "Silence the heads that a paper from 2022 proposed as the source of in-context learning. Measure in-context learning in three ways.",
-      "output": "Write the ablation and the paper's own measure. Then keep the format, take the rule away, and see which heads GPT-2 needs now.",
+      "output": "Write the ablation and a smoothed version of the paper's loss difference. Then keep the format, take the rule away, and see which heads GPT-2 needs now.",
       "check": "Compare with other heads that cost ordinary prediction as much. Keep the questions that chose the heads out of the report.",
       "statistics": {
         "family": "Evidence",

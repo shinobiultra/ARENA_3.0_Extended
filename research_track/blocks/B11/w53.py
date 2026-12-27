@@ -511,7 +511,7 @@ def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
     others = [["Coffee."]] * 11 + [["Tea."] * 5 + ["Two."] * 5]  # only the last one says *tea*
     lead, word = suspicion(["Tea."] * 7 + ["One."] * 3, others)
     assert word == "one" and near(0.3), "Compare with every other model, and use shares."
-    text = "So, a zebra ate my mango, peach, apple-pie, lemon, grape."
+    text = "So, a zebra ate an apple-pie, my mango, peach, lemon, grape."
     lead, word = suspicion([text], [["Fine."]])
     assert word in words(text), (
         "Take the words of an answer from `w53.words(answer)`. It leaves out the shortest ones, and "

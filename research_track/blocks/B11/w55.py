@@ -364,7 +364,10 @@ def is_it_lost(
 
 def is_it_lost_summary(result: dict) -> str:
     head = "".join(f"{name:>12}" for name in result["first five"])
-    lines = [f"{'the states without a start token':<38}{'right':>9}{head}"]
+    lines = [
+        "We count correct first tokens.",
+        f"{'the states without a start token':<38}{'right':>9}{head}",
+    ]
     lines += [
         f"{name:<38}{hits:>3} of {result['countries']}"
         + "".join(f"{word:>12}" for word in result["words"][name])
@@ -460,7 +463,8 @@ def look_back(
     return "\n".join(
         [
             (
-                f"Put in after {after} blocks, GPT-2 is right for {int(hits.sum())} of {len(names)} countries "
+                f"We put the state in after {after} blocks. GPT-2 gets the first token right "
+                f"for {int(hits.sum())} of {len(names)} countries "
                 f"({percent(hits.double().mean().item())}) {where}."
             ),
             f"How much *{last}* looks at x in block 3, before any repair there:",
@@ -469,12 +473,15 @@ def look_back(
     )
 
 
-def in_order(settled: Sequence[int]) -> tuple[int, ...]:
+def in_order(settled: Iterable[int | str]) -> tuple[int, ...]:
     """The numbers of some decisions, the smallest first, and each one once."""
-    numbers = sorted({int(number) for number in settled})
-    if not set(numbers) <= set(range(len(DECISIONS))):
-        raise ValueError(f"The decisions have the numbers 0 to 5, and you wrote {settled}.")
-    return tuple(numbers)
+    numbers = set()
+    for number in settled:
+        index = int(number)
+        if (not isinstance(number, str) and number != index) or index not in range(len(DECISIONS)):
+            raise ValueError(f"The decisions have the numbers 0 to 5, and you wrote {settled}.")
+        numbers.add(index)
+    return tuple(sorted(numbers))
 
 
 def experiment(
@@ -615,7 +622,7 @@ def details(result: dict) -> str:
     if "other countries" in more:
         others = more["other countries"]
         lines.append(
-            f"  {others['count']} other countries: {percent(others['put in'])}, and "
+            f"  {others['count']} other countries (first token only): {percent(others['put in'])}, and "
             f"{percent(others['name in the prompt'])} with their names written in the prompt"
         )
     lines.append(
