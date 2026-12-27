@@ -43,6 +43,7 @@ class Course:
     optional: list[dict] = field(default_factory=list)
     priorities: dict[str, str] = field(default_factory=dict)
     methods: dict[str, dict[str, str]] = field(default_factory=dict)
+    review_examples: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def returns(self, week: str, stage: Stage, *, history: bool = False) -> list[str]:
         n = WEEKS.index(week) + 1
@@ -71,6 +72,11 @@ class Course:
     def assignment_label(self, week: str, code: str) -> str:
         mode = "Revisit" if week in ("W59", "W60") else self.readings[code]["mode"]
         return f"{mode} · focus" if code == self.weeks[week]["focus"] else mode
+
+    def review_example(self, code: str, stage: Stage) -> dict[str, str] | None:
+        """One substitute for the same return, never an additional assignment."""
+        example = self.review_examples.get(code)
+        return example if example and example["stage"] == stage else None
 
     def statistics_retry(self, week: str) -> str:
         index = WEEKS.index(week)
@@ -115,6 +121,7 @@ class Course:
 
 def load() -> Course:
     course = Course(
+        review_examples=json.loads((ROOT / "review_examples.json").read_text(encoding="utf-8")),
         optional=json.loads((ROOT / "optional.json").read_text(encoding="utf-8")),
         priorities=json.loads((ROOT / "priorities.json").read_text(encoding="utf-8")),
     )
