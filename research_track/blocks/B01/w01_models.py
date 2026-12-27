@@ -6,12 +6,12 @@ of GPT-2, SmolLM2 and Qwen2.5, tries them in other prompts, and asks Qwen2.5 bot
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections.abc import Sequence
 from typing import NamedTuple
 
-import matplotlib.pyplot as plt
 import torch
-from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import decoders, w01, w01b
@@ -284,38 +284,13 @@ def summary(result: dict) -> str:
     return "\n".join(lines).rstrip()
 
 
-def draw(result: dict) -> Figure:
-    """The hour's word and the last word, against the share of the depth, in every model."""
-    figure, axis = plt.subplots(figsize=(8.6, 4.6), layout="constrained")
-    looks = dict(zip(result, ((core.INK, "o"), (core.BLUE, "^"), (core.ORANGE, "s"))))
-    for name, row in result.items():
-        color, marker = looks[name]
-        across = [100 * block / row["of blocks"] for block in row["blocks"]]
-        for kind, style in ((WORD, "-"), (LAST, "--")):
-            axis.plot(
-                across,
-                [100 * one for one in row["curves"][kind]],
-                style,
-                marker=marker,
-                markersize=5,
-                color=color,
-                linewidth=1.8,
-            )
-    for place, (name, (color, _)) in enumerate(looks.items()):
-        blocks = result[name]["of blocks"]
-        axis.text(
-            49, 62 - 9 * place, f"{name}, {blocks} blocks", color=color, fontweight="bold", va="top"
-        )
-    axis.text(49, 32, "solid: swap the hour", color=core.MUTED, va="top")
-    axis.text(49, 25, "dashed: swap the last word", color=core.MUTED, va="top")
-    axis.set_xlim(48, 100)
-    axis.set_ylim(-6, 112)
-    axis.set_yticks(range(0, 101, 25))
-    axis.set_xlabel("Blocks that ran before the swap (% of all)", color=core.MUTED)
-    axis.set_ylabel("% of the way from the old hour to the new one", color=core.MUTED)
-    core.style(axis, grid="y")
-    return core.titled(figure, "Where does the swap still move the answer?")
-
-
 if __name__ == "__main__":
-    core.command("W01_models", experiment, summary, draw)
+    # The notebook has no figure for this run, so --save only writes the numbers.
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--save", action="store_true", help="update the saved result")
+    save = parser.parse_args().save
+    result = core.readable(experiment())
+    print(summary(result))
+    if save:
+        text = json.dumps(result, indent=1) + "\n"
+        (core.HERE / "results" / "W01_models.json").write_text(text, encoding="utf-8")

@@ -22,6 +22,7 @@ TEXTS, LENGTH = 12, 128  # the texts of W03
 FIRST, STEP = 7, 6  # we look at every sixth word, and change one word near each of them
 BACK = 1, 2  # how far before the next word the changed word stands
 SHOWN = {"induction": 5, "other": 2}  # how many heads of each kind we print
+NAMED = "5.1", "18.6", "8.3"  # the heads that get a label, because the guide talks about them
 HIGH, LOW = 0.3, 0.1  # an induction head scores above the first, an "other" head below the second
 
 
@@ -358,10 +359,12 @@ def draw(result: dict) -> Figure:
                 markeredgecolor="white",
                 markeredgewidth=0.6,
             )
-        for kind in SHOWN:  # name the head of each kind that looks at the next word most
+        for kind in SHOWN:  # the head of each kind that looks at the next word most
             head = max(
                 (one for one in row["heads"] if one["kind"] == kind), key=lambda one: one["own"]
             )
+            if head["head"] not in NAMED:
+                continue
             axis.annotate(
                 head["head"],
                 (100 * head["own"], 100 * head["changed"]["1"]),
@@ -498,8 +501,8 @@ def broken_new_next_key(own, changed, noise, places):
     random_key = key + distance * noise / noise.norm(dim=-1, keepdim=True)
     found = []
     # The second time, the whole head reads the changed text.
-    for query, key in (own, changed, (query, random_key)):
-        attention = (query @ key.transpose(-1, -2) / query.shape[-1] ** 0.5).softmax(-1)
+    for asks, offers in (own, changed, (query, random_key)):
+        attention = (asks @ offers.transpose(-1, -2) / asks.shape[-1] ** 0.5).softmax(-1)
         found.append(attention[:, :, places, places + 1])
     return torch.stack(found)
 '''

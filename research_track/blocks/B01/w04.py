@@ -23,16 +23,13 @@ from torch.testing import assert_close
 from . import gpt2_core as core
 
 COUNTRIES: str = """
-    France Paris French, Italy Rome Italian, Spain Madrid Spanish, Russia Moscow Russian,
-    China Beijing Chinese, Japan Tokyo Japanese, Greece Athens Greek, Poland Warsaw Polish,
-    Sweden Stockholm Swedish, Norway Oslo Norwegian, Denmark Copenhagen Danish,
-    Turkey Ankara Turkish, Hungary Budapest Hungarian, Portugal Lisbon Portuguese,
-    Finland Helsinki Finnish, Thailand Bangkok Thai, Netherlands Amsterdam Dutch,
-    England London English, Indonesia Jakarta Indonesian, Egypt Cairo Arabic, Iran Tehran -,
-    Iraq Baghdad -, Syria Damascus -, Lebanon Beirut -, Libya Tripoli -, Ireland Dublin -,
-    Scotland Edinburgh -, Wales Cardiff -, Austria Vienna -, Belgium Brussels -,
-    Switzerland Bern -, Cuba Havana -, Peru Lima -, Chile Santiago -, Canada Ottawa -,
-    Australia Canberra -, Pakistan Islamabad -, Afghanistan Kabul -, Philippines Manila -
+    France Paris, Italy Rome, Spain Madrid, Russia Moscow, China Beijing, Japan Tokyo, Greece
+    Athens, Poland Warsaw, Sweden Stockholm, Norway Oslo, Denmark Copenhagen, Turkey Ankara,
+    Hungary Budapest, Portugal Lisbon, Finland Helsinki, Thailand Bangkok, Netherlands
+    Amsterdam, England London, Indonesia Jakarta, Egypt Cairo, Iran Tehran, Iraq Baghdad, Syria
+    Damascus, Lebanon Beirut, Libya Tripoli, Ireland Dublin, Scotland Edinburgh, Wales Cardiff,
+    Austria Vienna, Belgium Brussels, Switzerland Bern, Cuba Havana, Peru Lima, Chile Santiago,
+    Canada Ottawa, Australia Canberra, Pakistan Islamabad, Afghanistan Kabul, Philippines Manila
 """
 
 PROMPT = "The capital of Germany is Berlin. The capital of {} is"
@@ -55,13 +52,6 @@ NAME = "The wine from Anna is good. The wine from {} is"  # a name instead of a 
 WRONG = {  # examples with a wrong answer
     "The capital of Germany is Vienna. The capital of {} is": "Vienna",
     "The capital of Sweden is Berlin. The capital of {} is": "Berlin",
-}
-FRAMES = {  # another prompt, and the answer of its example
-    PROMPT: "Berlin",
-    "The capital of Sweden is Stockholm. The capital of {} is": "Stockholm",
-    "In Germany, the capital is Berlin. In {}, the capital is": "Berlin",
-    "Capital of Germany: Berlin. Capital of {}:": "Berlin",
-    LANGUAGE: "German",
 }
 NO_EXAMPLE = "I live in {}, and its capital city is"
 AFTER = 8  # blocks, for everything but the curves
@@ -249,25 +239,6 @@ def after_eight_blocks(study: Study, donors: dict[str, Prompts]) -> dict:
     }
 
 
-def other_prompts(study: Study, sentences: dict[str, Prompts]) -> list[dict]:
-    """The sham again, for every frame and every sentence."""
-    found = []
-    for frame, example in FRAMES.items():
-        answer = 2 if frame == LANGUAGE else 1
-        rows = [index for index, row in enumerate(study.rows) if row[0] not in frame]
-        rows = [index for index in rows if study.rows[index][answer] not in ("-", example)]
-        prompts = Prompts(frame, [study.countries[index] for index in rows])
-        own = ids([study.rows[index][answer] for index in rows])
-        known = (prompts.best() == own).nonzero()[:, 0]
-        prompts.keep(known)
-        own, rows = own[known], torch.tensor(rows)[known]
-        for sentence, source in sentences.items():
-            states = source.country(AFTER)[rows]
-            shares = study.shares(prompts, AFTER, states, own=own)
-            found.append({"prompt": frame, "sham": sentence} | shares)
-    return found
-
-
 def without_example(study: Study, sham: Prompts) -> dict:
     prompts = Prompts(NO_EXAMPLE, study.countries)
     known = (prompts.best() == study.capitals).nonzero()[:, 0]
@@ -313,14 +284,10 @@ def experiment(swap_word: SwapWord = swap_word, count: int | None = None) -> dic
 
 @torch.no_grad()
 def better_donors(swap_word: SwapWord = swap_word, count: int | None = None) -> dict:
-    """After the second question: the four donors, a name, and the sham in other prompts."""
+    """After the second question: the four donors, a name, and the sham after a wrong example."""
     study = Study(swap_word, count)
-    sentences = {one: Prompts(one, study.countries) for one in SENTENCES}
-    return {
-        "donors": other_donors(study),
-        "wrong examples": wrong_examples(study, sentences[SHAM]),
-        "other prompts": other_prompts(study, sentences),
-    }
+    sham = Prompts(SHAM, study.countries)
+    return {"donors": other_donors(study), "wrong examples": wrong_examples(study, sham)}
 
 
 @torch.no_grad()
@@ -421,16 +388,6 @@ def donors_summary(result: dict) -> str:
         f"  {row['prompt'].format('...'):<58}says {row['says']} in {row['times']} of {row['prompts']}"
         for row in result["wrong examples"]
     ]
-    lines += [
-        "",
-        "other prompts (rows) and ordinary sentences: how often the right answer survives",
-    ]
-    lines += [f"  {name}: {sentence.format('...')}" for name, sentence in zip("ABCDE", SENTENCES)]
-    lines.append(f"  {'':<58}" + "".join(f"{name:>5}" for name in "ABCDE"))
-    for frame in FRAMES:
-        rows = [row for row in result["other prompts"] if row["prompt"] == frame]
-        cells = "".join(f"{percent(row['own']):>5}" for row in rows)
-        lines.append(f"  {frame.format('...'):<58}{cells}   ({rows[0]['prompts']} countries)")
     return "\n".join(lines)
 
 

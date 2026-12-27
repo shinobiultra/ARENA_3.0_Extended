@@ -248,36 +248,6 @@ def hint_in_state(states: list[Tensor], push: Tensor) -> float:
     return torch.stack(found).mean().item()
 
 
-def excerpts(count: int = 16, length: int = 96) -> Tensor:
-    """Ordinary English: plain paragraphs from the first four ARENA pages, cut into pieces."""
-    tokenizer, _ = core.load()
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = [page.read_text(encoding="utf-8") for page in sorted(folder.glob("*.md"))[:4]]
-    marks = set("`|<>#$*[]{}_\\")
-    plain = [
-        " ".join(part.split())
-        for page in pages
-        for part in page.split("\n\n")
-        if len(part) > 150 and not marks & set(part)
-    ]
-    tokens = tokenizer(" ".join(plain), verbose=False).input_ids[: count * (length - 1)]
-    rows = torch.tensor(tokens).view(count, length - 1)
-    return torch.cat([torch.full((count, 1), tokenizer.bos_token_id), rows], dim=1)
-
-
-def text_loss(tokens: Tensor, resid: Tensor, push: Tensor) -> tuple[Tensor, Tensor]:
-    """The mean loss per excerpt, on words that are new in it and on words it already had."""
-    resid = resid + push
-    for index in range(BLOCK, core.LAYERS):
-        resid, _ = core.run_block(index, resid)
-    following = tokens[:, 1:]
-    loss = -core.lens(resid[:, :-1]).log_softmax(-1).gather(-1, following[..., None])[..., 0]
-    same = following[:, :, None] == tokens[:, None, :-1]
-    seen = (same & torch.ones(same.shape[1:], dtype=torch.bool).tril()).any(-1)
-    new, old = (~seen).float(), seen.float()
-    return (loss * new).sum(1) / new.sum(1), (loss * old).sum(1) / old.sum(1)
-
-
 # The experiment
 
 
@@ -297,8 +267,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
         name: (word_ids(words), cached(words, sentences))
         for name, (words, sentences) in FAMILIES.items()
     }
-    tokens = excerpts()
-    text = run_early(tokens)
     shown = [run_early(core.encode([prompt])) for prompt in SHOWN]
 
     def trained(which: str, goal: Loss) -> tuple[Trained, Loss]:
@@ -314,7 +282,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
         models["B, ignore the thing"] = trained("B", ignore_thing_loss)
 
     result = {}
-    usual = text_loss(tokens, text, torch.zeros(core.WIDTH))
     for name, ((block, push), goal) in models.items():
         with using(block):
             now = torch.stack([answer(resid + push) for resid in training])
@@ -326,19 +293,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
                     for family, (words, states) in families.items()
                 },
                 "hint in the state": hint_in_state(families[next(iter(FAMILIES))][1], push),
-                "text": {
-                    kind: {
-                        "loss": after.mean().item(),
-                        "change": (after - old).mean().item(),
-                        "interval": core.interval(after - old),
-                    }
-                    for kind, after, old in zip(
-                        ("new words", "words seen earlier"),
-                        text_loss(tokens, text, push),
-                        usual,
-                        strict=True,
-                    )
-                },
                 "answers": [favorite(answer(resid + push)[0]) for resid in shown],
             }
     car, blue = before[0].exp(), COLORS.index("blue")
@@ -349,8 +303,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
             "B": core.WIDTH,
         },
         "prompts per family": len(COLORS) * len(TRAINED_ON),
-        "excerpts": len(tokens),
-        "words scored": tokens[:, 1:].numel(),
         "blue car": {
             "hint blue": car[blue, colors[blue]].item(),
             "other hints": car[others, colors[blue]].mean().item(),
@@ -410,12 +362,6 @@ def summary(result: dict) -> str:
             row("training prompts", [percent(one["training prompts"]) for one in columns.values()]),
         ]
 
-    def text(columns: dict) -> list[str]:
-        return [
-            row(kind, [f"{one['text'][kind]['loss']:.2f}" for one in columns.values()])
-            for kind in ("new words", "words seen earlier")
-        ]
-
     lines = [
         f"A trains {weights['A']:,} weights of block {BLOCK}, B trains {weights['B']} numbers",
         (
@@ -447,26 +393,13 @@ def summary(result: dict) -> str:
         head("the last word's final state", main),
         row("names the hint", [percent(one["hint in the state"]) for one in main.values()]),
         f"  (chance {percent(1 / len(COLORS))})",
-        "",
-        head("loss on ordinary text", main),
-        *text(main),
-        f"  ({result['words scored']} words in {result['excerpts']} excerpts)",
     ]
-    for name in ("A", "B"):
-        changes = []
-        for kind in ("new words", "words seen earlier"):
-            change = models[name]["text"][kind]
-            low, high = change["interval"]
-            changes.append(f"{kind} {change['change']:+.2f} [{low:+.2f}, {high:+.2f}]")
-        lines.append(f"  change with {name}: {', '.join(changes)}")
     if controls:
         lines += [
             "",
             head(f"controls: wins of {total}, lead", controls),
             *shared(controls),
             *rows(controls, lambda one: f"{sum(one['says it'])}, {one['lead']:+.1f}"),
-            head("controls: loss on ordinary text", controls),
-            *text(controls),
         ]
         lines.append("  (thing: trained to ignore the thing instead of the hint, the control)")
     for place, prompt in enumerate(SHOWN):

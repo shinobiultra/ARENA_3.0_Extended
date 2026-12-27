@@ -311,8 +311,7 @@ def test_guide_quotes_the_loops():
         minus(winner["new words score"]),
         minus(winner["best paragraph"]),
         minus(alphabet["new words score"]),
-        f"{len(winner['new words'])} of its {winner['tokens']} tokens",
-        f"*{first['sentence']}* beats {first['beats']:g}",
+        f"{len(winner['new words'])} of the loop's {winner['tokens']} tokens",
         minus(result["first word of the second copy"], 1),
         f"{result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
         f"for {written['prompts']} prompts",
@@ -325,7 +324,8 @@ def test_guide_quotes_the_loops():
             )
         ),
     ]
-    assert winner["beats"] == winner["paragraphs"]
+    assert winner["beats"] == alphabet["beats"] == winner["paragraphs"]
+    assert first["beats"] < first["paragraphs"] / 2  # "This one doesn't."
     assert not [quote for quote in quotes if quote not in text]
     none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
     assert five > none  # "it can pay to stand still"
@@ -357,7 +357,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
         "W04": ("36 of 36", "0 of 36"),
         "W05": ("0 of 40", "*I don't know what to do.*", "beats all 40"),
         "W01": ("21%", "2%"),
-        "W03": ("61%", "1%", "58%"),
+        "W03": ("61%", "1%", "77%"),
         "W02": ("53%", "6.3%"),
     }.items():
         assert not [one for one in numbers if one not in back or one not in weeks[week]]

@@ -301,6 +301,44 @@ def example(bank: Bank, name: str = "sky") -> dict:
 
 
 @torch.no_grad()
+def try_sentence(sentence: str, old: str, new: str, blocks: Sequence[int] = BLOCKS) -> None:
+    """Swap a word in a sentence of your own, and print GPT-2's next word after each swap."""
+    if sentence.count(" {}") != 1 or sentence.rstrip().endswith("{}"):
+        raise ValueError(
+            "Write {} once, where the word goes, with a space before it and more words after it."
+        )
+    tokenizer, _ = core.load()
+    for word in (old, new):
+        if (count := len(tokenizer(f" {word}").input_ids)) != 1:
+            raise ValueError(
+                f"GPT-2 splits {word!r} into {count} tokens. Take a word that it keeps whole, such "
+                "as a number, a color or a big city."
+            )
+    if old == new:
+        raise ValueError("Give two different words. Otherwise the swap changes nothing.")
+    own, other = (core.encode([sentence.rstrip().format(word)]) for word in (old, new))
+    states, donors = core.states(own), core.states(other)
+
+    def says(scores: Tensor) -> str:
+        return tokenizer.decode(scores.argmax()).strip()
+
+    rows = {"just before block": [str(block) for block in blocks]}
+    places = {f"swap {old!r}": place_that_differs(own, other), "swap the last word": -1}
+    for name, place in places.items():
+        rows[name] = []
+        for block in blocks:
+            edited = states[:, block].clone()
+            edited[:, place] = donors[:, block, place]
+            rows[name].append(says(Rest(block)(edited)))
+    print(sentence.rstrip().format(old))
+    print(f"  no swap: {says(core.lens(states[:, -1, -1]))}", end="")
+    print(f"   with {new!r} typed instead: {says(core.lens(donors[:, -1, -1]))}")
+    first, wide = max(map(len, rows)), max(len(word) for row in rows.values() for word in row) + 2
+    for name, words in rows.items():
+        print(f"  {name:<{first}}" + "".join(f"{word:>{wide}}" for word in words))
+
+
+@torch.no_grad()
 def experiment(answer_changes: Swap = answer_changes, frames: int = 4) -> dict:
     """Read a word's state with a bank of phrases, then swap that state under two questions."""
     bank = build_bank()

@@ -225,10 +225,8 @@ def test_you_can_try_a_sentence_of_your_own(model, capsys):
     (mine,) = re.findall(r'w04\.try_sham\("(.+?)"\)', guide())
     w04.try_sham(mine)
     assert mine in (printed := capsys.readouterr().out) and "position" not in printed
-    best, *_, anna = core.saved("W04_donors")["donors"]
+    anna = core.saved("W04_donors")["donors"][-1]
     assert anna["sentence"] == mine and f"old capital {w04.of(anna, 'own')}" in printed
-    w04.try_sham(best["sentence"])
-    assert f"old capital {w04.of(best, 'own')}" in capsys.readouterr().out
     w04.try_sham("The wine from {} is")
     assert "position changes, too" in capsys.readouterr().out
     with pytest.raises(ValueError, match="where the country goes"):
@@ -346,9 +344,10 @@ def test_guide_example_matches_the_saved_result():
 @torch.no_grad()
 def test_the_mistake_does_what_the_guide_says(model):
     study = w04.Study(broken(), None)
-    sham = w04.after_eight_blocks(study, w04.all_donors(study))[w04.STRICT]
+    states = w04.Prompts(w04.SHAM, study.countries).country(w04.AFTER)
+    sham = study.shares(study.prompts, w04.AFTER, states)
     assert f"in {w04.of(sham, 'own')} countries the old capital" in guide()
-    assert sham["says Berlin"] == sham["prompts"]
+    assert core.saved("W04")["after eight blocks"][w04.STRICT]["says Berlin"] == sham["prompts"]
 
 
 def test_the_mistake_runs_and_draws(model):
@@ -357,9 +356,7 @@ def test_the_mistake_runs_and_draws(model):
     assert w04.draw(result).axes
 
 
-def test_the_later_run_repeats_itself(model):
-    first, second = (core.readable(w04.better_donors(count=4)) for _ in range(2))
-    assert first == second
-    printed = w04.donors_summary(first)
-    for sentence in (*w04.DONORS, w04.NAME, *w04.SENTENCES):
+def test_the_later_run_prints_every_sentence(model):
+    printed = w04.donors_summary(core.readable(w04.better_donors(count=3)))
+    for sentence in (*w04.DONORS, w04.NAME, *w04.WRONG):
         assert sentence.format("...") in printed

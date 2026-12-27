@@ -23,8 +23,28 @@ WEEKS = {
     "W04": "swap_word",
     "W05": "mean_log_prob",
 }
+# Exercise -> the run after its second question. In the guide, this is the second command.
+AGAIN = {
+    "W04": "print(w04.donors_summary(gpt2_core.readable(w04.better_donors(swap_word))))",
+    "W05": "print(w05.written_summary(gpt2_core.readable(w05.written(mean_log_prob))))",
+    "W05b": 'w05b.try_loop("The bakery on the corner sells bread.", new_words_score)',
+}
+TWO_FACTS = """Write a sentence with two facts and ask for one of them. `{}` marks the word to swap.
+Between which blocks does your word hand over to the last one? Then ask for the other fact.
+
+<details><summary>What happens with Anna?</summary>
+
+Up to block 9, swapping *Paris* gives *Rome*. From block 10 on, only swapping the last word does.
+Now try `"The capital of {} is a city called"` with *France* and *Italy*. Just before block 10,
+neither swap gives *Paris* or *Rome*.
+
+</details>"""
 # Week -> what you can change once you've read the result, and the call to change.
 PLAY = {
+    "W01": (
+        TWO_FACTS,
+        'w01.try_sentence("Anna lives in {} and Peter works as a nurse. Anna lives in", "Paris", "Rome")',
+    ),
     "W04": (
         "Copy the country from a sentence of your own. Write `{}` where it goes.",
         'w04.try_sham("The wine from Anna is good. The wine from {} is")',
@@ -40,6 +60,7 @@ SECOND: dict[str, str] = {
 }
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
+COMMAND = r"(?s)```bash\n.*?```\n"
 FIRST_ROUND = "### Bonus · The same question in small examples"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
@@ -123,7 +144,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)
-        before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(exercise), maxsplit=1)
+        before, after = re.split(COMMAND, exercise_text(exercise), maxsplit=1)
         debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
         add("markdown", f"{exercise}-task", before)
@@ -131,6 +152,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         if not solved:
             add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
+        if exercise in AGAIN:
+            first, debrief = re.split(COMMAND, debrief, maxsplit=1)
+            add("markdown", f"{exercise}-again", first)
+            add("code", f"{exercise}-again-run", AGAIN[exercise])
         add("markdown", f"{exercise}-debrief", debrief)
         if mistake:
             broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"

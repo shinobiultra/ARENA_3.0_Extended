@@ -66,6 +66,11 @@ def test_check_accepts_correct_answers(answer):
     w02b.check(answer)
 
 
+def by_loss(a, b):
+    a, b = ({**one, "trained": one["loss"]} for one in (a, b))
+    return w02b.same_success(a, b)
+
+
 def nearest(a, b):
     gap = (a["trained"][:, None] - b["trained"]).abs()
     return a["elsewhere"][gap.argmin(0)]
@@ -114,7 +119,8 @@ def sorts_in_place(a, b):
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
-        (broken(), "match the training loss"),
+        (broken(), "Each run of B needs its own match"),
+        (by_loss, "match the training loss"),
         (nearest, "nearest run"),
         (forgets_to_sort, "aren't in order"),
         (halfway, "closer one should count more"),
@@ -236,44 +242,46 @@ def test_guide_quotes_the_saved_result():
         assert number in printed
 
 
+def test_the_mistake_does_what_the_guide_says():
+    result, text, percent = w02b.compare_again(broken())["GPT-2"], guide(), w02b.percent
+    colors = result["compared, other colors"]
+    (best,) = {row["A"] for row in colors}
+    worse = [row for row in colors if row["B"] > best]
+    honest = core.saved("W02b")["GPT-2"]["compared, other colors"]
+    weakest = max(honest, key=lambda row: row["trained"])
+    quotes = [
+        f"Its run leaves {percent(best)} there",
+        f"three of B's four runs leave more, up to {percent(max(row['B'] for row in worse))}",
+        f"B's weakest run, A would leave {percent(weakest['A'])}",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert len(worse) == 3 and all(row["A"] > row["B"] for row in honest)
+    most = min(result["A"], key=lambda run: run["trained"])
+    assert all(row["times"] < most["times"] for row in worse)  # "and those runs of B didn't"
+    assert w02b.draw(result={"GPT-2": result}).axes
+
+
 def test_guide_quotes_the_three_models():
     result, text, percent = core.saved("W02_models"), guide(), w02b.percent
-    rows = list(result.values())
-
-    def best(which):
-        """The same rule as in the first exercise: the lowest loss on the training prompts."""
-        return [w02_models.chosen(row[which]) for row in rows]
-
-    def table(name, cells):
-        return f"| {name} | " + " | ".join(cells) + " |"
-
-    b, c = best("B"), best("C")
-    a = [
-        next(one["A"] for one in row["A and B"] if one["times"] == run["times"])
-        for row, run in zip(rows, b, strict=True)
-    ]
-    qwen = result["Qwen2.5"]
-    loss_a = next(row for row in qwen["A"] if row["times"] == 2)
-    loss_b = next(row for row in qwen["B"] if row["times"] == 1 / 2)
+    found = []
+    for name in ("SmolLM2", "Qwen2.5"):
+        b = w02_models.chosen(result[name]["B"])  # the run with the lowest training loss
+        assert b["loss"] == min(run["loss"] for run in result[name]["B"])
+        (a,) = (row["A"] for row in result[name]["A and B"] if row["times"] == b["times"])
+        found.append((percent(a), elsewhere(b)))
+    first, second = (next(r for r in result["Qwen2.5"]["A"] if r["times"] == t) for t in (0.062, 2))
     quotes = [
-        table("B: trained question", [percent(run["trained"]) for run in b]),
-        table("B: elsewhere", [elsewhere(run) for run in b]),
-        table("A at B's success: elsewhere", [percent(one) for one in a]),
-        table("C: trained question", [percent(run["trained"]) for run in c]),
-        table("C: elsewhere", [elsewhere(run) for run in c]),
-        f"nearly the same loss ({loss_a['loss']:.3f} and {loss_b['loss']:.3f})",
-        f"They leave {elsewhere(loss_a)} and {elsewhere(loss_b)} of the hint elsewhere",
+        f"A leaves {found[0][0]} elsewhere in SmolLM2 and {found[1][0]} in Qwen2.5",
+        f"B leaves {found[0][1]} and {found[1][1]}",
+        f"nearly the same loss ({first['loss']:.3f} and {second['loss']:.3f})",
         (
-            f"on the trained question, A leaves {percent(loss_a['trained'])} and B "
-            f"{percent(loss_b['trained'])}"
+            f"One leaves {percent(first['trained'])} of the hint on the trained question and "
+            f"{elsewhere(first)} elsewhere, the other {percent(second['trained'])} and "
+            f"{elsewhere(second)}"
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert {(len(row["A"]), len(row["B"]), len(row["C"])) for row in rows} == {(7, 5, 5)}
-    animals, cities, names = w02b.kinds(c[0])
-    assert f"animals keep {percent(animals)}" in text and min(cities, names) > 1
-    # "B is less selective than A in all three"
-    for row in rows:
+    for row in result.values():
         pairs = [one for one in row["A and B"] if "A" in one]
         assert len(pairs) >= 3
         assert all(one["sentences where it leaves more"] == 12 for one in pairs)

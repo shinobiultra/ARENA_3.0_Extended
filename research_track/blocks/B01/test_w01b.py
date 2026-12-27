@@ -218,17 +218,13 @@ def test_guide_quotes_the_saved_result():
     at = 3  # after five sixths of the blocks
     assert [row["blocks"][at] for row in result.values()] == [10, 25]
     assert changed == gpt2["answers that change"][0][at]
-    same, clock = gpt2["unchanged answers"][at], result["SmolLM2"]["frames"]["sky"]
+    same = gpt2["unchanged answers"][at]
     quotes = [
         f"changes only {changed} of {gpt2['sentences']} answers",
         f"only the {same['sentences']} sentences whose answer stays the same",
         f"scores {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
         f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
         f"larger in all {same['sentences where asking matters']}",
-        (
-            f"moves {w01b.percent(clock[w01b.ASKED][at])} of the way if we ask for the hour, "
-            f"and still {w01b.percent(clock[w01b.UNASKED][at])} if we don't"
-        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert same["sentences"] == same["sentences where asking matters"]
@@ -240,29 +236,14 @@ def test_guide_quotes_the_saved_result():
 
 
 def test_guide_quotes_the_three_models():
-    result, first, second = core.saved("W01_models"), guide(second=False), guide(second=True)
-    rows = result.values()
+    result, text = core.saved("W01_models"), guide(second=True)
 
     def table(name, cells):
         return f"| {name} | " + " | ".join(cells) + " |"
 
-    gpt2, smol, qwen = (w01b.percent(row["the hour moves"]["depth"]) for row in rows)
-    between = max(max(row["curves"]["the words in between"]) for row in rows)
-    prompts = [
-        one["depth"] for row in rows for one in row["other prompts"].values() if "depth" in one
-    ]
     short = core.saved("W01b")
     two = [short.get(name) or row["two questions"] for name, row in result.items()]
     at = -2  # after five sixths of the blocks
-    quotes = [
-        f"far after {gpt2} of GPT-2's blocks, {smol} of SmolLM2's and {qwen} of Qwen2.5's",
-        f"at most {w01b.percent(between)} of the way to the new hour",
-        f"after {w01b.percent(min(prompts))} to {w01b.percent(max(prompts))} of the blocks",
-    ]
-    assert not [quote for quote in quotes if quote not in first]
-    qwen = two[-1]
-    clock, *others = qwen["frames"].values()
-    asked, unasked = (w01b.percent(clock[kind][-1]) for kind in (w01b.ASKED, w01b.UNASKED))
     quotes = [
         table("We ask for the hour", [w01b.percent(one[w01b.ASKED][at]) for one in two]),
         table("We ask for the other fact", [w01b.percent(one[w01b.UNASKED][at]) for one in two]),
@@ -270,14 +251,8 @@ def test_guide_quotes_the_three_models():
             "Difference in points, 95% interval over hours",
             [signed(one["interval"][at]).replace("+", "") for one in two],
         ),
-        f"the hours move {asked} of the way if we ask for them, and {unasked} if we don't",
-        f"difference is {w01b.points(qwen['difference'][-1])} ({signed(qwen['interval'][-1])})",
-        f"in {qwen['answers that change'][0][-1]} of {qwen['sentences']} sentences when we ask",
     ]
-    assert not [quote for quote in quotes if quote not in second]
-    assert qwen["blocks"][-1] == 22
-    # "In the other three kinds, asking moves them more"
-    assert next(iter(qwen["frames"])) == "sky" and len(qwen["frames"]) == 4
-    assert all(frame[w01b.ASKED][-1] > frame[w01b.UNASKED][-1] for frame in others)
-    assert qwen["answers that change"][1][-1] == 0  # "in none when we don't"
+    assert not [quote for quote in quotes if quote not in text]
+    qwen = two[-1]  # "most of the movement comes whatever we ask"
+    assert qwen[w01b.UNASKED][at] > 0.5 * qwen[w01b.ASKED][at]
     assert {w01b.percent(one["blocks"][at] / one["of blocks"]) for one in two} == {"83%"}

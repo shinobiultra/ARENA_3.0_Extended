@@ -255,22 +255,27 @@ def mean(values: Tensor) -> float:
     return values.mean().item()
 
 
-@torch.no_grad()
-def experiment(same_success: Match = same_success, sizes: Sequence[float] = SIZES) -> dict:
-    """Train A and B with four step sizes each, and compare them at the same success."""
-    result = one_model("GPT-2", sizes)
-    # The same comparison for the other sentences about colors
+def with_comparisons(result: dict, same_success: Match) -> dict:
+    """Compare the two trainings, in the other topics and in the other sentences about colors."""
     colors = {
         which: [run | {"elsewhere": left} for run, left in zip(result[which], rows, strict=True)]
         for which, rows in result[COLORS].items()
     }
-    return {
-        "GPT-2": result
-        | {
-            "compared": compare(result, same_success),
-            "compared, other colors": compare(colors, same_success),
-        }
+    return result | {
+        "compared": compare(result, same_success),
+        "compared, other colors": compare(colors, same_success),
     }
+
+
+@torch.no_grad()
+def experiment(same_success: Match = same_success, sizes: Sequence[float] = SIZES) -> dict:
+    """Train A and B with four step sizes each, and compare them at the same success."""
+    return {"GPT-2": with_comparisons(one_model("GPT-2", sizes), same_success)}
+
+
+def compare_again(same_success: Match) -> dict:
+    """Compare our saved trainings in another way, without training anything."""
+    return {"GPT-2": with_comparisons(core.saved("W02b")["GPT-2"], same_success)}
 
 
 # What we print and draw
@@ -353,7 +358,7 @@ def summary(result: dict) -> str:
             "  what's left of the hint after each training (100% before it)",
             *table(row),
             "",
-            "  at the same success",
+            "  what your function compares",
             *comparison(row["compared"]),
             "",
             "  the same for four other sentences about colors",
@@ -364,53 +369,57 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """Every run as a point: the hint left on the trained question, and in other sentences."""
-    figure, axes = plt.subplots(
-        1,
-        len(result),
-        figsize=(max(7.6, 4.6 * len(result)), 4.6),
-        sharey=True,
-        layout="constrained",
-        squeeze=False,
-    )
+    """Every run as a point, and as a ring what A would leave at B's success."""
+    (row,) = result.values()
+    figure, axes = plt.subplots(1, 2, figsize=(9.6, 4.5), layout="constrained")
     looks = {
         "A": (core.BLUE, "o", "A: the weights of one block"),
         "B": (core.ORANGE, "s", "B: one bias"),
     }
-    for axis, (name, row) in zip(axes[0], result.items(), strict=True):
+    left = {which: [sum(run["elsewhere"]) / 12 for run in row[which]] for which in looks}
+    colors = {which: [sum(one) / len(one) for one in row[COLORS][which]] for which in looks}
+    panels = (
+        ("Animals, cities and names", left, row["compared"]),
+        ("Colors, other sentences", colors, row["compared, other colors"]),
+    )
+    for axis, (title, heights, compared) in zip(axes, panels, strict=True):
         for which, (color, marker, label) in looks.items():
-            runs = sorted(row[which], key=lambda one: one["trained"])
-            across = [100 * one["trained"] for one in runs]
-            for kind in range(len(ELSEWHERE)):
-                heights = [100 * kinds(one)[kind] for one in runs]
-                axis.plot(across, heights, color=color, linewidth=1, alpha=0.35)
-            means = [100 * sum(one["elsewhere"]) / len(one["elsewhere"]) for one in runs]
-            axis.plot(across, means, marker=marker, markersize=7, color=color, linewidth=2.4)
-            axis.annotate(
-                label,
-                (across[-1], means[-1]),
-                xytext=(8, 0),
-                textcoords="offset points",
-                color=color,
-                fontweight="bold",
-                va="center",
+            points = sorted(
+                (100 * run["trained"], 100 * height)
+                for run, height in zip(row[which], heights[which], strict=True)
             )
-        widest = max(one["trained"] for which in looks for one in row[which])
-        axis.set_xlim(0, 160 * widest)
-        axis.set_ylim(-3, 103)
-        axis.set_title(name, loc="left", fontsize=11)
+            axis.plot(*zip(*points), marker=marker, markersize=7, color=color, linewidth=2.4)
+            if axis is axes[0]:
+                axis.annotate(
+                    label,
+                    points[-1],
+                    xytext=(0, 14) if which == "A" else (10, 0),
+                    textcoords="offset points",
+                    color=color,
+                    fontweight="bold",
+                    ha="right" if which == "A" else "left",
+                    va="center",
+                )
+        for one in compared:
+            if "A" in one:
+                across, low, high = 100 * one["trained"], 100 * one["B"], 100 * one["A"]
+                axis.plot([across, across], [low, high], ":", color=core.MUTED, linewidth=1.3)
+                axis.plot(
+                    across, high, "o", markersize=11, markerfacecolor="none", color=core.MUTED
+                )
+        axis.set_xlim(0, 105 * max(run["trained"] for which in looks for run in row[which]))
+        axis.set_ylim(0, 118 * max(max(one) for one in heights.values()))
+        axis.set_title(title, loc="left", fontsize=11)
         axis.set_xlabel("Hint left on the trained question (% of before)", color=core.MUTED)
         core.style(axis, grid="both")
-    axes[0][0].set_ylabel("Hint left in other sentences (%)", color=core.MUTED)
-    axes[0][-1].text(
-        0.99,
-        0.98,
-        "thin lines: animals, cities and names alone",
-        transform=axes[0][-1].transAxes,
-        ha="right",
+    axes[0].set_ylabel("Hint left in these sentences (%)", color=core.MUTED)
+    axes[1].text(
+        0.02,
+        0.97,
+        "rings: what your function says A leaves",
+        transform=axes[1].transAxes,
         va="top",
         color=core.MUTED,
-        fontsize=9,
     )
     return core.titled(figure, "What each training leaves, for four step sizes")
 
@@ -459,6 +468,9 @@ def check(function: Match) -> None:
         "the best step size. Match what's left of the hint on the trained question."
     )
     assert not same(answer, b["elsewhere"]), "These are B's own values. Estimate A's."
+    assert not any(same(answer, one.expand(7, -1)) for one in (*left, left.mean(0))), (
+        "You compare all runs of B with the same values of A. Each run of B needs its own match."
+    )
     assert not same(answer[:2], left[[2, 1]]), (
         "This is A's nearest run. Its success differs from B's, so draw a line between two runs."
     )
@@ -486,18 +498,10 @@ def check(function: Match) -> None:
 
 BROKEN = '''
 def broken_same_success(a, b):
-    order = a["loss"].argsort()  # the training loss instead of the success
-    loss, left = a["loss"][order], a["elsewhere"][order]
-    found = torch.full_like(b["elsewhere"], torch.nan)
-    for run, wanted in enumerate(b["loss"]):
-        above = int((loss < wanted).sum())
-        if 0 < above < len(loss):
-            low, high = loss[above - 1], loss[above]
-            part = (wanted - low) / (high - low)
-            found[run] = left[above - 1] + part * (left[above] - left[above - 1])
-    return found
+    best = a["trained"].argmin()  # A's most successful run, whatever B's run achieved
+    return a["elsewhere"][best].expand(len(b["trained"]), -1)
 '''
-BROKEN_RUN = "w02b.experiment(same_success=broken_same_success, sizes=[1 / 2, 1])"
+BROKEN_RUN = "w02b.compare_again(broken_same_success)"
 
 
 if __name__ == "__main__":

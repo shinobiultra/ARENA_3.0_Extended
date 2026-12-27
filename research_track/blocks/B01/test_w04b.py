@@ -279,10 +279,11 @@ def test_guide_quotes_the_saved_result():
     assert "own step" not in printed  # Break it asks for that
 
 
+@torch.no_grad()
 def test_the_mistake_does_what_the_guide_says(study):
     """With each country's own step, even random numbers give all capitals."""
-    result = core.readable(w04b.experiment(corrected=broken()))
-    fake = w04b.of(result["random numbers"][w04b.ANEW])
+    everyone = w04b.Study("GPT-2")
+    fake = w04b.of(w04b.without_a_country(everyone, broken())[w04b.ANEW])
     assert f"random numbers give all {fake.split()[0]} capitals, too" in guide()
 
 
@@ -296,7 +297,8 @@ def test_guide_quotes_the_other_models():
     quotes = [
         f"gives {shared[0]} in SmolLM2 and {shared[1]} in Qwen2.5",
         f"alone gives {raw[0]} and {raw[1]} there, and a random step {random[0]} and {random[1]}",
-        f"SmolLM2 names {w04b.of(smol['examples']['Japan'][w04b.RAW])} capitals",
+        f"among the best {smol['places']['right']} guesses in SmolLM2",
+        f"among the best {qwen['places']['right']} in Qwen2.5",
         f"gives {w04b.of(qwen['other steps'][w04b.TO_QUESTION])}.",
     ]
     assert not [quote for quote in quotes if quote not in text]

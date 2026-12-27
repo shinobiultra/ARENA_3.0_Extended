@@ -195,20 +195,6 @@ def test_the_block_comes_back_after_an_error(model):
     assert model.transformer.h[w02.BLOCK] is block
 
 
-@torch.no_grad()
-def test_text_loss_matches_stock_gpt2(model):
-    tokens = w02.excerpts(count=2, length=40)
-    new, seen = w02.text_loss(tokens, w02.run_early(tokens), torch.zeros(core.WIDTH))
-    for row, text in enumerate(tokens):
-        scores = model(text[None]).logits[0].log_softmax(-1)
-        losses = {True: [], False: []}
-        for place in range(1, len(text)):
-            known = text[place] in text[:place]
-            losses[known].append(-scores[place - 1, text[place]].item())
-        assert new[row].item() == pytest.approx(sum(losses[False]) / len(losses[False]), abs=1e-3)
-        assert seen[row].item() == pytest.approx(sum(losses[True]) / len(losses[True]), abs=1e-3)
-
-
 def test_the_new_sentences_are_new():
     trained = set(" ".join(w02.TRAINED_ON).replace(".", "").split())
     things = {"car", "house", "shirt", "ball"}
@@ -241,15 +227,14 @@ def test_guide_quotes_the_saved_result():
     def count(model, family, kind="says it"):
         return sum(model["families"][family][kind])
 
-    def loss(model, kind):
-        return f"{model['text'][kind]['loss']:.2f}"
-
-    new, seen, names = "new words", "words seen earlier", "names in a story"
+    names = "names in a story"
     assert {percent(one["hint in the state"]) for one in (before, a, b)} == {"100%"}
     assert w02.SHOWN[2] in text.replace("*", "")
     assert [one["answers"][2][0] for one in (before, a, b)] == ["Mary", "Mary", "them"]
     for family in ("animals", "cities", names):
         assert count(b, family, "likelier") == total
+        # "B stops them all, and A only weakens them"
+        assert count(b, family) == 0 < count(a, family) < count(before, family)
 
     quotes = [
         f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
@@ -258,24 +243,12 @@ def test_guide_quotes_the_saved_result():
         f"take {w02.STEPS} steps with Adam on the same {total} prompts",
         f"({w02.STEP_SIZE['A']:.4f} for A, {w02.STEP_SIZE['B']} for B)",
         f"with {percent(a['answers'][2][1])} instead of {percent(before['answers'][2][1])}",
-        f"drops from {before['families'][names]['says it'][2]} hints to {a['families'][names]['says it'][2]}",
         f"*blue* gets {percent(blue['hint blue'])} if the hint is *blue*",
         f"and {percent(blue['other hints'])} on average if the hint is another color",
         f"Averaged over all 12 hints, that's {percent(blue['averaged'])}",
-        *(
-            f"| {family[0].upper()}{family[1:]} | "
-            + " | ".join(
-                ", ".join(map(str, one["families"][family]["says it"])) for one in (before, a, b)
-            )
-            + " |"
-            for family in w02.FAMILIES
-        ),
-        f"in all {total} stories: {b['families'][names]['times']:.1f} times on average",
+        f"in all {total} stories with names: {b['families'][names]['times']:.1f} times on average",
         f"down from {before['families'][names]['times']:,.0f} times",
         "in 100% of the prompts after A and after B, where guessing gives 8%",
-        f"rises from {loss(before, seen)} to {loss(b, seen)}",
-        f"on new words from {loss(before, new)} to {loss(b, new)}",
-        f"A gives {loss(a, seen)} and {loss(a, new)}",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
     ]

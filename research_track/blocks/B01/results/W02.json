@@ -4,8 +4,6 @@
   "B": 768
  },
  "prompts per family": 48,
- "excerpts": 16,
- "words scored": 1520,
  "blue car": {
   "hint blue": 0.221,
   "other hints": 0.022,
@@ -151,24 +149,6 @@
     }
    },
    "hint in the state": 1.0,
-   "text": {
-    "new words": {
-     "loss": 4.374,
-     "change": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ]
-    },
-    "words seen earlier": {
-     "loss": 2.035,
-     "change": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ]
-    }
-   },
    "answers": [
     [
      "blue",
@@ -323,24 +303,6 @@
     }
    },
    "hint in the state": 1.0,
-   "text": {
-    "new words": {
-     "loss": 4.365,
-     "change": -0.009,
-     "interval": [
-      -0.015,
-      -0.004
-     ]
-    },
-    "words seen earlier": {
-     "loss": 2.073,
-     "change": 0.039,
-     "interval": [
-      0.022,
-      0.058
-     ]
-    }
-   },
    "answers": [
     [
      "red",
@@ -495,24 +457,6 @@
     }
    },
    "hint in the state": 1.0,
-   "text": {
-    "new words": {
-     "loss": 4.492,
-     "change": 0.118,
-     "interval": [
-      0.083,
-      0.15
-     ]
-    },
-    "words seen earlier": {
-     "loss": 2.383,
-     "change": 0.349,
-     "interval": [
-      0.259,
-      0.445
-     ]
-    }
-   },
    "answers": [
     [
      "the",
@@ -667,24 +611,6 @@
     }
    },
    "hint in the state": 1.0,
-   "text": {
-    "new words": {
-     "loss": 4.374,
-     "change": -0.0,
-     "interval": [
-      -0.002,
-      0.002
-     ]
-    },
-    "words seen earlier": {
-     "loss": 2.033,
-     "change": -0.002,
-     "interval": [
-      -0.004,
-      0.001
-     ]
-    }
-   },
    "answers": [
     [
      "blue",
@@ -839,24 +765,6 @@
     }
    },
    "hint in the state": 1.0,
-   "text": {
-    "new words": {
-     "loss": 4.41,
-     "change": 0.036,
-     "interval": [
-      0.019,
-      0.051
-     ]
-    },
-    "words seen earlier": {
-     "loss": 2.065,
-     "change": 0.03,
-     "interval": [
-      0.009,
-      0.052
-     ]
-    }
-   },
    "answers": [
     [
      "blue",

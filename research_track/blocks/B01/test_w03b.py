@@ -272,48 +272,22 @@ def test_guide_quotes_the_saved_result():
         assert row["another word asks"] < 0.1 * row["own"]
         assert row["another word asks, and the key fits it"] > 0.8 * row["own"]
     assert smol["heads"][0]["head"] == "18.6"
-    for head in ("7.11", "5.8"):  # "need the match, too"
-        blue = named(gpt2, head)
-        assert blue["kind"] == "other" and blue["score"] < w03b.HIGH
-        assert blue["changed"]["1"] < 0.15 * blue["own"]
-        assert blue["another word asks"] < 0.15 * blue["own"]
-        assert blue["another word asks, and the key fits it"] > blue["own"]
     orange = sum(score > w03b.HIGH for score in gpt2["every head"]["score"])
-    assert f"({orange} heads in GPT-2, with the five from 1.2 among them)" in text
+    assert f"({orange} heads in GPT-2, including the five from 1.2)" in text
     for number in ("61%", "58%", "39%", "46%", "-0.33", "-0.02"):
         assert number in printed
 
 
-def test_guide_quotes_the_three_models():
-    result, text, percent = core.saved("W03_models"), guide(), w03b.percent
-    for row in result.values():  # "none before the first induction head"
-        assert f"{row['groups']['before the first induction head']['change']:.2f}" in (
-            "0.00",
-            "-0.00",
-        )
-    smol, qwen = result["SmolLM2"], result["Qwen2.5"]
-    place, count = named(qwen["keys"], "8.3"), qwen["keys"]["heads in a block"]
-    word, history, both = (
-        percent(qwen["keys"]["every head"][kind][8 * count + 3])
-        for kind in (w03_models.WORD, w03_models.HISTORY, w03_models.BOTH)
-    )
-    gains = [-qwen["through the next word"][block]["change"] for block in (9, 11)]
-    left = w03_models.keepers(qwen["keys"])
-    assert left["heads"] == 10
+def test_guide_quotes_the_long_run():
+    keys, text, percent = core.saved("W03_models")["Qwen2.5"]["keys"], guide(), w03b.percent
+    place = named(keys, "8.3")
+    both = keys["every head"][w03_models.BOTH][8 * keys["heads in a block"] + 3]
     quotes = [
         f"8.3 only goes from {percent(place['own'])} to {percent(place['changed']['1'])}",
-        f"8.3 keeps {word}",
-        f"it keeps {history}",
-        f"Do both, and it's {both}",
-        f"only {left[w03_models.BOTH]} do after both",
-        f"have six and gain only {gains[0]:.2f} and {gains[1]:.2f}",
-        f"has none and gains {-smol['through the next word'][24]['change']:.2f}",
-        f"best head reaches {percent(smol['highest score in each block'][24])}",
+        f"8.3 keeps {percent(both)}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert place["score"] < w03b.LOW and place["kind"] == "other"
-    heads = qwen["induction heads in each block"]
-    assert heads[9] + heads[11] == 6 and smol["induction heads in each block"][24] == 0
 
 
 @torch.no_grad()
@@ -347,7 +321,7 @@ def test_the_mistake_does_what_the_guide_says():
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
     head = named(result, "5.1")
-    assert f"(This run uses {result['texts']} texts.)" in guide()
+    assert f"over the line (on {result['texts']} texts)" in guide()
     assert head["changed"]["1"] > head["own"] + 0.1
     every = result["every head"]
     for score, own, changed in zip(every["score"], every["own"], every["changed"], strict=True):

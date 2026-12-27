@@ -262,3 +262,32 @@ def test_the_mistake_does_what_the_guide_says(model):
     # Our own code makes the swap, so the printed example contradicts the figure.
     assert "`block 0: two`" in guide() and "block 0: two" in w01.summary(result)
     assert w01.draw(result).axes
+
+
+# A sentence of your own
+
+
+def test_try_sentence_repeats_the_example(model, capsys):
+    answers = core.saved("W01")["example"]["answers"]["hour"]
+    sentence = "The clock shows {} and the sky looks blue. The clock shows"
+    w01.try_sentence(sentence, "nine", "two")
+    first, second, _, hour, last = capsys.readouterr().out.splitlines()
+    assert first == sentence.format("nine")
+    assert "no swap: nine" in second and second.endswith("typed instead: two")
+    assert hour.split()[2:] == [answers[f"block {block}"] for block in w01.BLOCKS]
+    assert last.split()[4:] == ["nine", "nine", "two", "two", "two", "two"]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "old", "new", "message"),
+    [
+        ("He is {}. He is", "Xylophone", "two", "Take a word that it keeps whole"),
+        ("He is here. He is", "one", "two", "Write {} once"),
+        ("He is {} and {}. He is", "one", "two", "Write {} once"),
+        ("The clock shows {}", "one", "two", "more words after it"),
+        ("He is {}. He is", "one", "one", "two different words"),
+    ],
+)
+def test_try_sentence_says_what_is_wrong(model, sentence, old, new, message):
+    with pytest.raises(ValueError, match=message):
+        w01.try_sentence(sentence, old, new)

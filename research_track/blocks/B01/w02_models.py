@@ -7,13 +7,13 @@ its push has a gate: each word gets more or less of it, depending on what its he
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-import matplotlib.pyplot as plt
 import torch
-from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import decoders, w02, w02b
@@ -149,52 +149,13 @@ def summary(result: dict) -> str:
     return "\n".join(lines).rstrip()
 
 
-def draw(result: dict) -> Figure:
-    """One panel per model: every run of A and B, and the best run of C."""
-    figure, axes = plt.subplots(
-        1,
-        len(result),
-        figsize=(3.3 * len(result) + 0.4, 4.4),
-        sharex=True,
-        sharey=True,
-        layout="constrained",
-        squeeze=False,
-    )
-    looks = {
-        "A": (core.BLUE, "o", 6, "A: all weights of one block"),
-        "B": (core.ORANGE, "s", 6, "B: one bias"),
-        "C": (core.AQUA, "^", 11, "C: a bias with a gate, best run"),
-    }
-    for axis, (name, row) in zip(axes[0], result.items(), strict=True):
-        axis.axhline(100, color=core.MUTED, linewidth=1)
-        for which, (color, marker, size, label) in looks.items():
-            runs = [chosen(row[which])] if which == "C" else row[which]
-            runs = sorted(runs, key=lambda one: one["trained"])
-            axis.plot(
-                [100 * one["trained"] for one in runs],
-                [100 * sum(one["elsewhere"]) / len(one["elsewhere"]) for one in runs],
-                marker=marker,
-                markersize=size,
-                color=color,
-                linewidth=2,
-                label=label,
-            )
-        axis.set_title(name, loc="left", fontsize=11)
-        axis.set_xscale("log")
-        axis.set_xticks([1, 3, 10, 30], ["1", "3", "10", "30"])
-        axis.minorticks_off()
-        axis.set_yticks(range(0, 126, 25))
-        axis.set_ylim(-4, 132)
-        core.style(axis, grid="both")
-    axes[0][len(result) // 2].set_xlabel(
-        "Hint left on the trained question (% of before)", color=core.MUTED
-    )
-    axes[0][0].set_ylabel("Hint left in other sentences (%)", color=core.MUTED)
-    figure.legend(
-        *axes[0][0].get_legend_handles_labels(), loc="outside lower center", ncols=3, frameon=False
-    )
-    return core.titled(figure, "Three trainings in three models: what's left of the hint?")
-
-
 if __name__ == "__main__":
-    core.command("W02_models", experiment, summary, draw)
+    # The notebook has no figure for this run, so --save only writes the numbers.
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--save", action="store_true", help="update the saved result")
+    save = parser.parse_args().save
+    result = core.readable(experiment())
+    print(summary(result))
+    if save:
+        text = json.dumps(result, indent=1) + "\n"
+        (core.HERE / "results" / "W02_models.json").write_text(text, encoding="utf-8")
