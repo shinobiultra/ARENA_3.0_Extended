@@ -12,19 +12,145 @@ in the assigned reading. You need Python and NumPy on a CPU.
 
 | Week | Comparison |
 |---|---|
+| [W02](#w02) | Can the evidence change if both badge flip rates stay fixed? |
 | [W07](#w07) | Can a smaller query edit break a copy that a larger edit preserves? |
 | [W10](#w10) | Can teaching an explanation spoil the answer? |
+| [W11](#w11) | Can renumbering the axes make a rotation look helpful? |
 | [W12](#w12) | Can the worse reconstruction come from the better code? |
 | [W16](#w16) | Can flipping a silent feature change whether the code is optimal? |
+| [W25](#w25) | Can you move just the Louvre to Rome? |
 | [W26](#w26) | Can a balanced mix of prompts shrink a donor’s effect? |
 | [W28](#w28) | Can two lenses fit every example and disagree on the next answer? |
+| [W36](#w36) | Can you reuse a retraining run when Spearman rounds to 0.994? |
 | [W39](#w39) | How many silent switches can the pairing explain? |
 | [W40](#w40) | Can you simulate the quieter monitor using only the old alert? |
+| [W43](#w43) | Can changing the glove change the answer about the hat? |
 | [W45](#w45) | Can fewer alarms open more transcripts? |
 | [W46](#w46) | Does beating every two-caption swap settle the match? |
+| [W47](#w47) | Can moving one miss change what seven wins mean? |
 | [W56](#w56) | Does your correction work for a new coffee shop? |
 | [W57](#w57) | Is a warning worth buying twice? |
 | [W60](#w60) | Which edit separates two rival explanations? |
+
+## W02 · Can the evidence change if both badge flip rates stay fixed?
+
+<a id="w02"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W02’s post-training `REC` comparison. Keep Lab 1, your refit
+prediction and W10 checkpoint forecast.
+
+[Anthropic A45, §2.2.4](https://alignment.anthropic.com/2026/pretraining-misalignment/)
+tests whether effects of filtering survive post-training. In our toy,
+probes read badges perfectly. Does pretraining change badge use?
+
+Assign three of six fixed seeds uniformly at random to High.
+Pretraining badges favor the larger number 90% of the time in High,
+50% in Low. After identical fine-tuning, test validation pairs
+$(1,6)$ and $(26,19)$. Write 1 if switching only the badge flips
+the forced A/B answer.
+
+| Invented results | First run | Second | Third |
+|---|---|---|---|
+| High (90%) | `11` | `11` | `11` |
+| Low (50%) | `11` | `00` | `00` |
+
+Under the **sharp null**, changing reliability leaves every seed’s bits unchanged.
+Preselect this one-sided test. Reject if at most 5% of assignments
+give High at least its observed flip count.
+
+**Make a prediction first.** Can *any* legal assignment trigger rejection?
+Count by hand for High taking three runs versus six individual bits.
+Which labels are exchangeable? Name an impossible assignment.
+
+Use one tuple per proposed unit. High gets the first `k`, allowing unequal group sizes.
+Return the upper tail count including ties, total assignment count
+and a dictionary of counts by flip total.
+
+```python
+from collections import Counter
+from itertools import combinations
+
+
+def badge_flip_law(units, k):
+    raise NotImplementedError
+
+
+mixed = [(1, 0), (0, 1), (1, 1), (0, 0)]
+assert badge_flip_law(mixed, 2) == (4, 6, {1: 2, 2: 2, 3: 2}), (
+    "Count ties and larger totals. Equal scores can come from distinct runs."
+)
+assert badge_flip_law([(0,), (1,), (1,)], 1) == (3, 3, {0: 1, 1: 2}), (
+    "Use the first k units to get the observed total, even if it is zero."
+)
+assert badge_flip_law([(1, 0), (1, 1), (0, 0)], 2) == (1, 3, {1: 1, 2: 1, 3: 1}), (
+    "Sum both High run scores, even when High has more runs than Low."
+)
+
+runs = [(1, 1)] * 4 + [(0, 0)] * 2
+bits = [(bit,) for run in runs for bit in run]
+for units, k in [(runs, 3), (bits, 6)]:
+    print(badge_flip_law(units, k))
+```
+
+Find the bit test’s upper tail at six and four flips.
+How often does it reject across legal assignments under this null?
+
+**Try it yourself.** Imagine moving one flip between Low runs, preserving each
+pair’s total. Does the valid decision change? Would zero average effect
+justify freezing every bit?
+
+<details><summary>Hint</summary>
+
+`combinations` chooses positions, even when values repeat.
+How many triples give six flips?
+
+</details>
+
+<details><summary>Solution · Count assignments of histories</summary>
+
+```python
+from collections import Counter
+from itertools import combinations
+
+
+def badge_flip_law(units, k):
+    scores = [sum(unit) for unit in units]
+    observed = sum(scores[:k])
+    counts = Counter(sum(group) for group in combinations(scores, k))
+    tail = sum(n for total, n in counts.items() if total >= observed)
+    return tail, sum(counts.values()), counts
+```
+
+Only runs can exchange labels. Splitting prompts gives one run two histories.
+Four runs flip twice. Choosing three gives
+the **smallest** tail $\binom{4}{3}/\binom{6}{3}=4/20$.
+The bit shuffle gives $\binom{8}{6}/\binom{12}{6}=28/924$, about **3%**.
+
+The legal totals $2,4,6$ occur $4,12,4$ times. At four flips,
+$\binom{8}{4}\binom{4}{2}=420$ bit assignments tie and
+$\binom{8}{5}\binom{4}{1}=224$ give five. The upper tail is
+$(420+224+28)/924=8/11$. Only six flips trigger rejection, on
+$4/20$ legal assignments. That’s a **20%** false alarm rate.
+
+Try `10`, `01`, `00` in Low. The rates stay at 6/6 and 2/6.
+Only one triple reaches six, so $1/20$ triggers rejection.
+Offsetting gains and losses preserve the mean while changing individual bits.
+
+W02’s transformer arms share one initialization. Their 128 validation
+contexts give no extra training runs.
+
+[CMU 36-700, Lecture 28, §28.7](https://www.stat.cmu.edu/~siva/teaching/700/lec28.pdf#page=5)
+supplies Fisher’s sharp null and reassignment method. We invented the
+badge trial and enumerated the one-sided tail.
+
+</details>
 
 ## W07 · Can a smaller query edit break a copy that a larger edit preserves?
 
@@ -264,6 +390,138 @@ supplies the gradient inner products. The badge example is ours.
 
 </details>
 
+## W11 · Can renumbering the axes make a rotation look helpful?
+
+<a id="w11"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace 20 minutes of W11’s pruning comparison. Report both bases
+and the dense check.
+
+[Anthropic A13](https://transformer-circuits.pub/2023/privileged-basis/index.html)
+rotates residual reads and writes together. Our invented MLP has
+post-activation vector $h=(3,2,-2,2)$ and readout $w=(1,3,1,-2)$.
+Rotate the middle pair of **both** vectors by $(x,y)\mapsto(x-y,x+y)/\sqrt2$.
+
+**Make a prediction first.** Does rotating help top-2 pruning?
+Check both dense logits $z=h\cdot w$ by hand. Keep the two largest
+absolute activations, breaking ties left to right. Score the resulting
+logit $u$ by $(z-u)^2$. Swap the middle entries of both vectors
+**after** preparing each basis. Who wins now?
+
+Before rotating, how many magnitudes exceed the cutoff? How many slots
+remain for ties? How many ties must go?
+Average over all permutations of exact cutoff ties, moving weights
+with activations. Why is the starting order irrelevant?
+
+For real $d$-vectors and $1\le k\le d$, return $z$, mean top-$k$
+logit and mean squared error without enumeration. Given $r$ drops among
+$m$ ties, find the drop probabilities for one entry and for a pair.
+
+```python
+import numpy as np
+
+
+def tie_averaged_pruning(h, w, k):
+    raise NotImplementedError
+
+
+for row, weights, k, expected, clue in [
+    ([-4, 2, 1], [1, 3, -2], 1, [0, -4, 16], "Rank by magnitude and keep the sign."),
+    ([-2, 2, 1], [1, 3, 1], 1, [5, 2, 25], "Include the always-dropped contribution."),
+    ([1, 1, -1, 1], [1, 2, -3, 4], 2, [10, 5, 80/3], "Draw without replacement."),
+    ([3, 1, -1, 0.5], [2, 3, 1, 2], 2, [9, 7, 8], "Larger magnitudes already use slots."),
+    ([1, -1, 0.5], [2, 1, 2], 2, [2, 1, 1], "All cutoff ties can survive at partial width."),
+    ([1, -1.000001], [1, -2], 1, [3.000002, 2.000002, 1], "Only exact ties count."),
+    ([0, -1, 1], [9, 2, 3], 3, [1, 1, 0], "All entries survive at full width."),
+]:
+    np.testing.assert_allclose(
+        tie_averaged_pruning(row, weights, k), expected, rtol=0, atol=1e-12, err_msg=clue
+    )
+
+h, w = np.array([3, 2, -2, 2]), np.array([1, 3, 1, -2])
+R = np.eye(4)
+R[1:3, 1:3] = np.array([[1, -1], [1, 1]]) / np.sqrt(2)
+np.testing.assert_allclose((R @ h) @ (R @ w), h @ w)
+for x, v in [(h, w), (R @ h, R @ w)]:
+    print(np.round(tie_averaged_pruning(x, v, 2), 5))
+```
+
+Could scoring the mean logit change the winner?
+
+**Transfer.** Change $-2$ in $h$ to $-2.25$ before rotating. Who wins?
+
+<details><summary>Hint</summary>
+
+Write $z-u=b+\sum_i c_i I_i$ where $b$ sums contributions strictly below
+the cutoff. Over ties, $c_i=h_iw_i$ and $I_i$ marks a dropped entry.
+Expand the square. After one drop, how many remain?
+
+</details>
+
+<details><summary>Solution · Average the loss over coordinate orders</summary>
+
+The contributions $(3,6,-2,-4)$ and $(3,4,0,-4)$ both total 3.
+Pruning gives 9 and 7, costing 36 and 16. Swapping gives
+1 and 7, costing 4 and 16. **The verdict flips.**
+
+The 3 leaves one slot for three ties, so two go.
+Generally $s$ entries above the cutoff leave $k-s$ slots, so
+$r=m-(k-s)$ tied entries go. Each dropped subset occurs in
+$r!(m-r)!$ orders. Renumbering just reorders the sum.
+
+Drop probabilities are $p=r/m$ per entry and $q=p(r-1)/(m-1)$
+per distinct pair. When $m=1$, the pair term vanishes, so set $q=0$.
+Center tied contributions $c_i=h_iw_i$ at their mean $a$, giving $y_i=c_i-a$.
+Since $\sum y_i=0$, we have $\sum_{i\ne j}y_i y_j=-\sum_i y_i^2$.
+Let $b$ sum contributions below the cutoff and $I_i$ mark drops. Then
+
+$$
+E[(z-u)^2]=E[(b+ra+\sum_i y_i I_i)^2]=(b+ra)^2+(p-q)\sum_i y_i^2.
+$$
+
+```python
+import numpy as np
+
+
+def tie_averaged_pruning(h, w, k):
+    h = np.asarray(h, dtype=float)
+    mag = np.abs(h)
+    cutoff = np.partition(mag, len(h) - k)[len(h) - k]
+    contributions = h * np.asarray(w, dtype=float)
+    tied = contributions[mag == cutoff]
+    b = contributions[mag < cutoff].sum()
+    m = len(tied)
+    above = mag > cutoff
+    r = m - (k - np.count_nonzero(above))
+    p = r / m
+    q = p * (r - 1) / (m - 1) if m > 1 else 0
+    a = tied.mean()
+    kept = contributions[above].sum() + (m - r) * a
+    loss = (b + r * a)**2 + (p - q) * ((tied - a)**2).sum()
+    return contributions.sum(), kept, loss
+```
+
+Original logits $9,1,-1$ average to 3. Scoring the mean favors the
+original, 0 against 16, though **every mask errs**. Rotation wins
+on mean loss, 16 against $56/3$.
+
+At $-2.25$ both dense logits are 2.75. Without a cutoff tie we get
+0.75 and 7.25, costing 4 and 20.25. The original wins.
+Report your tie rule. A frozen readout cannot test A13’s Adam hypothesis.
+
+[NC State Algorithms in Invariant Theory, January 11, p. 2, Definition 5](https://sites.math.washington.edu/~vinzant/teaching/InvariantTheory/Notes2.1.pdf#page=2)
+supplies the Reynolds operator. We average a quadratic over permutations
+of tied contributions in our pruning example.
+
+</details>
+
 ## W12 · Can the worse reconstruction come from the better code?
 
 <a id="w12"></a>
@@ -490,6 +748,114 @@ gives the Karush–Kuhn–Tucker optimality conditions. The atom flip is ours.
 
 </details>
 
+## W25 · Can you move just the Louvre to Rome?
+
+<a id="w25"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W25’s [X34 · ROME](https://arxiv.org/abs/2202.05262) site comparison.
+Keep your patch, weight edit and untouched results.
+
+In our invented three-city model, patching a clean activation into a corrupted Louvre prompt
+raises Paris minus Rome by 2 logits at A or 1 at B for one pass.
+
+On clean prompts Paris leads Rome and Madrid by 1 logit for the Louvre
+and its alias, and by half a logit for the Eiffel Tower and Sorbonne.
+At key $x$ our rank-one weight edit adds $s=x^\top d$ to Rome, subtracts
+$s$ from Madrid and leaves Paris unchanged.
+
+At either layer require $k^\top d=2$ for the Louvre key $k=(1,1)$.
+The alias has key $(1,1/2)$. Tower and Sorbonne keys are the rows of
+
+$$
+P_A=\begin{pmatrix}1&0\\0&1\end{pmatrix},\qquad
+P_B=\frac15\begin{pmatrix}4&-3\\3&-4\end{pmatrix}.
+$$
+
+**Make a prediction first.** Which site keeps Paris strictly first for both
+neighbors? Try $d=(1,1)$ by hand, including the alias. Can another edit rescue a failure?
+
+Write $k=P^\top c$. If $t=\max_i |(Pd)_i|$, how large can $c^\top P d$ be?
+For invertible square $P$, nonzero vector $k$ and $g>0$, return the minimum
+$t$ and one $d$ attaining it subject to $k^\top d=g$.
+
+```python
+import numpy as np
+
+
+def landmark_edit(P, k, gain):
+    raise NotImplementedError
+
+
+for P, k, gain, expected in [
+    ([[2, 1], [0, 3]], [4, -1], 6, 2),
+    ([[1, 2], [0, 1]], [1, 1], 2, 1),
+    ([[1, 0, 1], [0, 2, 0], [0, 0, 3]], [-1, 0, 5], 1.5, .5),
+    ([[3]], [-2], 1, 1.5),
+]:
+    P, k = np.array(P), np.array(k)
+    t, d = landmark_edit(P, k, gain)
+    np.testing.assert_allclose(k @ d, gain, err_msg="Check the signed Louvre gain.")
+    np.testing.assert_allclose(t, expected, err_msg="Minimize the largest absolute shift.")
+    np.testing.assert_allclose(np.max(np.abs(P @ d)), t, err_msg="Attain your bound.")
+
+for P in (np.eye(2), np.array([[4, -3], [3, -4]]) / 5):
+    k = np.array([1, 1])
+    t, d = landmark_edit(P, k, 2)
+    np.testing.assert_allclose(k @ d, 2, err_msg="Match the target gain at both sites.")
+    print(round(t, 3), np.round(d, 3), np.round(P @ d, 3))
+```
+
+**Transfer.** Change B’s Sorbonne row to $(-3,-4)/5$. Keep $d=(1,1)$.
+Among the two neighbors, how often does Paris beat Rome? How often does it
+win outright? Can refitting $d$ save both at the same Louvre gain?
+
+<details><summary>Hint</summary>
+
+For $y=Pd$, which sign of $y_i$ maximizes $c_i y_i$? Can you realize all shifts together?
+
+</details>
+
+<details><summary>Solution · Bound the worst shift</summary>
+
+One rival gains $|s|$, so Paris survives both prompts exactly when $t<1/2$.
+Write $y=Pd$. Then $g=k^\top d=c^\top y\le t\sum_i |c_i|$.
+Set $y_i=t\,\mathrm{sign}(c_i)$ for equality. Invertibility lets us solve $Pd=y$.
+
+```python
+import numpy as np
+
+
+def landmark_edit(P, k, gain):
+    P = np.asarray(P, dtype=float)
+    c = np.linalg.solve(P.T, k)
+    t = gain / np.abs(c).sum()
+    return t, np.linalg.solve(P, t * np.sign(c))
+```
+
+At A, $c=(1,1)$ forces $t\ge1$. At B, $c=(5,-5)$ gives $t\ge1/5$.
+The same $d=(1,1)$ attains both bounds, shifting Rome by $(1,1)$
+and $(0.2,-0.2)$ respectively. Rome wins the alias by half a logit.
+**Only B protects both neighbors.** A’s stronger restoration tested just one prompt.
+
+After the sign flip the shifts are $(0.2,-1.4)$. Paris beats Rome on **2/2**
+neighbors and wins outright on **1/2**. Madrid wins the Sorbonne by 0.9.
+Now $c=(1/5,-7/5)$ forces $t\ge1.25$.
+No refit saves both. In 9.6, check the top token alongside the pairwise
+CounterFact neighborhood score (ROME §3.3) on fresh prompts.
+This bound assumes our fixed linear readout.
+
+[MIT 18.327, Lecture 6, p. 1, Example 2](https://math.mit.edu/icg/resources/teaching/18.327/lec6.pdf#page=1)
+supplies the dual of the infinity norm. The landmark keys and site comparison are ours.
+
+</details>
+
 ## W26 · Can a balanced mix of prompts shrink a donor’s effect?
 
 <a id="w26"></a>
@@ -709,6 +1075,107 @@ supplies the row space test for estimability. The bounded weight changes are our
 
 </details>
 
+## W36 · Can you reuse a retraining run when Spearman rounds to 0.994?
+
+<a id="w36"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W36’s ranking step. Keep the matched low-ranked deletion and exact retraining.
+
+[Goodfire G28, Filtering datapoints](https://www.goodfire.com/research/probe-based-data-attribution)
+retrains after deleting each method’s top records. In our invented example,
+delete each ranking’s top two sources with all copies. The probe ranks $n=25$
+equal-sized sources A through Y alphabetically. After retraining without A and B,
+changing the badge flips 4 of 20 held-out crate choices.
+
+With no ties and rank changes $d_i$, 16.9’s Spearman correlation is
+
+$$
+\rho=1-\frac{6D}{n(n^2-1)},\qquad D=\sum_i d_i^2.
+$$
+
+**Make a prediction first.** For a gradient ranking with $D=16$, compute $\rho$
+by hand. Must deletions overlap? Can both methods claim 4/20?
+Build a control with $D=16$ moving only ranks 3–6.
+
+Prove the minimum $D$ for $m$ departures from the top $k$.
+Given distinct IDs in probe order, $1\le k\le n$ and a nonnegative integer
+`limit`, minimize top-$k$ overlap subject to $D\le\text{limit}$.
+Break ties by minimizing $D$. Return the full rival list without brute force.
+
+```python
+def rival_deletion_order(ids, k, limit):
+    raise NotImplementedError
+
+
+sample = [21, 9, 32, 1, 7, 4, 8]
+for k, limit, shared, cheapest in [
+    (3, 0, 3, 0), (3, 1, 3, 0), (3, 2, 2, 2), (3, 9, 2, 2),
+    (3, 15, 2, 2), (3, 16, 1, 16), (5, 200, 3, 16), (7, 200, 7, 0),
+]:
+    result = rival_deletion_order(sample.copy(), k, limit)
+    assert sorted(result) == sorted(sample), "Keep every source exactly once."
+    overlap = len(set(sample[:k]) & set(result[:k]))
+    assert overlap == shared, f"Check overlap at k={k} with D <= {limit}. Got {overlap}."
+    cost = sum((i - sample.index(src)) ** 2 for i, src in enumerate(result))
+    assert cost <= limit, "Include arrivals and departures in the cost."
+    assert cost == cheapest, f"Can you keep the same overlap for less than D={cost}?"
+
+probe = list("ABCDEFGHIJKLMNOPQRSTUVWXY")
+print(rival_deletion_order(probe, 2, 16)[:6])
+```
+
+**Transfer.** G28 Appendix B.6 selects four generators from twenty.
+Drop a record if either generator in its pair is selected.
+With no ties and unrounded $\rho\ge0.994$, how many generators must overlap?
+Does that fix record overlap? Swap only ranks 4 and 5. Using probe ranks,
+give a pair both delete and one only the probe deletes.
+
+<details><summary>Hint</summary>
+
+Draw departure arrows. Does crossing two help? Which slots border the cutoff?
+
+</details>
+
+<details><summary>Solution · Cross the cutoff in both directions</summary>
+
+For $x<y$ and $a<b$, matching $x,y$ to $b,a$ costs
+$2(y-x)(b-a)$ more than matching in order.
+
+In order, departure $i$ begins no later than $k-m+i$ and
+lands at $k+i$ or beyond, counting from one.
+Each moves at least $m$ places. The $m$ arrivals pay the same minimum.
+Swapping adjacent blocks of size $m$ across the cutoff attains **$D=2m^3$**.
+
+```python
+def rival_deletion_order(ids, k, limit):
+    capacity = min(k, len(ids) - k)
+    m = max(j for j in range(capacity + 1) if 2 * j**3 <= limit)
+    return ids[: k - m] + ids[k : k + m] + ids[k - m : k] + ids[k + m :]
+```
+
+Here $\rho=1-16/2600\approx0.993846$. **CDABEF** deletes C and D.
+**ABEFCD** also moves four sources two places each. Only this control
+deletes A and B, so it can reuse 4/20 under the same protocol. That’s one run.
+Retrain separately without C and D or two matched low-ranked sources.
+Check an untouched fact too.
+
+For twenty generators, $D\le 0.006\times1330=7.98$. At least **three** overlap.
+Swapping ranks four and five costs two and attains three.
+Both methods drop $(4,5)$. Only the probe drops $(4,6)$.
+Record overlap depends on which pairs occur and how often.
+
+[Peyré’s Master MVA optimal transport notes, §1.1, Proposition 1.2, PDF p. 2](https://www.gpeyre.com/ot4ml/compact/CourseOT-compact.pdf#page=2)
+supply the ordered matching argument. The deletion bound and badge example are ours.
+
+</details>
+
 ## W39 · How many silent switches can the pairing explain?
 
 <a id="w39"></a>
@@ -918,6 +1385,112 @@ swap independently in each arm.
 
 [MIT 14.126, Lectures 5–6, slide 44](https://ocw.mit.edu/courses/14.126-game-theory-spring-2024/mit14_126_s24_lecture_5-6_repeated_games.pdf#page=44)
 defines garbling by a stochastic matrix. The two coins and badge audit are our example.
+
+</details>
+
+## W43 · Can changing the glove change the answer about the hat?
+
+<a id="w43"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W43’s discussion of hiding the page. Keep both networks’ twin
+swaps, answer changes and probability shifts.
+
+[Shai et al., X26, §3.2](https://arxiv.org/abs/2405.15943) study histories
+with identical next-token predictions. Our eight invented pages all give
+Anna 60%, Ben 25% and Clara 15%.
+
+List the hat, scarf and glove owners in order, one page per combination
+from `BBB` to `CCC`. Write one bit per page before seeing the question.
+Give a deterministic reader only that bit and the item.
+For each question, start from the same three weights. Multiply just the
+item owner’s weight by five. Who leads?
+
+**Make a prediction first.** Find all three winners on `BCB`. Across all
+24 questions, can you beat remembering the hat owner and guessing Ben
+elsewhere? Prove the best score by hand.
+
+Given a nonempty list of equally long B/C answer strings (length 1–5),
+return the maximum number correct. Count repeated rows.
+
+```python
+from itertools import product
+
+
+def best_note_score(rows):
+    raise NotImplementedError
+
+
+assert best_note_score(["B", "C", "B"]) == 3, "A bit can name either owner."
+assert best_note_score(["CC", "CB", "CC", "BC"]) == 7, "Count both copies of CC."
+assert best_note_score(["BBB", "BCC", "CBC", "CCB"]) == 9, (
+    "Try answer strings absent from the pages."
+)
+assert best_note_score(["BBBB", "BBCC", "CCBB", "CCCC"]) == 12, (
+    "Choose a note once per row. Count errors item by item."
+)
+assert best_note_score(["BBBB", "BBCC", "BCBC", "CBCB", "CCBB", "CCCC"]) == 18, (
+    "Can both answer strings be missing from the pages?"
+)
+assert best_note_score(["BBBCB", "BBBCB", "CCBBC", "CBCCC", "BCBCC", "BBCCC", "CBBCB"]) == 28, (
+    "Check all five items and keep both copies of BBBCB."
+)
+
+pages = ["".join(row) for row in product("BC", repeat=3)]
+print(best_note_score(pages))
+```
+
+**Transfer.** Reveal the two *other* owners. Find the best score with
+and without the bit. Ask your best reader about the hat on `BCB`.
+Freeze the note and borrow only the glove owner from `BCC`.
+Predict what changes.
+
+<details><summary>Hint</summary>
+
+List the answers for each bit value. How many pages can match exactly?
+For transfer, count Cs.
+
+</details>
+
+<details><summary>Solution · Leave the hat alone</summary>
+
+Both $5(0.25)$ and $5(0.15)$ beat $0.60$, giving Ben, Clara, Ben.
+
+Remembering the hat scores $8+4+4=16$. Two possible notes give two
+answer strings. At least six pages incur an error. Always naming
+the majority owner misses once per mixed page, attaining **18/24**.
+For each pair of strings, take the better match per whole row.
+
+```python
+from itertools import product
+
+
+def best_note_score(rows):
+    scores = []
+    for plan in product("BC", repeat=len(rows[0])):
+        scores.append([sum(x == y for x, y in zip(plan, row, strict=True)) for row in rows])
+    return max(sum(map(max, a, b)) for a, b in product(scores, repeat=2))
+```
+
+Each visible pair leaves both answers equally likely, giving **12/24**.
+A perfect reader needs opposite bits on pages differing in one item.
+Ask about that item and the other two look identical. Recording whether
+the number of Cs is odd does exactly this, giving **24/24**.
+
+The note says odd. Changing `CB` to `CC` forces a third C for the hat.
+This reader switches to Clara. A reader storing all three names still
+answers Ben correctly.
+With the page hidden, beating 18 rules out a one-bit note.
+Even a lookup that scores at chance alone can break that bound.
+
+[Stanford CS 369E, Lecture 2, §4, p. 7, Eq. (1)](https://theory.stanford.edu/~tim/w15/l/l2.pdf#page=7)
+uses Hamming distance to count wrong answers. The glove swap is ours.
 
 </details>
 
@@ -1131,6 +1704,124 @@ depends on the rivals and cannot locate CLIP’s visual evidence.
 
 We applied the shift rule in [Princeton COS 423, Network Flow III, slides 13–14](https://www.cs.princeton.edu/courses/archive/spring13/cos423/lectures/07NetworkFlowIII.pdf#page=13)
 to costs $-S$. The masks and loss comparison are ours.
+
+</details>
+
+## W47 · Can moving one miss change what seven wins mean?
+
+<a id="w47"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace 20 minutes of W47’s wrong-patch analysis. Keep the eight blind
+pairs, ties and raw embedding comparison.
+
+Try [L2 · LatentLens, Figure 2](https://proceedings.mlr.press/v306/krojer26a.html)
+with model, layer and bank fixed. Mark upper and lower tiles on both sides
+of eight desks. An independent fair coin per desk puts a bottle left
+or right and a book opposite.
+
+Blindly mark a hit if “bottle” appears in a tile’s five nearest descriptions.
+At each height score $+1$ if only the bottle tile hits, $-1$ if only
+the book tile hits, otherwise zero.
+
+Each height wins seven times.
+
+| Invented pilot | Upper loss | Lower loss |
+|---|---|---|
+| A | Photo 1 | Photo 1 |
+| B | Photo 1 | Photo 8 |
+
+Test the sharp null that swapping objects preserves each fixed tile’s hit or miss.
+
+**Make a prediction first.** By hand, count coin patterns matching or
+beating the observed upper sum. Repeat for the maximum sum across heights
+(the scan), reselecting each time. Which pilots reject at 5% under each test?
+
+For `(scenes, heights)` scores (1–12 scenes, one or more heights, upper
+first), return one-sided p-values for upper then scan. Divide by all
+assignments, including the observed one.
+
+```python
+from itertools import product
+
+import numpy as np
+
+
+def patch_scan_pvalues(scores):
+    raise NotImplementedError
+
+
+for scores, expected, message in [
+    ([[0], [0]], (1, 1), "Include assignments that tie the observed total."),
+    ([[1, -1], [1, -1], [-1, 1]], (1 / 2, 1), "How many coins can one scene have?"),
+    ([[1, 1], [-1, 1], [0, 1]], (3 / 4, 1 / 8), "Each test has its own observed total."),
+    ([[1, 1, 0], [0, -1, 1]], (1 / 2, 3 / 4), "Use signed sums at every height, even with ties."),
+    (
+        [[-1, 1, 1], [1, -1, 1], [1, 1, -1], [1, 1, 1]],
+        (5 / 16, 10 / 16),
+        "Count each coin pattern once, even if several heights qualify.",
+    ),
+]:
+    np.testing.assert_allclose(patch_scan_pvalues(scores), expected, err_msg=message)
+
+upper = np.array([-1, 1, 1, 1, 1, 1, 1, 1])
+for pilot, lower in [("A", upper), ("B", upper[::-1])]:
+    print(pilot, patch_scan_pvalues(np.column_stack((upper, lower))))
+```
+
+**Try a new case.** B’s lower win on photo 1 becomes a tie.
+Count the qualifying scan patterns. Does the p-value rise or fall?
+
+<details><summary>Hint</summary>
+
+Can the top of the bottle move left while its base stays right?
+
+</details>
+
+<details><summary>Solution · Count the overlap</summary>
+
+Under the null, reversing one coin negates the whole row. Ties stay zero.
+
+```python
+from itertools import product
+
+import numpy as np
+
+
+def patch_scan_pvalues(scores):
+    scores = np.asarray(scores)
+    observed = scores.sum(axis=0)
+    signs = np.array(list(product((-1, 1), repeat=len(scores))))
+    totals = signs @ scores
+    fixed = (totals[:, 0] >= observed[0]).mean()
+    scan = (totals.max(axis=1) >= observed.max()).mean()
+    return float(fixed), float(scan)
+```
+
+Seven wins give $7-1=6$. You can afford at most one loss.
+Fixing upper gives $(1+8)/2^8=9/256$. Both pilots reject at 5%.
+
+A’s heights share all nine patterns. In B, photos 1 and 8 each force one loss.
+For both heights to qualify they must split those losses and win elsewhere.
+Reverse no coins or reverse just 1 and 8.
+The scan gives $9/256$ in A and $(9+9-2)/256=0.0625$ in B. Only A rejects at 5%.
+
+With the tie, upper keeps the threshold at six. All seven remaining lower
+comparisons must win. Reverse 8 alone or both 1 and 8. Only the latter also
+qualifies for upper. The scan p-value falls to $(9+2-1)/256=10/256$, below 5%.
+
+If bottles always sat left, a left-biased reader could win despite blinding.
+Even rejection leaves open which tiles the model uses to answer.
+
+[Oxford FSL Course, Inference, pp. 13–17](https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=13)
+teaches taking a maximum per permutation. [Pages 43–46](https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=43)
+cover paired swaps. The bottle experiment is ours.
 
 </details>
 

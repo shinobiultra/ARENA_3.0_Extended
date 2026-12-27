@@ -478,5 +478,45 @@
       "TTIC 31200",
       "https://home.ttic.edu/~madhurt/courses/infotheory2022/l8.pdf#page=3"
     ]
+  ],
+  "comparisons:W02": [
+    [
+      "CMU 36-700",
+      "https://www.stat.cmu.edu/~siva/teaching/700/lec28.pdf#page=5"
+    ]
+  ],
+  "comparisons:W11": [
+    [
+      "NC State Algorithms in Invariant Theory",
+      "https://sites.math.washington.edu/~vinzant/teaching/InvariantTheory/Notes2.1.pdf#page=2"
+    ]
+  ],
+  "comparisons:W25": [
+    [
+      "MIT 18.327",
+      "https://math.mit.edu/icg/resources/teaching/18.327/lec6.pdf#page=1"
+    ]
+  ],
+  "comparisons:W36": [
+    [
+      "Master MVA Optimal Transport",
+      "https://www.gpeyre.com/ot4ml/compact/CourseOT-compact.pdf#page=2"
+    ]
+  ],
+  "comparisons:W43": [
+    [
+      "Stanford CS 369E",
+      "https://theory.stanford.edu/~tim/w15/l/l2.pdf#page=7"
+    ]
+  ],
+  "comparisons:W47": [
+    [
+      "Oxford FSL Course",
+      "https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=13"
+    ],
+    [
+      "Oxford FSL Course",
+      "https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=43"
+    ]
   ]
 }

@@ -302,3 +302,168 @@ def test_edit_evidence_invariant_to_mixing_views():
     expected = [delta @ delta / 2, (y @ y - (y - delta) @ (y - delta)) / 2]
     result = env["edit_evidence"](transform @ delta, transform @ transform.T, transform @ y)
     np.testing.assert_allclose(result, expected)
+
+
+def test_badge_test_exact_size_depends_on_which_training_runs_flip():
+    from itertools import combinations
+
+    env = solved("W02", "comparisons")
+    law = env["badge_flip_law"]
+    # Enumerate binary membership masks independently of the combination-based solution.
+    for units, k in [
+        ([(1, 0), (0, 1), (1, 1), (0, 0)], 2),
+        ([(0,), (1,), (1,)], 1),
+        ([(1, 0), (1, 1), (0, 0)], 2),
+    ]:
+        counts = {}
+        for mask in range(1 << len(units)):
+            if mask.bit_count() == k:
+                total = sum(sum(unit) for i, unit in enumerate(units) if mask & (1 << i))
+                counts[total] = counts.get(total, 0) + 1
+        observed = sum(bit for unit in units[:k] for bit in unit)
+        tail = sum(n for total, n in counts.items() if total >= observed)
+        assert law(units, k) == (tail, sum(counts.values()), counts), (units, k)
+
+    # Reassign training histories under the sharp null and test at the 5% boundary.
+    for low, expected in [
+        ([(1, 1), (0, 0), (0, 0)], (0, 4)),
+        ([(1, 0), (0, 1), (0, 0)], (1, 1)),
+    ]:
+        runs = [(1, 1)] * 3 + low
+        rejections = [0, 0]
+        for high in combinations(range(6), 3):
+            order = sorted(range(6), key=lambda i: i not in high)
+            grouped = [runs[i] for i in order]
+            flat = [(bit,) for run in grouped for bit in run]
+            observed = sum(bit for i in high for bit in runs[i])
+            run_hits, run_count, _ = law(grouped, 3)
+            bit_hits, bit_count, _ = law(flat, 6)
+            assert (run_count, bit_count) == (20, 924)
+            if observed in (4, 6):
+                assert bit_hits == {4: 672, 6: 28}[observed]
+            rejections[0] += 20 * run_hits <= run_count
+            rejections[1] += 20 * bit_hits <= bit_count
+        assert tuple(rejections) == expected
+
+
+def test_w11_tied_slots_weight_masks_even_when_logits_repeat():
+    from itertools import permutations
+
+    env = solved("W11", "comparisons")
+    prune = env["tie_averaged_pruning"]
+    # Stable sorting over all orders gives masks their multiplicities, even for equal logits.
+    for row, weights, k in [
+        ([-4, 2, 1], [1, 3, -2], 1),
+        ([-2, 2, 1], [1, 3, 1], 1),
+        ([1, 1, -1, 1], [1, 2, -3, 4], 2),
+        ([3, 1, -1, 0.5], [2, 3, 1, 2], 2),
+        ([1, -1, 0.5], [2, 1, 2], 2),
+        ([1, -1.000001], [1, -2], 1),
+        ([0, -1, 1], [9, 2, 3], 3),
+        ([5, -3, 3, 3, -3, -1], [-2, -1, -1, 0, 2, 1], 3),
+    ]:
+        h, w = np.array(row), np.array(weights)
+        z = h @ w
+        logits = []
+        for order in permutations(range(len(h))):
+            keep = sorted(order, key=lambda i: -abs(h[i]))[:k]
+            logits.append(h[keep] @ w[keep])
+        values = np.array(logits)
+        expected = [z, values.mean(), ((z - values) ** 2).mean()]
+        idx = [3, 5, 2, 1, 4, 0] if len(h) == 6 else np.arange(len(h))[::-1]
+        for order in (np.arange(len(h)), idx):
+            np.testing.assert_allclose(prune(h[order], w[order], k), expected, rtol=0, atol=1e-12)
+
+
+def test_w25_landmark_edit_attains_bound_from_all_shift_patterns():
+    env = solved("W25", "comparisons")
+    for rows, key, gain in [
+        ([[2, 1], [0, 3]], [4, -1], 6),
+        ([[1, 2], [0, 1]], [1, 1], 2),
+        ([[1, 0, 1], [0, 2, 0], [0, 0, 3]], [-1, 0, 5], 1.5),
+        ([[3]], [-2], 1),
+        ([[1, 2, -1], [1, 0, 3], [0, -2, 1]], [-3, 5, 2], 2.5),
+    ]:
+        P, k = np.array(rows), np.array(key)
+        # A linear objective over the unit cube attains its maximum at a corner.
+        corners = 2 * np.indices((2,) * len(k)).reshape(len(k), -1) - 1
+        best_gain = np.max(k @ np.linalg.solve(P, corners))
+        t, d = env["landmark_edit"](P.copy(), k.copy(), gain)
+        assert k @ d == pytest.approx(gain), "Check the signed Louvre gain."
+        assert t * best_gain == pytest.approx(gain), "Minimize the largest absolute shift."
+        assert np.abs(P @ d).max() == pytest.approx(t), "Attain your bound."
+
+
+def test_w36_rank_bound_matches_exhaustive_deletion_choices():
+    from itertools import permutations
+
+    env = solved("W36", "comparisons")
+    rank = env["rival_deletion_order"]
+    for ids in (["elm", "ash", "ivy", "oak", "fir", "bay"], [21, 9, 32, 1, 7, 4, 8]):
+        # Measure the displacement of each original ID in every possible rival order.
+        costs = [
+            (order, sum((order.index(src) - i) ** 2 for i, src in enumerate(ids)))
+            for order in permutations(ids)
+        ]
+        for k in range(1, len(ids) + 1):
+            top = set(ids[:k])
+            choices = [(len(top.intersection(order[:k])), cost) for order, cost in costs]
+            for limit in (0, 1, 2, 9, 15, 16, 53, 54, 100, 200):
+                result = rank(ids.copy(), k, limit)
+                assert sorted(result) == sorted(ids), "Keep every source exactly once."
+                shared = len(top.intersection(result[:k]))
+                cost = sum((result.index(src) - i) ** 2 for i, src in enumerate(ids))
+                expected = min(pair for pair in choices if pair[1] <= limit)
+                assert (shared, cost) == expected, f"Check overlap then cost at {k=}, {limit=}."
+
+
+def test_one_bit_matches_exhaustive_page_partitions():
+    from itertools import product
+
+    env = solved("W43", "comparisons")
+    for rows in [
+        ["B", "C", "B"],
+        ["CC", "CB", "CC", "BC"],
+        ["BBB", "BCC", "CBC", "CCB"],
+        ["BBBB", "BBCC", "CCBB", "CCCC"],
+        ["BBBB", "BBCC", "BCBC", "CBCB", "CCBB", "CCCC"],
+        ["BBBCB", "BBBCB", "CCBBC", "CBCCC", "BCBCC", "BBCCC", "CBBCB"],
+    ]:
+        # Fix the encoder first, then choose the majority answer per bit and item.
+        best = 0
+        for bits in product((0, 1), repeat=len(rows)):
+            total = 0
+            for bit in (0, 1):
+                group = [row for row, value in zip(rows, bits, strict=True) if value == bit]
+                for column in zip(*group, strict=True):
+                    total += max(column.count("B"), column.count("C"))
+            best = max(best, total)
+        assert env["best_note_score"](rows) == best, rows
+
+
+def test_patch_scan_counts_overlapping_coin_patterns():
+    from itertools import product
+
+    env = solved("W47", "comparisons")
+    for scores in [
+        [[0], [0]],
+        [[1, -1], [1, -1], [-1, 1]],
+        [[1, 1], [-1, 1], [0, 1]],
+        [[1, 1, 0], [0, -1, 1]],
+        [[-1, 1, 1], [1, -1, 1], [1, 1, -1], [1, 1, 1]],
+    ]:
+        # A reversal subtracts twice the original score from each affected column.
+        columns = list(zip(*scores, strict=True))
+        observed = list(map(sum, columns))
+        fixed, scan = set(), set()
+        for flips in product((False, True), repeat=len(scores)):
+            for height, column in enumerate(columns):
+                loss = sum(x for x, flip in zip(column, flips, strict=True) if flip)
+                total = observed[height] - 2 * loss
+                if height == 0 and total >= observed[0]:
+                    fixed.add(flips)
+                if total >= max(observed):
+                    scan.add(flips)
+        patterns = 2 ** len(scores)
+        expected = (len(fixed) / patterns, len(scan) / patterns)
+        assert tuple(env["patch_scan_pvalues"](scores)) == expected, scores
