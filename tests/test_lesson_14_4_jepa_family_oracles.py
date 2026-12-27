@@ -90,8 +90,24 @@ CASES = [
             ('return ((prediction - target) ** 2).mean()', "return (prediction - target).abs().mean()"),
         ],
     ),
-    ("test_random_patch_masks", "random_patch_masks", [("t.rand(batch, n_patches, generator=generator, device=device_)", "t.rand(1, n_patches, generator=generator, device=device_).expand(batch, -1)")]),
-    ("test_time_views", "time_views", [("t.arange(160, device=freq1.device) / 160", "t.arange(160, device=freq1.device)")]),
+    (
+        "test_random_patch_masks",
+        "random_patch_masks",
+        [
+            ("t.rand(batch, n_patches, generator=generator, device=device_)", "t.rand(1, n_patches, generator=generator, device=device_).expand(batch, -1)"),
+            ("order[:, :n_visible].sort(dim=1).values", "order[:, :n_visible]"),
+            ("order[:, n_visible:].sort(dim=1).values", "order[:, : n_patches - n_visible].sort(dim=1).values"),
+        ],
+    ),
+    (
+        "test_time_views",
+        "time_views",
+        [
+            ("t.arange(160, device=freq1.device) / 160", "t.arange(160, device=freq1.device)"),
+            ("t.arange(160, device=freq1.device) / 160", "t.linspace(0, 1, 160, device=freq1.device)"),
+            ("2 * math.pi * f", "math.pi * f"),
+        ],
+    ),
     (
         "test_masked_step",
         "masked_step",
@@ -106,7 +122,7 @@ CASES = [
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
-    ("test_leftmost_velocity", "leftmost_velocity", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]")]),
+    ("test_leftmost_velocity", "leftmost_velocity", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)")]),
     ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()"), ("base + shift", "base + shift.mean((1, 2), keepdim=True)"), ("flow[:, 1] * 2 / h", "flow[:, 1].detach() * 2 / h")]),
     ("test_one_frame_guess", "one_frame_guess", [("t.where(moment > 0, 1, -1)", "t.where(moment > 0, -1, 1)"), ("(frame[:, 0] * x * y)", "(frame[:, 0] * x)"), ("x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5", "x = t.arange(64, device=frame.device, dtype=frame.dtype)")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
@@ -180,3 +196,83 @@ def test_imported_effective_rank_uses_variances(sol):
     features = t.tensor([[2.0, 1.0], [-2.0, 1.0], [2.0, -1.0], [-2.0, -1.0]])
     expected = float(np.exp(-(0.8 * np.log(0.8) + 0.2 * np.log(0.2))))
     assert abs(sol.collapse_diagnostics(features).effective_rank - expected) < 1e-6
+
+
+def _masks_by_shuffle(batch, n_patches, n_visible, generator=None):
+    device = generator.device if generator is not None else "cpu"
+    order = t.stack([t.randperm(n_patches, generator=generator, device=device) for _ in range(batch)])
+    return t.sort(order[:, :n_visible]).values, t.sort(order[:, n_visible:]).values
+
+
+def _views_by_loop(freq1, phase1, amp1, freq2, phase2, amp2):
+    time = t.linspace(0, 1, 161, device=freq1.device)[:-1]
+    series = [a * t.sin(2 * t.pi * f * time + p) + b * t.sin(2 * t.pi * g * time + q) for f, p, a, g, q, b in zip(freq1, phase1, amp1, freq2, phase2, amp2)]
+    return t.stack(series).unflatten(1, (10, 16))
+
+
+def _velocity_by_centroid(clips):
+    rows = t.arange(64.0)
+    mass = clips[:, :, 0, :, :16].sum(-1)
+    angle = rows * 2 * t.pi / 64  # the frames wrap, so compare the centroids as angles
+    centre = t.atan2((mass * angle.sin()).sum(-1), (mass * angle.cos()).sum(-1))
+    step = t.remainder(centre[:, 1] - centre[:, 0] + t.pi, 2 * t.pi) - t.pi
+    return t.where(step > 0, 4.0, -4.0)
+
+
+def _linear_map_by_lstsq(features, targets, ridge):
+    n, d = features.shape
+    design = t.cat([features, t.ones(n, 1, dtype=features.dtype)], 1)
+    penalty = t.cat([(ridge * n) ** 0.5 * t.eye(d, dtype=features.dtype), t.zeros(d, 1, dtype=features.dtype)], 1)
+    weights = t.linalg.lstsq(t.cat([design, penalty]), t.cat([targets, t.zeros(d, targets.shape[1], dtype=features.dtype)])).solution
+    return lambda new: new @ weights[:d] + weights[d]
+
+
+def _paired_by_index_matrix(errors_a, errors_b, n_boot=2000):
+    difference = np.asarray(errors_a) - np.asarray(errors_b)
+    index = np.random.default_rng(7).integers(0, len(difference), (n_boot, len(difference)))
+    low, high = np.quantile(difference[index].mean(1), [0.025, 0.975])
+    return float(difference.mean()), float(low), float(high)
+
+
+def _latent_map_by_eigh(features):
+    centred = features - features.mean(0)
+    values, vectors = np.linalg.eigh(centred.T @ centred)
+    return centred @ vectors[:, [-1, -2]], values[[-1, -2]] / values.sum()
+
+
+def _warp_by_hand(image, flow):
+    """Bilinear sampling written out, zero outside the image."""
+    n, c, h, w = image.shape
+    ys, xs = t.meshgrid(t.arange(h), t.arange(w), indexing="ij")
+    x, y = xs + flow[:, 0], ys + flow[:, 1]
+    out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            xi, yi = x.floor() + dx, y.floor() + dy
+            weight = (1 - (x - xi).abs()) * (1 - (y - yi).abs())
+            inside = (xi >= 0) & (xi < w) & (yi >= 0) & (yi < h)
+            index = (yi.clamp(0, h - 1) * w + xi.clamp(0, w - 1)).long().flatten(1)[:, None].expand(-1, c, -1)
+            out = out + image.flatten(2).gather(2, index).reshape(n, c, h, w) * (weight * inside)[:, None]
+    return out
+
+
+def _llm_by_norms(lm_loss, text_embedding, code_embedding, weight):
+    unit = lambda x: x / x.norm(dim=-1, keepdim=True)
+    return lm_loss + weight * (1 - (unit(text_embedding) * unit(code_embedding)).sum(-1)).mean()
+
+
+@pytest.mark.parametrize(
+    "test_name,other",
+    [
+        ("test_random_patch_masks", _masks_by_shuffle),
+        ("test_time_views", _views_by_loop),
+        ("test_leftmost_velocity", _velocity_by_centroid),
+        ("test_fit_linear_map", _linear_map_by_lstsq),
+        ("test_paired_difference", _paired_by_index_matrix),
+        ("test_latent_map", _latent_map_by_eigh),
+        ("test_warp", _warp_by_hand),
+        ("test_llm_jepa_loss", _llm_by_norms),
+    ],
+)
+def test_solution_written_another_way_passes(tests_mod, test_name, other):
+    getattr(tests_mod, test_name)(other)
