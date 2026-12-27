@@ -55,7 +55,14 @@ def as_one_tensor(ours, parts, fit):
     return torch.tensor(right(ours.double(), parts.double(), fit))
 
 
-@pytest.mark.parametrize("answer", [w18b.rebuild, with_masks, as_one_tensor])
+def takes_the_last_of_equals(ours, parts, fit):
+    """Also right: among groups that are equally good on the first half, any may win."""
+    return right(ours, parts.flip(1), fit)
+
+
+@pytest.mark.parametrize(
+    "answer", [w18b.rebuild, with_masks, as_one_tensor, takes_the_last_of_equals]
+)
 def test_check_accepts_correct_answers(answer):
     w18b.check(answer)
 
@@ -77,10 +84,35 @@ def rule(trained, chosen, scored, centered=True, groups=None):
                     for one in (second, last)
                 ]
                 tried.append(misses)
-            rows.append(1 - min(tried)[1] / float(spread.square().sum()))
+            rows.append(1 - min(tried, key=lambda one: one[0])[1] / float(spread.square().sum()))
         return rows
 
     return answer
+
+
+def lets_the_second_half_break_a_tie(ours, parts, fit):
+    half, rows = len(ours) // 2, []
+    for number in range(1, 5):
+        tried = []
+        for group in map(list, combinations(range(4), number)):
+            left = (ours - parts[:, group] @ fit(parts[:half, group], ours[:half])).square()
+            tried.append((float(left[:half].sum()), float(left[half:].sum())))
+        spread = (ours[half:] - ours[half:].mean()).square().sum()
+        rows.append(1 - min(tried)[1] / float(spread))
+    return rows
+
+
+def test_a_tie_is_broken_by_the_order_of_the_parts():
+    """Parts 0 and 1 are equal on the first half, and only one of them is our feature on the second."""
+    ours, noise = torch.rand(2, 80, generator=torch.Generator().manual_seed(0))
+    other = torch.cat([ours[:40], noise[40:]])
+    for parts, found in (((ours, other), True), ((other, ours), False)):
+        score = right(ours, torch.stack([*parts, noise, noise], dim=1), w18b.fit)[0]
+        assert score > 0.999 if found else score < 0.5
+        leaked = lets_the_second_half_break_a_tie(
+            ours, torch.stack([*parts, noise, noise], dim=1), w18b.fit
+        )
+        assert leaked[0] > 0.999
 
 
 def first_half(half):
@@ -130,7 +162,8 @@ def without_silence(where):
                 left = kept[0] - kept[1][:, group] @ fit(kept[1][:cut, group], kept[0][:cut])
                 tried.append((float(left[:cut].square().sum()), float(left[cut:].square().sum())))
             unseen = kept[0][cut:]
-            rows.append(1 - min(tried)[1] / float((unseen - unseen.mean()).square().sum()))
+            best = min(tried, key=lambda one: one[0])
+            rows.append(1 - best[1] / float((unseen - unseen.mean()).square().sum()))
         return rows
 
     return answer
@@ -161,6 +194,7 @@ def changes_its_input(ours, parts, fit):
             "You took the first one, two and three",
         ),
         (grown_from_the_best, "best single part and added"),
+        (lets_the_second_half_break_a_tie, "the second half chose between them"),
         (lambda *given: [1 - one for one in right(*given)], "Subtract it from 1"),
         (lambda *given: right(*given)[:2], "Return four scores"),
         (own_least_squares, "Choose the weights with `fit`"),

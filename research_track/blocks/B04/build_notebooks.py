@@ -38,7 +38,8 @@ SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</deta
 SETUP = """
 import sys
 from collections.abc import Callable
-{itertools}from pathlib import Path
+from itertools import combinations{unused}
+from pathlib import Path
 
 module = Path("research_track", "blocks", "B04", "gpt2_core.py")
 root = next((f for f in (Path.cwd(), *Path.cwd().parents) if (f / module).is_file()), None)
@@ -112,9 +113,9 @@ def notebook(solved: bool) -> nbf.NotebookNode:
     text = sections()
     add("markdown", "intro", text["intro"])
     modules = ",\n    ".join(exercise.lower() for exercise in exercises())
-    # Only the worked function of W18's second exercise needs this import.
-    setup = SETUP.replace("{itertools}", "from itertools import combinations\n" if solved else "")
-    add("code", "setup", setup.replace("{modules}", modules))
+    # In the exercises, only the learner's own code needs this import.
+    unused = "" if solved else "  # noqa: F401 (you need it in W18)"
+    add("code", "setup", SETUP.replace("{modules}", modules).replace("{unused}", unused))
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)

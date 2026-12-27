@@ -68,6 +68,27 @@ def finds(*samples, topic=2):
     return lambda search, sample, scores: search(*(sample(*one) for one in samples))[topic]
 
 
+def chosen_without(*topics, tested_on=None):
+    """The best feature for the other topics, scored on them or on `tested_on`."""
+    kept = [topic for topic in range(3) if topic not in topics]
+
+    def best(search, sample, scores):
+        average = scores[kept].mean(0) - 0.5
+        pick = average.abs().argmax()
+        return 0.5 + average[pick].sign() * (scores[tested_on or kept, pick].mean() - 0.5)
+
+    return best
+
+
+def score_of_the_best(topic):
+    def best(search, sample, scores):
+        average = scores.mean(0) - 0.5
+        pick = average.abs().argmax()
+        return 0.5 + average[pick].sign() * (scores[topic, pick] - 0.5)
+
+    return best
+
+
 def changes_its_input(search, sample, scores):
     answer = right(search, sample, scores)
     scores[:] = torch.maximum(scores, 1 - scores)
@@ -113,6 +134,13 @@ def changes_its_input(search, sample, scores):
         (with_scores(alike=lambda search, sample, _: search(sample(0, 20, 0))), "in this order"),
         (with_scores(alike=lambda search, sample, _: search(sample(0, 0, 15))), "even number"),
         (with_scores(best=lambda *args: args[2].mean(0).max()), "as good as 0.9"),
+        (with_scores(best=lambda *args: 1 - args[2].mean(0).min()), "Here the best one fires more"),
+        (with_scores(best=chosen_without(2)), "without topic 2. It has to serve all three"),
+        (with_scores(best=chosen_without(0)), "without topic 0"),
+        (with_scores(best=chosen_without(2, tested_on=[0, 1, 2])), "without topic 2"),
+        (with_scores(best=chosen_without(2, tested_on=[2])), "without topic 2"),
+        (with_scores(best=chosen_without(1, 2)), "last score is off"),
+        (with_scores(best=score_of_the_best(0)), "last score is off"),
         (
             with_scores(best=lambda *args: ((args[2] - 0.5).abs() + 0.5).mean(0).max()),
             "Average over the topics first",

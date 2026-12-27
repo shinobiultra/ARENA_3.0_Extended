@@ -115,6 +115,10 @@ def random_states(elsewhere, count):
     return torch.linalg.qr(elsewhere[torch.randperm(len(elsewhere))[:count]].T).Q.T
 
 
+def first_states(elsewhere, count):
+    return torch.linalg.qr((elsewhere - elsewhere.mean(0))[:count].T).Q.T
+
+
 def single_coordinates(noise, elsewhere, count):
     left = noise.clone()
     left[..., elsewhere.var(0).topk(count).indices] = 0
@@ -153,6 +157,7 @@ def changes_its_input(elsewhere, weights, count):
         (third(lambda n, e, c: drop(n, some_rows(torch.eye(n.shape[-1]), c))), "only loses single"),
         (third(lambda n, e, c: drop(n, mixtures_of_states(e, c))), "follows the states"),
         (third(lambda n, e, c: drop(n, random_states(e, c))), "follows the states"),
+        (third(lambda n, e, c: drop(n, first_states(e, c))), "follows the states"),
         (
             third(lambda n, e, c: drop(n, torch.linalg.qr(random_vectors(n, c + 1).T).Q.T)),
             "as many directions",

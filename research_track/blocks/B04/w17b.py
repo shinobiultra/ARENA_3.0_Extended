@@ -58,8 +58,10 @@ def rival(
     center = elsewhere.mean(0)
     widest = torch.linalg.svd(elsewhere - center, full_matrices=False).Vh  # widest first
     scores = (states - center) @ widest.T  # [word, direction]
-    missed = (states - center).square().sum() - scores.square().sum(0).cumsum(0)
-    needed = int((missed > (copy - states).square().sum()).sum()) + 1
+    saved = scores.square().sum(0).cumsum(0)  # squared error, by the first 1, 2, 3, ... directions
+    missed = (states - center).square().sum() - torch.cat([torch.zeros(1), saved])  # from 0 on
+    too_few = int((missed > (copy - states).square().sum()).sum())
+    needed = min(too_few, len(widest))  # all directions are enough, even if rounding says no
 
     def keep(number: int) -> Tensor:
         return scores[:, :number] @ widest[:number] + center
@@ -159,9 +161,9 @@ def experiment(
             SAME: ([needed] * 2, same, keep(repeated, needed)[0]),
             PAID: ([enough] * 2, keep(pages, enough)[0], paid),
         }
-        if alone:
+        if alone is not None:
             tries[FIXED] = [alone] * 2, keep(pages, alone)[0], keep(repeated, alone)[0]
-        alone = alone or needed
+        alone = needed if alone is None else alone
         rows = {}
         for kind, (numbers, *copies) in tries.items():
             one, said = on_both(pages, repeated, copies)

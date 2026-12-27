@@ -918,6 +918,11 @@ def check_pick(function: Search, generator: torch.Generator) -> None:
             ),
         ),
     ]
+    codes = torch.stack([*torch.zeros(3, len(labels)), steady], dim=1)
+    assert call(function, codes, labels)[1] == 3, (
+        "Only the last of these four features separates the sentences. Return its index among all "
+        "features, not among those that separate them."
+    )
     for columns, message in cases:
         codes = torch.stack([torch.zeros(len(labels)), *columns, useless], dim=1)
         assert call(function, codes, labels)[1] == len(columns), message

@@ -58,7 +58,7 @@ def rebuild(ours: Tensor, parts: Tensor, fit) -> list:
             weights = fit(some[:half], ours[:half])
             seen, new = (ours - some @ weights).square().split([half, len(unseen)])
             tried.append((seen.sum().item(), new.sum().item()))
-        _, missed = min(tried)
+        _, missed = min(tried, key=lambda errors: errors[0])  # the second half may not break a tie
         scores.append(1 - missed / spread.item())
     return scores
 
@@ -309,6 +309,23 @@ def draw(result: dict) -> Figure:
 def check(function: Rebuild) -> None:
     for seed, words in ((SEEDS[0], 60), (SEEDS[1], 92)):
         check_with(function, seed, words)
+    check_tie(function)
+
+
+def check_tie(function: Rebuild) -> None:
+    """The first two parts are equal on the first half. On the second, one of them is our feature. So
+    whoever may only look at the first half finds it in one order of the parts and not in the other."""
+    generator = torch.Generator().manual_seed(0)
+    ours, *others = torch.rand(4, 60, generator=generator)
+    twin, other = ours.clone(), torch.cat([ours[:30], others[0][30:]])
+    found = [
+        float(function(ours.clone(), torch.stack([*pair, *others[1:]], dim=1), fit)[0])
+        for pair in ((twin, other), (other, twin))
+    ]
+    assert min(found) < 0.99, (
+        "Two groups were equally good on the first half, and the second half chose between them. "
+        "(`min` does that if you give it pairs of errors.) Compare only the errors of the first half."
+    )
 
 
 def planted(seed: int, words: int) -> tuple[Tensor, Tensor]:

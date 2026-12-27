@@ -80,6 +80,21 @@ def test_check_accepts_correct_answers(answer):
     w17b.check(answer)
 
 
+def test_the_number_of_directions_at_both_ends():
+    """None if the average state is good enough, and never more than there are."""
+    generator = torch.Generator().manual_seed(0)
+    for _ in range(50):
+        states = torch.randn(200, 4, generator=generator) + 3
+        elsewhere = torch.randn(300, 4, generator=generator) + 3
+        center = elsewhere.mean(0)
+        few, same, needed = right(states, elsewhere, states.clone(), 2)
+        assert needed == 4 and few.shape == states.shape
+        assert_close(same, states, atol=1e-4, rtol=1e-4)
+        _, same, needed = right(states, elsewhere, center.expand_as(states), 2)
+        assert needed == 0
+        assert_close(same, center.expand_as(states))
+
+
 def first(rule):
     """The right second copy, next to another rule for the first."""
     return lambda *given: (rule(*given), *right(*given)[1:])

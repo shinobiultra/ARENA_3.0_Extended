@@ -1062,7 +1062,7 @@ Now all 768 features:
 | Every feature once | 82% | **32%** |
 | Every word once | 61% | **94%** |
 
-Take one of the *features* at random, and its word will often leave it silent. Take one of these 186 *words* at random, and its typical feature nearly always fires. Both are true, because most of the words are rare, but most of the features belong to common words. (So the 32% hangs on a few common words. If we resample whole words, its 95% interval goes from 16% to 60%.)
+Take one of the *features* at random, and its word will often leave it silent. Take one of these 186 *words* at random, and its typical feature nearly always fires. Both are true, because most of the words are rare, but most of the features belong to common words. (So the 32% hangs on a few common words, and 768 features aren't 768 independent cases. If we resample whole words, its 95% interval goes from 16% to 60%.)
 
 | The word appears in the new text | Features | Words | Fires → it's the word | The word → it fires |
 |:--|--:|--:|--:|--:|

@@ -516,10 +516,21 @@ def check_with(function: WhatHelps, seed: int) -> None:
     generator = torch.Generator().manual_seed(seed)
     asked: list[tuple[int, int, int]] = []
     seen: list[tuple[Tensor, int]] = []  # what each search returned, and its number of labels
-    table = 0.3 + 0.4 * torch.rand(TOPICS, 12, generator=generator)
-    table[:, 0] = 1 - torch.tensor([0.96, 0.94, 0.98])  # the best one fires less
-    table[:, 1] = torch.tensor([0.99, 0.5, 0.45])  # wins in one topic only
-    table[:, 2] = torch.tensor([0.98, 0.02, 0.97])  # turns around
+    made = torch.tensor(
+        [
+            [0.95, 0.94, 0.99],  # the best one
+            [0.09, 0.13, 0.08],  # the best one in the other direction
+            [0.98, 0.02, 0.97],  # turns around
+            [0.999, 0.5, 0.45],  # wins in one topic
+            [0.992, 0.985, 0.52],  # and these three win in two
+            [0.984, 0.55, 0.991],
+            [0.58, 0.993, 0.986],
+        ]
+    ).T
+    table = torch.cat([made, 0.3 + 0.4 * torch.rand(TOPICS, 8, generator=generator)], dim=1)
+    table = table[:, torch.randperm(table.shape[1], generator=generator)]
+    if seed % 2 == 0:
+        table = 1 - table  # now the best one fires less with the property
 
     def secret(*counts: tuple[int, int, int]) -> Tensor:
         """A made-up score for any set of samples, each given as (scene, words, count)."""
@@ -632,6 +643,8 @@ def check_with(function: WhatHelps, seed: int) -> None:
         )
 
     either, average = torch.maximum(table, 1 - table), table.mean(0)
+    if close(found[5], torch.maximum(average, 1 - average).max()):
+        return
     assert not close(found[5], either.max(1).values.mean()), (
         "You took another feature in each topic. The question is whether one feature serves all "
         "three."
@@ -643,10 +656,20 @@ def check_with(function: WhatHelps, seed: int) -> None:
     assert not close(found[5], average.max()), (
         "The best feature may fire less with the property. A score of 0.1 is as good as 0.9."
     )
+    assert not close(found[5], (1 - average).max()), (
+        "You only looked at features that fire less with the property. Here the best one fires more."
+    )
+    for left_out in range(TOPICS):
+        two = table[[topic for topic in range(TOPICS) if topic != left_out]].mean(0)
+        pick = (two - 0.5).abs().argmax()
+        wrong = [0.5 + abs(row[pick] - 0.5) for row in (two, average, table[left_out])]
+        assert not any(close(found[5], one) for one in wrong), (
+            f"You chose the best feature without topic {left_out}. It has to serve all three topics."
+        )
     assert not close(found[5], either[2, (average - 0.5).abs().argmax()]), (
         "For the best feature, return its average over the three topics, not its score on topic 2."
     )
-    assert close(found[5], torch.maximum(average, 1 - average).max()), (
+    raise AssertionError(
         "The last score is off. Average every feature over the topics, take the best, and return its "
         "average."
     )

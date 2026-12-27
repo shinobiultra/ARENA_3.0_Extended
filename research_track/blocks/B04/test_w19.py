@@ -126,6 +126,11 @@ def first_rows_only(codes, labels):
     return perfect, int((clarity * (perfect | ~perfect.any())).argmax())
 
 
+def index_among_the_perfect(codes, labels):
+    perfect, pick = right(codes, labels)
+    return perfect, int(perfect[:pick].sum()) if perfect[pick] else pick
+
+
 def spread_with_a_floor(found, having, lacking):
     variance = (having.var(0) + lacking.var(0)).clamp(min=0.01)
     return distance(having, lacking).abs() / variance.sqrt() * (found | ~found.any())
@@ -152,6 +157,7 @@ def changes_its_input(codes, labels):
         (lambda c, y: right(c, torch.arange(len(y)) < 10), "always fires more strongly"),
         (lambda c, y: right(c, y)[0], "two things"),
         (first_rows_only, "Use all sentences"),
+        (index_among_the_perfect, "its index among all features"),
         (picks(spread_with_a_floor), "quiet feature|spread"),
         (lambda c, y: (right(c, y)[0].nonzero()[:, 0], 0), "True or False per feature"),
         (lambda c, y: (right(c, y)[0],) * 2, "Pick one feature"),
