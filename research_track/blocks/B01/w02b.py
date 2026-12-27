@@ -17,7 +17,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor, nn
 
-from . import decoders, w02
+from . import decoders, w02, w03
 from . import gpt2_core as core
 
 DEPTH = 3 / 4  # block 9 of 12, as in W02
@@ -25,6 +25,7 @@ SIZES = 1 / 4, 1 / 2, 1, 2  # times the step sizes of W02
 TYPICAL = 4.73  # the typical size of a number in GPT-2's states before block 9
 TRAINED = "trained question, new things"
 ELSEWHERE = "animals", "cities", "names in a story"  # 4 sentences each
+ORDINARY = "loss on ordinary text"
 COLORS = "colors, other sentences"  # 4 more, about the hints that we train on
 
 Runs = dict[str, Tensor]  # "loss" and "trained" are [run], "elsewhere" is [run, sentence]
@@ -208,6 +209,18 @@ def other_colors(cut: Cut, before: Sequence[float], change: Change) -> list[floa
     return [now / then for now, then in zip(left, before, strict=True)]
 
 
+def text_loss(cut: Cut, pages: Tensor, change: Change) -> Tensor:
+    """What a training costs on ordinary text: the loss for the next word, one number per text.
+    `pages` holds token ids, `[text, word]`."""
+    resid = cut.model.embed(pages)
+    for index in range(cut.block):
+        resid = cut.model.run_block(index, resid)
+    with using(cut.model, cut.block, change.block):
+        final = cut.model.run_from(cut.block, resid + change.push)
+    answers = cut.model.lens(final[:, :-1]).log_softmax(-1)
+    return -answers.gather(-1, pages[:, 1:, None])[..., 0].mean(1)
+
+
 def one_model(name: str, sizes: Sequence[float]) -> dict:
     """Train A and B with every step size."""
     cut = Cut(name)
@@ -216,6 +229,9 @@ def one_model(name: str, sizes: Sequence[float]) -> dict:
     before = measure(cut, prompts, cut.nothing)
     result = about(cut, prompts, before) | {COLORS: {}}
     colors = other_colors(cut, [1] * 4, cut.nothing)
+    pages = w03.course_pages(12, 128)  # the texts of W03
+    usual = text_loss(cut, pages, cut.nothing)
+    result[ORDINARY] = {"texts": len(pages), "before": mean(usual)}
     for which in "AB":
         changes = [cut.train(which, times, prompts, original) for times in sizes]
         result[which] = [
@@ -223,6 +239,15 @@ def one_model(name: str, sizes: Sequence[float]) -> dict:
             for times, change in zip(sizes, changes, strict=True)
         ]
         result[COLORS][which] = [other_colors(cut, colors, change) for change in changes]
+        # With the step size of W02, or the nearest one that we have.
+        old = min(range(len(sizes)), key=lambda run: abs(sizes[run] - 1))
+        loss = text_loss(cut, pages, changes[old])
+        result[ORDINARY][which] = {
+            "times": sizes[old],
+            "loss": mean(loss),
+            "interval": core.interval(loss - usual),
+            "texts that get worse": int((loss > usual).sum()),
+        }
     return result
 
 
@@ -348,6 +373,19 @@ def about_lines(name: str, row: dict) -> list[str]:
     ]
 
 
+def ordinary_lines(row: dict) -> list[str]:
+    """What each training costs on ordinary text."""
+    lines = [f"  loss on {row['texts']} pieces of ARENA pages: {row['before']:.2f} before training"]
+    for which in "AB":
+        one = row[which]
+        low, high = one["interval"]
+        lines.append(
+            f"    after {which} (step size x{one['times']:g}): {one['loss']:.2f} "
+            f"(change {low:+.2f} to {high:+.2f}, worse in {one['texts that get worse']} texts)"
+        )
+    return lines
+
+
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     lines = []
@@ -363,6 +401,8 @@ def summary(result: dict) -> str:
             "",
             "  the same for four other sentences about colors",
             *comparison(row["compared, other colors"], sentences=4),
+            "",
+            *ordinary_lines(row[ORDINARY]),
             "",
         ]
     return "\n".join(lines).rstrip()

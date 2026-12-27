@@ -91,6 +91,28 @@
     ]
    ]
   },
+  "loss on ordinary text": {
+   "texts": 12,
+   "before": 3.665,
+   "A": {
+    "times": 1,
+    "loss": 3.685,
+    "interval": [
+     0.009,
+     0.032
+    ],
+    "texts that get worse": 11
+   },
+   "B": {
+    "times": 1,
+    "loss": 4.033,
+    "interval": [
+     0.273,
+     0.469
+    ],
+    "texts that get worse": 12
+   }
+  },
   "A": [
    {
     "times": 0.25,

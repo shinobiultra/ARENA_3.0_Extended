@@ -115,21 +115,20 @@ class Study:
             "countries": len(best),
         }
 
-    def ranks(self, donors: Tensor) -> dict:
-        """The same copies. How far down GPT-2's list is the right capital, and how far a third
-        country's? Half of the prompts have it at this place or higher. Place 1 is the best word.
+    def raised(self, donors: Tensor) -> dict:
+        """The same copies. Which of the copied capitals has the highest score? And which one, once
+        we subtract each capital's average over the prompts? Count the prompts where it's right.
         """
         edited, count = self.states.clone(), len(self.capitals)
         edited[:, self.place] = donors.roll(-1, 0)
-        scores = self.finish(edited)
-        capitals = scores[:, self.capitals]  # [prompt, capital]
-        places = 1 + torch.stack([(scores > one[:, None]).sum(1) for one in capitals.T], dim=1)
-        own = torch.eye(count, dtype=torch.bool)
-        right = own.roll(1, dims=1)  # the next country's capital
+        scores = self.finish(edited)[:, self.capitals]  # [prompt, capital]
+        right = torch.arange(count).roll(-1)  # the next country's capital
         return {
-            "right": int(places[right].median()),
-            "third country": int(places[~own & ~right].median()),
-            "words": scores.shape[1],
+            "highest": int((scores.argmax(1) == right).sum()),
+            "highest without the average": int(
+                ((scores - scores.mean(0)).argmax(1) == right).sum()
+            ),
+            "countries": count,
         }
 
 
@@ -158,13 +157,17 @@ def main_rows(study: Study, corrected: Corrected) -> dict:
 
 
 def other_steps(study: Study, corrected: Corrected) -> dict:
-    """Shorter, elsewhere, or from a single country."""
+    """The same for everyone, shorter, elsewhere, or from a single country. The shared steps differ
+    a little, because each leaves out another country, and this could name the country. The average
+    with nobody left out can't do that.
+    """
     wine, prompt = study.donors(WINE), study.states[:, study.place]
     shared = corrected(wine, prompt, random_like(wine, seed=0))[0] - wine
     question = without_itself(study.donors(QUESTION) - wine)
     texas = without_itself(study.donors(TEXAS) - wine)
     singles = [study.outcome(wine + (prompt - wine).roll(-one, 0)) for one in SINGLE]
     return {
+        FOR_ALL: study.outcome(wine + (prompt - wine).mean(0)),
         HALF: study.outcome(wine + shared / 2),
         ONE: singles,
         TO_QUESTION: study.outcome(wine + as_long_as(question, shared)),
@@ -202,7 +205,7 @@ def one_model(
         if example == examples[0]:
             result |= {"blocks": study.blocks, "of": study.model.layers}
             result["other steps"] = other_steps(study, corrected)
-            result["places"] = study.ranks(study.donors(WINE))
+            result["capitals"] = study.raised(study.donors(WINE))
             result["random numbers"] = without_a_country(study, corrected)
     return result
 
@@ -210,16 +213,7 @@ def one_model(
 @torch.no_grad()
 def experiment(corrected: Corrected = corrected, count: int | None = None) -> dict:
     """Copy each country from the wine sentence, with and without a step, in GPT-2."""
-    return one_model("GPT-2", corrected, count=count) | {FOR_ALL: one_step_for_all(count)}
-
-
-def one_step_for_all(count: int | None = None) -> dict:
-    """Each country's shared step leaves out another country, so these steps differ a little, and
-    the difference could name the country. The average with nobody left out can't do that.
-    """
-    study = Study("GPT-2", count=count)
-    wine = study.donors(WINE)
-    return study.outcome(wine + (study.states[:, study.place] - wine).mean(0))
+    return one_model("GPT-2", corrected, count=count)
 
 
 # What we print and draw
@@ -261,9 +255,8 @@ def summary(result: dict) -> str:
         ]
     steps = result["other steps"]
     lines += ["", f"  other steps, with {next(iter(result['examples']))} as the example"]
-    lines += [line(name, steps[name]) for name in (HALF, TO_QUESTION, TO_TEXAS)]
-    lines += [line(FOR_ALL, result[FOR_ALL])] if FOR_ALL in result else []  # only in GPT-2
-    places = result["places"]
+    lines += [line(name, steps[name]) for name in (FOR_ALL, HALF, TO_QUESTION, TO_TEXAS)]
+    capitals = result["capitals"]
     lines += [
         (
             f"    {ONE}, {len(steps[ONE])} choices: {spread(steps[ONE])} of "
@@ -274,10 +267,10 @@ def summary(result: dict) -> str:
             f"{steps['length of the shared step']:.0f})"
         ),
         "",
-        f"  {RAW}, again: where is the right capital among all {places['words']:,} words?",
+        f"  {RAW}, again: subtract each capital's average score over the prompts",
         (
-            f"    in half of the prompts among the best {places['right']}. A third country's "
-            f"capital: among the best {places['third country']}"
+            f"    now the right capital is above all others in {capitals['highest without the average']} "
+            f"of {capitals['countries']} prompts (before that, in {capitals['highest']})"
         ),
         "",
         "  random numbers instead of the wine states",

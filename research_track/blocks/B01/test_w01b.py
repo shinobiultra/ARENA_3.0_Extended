@@ -203,6 +203,8 @@ def test_before_block_0_a_swap_is_the_same_as_typing_the_new_hour(model):
     torch.testing.assert_close(
         found["shares"][0, 0], torch.ones(len(found["hours"])), atol=1e-3, rtol=0
     )
+    # The same goes for the question about the other fact, where typing moves the scores less.
+    torch.testing.assert_close(found["shares"][0, 1], found["typed"], atol=1e-3, rtol=0)
 
 
 @torch.no_grad()
@@ -275,15 +277,26 @@ def test_guide_quotes_the_saved_result():
         f"In the {same['sentences']} sentences that keep their answer",
         f"the scores still move {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
         f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
-        f"larger in all {same['sentences where asking matters']}",
+        f"typing *two* moves these scores only {w01b.percent(same[w01b.TYPED])} of the way",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert 0.22 < same[w01b.UNASKED] / same[w01b.TYPED] < 0.28  # "a quarter of that"
+    assert w01b.percent(gpt2[w01b.TYPED]) == w01b.percent(same[w01b.TYPED])  # the dotted line
     assert same["sentences"] == same["sentences where asking matters"]
     assert same["sentences"] == gpt2["sentences"] - changed
     assert same["changed to the new hour"] == 1
     assert all(min(row["interval"][at]) > 0 for row in result.values())
     for number in ("21%", "14%", "+16 to +22"):
         assert number in printed
+
+
+def test_looking_back_quotes_the_saved_result():
+    gpt2 = core.saved("W01b")["GPT-2"]
+    asked, unasked = (w01b.percent(gpt2[kind][3]) for kind in (w01b.ASKED, w01b.UNASKED))
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("### Looking back")[1]
+    (row,) = (line for line in text.splitlines() if line.startswith("| 3 |"))
+    assert f"moves the scores {asked} of the way" in row
+    assert row.endswith(f"| {unasked} (typing the hour gives {w01b.percent(gpt2[w01b.TYPED])}) |")
 
 
 def test_guide_quotes_the_three_models():

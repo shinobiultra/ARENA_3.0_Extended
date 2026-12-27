@@ -24,6 +24,7 @@
    0.022,
    0.009
   ],
+  "typing the hour, asked for the other fact": 0.084,
   "difference": [
    0.859,
    0.604,
@@ -86,7 +87,8 @@
      0.046,
      0.028,
      0.012
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.114
    },
    "sky first": {
     "sentences": 48,
@@ -103,7 +105,8 @@
      0.056,
      0.037,
      0.016
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.126
    },
    "city": {
     "sentences": 42,
@@ -120,7 +123,8 @@
      0.017,
      0.01,
      0.003
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.049
    },
    "name": {
     "sentences": 36,
@@ -137,7 +141,8 @@
      0.015,
      0.01,
      0.003
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.033
    }
   },
   "unchanged answers": [
@@ -150,6 +155,7 @@
     "changed to the new hour": 126,
     "asked for the hour": 0.545,
     "asked for the other fact": 0.044,
+    "typing the hour, asked for the other fact": 0.071,
     "interval": [
      0.474,
      0.601
@@ -161,6 +167,7 @@
     "changed to the new hour": 87,
     "asked for the hour": 0.448,
     "asked for the other fact": 0.03,
+    "typing the hour, asked for the other fact": 0.076,
     "interval": [
      0.373,
      0.459
@@ -172,6 +179,7 @@
     "changed to the new hour": 1,
     "asked for the hour": 0.208,
     "asked for the other fact": 0.021,
+    "typing the hour, asked for the other fact": 0.08,
     "interval": [
      0.161,
      0.211
@@ -183,6 +191,7 @@
     "changed to the new hour": 0,
     "asked for the hour": 0.031,
     "asked for the other fact": 0.009,
+    "typing the hour, asked for the other fact": 0.084,
     "interval": [
      0.013,
      0.031
@@ -216,6 +225,7 @@
    0.049,
    0.008
   ],
+  "typing the hour, asked for the other fact": 0.146,
   "difference": [
    0.858,
    0.733,
@@ -278,7 +288,8 @@
      0.227,
      0.093,
      0.021
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.311
    },
    "sky first": {
     "sentences": 32,
@@ -295,7 +306,8 @@
      0.124,
      0.084,
      0.014
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.148
    },
    "city": {
     "sentences": 45,
@@ -312,7 +324,8 @@
      0.053,
      0.028,
      0.001
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.097
    },
    "name": {
     "sentences": 48,
@@ -329,7 +342,8 @@
      0.022,
      0.009,
      0.001
-    ]
+    ],
+    "typing the hour, asked for the other fact": 0.05
    }
   },
   "unchanged answers": [
@@ -346,6 +360,7 @@
     "changed to the new hour": 106,
     "asked for the hour": 0.506,
     "asked for the other fact": 0.081,
+    "typing the hour, asked for the other fact": 0.132,
     "interval": [
      0.36,
      0.572
@@ -357,6 +372,7 @@
     "changed to the new hour": 0,
     "asked for the hour": 0.136,
     "asked for the other fact": 0.042,
+    "typing the hour, asked for the other fact": 0.136,
     "interval": [
      0.066,
      0.123
@@ -368,6 +384,7 @@
     "changed to the new hour": 0,
     "asked for the hour": 0.02,
     "asked for the other fact": 0.008,
+    "typing the hour, asked for the other fact": 0.146,
     "interval": [
      -0.001,
      0.022

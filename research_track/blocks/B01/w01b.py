@@ -19,6 +19,8 @@ from . import gpt2_core as core
 MODELS = "GPT-2", "SmolLM2"  # Qwen2.5 needs more time, see w01_models
 DEPTHS = 1 / 2, 2 / 3, 3 / 4, 5 / 6, 11 / 12  # blocks 6, 8, 9, 10 and 11 of GPT-2
 ASKED, UNASKED = "asked for the hour", "asked for the other fact"
+# How much is there to move if we ask for the other fact? We type the new hour there, too.
+TYPED = "typing the hour, asked for the other fact"
 
 Run = Callable[[Tensor], Tensor]
 Measure = Callable[..., Tensor]
@@ -86,6 +88,7 @@ def with_questions(
         ASKED: model.encode([text + frame.about_hour for text in texts]),
         UNASKED: model.encode([text + frame.about_other for text in texts]),
         "twin": model.encode([twin + frame.about_hour for twin in twins]),
+        TYPED: model.encode([twin + frame.about_other for twin in twins]),
     }
     states = {name: model.states(one) for name, one in tokens.items()}
     scores = {name: model.lens(one[:, -1, -1]) for name, one in states.items()}
@@ -136,10 +139,13 @@ def one_frame(
         swapped[:, place] = donors
         becomes.append(rest(swapped).argmax(-1) == found["new"])
     right = found["right"]
-    start, end = (w01.lead(scores[one], found["old"], found["new"]) for one in (ASKED, "twin"))
+    start, end, other_start, other_end = (
+        w01.lead(scores[one], found["old"], found["new"]) for one in (ASKED, "twin", UNASKED, TYPED)
+    )
     return {
         "of": len(right),
         "tie": (start / (start - end))[right],
+        "typed": ((other_start - other_end) / (start - end))[right],
         "hours": found["hour"][right],
         "shares": torch.stack(shares)[..., right],
         "changes": torch.stack(changes)[..., right],
@@ -167,6 +173,7 @@ def pool(frames: dict[str, dict], blocks: Sequence[int], layers: int) -> dict:
     changes = torch.cat([one["changes"] for one in frames.values()], dim=-1)
     hours = torch.cat([one["hours"] for one in frames.values()])
     ties = torch.cat([one["tie"] for one in frames.values()])
+    typed = torch.cat([one["typed"] for one in frames.values()])
     gap = shares[:, 0] - shares[:, 1]
     return {
         "blocks": list(blocks),
@@ -175,6 +182,7 @@ def pool(frames: dict[str, dict], blocks: Sequence[int], layers: int) -> dict:
         "of": sum(one["of"] for one in frames.values()),
         ASKED: shares[:, 0].mean(-1).tolist(),
         UNASKED: shares[:, 1].mean(-1).tolist(),
+        TYPED: typed.mean().item(),
         "difference": gap.mean(-1).tolist(),
         "interval": [over_hours(row, hours) for row in gap],
         "answers that change": changes.sum(-1).T.tolist(),
@@ -184,6 +192,7 @@ def pool(frames: dict[str, dict], blocks: Sequence[int], layers: int) -> dict:
                 "sentences": len(one["hours"]),
                 ASKED: one["shares"][:, 0].mean(-1).tolist(),
                 UNASKED: one["shares"][:, 1].mean(-1).tolist(),
+                TYPED: one["typed"].mean().item(),
             }
             for name, one in frames.items()
         },
@@ -196,6 +205,7 @@ def unchanged(frames: dict[str, dict]) -> dict:
         torch.cat([one[key] for one in frames.values()], dim=-1)
         for key in ("shares", "changes", "becomes", "hours")
     )
+    typed = torch.cat([one["typed"] for one in frames.values()])
     rows = []
     for share, changed, new in zip(shares, changes[:, 0], becomes, strict=True):
         asked, unasked = share[:, ~changed]
@@ -204,6 +214,7 @@ def unchanged(frames: dict[str, dict]) -> dict:
             row |= {
                 ASKED: asked.mean().item(),
                 UNASKED: unasked.mean().item(),
+                TYPED: typed[~changed].mean().item(),
                 "interval": over_hours(asked - unasked, hours[~changed]),
                 "sentences where asking matters": int((asked > unasked).sum()),
             }
@@ -282,6 +293,9 @@ def summary(result: dict) -> str:
             "",
             f"{name}, {row['sentences']} of {row['of']} sentences (it gets both questions right)",
             *table(row),
+            f"  {TYPED}, moves the scores {percent(row[TYPED])} of the way",
+            "    "
+            + ", ".join(f"{name} {percent(one[TYPED])}" for name, one in row["frames"].items()),
             f"  the two hours tie at {percent(row['the two hours tie at'])} of the way, on average",
             "  only the sentences that keep their answer when we ask for the hour",
         ]
@@ -324,6 +338,9 @@ def draw(result: dict) -> Figure:
             height = middle + (apart if up else -apart)
             axis.text(96, height, label, color=color, fontweight="bold", va="center", fontsize=10)
         axis.axhline(0, color=core.GRID, linewidth=1)
+        most = 100 * row[TYPED]  # as far as the other question lets the scores move
+        axis.plot(across, [most] * len(across), color=core.MUTED, linewidth=1.2, linestyle=":")
+        axis.text(across[0], most + 2, "Other fact, new hour typed", color=core.MUTED, fontsize=9)
         axis.set_title(f"{name} ({row['sentences']} sentences)", loc="left", fontsize=11)
         axis.set_xlabel("Blocks that ran before the swap (% of all)", color=core.MUTED, x=0.4)
         axis.set_xlim(47, 122)

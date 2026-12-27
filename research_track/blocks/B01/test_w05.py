@@ -309,18 +309,19 @@ def test_guide_quotes_the_other_models():
         return w05.percent(row["share"])
 
     length = [percent(ours["copies or length"][unit]) for unit in ("12", "6", "3")]
-    three, four = ([percent(row["wins"][at]) for row in (smol, qwen)] for at in (2, 3))
+    three = [percent(row["wins"][2]) for row in (smol, qwen)]
     quotes = [
         (
             f"2 copies of 12 random words win {length[0]} of the time, 4 copies of 6 win "
             f"{length[1]}, and 8 copies of 3 win {length[2]}"
         ),
-        (
-            f"win {three[0]} of the time in SmolLM2 and {three[1]} in Qwen2.5, and with four "
-            f"{four[0]} and {four[1]}"
-        ),
+        f"three copies of 3 words win only {percent(ours['three copies']['3'])}",
+        f"win {three[0]} of the time in SmolLM2 and {three[1]} in Qwen2.5",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    for row in rows.values():  # with as many copies, longer ones win more often
+        few, more = (row["three copies"][unit]["share"] for unit in ("3", "6"))
+        assert few < more < row["wins"][2]["share"]
     first = [one["share"] for one in core.saved("W05")["wins"][w05.RANDOM]]
     assert [one["share"] for one in ours["wins"]] == pytest.approx(first)
 

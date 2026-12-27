@@ -182,18 +182,22 @@ def test_it_starts_from_the_prompt_and_the_sham_of_the_first_exercise(study):
 
 
 @torch.no_grad()
-def test_places_count_from_the_best_word(study):
-    """The states of the prompt itself give the copied country's capital the first place."""
-    found = study.ranks(study.states[:, study.place])
-    assert found["right"] == 1 < found["third country"] and found["words"] == 50257
+def test_the_right_capital_is_the_one_that_the_copy_raises(study):
+    """Count one prompt at a time. The average over the other prompts gives the same order."""
+    wine, count = study.donors(w04b.WINE), len(study.capitals)
     edited = study.states.clone()
-    edited[:, study.place] = study.donors(w04b.WINE).roll(-1, 0)
-    order = study.finish(edited).argsort(-1, descending=True)
-    places = [
-        1 + row.tolist().index(capital)
-        for row, capital in zip(order, study.capitals.roll(-1).tolist(), strict=True)
-    ]
-    assert study.ranks(study.donors(w04b.WINE))["right"] == sorted(places)[2]
+    edited[:, study.place] = wine.roll(-1, 0)
+    scores = study.finish(edited)[:, study.capitals].tolist()
+    highest = raised = 0
+    for at, row in enumerate(scores):
+        others = [one for index, one in enumerate(scores) if index != at]
+        above = [score - sum(column) / len(others) for score, column in zip(row, zip(*others))]
+        right = (at + 1) % count
+        highest += row[right] == max(row)
+        raised += above[right] == max(above)
+    found = study.raised(wine)
+    assert (found["highest"], found["highest without the average"]) == (highest, raised)
+    assert study.raised(study.states[:, study.place])["highest"] == count  # the twin
 
 
 @torch.no_grad()
@@ -257,22 +261,23 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W04b")
     text, steps = guide(), result["other steps"]
     germany, japan, egypt = result["examples"].values()
-    fake, places = result["random numbers"], result["places"]
+    fake, capitals = result["random numbers"], result["capitals"]
     row, question = germany[w04b.SHARED], steps[w04b.TO_QUESTION]["copied"]
     quotes = [
         f"It names the copied country's capital for all {row['copied']} countries",
         f"gives {germany[w04b.RANDOM]['copied']} (the second bar)",
         f"in place of the wine state, the same step gives {fake[w04b.SAME]['copied']} again",
-        f"one single step for all countries still gives {result[w04b.FOR_ALL]['copied']}",
-        f"among GPT-2's best {places['right']} guesses",
-        f"among the best {places['third country']}",
+        f"one single step for all countries still gives {steps[w04b.FOR_ALL]['copied']}",
+        f"comes first among the {capitals['countries']} in every prompt",
+        f"(Without this, in {capitals['highest']}.)",
         f"works too ({w04b.of(steps[w04b.TO_TEXAS])})",
         f"A step to the question alone doesn't ({question})",
         f"it was {w04b.of(fake[w04b.ANEW])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    capitals = [row[1] for row in w04.table()]
-    assert row["copied"] == row["countries"] and len(set(capitals)) == len(capitals)
+    assert capitals["highest without the average"] == capitals["countries"]
+    names = [row[1] for row in w04.table()]
+    assert row["copied"] == row["countries"] and len(set(names)) == len(names)
     for one in steps[w04b.ONE]:  # "One other country's step is enough"
         assert one["copied"] >= one["countries"] - 1
     for row in (germany, japan, egypt):  # "Other examples give the same"
@@ -318,7 +323,7 @@ def test_guide_quotes_the_other_models():
 
 def test_the_longer_run_repeats_the_short_one():
     short, long = core.saved("W04b"), core.saved("W04_models")["GPT-2"]["second"]
-    for key in ("examples", "places", "random numbers", "other steps"):
+    for key in ("examples", "capitals", "random numbers", "other steps"):
         assert long[key] == short[key]
 
 

@@ -236,6 +236,16 @@ def test_you_can_try_a_loop_of_your_own(model, capsys):
         w05b.try_loop("word " * 200)
 
 
+def test_the_first_sentences_begin_our_paragraphs(model):
+    real = w05b.our_texts(w05b.COUNT, w05b.COPIES)[w05.REAL]
+    sentences, tokenizer = w05b.first_sentences(), core.load()[0]
+    assert len(sentences) == len(real)
+    for sentence, tokens in zip(sentences, real, strict=True):
+        start = tokenizer.decode(tokens)
+        assert start.startswith(sentence) or sentence.startswith(start)
+        assert sentence[-1] in ".!?'\"" and len(sentence.split()) > 2
+
+
 def test_the_worst_window_is_the_worst_one():
     given = -torch.ones(1, 40)
     given[0, 10:22] = -5
@@ -320,7 +330,7 @@ def test_guide_quotes_the_saved_result():
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert f"(With two copies, {lost[w05b.NEW][0]:g} of {count} lose under your score." in text
-    assert max(lost[w05b.NEW]) < count / 4 and "your score stops most of our loops" in text
+    assert max(lost[w05b.NEW]) < count / 4 and "your score stops most of these loops" in text
     first = core.saved("W05")["wins"][w05.RANDOM][1:]
     assert wins[w05b.PLAIN] == [row["share"] for row in first]  # the same texts, the same numbers
     printed = w05b.summary(result)
@@ -347,7 +357,9 @@ def test_guide_quotes_the_loops():
         f"first word gets {minus(result['first word of the second copy'], 1)}",
         (
             f"full paragraph, {result['paragraphs that lose to one copy']:g} of "
-            f"{result['paragraphs']} paragraphs lose instead of {lost:g}"
+            f"{result['paragraphs']} paragraphs lose instead of {lost:g}. Repeat the whole first "
+            f"sentence, so that no copy breaks off in the middle, and it's "
+            f"{result['whole first sentence']['paragraphs that lose']:g}."
         ),
         f"for {written['prompts']} prompts",
         f"Repeated runs fall from {usual} to {new}, but a single try has {one}.",
@@ -360,6 +372,7 @@ def test_guide_quotes_the_loops():
     assert six < copy < paragraph  # the two terms at the restart lower the average
     printed = w05b.loops_summary(result)
     assert not [one for one in (paragraph, copy, six) if f"{one:.2f}" not in printed]
+    assert w05b.shares(result["whole first sentence"]) in printed
     for row in written["repeats"].values():
         assert w05b.shares(row) in printed
 
@@ -384,7 +397,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
     weeks = {part[:3]: part for part in re.split(r"(?m)^## (?=W\d\d)", text)[1:]}
     weeks["W05"], back = weeks["W05"].split("### Looking back")
     back = back.split("\n### ")[0]
-    assert "this score stops most of the loops that we built" in back
+    assert "this score stops most of our loops that break off mid-sentence" in back
     for week, numbers in {
         "W04": ("36 of 36", "0 of 36"),
         "W05": ("3 of 40", "*I don't know what to do.*", "beats all 40"),

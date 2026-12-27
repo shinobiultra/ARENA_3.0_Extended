@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import string
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -295,6 +296,7 @@ def stronger_loops(new_words_score: Score = new_words_score) -> dict:
     """What beats the new score: a sentence of ours, and GPT-2 itself. And why didn't our first
     loops? Compare each full paragraph to one copy of its beginning and then to six. The space
     before the second copy gives the first token a new ID, so two pairs can count at the restart.
+    And we repeat whole sentences.
     """
     texts = our_texts(COUNT, COPIES)
     given = saved_or_read(texts)
@@ -308,8 +310,26 @@ def stronger_loops(new_words_score: Score = new_words_score) -> dict:
         "average new words score": {name: one.mean().item() for name, one in scores.items()},
         "first word of the second copy": repeated[:, UNIT].mean().item(),
         "paragraphs that lose to one copy": w05.beats(one_copy, paragraphs).sum().item(),
+        "whole first sentence": sentence_loops(new_words_score, paragraphs),
         "written by GPT-2": written(),
     }
+
+
+def first_sentences() -> list[str]:
+    """How each of our 40 paragraphs begins."""
+    tokenizer, _ = core.load()
+    long = [text for text in w05.paragraphs() if len(tokenizer(text).input_ids) >= w05.LENGTH]
+    return [re.split(r"(?<=[.!?])\s", text)[0] for text in w05.spread(long, COUNT)]
+
+
+def sentence_loops(new_words_score: Score, paragraphs: Tensor) -> dict:
+    """Each paragraph against six copies of its own first sentence."""
+    model, found = decoders.load("GPT-2"), []
+    for sentence in first_sentences():
+        tokens = torch.tensor([model.ids(" ".join([sentence] * COPIES))])
+        found.append(float(new_words_score(log_probs(model, tokens), tokens)))
+    lost = w05.beats(torch.tensor(found), paragraphs)
+    return {"paragraphs that lose": lost.sum().item()} | average(lost.tolist())
 
 
 def average(values: Sequence[float]) -> dict:
@@ -396,7 +416,7 @@ def hand_lines(row: dict) -> str:
 def loops_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
     texts, scores = result["written by GPT-2"], result["average new words score"]
-    gap = texts["fewer repeats than with the usual score"]
+    gap, sentence = texts["fewer repeats than with the usual score"], result["whole first sentence"]
     low, high = (100 * one for one in gap["interval"])
     lines = [hand_lines(row) for row in result["by hand"]]
     lines += [
@@ -410,6 +430,10 @@ def loops_summary(result: dict) -> str:
         (
             f"  with just one copy, {result['paragraphs that lose to one copy']:g} of "
             f"{result['paragraphs']} paragraphs lose"
+        ),
+        (
+            f"  with the whole first sentence, {COPIES} times, {sentence['paragraphs that lose']:g} "
+            f"lose: {shares(sentence)} over texts"
         ),
         "",
         (

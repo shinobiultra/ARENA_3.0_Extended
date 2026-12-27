@@ -23,6 +23,7 @@ MODELS = tuple(decoders.MODELS)
 UNIT, COPIES = w05.UNIT, w05.COPIES
 UNITS = 12, 6, 3  # tokens that we repeat, always up to 24 tokens
 SHORT = 24
+FEWER = 3, 6  # words per copy, always three copies
 CHUNKS = 1, 2, 3, 12  # words that stay together when we shuffle a list
 KEPT = 3  # chunks of this size, for the price of single words
 
@@ -61,6 +62,9 @@ def first_exercise(model: decoders.Decoder, lists: list[list[int]], paragraphs: 
         "copies or length": {
             str(unit): wins(given([row[:unit] * (SHORT // unit) for row in lists]))
             for unit in UNITS
+        },
+        "three copies": {
+            str(unit): wins(given([row[:unit] * 3 for row in lists])) for unit in FEWER
         },
         "chunks": {str(size): wins(one) for size, one in chunks.items()},
         "first word of a chunk": last[:, 0].mean().item(),
@@ -105,6 +109,11 @@ def summary(result: dict) -> str:
             + ", ".join(
                 f"{SHORT // int(unit)} x {unit} wins {w05.shares(one, 'share')}"
                 for unit, one in first["copies or length"].items()
+            ),
+            "  three copies of fewer words: "
+            + ", ".join(
+                f"{unit} words win {w05.shares(one, 'share')}"
+                for unit, one in first["three copies"].items()
             ),
             f"  {COPIES} copies, words that stay together: "
             + ", ".join(

@@ -13,7 +13,7 @@ pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import w02, w02_models, w02b
+from . import w02, w02_models, w02b, w03
 
 
 @pytest.fixture(scope="module")
@@ -238,6 +238,7 @@ def test_guide_quotes_the_saved_result():
     result, text, percent = core.saved("W02b")["GPT-2"], guide(), w02b.percent
     old = next(row for row in result["compared"] if row["times"] == 1)
     colors = next(row for row in result["compared, other colors"] if row["times"] == 1)
+    ordinary = result[w02b.ORDINARY]
     quotes = [
         f"ln 12 = {math.log(12):.2f} nats",
         (
@@ -246,8 +247,14 @@ def test_guide_quotes_the_saved_result():
         ),
         f"At the same success, A leaves {percent(old['A'])} elsewhere",
         f"A leaves {percent(colors['A'])} at the same success, and B {percent(colors['B'])}",
+        (
+            f"B also raises the loss on ARENA pages, from {ordinary['before']:.2f} to "
+            f"{ordinary['B']['loss']:.2f} (A: {ordinary['A']['loss']:.2f})"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert ordinary["A"]["times"] == ordinary["B"]["times"] == 1
+    assert ordinary["B"]["interval"][0] > ordinary["A"]["interval"][1]
     pairs = [row for row in result["compared"] if "A" in row]
     assert len(pairs) == len(result["compared"]) == 4  # "In all four comparisons"
     assert all(row["sentences where it leaves more"] == 12 for row in pairs)
@@ -311,6 +318,18 @@ def test_the_short_run_and_the_long_run_agree():
     short, long = core.saved("W02b")["GPT-2"], core.saved("W02_models")["GPT-2"]
     for which in "AB":
         assert [row for row in long[which] if row["times"] in w02b.SIZES] == short[which]
+
+
+@torch.no_grad()
+def test_the_loss_on_ordinary_text_is_the_usual_one(cut):
+    pages = w03.course_pages(2, 20)
+    usual = w02b.text_loss(cut, pages, cut.nothing)
+    logits = core.load()[1](pages).logits[:, :-1]
+    right = torch.nn.functional.cross_entropy(logits.mT, pages[:, 1:], reduction="none").mean(1)
+    torch.testing.assert_close(usual, right, atol=1e-3, rtol=1e-3)
+    # A push by the same number everywhere wouldn't do: GPT-2 subtracts the mean of every state.
+    push = w02b.Change(None, 3 * torch.eye(cut.model.width)[0])
+    assert not torch.allclose(w02b.text_loss(cut, pages, push), usual, atol=1e-3)
 
 
 @torch.no_grad()

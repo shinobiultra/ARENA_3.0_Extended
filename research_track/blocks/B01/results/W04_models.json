@@ -217,6 +217,12 @@
    "blocks": 8,
    "of": 12,
    "other steps": {
+    "+ one and the same step for all countries": {
+     "copied": 36,
+     "old": 0,
+     "example": 0,
+     "countries": 36
+    },
     "+ half of the shared step": {
      "copied": 18,
      "old": 0,
@@ -264,10 +270,10 @@
     "length of the state": 110.005,
     "length of the shared step": 55.035
    },
-   "places": {
-    "right": 35,
-    "third country": 161,
-    "words": 50257
+   "capitals": {
+    "highest": 6,
+    "highest without the average": 36,
+    "countries": 36
    },
    "random numbers": {
     "+ the shared step from above": {
@@ -557,6 +563,12 @@
    "blocks": 20,
    "of": 30,
    "other steps": {
+    "+ one and the same step for all countries": {
+     "copied": 30,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
     "+ half of the shared step": {
      "copied": 29,
      "old": 0,
@@ -604,10 +616,10 @@
     "length of the state": 238.237,
     "length of the shared step": 114.21
    },
-   "places": {
-    "right": 5,
-    "third country": 245,
-    "words": 49152
+   "capitals": {
+    "highest": 20,
+    "highest without the average": 30,
+    "countries": 30
    },
    "random numbers": {
     "+ the shared step from above": {
@@ -877,6 +889,12 @@
    "blocks": 16,
    "of": 24,
    "other steps": {
+    "+ one and the same step for all countries": {
+     "copied": 38,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
     "+ half of the shared step": {
      "copied": 37,
      "old": 0,
@@ -924,10 +942,10 @@
     "length of the state": 23.481,
     "length of the shared step": 16.814
    },
-   "places": {
-    "right": 2,
-    "third country": 128,
-    "words": 151936
+   "capitals": {
+    "highest": 31,
+    "highest without the average": 38,
+    "countries": 38
    },
    "random numbers": {
     "+ the shared step from above": {
