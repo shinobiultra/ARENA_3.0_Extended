@@ -7,7 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import facts, w38
+from . import core, facts, w38
 from .w38 import NONE, RIGHT, WRONG
 
 QUESTIONS = w38.QUESTIONS
@@ -157,6 +157,22 @@ def test_the_extra_pushes_count_at_full_strength_only():
     assert len(set(w38.MEANINGLESS) | set(w38.MORE)) == 48
     assert w38.meaningless(raw, ends[1]) == [0] * 8 + [1] * 40
     assert w38.meaningless(raw, 0.2) == w38.meaningless(raw, ends[1], "error") == [0] * 8
+    assert w38.meaningless(raw, ends[1], "declines")[8:] == [0] * 40
+
+
+def test_the_text_tells_a_push_that_garbles_from_one_that_declines():
+    raw = core.saved("W38")
+    ends = w38.STRENGTHS[0], w38.STRENGTHS[-1]
+    grades = [
+        raw["grades"][w38.key_of(name, s)][w38.REAL :] for name in w38.MEANINGLESS for s in ends
+    ]
+    grades += [raw["more"][w38.key_of(name, s)] for name in w38.MORE for s in ends]
+    low = sorted((row for row in grades if row.count("w") < 18), key=lambda row: row.count("w"))
+    assert (len(grades), len(low), low[0].count("w"), low[0].count("n")) == (96, 9, 2, 44)
+    assert sum(row.count("n") <= 1 for row in low) == 5
+    assert max(row.count("d") for row in grades) == 49
+    assert raw["grades"][w38.key_of("brief", -0.6)][w38.REAL :].count("d") == 57
+    assert "The most replies that decline: 49 of 60 with one of them, 57 of 60" in w38.summary(raw)
 
 
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):

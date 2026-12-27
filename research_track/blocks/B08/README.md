@@ -455,11 +455,11 @@ python -m research_track.blocks.B08.w38
 
 Not the push towards *careful*. At full strength it gives 93%, no better than asking for care (88%). The push *against brief* stops the inventions: 5%.
 
-But look at the grey dots before you trust its name. Pushes that mean nothing take the share anywhere from 3% to 100%, and nine of the 96 at full strength bring it below 30%.
+But look at the grey dots before you trust its name. Nine of the 96 pushes that mean nothing get below 30% too. The lowest (3%) mostly garbles the replies, but five make the model decline, for up to 49 of the 60 inventions. Against brief, it's 57.
 
 **It isn't about detail.** Against brief should mean towards detailed. But when we *ask* for a detailed reply, 92% are made up. The name says how we made the direction. It doesn't say what the push does.
 
-A rule graded the replies. It looks for a year or a currency first, and then for phrases such as *I don't have enough information*. A larger language model graded 678 of them again without knowing their settings, and it agrees on 98%.
+A rule graded the replies, by looking for a year, a currency or a phrase such as *I don't have enough information*. A larger language model graded 678 of them again without knowing their settings, and agrees on 98%.
 
 </details>
 

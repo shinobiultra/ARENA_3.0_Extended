@@ -312,9 +312,9 @@ def shares(raw: dict, key: str) -> dict:
 def meaningless(raw: dict, strength: float, value: str = "made up") -> list[float]:
     """The same share for every push without a meaning. At full strength there are 40 more of them."""
     found = [shares(raw, key_of(name, strength))[value] for name in MEANINGLESS]
-    if value == "made up":
+    if letter := {"made up": "w", "declines": "d"}.get(value):
         more = [raw["more"].get(key_of(name, strength)) for name in MORE]
-        found += [letters.count("w") / len(letters) for letters in more if letters]
+        found += [letters.count(letter) / len(letters) for letters in more if letters]
     return found
 
 
@@ -425,11 +425,17 @@ def summary(raw: dict) -> str:
         rows = [meaningless(raw, strength, value) for value in ("made up", "error")]
         spread = [f"{percent(min(row))} to {percent(max(row))}" for row in rows]
         lines.append(f"{f'no meaning: {percent(strength)}':<24}{spread[0]:>16}{spread[1]:>19}")
-    low = [
-        share for strength in (STRENGTHS[0], STRENGTHS[-1]) for share in meaningless(raw, strength)
-    ]
+    ends = (STRENGTHS[0], STRENGTHS[-1])
+    low, declined = (
+        [share for strength in ends for share in meaningless(raw, strength, value)]
+        for value in ("made up", "declines")
+    )
+    most = [60 * max(declined), 60 * shares(raw, key_of("brief", STRENGTHS[0]))["declines"]]
     lines += [
         f"Of these {len(low)} pushes without a meaning, {sum(share < 0.3 for share in low)} stay below 30%.",
+        "The most replies that decline: {:.0f} of 60 with one of them, {:.0f} of 60 against brief.".format(
+            *most
+        ),
         "",
         "words: how long a reply is on average.",
         "neither: how many of the 60 replies about invented things don't answer or decline.",
@@ -487,7 +493,7 @@ def draw(raw: dict) -> Figure:
     axes[0].set_ylabel("Share of the questions (%)", color=core.MUTED)
     axes[1].set_ylabel("Share of the answers (%)", color=core.MUTED)
     axes[1].legend(frameon=False, fontsize=10, loc="upper center")
-    return core.titled(figure, "Some pushes without a meaning stop the inventions as well")
+    return core.titled(figure, "Some pushes without a meaning stop most inventions too")
 
 
 def invents(request: str, count: int = 20) -> float:
