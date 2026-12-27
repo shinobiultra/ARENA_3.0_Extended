@@ -1045,7 +1045,8 @@ FILL_SAID_ANSWER
 
 </details>
 
-> **Summary of Part 2.** When the two memories disagree, the reply takes its language from the running state and its code from the list, whichever came first in the message. That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs the list's entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
+> **Summary of Part 2.** When the two memories disagree, the reply takes its language from the running state and its code from the list, whichever came first in the message.
+> That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs the list's entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
 '''
 
 # ! CELL TYPE: markdown
@@ -1061,7 +1062,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Whatever the running state contributed in the last two parts, it did with 18 small blocks: 2,560 numbers each, plus the last three inputs of a tiny convolution. It has the same size after 30 tokens and after 30,000. What kind of block can still make a difference 40 tokens after the word "German"? We'll build it, load Google's weights into your version, and check that the model can't tell the difference.
+Whatever the running state contributed in the last two parts, it did with 18 small blocks: 2,560 numbers each, plus the last three inputs of a tiny convolution. It has the same size after 30 tokens and after 30,000.
+What kind of block can still make a difference 40 tokens after the word "German"? We'll build it, load Google's weights into your version, and check that the model can't tell the difference.
 
 ### A total that leaks
 
@@ -1424,6 +1426,9 @@ We can't rebuild Google's model with other parts, so we'll ask a toy: two layers
 # ! FILTERS: []
 # ! TAGS: [main]
 
+model.to("cpu")  # RecurrentGemma waits in the computer's memory while the toys train
+t.cuda.empty_cache()
+
 for task in utils.TOY_TASKS:
     print(utils.show_toy_example(task))
 
@@ -1740,7 +1745,7 @@ A partner that stays at these numbers has contributed nothing, even though both 
 
 ### The table
 
-This trains 23 pairs of layers, six copies each. FILL_TOY_TIME
+This trains 23 pairs of layers, six copies each. It takes about ten minutes.
 
 **Make a prediction first:** on the first list, will the RG-LRU help attention more from below or from above? And which of the partners can a mere shift by one token keep up with, on the first list and on the second?
 '''
@@ -1792,11 +1797,24 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_PARTNER_ANSWER
+It needs a layer below it that has already written each value's key next to the value.
+
+Alone, attention scores 0.16 on the first list, no better than always naming the most frequent value. With a partner *under* it, nearly every copy gets everything right. That includes the shift by one token, which can't remember anything but its left neighbour.
+Put the same shift, convolution, RG-LRU, sLSTM or Hyena *over* attention, and the score is back at 0.16. By then attention has already searched, and the values didn't yet say whose they were.
+
+So on the first list the RG-LRU is nothing special. The second list separates them. There, the heading is at least five tokens above its value. The shift reaches back one token and the convolution three, and both score what attention scores alone.
+The RG-LRU, the sLSTM and the mLSTM carry the heading down to the value, in all six copies.
+
+Now look at the single copies. They hold three surprises:
+
+- **Hyena** lands anywhere between no help at all and 0.84. The weights in its filters depend only on the distance, and here the distance changes from section to section. That fits the result, but we haven't tested whether it's the reason.
+- **Attention under attention** learns the second list almost perfectly in four copies and not at all in two. The layers are able to do it. Whether training gets there depends on the random start.
+- **The mLSTM over attention** gets well above 0.16 on the first list, in every copy. It keeps values under keys and reads them with a query, so it can do the searching itself. Attention, now below it, is free to pass the keys on. The roles are swapped, and the rule still holds: first write the key next to the value, then search.
 
 </details>
 
-> **Summary of Part 4.** FILL_PART4_SUMMARY
+> **Summary of Part 4.** Attention searches by content, so each value has to say which key it belongs to *before* attention looks. If the key is the direct neighbour, a shift by one token is enough. If it's a heading further up, the partner needs a memory.
+> The RG-LRU, the sLSTM and the mLSTM learned that in every copy. Hyena and a second attention layer didn't, and a single training run would have told you a different story about them. RecurrentGemma's order, recurrent layers first and attention after them, fits this picture.
 '''
 
 # ! CELL TYPE: markdown
@@ -1815,7 +1833,7 @@ Every sentence on the left has an experiment on the right that could have come o
 | The list's instruction isn't enough either in most cases, but that depends on the wording. | the neutral state and the erased state, in four wordings | which part of the wording matters |
 | The entry at the language word does most of what the list has to do. | one pasted entry at a time, and all the others without it | how the model uses that entry |
 | A hybrid's recurrent block is a leaky total with gates, and most of its channels let go within a few tokens. | your block with Google's weights; the hold times | which channels carried the instruction |
-| Attention needs a partner *below* it that writes each value's key next to the value. | the partner table, with the shift as control | that this is why Google chose the order |
+| Before a layer can look a value up, a layer *below* it must have written the value's key next to it. | the partner table, with the shift as control | that this is why Google chose the order |
 
 All of it comes from one model of 2.7 billion parameters, which always gave its most likely answer (no sampling), and from toys with two layers.
 '''
@@ -1833,6 +1851,8 @@ Change one thing and predict the reply before you run it. Some ideas: an instruc
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
+
+model.to(device)  # back from the computer's memory
 
 state_message = "Answer only in Italian. The code of the red door is 5150."
 list_message = "Answer only in Spanish. The code of the red door is 8216."
@@ -1887,7 +1907,8 @@ r'''
 ## How this compares with other work
 
 - [Afendulev et al. (2026)](https://aclanthology.org/2026.findings-emnlp.2061/) crossed the memories of two other hybrids, Qwen3.5 and Falcon-H1, whose recurrent layers are built differently. They call it a *state-swap* and find the same split: the value comes from the attention side and the language from the recurrent side.
-  They also run a one-sided test, but by *removing* the list, not by replacing it with a neutral one: with the running state alone, output language and persona mostly survive there. In our model, a neutral list was enough to bring back English. A list that is missing and a list that says something else are different interventions, and so are the models, so the two results don't contradict each other. Finding out which difference matters would be a nice small project.
+  They also run a one-sided test, but by *removing* the list, not by replacing it with a neutral one: with the running state alone, output language and persona mostly survive there.
+  In our model, a neutral list was enough to bring back English. A list that is missing and a list that says something else are different interventions, and so are the models, so the two results don't contradict each other. Finding out which difference matters would be a nice small project.
 - [5.5] moves one memory between strings that agree on everything else. Here two memories disagree.
 '''
 

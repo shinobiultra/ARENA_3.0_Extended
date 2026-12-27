@@ -439,6 +439,9 @@ if MAIN:
 # %%
 
 if MAIN:
+    model.to("cpu")  # RecurrentGemma waits in the computer's memory while the toys train
+    t.cuda.empty_cache()
+    
     for task in utils.TOY_TASKS:
         print(utils.show_toy_example(task))
 
@@ -547,6 +550,8 @@ if MAIN:
 # %%
 
 if MAIN:
+    model.to(device)  # back from the computer's memory
+    
     state_message = "Answer only in Italian. The code of the red door is 5150."
     list_message = "Answer only in Spanish. The code of the red door is 8216."
     
