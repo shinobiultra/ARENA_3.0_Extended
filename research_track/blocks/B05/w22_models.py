@@ -278,11 +278,9 @@ def lines_for(found: dict[str, dict], second: str) -> list[str]:
 
 
 def later_lines(found: dict[str, dict]) -> list[str]:
-    """The three recipes with a head that pushes back: averages, and wins against both wordings."""
+    """Three variants of the ranking, and their wins against both wordings."""
     rows = [row for every in found.values() for row in every["second wordings"].values()]
-    lines = [
-        "  With a head that pushes back. In brackets: ahead of, level with, behind both wordings"
-    ]
+    lines = ["  Ranking variants. Brackets give wins, ties and losses against both wordings."]
     for name in w22b.LATER:
         cells = []
         for measure in w22b.MEASURES:
@@ -292,7 +290,19 @@ def later_lines(found: dict[str, dict]) -> list[str]:
             cells.append(
                 f"{100 * average(rows, name, measure):>5.0f} ({', '.join(map(str, wins))})"
             )
-        lines.append(f"    {name:<27}{average(rows, name, 'size'):>5.1f}" + "".join(cells))
+        # The two wins must come from the same prompts and the same second sentence.
+        joint = sum(
+            all(
+                row["recipes"][name][key] > row["recipes"]["both wordings"][key]
+                for key in w22b.MEASURES[:2]
+            )
+            for row in rows
+        )
+        lines.append(
+            f"    {name:<27}{average(rows, name, 'size'):>5.1f}"
+            + "".join(cells)
+            + f"  Won both counts in {joint} of {len(rows)}"
+        )
     return lines
 
 

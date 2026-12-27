@@ -361,9 +361,20 @@ def test_guide_quotes_the_saved_results():
     rescue = data["W21"]
     quotes("W21", *(signed(r["shift"]) for k, r in rescue["donors"].items() if k != "itself"))
     quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
-    lead = rescue["slot against name"]["slot ahead by"]
+    contrast = rescue["slot against name"]
+    slot = contrast["right slot, wrong name"]
+    name = contrast["wrong slot, right name"]
+    lead = contrast["slot ahead by"]
+    assert name["shift"] == rescue["donors"]["both names, wrong slot"]["shift"]
+    assert slot["shift"] - name["shift"] == pytest.approx(lead["shift"], abs=0.002)
     assert lead["interval"][0] > 0.2
-    assert signed(lead["shift"]) in printed["W21"]
+    quotes(
+        "W21",
+        f"*John met Mary, Mary handed* ({signed(slot['shift'])})",
+        f"*John met Mary, John handed* ({signed(name['shift'])})",
+        f"{signed(lead['shift'])} logits (95% interval "
+        f"{signed(lead['interval'][0])} to {signed(lead['interval'][1])})",
+    )
     row = f"the wrong slot and the right name, by {lead['shift']:.2f} logits"
     assert row in README.split("### Looking back")[1]
     turned = rescue["donors"]["both names, right slot"]["turned right"]
