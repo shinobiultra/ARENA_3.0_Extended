@@ -34,7 +34,7 @@ SECOND: dict[str, str] = {
 # Exercise -> what to try next, the call, and what comes out (if it isn't obvious).
 PLAY = {
     "W28b": (
-        "Keep only the first two of the nine depths. Does SmolLM2's top ten still beat its luck?",
+        "Keep only the first two of SmolLM2's five early depths. Does SmolLM2's top ten still beat its luck?",
         'show(w28b, w28b.experiment(luck, models=["SmolLM2"], first=2))',
         "Yes, and more clearly: 65% against 39%. Extra depths raise the luck as well as the score.",
     ),

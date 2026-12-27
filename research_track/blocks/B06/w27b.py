@@ -1,8 +1,8 @@
 """W27, second exercise: who knows the capital?
 
 The J-lens reads *Budapest* from SmolLM2's state at *Hungary*. Did the blocks before it look that up?
-A first control keeps nothing but the country's own word vector, and the lens finds no capital in
-it. But could the lens have read such a vector? The second control needs no lens.
+A first control keeps only the country's own word vector, and the lens finds one capital in 40.
+But could the lens have read such a vector? The second control needs no lens.
 """
 
 from __future__ import annotations
@@ -203,7 +203,10 @@ def summary(result: dict) -> str:
             f"  {label:<52}{w27.percent(cell):>5} {w27.spread(cell):>9}{cell['median place']:>8,}"
         )
 
-    lines = ["capital among the ten best words, and its median place (1 is the best)"]
+    lines = [
+        "Capital among the ten best words, and its median place (1 is the best).",
+        "For an even count, we report the lower of the two middle places.",
+    ]
     for name, row in result.items():
         lines += [
             "",
@@ -321,6 +324,18 @@ def check(function: Callable[..., Tensor]) -> None:
     assert torch.equal(second, control), (
         "The control should repeat the first row and look for the next country's capital."
     )
+
+    # First each capital ties with its country. Then the two capitals tie with each other.
+    for pair, expected in (
+        ([[2.0, 0.0], [-2.0, 0.0]], [[0, 0], [2, 2]]),
+        ([[0.0, 1.0], [0.0, 2.0]], [[1, 1], [1, 1]]),
+    ):
+        tied = torch.tensor([[1.0, 0.0], [-1.0, 0.0], *pair])
+        result = function(tied, torch.tensor([0, 1]), torch.tensor([2, 3]))
+        assert isinstance(result, Tensor) and torch.equal(result, torch.tensor(expected)), (
+            "Check ties in both rows. Count every word that scores strictly higher, even if "
+            "several share a score. A sort can put one tied word ahead of another."
+        )
 
 
 BROKEN = """
