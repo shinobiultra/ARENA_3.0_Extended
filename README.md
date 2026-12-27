@@ -43,8 +43,6 @@ chapter's `exercises/` folder, and its page names them at the top.
 
 A few lessons need more:
 
-- 5.4 uses the CUDA Mamba kernels: `uv sync --locked --extra cuda-kernels` (this builds them from
-  source).
 - Lessons on gated models (such as Gemma) say so in their Setup. Accept the model's licence on
   Hugging Face, then run `uv run hf auth login`.
 - Models and datasets download on first use, so the first run of a lesson takes longer.
@@ -53,9 +51,13 @@ A few lessons need more:
 
 | Hardware | What runs |
 | --- | --- |
-| No GPU | 64 lessons fully and 17 more slowly. For the 8 CUDA lessons (5.4, 5.8, 11.1, 13.1, 13.2, 14.1, 14.2, 16.7), read the saved outputs in the solutions notebook or rent a GPU. |
-| 8 GB GPU | Every lesson except 11.1 |
-| 16 GB GPU or more | Every lesson (11.1 peaks at 13.6 GiB) |
+| No GPU | The toy models, the exercise tests of nearly every lesson, and many whole lessons (for example 5.1, 5.2, 5.4 to 5.6, 11.2 to 11.4, 16.1). Where a lesson's own runs need a GPU, read the saved outputs in the solutions notebook or rent one. |
+| 8 GB GPU | Every extension lesson that isn't in the next two rows |
+| 16 GB GPU | Also 0.6, 5.9, 6.1 to 6.5, 7.1, 7.2, 8.2, 8.6, 9.3 to 9.7, 10.2, 10.3, 11.1, 12.3, 12.6, 12.7, 13.3 to 13.5, 14.5, 15.4 and 19.2 |
+| 24 GB GPU | Also 8.4, 9.2, 11.6, 12.4, 12.5 and 15.5 |
+
+The sizes come from the lessons' own setup sections, and most were measured on a 24 GB card. Some lessons only need the GPU for one part, and
+some may fit on a smaller card with smaller batches.
 
 ## What the extension adds
 
