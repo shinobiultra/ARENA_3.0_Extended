@@ -63,6 +63,8 @@ if MAIN:
     frozen = {split: score(base_model, split) for split in ("train", "new", "new words")}
     print({split: len(rows) // 2 for split, rows in splits.items()}, "pairs")
     print("before any training:", {split: round(value, 3) for split, value in frozen.items()})
+    twins, y = before.view(-1, 2), data["new"]["y"].view(-1, 2)
+    print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).float().mean():.0%} of the new pairs")
 
 # %%
 
@@ -126,7 +128,7 @@ if MAIN:
     
     def train_one_pair(seed: int, shuffled: bool = False) -> nn.Module:
         """A fresh GPT-Neo with one trained read-write pair in block 0's v_proj."""
-        model = copy.deepcopy(base_model)
+        model = utils.light_copy(base_model)  # shares the frozen weights, so six of these cost no extra memory
         t.manual_seed(seed)  # for the random start of A
         attention = model.transformer.h[0].attn.attention
         attention.v_proj = LoRALinear(attention.v_proj, r=1, alpha=2)
@@ -134,11 +136,18 @@ if MAIN:
         return model
     
     
+    def push(model: nn.Module, split: str = "new") -> float:
+        """Median over pairs: the positive twin's margin minus the negative twin's."""
+        margins, y = utils.margins(model, data[split]).view(-1, 2), data[split]["y"].view(-1, 2)
+        return margins[y == 1].sub(margins[y == 0]).median().item()
+    
+    
     one_pair = {seed: train_one_pair(seed) for seed in tqdm(SEEDS, desc="one pair")}
     control = {seed: train_one_pair(seed, shuffled=True) for seed in tqdm(SEEDS, desc="shuffled labels")}
     print(f"{sum(p.numel() for p in one_pair[0].parameters() if p.requires_grad):,} of {sum(p.numel() for p in base_model.parameters()):,} numbers trained")
     for split in ("new", "new words"):
         print(f"{split:9s}  before {frozen[split]:.3f}   one pair", [round(score(m, split), 3) for m in one_pair.values()], "  shuffled labels", [round(score(m, split), 3) for m in control.values()])
+    print(f"positive twin minus negative twin, median margin:  before {push(base_model):.1f}   one pair", [round(push(m), 1) for m in one_pair.values()], "  shuffled labels", [round(push(m), 1) for m in control.values()])
     first_scores = {"one read-write pair": [score(m) for m in one_pair.values()], "the same, shuffled labels": [score(m) for m in control.values()]}
     utils.plot_scores(first_scores, frozen["new"], "Two trained vectors, on new reviews", controls=("the same, shuffled labels",))
 
@@ -388,12 +397,13 @@ if MAIN:
     KS = (0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768)
     hybrid = copy.deepcopy(base_model)  # a model to put weights into
     w0 = {name: split_update(w) for name, w in pretrained.items()}
-    curves, only_the_rest = [], []
+    curves, only_the_rest, on_new_words = [], [], []
     for seed in tqdm(SEEDS, desc="fine-tunes"):
         tuned = full[seed].to(device)
         change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
         curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
         only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
+        on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
         full[seed].cpu()
         del tuned, change
     t.cuda.empty_cache()
@@ -401,6 +411,8 @@ if MAIN:
     print(f"{'k':>24s}" + "".join(f"{k:>7d}" for k in KS))
     for name in curves[0]:
         print(f"{name:>24s}" + "".join(f"{np.mean([curve[name][k] for curve in curves]):7.2f}" for k in KS))
+    print(f"{'change, on new words':>24s}" + "".join(f"{x:7.2f}" for x in np.mean(on_new_words, axis=0)))
+    print("each seed, change at k = 1, 2, 4:", [[round(curve["change"][k], 2) for k in (1, 2, 4)] for curve in curves])
     print("only embeddings, norms and biases fine-tuned:", [round(x, 2) for x in only_the_rest], "  before any training:", round(frozen["new"], 2))
     utils.plot_truncation(curves, frozen["new"], my_guess)
 
@@ -413,16 +425,21 @@ if MAIN:
         return {name: (p.read[0], p.write[:, 0]) for name, p in pieces.items()}
     
     
+    clueless = {s: merge_all(finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True)) for s in SEEDS}
+    clueless_pairs, clueless_scores = {s: strongest_pair(clueless[s]) for s in SEEDS}, [round(score(clueless[s]), 2) for s in SEEDS]
+    del clueless
     thin_pairs, full_pairs = {s: strongest_pair(thin[s]) for s in SEEDS}, {s: strongest_pair(full[s]) for s in SEEDS}
     comparisons = {
         "trained pair against full change, same seed": [(thin_pairs[s], full_pairs[s]) for s in SEEDS],
+        "the same, but trained on shuffled labels": [(clueless_pairs[s], full_pairs[s]) for s in SEEDS],
         "two full changes, different seeds": [(full_pairs[a], full_pairs[b]) for a, b in ((0, 1), (1, 2), (2, 0))],
     }
     print(f"{'median |cosine| over 72 matrices, 3 seeds':46s}{'read':>7s}{'write':>7s}")
     for label, pairs_of_runs in comparisons.items():
         cosines = np.array([[abs(float(a[n][side] @ b[n][side])) for side in (0, 1)] for a, b in pairs_of_runs for n in a])
         print(f"{label:46s}{np.median(cosines[:, 0]):7.2f}{np.median(cosines[:, 1]):7.2f}")
-    print("\npairs right on new reviews:  one pair per matrix, trained", [round(x, 2) for x in size_scores["a pair in every matrix"]], "  cut from the full change", [round(c["change"][1], 2) for c in curves])
+    print("\npairs right on new reviews, with one read-write pair per matrix")
+    print("  trained", [round(x, 2) for x in size_scores["a pair in every matrix"]], "  cut from the full change", [round(c["change"][1], 2) for c in curves], "  trained on shuffled labels", clueless_scores)
 
 # %%
 
@@ -542,7 +559,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    K = 4  # @@K
+    K = 4  # the most that any of our three seeds needed for 90% of the gain
     last = {
         "before any training": [score(base_model, "kept aside")],
         "one read-write pair": [score(model, "kept aside") for model in one_pair.values()],
@@ -568,7 +585,7 @@ from quiz import Interval, Quiz, Ranking
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q3": "",  # e.g. "B < A = C", from lowest to highest
     "Q4": "",
     "Q5": "",
 }
@@ -583,11 +600,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("e", points=2),  # @@KEY
+    "Q1": Interval("e", points=2),
     "Q2": Interval("a", points=3),
-    "Q3": Ranking("A < B < C"),
-    "Q4": Interval("c", points=3),
-    "Q5": Interval("b", points=3),
+    "Q3": Ranking("C < A < B"),
+    "Q4": Interval("d", points=3),
+    "Q5": Interval("c", points=3),
 })
 quiz.score(my_answers)
 
@@ -606,24 +623,41 @@ if MAIN:
     q = {"rank 4": [score(finetune(r=4, layers=(0,), seed=seed)) for seed in SEEDS]}
     q["double, frozen"] = [share_right(base_model, double)]
     q["double, one pair"] = [share_right(one_pair[seed], double) for seed in SEEDS]
-    # @@Q3RUNS
+    places = {"A": ("v_proj", 8), "B": ("out_proj", 0), "C": ("q_proj", 0)}
+    for letter, (target, layer) in places.items():
+        q[f"{letter}: {target}, block {layer}"] = [score(finetune(r=1, targets=(target,), layers=(layer,), seed=seed)) for seed in SEEDS]
     q["last block"] = [score(finetune(r=1, layers=(11,), seed=seed)) for seed in SEEDS]
-    q["without the strongest"] = []
+    without = (4, 8, 16)
+    q |= {f"without the strongest {k}": [] for k in without}
     for seed in SEEDS:
-        weights = {}
-        for name, w in utils.get_weights(full[seed]).items():
-            pieces = split_update(w.to(device) - pretrained[name])
-            weights[name] = pretrained[name] + add_pieces(pieces, slice(4, None))
-        q["without the strongest"].append(score(utils.set_weights(hybrid, weights)))
+        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
+        for k in without:
+            utils.set_weights(hybrid, {name: pretrained[name] + add_pieces(p, slice(k, None)) for name, p in pieces.items()})
+            q[f"without the strongest {k}"].append(score(hybrid))
+    q["double, full fine-tuning"] = []
+    for seed in SEEDS:
+        q["double, full fine-tuning"].append(share_right(full[seed].to(device), double))
+        full[seed].cpu()
     for name, values in q.items():
         print(f"{name:24s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
     
-    EDGES = {"Q1": [0.2, 0.4, 0.6, 0.8], "Q2": [0.2, 0.4, 0.6, 0.8], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}  # @@EDGES
-    measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest"], "Q5": q["last block"]}
+    wide = [0.25, 0.45, 0.65, 0.85]
+    EDGES = {"Q1": [0.50, 0.70, 0.85, 0.96], "Q2": wide, "Q4": wide, "Q5": wide}
+    measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest 8"], "Q5": q["last block"]}
     for name, values in measured.items():
         letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
+    order = Ranking.from_values({letter: float(np.median(q[f"{letter}: {target}, block {layer}"])) for letter, (target, layer) in places.items()}, eps=0.05)
+    assert order.key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs say {order.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+    new_pairs = "share of new pairs right"
+    utils.plot_quiz_runs([
+        SimpleNamespace(title="Q1. Rank 4 in block 0", ylabel=new_pairs, values={"rank 1": first_scores["one read-write pair"], "rank 4": q["rank 4"]}, edges=EDGES["Q1"]),
+        SimpleNamespace(title='Q2. "never not"', ylabel="share of reviews right", values={"untrained": q["double, frozen"], "one pair": q["double, one pair"]}, edges=EDGES["Q2"]),
+        SimpleNamespace(title="Q3. Other places", ylabel=new_pairs, values={"A: v_proj,\nblock 8": q["A: v_proj, block 8"], "B: out_proj,\nblock 0": q["B: out_proj, block 0"], "C: q_proj,\nblock 0": q["C: q_proj, block 0"]}, edges=[]),
+        SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
+        SimpleNamespace(title="Q5. The last block", ylabel=new_pairs, values={"block 0": first_scores["one read-write pair"], "last block": q["last block"]}, edges=EDGES["Q5"]),
+    ])
     if t.cuda.is_available():
         print(f"peak GPU memory of the whole notebook: {t.cuda.max_memory_reserved() / 2**30:.1f} GiB")
 

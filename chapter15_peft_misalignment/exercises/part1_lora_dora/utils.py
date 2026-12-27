@@ -127,6 +127,11 @@ def load_base_model(device: str | t.device) -> t.nn.Module:
     return model.to(device).eval().requires_grad_(False)
 
 
+def light_copy(model: t.nn.Module) -> t.nn.Module:
+    """A copy with modules of its own that shares the frozen weights, so that swapping one layer leaves `model` alone."""
+    return copy.deepcopy(model, {id(tensor): tensor for tensor in itertools.chain(model.parameters(), model.buffers())})
+
+
 def encode(rows: list[dict], tokenizer, device: str | t.device) -> dict:
     """Tokenise reviews (padded on the left).
 

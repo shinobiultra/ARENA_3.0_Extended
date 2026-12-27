@@ -275,7 +275,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@RAW
+Mostly by the adjective, but not only. In every pair the negation moves the margin the right way: "not superb" gets a lower margin than "now superb", and "not lousy" a higher one than "now lousy". It just doesn't move it far enough. The first "not superb" still ends up above zero, so the model calls it positive.
 
 </details>
 
@@ -315,6 +315,8 @@ def score(model: nn.Module, split: str = "new") -> float:
 frozen = {split: score(base_model, split) for split in ("train", "new", "new words")}
 print({split: len(rows) // 2 for split, rows in splits.items()}, "pairs")
 print("before any training:", {split: round(value, 3) for split, value in frozen.items()})
+twins, y = before.view(-1, 2), data["new"]["y"].view(-1, 2)
+print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).float().mean():.0%} of the new pairs")
 
 
 # ! CELL TYPE: markdown
@@ -328,8 +330,8 @@ r'''
 
 </details>
 
-We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless:
-it already reads some negations correctly. What we want to know is how little we have to add to make it reliable.
+We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless.
+In every new pair it gives the positive twin the larger margin, and still it gets both twins right in only 57% of them, because the difference is often too small to beat the adjective. What we want to know is how little we have to add to make it reliable.
 '''
 
 
@@ -554,7 +556,7 @@ STEPS, SEEDS = 300, (0, 1, 2)
 
 def train_one_pair(seed: int, shuffled: bool = False) -> nn.Module:
     """A fresh GPT-Neo with one trained read-write pair in block 0's v_proj."""
-    model = copy.deepcopy(base_model)
+    model = utils.light_copy(base_model)  # shares the frozen weights, so six of these cost no extra memory
     t.manual_seed(seed)  # for the random start of A
     attention = model.transformer.h[0].attn.attention
     attention.v_proj = LoRALinear(attention.v_proj, r=1, alpha=2)
@@ -562,11 +564,18 @@ def train_one_pair(seed: int, shuffled: bool = False) -> nn.Module:
     return model
 
 
+def push(model: nn.Module, split: str = "new") -> float:
+    """Median over pairs: the positive twin's margin minus the negative twin's."""
+    margins, y = utils.margins(model, data[split]).view(-1, 2), data[split]["y"].view(-1, 2)
+    return margins[y == 1].sub(margins[y == 0]).median().item()
+
+
 one_pair = {seed: train_one_pair(seed) for seed in tqdm(SEEDS, desc="one pair")}
 control = {seed: train_one_pair(seed, shuffled=True) for seed in tqdm(SEEDS, desc="shuffled labels")}
 print(f"{sum(p.numel() for p in one_pair[0].parameters() if p.requires_grad):,} of {sum(p.numel() for p in base_model.parameters()):,} numbers trained")
 for split in ("new", "new words"):
     print(f"{split:9s}  before {frozen[split]:.3f}   one pair", [round(score(m, split), 3) for m in one_pair.values()], "  shuffled labels", [round(score(m, split), 3) for m in control.values()])
+print(f"positive twin minus negative twin, median margin:  before {push(base_model):.1f}   one pair", [round(push(m), 1) for m in one_pair.values()], "  shuffled labels", [round(push(m), 1) for m in control.values()])
 first_scores = {"one read-write pair": [score(m) for m in one_pair.values()], "the same, shuffled labels": [score(m) for m in control.values()]}
 utils.plot_scores(first_scores, frozen["new"], "Two trained vectors, on new reviews", controls=("the same, shuffled labels",))
 
@@ -595,7 +604,12 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@ONEPAIR
+With 1,536 numbers, about one in 80,000 of the model's, the share of new pairs goes from 0.57 to between 0.88 and 0.99, depending on the seed.
+
+The control read the same prompts for just as many steps, and it ends *below* the untrained model. So practice with these texts isn't what helped. The right answers did.
+
+The last line says what kind of change this is. The frozen model already pushed the twins apart in the right direction, by 0.7. After training they're about ten times further apart. So the adapter didn't have to build a sense of negation from nothing: it mostly makes something stronger that was already there.
+It also has a limit. With negators it never saw in training, it gets 0.63 to 0.71 of the pairs.
 
 </details>
 '''
@@ -657,7 +671,8 @@ r'''
 
 - Twins with the same words and opposite labels leave no room for shortcuts: every rule about which words are there scores zero.
 - A read-write pair adds $b\,(a\cdot x)$ to a layer's output. LoRA of rank $r$ is $r$ pairs, starts as an exact no-op because $B = 0$, and can be merged into one ordinary matrix.
-- @@SUM1
+- One pair in one matrix takes the model from 0.57 to between 0.88 and 0.99 of the new pairs. The same training with shuffled answers ends below the untrained model.
+- The frozen model already leaned the right way on every pair. The adapter mostly makes that lean stronger, and it does so less reliably for negators it has never seen.
 '''
 
 
@@ -922,9 +937,16 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@SIZES
+On the new reviews the score levels off early. One pair in every matrix gets every new pair right in all three seeds. Full fine-tuning trains 750 times as many numbers and isn't better: 0.97 to 1.0.
 
-It doesn't save model calls: every run did 300 forward and backward passes with 32 reviews. What it saves is memory, because AdamW keeps two extra numbers for every weight it trains, and storage: the skill in the first row fits into a file of 6 KB, and one frozen model can serve many such files.
+The second column is harder, because its negators never appear in training. There, one pair in a single matrix gets 0.63 to 0.71, and the three larger runs, which change many matrices, get 0.83 or more. Beyond one pair per matrix, more numbers bought nothing here: the seeds differ more than the methods do.
+The control has 589,824 numbers to train, and it ends far below the untrained model.
+
+This is one small task, though, and the model knew half of it before. It doesn't tell you that thin adapters are always enough.
+
+What does LoRA save?
+
+Not model calls: every run did 300 forward and backward passes with 32 reviews. What it saves is memory, because AdamW keeps two extra numbers for every weight it trains, and storage: the skill in the first row fits into a file of 6 KB, and one frozen model can serve many such files.
 
 </details>
 '''
@@ -938,7 +960,8 @@ r'''
 ## Summary of 2️⃣
 
 - An adapter can go into any `nn.Linear`, and merging turns the adapted model back into a plain one that computes the same function.
-- @@SUM2
+- One pair in each of the 72 matrices did as well on this task as training all 125 million weights. For negators it had never seen, going from one matrix to all of them helped, and training more than a pair in each didn't.
+- LoRA saves memory and storage. It doesn't save model calls.
 '''
 
 
@@ -1319,7 +1342,9 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@SPECTRA
+No. It does say that the change is much thinner than the matrix it changes: an effective rank of about 12, against 354 for the pretrained matrix and even more for a random one. But its sizes fall off smoothly. There's no point after which the rest is zero.
+
+And size isn't importance. A small pair may matter for the task, and a big one may not. To find out, we have to take pairs away and see what the model can still do.
 
 </details>
 '''
@@ -1483,12 +1508,13 @@ Write the `"change"` curve first and call it with `ks=(0, 768)`. Which two score
 KS = (0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768)
 hybrid = copy.deepcopy(base_model)  # a model to put weights into
 w0 = {name: split_update(w) for name, w in pretrained.items()}
-curves, only_the_rest = [], []
+curves, only_the_rest, on_new_words = [], [], []
 for seed in tqdm(SEEDS, desc="fine-tunes"):
     tuned = full[seed].to(device)
     change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
     curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
     only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
+    on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
     full[seed].cpu()
     del tuned, change
 t.cuda.empty_cache()
@@ -1496,6 +1522,8 @@ t.cuda.empty_cache()
 print(f"{'k':>24s}" + "".join(f"{k:>7d}" for k in KS))
 for name in curves[0]:
     print(f"{name:>24s}" + "".join(f"{np.mean([curve[name][k] for curve in curves]):7.2f}" for k in KS))
+print(f"{'change, on new words':>24s}" + "".join(f"{x:7.2f}" for x in np.mean(on_new_words, axis=0)))
+print("each seed, change at k = 1, 2, 4:", [[round(curve["change"][k], 2) for k in (1, 2, 4)] for curve in curves])
 print("only embeddings, norms and biases fine-tuned:", [round(x, 2) for x in only_the_rest], "  before any training:", round(frozen["new"], 2))
 utils.plot_truncation(curves, frozen["new"], my_guess)
 
@@ -1524,7 +1552,18 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@TRUNCATION
+The third: **only the change is thin.** With the 2 strongest pairs of each matrix's change, the model gets 0.85 to 0.97 of the new pairs right, depending on the seed. With 4 of 768 it gets at least 0.97, as good as with the whole change. So two to four directions per matrix are enough.
+
+The pretrained weights are nothing like that. Keep 512 of their 768 directions, add the whole change, and the model gets fewer pairs right than coin flips would. It needs nearly all of them.
+
+The controls rule out two easy explanations:
+
+- *Random directions* of the same sizes leave the model where it was, for every $k$. So it isn't enough to push each matrix by the right amount.
+- A *random pick* from the change's own pairs does nothing useful for small $k$, and it can even hurt. It only catches up when it holds a few hundred pairs, and by then it's likely to include the strongest ones.
+
+What fine-tuning did to the embeddings, norms and biases adds little by itself: 0.63, against 0.57 before training.
+
+Two limits. Negators that training never showed need more directions: on "new words", 4 directions aren't yet as good as the whole change. And we've only shown that the strongest pairs are *enough*. Whether the model could do without them is a different question, and this figure doesn't answer it.
 
 </details>
 '''
@@ -1539,8 +1578,8 @@ r'''
 
 You now have two ways to end up with one pair per matrix. You can train a full fine-tune and keep only the strongest pair of every matrix. Or you can allow only one pair from the start, which is the run "a pair in every matrix" from 2️⃣. Do both roads lead to the same place?
 
-We compare the trained pair with the strongest pair of the full change, matrix by matrix, with the absolute cosine between their reading directions, and between their writing directions. Two unrelated directions in 768 dimensions have a cosine of about 0.03.
-As a reference we do the same with the strongest pairs of two *full* fine-tunes that saw the training reviews in a different order.
+We compare the trained pair with the strongest pair of the full change, matrix by matrix, with the absolute cosine between their reading directions, and between their writing directions. Two unrelated directions in 768 dimensions have a cosine of about 0.03. Two more comparisons tell us how to read the numbers.
+One takes two *full* fine-tunes that saw the training reviews in a different order. The other trains a pair in every matrix on **shuffled labels**, and compares it with the same full change.
 
 **Make a prediction first:** will the trained pairs be the strongest pairs of the full change (cosines near 1), related to them, or unrelated?
 '''
@@ -1556,16 +1595,21 @@ def strongest_pair(model: nn.Module) -> dict:
     return {name: (p.read[0], p.write[:, 0]) for name, p in pieces.items()}
 
 
+clueless = {s: merge_all(finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True)) for s in SEEDS}
+clueless_pairs, clueless_scores = {s: strongest_pair(clueless[s]) for s in SEEDS}, [round(score(clueless[s]), 2) for s in SEEDS]
+del clueless
 thin_pairs, full_pairs = {s: strongest_pair(thin[s]) for s in SEEDS}, {s: strongest_pair(full[s]) for s in SEEDS}
 comparisons = {
     "trained pair against full change, same seed": [(thin_pairs[s], full_pairs[s]) for s in SEEDS],
+    "the same, but trained on shuffled labels": [(clueless_pairs[s], full_pairs[s]) for s in SEEDS],
     "two full changes, different seeds": [(full_pairs[a], full_pairs[b]) for a, b in ((0, 1), (1, 2), (2, 0))],
 }
 print(f"{'median |cosine| over 72 matrices, 3 seeds':46s}{'read':>7s}{'write':>7s}")
 for label, pairs_of_runs in comparisons.items():
     cosines = np.array([[abs(float(a[n][side] @ b[n][side])) for side in (0, 1)] for a, b in pairs_of_runs for n in a])
     print(f"{label:46s}{np.median(cosines[:, 0]):7.2f}{np.median(cosines[:, 1]):7.2f}")
-print("\npairs right on new reviews:  one pair per matrix, trained", [round(x, 2) for x in size_scores["a pair in every matrix"]], "  cut from the full change", [round(c["change"][1], 2) for c in curves])
+print("\npairs right on new reviews, with one read-write pair per matrix")
+print("  trained", [round(x, 2) for x in size_scores["a pair in every matrix"]], "  cut from the full change", [round(c["change"][1], 2) for c in curves], "  trained on shuffled labels", clueless_scores)
 
 
 # ! CELL TYPE: markdown
@@ -1583,7 +1627,11 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@SAMEPAIRS
+No. The trained pairs are related to the strongest pairs of the full change, with median cosines of 0.42 for reading and 0.65 for writing. That's far from the same direction. Two full fine-tunes agree with each other almost perfectly.
+
+It's tempting to call 0.65 "partly the same solution". The second line is a warning. Pairs trained on shuffled labels come almost as close, and they've learned nothing about negation. So most of the resemblance comes from training on these prompts at all, and little of it from the task.
+
+Yet the trained pairs aren't a poor copy. They get every new pair right, and the pairs cut from the full change get 0.83 to 0.89. So there's no single direction that *is* the skill. Different thin changes can teach it.
 
 </details>
 '''
@@ -1693,7 +1741,9 @@ r'''
 ## Summary of 4️⃣
 
 - The SVD turns any change into read-write pairs, strongest first, so a full fine-tune can be taken apart and partly put back.
-- @@SUM4
+- Here the change is thin and the matrices aren't: two to four of 768 directions per matrix carry what full fine-tuning gained on the new reviews, and the pretrained weights need nearly all of theirs. Neither random directions nor randomly picked pairs of the change can do that.
+- A pair trained from scratch does at least as well as the strongest pair of the full change, and points somewhere else. A high cosine means little until you know what a control reaches.
+- @@SUM4B
 '''
 
 
@@ -1808,7 +1858,9 @@ The black frame marks the negator. Colours are scaled within each panel: red is 
 
 <details><summary>Answer</summary>
 
-@@READS
+It isn't "not", and it isn't "never". @@READSNUM
+
+Now compare the twins. They have opposite labels, and the adapter reads them almost alike: "not" and "now" get about the same colour. It couldn't be otherwise for the other words. This layer sits in the first block, so what enters it at a token is only that token and its position. No other word has had any influence yet.
 
 </details>
 '''
@@ -2040,7 +2092,7 @@ That's what the fourth split is for. Its sentences, things and adjectives are ne
 # ! FILTERS: []
 # ! TAGS: [main]
 
-K = 4  # @@K
+K = 4  # the most that any of our three seeds needed for 90% of the gain
 last = {
     "before any training": [score(base_model, "kept aside")],
     "one read-write pair": [score(model, "kept aside") for model in one_pair.values()],
@@ -2081,7 +2133,28 @@ r'''
 r'''
 ## What we can claim, and why
 
-@@CLAIMS
+| What we claim | What it rests on | What it doesn't show |
+| --- | --- | --- |
+| One read-write pair in one matrix can teach this task. | Three seeds, on new sentences and adjectives; the same training with shuffled answers ends below the untrained model; word rules score zero by design. | That one pair is enough for other skills. This model already leaned the right way on every pair. |
+| The change is thin and the weights aren't. | Two to four directions per matrix do the work of the whole change, in all three seeds. The pretrained weights need nearly all of theirs. Two random controls fail. | That these directions are *needed*. We kept them, and never took them away. |
+| There is more than one thin solution. | A trained pair does at least as well as the one cut from the full change, and it points elsewhere. | What the different solutions have in common. |
+| The adapter doesn't work by reading the negator. | The brightest token is another one, and silencing the adapter at the negator costs little. @@CLAIMMUTE | What it does read. **We can't name it.** |
+| @@CLAIMLAST | The last check: new sentences, new adjectives and new negators, scored once. | Real reviews. These are templates. |
+
+Go back to the introduction's third picture, "only the change is thin". It came with a promise: *then you could look at those few and read off what they do.* The first half held up. The second didn't. A change can be tiny and still not say what it does.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 5️⃣
+
+- With one pair you can look at everything the adapter reads, token by token. That's a hint and not yet a test. The test was to silence it at chosen words.
+- A direction that marks the negator exists in the input, and training didn't pick it. "This would be a sensible way to solve it" is no evidence that a model solves it that way.
+- Few directions aren't the same as an explanation.
 '''
 
 
@@ -2119,7 +2192,11 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-Unless a question says otherwise, a score is the share of **new** pairs with both reviews right, and the answer is the median over seeds 0, 1 and 2. Before any training that share is @@F0, and coin flips would get 0.25.
+Unless a question says otherwise, a score is the share of **new** pairs with both reviews right, and the answer is the median over seeds 0, 1 and 2. Coin flips would get 0.25. In your runs:
+
+- before any training the share was 0.57;
+- one read-write pair in block 0's `v_proj` got 0.88 to 0.99, and one pair in every matrix got 1.0;
+- of a full fine-tune's change, the strongest 4 pairs per matrix were as good as all 768.
 '''
 
 
@@ -2141,7 +2218,9 @@ r'''
 
 **What share of the new pairs does it get right?**
 
-@@T1
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.50 | 0.50 to 0.70 | 0.70 to 0.85 | 0.85 to 0.96 | 0.96 or more |
 '''
 
 
@@ -2163,7 +2242,9 @@ r'''
 
 **What share does the adapter get right?** (Always going by the adjective would get all of them.)
 
-@@T2
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.25 | 0.25 to 0.45 | 0.45 to 0.65 | 0.65 to 0.85 | 0.85 or more |
 '''
 
 
@@ -2172,9 +2253,20 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. @@Q3TITLE &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. Other places for one pair &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-@@Q3
+**From the lesson.** In 1️⃣ a single pair in block 0's `v_proj` learned the task.
+
+**This question changes.** Which matrix gets the pair. In attention, `q_proj` decides where a token looks, `v_proj` what a token passes on, and `out_proj` mixes what has been collected before it's added to the residual stream.
+
+```diff
+- finetune(r=1, targets=("v_proj",), layers=(0,), seed=seed)
++ A: finetune(r=1, targets=("v_proj",), layers=(8,), seed=seed)     # a later block
++ B: finetune(r=1, targets=("out_proj",), layers=(0,), seed=seed)   # what attention writes
++ C: finetune(r=1, targets=("q_proj",), layers=(0,), seed=seed)     # where attention looks
+```
+
+**Rank the three runs by the share of new pairs they get right, lowest to highest.** Write e.g. `B < A = C`, with `=` for two medians within 0.05 of each other.
 '''
 
 
@@ -2187,16 +2279,18 @@ r'''
 
 **From the lesson.** In 4️⃣ you kept the $k$ strongest pairs of every matrix's change and threw the rest away.
 
-**This question changes.** The opposite: throw the @@K4 strongest pairs of every matrix's change away and keep the other @@R4.
+**This question changes.** The opposite: throw the 8 strongest pairs of every matrix's change away and keep the other 760.
 
 ```diff
-- whole_w0[n] + add_pieces(change[n], slice(@@K4))
-+ whole_w0[n] + add_pieces(change[n], slice(@@K4, None))
+- whole_w0[n] + add_pieces(change[n], slice(8))
++ whole_w0[n] + add_pieces(change[n], slice(8, None))
 ```
 
 **What share of the new pairs is right?**
 
-@@T4
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.25 | 0.25 to 0.45 | 0.45 to 0.65 | 0.65 to 0.85 | 0.85 or more |
 '''
 
 
@@ -2218,7 +2312,9 @@ r'''
 
 **What share of the new pairs does it get right?**
 
-@@T5
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.25 | 0.25 to 0.45 | 0.45 to 0.65 | 0.65 to 0.85 | 0.85 or more |
 '''
 
 
@@ -2245,7 +2341,7 @@ from quiz import Interval, Quiz, Ranking
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q3": "",  # e.g. "B < A = C", from lowest to highest
     "Q4": "",
     "Q5": "",
 }
@@ -2272,11 +2368,11 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("e", points=2),  # @@KEY
+    "Q1": Interval("e", points=2),
     "Q2": Interval("a", points=3),
-    "Q3": Ranking("A < B < C"),
-    "Q4": Interval("c", points=3),
-    "Q5": Interval("b", points=3),
+    "Q3": Ranking("C < A < B"),
+    "Q4": Interval("d", points=3),
+    "Q5": Interval("c", points=3),
 })
 quiz.score(my_answers)
 
@@ -2288,7 +2384,59 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-@@REVEALS
+<details><summary>Q1. More room in the same place</summary>
+
+**Answer: e, 0.96 or more.** Four pairs get 0.99 in all three seeds.
+
+**Mental model.** One pair was nearly enough: it got 0.88, 0.94 and 0.99, depending on the seed. So what it lacked was reliability. With four random starting directions instead of one, the result depends less on luck. The four aren't used equally, either. The effective rank of the trained change is only 2.0 to 2.4.
+
+**If you chose d**, you probably took the middle of the rank-1 runs. **If you chose c or lower**, you may have expected more numbers to overfit. With 3,456 reviews and 6,144 numbers that would be possible, but the new reviews show no sign of it.
+
+</details>
+
+<details><summary>Q2. Never not superb</summary>
+
+**Answer: a, below 0.25.** The adapter gets 0.01, 0.01 and 0.07 of these reviews right.
+
+**Mental model.** That's far worse than coin flips, and also worse than the untrained model's 0.44. The adapter is confidently wrong. In training a negator before the adjective always turned the meaning around, and it does so here, once. No training review showed that a second one turns it back.
+So it learned "a negator here flips the answer", and not how negations combine. This isn't a weakness of thin adapters: full fine-tuning on the same reviews gets 0 in all three seeds.
+
+**If you chose e**, you expected it to have learned the logic. **If you chose c**, you expected it to be unsure. A model outside its training data often isn't.
+
+</details>
+
+<details><summary>Q3. Other places for one pair</summary>
+
+**Answer: C < A < B.** The medians are 0.14 for `q_proj` in block 0, 0.77 for `v_proj` in block 8 and 1.0 for `out_proj` in block 0. The seeds of the three runs don't overlap.
+
+**Mental model.** `out_proj` in block 0 can do what `v_proj` there did, because both change what attention adds to the residual stream. `q_proj` changes only *where* a token looks. The values it collects stay the same, and one pair in that place didn't learn the task even on the training reviews.
+Training still moved the answers, and that's why it ends up below the untrained model's 0.57. In block 8, only three more blocks can work with what the pair adds.
+
+**If you put C near the untrained model**, you assumed that an adapter that can't learn does no harm.
+
+</details>
+
+<details><summary>Q4. Without the strongest pairs</summary>
+
+**Answer: d, 0.65 to 0.85.** Without its 8 strongest pairs, the change still gets 0.72 to 0.74 of the new pairs. That's about 40% of what the whole change gains.
+
+**Mental model.** This is the question that 4️⃣ left open. There, a few pairs were *enough*. If they were also *necessary*, taking them away would bring you back to the untrained model's 0.57. It doesn't. With 4 pairs gone the model still gets 0.91 to 0.94, and only without the strongest 16 does it come close to where it started, at 0.61 to 0.62.
+So fine-tuning wrote the skill into the weights more than once. The strongest pairs hold a copy that works alone, and it isn't the only one.
+
+**If you chose c**, you read "enough" as "necessary". It's a common mistake in interpretability, and only an experiment that takes the part away can catch it.
+
+</details>
+
+<details><summary>Q5. In the last block</summary>
+
+**Answer: c, 0.45 to 0.65.** The pair gets 0.54 to 0.60, which is no better than the 0.57 before any training.
+
+**Mental model.** In block 0, eleven more blocks can react to what the pair adds. In the last block nothing comes after it but the output layer, so whatever the pair adds goes straight into the answer. One way to read the result is that the model has to do something with the changed vectors, and here there's nothing left to do it.
+Q3 fits that: in block 8 the pair got 0.77. We haven't tested this explanation any further.
+
+**If you chose e**, you may have thought of the common advice to train only the last layers. It works when they already hold what the task needs.
+
+</details>
 '''
 
 
@@ -2327,24 +2475,41 @@ double = utils.encode(utils.double_negations(), tokenizer, device)
 q = {"rank 4": [score(finetune(r=4, layers=(0,), seed=seed)) for seed in SEEDS]}
 q["double, frozen"] = [share_right(base_model, double)]
 q["double, one pair"] = [share_right(one_pair[seed], double) for seed in SEEDS]
-# @@Q3RUNS
+places = {"A": ("v_proj", 8), "B": ("out_proj", 0), "C": ("q_proj", 0)}
+for letter, (target, layer) in places.items():
+    q[f"{letter}: {target}, block {layer}"] = [score(finetune(r=1, targets=(target,), layers=(layer,), seed=seed)) for seed in SEEDS]
 q["last block"] = [score(finetune(r=1, layers=(11,), seed=seed)) for seed in SEEDS]
-q["without the strongest"] = []
+without = (4, 8, 16)
+q |= {f"without the strongest {k}": [] for k in without}
 for seed in SEEDS:
-    weights = {}
-    for name, w in utils.get_weights(full[seed]).items():
-        pieces = split_update(w.to(device) - pretrained[name])
-        weights[name] = pretrained[name] + add_pieces(pieces, slice(4, None))
-    q["without the strongest"].append(score(utils.set_weights(hybrid, weights)))
+    pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
+    for k in without:
+        utils.set_weights(hybrid, {name: pretrained[name] + add_pieces(p, slice(k, None)) for name, p in pieces.items()})
+        q[f"without the strongest {k}"].append(score(hybrid))
+q["double, full fine-tuning"] = []
+for seed in SEEDS:
+    q["double, full fine-tuning"].append(share_right(full[seed].to(device), double))
+    full[seed].cpu()
 for name, values in q.items():
     print(f"{name:24s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
 
-EDGES = {"Q1": [0.2, 0.4, 0.6, 0.8], "Q2": [0.2, 0.4, 0.6, 0.8], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}  # @@EDGES
-measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest"], "Q5": q["last block"]}
+wide = [0.25, 0.45, 0.65, 0.85]
+EDGES = {"Q1": [0.50, 0.70, 0.85, 0.96], "Q2": wide, "Q4": wide, "Q5": wide}
+measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest 8"], "Q5": q["last block"]}
 for name, values in measured.items():
     letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
+order = Ranking.from_values({letter: float(np.median(q[f"{letter}: {target}, block {layer}"])) for letter, (target, layer) in places.items()}, eps=0.05)
+assert order.key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs say {order.key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+new_pairs = "share of new pairs right"
+utils.plot_quiz_runs([
+    SimpleNamespace(title="Q1. Rank 4 in block 0", ylabel=new_pairs, values={"rank 1": first_scores["one read-write pair"], "rank 4": q["rank 4"]}, edges=EDGES["Q1"]),
+    SimpleNamespace(title='Q2. "never not"', ylabel="share of reviews right", values={"untrained": q["double, frozen"], "one pair": q["double, one pair"]}, edges=EDGES["Q2"]),
+    SimpleNamespace(title="Q3. Other places", ylabel=new_pairs, values={"A: v_proj,\nblock 8": q["A: v_proj, block 8"], "B: out_proj,\nblock 0": q["B: out_proj, block 0"], "C: q_proj,\nblock 0": q["C: q_proj, block 0"]}, edges=[]),
+    SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
+    SimpleNamespace(title="Q5. The last block", ylabel=new_pairs, values={"block 0": first_scores["one read-write pair"], "last block": q["last block"]}, edges=EDGES["Q5"]),
+])
 if t.cuda.is_available():
     print(f"peak GPU memory of the whole notebook: {t.cuda.max_memory_reserved() / 2**30:.1f} GiB")
 
@@ -2365,13 +2530,16 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-@@HELPFIG
+Each panel belongs to one question, and each dot is one training seed. The dotted lines are the edges between the five answers, so you can see how far each result is from being a different letter. Q3 is a ranking and has no edges.
 
 </details>
 
 ## What this quiz tested
 
-@@TESTED
+- **Q1 and Q3: size and place.** Four pairs in a good place made the result more reliable. One pair in a poor place was worse than none. Where an adapter sits can matter more than how big it is.
+- **Q2: what was learned.** A perfect score on new reviews told you nothing about "never not". The adapter learned the rule that its training reviews needed, and no more.
+- **Q4: enough or necessary?** Keeping a part and removing it are two different experiments, and they can disagree. For this change they do.
+- **Q5: what comes after.** The same pair did well in the first block and nothing in the last one.
 '''
 
 
