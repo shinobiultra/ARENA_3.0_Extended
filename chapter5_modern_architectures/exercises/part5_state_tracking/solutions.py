@@ -726,7 +726,7 @@ if MAIN:
         channel, everything = in_channel(CHANNEL), range(memory.shape[-1])
         out = {"Q1": share((turned_around(subject, bits, channel, [32, 64]) != odd)[:, 65:])}
         out["Q2 A"] = share((turned_around(subject, bits, channel, range(32, 96)) == odd)[:, 80:])
-        out["Q2 B"] = share((turned_around(subject, bits, everything, [32]) == odd)[:, 80:])
+        out["Q2 B"] = share((answers_after_edit(subject, bits, 32, everything, factor=-3.0) == odd)[:, 80:])
         strings, levels = bracket_strings(512, 96, seed)
         out["Q2 C"] = share((turned_around(bracket_model, strings, everything, [32]) == levels)[:, 80:])
         changed = bits.clone()
