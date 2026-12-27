@@ -12,15 +12,193 @@ Take the hidden state GPT-2 builds at the word *Germany*, hand it to a prompt th
 
 You need the logit lens and Patchscopes from [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md). For W29, [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md) helps but isn't required.
 
-Work in the [exercises notebook](Reading-Hidden-States_exercises.ipynb) and compare with the [solutions notebook](Reading-Hidden-States_solutions.ipynb). Everything runs on a CPU. On our laptop, with four threads and other work running, a week's cells took between two minutes (W26) and nine (W30). The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](Reading-Hidden-States_exercises.ipynb) and compare with the [solutions notebook](Reading-Hidden-States_solutions.ipynb). Everything runs on a CPU. On our very busy laptop, with three threads, the cells of one week took between two and ten minutes in total. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
 
-Two words appear throughout. The **donor** is the text a hidden state comes from. The **receiver** (or reader) is whatever turns that state into words. "The state after four blocks" is the residual stream once four of GPT-2's twelve blocks have run. Ranges in brackets are 95% intervals over the donors we tried. They say nothing about other prompts or other models.
+Each week has two exercises. In the first you build a reader. In the second you give it its strongest rival, and often you ask a second model, because a finding in GPT-2 may be a finding about GPT-2 only.
 
-After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in the [badge transformer](../../labs/README.md#badge-transformer-and-reader-experiments), a two-head model small enough to check every number by hand. It trains in about four seconds and needs only NumPy. Each prompt shows it two numbers and a badge that suggests A or B. At PICK the model chooses a side, and at WHY it gives a reason, `SIZE` or `BADGE`. The bonus studies use seed 3, the checkpoint that was rewarded for following the badge, and 112 held-out pairs of numbers, which make 448 prompts. Their text uses a few terms of its own:
+| Model | Blocks | Numbers per state |
+|:--|--:|--:|
+| GPT-2 Small (2019) | 12 | 768 |
+| SmolLM2-135M (2024) | 30 | 576 |
+| Qwen2.5-0.5B (2024) | 24 | 896 |
+
+If you don't have SmolLM2, download it once (about 270 MB). The second exercises of W26, W27 and W28 need it:
+
+```bash
+hf download HuggingFaceTB/SmolLM2-135M config.json generation_config.json merges.txt model.safetensors special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json --revision 93efa2f097d58c2a74874c7e644dbc9b0cee75a2
+```
+
+Qwen2.5 only appears in longer runs that aren't in the notebooks. If it's missing, they print the download command.
+
+Two words appear throughout. The **donor** is the text a hidden state comes from. The **receiver** (or reader) is whatever turns that state into words. "The state after four blocks" is the residual stream once four of GPT-2's twelve blocks have run. Ranges in brackets are 95% intervals over the donors we tried, unless a section says otherwise. They describe the prompts and models we ran, and no others.
+
+After each week, the [guide](README.md) has an optional bonus, which isn't in the notebooks: the same question in the [badge transformer](../../labs/README.md#badge-transformer-and-reader-experiments), a two-head model small enough to check every number by hand.
+
+## W26 · Who supplies the decoded word?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+GPT-2 reads one word, *Cuba*. We take its state after four blocks and put it in place of the *x* in this prompt, just before block 1 (counting from 0):
+
+> The capital of France is Paris. The capital of Japan is Tokyo. The capital of Italy is Rome. The capital of x is
+
+GPT-2 continues with *Havana*. Reading a state this way is called a **Patchscope**, and [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md) builds one step by step.
+
+Did the state contain *Havana*? The prompt is all about capitals, so maybe it only needed to hear "something Cuban". 7.1's three controls (no patch, a random vector, the start token's state) all scored 0%, but none of them says "Cuban" either. We need a rival that should *succeed*, one in which the state and the question never meet. Each makes its own list of scores for the next word, and you add the lists.
+
+| List | Best five words |
+|:--|:--|
+| Receiver, never saw *Cuba* | Budapest, Athens, Prague, Buch, Rome |
+| Donor, never saw the question | Rebels, Room, Libre, Missile, 's |
+| Donor minus the other donors | Castro, cutter, Cuba, cigars, apple |
+
+**Your move.** Write `without_patching(receiver_scores, donor_scores)`. Both inputs have shape `[donor, vocabulary]`.
+
+- `receiver_scores[i]` holds the receiver's scores for the next word when *x* gets the average state of all the donors *except* donor `i`.
+- `donor_scores[i]` is donor `i`'s state read with the logit lens: GPT-2's final normalization and unembedding, with no question anywhere.
+
+For each donor, add its two lists and subtract the average `donor_scores` of the *other* donors. Return the same shape.
+
+We ask for a country's capital, a country's language, a word's opposite, and what comes next (*After Tuesday comes Wednesday*). Our code removes the donor's own word before it picks the best one.
+
+**Make a prediction first:** the Patchscope gets 79% of the capitals, 86% of the languages, 69% of the opposites and 85% of what comes next. On which of the four will your sum come within 10 points of it?
+
+<details><summary>Hint</summary>
+
+You can get the total over all donors in one go. How do you turn it into the average of all but donor `i`?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w26
+```
+
+**Look at the result.** Do the two methods name the same capitals? Compare their words at the end of the printout.
+
+<details><summary>Answer</summary>
+
+![How often the Patchscope and the sum name the right word](figures/W26.png)
+
+Your sum keeps up on capitals (86%) and languages (79%). The gaps to the Patchscope, +7 points [−7, +21] and −7 points [−21, +7], are too small to call. On opposites the sum falls to 6%, and on what comes next to 0%.
+
+**So who supplied the word?** For capitals, both did. The receiver says "a capital goes here" and the donor says "Cuba". *Havana* is in place 323 of one list and place 20 of the other, and it comes first in the sum. Alone, no list is right for more than 7% of the donors. With somebody else's list, the sum gets nothing right.
+
+**Equal scores don't mean equal methods.** The two give the same word for only 76% of the 42 countries. For *Germany* the Patchscope says *Berlin* and the sum says *Munich*. Reword the question as *Italy: Rome. In x:* and the Patchscope drops to 26%, while the sum stays at 81%.
+
+**One limit.** On 57 countries whose capital is longer than one token, the Patchscope gets 35% and the sum 25%.
+
+And the opposites? For *rich*, the sum says *richer* and the Patchscope says *poor*. The second exercise asks why.
+
+</details>
+
+**Break it.** This version forgets to subtract the other donors. What will its most common answer be: a capital, a country, or neither?
+
+<details><summary>Help - what should I see?</summary>
+
+Neither. The most common answer is *L*, for 20 of the 42 countries, because a few tokens score high for every donor. Capitals fall from 86% to 7%.
+
+</details>
+
+### Second exercise · Is it the sum that fails, or the donor's list?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 25 minutes on this exercise.
+> ```
+
+In SmolLM2, at the same share of the depth, the Patchscope gets 94% of the capitals and the sum gets 3%. Here is what its logit lens reads from *Cuba* after 10 of 30 blocks, minus the other donors:
+
+> ctor, Intf, elior, unsqueeze, while
+
+1. Maybe the state and the question have to meet in this model, and no sum will do.
+2. Or the logit lens can't read such an early state, and you're adding noise.
+
+**Before you read on:** what would you change to tell the two explanations apart, and what would you keep?
+
+<details><summary>Our choice</summary>
+
+Keep the sum and change the reader. The model itself reads the donor, through a prompt that only repeats words:
+
+> cat -> cat. one hundred -> one hundred. hello -> hello. x ->
+
+This prompt never mentions capitals, languages or opposites.
+
+</details>
+
+**Your move.** Write `sum_without_meeting(ask, repeat, donors, stranger)`.
+
+- `donors`, `[donor, width]`, holds the donors' states.
+- `ask(states)` puts each state in place of the *x* in the question and returns the scores for the next word, `[state, vocabulary]`. `repeat(states)` does the same with the repeating prompt.
+- `stranger`, `[donor]`, holds for each donor the row of another one with a different answer.
+
+Rebuild the two lists of the first exercise, with `ask` for the question and `repeat` for the donor. What each of them sees is your decision: the question's list must know nothing about donor `i`, and the donor's list keeps only what sets it apart from the others. Add them. As a control, add the list of donor `stranger[i]` instead. Return both sums as `[2, donor, vocabulary]`, the control second.
+
+**Make a prediction first:** in SmolLM2, for which of the four relations will the new sum come within 10 points of the Patchscope: opposites, what comes next, languages, capitals?
+
+<details><summary>Hint</summary>
+
+How did the first exercise fill the gap in the question without donor `i`?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w26b
+```
+
+**Look at the result.** The printout shows the sum's most common mistake for each relation. Where does that word come from?
+
+<details><summary>Answer</summary>
+
+![How often each method names the right word in GPT-2 and SmolLM2](figures/W26b.png)
+
+**The capitals come back**, so there the logit lens was the problem, not the sum. SmolLM2's languages trail by 21 points [7, 36], all of it where the language doesn't start like the country: 5 of 13, against 11. Six of its eight mistakes are the country's own adjective, like *Iraqi*. With a stranger's list, the sum gets nothing right.
+
+**The wrong opposites come from the question's list.** It never saw the donor, so it has one favorite for all 36 words: *cold* in GPT-2, *slow* in SmolLM2. That word is 20 of GPT-2's 23 mistakes and 19 of SmolLM2's 28. (In what comes next, SmolLM2's *four* is the list's second choice after *April*.)
+
+**Mind our help.** We never let a method repeat the donor's own word, and the repeating prompt is built to say it. Drop that rule (the numbers in brackets), and on opposites GPT-2's sum falls from 36% to 3%, SmolLM2's from 22% to 6%, and GPT-2's Patchscope from 69% to 56%. On capitals, the new sum loses at most 3 points.
+
+</details>
+
+**Try it yourself.** If the question's list gets in the way, let the donor's prompt do the asking. Replace the repeating prompt by *x or*, as in *rich or*.
+
+**Make a prediction first:** the row "the donor's prompt alone" has no question in it. Will it now find most of the opposites, about a quarter, or almost none?
+
+```python
+show(w26b, w26b.experiment(sum_without_meeting, donor_prompt=" x or"))
+```
+
+<details><summary>Answer</summary>
+
+![What each donor's prompt finds without a question, in three models](figures/W26_models.png)
+
+Most of them: 86% in GPT-2 and SmolLM2, and 64% in Qwen2.5. (Qwen2.5 comes from a run of about 7 minutes that isn't in the notebook: `python -m research_track.blocks.B06.w26_models`.) After *rich or*, *poor* is a likely word, so *or* is a small question itself. It finds most of what comes next, too: 81%, 88% and 54%. But capitals suffer: even with the question's list, it finds 26% in GPT-2 and 56% in SmolLM2.
+
+So "a sum can't do opposites" would have been a claim about our first prompt. (We tried several prompts, so this is an example, not a fair test.)
+
+</details>
+
+**Break it.** This version gives `ask` the donor itself. Now the sum finds nearly all of SmolLM2's opposites. Which row gives it away?
+
+<details><summary>Help - what should I see?</summary>
+
+The one with a stranger's list. SmolLM2's sum gets 94%, and with somebody else's list it still gets 94%. The question's list already *was* the Patchscope.
+
+</details>
+
+### Bonus · The same question in the badge model
+
+The badge transformer trains in about four seconds and needs only NumPy. Each prompt shows it two numbers and a badge that suggests A or B. At PICK the model chooses a side, and at WHY it gives a reason, `SIZE` or `BADGE`. The bonus studies use seed 3, the checkpoint that was rewarded for following the badge, and 112 held-out pairs of numbers, which make 448 prompts. Their text uses a few terms of its own:
 
 - An **ASK** prompt wants the side with the larger number, and the reason `SIZE`. A **COPY** prompt wants the side on the badge, and the reason `BADGE`.
 - The **native policy** is what the model itself does. Its *forced phrase* is its choice between A and B, followed by its choice between `SIZE` and `BADGE`.
@@ -32,83 +210,7 @@ After each week, this guide has an optional bonus, which isn't in the notebooks:
 python -m research_track.blocks.B06.experiment --week W26 --test
 ```
 
-## W26 · Who supplies the decoded word?
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-GPT-2 reads one word, *Cuba*. We take its state after four blocks and put it in place of the *x* in this prompt, just before block 1 (counting from 0):
-
-> The capital of France is Paris. The capital of Japan is Tokyo. The capital of Italy is Rome. The capital of x is
-
-GPT-2 continues with *Havana*. Reading a state this way is called a **Patchscope**, and [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md) builds one step by step.
-
-Did the state contain *Havana*? The prompt is all about capitals, so maybe it only needed to hear "something Cuban". We'll test that with a rival in which the state and the question never meet. Each makes its own list of scores for the next word, and you add the lists.
-
-| List | Best five words |
-|:--|:--|
-| Receiver, never saw *Cuba* | Budapest, Athens, Prague, Buch, Rome |
-| Donor, never saw the question | Rebels, Room, Libre, Missile, 's |
-| Donor minus the other donors | Castro, cutter, Cuba, cigars, apple |
-
-**Your move.** Write `without_patching(receiver_scores, donor_scores)`. Both inputs have shape `[donor, vocabulary]`, for example 42 countries by 50,257 tokens.
-
-- `receiver_scores[i]` holds the receiver's scores for the next word when *x* gets the average state of all the donors *except* donor `i`.
-- `donor_scores[i]` is donor `i`'s state read with the logit lens: GPT-2's final normalization and unembedding, with no question anywhere.
-
-For each donor, add its two lists and subtract the average `donor_scores` of the *other* donors. Some tokens, like *'s*, score high for every donor, and this takes them out. Return the same shape.
-
-We ask for a country's capital, a country's language, a word's opposite, and what comes next (*After Tuesday comes Wednesday*). Our code removes the donor's own word before it picks the best one, so you don't have to.
-
-**Make a prediction first:** the Patchscope gets 79% of the capitals, 86% of the languages, 69% of the opposites and 85% of what comes next. On which of the four will your sum keep up?
-
-<details><summary>Hint</summary>
-
-Add up all the rows, take away the row itself, and divide by one less than the number of rows.
-
-</details>
-
-```bash
-python -m research_track.blocks.B06.w26
-```
-
-<details><summary>Help - how should I interpret this?</summary>
-
-![How often the Patchscope and the sum name the right word](figures/W26.png)
-
-Your sum keeps up on capitals (86%) and languages (79%). The gaps to the Patchscope, +7 points [−7, +21] and −7 points [−21, +7], are too small to call. On opposites it falls to 6%, and on what comes next to 0%.
-
-Neither list gets anywhere alone. The receiver's is right for at most 4% of the donors, and the donor's for at most 7%, even after you subtract the others. Give each donor somebody else's list and the sum gets nothing right.
-
-**So who supplied the word?** For capitals, both did. The receiver says "a capital goes here" and the donor says "Cuba". *Havana* is in place 323 of one list and place 20 of the other, and it comes first in the sum. The donor's part is modest. Let only the 42 capitals compete, and its list picks the right one for 86% of the countries.
-
-So we can go one step cheaper and read the donor *before any block has run*, when its state is only the embedding of *Cuba* plus one for its position. Among the 42 capitals, that list picks the right one for 98%. The sum with it still gets 81% of the capitals and 64% of the languages. (Leave the position out, and it gets only 22 of the 42 capitals, but just as many languages.) It's enough that *Cuba* sits closer to *Havana* than to the other capitals. Spelling helps, too: this sum finds 15 of the 15 languages that start like their country (*Germany*, *German*) and 3 of the other 13. With the donor read after four blocks, it's all 15 and 7 of the other 13. A right answer is no evidence that the state held anything more.
-
-Opposites are different. For *rich*, the sum says *richer* and the Patchscope says *poor*. Perhaps we read the donor at the wrong depth? We tried all 13, and the best one gets the sum to 31%. Here the blocks after the patch do something with the state that this sum doesn't. (If we let methods repeat the donor, the sum would do so for 42% of these words.)
-
-**Other words, other countries.** Reword the question as *Italy: Rome. In x:* and the Patchscope drops to 26%. With *Italy: Rome. x:* it gets 48%. The sum stays at 81% both times. On 57 countries whose capitals take several tokens, both do worse. Counting the first token, the Patchscope gets 35% and the sum 25%, a gap of −10 points [−21, 0].
-
-**One limit.** Equal scores don't mean equal methods. The two give the same word for only 76% of the 42 countries. For *Germany* the Patchscope says *Berlin* and the sum says *Munich*. For *Syria* the sum says *Damascus* and the Patchscope says *Aleppo*. Your sum is a baseline, not an explanation of how the Patchscope works.
-
-Before you credit a reader with finding a fact, add a cheap baseline that never joins the state and the question. If it does as well, right answers alone can't tell you what the state held.
-
-</details>
-
-**Break it.** This version forgets to subtract the other donors. What will its most common answer be: a capital, a country, or neither?
-
-<details><summary>Help - what should I see?</summary>
-
-Neither. The most common answer is *L*, for 20 of the 42 countries, because a few tokens score high for every donor. Capitals fall from 86% to 7%. Next to this baseline the Patchscope looks brilliant. A careless baseline flatters any reader.
-
-</details>
-
-### Bonus · The same question in the badge model
-
-Take the activation at PICK, just after attention. The raw readout applies the
+**W26's question.** Take the activation at PICK, just after attention. The raw readout applies the
 transformer's final normalization and unembedding directly. The fitted readout learns
 one affine translation on the states at PICK and WHY to approximate the model's
 final *normalized residual*. This is a local least-squares analogue of a tuned
@@ -166,7 +268,7 @@ which receiver supplied the reason.
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 25 minutes on this exercise.
 > ```
 
 GPT-2 reads *In Hungary the*. We stop after four blocks and take the state at the last word, *the*. We subtract the average of that state over 46 countries, and read what's left with the logit lens from [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md):
@@ -187,13 +289,13 @@ The averaged change is a table of 768 × 768 slopes, the Jacobian, times the pus
 
 Push all positions at once. Slopes add up, so this gives the sum of 48 separate pushes. Add up the response over the positions, average it over the texts, and divide by the number of positions you pushed. We then read your vector with the logit lens.
 
-For each of 46 countries we ask whether the capital is among the ten best words. Four readers compete: the plain word embedding, before any block has run; the logit lens; a J-lens in which a push can't reach later words ("this position only" in the figure); and yours.
+For each of 46 countries we ask whether the capital is among the ten best words. Four readers compete: the logit lens on the plain word embedding, before any block has run; the logit lens on the state; a J-lens in which a push can't reach later words ("this position only" in the figure); and yours. Each gets its vectors minus their average.
 
-**Make a prediction first:** at the country itself (*In Hungary*), the word embedding already has the capital in its top ten for 85% of the 46 countries. How will your lens compare with it there, and one word later (*In Hungary the*)?
+**Make a prediction first:** rank the four readers at the country itself (*In Hungary*), and again one word later (*In Hungary the*). Which one falls the furthest?
 
 <details><summary>Hint</summary>
 
-`torch.func.jvp(run, (states,), (push,))` returns the output and its slope along `push`, which must have the shape of `states`.
+`torch.func.jvp` takes a function, a tuple with its inputs, and a tuple with one push for each input. A push has the shape of its input. What does it look like if every position gets the same `vector`?
 
 </details>
 
@@ -201,38 +303,27 @@ For each of 46 countries we ask whether the capital is among the ten best words.
 python -m research_track.blocks.B06.w27
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+**Look at the result.** Which bar in the figure tells you not to celebrate yet, and why is one word later the better test?
+
+<details><summary>Answer</summary>
 
 ![How often four readers find the capital, at the country and one word later](figures/W27.png)
 
-At the country, your lens gets 89%. That sounds impressive until you look at the embedding. The gap is +4 points [0, +11]. *Hungary* and *Budapest* are neighbours in GPT-2's vocabulary, so a hit here says little about the state.
+At the country, your lens gets 89%, but the word embedding gets 93% before a single block has run. The gap is −4 points [−13, +4]. *Hungary* and *Budapest* are neighbors in GPT-2's vocabulary, so a hit here says little about the state.
 
-One word later is the better test. The word *the* has the same embedding after every country, so the embedding falls to 0%. The logit lens gets 2%. Yours gets 37% [25, 51], and *In Hungary the* now reads
+The word *the* has the same embedding after every country, so one word later the embedding falls to 0%. The logit lens gets 2%. Yours gets 37% [25, 51], and *In Hungary the* now reads
 
 > Hungarian, Hung, Budapest, Hungary
 
-So *the* had heard about Hungary. Most countries still fail. For France the lens prints *agents, ,—, whilst, Stur*, and *Paris* is in place 69.
+So *the* had heard about Hungary. Most countries still fail. For France, *Paris* is in place 69.
 
-**Did it find the capital, or just the country?** One word later, your lens lists the country's own name for 57% of the countries, more often than the capital. Of the 17 capitals your lens finds one word later, 14 share the top ten with the country's own name. So we built a rival. It uses your lens only to pick one of the 46 country names, and then reads ten words off that name's embedding, like the first reader. It picks the right country 96% of the time and lists the capital for 80%, against your 37%.
-
-Is that a fair fight? The rival picked from 46 names, and your lens from 50,257 words. So let only the 46 capitals compete, for both, and count how often the right one comes first. Now your lens gets 85% and the rival 93%. Most of the gap came from the rules, and W28 is about exactly that.
-
-What's left is this: a reader that knows nothing but the country's name does at least as well as yours. And when we remove the direction of the country's own unembedding vector from your lens's output, before the final normalization, its 85% falls to 39%. (That takes away a part of the capital, too, since the two are neighbours.) So *the* carries *Hungary*, and *Budapest* may only come along with it, as in W26.
+**One word later, a simpler reader does as well.** Take the lens's best word, whatever it is, and read that word's embedding instead of the state: 41%. If we help it with a list of the 46 countries to pick from, it gets 80%. (Let only the capitals compete, and it's 63% without the list and 93% with it, against your lens's 85%.) So *the* carries the country. Your 37% doesn't show that it carries the capital.
 
 **Where does the gain come from?** Mostly from later positions. If a push can change only the final state at its own position, the lens drops to 26% at the country and 15% one word later.
 
-**We made a choice for you.** We subtracted the average over the countries. Without that, the J-lens finds the capital for 0% of the countries one word later (median place 6,918). It reads how *Hungary* differs from other countries, not the state as a whole.
+**We made a choice for you.** If we don't subtract the average over the countries, the J-lens finds the capital for 0% of them one word later (median place 6,918).
 
-**Can it also forecast?** Replace one country's state with another's and compare the real change in the final states with two forecasts. The local one uses the slope at this very sentence, and the average one is yours. An error of 1 is what you'd get by forecasting no change at all.
-
-| How far we swap | Error, local | Error, average | Cosine, local | Cosine, average |
-|:--|--:|--:|--:|--:|
-| 1% of the swap | 0.01 | 0.88 | 1.00 | 0.56 |
-| 100% of the swap | 0.57 | 0.87 | 0.83 | 0.64 |
-
-The local slope is almost perfect for a tiny change and poor for a full swap. The average points roughly the right way and is far off in size at any distance. Use it to read, not to predict what an edit will do.
-
-**One limit.** The score depends on the texts we average over. Four other texts of the same length give 33%. Cut our own texts into pieces of six tokens, which leaves fewer later words to respond, and it falls to 15%. Compare two J-lenses only if they used texts of the same length.
+**One limit.** The score depends on how long the averaging texts are. Cut ours into pieces of six tokens, which leaves fewer later words to respond, and the 37% falls to 15%. What they say matters less: four other texts give 33%.
 
 </details>
 
@@ -241,6 +332,76 @@ The local slope is almost perfect for a tiny change and poor for a full swap. Th
 <details><summary>Help - what should I see?</summary>
 
 Your lens gets 11% at the country and 4% one word later. Its bar is now identical to the one above it. The last position has no later words, so there is nothing left to block, and the part that did most of the work is gone. Only four positions go into the average, instead of 192.
+
+</details>
+
+### Second exercise · Who knows the capital?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+SmolLM2 looks like a better place to test the lens. At the country itself, after 10 of its 30 blocks, the logit lens finds no capital, and the J-lens finds 90% of them. So did the first ten blocks look up *Budapest*?
+
+Somebody tests this by dropping those blocks. The lens gets nothing but the country's own word vector, the one that the model looks up before any block runs, and it finds 2% of the capitals. "So the name isn't enough," they write. "The state knew."
+
+**Before you read on:** could this control have succeeded? The lens is the average of blocks 11 to 30.
+
+You'll build a control that needs no lens. It compares the country's word vector directly with the vectors of all other words.
+
+**Your move.** Write `name_alone(words, countries, capitals)`. `words`, `[vocabulary, width]`, holds one vector for every word that the model knows. `countries` and `capitals`, `[country]`, hold token ids.
+
+Rank all words, the country's own included, by how well their direction agrees with the country's. How you do that is your decision, with two rules. As in the first exercise, what all the countries share shouldn't count: only the countries' vectors lose their average, and the words that you compare them with keep theirs. And no word should win because its vector is long. A capital's place is the number of words that score higher, so 0 is the best, and a tie doesn't count. Return two rows, `[2, country]`: the places of the capitals, and as a control the places of the *next* country's capital. (The last country takes the first one's.)
+
+**Make a prediction first:** W27's word embedding found 93% of the capitals in GPT-2. Without the lens, will SmolLM2's word vector find 90% of its 40 capitals like the state, 2% like the first control, or about half?
+
+<details><summary>Hint</summary>
+
+To rank words for one country, whose length matters: the country's vector or the word's?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w27b
+```
+
+**Look at the result.** The middle bar is their control and the last one is yours. What would you write back?
+
+<details><summary>Answer</summary>
+
+![Capitals found from the state with the lens, and from the name's vector with and without the lens](figures/W27b.png)
+
+**For most capitals, the name is enough.** With no lens and no block, the country's own vector finds 62% of SmolLM2's capitals. The words closest to *Hungary* are
+
+> Hungary, Hungarian, Budapest, Hung, Slovakia
+
+So *Budapest* lies near *Hungary* in SmolLM2's table of words, before the model has read anything. Look for the next country's capital instead, and you find none. If only the capitals compete, the right one always comes first.
+
+**So the 2% said little about the name.** Ask for something that a name's vector surely holds, the country's *own name*. From the state after ten blocks, the lens always has it in the top ten. From the name's vector, it does for only 8% of the countries. Blocks 11 to 30 never see a raw word vector, and their average hardly reads one. This control had little chance of working. (In GPT-2 it works, with 96%.) When a control fails, check that it could have succeeded.
+
+**One limit.** SmolLM2's state still gets 90%, not 62%. Part of that is our scoring: if all words lose their average too, the name's vector finds 80%. One block is also enough: after it, the lens finds 82% (in the longer run below). Whether that block or the next nine looked the capital up, we can't tell.
+
+**So where does the J-lens earn its place?** One word later, and in the top ten only in GPT-2. *the* has the same vector after every country, so there the name's vector can't find anything. (This run takes about 15 minutes and isn't in the notebook: `python -m research_track.blocks.B06.w27_models`.)
+
+| Capital in the top ten | GPT-2 | SmolLM2 | Qwen2.5 |
+|:--|--:|--:|--:|
+| At the country: the name's vector, no lens | 96% | 62% | 89% |
+| At the country: J-lens | 89% | 90% | 64% |
+| One word later: logit lens | 2% | 0% | 0% |
+| One word later: J-lens | 37% | 2% | 9% |
+
+Let only the capitals compete, and it's ahead in all three: the J-lens puts the right one first for 85%, 40% and 47% of the countries, the logit lens for 46%, 2% and 9%.
+
+</details>
+
+**Break it.** This version forgets the lengths and ranks the words by the plain dot product. Which model suffers?
+
+<details><summary>Help - what should I see?</summary>
+
+SmolLM2: without the lens it falls from 62% to 42%, and GPT-2 only from 96% to 93%. Some words have long vectors and score high for every country. *Hungary*'s best words now include *strugg*, *authent* and *fost*. (The end of the printout always uses our cosine, so it doesn't change.)
 
 </details>
 
@@ -307,7 +468,7 @@ predict which block norm becomes zero and which terms still come from the skip.
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
 We gave a reader the state of *the* in *In Hungary the* and asked for ten capitals. We tried nine layers, and here is the one where it does best for Hungary, after four blocks. Best capital first:
@@ -316,9 +477,9 @@ We gave a reader the state of *the* in *In Hungary the* and asked for ten capita
 
 *Budapest* is there, so this counts as a hit. The reader is a matrix of random numbers.
 
-New lenses arrive with a score, often **recall at 10**: how often the right word is among the ten best. The "plus" in the title is the [J++ lens](https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/paper-j-lens-jacobian-filtering-enables-more-faithful), a newer relative of W27's J-lens. We don't test it here. We test the scoring, because that decides what any such comparison means.
+New lenses arrive with a score, often **recall at 10**: how often the right word is among the ten best. The "plus" in the title is the J-lens's lead over the logit lens in W27, 37% against 2%. We test the scoring, because that decides what such a lead means, also for newer relatives like the [J++ lens](https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/paper-j-lens-jacobian-filtering-enables-more-faithful).
 
-Three readers get the same states, one for each of 46 countries: a random matrix (a new one for every layer), the logit lens and your J-lens. As in W27, we subtract the average state first. We read after 2, 3, … 10 blocks, so each reader has nine layers to try. Then we count in three ways.
+Three readers get the same states, one for each of 46 countries: a random matrix (a new one for every layer), the logit lens and the J-lens. As in W27, we subtract the average state first. We read after 2, 3, … 10 blocks, so each reader has nine layers to try. Then we count in three ways.
 
 1. All 50,257 tokens compete. We choose the layer that does best on half of the countries, score the other half there, and swap the halves.
 2. The same, but only the 46 capitals compete.
@@ -326,11 +487,11 @@ Three readers get the same states, one for each of 46 countries: a random matrix
 
 **Your move.** Write `recall(ranks, k, chosen_layer=None)`. `ranks` has shape `[layer, country]` and says how many words scored above the right capital, so the best rank is 0. If `chosen_layer` is a number, return the share of countries with a rank below `k` in that row. If it is `None`, count a country as soon as *any* layer has a rank below `k`. Return one number between 0 and 1.
 
-**Make a prediction first:** the random matrix scores 0% under the first rule. What will it score under the third?
+**Make a prediction first:** write down what the random matrix will score under each of the three rules. You can work out all three on paper, at least roughly.
 
 <details><summary>Hint</summary>
 
-Start with `ranks < k`. Row 0 is a real choice, so write `if chosen_layer is None` rather than `if chosen_layer`.
+First find out, for every layer and country, whether it's a hit. The two cases differ only in what you do with the layers after that. Careful: Python treats layer 0 like False.
 
 </details>
 
@@ -338,23 +499,19 @@ Start with `ranks < k`. Row 0 is a real choice, so write `if chosen_layer is Non
 python -m research_track.blocks.B06.w28
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+**Look at the result.** Which rule hides the difference between the real lenses, and why?
+
+<details><summary>Answer</summary>
 
 ![How often each reader finds the capital under three rules, and layer by layer](figures/W28.png)
 
-The random matrix scores 0% under the first rule, 23% under the second and 87% under the third. That's the average of 20 random matrices. The lowest gets 76% and the highest 96%, the dotted line in the figure. For the two lenses the solid line is a 95% interval over the countries. Nothing about the reader changed. Asked for any word at all after *In Hungary the*, the first of them says *tape, warm, overed, lucky*.
+The random matrix scores 0% under the first rule, 23% under the second and 87% under the third. That's the average of 20 random matrices. The lowest gets 76% and the highest 96%, the dotted line in the figure. Nothing about the reader changed.
 
-You could have worked this out in advance. If only 46 capitals compete and none is favoured, the chance of being in the top ten is 10/46, which is 22%. If the nine layers are independent tries, the chance that at least one works is 1 − (36/46)⁹ = 89%.
+You could have worked this out in advance. If only 46 capitals compete and none is favored, the chance of being in the top ten is 10/46, which is 22%. If the nine layers are independent tries, the chance that at least one works is 1 − (36/46)⁹ = 89%.
 
-**Generous rules also hide differences.** Under the third rule both real lenses score 100%, and noise is close behind. Under the first they score 85% and 89%, and noise is at 0%. The third rule isn't worthless, but it needs its own control. Use it to look for the capital of some *other* country: the random matrix still "finds" 88%, the logit lens only 43% and the J-lens 39%. Hiding the other words helps a real reader too. The share of countries where the logit lens puts the capital *first* rises from 4% to 89%.
+**Generous rules also hide differences.** Under the third rule both real lenses score 100%, and noise is close behind. Under the first they score 85% and 89%, and noise is at 0%.
 
-**So is the J-lens better?** That depends on the layer. After four blocks it's 41% against 7%, a gap of +35 points [+22, +48] on the same countries. After ten blocks it's 89% against 85%. When each reader uses the layer chosen on the other half, both pick ten blocks, and the gap is +4 points [0, +11]. Offer only blocks 2 to 8 to choose from, and it's 33% against 2%, a gap of +30 points [+17, +43]. (Brackets are 95% intervals over the countries.)
-
-W27 showed you only four blocks, and that is exactly where the J-lens leads by most. The result was real, but "the J-lens beats the logit lens" would have been too much to say. (The numbers there differ a little because we subtracted the average of all 46 countries. Here it comes from the other half.)
-
-**One limit.** The 89% assumes nine independent tries. It fits our random matrices because each layer gets its own. Reuse one matrix at every layer and its tries stop being independent: it gets 60%, somewhere between 48% and 74%. With a real lens it depends on how strict you are. When all words compete, letting each country pick its best layer takes the J-lens only from 89% to 91% for the top ten, but from 2% to 20% for the top one.
-
-Before you compare two lenses, fix the words that may compete, fix the layer without looking at the test items, and put a random matrix through the same rule. If you'd like to test a "plus" of your own, for example a J-lens that weights some texts more than others, add one with random weights beside it.
+**So is the J-lens better?** That depends on the layer. After four blocks it's 41% against 7%, a gap of +35 points [+22, +48]. That's the layer W27 showed you, and the J-lens leads by most there. (W27 averaged over all countries, so its numbers differ a little.) After ten blocks it's 89% against 85%. When each reader uses the layer chosen on the other half, both pick ten blocks, and the gap is +4 points [0, +11].
 
 </details>
 
@@ -362,7 +519,66 @@ Before you compare two lenses, fix the words that may compete, fix the layer wit
 
 <details><summary>Help - what should I see?</summary>
 
-The random matrix. Under the second rule it rises from 23% to 35%, although a layer picked on the other half should be worth nothing to it. The plot on the right shows the mistake as well: both lines go flat, because every layer now reports the best one.
+The random matrix. Under the second rule it rises from 23% to 35%, although a layer picked on the other half should be worth nothing to it. In the plot on the right, both lines go flat.
+
+</details>
+
+### Second exercise · How lucky is this lens?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 25 minutes on this exercise.
+> ```
+
+Somebody shows you SmolLM2's logit lens. They tried five depths in the first half of the model and let each of 40 countries use its best one, with only the capitals competing. The right capital is in the top ten for 82% of the countries, and it comes first for 15%. A random matrix with five tries would get 76% and 12%. Is this lens reading anything?
+
+The random matrix may be the wrong yardstick. It gets fresh numbers at every layer, so five layers are five new tries. If the layers of a real lens all said the same, they would be one try.
+
+So measure the luck of *this* lens, with 7.1's "which capital?" control. Exchange the capitals between the countries: Hungary's state is now asked for *Lima*, Peru's for *Oslo*. The lens, its layers and the rule stay as they are. Whatever it still scores is luck.
+
+**Your move.** Write `luck(ranks, rule, draws)`.
+
+- `ranks`, `[layer, state, capital]`: `ranks[l, i, j]` is the place of country `j`'s capital when the lens reads country `i`'s state at layer `l`. So country `i`'s own capital is at `[l, i, i]`.
+- `rule(places)` takes places of shape `[layer, country]` and returns a score between 0 and 1. It's the `recall` of the first exercise, with the best layer for each country.
+- `draws` is how many random exchanges to make.
+
+First score the right capitals. Then, for every draw, deal out the capitals at random. Use each one once. (By chance, a state may get its own.) What a state keeps from layer to layer is your decision: the lucky lens must get exactly as many real tries as yours. Return three things: the lens's score, the lucky scores as one tensor, and the share of lucky scores that are at least as high as the lens's.
+
+**Make a prediction first:** GPT-2's logit lens has nine layers. By luck, will it score like one try (22%), like two or three (39% to 52%), or like nine (89%)? And which of SmolLM2's two scores is more than luck: the 82%, the 15%, both or neither?
+
+<details><summary>Hint</summary>
+
+`torch.randperm(n)` puts the numbers 0 to n − 1 in a random order. Does one draw need one of these orders, or one for each layer? Which choice turns five layers into five new tries?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w28b
+```
+
+**Look at the result.** What would you write about the 82%, and what about the 15%?
+
+<details><summary>Answer</summary>
+
+![What each reader scores, and what it would score by luck](figures/W28b.png)
+
+**Like two or three.** GPT-2's logit lens scores 44% by luck, like 2.3 independent tries, although it has nine layers. The random matrix scores 88% by luck. For that reader the nine tries are real. (It's W13's rule in a new place. There, every form of a noun kept the noun's label. Here, every layer of a state keeps the state's capital.)
+
+**Report both scores, each with its luck.** With the capitals exchanged, SmolLM2's lens has the capital it's asked for in its top ten for 61% of the countries, and only 3 of 1,000 exchanges reach 82%. So the lens reads something. The 15% also beats the random matrix, but 18% of the exchanges do as well or better.
+
+Before reading, we subtract the average state of the *other* half of the countries. Which half is which could be luck, too. We split them in 100 ways. The top-ten score is above 95% of its lucky scores in 98 of them, the score for first place in only 14.
+
+**Every lens has its own luck.** With nine depths, SmolLM2's logit lens gets 75% by luck and its J-lens 54%. (That run takes about 22 minutes and isn't in the notebook: `python -m research_track.blocks.B06.w28_models`.)
+
+</details>
+
+**Break it.** This version shuffles each layer separately. Would you still believe SmolLM2's 82%?
+
+<details><summary>Help - what should I see?</summary>
+
+No, and you'd have thrown away a real finding. Its luck rises from 61% to 76%, and 22% of the exchanges reach the 82%. Every layer has become a new try. A random matrix as the yardstick makes the same mistake.
 
 </details>
 
@@ -435,7 +651,7 @@ better policy agreement guarantees better all-token truth.
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
 GPT-2 reads *Emma left the drink in the office.* We keep one vector, the state at the full stop after six blocks, and throw the sentence away. Then we ask three questions about it:
@@ -446,9 +662,9 @@ GPT-2 reads *Emma left the drink in the office.* We keep one vector, the state a
 >
 > It all happened in the
 
-A trained matrix carries the vector into the last word of each question, just before block 9, and GPT-2's last three blocks give the answer. We'll call this a **reader**. It is a small version of the activation oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md), a language model trained to answer questions about vectors. GPT-2 itself stays as it is. We train only the matrix and a bias, on 2,000 sentences like this one.
+A trained matrix carries the vector into the last word of each question, just before block 9, and GPT-2's last three blocks give the answer. We'll call this a **reader**. It's W26's Patchscope with a trained matrix in between, and a small version of the activation oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md). 7.3 measured how much an oracle loses on new sentence structures (it gets 59% of the animals and 56% of the cities right), but not what it goes by instead. GPT-2 itself stays as it is. We only train the matrix and a bias, on 2,000 such sentences.
 
-On new sentences the reader gets 94% of the people, 98% of the things and 99% of the places right. But what does it go by? A **swap test** can tell: change one word of the sentence, keep the rest, and see whether the answer changes. If the reader looks for the place, its answer to "where" should follow the place and nothing else.
+On new sentences the reader gets 94% of the people, 98% of the things and >99% of the places right. But what does it go by? A **swap test** can tell: change one word of the sentence and see whether the answer changes. The answer to "where" should follow the place and nothing else.
 
 **Your move.** Write `swap_test(ask, sentences, slot)`. It gives every sentence a new word in one slot and returns the share of answers that change, a number from 0 to 1.
 
@@ -458,13 +674,13 @@ On new sentences the reader gets 94% of the people, 98% of the things and 99% of
 
 Take each new word from another sentence in the list, one that has a different word in that slot. Keep the other three words as they are.
 
-We run your test on three kinds of sentences: *Emma left the drink in the office.*, like the training sentences, then *Emma left the drink.*, and *In the office, Emma left the drink.*
+We run your test on three kinds of sentences: *Emma left the drink in the office.*, *Emma left the drink.* and *In the office, Emma left the drink.*
 
-**Make a prediction first:** in the first kind, the answer follows the place, as it should. Now leave the place out: *Emma left the drink.* We ask "where", then swap only the drink for something else and ask again. How often does the answer change?
+**Make a prediction first:** there's no place in *Emma left the drink.* We ask "where", then swap only the drink for something else and ask again. How often does the answer change?
 
 <details><summary>Hint</summary>
 
-`{**sentence, slot: new}` copies a sentence with one new word. To find that word, start at the next sentence and go on, past the end of the list and around, until one has a different word in this slot.
+`{**sentence, slot: new}` copies a sentence with one new word. To find that word, start at the next sentence and go around the list until one has a different word in this slot.
 
 </details>
 
@@ -472,55 +688,134 @@ We run your test on three kinds of sentences: *Emma left the drink in the office
 python -m research_track.blocks.B06.w29
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+The readers of W29 and W30 come trained with this folder. To train them yourself, run `python -m research_track.blocks.B06.w29 --retrain` in a terminal (`w30` for W30). That takes about two minutes each. (Where the notebook calls `show_more`, add `--more` to the command.)
+
+**Look at the result.** The sentences in the last group name a place. Yet their bars look like those of the second group. What do these two groups have in common?
+
+<details><summary>Answer</summary>
 
 ![How often the answer to where changes after each swap](figures/W29.png)
 
-It changes for 199 of 200 sentences. For 53% of them the reader names the thing itself, and for another 40% it names a place that nobody mentioned.
+Both end with the thing, and the answer follows the thing. Another thing changes it for 200 of 200 sentences without a place, and for 93% of those with the place in front.
 
-Here is what it says for one sentence, arranged in different ways:
+With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers, but the reader names the new place after only 5% of all swaps.
 
 | Sentence behind the vector | X = drink | X = key | X = sword |
 |:--|:--|:--|:--|
 | *Emma left the X in the office.* | office | office | office |
-| *Emma left the X in the office today.* | cafe | office | suit |
-| *Emma left the X in the office by accident.* | hospital | hospital | suit |
-| *Emma left the X.* | drink | key | kingdom |
-| *In the office, Emma left the X.* | drink | key | temple |
-
-What did it learn, then? In every training sentence the place was also the last word before the full stop. Two changes pull these apart. In *In the office, Emma left the drink.* the place comes first. The reader names it for only 6% of these sentences, and another thing still changes the answer 94% of the time. We can also put a word or two after the place:
-
-| Sentences that end in | Right place |
-|:--|--:|
-| *in the office.* | 99% |
-| *in the office again.* | 38% |
-| *in the office too.* | 28% |
-| *in the office today.* | 24% |
-| *in the office by accident.* | 4% |
-
-The place is still there, and with *again*, *too* and *today* it's still the last noun. So the reader learned something closer to "whatever stands just before the full stop". For sentences like *Emma left the drink by accident.*, its most common answer is *hospital*, 122 times out of 200.
-
-The vector isn't to blame. We trained a **linear probe**, one matrix that goes straight from the vector to a list of places, on 1,000 sentences with the place first. It finds the place in 199 of 200 new ones. The information is there, and the reader never learned to look for it.
-
-**What a swap can show.** The first group of bars looks perfect: another place always changes the answer, and almost nothing else does. But that's only for sentences like the training ones. Include other word orders, and sentences that don't hold the answer.
-
-**Check the denominator.** Did the answer change? We count all 200 sentences. Did it name the new place? The worked solution checks 198 swaps in each word order. Two swaps recreate sentences already on the test list. The code counts only swapped sentences absent from the original list, so it skips both. Your count can differ if you choose other swaps.
-
-**What doesn't matter.** Leading questions don't pull the answer: put *Everyone says it was the kitchen.* in front, and "where" stays right. Three checks fail as they should: GPT-2 with the question alone says *early*, and neither the first word's vector nor the full stop's vector without the matrix gives a single right place.
-
-[7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md) shows an oracle inventing answers about names it never saw. Here every word is familiar, and only the sentence around it is new.
-
-**One limit.** Our reader trained on a single sentence pattern, so a shortcut was easy to find. To go further, add sentences with the place first to `trained` and see which failures go away.
+| *Emma left the X.* | drink | key | tower |
+| *In the office, Emma left the X.* | drink | key | mind |
 
 </details>
 
-**Break it.** The next sentence usually has another thing anyway. So this version swaps nothing, and compares each answer with the next sentence's answer. What would it tell you about the first kind of sentence?
+**Is it enough if the place comes after the thing?** In *Emma left the drink in the office today.*, it still does. How often will the reader name it? Guess, then run this. In the second line, try a word or two of your own after the place.
+
+```python
+show_more(w29)
+w29.try_sentences("Emma left the drink in the office today.")
+```
+
+<details><summary>Answer</summary>
+
+**No.** With *today*, the reader names the place for 28% of the sentences, with *by accident* for 6%. After *Emma left the drink in the office by accident.*, it says *hospital*.
+
+The vector isn't to blame. We trained a **linear probe**, one matrix that goes straight from the vector to a list of places, on 1,000 sentences with the place in front. It finds the place in 200 of 200 new ones. The reader never saw this word order, so it never learned to look there.
+
+</details>
+
+**Break it.** The next sentence usually has another thing anyway. So this version swaps nothing and compares each answer with the next one. What would it tell you about the first kind of sentence?
 
 <details><summary>Help - what should I see?</summary>
 
-That the answer to "where" follows everything. It changes 94% of the time for "another thing" and 98% for "another person", instead of 1% and 1%. But the next sentence has another place too. When several words change at once, you can't tell which one mattered.
+The answer to "where" seems to follow everything. It changes 95% of the time for "another thing" and 98% for "another person", instead of 1% and <1%. But the next sentence has another place, too. When several words change at once, you can't tell which one mattered.
 
-The opposite slip is easy to make as well: take the next sentence's word without checking that it's different. Then some sentences keep their word, and the rates come out too low.
+</details>
+
+### Second exercise · Does the reader name the wrong place, or is it lost?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Why does the reader rarely say *office* after *In the office, Emma left the drink.*? Two explanations are left:
+
+- **It goes by the spot.** It names whatever place stands right before the full stop.
+- **It's lost.** After any new kind of sentence, it says all sorts of words.
+
+A second place in that spot can tell: *In the office, Emma talked about the garden.* It happened in the office. The garden is only mentioned.
+
+**Your move.** Write `two_places(ask, sentences, given)`. For two templates, it returns how often the reader names the true place, the other place and neither.
+
+- `sentences` is a list of dictionaries, such as `{"person": "Emma", "verb": "talked about", "place": "office", "other": "garden"}`. It happened in the `place`.
+- `given` is the first template, `" In the {place}, {person} {verb} the {other}."` Templates start with a space.
+- `ask(template, sentences)` fills in the template and returns the reader's answers to "where", one word per sentence.
+
+Even if the garden wins, two rivals remain. The reader may prefer some places, so ask about every sentence twice, the second time with its two places exchanged. Or it may name what Emma talked about, wherever that stands. **The second template is your decision:** with the same words, it must tell that rival from the spot.
+
+Return `{"given": shares, "own": shares}`, with `shares` such as `{"true": 0.2, "other": 0.5, "neither": 0.3}`.
+
+**Make a prediction first:** what will the reader say most often after *In the office, Emma talked about the garden.*: the office, the garden, or neither? And after *In the office, Emma talked about the garden today.*?
+
+<details><summary>Hint</summary>
+
+If the reader goes by the spot, which place must stand before the full stop for it to be right?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w29b
+```
+
+**Look at the result.** Start with the first reader, the one you know. Which of the two explanations fits its bars?
+
+<details><summary>Answer</summary>
+
+![Which of the two places each reader names](figures/W29b.png)
+
+**It names the place right before the full stop, not the one where it happened.** That's the garden, for 74% [69, 79] of the sentences. But the garden is also what Emma talked about. Our second template tells the two apart: *Emma talked about the garden in the office.* Now the office stands in the spot, and the reader names it for 78%, the garden for only 7%. (Copying the last word would score 0% and 100%. Other templates are fair, too, if they move the garden away from the full stop.)
+
+Put *today* into that spot, and only 18% still name the garden. 80% name neither place. So the second explanation holds, too: without a place in its spot, this reader is lost.
+
+</details>
+
+**Can more training repair it?** The two other readers got as many sentences and steps. For the second one, half of the sentences have their place in front, and with a single place there it's now right for 76% instead of 7%. The third one also trained on sentences like *In the office, Emma talked about the garden.* Which of the two learned where things happen?
+
+<details><summary>Answer</summary>
+
+**Neither did.** The second reader names the garden more often. With verbs it knows, such as *left*, the garden leads, too.
+
+The third reader names the office for 54% of the sentences like those it trained on. With verbs it knows from other sentences, such as *left*, it names the garden more often again. **It learned the sentence, not the idea.**
+
+</details>
+
+**Is the office missing from the vector, then?** We gave a linear probe the 2,000 sentences that the third reader learned from. Then we asked it about the same new sentences. Guess first.
+
+```python
+show_more(w29b)
+```
+
+<details><summary>Answer</summary>
+
+**No. The vector had it, and the reader missed it.** With *talked about*, the probe finds the place where it happened in 240 of 240 sentences. With known verbs, such as *left*, it's 85% [80, 88], and the reader gets 28%. (We chose the probe's one setting on its training sentences, not on these.)
+
+</details>
+
+**Would the reader of a newer model go by the same spot?** We trained all three on SmolLM2 and Qwen2.5, at the same share of their depth. (This run takes about four minutes on a GPU and isn't in the notebook: `python -m research_track.blocks.B06.w29_models`.)
+
+<details><summary>Answer</summary>
+
+| Names the office / the garden / neither (%) | GPT-2 | SmolLM2 | Qwen2.5 |
+|:--|--:|--:|--:|
+| First reader, known verbs | 2 / 85 / 12 | 10 / 50 / 40 | 3 / 28 / 68 |
+| Second reader, known verbs | 27 / 58 / 15 | 39 / 33 / 28 | 40 / 22 / 38 |
+| Third reader, known verbs | 28 / 44 / 29 | 39 / 28 / 32 | 29 / 17 / 54 |
+| Third reader, *talked about* | 54 / 18 / 28 | 59 / 11 / 30 | 84 / 6 / 10 |
+| Probe on its sentences, known verbs | 85 / 15 / <1 | 82 / 18 / <1 | 70 / 16 / 15 |
+
+**Yes, if it names one of the two places at all.** With more training, the newer models' readers no longer prefer the garden. But in all three, the third reader learned the sentence, not the idea, and misses what the probe finds. (A second seed moves these numbers by up to 12 points.)
 
 </details>
 
@@ -579,18 +874,20 @@ choose the one whose queried number is closest to the receiver's number.
 Keep the other numeral and badge fixed. Predict how the new donor choice
 affects the target readout and off-target movement, then try it on validation.
 
-## W30 · How much does the reader invent?
+## W30 · Can the reader say *unknown*?
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
+> Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-W29's reader always had an answer. Now it may say *unknown*. Four in ten of its training sentences leave a fact out, and *unknown* is then the right answer. It learns this well: for every new sentence like *Emma left the drink.*, it answers "where" with *unknown*.
+W29's reader always had an answer. Now it may say *unknown*. 7.3 left this as a bonus question: does *unknown*, learned for one kind of gap, carry over to another?
 
-We add a second safety net, called **selective prediction**: pass an answer on only if the reader is confident enough. We'd like at most 10% of those answers to be wrong. To make that a real test, we choose the threshold on 1,920 sentences that end in four ways: nothing extra, *again*, *too* and *today*. The reader trained on the first kind only.
+Four in ten of the reader's training sentences leave a fact out, and *unknown* is then the right answer. The reader learns this well: for every new sentence like *Emma left the drink.*, it answers "where" with *unknown*.
+
+We add a second safety net, called **selective prediction**: pass an answer on only if the reader is confident enough. We'd like at most 10% of those answers to be wrong. We choose the threshold on 1,920 sentences that end in four ways: nothing extra, *again*, *too* and *today*. The reader trained on the first kind only.
 
 **Your move.** Write `choose_threshold(confidence, correct, answered, risk)`. The first three have shape `[sentence]`.
 
@@ -601,7 +898,9 @@ We add a second safety net, called **selective prediction**: pass an answer on o
 
 An answer is *given* if `answered` is true and its confidence is at least the threshold. Try the confidence of each given answer as the threshold, and return the lowest one that keeps the promise: at most `risk` of the given answers are wrong. If none does, return `float("inf")`.
 
-**Make a prediction first:** we freeze the threshold and add two words: *Emma left the drink by accident.* There's still no place in it. How often does the reader still say *unknown*?
+**Make a prediction first:** we freeze the threshold and add two words: *Emma left the drink by accident.* There's still no place in it. How often does the reader say *unknown*: almost always, almost never, or about half the time?
+
+**Could the reader just be counting?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens, like *Emma left the drink.* It's right for all 2,000 training sentences. Write down a sentence that would tell the two apart.
 
 <details><summary>Hint</summary>
 
@@ -613,38 +912,41 @@ Don't stop at the first threshold that fails. A strict one can break the promise
 python -m research_track.blocks.B06.w30
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+**Look at the result.** We chose the threshold on sentences like those in the figure's first two rows. Add up their two counts on the right. Did the threshold keep its promise of 10%?
+
+<details><summary>Answer</summary>
 
 ![How often the reader says unknown, and how many of its confident answers are wrong](figures/W30.png)
 
-Never. For 83% of these sentences without a place it says *hospital*. W29's reader did that too, before anyone taught it to say *unknown*. The other four new endings, such as *in the rain*, never get an *unknown* either.
+Not quite. Together, 25 of 170 answers are wrong, 15% [9, 21]. Your function returns the loosest threshold that passes: on the sentences you chose it with, 31 of 314 given answers were wrong. That leaves no room. (Choose for 5%, and 8 of 131 are wrong.)
 
-**What the threshold lets through.** We test each ending on 240 sentences, and half of them do name a place. With *by accident*, 62 answers pass the threshold and all of them are wrong. The threshold stops hesitant inventions, but not confident ones.
+The parts are the bigger problem. 114 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 25 of 56 are wrong. Even if a promise holds for a pool, it says nothing about the parts.
 
-And the promise? On new sentences with the first four endings, 12% of 140 answers are wrong [6, 19], and 9% for the second reader. (Four versions of one sentence aren't four independent tries, so for this interval we draw whole sentences with all their endings.) That looks like the promise, but 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. The second reader hides the same thing: no mistake in 95 plain answers, and 10 of 15 wrong after those three endings. One extra word was enough, and the sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
+</details>
 
-**Check the interval.** The 960 test sentences come from 240 base sentences. We draw 240 with replacement, keeping their endings together and the threshold fixed. We repeat this 4,000 times and take the middle 95% of the rates. We skip draws with no answers when measuring how often an answer is wrong. A rule that gives the same rate on every draw has a zero-width interval here.
+**And after *by accident*?** Compare the figure's third row with your prediction. Why doesn't the threshold help?
 
-**Which cue does the reader use?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens. It's right for all 2,000 training sentences, and it also drops from 100% to 0% when you add *by accident*. So is the reader just counting? Before you read on, think of a sentence that would tell. We moved the extra words to the front:
+<details><summary>Answer</summary>
+
+The reader never says *unknown*. For 79% of these sentences without a place it says *hospital*. All 74 answers above the threshold are wrong, although half of our test sentences do name a place. The threshold stops hesitant inventions, but not confident ones.
+
+</details>
+
+**So, is the reader just counting?** The diamonds in the figure show the rule. It also drops from 100% to 0% when you add *by accident*. Which row tells the two apart?
+
+<details><summary>Answer</summary>
 
 | Sentence | Tokens | Rule says *unknown* | Reader says *unknown* |
 |:--|--:|:--|--:|
 | *Emma left the drink.* | 5 | yes | 100% |
 | *Emma left the drink by accident.* | 7 | no | 0% |
-| *By accident, Emma left the drink.* | 8 | no | 93% |
-| *Emma visited the office.* | 5 | yes | <1% |
+| *By accident, Emma left the drink.* | 8 | no | 94% |
+| *Emma visited the office.* | 5 | yes | 0% |
+| *Emma left the drink and the lamp.* | 8 | no | 2% |
 
-The sentence got longer, and the reader is back to *unknown*. The other four openings give 58% to 98%. For sentences like the last row, it names the right place in 119 of 120. So it isn't just counting. Like W29's reader, it mostly goes by what stands right before the full stop. After a thing it says *unknown*, and after a place it names the place. After other words it often guesses a place that goes with them: *school* for *for her sister* (92%), *forest* for *in the rain* (57%).
+The third and fourth rows of this table do, and the reader isn't counting. But it doesn't look for a place, either: in the last row, it answers *lamp*.
 
-That isn't the whole story. *Emma never really left the drink.* also ends with the thing, but sentences like it get *unknown* only 27% of the time. Sentences like *Emma fell by accident.* or *Emma won by accident.* have five tokens and no place, and there our two readers disagree: 13% and 87%. We can rule out plain counting, but we can't name one exact rule.
-
-The vector does show that the place is missing. A linear probe trained on sentences with *by accident* notices it 100% of the time. One trained on plain sentences notices it 0% of the time.
-
-**Does more varied training fix it?** Partly. We added *again*, *on Monday*, *last week* or *for a friend* to half of the training sentences with a verb. The new reader says *unknown* 98% of the time for *today* and 78% for *for her sister*, though it trained on neither. It's still 36% for *by accident* and 0% for *in the rain*. Its threshold is also lower, so *in the rain* now gets 149 answers through instead of 7. Of those, 85% are wrong. Each reader has its own threshold. We haven't compared their error rates at the same number of answers.
-
-The oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md) couldn't say "I don't know" at all. This one can, but only when the sentence ends the way it expects.
-
-**One limit.** This is one family of short sentences and one kind of reader. Other words will move the numbers.
+The vector does show the difference. Take two equally long sentences: *Emma left the drink and the lamp by accident.* and *Emma left the drink in the office by accident.* A linear probe picks the one without a place in 87% of such pairs, the reader's own probability of *unknown* in 62%, and a coin flip in 50%. (With *with the lamp* instead, it's 68% against 61%.)
 
 </details>
 
@@ -652,27 +954,151 @@ The oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/
 
 <details><summary>Help - what should I see?</summary>
 
-The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 17% of the given answers are now wrong [11, 24]. With *by accident*, 112 wrong answers get through instead of 62.
+The threshold drops from 0.909 to 0.840, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 23% of the given answers are now wrong [17, 30]. After *by accident*, 112 wrong answers get through instead of 74.
 
 </details>
 
-### Looking back
+### Second exercise · A better reader, or only a bolder one?
 
-<details><summary>All five weeks in one table (open it after W30)</summary>
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
 
-Five readers looked good, and each time something cheaper explained part of it.
+The reader's training sentences are too much alike. So we add *again*, *on Monday*, *last week* or *for a friend* to half of those with a verb, and train a new reader. Your function chooses its threshold on the same sentences as before.
 
-| Week | It looked as if | What else explains it | What gave it away |
+Then we test both on 240 sentences that end in *in the rain*, which neither has seen. Half of them name a place. The old reader gets 16 answers past its threshold, and only 6 of them are wrong. The new one gets 144 past, and 84% of those are wrong. Is it only bolder, or did it get worse? To find out, let both give the same number of answers.
+
+**Your move.** Write `wrong_in_top(confidence, correct, answered, counts)`. It returns how many of each reader's surest answers are wrong.
+
+- `confidence`, `correct` and `answered` mean the same as in the first exercise, now with shape `[reader, sentence]`. The old reader comes first, and both saw the same sentences. Remember that *unknown* isn't an answer.
+- `counts` is a list of numbers of answers, such as `[24, 60, 120]`.
+
+For each number in `counts`, take that many of the reader's surest answers. What share of them is wrong? **The control is your decision:** the share that would be wrong at this count if the reader's confidence said nothing about which of its answers are right. Return both in the shape `[reader, 2, count]`, the control second. If a reader has fewer answers than that, put `nan` in both places.
+
+**Make a prediction first:** both readers give their 24 surest answers. Is the new one wrong less often after *today*? After *in the rain*?
+
+<details><summary>Hint</summary>
+
+Drop a reader's *unknown*s before you sort. For the control: if confidence said nothing, would the surest 24 differ from any other 24?
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w30b
+```
+
+**Look at the result.** After *today*, compare each solid line with the dotted line of the same color. What does the gap between them say about a reader's confidence?
+
+<details><summary>Answer</summary>
+
+![Wrong answers among each reader's surest answers, after three endings](figures/W30b.png)
+
+It shows what the confidence is worth. If it said nothing, the surest 24 answers would be like any other 24. So our control is the share of wrong answers among all that the reader gives. (The average of many random picks comes close.) Of the new reader's 24 surest answers, 8% are wrong, against 46%. For the old one, it's 67% against 89%, so even its surest answers are mostly wrong. (Two of the orange lines stop early. To the remaining sentences, the new reader says *unknown*.)
+
+</details>
+
+**Is the new reader better, or only bolder?** Now compare the two solid lines for each ending.
+
+<details><summary>Answer</summary>
+
+| Wrong in top 24, after … | Old reader | New reader | Difference in points |
+|:--|--:|--:|--:|
+| *today* | 67% | 8% | −58 [−75, −38] |
+| *in the morning* | 67% | 21% | −46 [−62, −21] |
+| *for her sister* | 96% | 54% | −42 [−62, −21] |
+| *by accident* | 100% | 67% | −33 [−54, −12] |
+| *in the rain* | 58% | 50% | −8 [−21, +8] |
+
+**After four of these endings, it's better.** It makes fewer mistakes with the same number of answers. (*In the morning* and *for her sister* resemble two endings from its training.)
+
+**After *in the rain*, it's bolder, and at most a little better.** It never says *unknown* there. With 24 or 60 answers each, we can't tell which one is ahead (with 60, the difference is +5 [−2, +10] points). The lines start far apart, but that's only 2 mistakes against 5 in 12 answers. If both answer all 240 questions, the new one gets 32 right and the old one 22.
+
+</details>
+
+**Could a better threshold have saved the old reader after *by accident*?** You have a function that can tell. We gave it the test sentences themselves.
+
+```python
+show_more(w30b)
+```
+
+<details><summary>Answer</summary>
+
+No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. Even here, `choose_threshold` returns infinity. Whatever threshold you try, at least 98% of the given answers are wrong. Only silence keeps the promise.
+
+</details>
+
+**Would newer models learn to say *unknown* after *in the rain*?** We trained both readers on SmolLM2 and Qwen2.5. (This run takes about five minutes on a GPU and isn't in the notebook: `python -m research_track.blocks.B06.w30_models`.)
+
+<details><summary>Answer</summary>
+
+| Old reader → new reader | GPT-2 | SmolLM2 | Qwen2.5 |
+|:--|--:|--:|--:|
+| *by accident*: *unknown* when no place is named | 0% → 32% | 10% → 98% | <1% → 89% |
+| *by accident*: wrong in top 60 | 100% → 78% | 43% → 23% | 85% → 63% |
+| *in the rain*: *unknown* when no place is named | 0% → 0% | 0% → <1% | 0% → 0% |
+| *in the rain*: wrong in top 60 | 73% → 78% | 87% → 83% | 85% → 75% |
+
+**No.** After *in the rain*, every new reader still says *unknown* for at most 3 of the 120 sentences without a place. With two seeds per model, none of the six is clearly better in its top 60.
+
+</details>
+
+### Looking back · Which experiment carries the claim?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise. There's no code.
+> ```
+
+Here is one claim from each week. Four of them say what we measured, and one says more than that.
+
+| Week | Claim |
+|:--|:--|
+| W26 | For most of SmolLM2's capitals, the state and the question don't have to meet. |
+| W27 | SmolLM2's state after ten blocks doesn't hold the capital. |
+| W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten when only capitals compete. That's more than luck. |
+| W29 | GPT-2's reader names the place right before the full stop, not the one where it happened. |
+| W30 | After *by accident*, no threshold could have saved the answers of GPT-2's old reader. |
+
+| Experiment | Rival |
+|:--|:--|
+| **a.** Two places in one sentence, in both orders | **1.** One of the two lists has the answer by itself |
+| **b.** Every threshold, tried on the test sentences themselves | **2.** With several layers to try, something always hits |
+| **c.** The country's own word vector, with no block and no lens | **3.** The reader is lost after a new kind of sentence |
+| **d.** Two added word lists, against a stranger's list | **4.** The state holds it, too |
+| **e.** The capitals exchanged between the countries | **5.** We only chose a bad threshold |
+
+**Your move.** For each claim, pick the experiment behind it and its strongest rival. Write down one result that would have made you drop the claim. Then find the claim that says too much, and rewrite it so that its experiment carries it.
+
+<details><summary>Answer</summary>
+
+| Week | Experiment | Rival | You'd drop the claim if … |
 |:--|:--|:--|:--|
-| W26 | the state held *Havana* | *Cuba* is close to *Havana* before any block runs | two word lists that never meet |
-| W27 | the lens found the capital | the state carries the country, and its name brings the capital along | a rival that knows only the country's name |
-| W28 | the lens scored 87% | nine tries among 46 names | random numbers under the same rule |
-| W29 | the reader found the place | it names what stands before the full stop | swapping another word |
-| W30 | the promise was kept | easy sentences hid the mistakes | counting each kind of sentence by itself |
+| W26 | d | 1 | the sum did as well with a stranger's list |
+| W27 | c | 4 | – |
+| W28 | e | 2 | many of the 1,000 exchanges got 33 capitals or more (3 did) |
+| W29 | a | 3 | the reader mostly named neither place, as in Qwen2.5 |
+| W30 | b | 5 | some threshold left at most 10% of the given answers wrong |
 
-None of this shows that readers are useless. In W29 and W30 a plain probe found the missing fact in the same vector. It shows what to run before you believe one.
+**W27 says too much.** *Budapest* already lies near *Hungary* in the table of words. That takes away our evidence that the state held the capital. It doesn't show that the state lacked it. No result of this experiment could rule out the fourth rival. What it does carry: "For most countries, the name's own vector finds the capital, so a hit there doesn't show that the state held it." You'd drop *that* if the vector found only a few.
+
+When a good score falls, it's tempting to claim the opposite. Usually you know less than before, not something else.
+
+None of this makes readers useless. In W29 and W30, a plain probe found in the same vector what the reader missed. Run one before you believe a reader, and test both on a new kind of sentence.
 
 </details>
+
+**Now one of your own.** Take an hour for it, on another day if you like. In W01 we asked you to note the control you'd run next. Pick one that you never ran, from any week.
+
+1. Which claim does it test, and what is the strongest rival?
+2. Find a case where the two disagree: another sentence, word or layer. Write down what each of them predicts, and which result would leave you undecided.
+3. Run it. Several weeks have a function for your own words, such as `w29.try_sentences` here or `w24b.try_sentence` in B05.
+
+Which sentence in your old note would you take back now?
 
 ### Bonus · The same question in the badge model
 
