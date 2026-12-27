@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 
 import streamlit as st
 
+from infrastructure.extension import route as study_route
 from research_track.activities import MATH_STUDIOS, activities
 from research_track.course import (
     REVIEW_LABELS,
@@ -224,8 +225,14 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
             return "?" + urlencode(params) + (f"#{parts.fragment}" if parts.fragment else "")
         if name == "README.md":
             return f"?week={week}"
-    if section := re.search(r"_\[(\d+\.\d+)\]_", dest.name):
-        return f"?section={section[1]}&part=1"
+    if dest.parent.name == "pages" and dest.suffix == ".md":
+        route = study_route.load_cached()
+        for number, page in route.pages.items():
+            if page == dest:
+                stop = route.stop_for(number)
+                if stop.kind == "original":
+                    return route.original_url(stop)
+                return f"?section={number}&part=1"
     return None
 
 

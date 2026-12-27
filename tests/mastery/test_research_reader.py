@@ -69,6 +69,14 @@ def test_learner_comparison_is_local_and_has_a_worked_reveal(week):
     assert all(f"## {w} " not in text for w in WEEKS if w != week)
 
 
+def test_research_links_use_the_study_route_for_original_and_extension_lessons():
+    text = body(app(week="W21", guide="block"))
+    course = "https://learn.arena.education/chapter1_transformer_interp"
+    assert f"[1.2]({course}/02_intro_mech_interp/)" in text
+    assert f"[1.4.1]({course}/21_ioi/)" in text
+    assert "[8.1](?section=8.1&part=1)" in body(app(week="W51", guide="block"))
+
+
 def test_course_discovery_does_not_replace_lesson_routes():
     assert 'href="?week=W01"' in body(app())
     at = app(section="0.6", part="8")
