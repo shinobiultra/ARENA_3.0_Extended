@@ -21,12 +21,25 @@ def checks() -> dict[str, dict[str, str]]:
 
 
 def source_prompt(course: Course, week: str) -> str:
-    ref = course.weeks[week]["focus"]
-    paper = course.readings[ref]
+    row = course.weeks[week]
+    task = checks()[week]["task"]
+    focus = row["focus"]
+    named = set(re.findall(r"\b[AGLX][1-9]\d*\b", task))
+    refs = [focus, *(key for key in row["assignments"] if key != focus and key in named)]
+    # A paper can carry two assignments, even with index.html on only one of its URLs.
+    papers: dict[str, list[str]] = {}
+    for ref in refs:
+        url = course.readings[ref]["url"]
+        papers.setdefault(url.removesuffix("/index.html").rstrip("/"), []).append(ref)
+
+    links = []
+    for group in papers.values():
+        reading = course.readings[group[0]]
+        label = "Weekly focus" if focus in group else "For this case"
+        links.append(f"- {label} · {' and '.join(group)} · [{reading['title']}]({reading['url']})")
     return (
-        f"**{ref} · [{paper['title']}]({paper['url']})**\n\n"
-        f"{checks()[week]['task']}\n\n"
-        "After solving the teaching example, name the closest measurement in the source. "
+        "\n".join(links) + f"\n\n{task}\n\n"
+        "After solving the teaching example, name the closest measurement in the source you used. "
         "Which assumption would you have to check before applying your answer there?"
     )
 

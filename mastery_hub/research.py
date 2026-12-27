@@ -12,7 +12,6 @@ import streamlit as st
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
-    SCIDEF_TIMING,
     STAGES,
     WEEKS,
     Course,
@@ -581,7 +580,7 @@ def extras(course: Course, week: str) -> None:
             )
         )
     ideas = course.weeks[week].get("ideas", [])
-    papers = course.papers(week)
+    papers = course.paper_prompts(week)
     if ideas or papers or course.seconds(week, history=True):
         with st.expander("Optional variations and readings"):
             st.markdown(
@@ -593,11 +592,9 @@ def extras(course: Course, week: str) -> None:
                 else:
                     nav(link(idea["title"], week=week, guide=IDEAS[idea["id"][0]]))
                     st.caption(idea["location"])
-            for p, stage in papers:
-                st.markdown(f"**{stage.title()} · [{p['title']}]({p['url']})**  \n{p[stage]}")
-                if p["id"] == "P01":
-                    st.caption(SCIDEF_TIMING)
-                else:
+            for code, prompt in papers:
+                st.markdown(prompt)
+                if code != "P01":
                     nav(link("Compare with the published review", week=week, guide="reviews"))
             for stage in STAGES:
                 for code in course.returns(week, stage, history=True):

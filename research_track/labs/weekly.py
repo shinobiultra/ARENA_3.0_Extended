@@ -14,7 +14,6 @@ import nbformat as nbf
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
-    SCIDEF_TIMING,
     WEEKS,
     Course,
     block_for,
@@ -93,15 +92,10 @@ def review_notes(course: Course, week: str) -> str:
                 + "\n".join(checks)
                 + "\n\n</details>"
             )
-    papers = course.papers(week)
+    papers = course.paper_prompts(week)
     if papers:
         parts.append("### Optional papers · only revisit papers you read")
-        for paper, stage in papers:
-            parts.append(
-                f"**{stage.title()} · [{paper['title']}]({paper['url']})**  \n{paper[stage]}"
-            )
-            if paper["id"] == "P01":
-                parts.append(SCIDEF_TIMING)
+        parts.extend(prompt for _, prompt in papers)
     if ideas := course.weeks[week].get("ideas"):
         parts.append(
             "### Optional directions\n\nOne can replace your weekly write-up. For a third "
