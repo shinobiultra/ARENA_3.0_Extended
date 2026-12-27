@@ -48,13 +48,11 @@ SINGULARS = {"potatoes": "potato", "tomatoes": "tomato"}
 
 
 def what_helps(search: Callable, sample: Callable, scores: Tensor) -> list:
-    """You search with 20 labels from topic 0, and the feature fails on topic 2. What was missing: more
-    labels, another scene, or other key words? Build one set of labels for each, and change one
-    thing at a time. Then build a set that changes both at once. Every search sees 20 labels in
-    total, and only "more" sees 100. Topic 1 can lend its scene or its key words, and topic 2 is only
-    for the test. Return six scores: for the 20 labels, for more labels, for another scene, for other
-    key words, for both, and for the best feature. The best feature has the highest average score
-    over the three topics. For this one, return that average.
+    """Return six scores. First search with 20 labels from topic 0, then with 100 from topic 0.
+    For the next three searches, keep ten labels from topic 0 and replace ten, borrowing the
+    scene, the words, or both from topic 1. In all five searches keep topic 2 for testing
+    and return the score on it. For the sixth score use all three topics to choose one feature
+    and one sign that maximize the average over the three topics. Return that average.
 
     `sample(scene, words, count)` returns labeled sentences with the scene of one topic and the key
     words of another (or the same), half of them with the property. `search(*samples)` finds a
@@ -201,13 +199,13 @@ def without_the_carriers(table: dict[str, Tensor]) -> dict:
 
 
 def key_words() -> Tensor:
-    """The key word of each of W19's own sentences, for our eight properties."""
+    """The distinguishing template fragment of each W19 sentence for our eight properties."""
     return w19.key_words()[[w19.NAMES.index(name) for name in crossed.NAMES]]
 
 
 def meaningless(words: Tensor, generator: torch.Generator) -> Tensor:
-    """Labels for `[topic, sentence]` that mean nothing. In each topic, half of the key words get
-    True, and all sentences with the same word get the same label."""
+    """Labels for `[topic, sentence]` that mean nothing. In each topic, half the template fragments
+    get True. Sentences with the same fragment share their label."""
     return torch.stack([w19.invented(row, generator) for row in words])
 
 
@@ -396,7 +394,7 @@ def summary(result: dict) -> str:
     for name, row in {
         f"{several}, {ALIKE}": result[several],
         "the best on two topics, all labels": result["best on two topics, tested on the third"],
-        "the best for labels that mean nothing": result["best for meaningless labels"],
+        "all topics, invented labels per fragment": result["best for meaningless labels"],
     }.items():
         lines.append(f"  {name:<46}{w19.show(row):>18}")
     longer = core.saved("W19_models")

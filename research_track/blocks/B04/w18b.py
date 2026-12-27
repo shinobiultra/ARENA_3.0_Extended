@@ -41,10 +41,11 @@ def rebuild(ours: Tensor, parts: Tensor, fit) -> list:
     part, with two, with three and with four. For each number, try every group of that many parts,
     and keep the group with the smallest squared error. Its score is the share of variance that it
     explains on the second half of the words: 1 minus the squared error over the squared distance of
-    `ours` from its average there. A useless part must not raise a score, so decide which words may
-    choose the group and its weights. Return the four scores. `ours` is `[word]`, the strength of
-    our feature on every word, and `parts` is `[word, 4]`, the strengths of four features of the
-    other run. `fit(some, target)` takes `[word, part]` and `[word]` and returns the best weights,
+    `ours` from its average there. Decide which words may choose the group and its weights.
+    Break ties in a fixed order using only those same words. Return the four scores.
+    `ours` is `[word]`, the strength of our feature on every word. `parts` is `[word, 4]`,
+    the strengths of four features of the other run. `fit(some, target)` takes
+    `[word, part]` and `[word]` and returns the best weights,
     `[part]`, none of them negative.
     """
     half = len(ours) // 2

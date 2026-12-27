@@ -34,15 +34,18 @@ def luck(ranks: Tensor, rule: Callable[[Tensor], float], draws: int) -> tuple[fl
     """Score a reader, and find out what the same reader would score by luck. `ranks[l, i, j]` is
     the place of country `j`'s capital when the reader reads country `i`'s state at layer `l`.
     `rule` takes places of shape `[layer, country]` and returns one score. Score the right capitals
-    first. Then, `draws` times, deal out the capitals at random, each one once, and score again. The
-    lucky reader must get exactly as many real tries as yours. Return the reader's score, the
-    `draws` lucky scores as one tensor, and the share of lucky scores that are at least as high as
-    the reader's.
+    first. Then deal out the capitals once each in a fresh, uniformly random order for each draw.
+    Any country may keep its own capital by chance. Give the lucky reader exactly as many real tries
+    as yours. Return the reader's score, the lucky scores as one tensor, and the number of draws
+    that match or beat the reader's score divided by `draws`.
     """
     state = torch.arange(ranks.shape[1])
     score = rule(ranks[:, state, state])
-    lucky = torch.tensor([rule(ranks[:, state, torch.randperm(len(state))]) for _ in range(draws)])
-    return score, lucky, (lucky >= score).float().mean().item()
+    lucky = torch.tensor(
+        [rule(ranks[:, state, torch.randperm(len(state))]) for _ in range(draws)],
+        dtype=torch.float64,
+    )
+    return score, lucky, (lucky >= score).sum().item() / draws
 
 
 # Places of all capitals in all states
@@ -79,11 +82,11 @@ def exchanges(count: int) -> Tensor:
 
 
 def beats_its_luck(ranks: Tensor, k: int) -> bool:
-    """Is the score above 95% of the reader's own lucky scores? The same exchanges every time."""
+    """Does the score exceed the 95th percentile? Use the same exchanges every time."""
     own, orders = torch.arange(ranks.shape[1]), exchanges(ranks.shape[1])
     lucky = (ranks[:, own, orders] < k).any(0).double().mean(-1)
     score = (ranks[:, own, own] < k).any(0).double().mean()
-    return bool(score > lucky.quantile(0.95) + 1e-9)
+    return bool(score > lucky.quantile(0.95))
 
 
 def random_reader(states: Tensor, seed: int = 0) -> Tensor:
@@ -110,7 +113,14 @@ def one_case(luck: Luck, recall: Callable, ranks: Tensor, k: int, draws: int) ->
     """One reader under one rule: each country may use its best layer."""
     torch.manual_seed(0)
     score, lucky, share = luck(ranks, partial(recall, k=k), draws)
-    lucky = 100 * torch.as_tensor(lucky, dtype=torch.float64)
+    # Compare in the learner's precision so that converting to percentages cannot break a tie.
+    if not isinstance(lucky, Tensor):
+        lucky = torch.as_tensor(lucky, dtype=torch.float64)
+    as_high = int((lucky >= float(score)).sum())
+    assert lucky.shape == (draws,) and math.isclose(float(share), as_high / draws, rel_tol=1e-7), (
+        "Count the draws that match or beat the reader and divide by the number of draws."
+    )
+    lucky = 100 * lucky.double()
     layers, count, _ = ranks.shape
     average = lucky.mean().item()
     return {
@@ -120,7 +130,9 @@ def one_case(luck: Luck, recall: Callable, ranks: Tensor, k: int, draws: int) ->
         "luck, average": average,
         "luck, 95th percentile": lucky.quantile(0.95).item(),
         "luck, middle 95%": lucky.quantile(torch.tensor([0.025, 0.975]).double()).tolist(),
-        "share of lucky scores as high": float(share),
+        "share of lucky scores as high": as_high / draws,
+        # The notebook rounds shares to three decimals. Larger runs also need the exact count.
+        **({"lucky scores as high": as_high} if draws > 1000 else {}),
         "independent tries would give": independent_tries(layers, k, count),
         "like this many independent tries": like_tries(average, k, count),
     }
@@ -195,28 +207,31 @@ def summary(result: dict) -> str:
             "",
             f"{name}, {row['countries']} of {row['of']} countries, blocks run: {row['blocks run']}",
             (
-                f"  {'':<36}{'score':>7}{'own luck':>10}{'95% below':>11}{'as high':>9}"
+                f"  {'':<36}{'score':>7}{'own luck':>10}{'95th percentile':>17}{'as high':>9}"
                 f"{'new tries':>11}{'like':>12}"
             ),
         ]
         for case, one in row["cases"].items():
-            as_high = round(one["share of lucky scores as high"] * draws)
+            as_high = one.get(
+                "lucky scores as high", round(one["share of lucky scores as high"] * draws)
+            )
             lines.append(
                 f"  {case:<36}{percent(one['score']):>7}{percent(one['luck, average']):>10}"
-                f"{percent(one['luck, 95th percentile']):>11}{as_high:>9,}"
+                f"{percent(one['luck, 95th percentile']):>17}{as_high:>9,}"
                 f"{percent(one['independent tries would give']):>11}"
                 f"{one['like this many independent tries']:>6.1f} tries"
             )
         lines += [
-            f"  {case}: above 95% of its luck in {count} of {SPLITS} splits into halves"
+            f"  {case}: above its 95th percentile in {count} of {SPLITS} splits into halves"
             for case, count in row[ABOVE].items()
         ]
     lines += [
         "",
-        "own luck: the average score after an exchange. 95% below: 95% of these scores are below it",
-        "as high: how many exchanges score at least as much as the reader",
-        "new tries: the luck of a reader whose layers are independent, each one a new try",
-        "like: how many such tries would have this reader's luck",
+        "'own luck' is the average score after an exchange.",
+        "Many exchanges can tie at the 95th percentile.",
+        "'as high' counts all exchanges that match or beat the reader, including ties.",
+        "'new tries' gives the luck of a reader whose layers are independent.",
+        "'like' tells you how many independent tries would give this reader's luck.",
     ]
     return "\n".join(lines)
 
@@ -272,39 +287,29 @@ def check(function: Luck) -> None:
     calls: list[tuple[Tensor, float]] = []
 
     def rule(places: Tensor) -> float:
-        """Remember what it was asked, and return the share of small places."""
+        """One capital wins per state. The diagonal gets one hit, so draws can tie or beat it."""
         assert isinstance(places, Tensor) and places.shape == (layers, count), (
             f"`rule` needs places of shape [layer, country], {[layers, count]} here. "
             f"It got {list(getattr(places, 'shape', []))}."
         )
         capital, state = places % 10, places // 10 % 10
-        score = ((capital - state) % count < 3).any(0).float().mean().item()
+        score = (capital == 2 * state % count).any(0).float().mean().item()
         calls.append((places.clone(), score))
         return score
 
-    torch.manual_seed(1)
-    answer = function(ranks, rule, draws)
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(22)  # includes the identity for torch.randperm
+        answer = function(ranks, rule, draws)
     assert torch.equal(ranks, kept), "Your function changed `ranks` itself."
     assert isinstance(answer, tuple | list) and len(answer) == 3, (
         "Return three things: the reader's score, the lucky scores, and one share."
     )
     score, lucky, share = answer
-    right = ranks[:, torch.arange(count), torch.arange(count)]
-
-    def is_right(places: Tensor) -> bool:
-        return bool((places % 10 == places // 10 % 10).all())
-
-    assert any(is_right(places) for places, _ in calls), (
-        "Score the reader once with the right capitals: country i's state, country i's capital."
-    )
-    assert abs(float(score) - rule(right)) < 1e-6, (
-        "The first thing to return is the score with the right capitals."
-    )
     lucky = torch.as_tensor(lucky, dtype=torch.float64)
     assert lucky.shape == (draws,), f"Return {draws} lucky scores, one for each draw."
-    exchanged = [call for call in calls if not is_right(call[0])]
-    assert len(exchanged) >= draws // 2, "Exchange the capitals in every draw."
-    for places, _ in exchanged:
+
+    def assignment(places: Tensor) -> Tensor:
+        """Read off each state's capital, even if the learner shuffled the states."""
         layer, state, capital = places // 100, places // 10 % 10, places % 10
         assert (layer == torch.arange(layers)[:, None]).all(), (
             "Leave the layers in their order. Only the countries are exchanged."
@@ -313,24 +318,50 @@ def check(function: Luck) -> None:
             "A state got different capitals at different layers. That turns every layer into a new "
             "try. Exchange once per draw, for all layers together."
         )
-        assert len(state[0].unique()) == count, "Every state should be used once in each draw."
-        assert len(capital[0].unique()) == count, (
+        assert torch.equal(state[0].sort().values, torch.arange(count)), (
+            "Every state should be used once in each draw."
+        )
+        assert torch.equal(capital[0].sort().values, torch.arange(count)), (
             "Some capital was asked for twice. Exchange the capitals, don't draw them anew."
         )
-    orders = {tuple((places[0] % 10 - places[0] // 10 % 10).tolist()) for places, _ in exchanged}
-    assert len(orders) > draws // 4, "Every draw should be a new random exchange."
-    scored = torch.tensor([one for _, one in exchanged], dtype=torch.float64)
-    assert len(scored) == draws and torch.allclose(lucky.sort().values, scored.sort().values), (
+        return capital[0, state[0].argsort()]
+
+    own = torch.arange(count)
+    orders = [assignment(places) for places, _ in calls]
+    observed = next((i for i, order in enumerate(orders) if torch.equal(order, own)), None)
+    assert observed is not None, (
+        "Score the reader once with the right capitals: country i's state, country i's capital."
+    )
+    # Remove just the observation. Any other identity permutations are genuine draws.
+    orders.pop(observed)
+    _, right = calls.pop(observed)
+    assert abs(float(score) - right) < 1e-6, (
+        "The first thing to return is the score with the right capitals."
+    )
+    assert len(orders) == draws, "Call `rule` once for the reader and once for each draw."
+    deals = torch.stack(orders)
+    # These are checks for common mistakes, not a proof of uniform sampling. We don't expect
+    # every state to keep its own capital at least once in just 40 draws.
+    assert (deals != own).any(), "Exchange the capitals in every draw."
+    assert len(deals.unique(dim=0)) > draws // 4, "Every draw should be a new random exchange."
+    assert (deals != deals[0]).any(0).all(), (
+        "One state got the same capital in every draw. Include every country in the shuffle."
+    )
+    assert (deals == own).any(), (
+        "No state ever kept its own capital. Let this happen by chance when you shuffle."
+    )
+    scored = torch.tensor([one for _, one in calls], dtype=torch.float64)
+    assert torch.allclose(lucky.sort().values, scored.sort().values, rtol=0, atol=1e-6), (
         "The lucky scores should be what `rule` returned, one for each exchange."
     )
-    wanted = (lucky >= float(score) - 1e-9).double().mean().item()
-    assert not (
-        abs(float(share) - (lucky > float(score) + 1e-9).double().mean().item()) < 1e-9
-        and abs(float(share) - wanted) > 1e-9
-    ), "Count the lucky scores that are as high as the reader's, too."
-    plus_one = (wanted * draws + 1) / (draws + 1)  # some people count the reader itself
-    assert min(abs(float(share) - wanted), abs(float(share) - plus_one)) < 1e-6, (
-        "The last number is the share of lucky scores that are at least as high as the reader's."
+    wanted = (scored >= right).double().mean().item()
+    strict = (scored > right).double().mean().item()
+    assert strict == wanted or not math.isclose(float(share), strict, rel_tol=1e-7), (
+        "Count the lucky scores that are as high as the reader's, too."
+    )
+    assert math.isclose(float(share), wanted, rel_tol=1e-7), (
+        "Count the lucky scores at least as high as the reader's and divide by `draws`. "
+        "Leave the original observation out of both counts."
     )
 
 

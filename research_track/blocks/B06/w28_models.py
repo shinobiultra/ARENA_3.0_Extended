@@ -1,7 +1,7 @@
 """W28 in three models: how lucky is each lens, and does the logit lens catch up?
 
 This run takes many minutes, so it isn't in the notebook. It measures the luck of the J-lens as well,
-offers every layer instead of nine, and compares the two lenses country by country.
+offers every layer between the first and last of the nine depths, and compares the two lenses country by country.
 """
 
 from __future__ import annotations
@@ -142,18 +142,23 @@ def summary(result: dict) -> str:
             f"{name}, {row['countries']} of {row['of']} countries, nine depths: {row['depths']}",
         ]
         for offered in ("nine depths", "every layer"):
+            label = (
+                offered
+                if offered == "nine depths"
+                else f"blocks {row['depths'][0]}–{row['depths'][-1]}"
+            )
             for reader, one in row[offered].items():
                 lines.append(
-                    f"  {offered + ', ' + reader:<30}score {percent(one['score']):>4}   "
+                    f"  {label + ', ' + reader:<33}score {percent(one['score']):>4}   "
                     f"own luck {percent(one['luck, average']):>4}, "
-                    f"95% below {percent(one['luck, 95th percentile']):>4}, "
+                    f"95th percentile {percent(one['luck, 95th percentile']):>4}, "
                     f"like {one['like this many independent tries']:.1f} tries of {one['layers']}"
                 )
             matrices = row["random matrices"][offered]
             low, high = matrices["lowest and highest"]
             formula = next(iter(row[offered].values()))["independent tries would give"]
             lines.append(
-                f"  {offered + ', random matrices':<30}score {percent(matrices['percent']):>4}   "
+                f"  {label + ', random matrices':<33}score {percent(matrices['percent']):>4}   "
                 f"({low:.0f} to {high:.0f}), formula {percent(formula)}"
             )
         lines.append("  all words compete, layer chosen on the other countries")

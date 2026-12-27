@@ -7,7 +7,7 @@ Take the hidden state GPT-2 builds at the word *Germany*, hand it to a prompt th
 | W26 | Set a Patchscope against a plain sum of two word lists |
 | W27 | Average how GPT-2 responds to a push, and read words from the result (the Jacobian lens) |
 | W28 | Score three lenses under three rules. One lens is made of random numbers |
-| W29 | Train a reader that answers questions about a sentence from one vector, then swap single words of the sentence |
+| W29 | Swap one word at a time to test a trained reader of sentence vectors. You can also retrain it yourself |
 | W30 | Let that reader say *unknown*, and set a threshold that should limit its mistakes |
 
 You need the logit lens and Patchscopes from [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md). For W29, [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md) helps but isn't required.
@@ -18,7 +18,7 @@ Work in the [exercises notebook](Reading-Hidden-States_exercises.ipynb) and comp
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
 
-Each week has two exercises. In the first you build a reader. In the second you give it its strongest rival, and often you ask a second model, because a finding in GPT-2 may be a finding about GPT-2 only.
+Each week has two exercises. In the first you build or test a reader. In the second you give it its strongest rival, and often you ask a second model, because a finding in GPT-2 may be a finding about GPT-2 only.
 
 | Model | Blocks | Numbers per state |
 |:--|--:|--:|
@@ -53,11 +53,11 @@ GPT-2 reads one word, *Cuba*. We take its state after four blocks and put it in 
 
 GPT-2 continues with *Havana*. Reading a state this way is called a **Patchscope**, and [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md) builds one step by step.
 
-Did the state contain *Havana*? The prompt is all about capitals, so maybe it only needed to hear "something Cuban". 7.1's three controls (no patch, a random vector, the start token's state) all scored 0%, but none of them says "Cuban" either. We need a rival that should *succeed*, one in which the state and the question never meet. Each makes its own list of scores for the next word, and you add the lists.
+Did the state contain *Havana*? The prompt is all about capitals, so maybe it only needed to hear "something Cuban". 7.1's three controls (no patch, a random vector, the start token's state) all scored 0%, but none of them says "Cuban" either. We need a rival that should *succeed*. Can we get *Havana* without putting *Cuba*'s state into the question? We'll make two lists of scores for the next word and add them.
 
 | List | Best five words |
 |:--|:--|
-| Receiver, never saw *Cuba* | Budapest, Athens, Prague, Buch, Rome |
+| Receiver, given the other donors' average state | Budapest, Athens, Prague, Buch, Rome |
 | Donor, never saw the question | Rebels, Room, Libre, Missile, 's |
 | Donor minus the other donors | Castro, cutter, Cuba, cigars, apple |
 
@@ -94,7 +94,7 @@ Your sum keeps up on capitals (86%) and languages (79%). The gaps to the Patchsc
 
 **Equal scores don't mean equal methods.** The two give the same word for only 76% of the 42 countries. For *Germany* the Patchscope says *Berlin* and the sum says *Munich*. Reword the question as *Italy: Rome. In x:* and the Patchscope drops to 26%, while the sum stays at 81%.
 
-**One limit.** On 57 countries whose capital is longer than one token, the Patchscope gets 35% and the sum 25%.
+**One limit.** On 57 countries whose capital takes more than one token, the Patchscope gets 35% and the sum 25%. We score only the first token. Both say *Dh* for *Dhaka*, and both get credit.
 
 And the opposites? For *rich*, the sum says *richer* and the Patchscope says *poor*. The second exercise asks why.
 
@@ -121,7 +121,7 @@ In SmolLM2, at the same share of the depth, the Patchscope gets 94% of the capit
 
 > ctor, Intf, elior, unsqueeze, while
 
-1. Maybe the state and the question have to meet in this model, and no sum will do.
+1. Maybe you have to put the country's own state into the question to get most capitals right.
 2. Or the logit lens can't read such an early state, and you're adding noise.
 
 **Before you read on:** what would you change to tell the two explanations apart, and what would you keep?
@@ -142,13 +142,13 @@ This prompt never mentions capitals, languages or opposites.
 - `ask(states)` puts each state in place of the *x* in the question and returns the scores for the next word, `[state, vocabulary]`. `repeat(states)` does the same with the repeating prompt.
 - `stranger`, `[donor]`, holds for each donor the row of another one with a different answer.
 
-Rebuild the two lists of the first exercise, with `ask` for the question and `repeat` for the donor. What each of them sees is your decision: the question's list must know nothing about donor `i`, and the donor's list keeps only what sets it apart from the others. Add them. As a control, add the list of donor `stranger[i]` instead. Return both sums as `[2, donor, vocabulary]`, the control second.
+Rebuild the two lists from the first exercise. Give `ask` the average state of all donors except donor `i`. For the donor's list, take `repeat`'s scores for `i` and subtract the average of its scores for the other donors. Add the two lists. For the control, keep the question's list fixed and swap in the list of donor `stranger[i]` after the subtraction. Return both sums as `[2, donor, vocabulary]`, the control second.
 
 **Make a prediction first:** in SmolLM2, for which of the four relations will the new sum come within 10 points of the Patchscope: opposites, what comes next, languages, capitals?
 
 <details><summary>Hint</summary>
 
-How did the first exercise fill the gap in the question without donor `i`?
+Where does the average go in each list? Try a prompt that squares its input. Averaging 2 and 4 before squaring gives 9. Squaring first gives an average of 10.
 
 </details>
 
@@ -162,17 +162,23 @@ python -m research_track.blocks.B06.w26b
 
 ![How often each method names the right word in GPT-2 and SmolLM2](figures/W26b.png)
 
-**The capitals come back**, so there the logit lens was the problem, not the sum. SmolLM2's languages trail by 21 points [7, 36], all of it where the language doesn't start like the country: 5 of 13, against 11. Six of its eight mistakes are the country's own adjective, like *Iraqi*. With a stranger's list, the sum gets nothing right.
+**The capitals come back.** In SmolLM2, changing the donor's reader takes the sum from 1 to 31 of 36 capitals. Swap in a stranger's list and it gets 0. We block the donor's own word and, in the swap, the stranger's word too. Allow every word in both runs and the matching list still wins, 30 of 36 against 0.
 
-**The wrong opposites come from the question's list.** It never saw the donor, so it has one favorite for all 36 words: *cold* in GPT-2, *slow* in SmolLM2. That word is 20 of GPT-2's 23 mistakes and 19 of SmolLM2's 28. (In what comes next, SmolLM2's *four* is the list's second choice after *April*.)
+**Did we need both lists?** The row "the donor's prompt alone" gets 1 of 36 before subtraction with copying blocked, and 0 with every word allowed. Subtraction could remove a common wrong answer and leave the right capital on top. To see whether the question helps, compare the sum with the donor's list *after* subtraction, allowing every word in both. We haven't measured that here.
 
-**Mind our help.** We never let a method repeat the donor's own word, and the repeating prompt is built to say it. Drop that rule (the numbers in brackets), and on opposites GPT-2's sum falls from 36% to 3%, SmolLM2's from 22% to 6%, and GPT-2's Patchscope from 69% to 56%. On capitals, the new sum loses at most 3 points.
+**Could the question tell who was missing?** Suppose the donor states are 2, 4 and 6. The three averages are 5, 4 and 3. If you know the pool, each average tells you which donor we left out. We don't know whether the model uses that clue. To remove it, you could give every question the same average from a separate pool.
+
+SmolLM2's languages trail by 21 points [7, 36], all of it where the language doesn't start like the country: 5 of 13, against 11. Six of its eight mistakes are the country's own adjective, like *Iraqi*. With a stranger's list, the sum gets nothing right.
+
+**Many wrong opposites match the question's favorite.** The question gets a different average each time, yet it picks the same word for all 36 donors, *cold* in GPT-2, *slow* in SmolLM2. That word is 20 of GPT-2's 23 mistakes and 19 of SmolLM2's 28. (In what comes next, SmolLM2's *four* is the list's second choice after *April*.)
+
+**Mind our help.** We never let a method repeat the donor's own word, and the repeating prompt is built to say it. Allow every word (the numbers in parentheses), and on opposites GPT-2's sum falls from 36% to 3%, SmolLM2's from 22% to 6%, and GPT-2's Patchscope from 69% to 56%. On capitals, the new sum loses at most 3 points.
 
 </details>
 
 **Try it yourself.** If the question's list gets in the way, let the donor's prompt do the asking. Replace the repeating prompt by *x or*, as in *rich or*.
 
-**Make a prediction first:** the row "the donor's prompt alone" has no question in it. Will it now find most of the opposites, about a quarter, or almost none?
+**Make a prediction first:** look at the row "the donor's prompt alone" before we subtract the other donors' scores. Will it now find most of the opposites, about a quarter, or almost none?
 
 ```python
 show(w26b, w26b.experiment(sum_without_meeting, donor_prompt=" x or"))
@@ -289,7 +295,9 @@ The averaged change is a table of 768 × 768 slopes, the Jacobian, times the pus
 
 Push all positions at once. Slopes add up, so this gives the sum of 48 separate pushes. Add up the response over the positions, average it over the texts, and divide by the number of positions you pushed. We then read your vector with the logit lens.
 
-For each of 46 countries we ask whether the capital is among the ten best words. Four readers compete: the logit lens on the plain word embedding, before any block has run; the logit lens on the state; a J-lens in which a push can't reach later words ("this position only" in the figure); and yours. Each gets its vectors minus their average.
+For each of 46 countries we ask whether the capital is among the ten best words. W27 and W28 use the single-token targets in `push.py`. For India, for instance, we score *Delhi* here, while W26's longer list used the first token of *New Delhi*.
+
+Four readers compete. The logit lens reads either the plain word embedding, before any block has run, or the state. Your J-lens also competes against a version where the push can't reach later words ("this position only" in the figure). Each reader gets its vectors minus their average.
 
 **Make a prediction first:** rank the four readers at the country itself (*In Hungary*), and again one word later (*In Hungary the*). Which one falls the furthest?
 
@@ -317,11 +325,11 @@ The word *the* has the same embedding after every country, so one word later the
 
 So *the* had heard about Hungary. Most countries still fail. For France, *Paris* is in place 69.
 
-**One word later, a simpler reader does as well.** Take the lens's best word, whatever it is, and read that word's embedding instead of the state: 41%. If we help it with a list of the 46 countries to pick from, it gets 80%. (Let only the capitals compete, and it's 63% without the list and 93% with it, against your lens's 85%.) So *the* carries the country. Your 37% doesn't show that it carries the capital.
+**How much survives if we keep only one token?** One word later, we still run the J-lens. Keep only its highest-scoring token and read that token's embedding instead of the state: 41%. If we help it with a list of the 46 countries to pick from, it gets 80%. (Let only the capitals compete, and it's 63% without the list and 93% with it, against your lens's 85%.) The country name alone could go a long way here. Your 37% doesn't show that the state at *the* carries the capital.
 
 **Where does the gain come from?** Mostly from later positions. If a push can change only the final state at its own position, the lens drops to 26% at the country and 15% one word later.
 
-**We made a choice for you.** If we don't subtract the average over the countries, the J-lens finds the capital for 0% of them one word later (median place 6,918).
+**We made a choice for you.** If we don't subtract the average over the countries, the J-lens finds the capital for 0% of them one word later (median place 6,918). We count places from 1 in the printout. For an even number of countries we take the lower of the two middle places.
 
 **One limit.** The score depends on how long the averaging texts are. Cut ours into pieces of six tokens, which leaves fewer later words to respond, and the 37% falls to 15%. What they say matters less: four other texts give 33%.
 
@@ -346,7 +354,7 @@ Your lens gets 11% at the country and 4% one word later. Its bar is now identica
 
 SmolLM2 looks like a better place to test the lens. At the country itself, after 10 of its 30 blocks, the logit lens finds no capital, and the J-lens finds 90% of them. So did the first ten blocks look up *Budapest*?
 
-Somebody tests this by dropping those blocks. The lens gets nothing but the country's own word vector, the one that the model looks up before any block runs, and it finds 2% of the capitals. "So the name isn't enough," they write. "The state knew."
+Somebody tests this by dropping those blocks. The lens gets nothing but the country's own word vector, the one that the model looks up before any block runs, and it finds 2% of the capitals (1 of 40). "So the name isn't enough," they write. "The state knew."
 
 **Before you read on:** could this control have succeeded? The lens is the average of blocks 11 to 30.
 
@@ -374,13 +382,13 @@ python -m research_track.blocks.B06.w27b
 
 ![Capitals found from the state with the lens, and from the name's vector with and without the lens](figures/W27b.png)
 
-**For most capitals, the name is enough.** With no lens and no block, the country's own vector finds 62% of SmolLM2's capitals. The words closest to *Hungary* are
+**For most capitals, the name is enough.** With no lens and no block, the country's own vector finds 62% of SmolLM2's capitals (25 of 40). The words closest to *Hungary* are
 
 > Hungary, Hungarian, Budapest, Hung, Slovakia
 
 So *Budapest* lies near *Hungary* in SmolLM2's table of words, before the model has read anything. Look for the next country's capital instead, and you find none. If only the capitals compete, the right one always comes first.
 
-**So the 2% said little about the name.** Ask for something that a name's vector surely holds, the country's *own name*. From the state after ten blocks, the lens always has it in the top ten. From the name's vector, it does for only 8% of the countries. Blocks 11 to 30 never see a raw word vector, and their average hardly reads one. This control had little chance of working. (In GPT-2 it works, with 96%.) When a control fails, check that it could have succeeded.
+**So the 2% said little about the name.** Ask for something that a name's vector surely holds, the country's *own name*. From the state after ten blocks, the lens always has it in the top ten. From the name's vector, it does for only 8% of the countries. Blocks 11 to 30 never see a raw word vector, and their average hardly reads one. This control had little chance of working. In GPT-2 it works, with 96% of capitals (44 of 46) and 100% of the countries' own names in the top ten. When a control fails, check that it could have succeeded.
 
 **One limit.** SmolLM2's state still gets 90%, not 62%. Part of that is our scoring: if all words lose their average too, the name's vector finds 80%. One block is also enough: after it, the lens finds 82% (in the longer run below). Whether that block or the next nine looked the capital up, we can't tell.
 
@@ -536,7 +544,7 @@ Somebody shows you SmolLM2's logit lens. They tried five depths in the first hal
 
 The random matrix may be the wrong yardstick. It gets fresh numbers at every layer, so five layers are five new tries. If the layers of a real lens all said the same, they would be one try.
 
-So measure the luck of *this* lens, with 7.1's "which capital?" control. Exchange the capitals between the countries: Hungary's state is now asked for *Lima*, Peru's for *Oslo*. The lens, its layers and the rule stay as they are. Whatever it still scores is luck.
+How can we measure the luck of *this* lens? In 7.1's "which capital?" control, we looked at the median rank of the other prompts' capitals. Here we'll deal out all the capitals at random. Hungary's state might be asked for *Lima*, Peru's for *Oslo*. Keep the lens, its layers and the scoring rule the same.
 
 **Your move.** Write `luck(ranks, rule, draws)`.
 
@@ -544,7 +552,9 @@ So measure the luck of *this* lens, with 7.1's "which capital?" control. Exchang
 - `rule(places)` takes places of shape `[layer, country]` and returns a score between 0 and 1. It's the `recall` of the first exercise, with the best layer for each country.
 - `draws` is how many random exchanges to make.
 
-First score the right capitals. Then, for every draw, deal out the capitals at random. Use each one once. (By chance, a state may get its own.) What a state keeps from layer to layer is your decision: the lucky lens must get exactly as many real tries as yours. Return three things: the lens's score, the lucky scores as one tensor, and the share of lucky scores that are at least as high as the lens's.
+First score the right capitals. For each draw, deal out the capitals again, using each one once. Make every order equally likely, independently of previous draws. A country can keep its own capital by chance. Even the original order is possible. What should a state keep from layer to layer if the lucky lens is to get exactly as many tries as yours?
+
+Return the lens's score, the lucky scores as one tensor, and the fraction of draws that score **at least as high** as the lens. Count ties. For example, if one draw beats the lens and two tie it in 100 draws, return `3 / 100`. The original score is separate from those 100 draws.
 
 **Make a prediction first:** GPT-2's logit lens has nine layers. By luck, will it score like one try (22%), like two or three (39% to 52%), or like nine (89%)? And which of SmolLM2's two scores is more than luck: the 82%, the 15%, both or neither?
 
@@ -564,11 +574,13 @@ python -m research_track.blocks.B06.w28b
 
 ![What each reader scores, and what it would score by luck](figures/W28b.png)
 
-**Like two or three.** GPT-2's logit lens scores 44% by luck, like 2.3 independent tries, although it has nine layers. The random matrix scores 88% by luck. For that reader the nine tries are real. (It's W13's rule in a new place. There, every form of a noun kept the noun's label. Here, every layer of a state keeps the state's capital.)
+**Like two or three.** GPT-2's logit lens scores 44% by luck, like 2.3 independent tries, although it has nine layers. The random matrix scores 88% by luck. That's close to the 89% you'd expect from nine independent tries. It's W13's rule in a new place. There, every form of a noun kept the noun's label. Here, every layer of a state keeps the capital assigned to it in that draw.
 
-**Report both scores, each with its luck.** With the capitals exchanged, SmolLM2's lens has the capital it's asked for in its top ten for 61% of the countries, and only 3 of 1,000 exchanges reach 82%. So the lens reads something. The 15% also beats the random matrix, but 18% of the exchanges do as well or better.
+**Watch for ties.** GPT-2's random matrix gets 43 of 46 capitals into its top ten. That's also the 95th percentile of its lucky scores. Yet 143 of 1,000 exchanges do at least as well. Only 85.7% fall strictly below that score.
 
-Before reading, we subtract the average state of the *other* half of the countries. Which half is which could be luck, too. We split them in 100 ways. The top-ten score is above 95% of its lucky scores in 98 of them, the score for first place in only 14.
+**Report both scores, each with its luck.** With the capitals exchanged, SmolLM2's lens has the capital it's asked for in its top ten for 61% of the countries, and only 3 of 1,000 exchanges reach 82%. The right country–capital pairing helps on this top-ten test. The 15% also beats the average for five independent tries, but 18% of the exchanges do as well or better.
+
+Before reading, we subtract the average state of the *other* half of the countries. Which half is which could be luck, too. We split them in 100 ways. The top-ten score is above the 95th percentile of its lucky scores in 98 of them, the score for first place in only 14.
 
 **Every lens has its own luck.** With nine depths, SmolLM2's logit lens gets 75% by luck and its J-lens 54%. (That run takes about 22 minutes and isn't in the notebook: `python -m research_track.blocks.B06.w28_models`.)
 
@@ -672,7 +684,7 @@ On new sentences the reader gets 94% of the people, 98% of the things and >99% o
 - `slot` is the word to swap: `"person"`, `"thing"` or `"place"`.
 - `ask(sentences)` writes the sentences, turns each into a vector and returns the reader's answers to "where", one word per sentence.
 
-Take each new word from another sentence in the list, one that has a different word in that slot. Keep the other three words as they are.
+Take each new word from another sentence in the list, one that has a different word in that slot. Keep the other three words as they are. Ask once about each original and once about each swap, even if a swap recreates a sentence on the list. You can pass both lists to `ask` in one call.
 
 We run your test on three kinds of sentences: *Emma left the drink in the office.*, *Emma left the drink.* and *In the office, Emma left the drink.*
 
@@ -688,6 +700,8 @@ We run your test on three kinds of sentences: *Emma left the drink in the office
 python -m research_track.blocks.B06.w29
 ```
 
+For the numbers below we start at the next sentence and go around the list until we find a different word in the chosen slot. Other choices work too and can change your results. The table comparing the first answer with its best rival always uses our choice, even if you pick different words.
+
 The readers of W29 and W30 come trained with this folder. To train them yourself, run `python -m research_track.blocks.B06.w29 --retrain` in a terminal (`w30` for W30). That takes about two minutes each. (Where the notebook calls `show_more`, add `--more` to the command.)
 
 **Look at the result.** The sentences in the last group name a place. Yet their bars look like those of the second group. What do these two groups have in common?
@@ -698,7 +712,15 @@ The readers of W29 and W30 come trained with this folder. To train them yourself
 
 Both end with the thing, and the answer follows the thing. Another thing changes it for 200 of 200 sentences without a place, and for 93% of those with the place in front.
 
-With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers, but the reader names the new place after only 5% of all swaps.
+With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers (88 of 200). How often does the reader get the new place right?
+
+In the saved results the reader names the new place in 10 of 198 swaps (5%) with the place in front and 198 of 198 with it last. Two swaps recreate sentences already on the list. The saved results include them when counting answer changes and omit them when scoring the new place. Your run counts all 200 swaps for both questions.
+
+**How many of the 88 changes got the new place right?** With the supplied GPT-2 reader and the next different place in the list, only **8**. We counted 10 correct replacements out of 200. Where did the other two hits come from?
+
+Take *In the church, Paul left the bag.* The reader says *bank*. Swap *church* for *bank* and it says *bank* again. Now it’s right, even though its answer stayed the same.
+
+Try a stricter check. Keep the two answers for each pair and count a success only if the reader names the correct place **both before and after** the swap. We found 0 of 200 successes with the place in front and 199 of 200 with it last.
 
 | Sentence behind the vector | X = drink | X = key | X = sword |
 |:--|:--|:--|:--|
@@ -719,7 +741,7 @@ w29.try_sentences("Emma left the drink in the office today.")
 
 **No.** With *today*, the reader names the place for 28% of the sentences, with *by accident* for 6%. After *Emma left the drink in the office by accident.*, it says *hospital*.
 
-The vector isn't to blame. We trained a **linear probe**, one matrix that goes straight from the vector to a list of places, on 1,000 sentences with the place in front. It finds the place in 200 of 200 new ones. The reader never saw this word order, so it never learned to look there.
+Can we still read the place from the vector? We trained a **linear probe**, one matrix that maps the vector to scores for 38 places, on 1,000 sentences with the place in front. It finds the place in 200 of 200 new ones. That tells us the information is there. The reader faces a harder test. It can say any token in its vocabulary and never saw this word order during training.
 
 </details>
 
@@ -1058,7 +1080,7 @@ Here is one claim from each week. Four of them say what we measured, and one say
 
 | Week | Claim |
 |:--|:--|
-| W26 | For most of SmolLM2's capitals, the state and the question don't have to meet. |
+| W26 | With every word allowed, SmolLM2's sum gets more capitals right with the matching donor's list than with a stranger's. |
 | W27 | SmolLM2's state after ten blocks doesn't hold the capital. |
 | W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten when only capitals compete. That's more than luck. |
 | W29 | GPT-2's reader names the place right before the full stop, not the one where it happened. |
@@ -1066,7 +1088,7 @@ Here is one claim from each week. Four of them say what we measured, and one say
 
 | Experiment | Rival |
 |:--|:--|
-| **a.** Two places in one sentence, in both orders | **1.** One of the two lists has the answer by itself |
+| **a.** Two places in one sentence, in both orders | **1.** The sum does just as well with the wrong donor's list |
 | **b.** Every threshold, tried on the test sentences themselves | **2.** With several layers to try, something always hits |
 | **c.** The country's own word vector, with no block and no lens | **3.** The reader is lost after a new kind of sentence |
 | **d.** Two added word lists, against a stranger's list | **4.** The state holds it, too |
@@ -1078,7 +1100,7 @@ Here is one claim from each week. Four of them say what we measured, and one say
 
 | Week | Experiment | Rival | You'd drop the claim if … |
 |:--|:--|:--|:--|
-| W26 | d | 1 | the sum did as well with a stranger's list |
+| W26 | d | 1 | the stranger's list matched or beat the right donor's list with every word allowed (it got 0 of 36 against 30) |
 | W27 | c | 4 | – |
 | W28 | e | 2 | many of the 1,000 exchanges got 33 capitals or more (3 did) |
 | W29 | a | 3 | the reader mostly named neither place, as in Qwen2.5 |

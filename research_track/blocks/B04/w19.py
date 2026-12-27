@@ -289,8 +289,8 @@ def study(find_feature: Search, codes: Tensor, inputs: dict[str, Tensor], draws:
 
 @lru_cache(maxsize=1)
 def key_words() -> Tensor:
-    """Which key word each sentence has, as [property, topic, sentence]. "Cat" and "cats" are two
-    words. Two topics about questions only differ at the start, so there we take the start."""
+    """Index the distinguishing template fragment by [property, topic, sentence]. Use the
+    middle, or the start when both classes have the same middles. Fragments can span words."""
     rows = []
     for sentence in topics.sentences():
         topic = topics.PROPERTIES[sentence.property][sentence.topic]
@@ -312,7 +312,7 @@ def luck(
     find_feature: Search, codes: Tensor, states: Tensor, words: Tensor, count: int, draws: int
 ) -> dict[str, dict]:
     """How often does a feature separate `count` sentences from one topic? We ask with the real
-    labels and with invented ones. Every key word gets one, or every sentence gets its own."""
+    labels and with invented ones. Give labels to whole fragments or to sentences."""
     generator = torch.Generator().manual_seed(count)
     half, labels = count // 2, torch.arange(count) < count // 2
     orders = [choices(draws, topic) for topic in range(TOPICS)]
@@ -603,12 +603,14 @@ def summary(result: dict) -> str:
         "",
         f"{'does a feature separate them?':<34}{'tries':>12}{'share':>16}{'features found':>17}",
     ]
+    per_fragment = "invented, one per fragment"
     for count, rows in result["luck"].items():
         lines.append(f" {count} sentences")
         for kind, row in rows.items():
             share = show({"mean": row["share"], "interval": row["interval"]})
             tries = f"{row['hits']} of {row['tries']}"
-            lines.append(f"  {kind:<32}{tries:>12}{share:>16}{row['features found']:>17,.2f}")
+            label = per_fragment if kind == PER_WORD else kind
+            lines.append(f"  {label:<32}{tries:>12}{share:>16}{row['features found']:>17,.2f}")
     by_word = result["luck"][str(LABELS)][PER_WORD]
     hits = zip(NAMES, by_word["hits by property"], strict=True)
     tries = by_word["tries"] // len(NAMES)
@@ -618,7 +620,7 @@ def summary(result: dict) -> str:
     share = "every try" if line == 1 else f"{percent(line)} of the tries or more"
     lines += [
         "  (95% intervals over the properties. With 0 hits, over the tries.",
-        f"   {LABELS} sentences, {PER_WORD}, by property, of {tries} tries each:",
+        f"   {LABELS} sentences, {per_fragment}, by property, of {tries} tries each:",
         "   " + ", ".join(f"{name} {count}" for name, count in hits) + ".",
         f"   A line in the state separates them in {share}.)",
         "",

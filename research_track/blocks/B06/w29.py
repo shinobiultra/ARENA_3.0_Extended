@@ -32,6 +32,7 @@ SWAPS = [
     for kind in ("place", "thing", "person")
     if f"{{{kind}}}" in template
 ]
+NEW_PLACE = "names the new place after a swap"
 # Words put between the place and the full stop.
 EXTRAS = (" today", " again", " too", " by accident")
 EXAMPLES = (
@@ -73,6 +74,35 @@ def swapped(sentences: list[vr.Facts], slot: str) -> list[vr.Facts]:
 SwapTest = Callable[[Callable[[list[dict]], list[str]], list[dict], str], float]
 
 
+def count_swaps(
+    swap_test: SwapTest, ask: Callable[[list[dict]], list[str]], group: list[vr.Facts], slot: str
+) -> tuple[int, list[bool]]:
+    """Count changes and, for place swaps, score the replacements the learner actually chose."""
+    if slot != "place":
+        return round(float(swap_test(ask, group, slot)) * len(group)), []
+
+    # A swap can recreate another original. Identical facts give the same answer, so we can
+    # set aside one copy per original, even if the learner asks about both lists in one call.
+    originals = Counter(frozenset(fact.items()) for fact in group)
+    hits = []
+
+    def record(facts: list[dict]) -> list[str]:
+        words = ask(facts)
+        for fact, word in zip(facts, words, strict=True):
+            key = frozenset(fact.items())
+            if originals[key]:
+                originals[key] -= 1
+            else:
+                hits.append(word == fact["place"])
+        return words
+
+    changed = round(float(swap_test(record, group, slot)) * len(group))
+    # The notebook's deliberate mistake asks only about originals, so it has no new-place rate.
+    if originals.total() or len(hits) not in (0, len(group)):
+        raise ValueError("Ask about each original sentence and one swap per sentence.")
+    return changed, hits
+
+
 def rate(hits: Sequence[bool]) -> dict:
     count = len(hits)
     return {"rate": sum(hits) / count, "interval": core.wilson(sum(hits), count), "n": count}
@@ -110,7 +140,11 @@ class Study:
         """What the reader says to "where", and how often one swapped word changes it."""
         found = {}
         for name, template in SENTENCE_KINDS.items():
-            before = self.ask(template, self.facts)[WHERE]
+
+            def ask(facts: list[dict], template=template) -> list[str]:
+                return self.ask(template, facts)[WHERE]
+
+            before = ask(self.facts)
             pairs = list(zip(before, self.facts, strict=True))
             row = found[name] = {
                 "names the right place": rate([word == fact["place"] for word, fact in pairs]),
@@ -121,31 +155,24 @@ class Study:
             if name == "no place":
                 del row["names the right place"]
             for kind in (kind for group, kind in SWAPS if group == name):
-                asked: list[tuple[vr.Facts, str]] = []
-
-                def ask(facts: list[vr.Facts], template=template, asked=asked) -> list[str]:
-                    words = self.ask(template, facts)[WHERE]
-                    asked.extend(zip(facts, words, strict=True))
-                    return words
-
-                changed = sum(
-                    round(swap_test(ask, group, kind) * len(group))
-                    for group in vr.groups(self.facts, kind)
-                )
+                changed, new = 0, []
+                for group in vr.groups(self.facts, kind):
+                    count, hits = count_swaps(swap_test, ask, group, kind)
+                    changed += count
+                    new.extend(hits)
                 row["changes after another"][kind] = rate(
                     [i < changed for i in range(len(self.facts))]
                 )
-                new = [word == fact["place"] for fact, word in asked if fact not in self.facts]
-                if kind == "place" and new:
-                    row["names the new place after a swap"] = rate(new)
+                if new:
+                    row[NEW_PLACE] = rate(new)
         return found
 
     @torch.no_grad()
     def margins(self) -> dict:
         """How many times as likely as its best rival is the first answer to "where"?
 
-        We ask before and after each swap and keep the median. A swap can wear this lead down
-        without changing the answer, and `swap_test` wouldn't notice.
+        For this comparison we always take the next different word, wrapping around the list.
+        A swap can wear down this lead without changing the answer.
         """
         found = {}
         for name, kind in SWAPS:
@@ -227,7 +254,7 @@ def most_common(facts: list[vr.Facts]) -> dict:
 def experiment(
     swap_test: SwapTest = swap_test, seeds: Sequence[int] = (0,), follow_up: bool = True
 ) -> dict:
-    """Train a reader, then swap the person, the thing or the place and ask where it happened."""
+    """Swap the person, the thing or the place and ask a trained reader where it happened."""
     studies = [Study(trained(seed)) for seed in seeds]
     first = studies[0]
     result: dict = {
@@ -261,7 +288,7 @@ def times(value: float) -> str:
 def line(name: str, cells: Sequence[dict | float]) -> str:
     """One row of a table, with a column for each reader and the interval of the first."""
     values = [cell["rate"] if isinstance(cell, dict) else cell for cell in cells]
-    text = f"  {name:<44}" + "".join(f"{percent(value):>10}" for value in values)
+    text = f"  {name:<45}" + "".join(f"{percent(value):>10}" for value in values)
     if isinstance(cells[0], dict):
         low, high = cells[0]["interval"]
         text += f"   {percent(low)} to {percent(high)}"
@@ -290,27 +317,40 @@ def summary(result: dict) -> str:
     """Every number behind the figure, then real sentences and answers."""
     readers, count = result["readers"], len(result["readers"])
     heads = heading(count)
-    lines = [f"{'Right answers, place last':<46}{heads}"]
+    lines = [f"{'Right answers, place last':<47}{heads}"]
     lines += [line(kind, [reader["right"][kind] for reader in readers]) for kind in vr.KINDS]
-    lines += ["", f"{'The answer to where changes':<46}{heads}"]
+    lines += ["", f"{'The answer to where changes':<47}{heads}"]
     for name, kind in SWAPS:
         cells = [reader["where"][name]["changes after another"][kind] for reader in readers]
         lines.append(line(f"{name}, another {kind}", cells))
-    lines += ["", f"{'What the reader says to where':<46}{heads}"]
+    lines += ["", f"{'What the reader says to where':<47}{heads}"]
+    excluded = False
     for name in SENTENCE_KINDS:
         for said in readers[0]["where"][name]:
-            if said.startswith("names"):
-                cells = [reader["where"][name][said] for reader in readers]
-                lines.append(line(f"{name}, {said}", cells))
-    asked = readers[0]["where"]["place last"].get("names the new place after a swap", {"n": TESTED})
-    if asked["n"] < TESTED:
-        lines.append(f"  The new place is counted over {asked['n']} swaps. The others recreate a")
-        lines.append("  sentence that is already in the list.")
+            if not said.startswith("names"):
+                continue
+            cells = [reader["where"][name][said] for reader in readers]
+            lines.append(line(f"{name}, {said}", cells))
+            if said == NEW_PLACE:
+                totals = [
+                    reader["where"][name]["changes after another"]["place"]["n"]
+                    for reader in readers
+                ]
+                scores = [f"{round(c['rate'] * c['n'])}/{c['n']}" for c in cells]
+                for label, values in (
+                    ("correct / swaps scored", scores),
+                    ("swaps checked for a change", totals),
+                ):
+                    lines.append(f"    {label:<43}" + "".join(f"{x:>10}" for x in values))
+                excluded |= any(c["n"] < n for c, n in zip(cells, totals, strict=True))
+    if excluded:
+        lines.append("  The smaller counts omit swaps that recreate an original sentence.")
     if "extra words" not in result:
         return "\n".join(lines)
     lines += [
         "",
         "The first answer to where is how many times as likely as its best rival? (median)",
+        "  Reference swaps always take the next different word, wrapping around each list.",
     ]
     lines.append(f"  {'':<44}" + f"{'before':>12}{'after':>10}" * count)
     for name, kind in SWAPS:
@@ -330,7 +370,7 @@ def summary(result: dict) -> str:
 def more(result: dict) -> str:
     """What the guide asks about later: words after the place, and a probe."""
     extras, probe = result["extra words"], result["linear probe, place first"]
-    lines = [f"{'Names the right place, place last, plus':<46}{heading(len(extras))}"]
+    lines = [f"{'Names the right place, place last, plus':<47}{heading(len(extras))}"]
     for extra in extras[0]:
         cells = [found[extra]["names the right place"] for found in extras]
         lines.append(line(f"... in the office {extra}.", cells))

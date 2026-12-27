@@ -178,7 +178,7 @@ def experiment(shares: Shares = shares) -> dict:
 
 
 def percent(share: float) -> str:
-    return f"{100 * share:.0f}%"
+    return f"{100 * share:.1f}%" if 0 < share < 0.01 else f"{100 * share:.0f}%"
 
 
 def summary(result: dict) -> str:

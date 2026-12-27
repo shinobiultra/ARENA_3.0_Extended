@@ -129,7 +129,7 @@ def test_patching_before_any_block_is_like_typing_the_word(gpt2):
     assert_close(found, gpt2.lens(states[:, -1, -1]), atol=2e-3, rtol=1e-4)
 
 
-def test_no_donor_meets_its_question(gpt2):
+def test_question_average_omits_its_own_donor(gpt2):
     """Change one donor. Its own row of the question's list must stay the same."""
     donors = w26b.Donors(gpt2, "what comes next")
     asked = []
@@ -146,6 +146,29 @@ def test_no_donor_meets_its_question(gpt2):
     assert_close(after[0], before[0], atol=1e-4, rtol=1e-4)
     assert not torch.allclose(after[1], before[1], atol=1e-2)
     assert (donors.right != donors.right[donors.stranger()]).all()
+
+
+def test_all_question_inputs_together_identify_the_omitted_donors():
+    donors = torch.tensor([[2.0], [4.0], [6.0], [8.0]])
+    # Pass the question input straight through and silence the repeating prompt.
+    inputs, _ = w26b.sum_without_meeting(
+        lambda x: x, torch.zeros_like, donors, torch.tensor([1, 2, 3, 0])
+    )
+    recovered = inputs.sum(0) - (len(inputs) - 1) * inputs
+    assert_close(recovered, donors)
+
+
+def test_centered_donor_can_solve_both_cases_even_when_raw_and_stranger_fail():
+    # The same distractor wins both raw lists. Subtraction removes it entirely.
+    scores = torch.tensor([[3.0, 0.0, 9.0], [0.0, 3.0, 9.0]])
+    summed, stranger = w26b.sum_without_meeting(
+        torch.zeros_like, lambda x: x, scores, torch.tensor([1, 0])
+    )
+    centered = scores - scores.flip(0)
+    assert_close(summed, centered)
+    assert scores.argmax(1).tolist() == [2, 2]
+    assert summed.argmax(1).tolist() == [0, 1]
+    assert stranger.argmax(1).tolist() == [1, 0]
 
 
 def test_the_repeating_prompt_gives_no_answer_away():
@@ -195,6 +218,22 @@ def guide() -> str:
     week = re.split(r"(?m)^## ", README)
     week = next(part for part in week if part.startswith("W26"))
     return week.split("### Second exercise")[1].split("### Bonus")[0]
+
+
+def test_capital_comparison_uses_the_same_unrestricted_vocabulary_in_both_rows():
+    capital = core.saved("W26b")["models"]["SmolLM2"]["capital"]
+    n = capital["donors"]
+
+    def hits(method, key="rate"):
+        return round(n * capital[method][key])
+
+    text = guide()
+    assert f"from {hits(w26b.LENS)} to {hits(w26b.APART)} of {n} capitals" in text
+    assert f"gets {hits(w26b.ALONE)} of {n} before subtraction" in text
+    matched, swapped = (hits(method, "copying allowed") for method in (w26b.APART, w26b.STRANGER))
+    assert f"{matched} of {n} against {swapped}" in text
+    closing = README.split("### Looking back")[1]
+    assert f"with every word allowed (it got {swapped} of {n} against {matched})" in closing
 
 
 def test_guide_quotes_the_saved_result():
