@@ -557,7 +557,7 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
         note = f"trained {errors[row]['trained']:.3f}; with {baseline_name.replace(':', ',')}: {errors[row][baseline_name]:.3f}" if baseline_name else ""
         ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}\n{note}", loc="left", fontsize=8.5)
     axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale, so compare bars within a panel")
-    fig.suptitle("One core, three worlds: each trained encoder against its controls and a reading with no network", y=1.0)
+    fig.suptitle("Two worlds: each trained encoder against its controls and a reading with no network", y=1.0)
     plt.tight_layout()
     plt.show()
 

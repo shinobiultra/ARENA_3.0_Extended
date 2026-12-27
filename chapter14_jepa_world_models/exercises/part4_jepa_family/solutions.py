@@ -355,82 +355,6 @@ if MAIN:
 
 # %%
 
-def log_mel_patches(wave, bank):
-    """Waveforms (n, 8000) and a mel filter bank (32, 257) -> standardised log-mel spectrogram patches (n, 64, 16)."""
-    spectrum = t.stft(wave, 512, 250, window=t.hann_window(512, device=wave.device), return_complex=True).abs() ** 2
-    mel = t.log(bank @ spectrum + 1e-3)[:, :, :32]
-    mel = (mel - mel.mean((1, 2), keepdim=True)) / (mel.std((1, 2), keepdim=True) + 1e-5)
-    return mel.reshape(-1, 8, 4, 8, 4).permute(0, 1, 3, 2, 4).reshape(-1, 64, 16)
-
-
-if MAIN:
-    tests.test_log_mel_patches(log_mel_patches, utils.mel_filterbank())
-
-# %%
-
-MEL_BANK = utils.mel_filterbank(device)
-
-
-def make_audio(n: int, generator: t.Generator) -> tuple[t.Tensor, dict[str, t.Tensor]]:
-    """`n` sounds as log-mel patches (n, 64, 16), and their factors (the kind of sound, the root note in Hz)."""
-    wave, factors = utils.synthesise_audio(n, generator, device)
-    return log_mel_patches(wave, MEL_BANK), factors
-
-
-def block_masks(n: int, generator: t.Generator, n_hidden: int = 40) -> tuple[t.Tensor, t.Tensor]:
-    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches. A simplification: the paper's curriculum of masks is left out."""
-    score = t.rand(n, 64, device=device, generator=generator)
-    rows, cols = t.arange(8, device=device)[None, :, None], t.arange(8, device=device)[None, None, :]
-    for _ in range(3):
-        top, left = (t.randint(0, 6, (n, 1, 1), device=device, generator=generator) for _ in range(2))
-        score = score + 2 * ((rows >= top) & (rows < top + 3) & (cols >= left) & (cols < left + 3)).reshape(n, 64)
-    order = score.argsort(dim=1, descending=True)
-    return order[:, n_hidden:].sort(dim=1).values, order[:, :n_hidden].sort(dim=1).values
-
-# %%
-
-if MAIN:
-    utils.plot_audio_examples(make_audio, block_masks, t.Generator(device).manual_seed(6))
-
-# %%
-
-if MAIN:
-    au_mask = lambda n, generator: block_masks(n, generator, 40)
-    make_audio_patches = lambda n, generator: make_audio(n, generator)[0]
-    generator = t.Generator(device).manual_seed(2000)
-    probe_wave, audio_factors = utils.synthesise_audio(3500, generator, device)
-    probe_audio = log_mel_patches(probe_wave, MEL_BANK)
-    pitch = audio_factors["root"].log().cpu().numpy()[:, None]
-    kind = F.one_hot(audio_factors["kind"], 3).float().cpu().numpy()
-    
-    au_models = {
-        "A-JEPA (EMA, L2)": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996),
-        "shuffled-pair twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, shuffled_targets=True),
-        "collapsed twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="shared", loss="l2"),
-    }
-    t.manual_seed(0)
-    au_models["random encoder"] = JEPACore(TokenEncoder(16, 64), TokenPredictor(64)).to(device).eval()
-    au_features = {name: encode_tokens(core, probe_audio) for name, core in au_models.items()}
-    au_rows = []
-    for name, features in au_features.items():
-        au_rows.append({
-            "encoder": name,
-            "pitch error": probe_error(features, pitch, PROBE_SPLIT),
-            "kind error": probe_error(features, kind, PROBE_SPLIT),
-            "feature spread": features.std(0).mean(),
-            "effective rank": collapse_diagnostics(t.from_numpy(features)).effective_rank,
-        })
-    display(pd.DataFrame(au_rows).set_index("encoder").round(3))
-    spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 numbers of each spectrogram
-    print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
-    low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
-    print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
-    train, _, test = PROBE_SPLIT  # no network and no line: copy the pitch of the most similar training spectrogram
-    nearest = t.cdist(probe_audio[test].flatten(1), probe_audio[train].flatten(1)).argmin(1).cpu().numpy()
-    print(f"no network, nearest neighbour among the training spectrograms: pitch error {np.mean((pitch[train][nearest] - pitch[test]) ** 2) / pitch[test].var():.4f}")
-
-# %%
-
 def motion_content_views(digits, start, velocity):
     """Two frames (n, 2, 1, 64, 64) of each digit: at `start`, then at `start + velocity`."""
     return t.stack([utils.render_digits(digits, start), utils.render_digits(digits, start + velocity)], dim=1)
@@ -819,7 +743,6 @@ if MAIN:
     # per row: the encoders' features, the factor, and the reading with no network
     probed = {
         "time series: slow frequency": (ts_features, slow_frequency, "Fourier peak, 1 number", fft_peak),
-        "sound: pitch": (au_features, pitch, "lowest strong spectral peak, 1 number", low_peak),
         "video: speed and direction": (velocity_features, velocity_np, "shift of the brightness centroid", utils.centroid_shift(probe_clips)),
     }
     ENCODERS = ["trained", "shuffled-pair twin", "collapsed twin", "random"]
@@ -838,9 +761,9 @@ if MAIN:
 
 if MAIN:
     collapse_rows = []
-    for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}}.items():
+    for row, features in {"time series": ts_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}}.items():
         for name, f in features.items():
-            raw = {"time series": slow_frequency, "sound": pitch}.get(row)
+            raw = slow_frequency if row == "time series" else None
             one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
             collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                                   "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
@@ -853,7 +776,6 @@ if MAIN:
     metrics = {row: "normalised probe error" for row in signature}
     native = [
         "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden | teacher sees all (paper: hidden only)",
-        "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
         "MC-JEPA: no teacher | flow + VICReg | no mask",
     ]
     video = "video: speed and direction"  # its twin lost VICReg's variance terms and did not collapse, so name it for what was done
@@ -966,6 +888,82 @@ if MAIN:
     q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# %%
+
+def log_mel_patches(wave, bank):
+    """Waveforms (n, 8000) and a mel filter bank (32, 257) -> standardised log-mel spectrogram patches (n, 64, 16)."""
+    spectrum = t.stft(wave, 512, 250, window=t.hann_window(512, device=wave.device), return_complex=True).abs() ** 2
+    mel = t.log(bank @ spectrum + 1e-3)[:, :, :32]
+    mel = (mel - mel.mean((1, 2), keepdim=True)) / (mel.std((1, 2), keepdim=True) + 1e-5)
+    return mel.reshape(-1, 8, 4, 8, 4).permute(0, 1, 3, 2, 4).reshape(-1, 64, 16)
+
+
+if MAIN:
+    tests.test_log_mel_patches(log_mel_patches, utils.mel_filterbank())
+
+# %%
+
+MEL_BANK = utils.mel_filterbank(device)
+
+
+def make_audio(n: int, generator: t.Generator) -> tuple[t.Tensor, dict[str, t.Tensor]]:
+    """`n` sounds as log-mel patches (n, 64, 16), and their factors (the kind of sound, the root note in Hz)."""
+    wave, factors = utils.synthesise_audio(n, generator, device)
+    return log_mel_patches(wave, MEL_BANK), factors
+
+
+def block_masks(n: int, generator: t.Generator, n_hidden: int = 40) -> tuple[t.Tensor, t.Tensor]:
+    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches. A simplification: the paper's curriculum of masks is left out."""
+    score = t.rand(n, 64, device=device, generator=generator)
+    rows, cols = t.arange(8, device=device)[None, :, None], t.arange(8, device=device)[None, None, :]
+    for _ in range(3):
+        top, left = (t.randint(0, 6, (n, 1, 1), device=device, generator=generator) for _ in range(2))
+        score = score + 2 * ((rows >= top) & (rows < top + 3) & (cols >= left) & (cols < left + 3)).reshape(n, 64)
+    order = score.argsort(dim=1, descending=True)
+    return order[:, n_hidden:].sort(dim=1).values, order[:, :n_hidden].sort(dim=1).values
+
+# %%
+
+if MAIN:
+    utils.plot_audio_examples(make_audio, block_masks, t.Generator(device).manual_seed(6))
+
+# %%
+
+if MAIN:
+    au_mask = lambda n, generator: block_masks(n, generator, 40)
+    make_audio_patches = lambda n, generator: make_audio(n, generator)[0]
+    generator = t.Generator(device).manual_seed(2000)
+    probe_wave, audio_factors = utils.synthesise_audio(3500, generator, device)
+    probe_audio = log_mel_patches(probe_wave, MEL_BANK)
+    pitch = audio_factors["root"].log().cpu().numpy()[:, None]
+    kind = F.one_hot(audio_factors["kind"], 3).float().cpu().numpy()
+    
+    au_models = {
+        "A-JEPA (EMA, L2)": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996),
+        "shuffled-pair twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, shuffled_targets=True),
+        "collapsed twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="shared", loss="l2"),
+    }
+    t.manual_seed(0)
+    au_models["random encoder"] = JEPACore(TokenEncoder(16, 64), TokenPredictor(64)).to(device).eval()
+    au_features = {name: encode_tokens(core, probe_audio) for name, core in au_models.items()}
+    au_rows = []
+    for name, features in au_features.items():
+        au_rows.append({
+            "encoder": name,
+            "pitch error": probe_error(features, pitch, PROBE_SPLIT),
+            "kind error": probe_error(features, kind, PROBE_SPLIT),
+            "feature spread": features.std(0).mean(),
+            "effective rank": collapse_diagnostics(t.from_numpy(features)).effective_rank,
+        })
+    display(pd.DataFrame(au_rows).set_index("encoder").round(3))
+    spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 numbers of each spectrogram
+    print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
+    low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
+    print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
+    train, _, test = PROBE_SPLIT  # no network and no line: copy the pitch of the most similar training spectrogram
+    nearest = t.cdist(probe_audio[test].flatten(1), probe_audio[train].flatten(1)).argmin(1).cpu().numpy()
+    print(f"no network, nearest neighbour among the training spectrograms: pitch error {np.mean((pitch[train][nearest] - pitch[test]) ** 2) / pitch[test].var():.4f}")
 
 # %%
 
