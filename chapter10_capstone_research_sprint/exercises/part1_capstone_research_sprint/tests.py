@@ -175,6 +175,12 @@ def test_evaluate_patch(evaluate_patch: Callable):
     out = evaluate_patch(head, h0, h1, one_way)
     np.testing.assert_allclose(out["swap"], [0.0, 0.0], err_msg="A pair only counts as swapped if both directions flip")
     np.testing.assert_allclose(out["recovered"], [0.5, 0.5], err_msg="'recovered' should average the two directions")
+    # A full patch transfers the model's mistakes too. Both donors here are classified as 1.
+    mistaken_zero = t.tensor([[1.0, -1.0]], dtype=h0.dtype)
+    out = evaluate_patch(head, mistaken_zero, h1[:1], lambda r, d: d)
+    np.testing.assert_allclose(
+        out["swap"], [0.0], err_msg="Check each donor's true class, even when the head misclassifies it."
+    )
     print("All tests in `test_evaluate_patch` passed!")
 
 
