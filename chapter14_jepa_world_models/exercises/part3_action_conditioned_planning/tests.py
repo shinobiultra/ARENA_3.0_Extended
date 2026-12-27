@@ -195,6 +195,7 @@ def test_ac_predictor(ACPredictor: type) -> None:
 def test_ac_loss(ac_loss: Callable) -> None:
     # A toy world that `_ToyTokens` predicts exactly. Its loss is zero with or without the rollout term.
     exact = _ToyTokens()
+    value = lambda *args, **kwargs: float(t.as_tensor(ac_loss(*args, **kwargs)).detach())
     start = t.linspace(-1, 1, 12).reshape(2, 1, 2, 3)  # [batch, 1, cells, width]: the trajectories do not start at zero
 
     def trajectory(act: Tensor) -> Tensor:  # [2, 4, 2, 3]
@@ -202,14 +203,14 @@ def test_ac_loss(ac_loss: Callable) -> None:
 
     act = t.tensor([[[0.9, -0.2], [-0.8, 0.6], [0.3, 0.7]], [[-0.5, 0.4], [0.7, 0.1], [-0.6, -0.9]]])  # [2, 3, 2], both signs
     z = trajectory(act)
-    assert float(ac_loss(exact, z, act)) < 1e-6, "an exact model has zero loss on both terms: each step k takes `z[:, k]` and `act[:, k]`, with both action coordinates, to `z[:, k + 1]`"
+    assert value(exact, z, act) < 1e-6, "an exact model has zero loss on both terms: each step k takes `z[:, k]` and `act[:, k]`, with both action coordinates, to `z[:, k + 1]`"
     # Hand calculation for a model that moves 10% too far: one step is off by 0.1 * push(a_k); in the rollout the errors add up, 0.1 * (push(a_0) + ... + push(a_k)).
     off = _ToyTokens(1.1)
     teacher = float((0.1 * exact.push(act)).abs().mean())
     cumulative = float((0.1 * exact.push(act).cumsum(1)).abs().mean())
-    got_teacher = float(ac_loss(off, z, act, use_rollout=False))
+    got_teacher = value(off, z, act, use_rollout=False)
     assert abs(got_teacher - teacher) < 1e-5, f"without the rollout term the loss is the mean one-step teacher-forced L1 ({teacher:.5f}), got {got_teacher:.5f}"
-    got_full = float(ac_loss(off, z, act, use_rollout=True))
+    got_full = value(off, z, act, use_rollout=True)
     assert abs(got_full - (teacher + cumulative)) < 1e-5, (
         f"with the rollout term the loss adds the mean L1 of the model's own rollout ({cumulative:.5f}: errors accumulate), expected {teacher + cumulative:.5f}, got {got_full:.5f}. "
         "Feed the prediction back in, not the true latent."

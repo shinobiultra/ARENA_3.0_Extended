@@ -158,8 +158,9 @@ Three more exercises on which directions of the latent an action can move, with 
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: the frozen V-JEPA 2 ViT-L encodes about 15,000 frames, two small predictors train for a couple of minutes each, and the planners run on the GPU.
-DRAFT_TIME
+The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: the frozen V-JEPA 2 ViT-L encodes about 15,000 frames, two small predictors train for a few minutes each, and the planners run on the GPU.
+The run you see here took 31 minutes on an NVIDIA RTX 5090 Laptop GPU that it shared with other jobs. We haven't timed this version on a GPU of its own. An earlier version with more planner runs took 20 minutes when the GPU was quieter, so your timings should be shorter than the printed ones.
+The tensors need 4.3 GiB of GPU memory at the peak. PyTorch's cache can bring the whole process to nearly 8 GiB, but this run was held to 5.3 GiB and finished, so 6 GiB of free memory is enough.
 The first run downloads V-JEPA 2 ViT-L (about 1.3 GB), the same weights as in [14.2](../part2_vjepa/14.2_V-JEPA_and_Video_World_Models_exercises.ipynb); if you have run that lesson they are already on your disk. Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -635,7 +636,7 @@ print(f"encoded {z_train.shape[0] * z_train.shape[1] + z_test.shape[0] * z_test.
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">encoded 15300 frames into latents of shape (16, 1024) in 201 s</pre>
 
 </details>
 '''
@@ -890,7 +891,8 @@ print(f"shuffled-action predictor trained in {time.perf_counter() - start:.0f} s
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">learned predictor trained in 369 s
+shuffled-action predictor trained in 340 s</pre>
 
 </details>
 '''
@@ -942,7 +944,10 @@ for name, value in step_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">copy the current latent                held-out one-step L1: 0.2110
+learned, true action                   held-out one-step L1: 0.1631
+learned, another transition's action   held-out one-step L1: 0.2025
+shuffled-action predictor              held-out one-step L1: 0.1864</pre>
 
 </details>
 '''
@@ -1280,7 +1285,19 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">condition                           correlation  gap of the average  mean gap per pose    cost range
+learned predictor                          1.00                0.03               0.09   0.079-0.284
+shuffled-action predictor                 -0.20                0.94               0.83   0.106-0.232
+learned, goal blob moved                   1.00                0.02               0.10   0.173-0.294
+always action 0                                                0.52               0.52
+
+Latent distance between the start picture and the same arm with joint 1 turned a little (no predictor involved):
+  turned by 0.005 rad: 0.102
+  turned by 0.02  rad: 0.144
+  turned by 0.05  rad: 0.158
+  turned by 0.1   rad: 0.178
+  turned by 0.2   rad: 0.209
+  turned by 0.3   rad: 0.253</pre>
 
 </details>
 '''
@@ -1295,7 +1312,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-**Learned predictor: it knows what an action does.** A dark valley runs along the diagonal. The further ahead the goal is, the larger the cheapest action, and it's very nearly the one that turns joint 1 by exactly that offset (correlation 1.00, gap 0.03). DRAFT_GAP
+**Learned predictor: it knows what an action does.** A dark valley runs along the diagonal. The further ahead the goal is, the larger the cheapest action, and it's very nearly the one that turns joint 1 by exactly that offset (correlation 1.00, gap 0.03).
+That's the averaged picture. When every pose picks its own cheapest action, the mean gap is 0.09: averaging hides some of the misses, but single poses are still far better than always playing 0 (0.52).
 Nobody gave the network the arm's geometry or trained it to reach anything. It read the effect of an action off pictures of random movement.
 
 **Shuffled twin: it knows only what usually comes next.** There's no valley. Changing the action barely changes the predicted cost, so the cheapest action is decided by tiny ripples. It mostly sits at the limit, -1, and has nothing to do with the goal (correlation -0.20). A planner searching this landscape is searching noise.
@@ -1431,7 +1449,16 @@ for joint, title in enumerate(("joint 1 (shoulder)", "joint 2 (elbow)")):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">joint 1 (shoulder)               end poses apart    mean error
+  read from the real pictures           1.26 rad      0.03 rad
+  learned predictor                     1.18 rad      0.07 rad
+  shuffled twin                        -0.01 rad      0.63 rad
+  always the middle pose                0.00 rad      0.63 rad
+joint 2 (elbow)                  end poses apart    mean error
+  read from the real pictures           1.21 rad      0.09 rad
+  learned predictor                     0.56 rad      0.37 rad
+  shuffled twin                        -0.00 rad      0.63 rad
+  always the middle pose                0.00 rad      0.80 rad</pre>
 
 </details>
 '''
@@ -1446,11 +1473,11 @@ r'''
 
 <details><summary>Answer</summary>
 
-**The twin imagines an arm that stands still**, whatever you tell it to do. Opposite commands lead to the same end pose (DRAFT_TWIN radians apart for the shoulder and the elbow, where the real arm ends 1.26 apart). In its training data the action said nothing about the next picture, so its best guess is "about where it was".
+**The twin imagines an arm that stands still**, whatever you tell it to do. Opposite commands lead to the same end pose (0.01 radians apart or less, where the real arm ends 1.26 apart). In its training data the action said nothing about the next picture, so its best guess is "about where it was".
 Every action leads to nearly the same imagined picture, and so to nearly the same cost.
 
-**The learned predictor obeys the command.** Its two imagined shoulders end DRAFT_SHOULDER radians apart, nearly as far as the real ones. **Its elbow obeys only half-way**: DRAFT_ELBOW radians apart, with a mean error of DRAFT_ELBOWERR.
-The lookup is less exact for the elbow as well, but that's not enough to explain it: on the real end pictures its error is DRAFT_LOOKUP.
+**The learned predictor obeys the command.** Its two imagined shoulders end 1.18 radians apart, nearly as far as the real ones. **Its elbow obeys less than half-way**: 0.56 radians apart, with a mean error of 0.37.
+The lookup is less exact for the elbow as well, but that's not enough to explain it: on the real end pictures its mean error is 0.09.
 In the strip above you'd hardly have noticed, because there the elbow nearly keeps up. That's why one example isn't enough.
 Keep the elbow in mind until we count failures.
 
@@ -1865,7 +1892,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">learned predictor  largest joint error after steps 0 to 10: 0.75 0.52 0.56 0.48 0.37 0.38 0.34 0.34 0.34 0.29 0.13
+shuffled actions   largest joint error after steps 0 to 10: 0.75 0.71 0.50 0.67 0.70 0.52 0.38 0.49 0.33 0.34 0.56</pre>
 
 </details>
 '''
@@ -1924,7 +1952,11 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_7</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">open      gain 1.0: success 0.43
+receding  gain 1.0: success 0.72
+open      gain 1.3: success 0.20
+receding  gain 1.3: success 0.63
+(53 s)</pre>
 
 </details>
 '''
@@ -2012,7 +2044,15 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_8</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">planner                                      1 it   2 it   4 it   median error, 4 it   predictor calls, 4 it
+receding horizon, learned                    0.58   0.64   0.72            0.076 rad                   6,528
+greedy (1-step horizon), learned             0.53   0.59   0.58            0.115 rad                   1,920
+open loop, learned                           0.23   0.39   0.43            0.178 rad                   1,920
+replanning from imagined states, learned     0.41   0.42   0.37            0.207 rad                   6,528
+receding horizon, shuffled actions           0.03   0.02   0.00            0.899 rad                   6,528
+random actions                               0.03   0.03   0.03            0.779 rad                       0
+do nothing                                   0.00   0.00   0.00            0.587 rad                       0
+(203 s)</pre>
 
 </details>
 '''
@@ -2103,7 +2143,24 @@ for name, error in at_tolerance.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_9</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">predictor calls per problem: receding horizon 6,528, greedy with 14 rounds 6,720
+paired difference in success, mean and 95% bootstrap interval over 120 problems
+
+receding horizon, learned                 0.72  against  greedy (1-step horizon), learned          0.58: +0.13  [+0.03, +0.23]
+receding horizon, learned                 0.72  against  greedy, about as many calls               0.54: +0.17  [+0.07, +0.28]
+receding horizon, learned                 0.72  against  open loop, learned                        0.43: +0.28  [+0.16, +0.40]
+receding horizon, learned                 0.72  against  replanning from imagined states, learned  0.37: +0.35  [+0.24, +0.46]
+replanning from imagined states, learned  0.37  against  open loop, learned                        0.43: -0.07  [-0.17, +0.04]
+receding horizon, learned                 0.72  against  receding horizon, shuffled actions        0.00: +0.72  [+0.63, +0.79]
+receding horizon, shuffled actions        0.00  against  random actions                            0.03: -0.03  [-0.06, +0.00]
+goal blob where the start has it          0.72  against  receding horizon, learned                 0.72: +0.00  [-0.09, +0.10]
+
+Success as the tolerance is loosened:
+tolerance (rad)                 0.05    0.15     0.3     0.6
+receding horizon, learned       0.30    0.72    0.87    0.94
+random actions                  0.00    0.03    0.08    0.30
+do nothing                      0.00    0.00    0.00    0.52
+best move without a goal        0.01    0.07    0.17    0.23</pre>
 
 </details>
 '''
@@ -2168,7 +2225,9 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_10</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">receding horizon, 4 rounds   search seeds 0, 1, 2:  0.717  0.675  0.758    mean 0.717, largest distance from it 0.042
+greedy, 14 rounds            search seeds 0, 1, 2:  0.542  0.533  0.542    mean 0.539, largest distance from it 0.006
+(120 s)</pre>
 
 </details>
 '''
@@ -2243,7 +2302,11 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_11</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">share inside after step        0     1     2     3     4     5     6     7     8     9    10    joint 1 at the end   joint 2
+receding horizon            0.00  0.02  0.05  0.14  0.19  0.22  0.26  0.38  0.38  0.47  0.72                  0.99      0.72
+greedy                      0.00  0.12  0.46  0.56  0.53  0.50  0.52  0.56  0.57  0.58  0.58                  0.88      0.59
+open loop                   0.00  0.00  0.01  0.02  0.04  0.11  0.15  0.18  0.28  0.38  0.43                  0.91      0.45
+imagined states             0.00  0.02  0.06  0.12  0.21  0.21  0.25  0.26  0.26  0.30  0.37                  0.90      0.38</pre>
 
 </details>
 '''
@@ -2262,7 +2325,7 @@ r'''
 Only near the end of the episode do fewer than four steps remain, and then it has to finish. The greedy planner has nothing to put off: it's inside on 0.56 of the problems after step 3, against 0.14, and then hardly improves.
 So which of the two is better depends on when you look.
 
-**The elbow misses.** The receding-horizon planner ends with the shoulder inside the tolerance on 0.99 of the problems, and with the elbow on 0.72. The elbow is the weaker joint for all four planners. It's also the joint that the predictor imagines turning only half as far as it really does.
+**The elbow misses.** The receding-horizon planner ends with the shoulder inside the tolerance on 0.99 of the problems, and with the elbow on 0.72. The elbow is the weaker joint for all four planners. It's also the joint that the predictor imagines turning less than half as far as it really does.
 That fits together, but it isn't a proof. The goal cost may also pull less on the elbow than on the shoulder, if turning it changes the picture less. We haven't separated the two. You'll measure in Part 4 how much each joint moves the latent.
 
 </details>
@@ -2277,7 +2340,7 @@ r'''
 ## Summary of 3️⃣
 
 - Imagining is the predictor applied to its own output, scoring is the L1 distance to the goal's latent, and CEM searches without gradients. A cost landscape shows what the search will find before you run it.
-- The twin's landscape is flat because its imagined arm stands still. The learned predictor's imagined shoulder follows the command, and its imagined elbow only half-way.
+- The twin's landscape is flat because its imagined arm stands still. The learned predictor's imagined shoulder follows the command, and its imagined elbow less than half-way.
 - A planner is judged in the *real* world, on problems it has never seen, against controls that differ from it in one thing. Re-planning from imagined states told looking again apart from searching again.
 - One number per planner hides a lot: a planner scored only on the end of its plan has no reason to hurry, and nearly all of its misses came from one joint.
 '''
@@ -2419,7 +2482,9 @@ for gain, planner_path in planner_paths.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RULE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">              solved by the rule  median error   solved by the planner  median error
+gain 1.0                    1.00     0.013 rad                    0.72     0.074 rad
+gain 1.3                    1.00     0.010 rad                    0.63     0.108 rad</pre>
 
 </details>
 '''
@@ -2434,7 +2499,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-In this world, nobody should. If you can write down what to look at and what each motor does, write it down. It's faster, more exact (a median error of DRAFT_RULEERR radians against DRAFT_PLANERR), and you can read what it does. That's why a learned method should always be compared with the simplest thing that could work.
+In this world, nobody should. If you can write down what to look at and what each motor does, write it down. It's faster, more exact (a median error of 0.013 radians against 0.074), and you can read what it does. That's why a learned method should always be compared with the simplest thing that could work.
+(Part 3's table says 0.076 for the same planner. With 120 problems there are two middle values: NumPy averaged them there, and PyTorch takes the lower one here.)
 
 But look at what you had to *know*: which colours belong to the arm, where it's mounted, that it has two links, which motor turns which joint, in which direction and how far.
 The planner was told none of that. It got pictures of random movement, the action between each two of them, and a goal picture. That's the case for it: scenes for which nobody can write the rule, such as a robot hand that has to pick up a cup it sees through a camera. V-JEPA 2-AC was built for those.
@@ -2505,7 +2571,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SCENES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">hand-written rule   grey blob: 1.00   red blob: 0.04
+learned planner     grey blob: 0.72   red blob: 0.70</pre>
 
 </details>
 '''
@@ -2520,8 +2587,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-The rule relied on "everything red is the upper arm". The blob now pulls the middle of the red pixels away from the arm, the angles come out wrong, and success falls from DRAFT_RULEGREY to DRAFT_RULERED.
-The planner never knew that red means arm. It compares whole latents, and there the red blob is about as much of a nuisance as the grey one was: DRAFT_PLANGREY to DRAFT_PLANRED.
+The rule relied on "everything red is the upper arm". The blob now pulls the middle of the red pixels away from the arm, the angles come out wrong, and success falls from 1.00 to 0.04.
+The planner never knew that red means arm. It compares whole latents, and there the red blob is about as much of a nuisance as the grey one was: 0.72 to 0.70, which is less than two search seeds differ.
 
 You could repair the rule, for example by using only the red pixels that are connected to the base. Then it would be right again, until the next surprise. Every repair is one more thing that *you* have to know about the scene.
 
@@ -2591,7 +2658,10 @@ for name, value in intervention_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">only the blob moves (0.3 of the picture)     latent L1 distance 0.1832
+only joint 1 turns (0.3 rad)                 latent L1 distance 0.2567
+only joint 2 turns (0.3 rad)                 latent L1 distance 0.1785
+nothing moves (the same picture twice)       latent L1 distance 0.0000</pre>
 
 </details>
 '''
@@ -2690,7 +2760,10 @@ for name, (uneven, rho, rho10, kept) in ranking_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_13</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">goal picture variant                        unevenness  rank correlation  (10th percentile)  top-8 kept
+blob copied from the start picture                0.22              0.97               0.94        0.83
+blob somewhere else                               0.22              0.96               0.91        0.81
+goal arm turned by 0.3 rad (for scale)            1.03              0.43              -0.16        0.12</pre>
 
 </details>
 '''
@@ -2705,7 +2778,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-Not a flat one, but flat enough. A pure floor would give an unevenness of 0 and a rank correlation of 1. DRAFT_UNEVEN
+Not a flat one, but flat enough. A pure floor would give an unevenness of 0 and a rank correlation of 1. In both blob rows the unevenness is 0.22, so from candidate to candidate the blob's share varies about a fifth as much as the cost itself. For a goal arm turned by 0.3 radians it's 1.03.
 The *order* of the candidates hardly notices: the rank correlation is 0.97 and 0.96, and about 0.8 of the 8 best candidates survive. For a planner that only looks for the cheapest candidates, the order is what counts.
 Turning the goal arm by 0.3 radians is a different matter: the rank correlation falls to 0.43, and only 0.12 of the 8 best survive, not far above the 0.06 of pure chance.
 
@@ -2730,13 +2803,13 @@ r'''
 
 | Claim | The experiment behind it | What could have proved it wrong |
 |---|---|---|
-| The predictor knows what an action does. | The cheapest action follows the goal, with a mean gap of DRAFT_GAPEACH per pose. Opposite commands lead to imagined shoulders DRAFT_SHOULDER radians apart. | A twin with shuffled actions: gap DRAFT_TWINGAP, and DRAFT_TWINSHOULDER radians apart. |
+| The predictor knows what an action does. | The cheapest action follows the goal, with a mean gap of 0.09 per pose. Opposite commands lead to imagined shoulders 1.18 radians apart (really: 1.26). | A twin with shuffled actions: gap 0.83, and 0.01 radians apart. |
 | That's enough to reach a picture. | Success on 0.72 of 120 new problems. | The twin's planner (0.00), random actions (0.03), the best move that ignores the goal (0.07). |
 | Looking four steps ahead helps, judged after the last step. | 0.72, against 0.58 for looking one step ahead. | About as many predictor calls for the short-sighted planner: 0.54. |
 | Looking again helps. | 0.72 with new pictures, 0.37 with imagined ones. | The same number of searches in both. |
 | The elbow is the weak spot. | Inside the tolerance on 0.72 of the problems, the shoulder on 0.99. | Misses shared evenly by the joints, or an imagined elbow that obeys as well as the shoulder. |
-| The planner isn't the best method for this toy. | The hand-written rule solves DRAFT_RULEGREY. | The same problems, the same steps and the same measure of success. |
-| The planner doesn't depend on the blob's colour the way the rule does. | With a red blob: planner DRAFT_PLANRED, rule DRAFT_RULERED. | The same 120 problems, and nothing retrained or rewritten. |
+| The planner isn't the best method for this toy. | The hand-written rule solves 1.00, the planner 0.72. | The same problems, the same steps and the same measure of success. |
+| The planner doesn't depend on the blob's colour the way the rule does. | With a red blob: planner 0.70, rule 0.04. | The same 120 problems, and nothing retrained or rewritten. |
 
 All of this is about one trained predictor in one toy world.
 '''
@@ -2810,7 +2883,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_15</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">short move   error after steps 0 to 10: 0.30 0.25 0.29 0.33 0.39 0.39 0.26 0.32 0.39 0.26 0.06
+longer move  error after steps 0 to 10: 0.60 0.53 0.42 0.50 0.41 0.47 0.27 0.23 0.07 0.03 0.22</pre>
 
 </details>
 '''
@@ -3105,10 +3179,10 @@ If you put B between A and C, you gave credit to the extra searching. Part 3's c
 <details>
 <summary>Reveal - Q4: a bigger blob</summary>
 
-**Answer: B < A < C.** The planner falls from DRAFT_Q4A to DRAFT_Q4B with the large grey blob, and the rule solves DRAFT_Q4C.
+**Answer: B < A < C.** The planner falls from 0.73 to 0.32 with the large grey blob, and the rule still solves every problem.
 
 **The mental model.** Ask what each method relies on. The rule looks for red, blue and green, and a grey blob is none of them, however large. The planner compares whole latents, and a large patch that no action can match makes up much of that comparison.
-With the large blob in the goal picture only, and the familiar small one in every frame, the planner reaches DRAFT_Q4GOAL. So the goal picture alone already does much of the damage. We didn't test why the latent distance gives the patch so much weight.
+With the large blob in the goal picture only, and the familiar small one in every frame, the planner reaches 0.41. So the goal picture alone already does much of the damage. We didn't test why the latent distance gives the patch so much weight.
 
 If you put C lowest, you took Part 4's red blob to mean that the rule breaks whenever the blob changes. If you put A and B level, you took it to mean that the planner copes with any blob.
 
@@ -3117,7 +3191,7 @@ If you put C lowest, you took Part 4's red blob to mean that the rule breaks whe
 <details>
 <summary>Reveal - Q5: the rule on a much stronger arm</summary>
 
-**Answer: d.** The rule solves DRAFT_Q5 of the problems at gain 2.0.
+**Answer: d.** The rule solves 0.33 of the problems at gain 2.0.
 
 **The mental model.** Take a joint that is 0.2 radians short. The rule asks for exactly 0.2, the arm turns 0.4, and now it's 0.2 too far. The next step brings it back to where it was, and so on for ever. Looking again at every step doesn't help, because the rule makes the same mistake every time.
 A joint that starts further away takes one full action, 0.6 radians, and then hovers at whatever is left. So a joint ends inside the tolerance if it starts within 0.15 of the goal, or between 0.45 and 0.75 away.
@@ -3237,7 +3311,16 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_16</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">baseline (learned, receding, 4 iterations, 48 candidates): 0.733   shuffled-action predictor: 0.042   random actions: 0.033
+Q1: 8 candidates, 2 elites: 0.550
+Q2: gain 2.0: 0.233   (random actions at gain 2.0: 0.017)
+Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: 0.192 / 0.150 / 0.633
+Q4: planner with the small blob (A) / planner with the large blob (B) / rule with the large blob (C): 0.733 / 0.317 / 1.000
+Q4 control: planner with the large blob in the goal picture only: 0.408
+Q5: rule at gain 1.0 / 1.3 / 2.0: 1.000 / 1.000 / 0.333
+key runs took 262 s
+Peak GPU memory up to here: 4.3 GiB
+The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'B &lt; A &lt; C', 'Q5': 'd'}</pre>
 
 </details>
 '''
@@ -3281,7 +3364,7 @@ r'''
 r'''
 ## Which directions can an action reach?
 
-In Part 3 the imagined shoulder followed the command, and the imagined elbow only half-way. Can we see that in the predictor itself, without choosing a plan or a library of frames? Fix a frame's latent $z$ and ask how the predicted next latent changes with the action. That's the **action Jacobian**
+In Part 3 the imagined shoulder followed the command, and the imagined elbow less than half-way. Can we see that in the predictor itself, without choosing a plan or a library of frames? Fix a frame's latent $z$ and ask how the predicted next latent changes with the action. That's the **action Jacobian**
 $$J=\frac{\partial f(z,a)}{\partial a}\Big|_{a=0}\in\mathbb R^{2\times D},\qquad D=16\cdot1024,$$
 two rows, one per joint, each a direction in latent space. To first order, everything an action can do to the predicted next latent is a combination of these two directions: their **span**.
 
@@ -3550,7 +3633,13 @@ for name, row in probe_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_14</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                       overlap with the action span        response (spreads per unit action)
+probe                       test R2           learned          twin           learned      twin       perfect
+joint 1 (controllable)         1.00   0.059 +/- 0.003         0.008             0.323     0.003         0.495
+joint 2 (controllable)         0.97   0.015 +/- 0.001         0.008             0.179     0.011         0.319
+blob x (nuisance)              0.98   0.009 +/- 0.001         0.008             0.126     0.008         0.000
+blob y (nuisance)              0.98   0.007 +/- 0.001         0.008             0.093     0.011         0.000
+random direction                nan   0.010 +/- 0.000         0.010               nan       nan           nan</pre>
 
 </details>
 '''
@@ -3565,7 +3654,15 @@ r'''
 
 <details><summary>Answer</summary>
 
-DRAFT_PROBES
+No: readable isn't the same as controllable.
+
+- **Response, the joints.** Compare each joint with its own ceiling. The shoulder gets 0.32 of a possible 0.50 and the elbow 0.18 of a possible 0.32, so 65% and 56%. The twin gets 0.01 or less.
+- **Response, the blob.** A perfect predictor would score 0, and the twin comes close (0.01). The learned predictor doesn't: 0.13 and 0.09. So its actions do shift the blob's readings a little. One possible reason is that the blob probes also use features that the arm changes. We didn't test that.
+- **Overlap.** Compare with a random direction (0.010), not with zero. Joint 1 is about six times that (0.059), joint 2 only slightly above it (0.015), and the two blob directions are at or below it (0.009 and 0.007). The twin gets 0.008 everywhere.
+
+The two measures agree on the order, and neither gives a clean "controllable or not" switch. An overlap of 0.059 is still small: most of what the probe reads lies outside the two directions.
+
+There's a loose end, too. In Part 2, three imagined steps turned the shoulder by 94% of the real turn and the elbow by 44%. Here the joints look much more alike. The probe is linear and looks at the slope of a single step, the lookup at the end of three large ones. We didn't test which of these makes the difference.
 
 </details>
 '''
