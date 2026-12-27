@@ -166,6 +166,21 @@ def twin_with_the_leader_too(story, leader):
     return torch.where(story < 3, 2 - story, story)
 
 
+def twin_with_the_next_two(story, leader):
+    """Thinks that the two rivals always have neighbouring numbers."""
+    low = torch.where(leader == 0, 1, 0)[:, None]
+    return torch.where((story == low) | (story == low + 1), 2 * low + 1 - story, story)
+
+
+def twin_that_counts(story, leader):
+    seen = torch.stack([(story == suspect).sum(1) for suspect in range(3)], 1)
+    return w43.make_twin(story, seen.argmax(1))
+
+
+def swap_with_one_story(own, twin, positions):
+    return w43.swap(own, [block[:1].expand_as(block) for block in twin], positions)
+
+
 def swap_in_place(own, twin, positions):
     for mine, theirs in zip(own, twin, strict=True):
         mine[:, positions] = theirs[:, positions]
@@ -192,6 +207,9 @@ def swap_everything_else(own, twin, positions):
     [
         ("make_twin", twin_of_one_rival, "in both directions"),
         ("make_twin", twin_with_the_leader_too, "who saw the leader"),
+        ("make_twin", twin_with_the_next_two, "who saw the leader|the other two are 0 and 2"),
+        ("make_twin", twin_that_counts, "who saw the leader|the other two are 0 and 2"),
+        ("swap", swap_with_one_story, "from the twin in block 0"),
         ("swap", swap_in_place, "Copy each tensor"),
         ("swap", swap_that_spoils_the_twin, "changed `twin`"),
         ("swap", swap_first_block_only, "from the twin in block 1"),

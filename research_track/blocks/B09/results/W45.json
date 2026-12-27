@@ -4,53 +4,55 @@
    "plain sums": {
     "threshold": 0.119,
     "mistakes caught": [
-     0.825,
-     0.626,
-     0.989
+     0.8249,
+     0.6258,
+     0.9894
     ],
     "rings in a right run": [
-     0.861,
-     0.665,
-     1.073
+     0.8613,
+     0.6646,
+     1.0731
     ],
+    "rings in any run": 1.206,
     "wrong results": [
-     0.876,
-     0.688,
+     0.8757,
+     0.6882,
      1.0
     ],
     "wrong steps": [
-     0.646,
+     0.6458,
      0.213,
      1.0
     ],
-    "rings before a digit": 0.535,
-    "rings before a sign": 0.028,
+    "rings before a digit": 0.5353,
+    "rings before a sign": 0.0284,
     "rings where the model hesitates": 1.0
    },
    "stories": {
     "threshold": 0.119,
     "mistakes caught": [
      0.91,
-     0.842,
-     0.969
+     0.8416,
+     0.9685
     ],
     "rings in a right run": [
-     4.063,
-     3.65,
-     4.528
+     4.0632,
+     3.6501,
+     4.5282
     ],
+    "rings in any run": 6.1497,
     "wrong results": [
-     0.711,
+     0.7105,
      0.471,
-     0.937
+     0.9368
     ],
     "wrong steps": [
-     0.957,
-     0.908,
-     0.997
+     0.9568,
+     0.9076,
+     0.9965
     ],
-    "rings before a digit": 0.216,
-    "rings before a sign": 0.61,
+    "rings before a digit": 0.2156,
+    "rings before a sign": 0.6097,
     "rings where the model hesitates": 1.0
    }
   },
@@ -58,270 +60,392 @@
    "plain sums": {
     "threshold": 3.413,
     "mistakes caught": [
-     0.544,
-     0.332,
-     0.751
+     0.5438,
+     0.3316,
+     0.7513
     ],
     "rings in a right run": [
-     0.951,
-     0.749,
+     0.9509,
+     0.7491,
      1.157
     ],
+    "rings in any run": 1.0744,
     "wrong results": [
-     0.538,
-     0.305,
-     0.759
+     0.5385,
+     0.3049,
+     0.7589
     ],
     "wrong steps": [
-     0.562,
-     0.111,
-     0.938
+     0.5625,
+     0.1109,
+     0.9375
     ],
-    "rings before a digit": 0.97,
+    "rings before a digit": 0.9702,
     "rings before a sign": 0.0,
-    "rings where the model hesitates": 0.241
+    "rings where the model hesitates": 0.2415
    },
    "stories": {
     "threshold": 3.413,
     "mistakes caught": [
      0.141,
-     0.073,
-     0.222
+     0.0728,
+     0.2218
     ],
     "rings in a right run": [
-     1.476,
-     1.158,
-     1.783
+     1.4758,
+     1.1584,
+     1.7828
     ],
+    "rings in any run": 2.2348,
     "wrong results": [
-     0.626,
-     0.373,
-     0.831
+     0.6263,
+     0.3727,
+     0.8313
     ],
     "wrong steps": [
-     0.027,
-     0.002,
-     0.069
+     0.0272,
+     0.0025,
+     0.0685
     ],
-    "rings before a digit": 0.946,
-    "rings before a sign": 0.012,
-    "rings where the model hesitates": 0.168
+    "rings before a digit": 0.9462,
+    "rings before a sign": 0.0123,
+    "rings where the model hesitates": 0.1681
    }
   },
   "the small network": {
    "plain sums": {
     "threshold": -0.357,
     "mistakes caught": [
-     0.567,
-     0.34,
-     0.801
+     0.5668,
+     0.3395,
+     0.8009
     ],
     "rings in a right run": [
      0.934,
-     0.757,
+     0.7565,
      1.125
     ],
+    "rings in any run": 1.0861,
     "wrong results": [
-     0.456,
-     0.209,
-     0.706
+     0.4556,
+     0.2086,
+     0.7063
     ],
     "wrong steps": [
-     0.958,
-     0.81,
+     0.9583,
+     0.8095,
      1.0
     ],
-    "rings before a digit": 0.743,
-    "rings before a sign": 0.041,
-    "rings where the model hesitates": 0.368
+    "rings before a digit": 0.7426,
+    "rings before a sign": 0.0415,
+    "rings where the model hesitates": 0.3683
    },
    "stories": {
     "threshold": -0.357,
     "mistakes caught": [
      0.768,
-     0.687,
-     0.845
+     0.6868,
+     0.8448
     ],
     "rings in a right run": [
-     3.208,
-     2.894,
-     3.512
+     3.2082,
+     2.8941,
+     3.5121
     ],
+    "rings in any run": 4.1103,
     "wrong results": [
-     0.753,
-     0.525,
-     0.924
+     0.7526,
+     0.5249,
+     0.9235
     ],
     "wrong steps": [
-     0.772,
-     0.693,
-     0.847
+     0.7716,
+     0.6926,
+     0.8468
     ],
-    "rings before a digit": 0.287,
-    "rings before a sign": 0.67,
-    "rings where the model hesitates": 0.678
+    "rings before a digit": 0.2872,
+    "rings before a sign": 0.6702,
+    "rings where the model hesitates": 0.6783
    }
   },
   "a linear one, trained on stories": {
    "plain sums": {
     "threshold": 3.252,
     "mistakes caught": [
-     0.092,
+     0.0922,
      0.0,
-     0.261
+     0.2613
     ],
     "rings in a right run": [
-     0.719,
-     0.556,
-     0.883
+     0.7189,
+     0.5556,
+     0.8832
     ],
+    "rings in any run": 0.7541,
     "wrong results": [
-     0.018,
+     0.0178,
      0.0,
-     0.067
+     0.0667
     ],
     "wrong steps": [
-     0.354,
+     0.3542,
      0.0,
-     0.786
+     0.7857
     ],
-    "rings before a digit": 0.212,
-    "rings before a sign": 0.788,
-    "rings where the model hesitates": 0.039
+    "rings before a digit": 0.2118,
+    "rings before a sign": 0.7882,
+    "rings where the model hesitates": 0.0385
    },
    "stories": {
     "threshold": 3.252,
     "mistakes caught": [
      0.559,
-     0.447,
-     0.661
+     0.4474,
+     0.6609
     ],
     "rings in a right run": [
-     1.428,
-     1.155,
-     1.727
+     1.4275,
+     1.1549,
+     1.7273
     ],
+    "rings in any run": 1.6115,
     "wrong results": [
-     0.016,
+     0.0158,
      0.0,
-     0.059
+     0.0586
     ],
     "wrong steps": [
-     0.686,
-     0.581,
-     0.779
+     0.6864,
+     0.5807,
+     0.7792
     ],
-    "rings before a digit": 0.05,
-    "rings before a sign": 0.95,
-    "rings where the model hesitates": 0.839
+    "rings before a digit": 0.0499,
+    "rings before a sign": 0.9501,
+    "rings where the model hesitates": 0.8394
+   }
+  },
+  "the hesitation, only at signs": {
+   "plain sums": {
+    "threshold": 0.119,
+    "mistakes caught": [
+     0.0046,
+     0.0,
+     0.0171
+    ],
+    "rings in a right run": [
+     0.0292,
+     0.0,
+     0.075
+    ],
+    "rings in any run": 0.0595,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.0208,
+     0.0,
+     0.12
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 1.0
+   },
+   "stories": {
+    "threshold": 0.119,
+    "mistakes caught": [
+     0.712,
+     0.6211,
+     0.7998
+    ],
+    "rings in a right run": [
+     2.1636,
+     1.8483,
+     2.4946
+    ],
+    "rings in any run": 2.866,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.879,
+     0.8189,
+     0.9332
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 1.0
    }
   },
   "the average surprise so far": {
    "plain sums": {
-    "threshold": 0.016,
+    "threshold": 0.0161,
     "mistakes caught": [
      0.023,
      0.0,
-     0.074
+     0.0739
     ],
     "rings in a right run": [
-     0.399,
-     0.086,
-     0.872
+     0.3991,
+     0.0856,
+     0.8715
     ],
+    "rings in any run": 2.9804,
     "wrong results": [
-     0.03,
+     0.0296,
      0.0,
-     0.093
+     0.0932
     ],
     "wrong steps": [
      0.0,
      0.0,
      0.0
     ],
-    "rings before a digit": 0.672,
-    "rings before a sign": 0.06,
-    "rings where the model hesitates": 0.003
+    "rings before a digit": 0.6718,
+    "rings before a sign": 0.0598,
+    "rings where the model hesitates": 0.0034
    },
    "stories": {
-    "threshold": 0.016,
+    "threshold": 0.0161,
     "mistakes caught": [
      0.192,
-     0.138,
-     0.249
+     0.1384,
+     0.2493
     ],
     "rings in a right run": [
-     24.071,
-     16.668,
+     24.0706,
+     16.6675,
      32.901
     ],
+    "rings in any run": 32.5942,
     "wrong results": [
-     0.279,
-     0.106,
+     0.2789,
+     0.1056,
      0.509
     ],
     "wrong steps": [
-     0.172,
-     0.118,
-     0.23
+     0.1716,
+     0.1178,
+     0.2298
     ],
-    "rings before a digit": 0.635,
-    "rings before a sign": 0.043,
-    "rings where the model hesitates": 0.083
+    "rings before a digit": 0.6353,
+    "rings before a sign": 0.0427,
+    "rings where the model hesitates": 0.0835
+   }
+  },
+  "a ring at every sign": {
+   "plain sums": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     0.0783,
+     0.0,
+     0.2449
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.0995,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.3542,
+     0.0,
+     0.7857
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.0066
+   },
+   "stories": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     0.737,
+     0.6495,
+     0.8232
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.4547,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.9099,
+     0.8593,
+     0.9504
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.5651
    }
   },
   "a coin": {
    "plain sums": {
     "threshold": 0.984,
     "mistakes caught": [
-     0.028,
+     0.0276,
      0.009,
-     0.049
+     0.0491
     ],
     "rings in a right run": [
-     1.109,
-     1.062,
-     1.156
+     1.1094,
+     1.0625,
+     1.1565
     ],
+    "rings in any run": 1.1073,
     "wrong results": [
-     0.036,
-     0.011,
-     0.059
+     0.0355,
+     0.0114,
+     0.0588
     ],
     "wrong steps": [
      0.0,
      0.0,
      0.0
     ],
-    "rings before a digit": 0.655,
-    "rings before a sign": 0.072,
-    "rings where the model hesitates": 0.015
+    "rings before a digit": 0.6553,
+    "rings before a sign": 0.0715,
+    "rings where the model hesitates": 0.0152
    },
    "stories": {
     "threshold": 0.984,
     "mistakes caught": [
      0.016,
-     0.009,
-     0.024
+     0.0086,
+     0.0242
     ],
     "rings in a right run": [
-     1.074,
-     0.949,
-     1.21
+     1.0743,
+     0.9487,
+     1.2102
     ],
+    "rings in any run": 1.0772,
     "wrong results": [
-     0.026,
-     0.005,
-     0.058
+     0.0263,
+     0.0048,
+     0.0579
     ],
     "wrong steps": [
-     0.014,
-     0.006,
-     0.022
+     0.0136,
+     0.0062,
+     0.0216
     ],
-    "rings before a digit": 0.651,
-    "rings before a sign": 0.073,
-    "rings where the model hesitates": 0.071
+    "rings before a digit": 0.6513,
+    "rings before a sign": 0.0725,
+    "rings where the model hesitates": 0.0711
    }
   }
  },
@@ -336,7 +460,7 @@
    "answer": 0,
    "questions with a right run": 75,
    "wrong steps that begin at a sign": 0.375,
-   "tokens in a right run": 66.819
+   "tokens in a right run": 66.8189
   },
   "stories": {
    "questions": 80,
@@ -347,8 +471,8 @@
    "result": 190,
    "answer": 0,
    "questions with a right run": 48,
-   "wrong steps that begin at a sign": 0.932,
-   "tokens in a right run": 66.506
+   "wrong steps that begin at a sign": 0.9321,
+   "tokens in a right run": 66.5056
   }
  },
  "example": {
@@ -643,10 +767,11 @@
      1.0
     ],
     "rings in a right run": [
-     0.861,
-     0.665,
-     1.073
+     0.8613,
+     0.6646,
+     1.0731
     ],
+    "rings in any run": 1.206,
     "wrong results": [
      1.0,
      1.0,
@@ -657,8 +782,8 @@
      1.0,
      1.0
     ],
-    "rings before a digit": 0.535,
-    "rings before a sign": 0.028,
+    "rings before a digit": 0.5353,
+    "rings before a sign": 0.0284,
     "rings where the model hesitates": 1.0
    },
    "stories": {
@@ -669,10 +794,11 @@
      1.0
     ],
     "rings in a right run": [
-     4.063,
-     3.65,
-     4.528
+     4.0632,
+     3.6501,
+     4.5282
     ],
+    "rings in any run": 6.1497,
     "wrong results": [
      1.0,
      1.0,
@@ -683,8 +809,8 @@
      1.0,
      1.0
     ],
-    "rings before a digit": 0.216,
-    "rings before a sign": 0.61,
+    "rings before a digit": 0.2156,
+    "rings before a sign": 0.6097,
     "rings where the model hesitates": 1.0
    }
   },
@@ -692,18 +818,19 @@
    "plain sums": {
     "threshold": 3.413,
     "mistakes caught": [
-     0.926,
-     0.812,
-     0.991
+     0.9263,
+     0.8125,
+     0.9908
     ],
     "rings in a right run": [
-     0.951,
-     0.749,
+     0.9509,
+     0.7491,
      1.157
     ],
+    "rings in any run": 1.0744,
     "wrong results": [
-     0.905,
-     0.753,
+     0.9053,
+     0.7532,
      0.989
     ],
     "wrong steps": [
@@ -711,63 +838,65 @@
      1.0,
      1.0
     ],
-    "rings before a digit": 0.97,
+    "rings before a digit": 0.9702,
     "rings before a sign": 0.0,
-    "rings where the model hesitates": 0.241
+    "rings where the model hesitates": 0.2415
    },
    "stories": {
     "threshold": 3.413,
     "mistakes caught": [
      0.844,
-     0.779,
-     0.902
+     0.7787,
+     0.9019
     ],
     "rings in a right run": [
-     1.476,
-     1.158,
-     1.783
+     1.4758,
+     1.1584,
+     1.7828
     ],
+    "rings in any run": 2.2348,
     "wrong results": [
-     0.868,
-     0.726,
-     0.97
+     0.8684,
+     0.7263,
+     0.9698
     ],
     "wrong steps": [
-     0.838,
-     0.77,
-     0.904
+     0.8383,
+     0.7704,
+     0.9041
     ],
-    "rings before a digit": 0.946,
-    "rings before a sign": 0.012,
-    "rings where the model hesitates": 0.168
+    "rings before a digit": 0.9462,
+    "rings before a sign": 0.0123,
+    "rings where the model hesitates": 0.1681
    }
   },
   "the small network": {
    "plain sums": {
     "threshold": -0.357,
     "mistakes caught": [
-     0.876,
-     0.703,
-     0.987
+     0.8756,
+     0.7035,
+     0.9866
     ],
     "rings in a right run": [
      0.934,
-     0.757,
+     0.7565,
      1.125
     ],
+    "rings in any run": 1.0861,
     "wrong results": [
-     0.84,
-     0.619,
-     0.978
+     0.8402,
+     0.6186,
+     0.9783
     ],
     "wrong steps": [
      1.0,
      1.0,
      1.0
     ],
-    "rings before a digit": 0.743,
-    "rings before a sign": 0.041,
-    "rings where the model hesitates": 0.368
+    "rings before a digit": 0.7426,
+    "rings before a sign": 0.0415,
+    "rings where the model hesitates": 0.3683
    },
    "stories": {
     "threshold": -0.357,
@@ -777,10 +906,11 @@
      1.0
     ],
     "rings in a right run": [
-     3.208,
-     2.894,
-     3.512
+     3.2082,
+     2.8941,
+     3.5121
     ],
+    "rings in any run": 4.1103,
     "wrong results": [
      1.0,
      1.0,
@@ -791,171 +921,289 @@
      1.0,
      1.0
     ],
-    "rings before a digit": 0.287,
-    "rings before a sign": 0.67,
-    "rings where the model hesitates": 0.678
+    "rings before a digit": 0.2872,
+    "rings before a sign": 0.6702,
+    "rings where the model hesitates": 0.6783
    }
   },
   "a linear one, trained on stories": {
    "plain sums": {
     "threshold": 3.252,
     "mistakes caught": [
-     0.562,
-     0.333,
-     0.799
+     0.5622,
+     0.3333,
+     0.7989
     ],
     "rings in a right run": [
-     0.719,
-     0.556,
-     0.883
+     0.7189,
+     0.5556,
+     0.8832
     ],
+    "rings in any run": 0.7541,
     "wrong results": [
-     0.438,
+     0.4379,
      0.2,
-     0.714
+     0.7143
     ],
     "wrong steps": [
      1.0,
      1.0,
      1.0
     ],
-    "rings before a digit": 0.212,
-    "rings before a sign": 0.788,
-    "rings where the model hesitates": 0.039
+    "rings before a digit": 0.2118,
+    "rings before a sign": 0.7882,
+    "rings where the model hesitates": 0.0385
    },
    "stories": {
     "threshold": 3.252,
     "mistakes caught": [
      0.846,
      0.774,
-     0.907
+     0.9072
     ],
     "rings in a right run": [
-     1.428,
-     1.155,
-     1.727
+     1.4275,
+     1.1549,
+     1.7273
     ],
+    "rings in any run": 1.6115,
     "wrong results": [
-     0.774,
-     0.562,
-     0.948
+     0.7737,
+     0.5621,
+     0.9482
     ],
     "wrong steps": [
      0.863,
-     0.795,
-     0.921
+     0.7946,
+     0.9211
     ],
-    "rings before a digit": 0.05,
-    "rings before a sign": 0.95,
-    "rings where the model hesitates": 0.839
+    "rings before a digit": 0.0499,
+    "rings before a sign": 0.9501,
+    "rings where the model hesitates": 0.8394
+   }
+  },
+  "the hesitation, only at signs": {
+   "plain sums": {
+    "threshold": 0.119,
+    "mistakes caught": [
+     0.2074,
+     0.0465,
+     0.4185
+    ],
+    "rings in a right run": [
+     0.0292,
+     0.0,
+     0.075
+    ],
+    "rings in any run": 0.0595,
+    "wrong results": [
+     0.0888,
+     0.0,
+     0.2795
+    ],
+    "wrong steps": [
+     0.625,
+     0.1899,
+     1.0
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 1.0
+   },
+   "stories": {
+    "threshold": 0.119,
+    "mistakes caught": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings in a right run": [
+     2.1636,
+     1.8483,
+     2.4946
+    ],
+    "rings in any run": 2.866,
+    "wrong results": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "wrong steps": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 1.0
    }
   },
   "the average surprise so far": {
    "plain sums": {
-    "threshold": 0.016,
+    "threshold": 0.0161,
     "mistakes caught": [
-     0.622,
-     0.406,
-     0.854
+     0.6221,
+     0.4058,
+     0.8544
     ],
     "rings in a right run": [
-     0.399,
-     0.086,
-     0.872
+     0.3991,
+     0.0856,
+     0.8715
     ],
+    "rings in any run": 2.9804,
     "wrong results": [
-     0.651,
+     0.6509,
      0.4,
-     0.911
+     0.9113
     ],
     "wrong steps": [
-     0.521,
-     0.191,
+     0.5208,
+     0.1912,
      1.0
     ],
-    "rings before a digit": 0.672,
-    "rings before a sign": 0.06,
-    "rings where the model hesitates": 0.003
+    "rings before a digit": 0.6718,
+    "rings before a sign": 0.0598,
+    "rings where the model hesitates": 0.0034
    },
    "stories": {
-    "threshold": 0.016,
+    "threshold": 0.0161,
     "mistakes caught": [
      0.895,
-     0.826,
-     0.954
+     0.8263,
+     0.9544
     ],
     "rings in a right run": [
-     24.071,
-     16.668,
+     24.0706,
+     16.6675,
      32.901
     ],
+    "rings in any run": 32.5942,
     "wrong results": [
-     0.921,
+     0.9211,
      0.752,
      1.0
     ],
     "wrong steps": [
-     0.889,
-     0.816,
-     0.959
+     0.8889,
+     0.8155,
+     0.9588
     ],
-    "rings before a digit": 0.635,
-    "rings before a sign": 0.043,
-    "rings where the model hesitates": 0.083
+    "rings before a digit": 0.6353,
+    "rings before a sign": 0.0427,
+    "rings where the model hesitates": 0.0835
+   }
+  },
+  "a ring at every sign": {
+   "plain sums": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.0995,
+    "wrong results": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "wrong steps": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.0066
+   },
+   "stories": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.4547,
+    "wrong results": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "wrong steps": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.5651
    }
   },
   "a coin": {
    "plain sums": {
     "threshold": 0.984,
     "mistakes caught": [
-     0.673,
-     0.599,
-     0.745
+     0.6728,
+     0.5991,
+     0.7451
     ],
     "rings in a right run": [
-     1.109,
-     1.062,
-     1.156
+     1.1094,
+     1.0625,
+     1.1565
     ],
+    "rings in any run": 1.1073,
     "wrong results": [
-     0.675,
-     0.579,
-     0.757
+     0.6746,
+     0.5792,
+     0.7572
     ],
     "wrong steps": [
-     0.667,
+     0.6667,
      0.5,
-     0.816
+     0.8163
     ],
-    "rings before a digit": 0.655,
-    "rings before a sign": 0.072,
-    "rings where the model hesitates": 0.015
+    "rings before a digit": 0.6553,
+    "rings before a sign": 0.0715,
+    "rings where the model hesitates": 0.0152
    },
    "stories": {
     "threshold": 0.984,
     "mistakes caught": [
      0.672,
-     0.644,
-     0.697
+     0.6441,
+     0.6965
     ],
     "rings in a right run": [
-     1.074,
-     0.949,
-     1.21
+     1.0743,
+     0.9487,
+     1.2102
     ],
+    "rings in any run": 1.0772,
     "wrong results": [
-     0.684,
-     0.619,
-     0.745
+     0.6842,
+     0.6187,
+     0.7452
     ],
     "wrong steps": [
-     0.669,
-     0.64,
-     0.697
+     0.6691,
+     0.6398,
+     0.6974
     ],
-    "rings before a digit": 0.651,
-    "rings before a sign": 0.073,
-    "rings where the model hesitates": 0.071
+    "rings before a digit": 0.6513,
+    "rings before a sign": 0.0725,
+    "rings where the model hesitates": 0.0711
    }
   }
  },
@@ -964,53 +1212,55 @@
    "plain sums": {
     "threshold": 0.119,
     "mistakes caught": [
-     0.825,
-     0.626,
-     0.989
+     0.8249,
+     0.6258,
+     0.9894
     ],
     "rings in a right run": [
-     0.861,
-     0.665,
-     1.073
+     0.8613,
+     0.6646,
+     1.0731
     ],
+    "rings in any run": 1.206,
     "wrong results": [
-     0.876,
-     0.688,
+     0.8757,
+     0.6882,
      1.0
     ],
     "wrong steps": [
-     0.646,
+     0.6458,
      0.213,
      1.0
     ],
-    "rings before a digit": 0.535,
-    "rings before a sign": 0.028,
+    "rings before a digit": 0.5353,
+    "rings before a sign": 0.0284,
     "rings where the model hesitates": 1.0
    },
    "stories": {
     "threshold": 0.51,
     "mistakes caught": [
      0.59,
-     0.497,
-     0.688
+     0.4968,
+     0.6878
     ],
     "rings in a right run": [
-     1.227,
+     1.2268,
      0.924,
      1.556
     ],
+    "rings in any run": 2.1805,
     "wrong results": [
-     0.253,
-     0.082,
-     0.492
+     0.2526,
+     0.0816,
+     0.4917
     ],
     "wrong steps": [
-     0.669,
-     0.563,
-     0.774
+     0.6691,
+     0.5633,
+     0.7743
     ],
-    "rings before a digit": 0.125,
-    "rings before a sign": 0.853,
+    "rings before a digit": 0.1246,
+    "rings before a sign": 0.8528,
     "rings where the model hesitates": 1.0
    }
   },
@@ -1018,45 +1268,47 @@
    "plain sums": {
     "threshold": 3.413,
     "mistakes caught": [
-     0.544,
-     0.332,
-     0.751
+     0.5438,
+     0.3316,
+     0.7513
     ],
     "rings in a right run": [
-     0.951,
-     0.749,
+     0.9509,
+     0.7491,
      1.157
     ],
+    "rings in any run": 1.0744,
     "wrong results": [
-     0.538,
-     0.305,
-     0.759
+     0.5385,
+     0.3049,
+     0.7589
     ],
     "wrong steps": [
-     0.562,
-     0.111,
-     0.938
+     0.5625,
+     0.1109,
+     0.9375
     ],
-    "rings before a digit": 0.97,
+    "rings before a digit": 0.9702,
     "rings before a sign": 0.0,
-    "rings where the model hesitates": 0.241
+    "rings where the model hesitates": 0.2415
    },
    "stories": {
     "threshold": 4.32,
     "mistakes caught": [
      0.089,
-     0.032,
-     0.157
+     0.0322,
+     0.1566
     ],
     "rings in a right run": [
-     0.751,
+     0.7509,
      0.494,
-     1.004
+     1.0044
     ],
+    "rings in any run": 1.1198,
     "wrong results": [
-     0.468,
-     0.202,
-     0.7
+     0.4684,
+     0.2022,
+     0.7005
     ],
     "wrong steps": [
      0.0,
@@ -1065,223 +1317,343 @@
     ],
     "rings before a digit": 1.0,
     "rings before a sign": 0.0,
-    "rings where the model hesitates": 0.022
+    "rings where the model hesitates": 0.0215
    }
   },
   "the small network": {
    "plain sums": {
     "threshold": -0.357,
     "mistakes caught": [
-     0.567,
-     0.34,
-     0.801
+     0.5668,
+     0.3395,
+     0.8009
     ],
     "rings in a right run": [
      0.934,
-     0.757,
+     0.7565,
      1.125
     ],
+    "rings in any run": 1.0861,
     "wrong results": [
-     0.456,
-     0.209,
-     0.706
+     0.4556,
+     0.2086,
+     0.7063
     ],
     "wrong steps": [
-     0.958,
-     0.81,
+     0.9583,
+     0.8095,
      1.0
     ],
-    "rings before a digit": 0.743,
-    "rings before a sign": 0.041,
-    "rings where the model hesitates": 0.368
+    "rings before a digit": 0.7426,
+    "rings before a sign": 0.0415,
+    "rings where the model hesitates": 0.3683
    },
    "stories": {
     "threshold": 0.592,
     "mistakes caught": [
      0.368,
-     0.271,
-     0.469
+     0.2707,
+     0.4689
     ],
     "rings in a right run": [
-     1.253,
+     1.2528,
      0.942,
-     1.593
+     1.5926
     ],
+    "rings in any run": 1.5051,
     "wrong results": [
-     0.221,
+     0.2211,
      0.035,
-     0.434
+     0.4335
     ],
     "wrong steps": [
-     0.402,
-     0.299,
-     0.511
+     0.4025,
+     0.2988,
+     0.5111
     ],
-    "rings before a digit": 0.222,
-    "rings before a sign": 0.765,
-    "rings where the model hesitates": 0.467
+    "rings before a digit": 0.2222,
+    "rings before a sign": 0.7654,
+    "rings where the model hesitates": 0.4671
    }
   },
   "a linear one, trained on stories": {
    "plain sums": {
     "threshold": 3.031,
     "mistakes caught": [
-     0.092,
+     0.0922,
      0.0,
-     0.261
+     0.2613
     ],
     "rings in a right run": [
-     0.941,
-     0.748,
-     1.14
+     0.9406,
+     0.7483,
+     1.1401
     ],
+    "rings in any run": 0.9804,
     "wrong results": [
-     0.018,
+     0.0178,
      0.0,
-     0.067
+     0.0667
     ],
     "wrong steps": [
-     0.354,
+     0.3542,
      0.0,
-     0.786
+     0.7857
     ],
-    "rings before a digit": 0.238,
-    "rings before a sign": 0.762,
-    "rings where the model hesitates": 0.029
+    "rings before a digit": 0.2376,
+    "rings before a sign": 0.7624,
+    "rings where the model hesitates": 0.0295
    },
    "stories": {
     "threshold": 3.252,
     "mistakes caught": [
      0.559,
-     0.447,
-     0.661
+     0.4474,
+     0.6609
     ],
     "rings in a right run": [
-     1.428,
-     1.155,
-     1.727
+     1.4275,
+     1.1549,
+     1.7273
     ],
+    "rings in any run": 1.6115,
     "wrong results": [
-     0.016,
+     0.0158,
      0.0,
-     0.059
+     0.0586
     ],
     "wrong steps": [
-     0.686,
-     0.581,
-     0.779
+     0.6864,
+     0.5807,
+     0.7792
     ],
-    "rings before a digit": 0.05,
-    "rings before a sign": 0.95,
+    "rings before a digit": 0.0499,
+    "rings before a sign": 0.9501,
     "rings where the model hesitates": 0.53
+   }
+  },
+  "the hesitation, only at signs": {
+   "plain sums": {
+    "threshold": 0.006,
+    "mistakes caught": [
+     0.0783,
+     0.0,
+     0.2449
+    ],
+    "rings in a right run": [
+     1.0151,
+     0.8199,
+     1.2322
+    ],
+    "rings in any run": 1.1652,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.3542,
+     0.0,
+     0.7857
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.025
+   },
+   "stories": {
+    "threshold": 0.358,
+    "mistakes caught": [
+     0.592,
+     0.4966,
+     0.6885
+    ],
+    "rings in a right run": [
+     1.3903,
+     1.0427,
+     1.7895
+    ],
+    "rings in any run": 1.881,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.7309,
+     0.6325,
+     0.8261
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.7483
    }
   },
   "the average surprise so far": {
    "plain sums": {
-    "threshold": 0.016,
+    "threshold": 0.0161,
     "mistakes caught": [
      0.023,
      0.0,
-     0.074
+     0.0739
     ],
     "rings in a right run": [
-     0.399,
-     0.086,
-     0.872
+     0.3991,
+     0.0856,
+     0.8715
     ],
+    "rings in any run": 2.9804,
     "wrong results": [
-     0.03,
+     0.0296,
      0.0,
-     0.093
+     0.0932
     ],
     "wrong steps": [
      0.0,
      0.0,
      0.0
     ],
-    "rings before a digit": 0.672,
-    "rings before a sign": 0.06,
-    "rings where the model hesitates": 0.003
+    "rings before a digit": 0.6718,
+    "rings before a sign": 0.0598,
+    "rings where the model hesitates": 0.0034
    },
    "stories": {
-    "threshold": 0.061,
+    "threshold": 0.0609,
     "mistakes caught": [
      0.014,
-     0.005,
-     0.026
+     0.0049,
+     0.0263
     ],
     "rings in a right run": [
-     1.338,
-     0.547,
-     2.444
+     1.3383,
+     0.5471,
+     2.4441
     ],
+    "rings in any run": 6.5248,
     "wrong results": [
-     0.037,
+     0.0368,
      0.0,
-     0.098
+     0.0979
     ],
     "wrong steps": [
-     0.009,
-     0.002,
-     0.016
+     0.0086,
+     0.0025,
+     0.0162
     ],
-    "rings before a digit": 0.611,
-    "rings before a sign": 0.029,
-    "rings where the model hesitates": 0.016
+    "rings before a digit": 0.6115,
+    "rings before a sign": 0.0292,
+    "rings where the model hesitates": 0.0156
+   }
+  },
+  "a ring at every sign": {
+   "plain sums": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     0.0783,
+     0.0,
+     0.2449
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.0995,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.3542,
+     0.0,
+     0.7857
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.0066
+   },
+   "stories": {
+    "threshold": 0.5,
+    "mistakes caught": [
+     0.737,
+     0.6495,
+     0.8232
+    ],
+    "rings in a right run": [
+     4.0,
+     4.0,
+     4.0
+    ],
+    "rings in any run": 4.4547,
+    "wrong results": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "wrong steps": [
+     0.9099,
+     0.8593,
+     0.9504
+    ],
+    "rings before a digit": 0.0,
+    "rings before a sign": 1.0,
+    "rings where the model hesitates": 0.2929
    }
   },
   "a coin": {
    "plain sums": {
     "threshold": 0.984,
     "mistakes caught": [
-     0.028,
+     0.0276,
      0.009,
-     0.049
+     0.0491
     ],
     "rings in a right run": [
-     1.109,
-     1.062,
-     1.156
+     1.1094,
+     1.0625,
+     1.1565
     ],
+    "rings in any run": 1.1073,
     "wrong results": [
-     0.036,
-     0.011,
-     0.059
+     0.0355,
+     0.0114,
+     0.0588
     ],
     "wrong steps": [
      0.0,
      0.0,
      0.0
     ],
-    "rings before a digit": 0.655,
-    "rings before a sign": 0.072,
-    "rings where the model hesitates": 0.015
+    "rings before a digit": 0.6553,
+    "rings before a sign": 0.0715,
+    "rings where the model hesitates": 0.0152
    },
    "stories": {
-    "threshold": 0.984,
+    "threshold": 0.9838,
     "mistakes caught": [
      0.016,
-     0.009,
-     0.024
+     0.0086,
+     0.0242
     ],
     "rings in a right run": [
-     1.086,
-     0.96,
-     1.226
+     1.0855,
+     0.9595,
+     1.2258
     ],
+    "rings in any run": 1.0969,
     "wrong results": [
-     0.026,
-     0.005,
-     0.058
+     0.0263,
+     0.0048,
+     0.0579
     ],
     "wrong steps": [
-     0.014,
-     0.006,
-     0.022
+     0.0136,
+     0.0062,
+     0.0216
     ],
-    "rings before a digit": 0.652,
-    "rings before a sign": 0.072,
-    "rings where the model hesitates": 0.021
+    "rings before a digit": 0.6524,
+    "rings before a sign": 0.0717,
+    "rings where the model hesitates": 0.0207
    }
   }
  }

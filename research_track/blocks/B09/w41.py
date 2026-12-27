@@ -357,8 +357,8 @@ def check_think(function: Callable) -> None:
     for state in again[1:]:
         assert_close(state, 2 * start + 1, msg="With `reset`, every pass begins from the start.")
     calls = []
-    function(lambda state: calls.append(state) or block(state), start, 3, reset=True)
-    assert len(calls) == 3, "With `reset`, run the block in every pass too: the same work."
+    function(lambda state: calls.append(state) or block(state), start, 5, reset=True)
+    assert len(calls) == 5, "With `reset`, run the block in every pass too: the same work."
     leaf = start.clone().requires_grad_()
     last = function(block, leaf, 3)[-1]
     assert last.requires_grad, "Training needs the gradient. Don't detach or copy the data."
@@ -368,29 +368,35 @@ def check_think(function: Callable) -> None:
 
 
 def check_who_notices(function: Callable) -> None:
-    """A block in which every card looks at the next one and adds what it sees."""
+    """A block in which every card copies the next one, so a change travels from card to card."""
 
     def block(state: Tensor) -> Tensor:
-        return state + state.roll(-1, 1)
+        return state.roll(-1, 1)
 
     def read(state: Tensor) -> Tensor:
-        return state.sum(-1).round().long()
+        return state[..., 0].round().long()  # the name doesn't depend on the second number
 
-    state = torch.arange(24.0).view(2, 6, 2)
-    twin, card = state + 100, torch.tensor([4, 1])
+    state = torch.arange(36.0).view(3, 6, 2)
+    twin, card = 100 - state, torch.tensor([4, 1, 3])
+    twin[2, :, 0] = state[2, :, 0]  # in the last map, no card changes its name
     kept = state.clone(), twin.clone()
     tables = function(block, read, state, twin, card, 2)
     same = torch.equal(state, kept[0]) and torch.equal(twin, kept[1])
     assert same, "Your function changed `state` or `twin` itself. Work on a copy."
     assert len(tables) == 3, "Return one table for right after the change and one for each pass."
-    assert all(table.shape == (2, 6) and table.dtype == torch.bool for table in tables), (
+    assert all(table.shape == (3, 6) and table.dtype == torch.bool for table in tables), (
         "Each table is [map, card] and holds True or False."
     )
-    first = [table.nonzero().tolist() for table in tables]
+    first = [table[:2].nonzero().tolist() for table in tables]
     assert first[0] == [[0, 4], [1, 1]], "Change one card in each map, the one that `card` names."
-    message = "Run both on, and compare them after the same number of passes."
-    assert first[1] == [[0, 3], [0, 4], [1, 0], [1, 1]], message
-    assert first[2] == [[0, 2], [0, 3], [0, 4], [1, 0], [1, 1], [1, 5]], message
+    message = (
+        "Change the card once, at the start. Then run both on, and compare them after the same"
+        " number of passes."
+    )
+    assert first[1] == [[0, 3], [1, 0]] and first[2] == [[0, 2], [1, 5]], message
+    assert not any(table[2].any() for table in tables), (
+        "Compare the names that `read` gives. A state can change while its name stays the same."
+    )
 
 
 BROKEN = '''
@@ -413,14 +419,26 @@ def the_mistake() -> dict:
 
 @torch.no_grad()
 def stale_cards(seeds: Iterable[int] = range(8)) -> dict:
-    """The fourth pass once more, after every finished card is put back to how it arrived."""
-    cards, rows = test_cards(), []
+    """The fourth pass once more, after we put finished cards back to how they arrived.
+
+    First all of them. Then, for every distance from 9 steps on, only the one card that these cards
+    copy from, which is 8 steps ahead of them.
+    """
+    cards, every, single = test_cards(), [], []
+    place, path = places(cards), walk(cards, 8)
     for seed in seeds:
         loop = trained(LOOP, seed)
         states = think(loop.blocks[0], loop.start(cards), 3)
-        fourth = loop.blocks[0](as_on_arrival(states, cards))
-        rows.append(by_steps(loop.read(fourth).argmax(-1), cards.end, cards.steps))
-    return {"fourth pass, every seed": rows}
+        fresh, shares = as_on_arrival(states, cards), []
+        every.append(by_steps(names(loop, loop.blocks[0](fresh)), cards.end, cards.steps))
+        for steps in range(9, LONG):
+            maps, card = (cards.steps == steps).nonzero(as_tuple=True)
+            source, mixed = place[maps, path[maps, card, 8]], states[-1].clone()
+            mixed[maps, source] = fresh[maps, source]
+            said = names(loop, loop.blocks[0](mixed))
+            shares.append(by_steps(said, cards.end, cards.steps)[steps])
+        single.append(shares)
+    return {"fourth pass, every seed": every, "only the card they copy from, 9 to 15 steps": single}
 
 
 @torch.no_grad()

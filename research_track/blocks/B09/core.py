@@ -40,13 +40,13 @@ def percent(value: float) -> str:
 
 
 def readable(value):
-    """Round every number in a result to three decimals. A mean of nothing (nan) becomes None."""
+    """Round every number in a result to four decimals. A mean of nothing (nan) becomes None."""
     if isinstance(value, dict):
         return {str(key): readable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [readable(item) for item in value]
     if isinstance(value, float):
-        return None if math.isnan(value) else round(value, 3)
+        return None if math.isnan(value) else round(value, 4)
     return value
 
 

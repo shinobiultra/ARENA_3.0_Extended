@@ -24,6 +24,7 @@ PLAIN, STORY = "plain sums", "stories"
 HESITATION, AVERAGE, COIN = "the model's hesitation", "the average surprise so far", "a coin"
 LINEAR, NETWORK = "the linear monitor", "the small network"
 STORY_LINEAR = "a linear one, trained on stories"
+SIGNS, HESITATES_AT_SIGNS = "a ring at every sign", "the hesitation, only at signs"
 KINDS = {"wrong results": "result", "wrong steps": "step"}
 
 
@@ -39,10 +40,10 @@ def set_threshold(alarm: Tensor, mistake: Tensor, rings: float = 1) -> float:
 
 
 def in_time(alarm: Tensor, threshold: float, mistake: Tensor) -> tuple[float, float]:
-    """What the alarm catches, and what it costs.
+    """What the alarm catches, and what it costs. It rings where it's above the threshold.
 
-    Return the share of the mistakes for which it rings just before the first wrong token, and how
-    often it rings in a right run, on average.
+    Return the share of the mistakes for which it rings right before the first wrong token, and
+    how often it rings in a right run, on average.
     """
     ringing = alarm > threshold
     wrong = (mistake >= 0).nonzero()[:, 0]
@@ -57,16 +58,32 @@ def average_so_far(surprise: Tensor) -> Tensor:
     return mean.where(~surprise.isnan(), torch.nan)
 
 
+def where_a_sign_is_due(runs: Runs) -> Tensor:
+    """Is a plus or a minus the next thing to write? The text so far tells you, [run, token].
+
+    A line always has a number, a sign, another number and a result. So up to the first mistake a
+    sign is due wherever the solution has one, and after that wherever the run has one.
+    """
+    sign = torch.tensor([piece.strip() in ("+", "-") for piece in runs.pieces] + [False])
+    differs = (runs.written != runs.right).int()
+    fine_so_far = differs.cumsum(1) == differs
+    return torch.where(fine_so_far, sign[runs.right], sign[runs.written])
+
+
 def alarms(runs: Runs) -> dict[str, Tensor]:
     """One number before every token for each alarm. The higher it is, the more alarming."""
     coin = torch.rand(runs.hesitation.shape, generator=torch.Generator().manual_seed(0))
+    due = where_a_sign_is_due(runs)
+    over = runs.hesitation.isnan()
     return {
         HESITATION: runs.hesitation,
         LINEAR: runs.plain_monitor,
         NETWORK: runs.plain_network,
         STORY_LINEAR: runs.story_monitor,
+        HESITATES_AT_SIGNS: torch.where(due | over, runs.hesitation, 0),
         AVERAGE: average_so_far(runs.surprise),
-        COIN: coin.where(~runs.hesitation.isnan(), torch.nan),
+        SIGNS: torch.where(over, torch.nan, due.float()),
+        COIN: coin.where(~over, torch.nan),
     }
 
 
@@ -84,18 +101,27 @@ def measured(
     """What `in_time` finds in every question, averaged over the runs, with intervals."""
     caught, rang = [], []
     for number in question.unique():
-        same = question == number
-        share, rings = in_time(alarm[same], threshold, mistake[same])
-        wrong = int((mistake[same] >= 0).sum())
+        rows, places = alarm[question == number], mistake[question == number]
+        wrong = int((places >= 0).sum())
+        right = len(places) - wrong
+        if not wrong or not right:  # a silent run of the other kind, so that no mean is empty
+            rows = torch.cat([rows, torch.full_like(rows[:1], -torch.inf)])
+            places = torch.cat([places, torch.tensor([-1 if wrong else 0])])
+        share, rings = in_time(rows, threshold, places)
         caught.append([share] * wrong)
-        rang.append([rings] * (int(same.sum()) - wrong))
+        rang.append([rings] * right)
     return averaged(caught), averaged(rang)
 
 
 def tested(in_time: Callable, alarm: Tensor, threshold: float, runs: Runs, mistake: Tensor) -> dict:
     """What an alarm catches in one place, and how often it rings."""
     caught, rang = measured(in_time, alarm, threshold, mistake, runs.question)
-    row = {"threshold": threshold, "mistakes caught": caught, "rings in a right run": rang}
+    row = {
+        "threshold": threshold,
+        "mistakes caught": caught,
+        "rings in a right run": rang,
+        "rings in any run": (alarm > threshold).sum(1).float().mean().item(),
+    }
     for name, kind in KINDS.items():
         some = (mistake < 0) | (runs.kind == KINDS_OF_MISTAKE.index(kind))
         found = measured(in_time, alarm[some], threshold, mistake[some], runs.question[some])
@@ -122,6 +148,7 @@ def experiment(
 
     Only the monitor that we trained on stories gets its threshold from 40 stories. With
     `reset=True`, every alarm gets a new threshold in each place, from 40 questions of that place.
+    The alarm that rings at every sign needs none.
     """
     from .w44 import first_mistake  # here, because W44 uses the two functions of this week
 
@@ -136,6 +163,10 @@ def experiment(
             home = place if reset else STORY if name == STORY_LINEAR else PLAIN
             first = places[home].question < SET
             thresholds[name] = set_threshold(values[home][name][first], mistake[home][first])
+            if name == SIGNS:
+                thresholds[name] = 0.5
+            elif name == HESITATES_AT_SIGNS and not reset:
+                thresholds[name] = thresholds[HESITATION]
             hesitates = here.hesitation > thresholds[HESITATION]
             result["alarms"][name][place] = {
                 **tested(in_time, alarm[new], thresholds[name], here, wrong),
@@ -206,16 +237,20 @@ def summary(result: dict) -> str:
     rows = {f"rings: {name}": marks for name, marks in shown["rings"].items()}
     lines = [shown["question"], "", *marked(shown["tokens"], rows | first), ""]
     lines += [
-        f"{'':<34}{'mistakes caught':>24}{'rings in a right run':>24}",
-        f"{'':<34}" + f"{PLAIN:>14}{STORY:>10}" * 2,
+        f"{'':<34}{PLAIN:^18}{STORY:^50}".rstrip(),
+        (
+            f"{'':<34}{'caught':>8}{'rings':>8}{'caught':>12}{'at a result':>13}{'at a step':>11}"
+            f"{'rings':>8}"
+        ),
     ]
-    for name, places in result["alarms"].items():
-        cells = "".join(
-            f"{say(places[PLAIN][key]):>14}{say(places[STORY][key]):>10}"
-            for key, say in (("mistakes caught", share), ("rings in a right run", often))
-        )
+    for name in (HESITATION, LINEAR, NETWORK, SIGNS, AVERAGE, COIN):
+        home, away = (result["alarms"][name][place] for place in (PLAIN, STORY))
+        cells = f"{share(home['mistakes caught']):>8}{often(home['rings in a right run']):>8}"
+        cells += f"{share(away['mistakes caught']):>12}{share(away['wrong results']):>13}"
+        cells += f"{share(away['wrong steps']):>11}{often(away['rings in a right run']):>8}"
         lines.append(f"{name:<34}{cells}")
-    return "\n".join(lines)
+    lines += ["", "caught: the mistakes with a ring right before the first wrong token"]
+    return "\n".join([*lines, "rings: how often it rings in a right run, on average"])
 
 
 def share(row: list[float] | None) -> str:
@@ -244,11 +279,20 @@ def details(result: dict) -> str:
             price = f"{rang[0]:.1f} ({rang[1]:.1f} to {rang[2]:.1f})" if rang else "-"
             lines.append(f"{name:<34}{cells}{price:>20}")
         lines.append("")
-    columns = ("before a digit", "before a sign", "where the model hesitates")
-    lines.append(f"{'Of its rings in the stories':<34}" + "".join(f"{key:>27}" for key in columns))
+    lines += [
+        f"{'':<34}{'rings before a digit':>24}{'rings before a sign':>24}{'rings in any run':>24}",
+        f"{'':<34}" + f"{PLAIN:>14}{STORY:>10}" * 3,
+    ]
     for name, places in result["alarms"].items():
-        cells = (core.percent(places[STORY][f"rings {key}"]) for key in columns)
-        lines.append(f"{name:<34}" + "".join(f"{cell:>27}" for cell in cells))
+        cells = "".join(
+            f"{say(places[PLAIN][key]):>14}{say(places[STORY][key]):>10}"
+            for key, say in (
+                ("rings before a digit", core.percent),
+                ("rings before a sign", core.percent),
+                ("rings in any run", "{:.1f}".format),
+            )
+        )
+        lines.append(f"{name:<34}{cells}")
     return "\n".join(lines)
 
 
@@ -261,7 +305,7 @@ def between(row: list[float] | None) -> str:
 def draw(result: dict) -> Figure:
     """Left: the mistakes that each alarm catches, in both places. Right: how often it rings."""
     figure, axes = plt.subplots(1, 2, figsize=(11, 4.4), layout="constrained", sharey=True)
-    names = [HESITATION, LINEAR, NETWORK, COIN]
+    names = [HESITATION, LINEAR, NETWORK, SIGNS]
     for axis, key, title in zip(
         axes,
         ("mistakes caught", "rings in a right run"),
@@ -301,8 +345,8 @@ def check_set_threshold(function: Callable) -> None:
     alarm = torch.rand(400, 30, generator=generator)
     alarm[::3, 20:] = torch.nan  # some runs are shorter
     mistake = torch.full((400,), -1)
-    mistake[200:] = 5
-    alarm[200:] += 10  # the runs that go wrong are much more alarming
+    mistake[1::2] = 5
+    alarm[1::2] += 10  # the runs that go wrong are much more alarming
     kept = alarm.clone()
     threshold = function(alarm, mistake)
     assert torch.equal(alarm.nan_to_num(-1), kept.nan_to_num(-1)), "Your function changed `alarm`."
@@ -310,7 +354,7 @@ def check_set_threshold(function: Callable) -> None:
     assert not math.isnan(threshold), "It's nan. Leave out what lies behind the end of a run."
     assert threshold < 5, "Look only at the runs without a mistake. They have a -1 in `mistake`."
     for rings in (1, 3, 0.25):
-        found = (alarm[:200] > function(alarm, mistake, rings)).sum().item() / 200
+        found = (alarm[::2] > function(alarm, mistake, rings)).sum().item() / 200
         assert abs(found - rings) < 0.02, (
             f"With rings={rings}, your alarm rings {found:.2f} times in a right run, on average."
         )
@@ -319,11 +363,11 @@ def check_set_threshold(function: Callable) -> None:
 def check_in_time(function: Callable) -> None:
     alarm = torch.zeros(6, 8)
     alarm[:, 6:] = torch.nan
-    mistake = torch.tensor([-1, -1, 3, 0, 4, 5])
-    alarm[0, 2] = alarm[0, 4] = alarm[1, 5] = 1  # three rings in two right runs
-    alarm[2, 3] = 1  # in time
-    alarm[3, 2] = 1  # too late
-    alarm[4, 1] = 1  # too early
+    mistake = torch.tensor([3, -1, 0, 4, -1, 5])
+    alarm[1, 2] = alarm[1, 4] = alarm[4, 5] = 1  # three rings in two right runs
+    alarm[0, 3] = 1  # in time
+    alarm[2, 1] = 1  # one token too late
+    alarm[3, 3] = 1  # one token too early
     alarm[5, 5] = alarm[5, 1] = 1  # in time, and once too early
     kept = alarm.clone()
     found = function(alarm, 0.5, mistake)
@@ -337,6 +381,8 @@ def check_in_time(function: Callable) -> None:
     assert abs(rings - 1.5) < 1e-6, (
         f"The two right runs have three rings, so 1.5 for each run. You return {rings:.2f}."
     )
+    tied = function(torch.full((2, 3), 0.5), 0.5, torch.tensor([-1, 1]))
+    assert max(tied) == 0, "The alarm rings above the threshold, not at it."
 
 
 BROKEN = '''

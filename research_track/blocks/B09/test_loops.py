@@ -194,6 +194,21 @@ def only_the_count(block, read, state, twin, card, passes):
     return [table.sum(1) for table in w41.who_notices(block, read, state, twin, card, passes)]
 
 
+def compared_by_state(block, read, state, twin, card, passes):
+    return w41.who_notices(block, lambda x: x.sum(-1), state, twin, card, passes)
+
+
+def put_back_after_every_pass(block, read, state, twin, card, passes):
+    maps, changed, tables = torch.arange(len(state)), state, []
+    for step in range(passes + 1):
+        if step:
+            state, changed = block(state), block(changed)
+        changed = changed.clone()
+        changed[maps, card] = twin[maps, card]
+        tables.append(read(changed) != read(state))
+    return tables
+
+
 def scores_instead_of_names(states, labels, strength=0.01):
     targets = torch.eye(64)[labels]
     penalty = strength * len(states) * torch.eye(states.shape[1])
@@ -219,6 +234,24 @@ def names_instead_of_steps(before, labels, after, path):
     return [reader(state) for state in after]
 
 
+def fitted_too_early(before, labels, after, path):
+    return w42.one_reader([before[1]] * 4, labels, after, path)
+
+
+def fitted_on_all_passes(before, labels, after, path):
+    states, names = torch.cat(before), labels.repeat(len(before))
+    return w42.one_reader([states] * 4, names, after, path)
+
+
+def fitted_on_the_new_cards(before, labels, after, path):
+    return w42.one_reader(after, path[:, 4], after, path)
+
+
+def one_number_for_all_cards(before, labels, after, path):
+    rows = w42.one_reader(before, labels, after, path)
+    return [torch.full_like(row, int(row.mode().values)) for row in rows]
+
+
 @pytest.mark.parametrize(
     ("week", "name", "mistake", "message"),
     [
@@ -232,11 +265,17 @@ def names_instead_of_steps(before, labels, after, path):
         (w41, "who_notices", compared_with_the_first_states, "same number of passes"),
         (w41, "who_notices", only_after_the_passes, "right after the change"),
         (w41, "who_notices", only_the_count, r"\[map, card\]"),
+        (w41, "who_notices", compared_by_state, "names that `read` gives"),
+        (w41, "who_notices", put_back_after_every_pass, "once, at the start"),
         (w42, "fit_reader", scores_instead_of_names, "one name per state"),
         (w42, "fit_reader", penalty_for_one_card, "grow with the number of cards"),
         (w42, "one_reader", fitted_after_every_pass, "Fit the reader once"),
         (w42, "one_reader", only_the_other_passes, "one tensor for every pass"),
-        (w42, "one_reader", names_instead_of_steps, "Fit the reader once|count from the card"),
+        (w42, "one_reader", names_instead_of_steps, "not its name"),
+        (w42, "one_reader", fitted_too_early, "after pass 2"),
+        (w42, "one_reader", fitted_on_all_passes, "after pass 2"),
+        (w42, "one_reader", fitted_on_the_new_cards, r"on `before\[2\]`"),
+        (w42, "one_reader", one_number_for_all_cards, "its own number"),
     ],
 )
 def test_checks_name_the_mistake(week, name, mistake, message):

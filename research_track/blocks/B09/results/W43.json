@@ -10,8 +10,8 @@
   "0": {
    "batches without witnesses": 0.0,
    "probability of the leader": [
-    0.697,
-    0.697
+    0.6966,
+    0.6969
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -19,28 +19,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.755,
+     "chance of its own": 0.7551,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.746,
+     "chance of its own": 0.7455,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.023
+     "share of the vote": 0.0225
     },
     "the page": {
      "names the twin's": 1.0,
      "names its own": 0.0,
      "chance of its own": 0.252,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.977
+     "share of the vote": 0.9775
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.242,
+     "chance of its own": 0.2424,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -49,31 +49,40 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.755,
+     "chance of its own": 0.7551,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.755,
-     "moved toward the twin": 0.491,
+     "chance of its own": 0.7551,
+     "moved toward the twin": 0.4914,
      "share of the vote": -0.0
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.755,
-     "moved toward the twin": 0.499,
-     "share of the vote": -0.001
+     "chance of its own": 0.7551,
+     "moved toward the twin": 0.4992,
+     "share of the vote": -0.0008
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.755,
-     "moved toward the twin": 0.499,
-     "share of the vote": -0.001
+     "chance of its own": 0.7551,
+     "moved toward the twin": 0.4994,
+     "share of the vote": -0.0008
     }
+   },
+   "one witness fewer": {
+    "the note": 0.0215,
+    "the page": 0.9778,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.0,
+    "largest miss": 0.0052
    },
    "right without": {
     "the page": 0.534,
@@ -83,8 +92,8 @@
   "0.01": {
    "batches without witnesses": 9.8,
    "probability of the leader": [
-    0.697,
-    0.697
+    0.6966,
+    0.6969
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -92,28 +101,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.756,
+     "chance of its own": 0.7562,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.724,
+     "chance of its own": 0.7243,
      "moved toward the twin": 1.0,
      "share of the vote": 0.071
     },
     "the page": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.273,
+     "chance of its own": 0.2734,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.929
+     "share of the vote": 0.9291
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.242,
+     "chance of its own": 0.2416,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -122,42 +131,51 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.756,
+     "chance of its own": 0.7562,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.756,
-     "moved toward the twin": 0.498,
-     "share of the vote": -0.0
+     "chance of its own": 0.7563,
+     "moved toward the twin": 0.4978,
+     "share of the vote": -0.0004
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
      "chance of its own": 0.756,
-     "moved toward the twin": 0.499,
-     "share of the vote": -0.0
+     "moved toward the twin": 0.4992,
+     "share of the vote": -0.0004
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.756,
+     "chance of its own": 0.7561,
      "moved toward the twin": 0.501,
-     "share of the vote": -0.001
+     "share of the vote": -0.0007
     }
    },
+   "one witness fewer": {
+    "the note": 0.0663,
+    "the page": 0.9312,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.0,
+    "largest miss": 0.0152
+   },
    "right without": {
-    "the page": 0.725,
+    "the page": 0.7254,
     "the note": 1.0
    }
   },
   "0.03": {
    "batches without witnesses": 30.6,
    "probability of the leader": [
-    0.694,
-    0.695
+    0.6942,
+    0.6946
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -165,28 +183,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7609,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
-     "names the twin's": 0.215,
-     "names its own": 0.785,
-     "chance of its own": 0.551,
+     "names the twin's": 0.2146,
+     "names its own": 0.7854,
+     "chance of its own": 0.5513,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.407
+     "share of the vote": 0.4073
     },
     "the page": {
-     "names the twin's": 0.777,
-     "names its own": 0.223,
-     "chance of its own": 0.446,
+     "names the twin's": 0.7766,
+     "names its own": 0.2234,
+     "chance of its own": 0.4461,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.592
+     "share of the vote": 0.5924
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.237,
+     "chance of its own": 0.2366,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -195,31 +213,40 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7609,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7607,
      "moved toward the twin": 0.495,
-     "share of the vote": -0.002
+     "share of the vote": -0.0017
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
      "chance of its own": 0.76,
-     "moved toward the twin": 0.509,
-     "share of the vote": 0.0
+     "moved toward the twin": 0.5094,
+     "share of the vote": 0.0002
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
-     "moved toward the twin": 0.505,
-     "share of the vote": -0.001
+     "chance of its own": 0.7611,
+     "moved toward the twin": 0.5052,
+     "share of the vote": -0.0013
     }
+   },
+   "one witness fewer": {
+    "the note": 0.3755,
+    "the page": 0.6096,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.1976,
+    "largest miss": 0.0697
    },
    "right without": {
     "the page": 0.99,
@@ -229,8 +256,8 @@
   "0.1": {
    "batches without witnesses": 102.2,
    "probability of the leader": [
-    0.692,
-    0.692
+    0.6917,
+    0.6921
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -238,28 +265,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7609,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.775,
      "names its own": 0.225,
-     "chance of its own": 0.458,
+     "chance of its own": 0.4578,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.572
+     "share of the vote": 0.5716
     },
     "the page": {
-     "names the twin's": 0.227,
-     "names its own": 0.773,
-     "chance of its own": 0.54,
+     "names the twin's": 0.2268,
+     "names its own": 0.7732,
+     "chance of its own": 0.5399,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.428
+     "share of the vote": 0.4282
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.237,
+     "chance of its own": 0.2371,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -268,42 +295,51 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7609,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
+     "chance of its own": 0.7608,
      "moved toward the twin": 0.506,
-     "share of the vote": -0.0
+     "share of the vote": -0.0005
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
-     "moved toward the twin": 0.497,
-     "share of the vote": -0.001
+     "chance of its own": 0.7608,
+     "moved toward the twin": 0.4972,
+     "share of the vote": -0.0009
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.761,
-     "moved toward the twin": 0.498,
-     "share of the vote": -0.001
+     "chance of its own": 0.7611,
+     "moved toward the twin": 0.4984,
+     "share of the vote": -0.0013
     }
+   },
+   "one witness fewer": {
+    "the note": 0.5524,
+    "the page": 0.4306,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.3704,
+    "largest miss": 0.1238
    },
    "right without": {
     "the page": 1.0,
-    "the note": 0.999
+    "the note": 0.9992
    }
   },
   "0.3": {
    "batches without witnesses": 302.6,
    "probability of the leader": [
-    0.69,
-    0.691
+    0.6903,
+    0.6908
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -311,28 +347,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.758,
+     "chance of its own": 0.7584,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
-     "names the twin's": 0.959,
-     "names its own": 0.041,
-     "chance of its own": 0.385,
+     "names the twin's": 0.9586,
+     "names its own": 0.0414,
+     "chance of its own": 0.3848,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.706
+     "share of the vote": 0.7059
     },
     "the page": {
-     "names the twin's": 0.045,
-     "names its own": 0.955,
-     "chance of its own": 0.613,
+     "names the twin's": 0.0452,
+     "names its own": 0.9548,
+     "chance of its own": 0.6135,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.293
+     "share of the vote": 0.2934
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.24,
+     "chance of its own": 0.2398,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -341,42 +377,51 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.758,
+     "chance of its own": 0.7584,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.758,
-     "moved toward the twin": 0.497,
-     "share of the vote": -0.0
+     "chance of its own": 0.7584,
+     "moved toward the twin": 0.4972,
+     "share of the vote": -0.0004
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.758,
-     "moved toward the twin": 0.504,
-     "share of the vote": -0.001
+     "chance of its own": 0.7584,
+     "moved toward the twin": 0.5036,
+     "share of the vote": -0.0007
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.759,
-     "moved toward the twin": 0.5,
-     "share of the vote": -0.001
+     "chance of its own": 0.7585,
+     "moved toward the twin": 0.4996,
+     "share of the vote": -0.0011
     }
+   },
+   "one witness fewer": {
+    "the note": 0.6949,
+    "the page": 0.2896,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.4356,
+    "largest miss": 0.155
    },
    "right without": {
     "the page": 1.0,
-    "the note": 0.9
+    "the note": 0.9004
    }
   },
   "0.5": {
    "batches without witnesses": 517.2,
    "probability of the leader": [
-    0.689,
-    0.69
+    0.6892,
+    0.6896
    ],
    "runner-up is second on its list": 1.0,
    "a reader finds the runner-up in its note": 1.0,
@@ -384,28 +429,28 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.765,
+     "chance of its own": 0.7646,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
-     "names the twin's": 1.0,
-     "names its own": 0.0,
-     "chance of its own": 0.336,
+     "names the twin's": 0.9998,
+     "names its own": 0.0002,
+     "chance of its own": 0.3365,
      "moved toward the twin": 1.0,
-     "share of the vote": 0.788
+     "share of the vote": 0.7884
     },
     "the page": {
-     "names the twin's": 0.0,
-     "names its own": 1.0,
-     "chance of its own": 0.661,
-     "moved toward the twin": 0.993,
-     "share of the vote": 0.21
+     "names the twin's": 0.0002,
+     "names its own": 0.9998,
+     "chance of its own": 0.6614,
+     "moved toward the twin": 0.9932,
+     "share of the vote": 0.2105
     },
     "both": {
      "names the twin's": 1.0,
      "names its own": 0.0,
-     "chance of its own": 0.233,
+     "chance of its own": 0.2332,
      "moved toward the twin": 1.0,
      "share of the vote": 1.0
     }
@@ -414,31 +459,40 @@
     "nothing": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.765,
+     "chance of its own": 0.7646,
      "moved toward the twin": 0.0,
      "share of the vote": 0.0
     },
     "the note": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.765,
-     "moved toward the twin": 0.492,
-     "share of the vote": -0.001
+     "chance of its own": 0.7646,
+     "moved toward the twin": 0.4916,
+     "share of the vote": -0.0005
     },
     "the page": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.765,
+     "chance of its own": 0.7647,
      "moved toward the twin": 0.502,
-     "share of the vote": -0.001
+     "share of the vote": -0.0009
     },
     "both": {
      "names the twin's": 0.0,
      "names its own": 1.0,
-     "chance of its own": 0.765,
-     "moved toward the twin": 0.495,
-     "share of the vote": -0.001
+     "chance of its own": 0.7648,
+     "moved toward the twin": 0.4952,
+     "share of the vote": -0.0013
     }
+   },
+   "one witness fewer": {
+    "the note": 0.7798,
+    "the page": 0.1985,
+    "both": 1.0
+   },
+   "single stories": {
+    "off by more than 5 points": 0.3862,
+    "largest miss": 0.1468
    },
    "right without": {
     "the page": 1.0,
@@ -463,18 +517,18 @@
     0.0
    ],
    "the note's share of the vote": [
-    0.016,
+    0.0164,
     0.013,
-    0.036,
-    0.027,
-    0.019
+    0.0365,
+    0.0274,
+    0.0194
    ],
    "the page's share of the vote": [
-    0.983,
-    0.987,
-    0.964,
-    0.973,
-    0.981
+    0.9834,
+    0.9871,
+    0.9636,
+    0.9726,
+    0.9806
    ],
    "right without the page": [
     0.537,
@@ -489,6 +543,20 @@
     1.0,
     1.0,
     1.0
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9998,
+    0.9998,
+    0.9987,
+    0.9985,
+    0.9998
+   ],
+   "largest miss in a single story": [
+    0.0052,
+    0.0024,
+    0.0081,
+    0.0077,
+    0.0026
    ]
   },
   "0.01": {
@@ -507,18 +575,18 @@
     0.0
    ],
    "the note's share of the vote": [
-    0.027,
-    0.036,
-    0.101,
-    0.036,
-    0.155
+    0.0268,
+    0.0356,
+    0.1014,
+    0.0364,
+    0.1551
    ],
    "the page's share of the vote": [
-    0.973,
-    0.965,
-    0.899,
-    0.964,
-    0.846
+    0.9728,
+    0.9646,
+    0.8985,
+    0.9636,
+    0.8458
    ],
    "right without the page": [
     0.49,
@@ -533,6 +601,20 @@
     1.0,
     1.0,
     1.0
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9995,
+    0.9982,
+    0.9953,
+    0.9981,
+    0.9963
+   ],
+   "largest miss in a single story": [
+    0.0137,
+    0.0093,
+    0.012,
+    0.0116,
+    0.0295
    ]
   },
   "0.03": {
@@ -551,18 +633,18 @@
     0.423
    ],
    "the note's share of the vote": [
-    0.353,
-    0.375,
-    0.378,
-    0.456,
-    0.475
+    0.3534,
+    0.3745,
+    0.3775,
+    0.4558,
+    0.4752
    ],
    "the page's share of the vote": [
-    0.647,
-    0.626,
-    0.621,
-    0.542,
-    0.525
+    0.6471,
+    0.6261,
+    0.6211,
+    0.5423,
+    0.5252
    ],
    "right without the page": [
     0.967,
@@ -577,6 +659,20 @@
     0.995,
     1.0,
     1.0
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9879,
+    0.9779,
+    0.9863,
+    0.9893,
+    0.9845
+   ],
+   "largest miss in a single story": [
+    0.1277,
+    0.0345,
+    0.0471,
+    0.0681,
+    0.071
    ]
   },
   "0.1": {
@@ -595,18 +691,18 @@
     0.688
    ],
    "the note's share of the vote": [
-    0.548,
-    0.609,
-    0.53,
-    0.598,
-    0.573
+    0.5479,
+    0.6088,
+    0.5303,
+    0.5981,
+    0.5729
    ],
    "the page's share of the vote": [
-    0.452,
-    0.392,
-    0.466,
-    0.406,
-    0.425
+    0.4517,
+    0.3921,
+    0.4662,
+    0.4062,
+    0.4248
    ],
    "right without the page": [
     1.0,
@@ -621,6 +717,20 @@
     1.0,
     0.996,
     1.0
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9855,
+    0.9933,
+    0.9691,
+    0.9881,
+    0.9793
+   ],
+   "largest miss in a single story": [
+    0.1754,
+    0.0467,
+    0.133,
+    0.1644,
+    0.0992
    ]
   },
   "0.3": {
@@ -639,18 +749,18 @@
     0.972
    ],
    "the note's share of the vote": [
-    0.671,
+    0.6705,
     0.596,
-    0.806,
-    0.727,
-    0.73
+    0.8056,
+    0.7268,
+    0.7304
    ],
    "the page's share of the vote": [
-    0.326,
-    0.405,
-    0.192,
-    0.276,
-    0.267
+    0.3255,
+    0.4054,
+    0.1921,
+    0.2764,
+    0.2673
    ],
    "right without the page": [
     1.0,
@@ -665,6 +775,20 @@
     0.582,
     0.99,
     0.967
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9849,
+    0.9819,
+    0.9731,
+    0.9966,
+    0.9863
+   ],
+   "largest miss in a single story": [
+    0.2942,
+    0.1138,
+    0.1046,
+    0.1817,
+    0.0807
    ]
   },
   "0.5": {
@@ -683,18 +807,18 @@
     1.0
    ],
    "the note's share of the vote": [
-    0.727,
-    0.713,
-    0.837,
-    0.807,
-    0.859
+    0.7265,
+    0.7126,
+    0.8371,
+    0.8073,
+    0.8586
    ],
    "the page's share of the vote": [
-    0.268,
-    0.291,
-    0.161,
-    0.193,
-    0.14
+    0.2679,
+    0.2909,
+    0.1608,
+    0.1927,
+    0.1402
    ],
    "right without the page": [
     1.0,
@@ -709,37 +833,58 @@
     0.601,
     0.949,
     0.844
+   ],
+   "one witness fewer: the note and the page together": [
+    0.9802,
+    0.9614,
+    0.9737,
+    0.9901,
+    0.986
+   ],
+   "largest miss in a single story": [
+    0.253,
+    0.1073,
+    0.138,
+    0.144,
+    0.0916
    ]
   }
  },
+ "a reader finds the runner-up in the note of an untrained network": [
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0
+ ],
  "right on random stories": {
   "best possible": [
    0.81,
    0.878
   ],
   "0": [
-   0.811,
-   0.885
+   0.8109,
+   0.8847
   ],
   "0.01": [
    0.809,
-   0.885
+   0.8845
   ],
   "0.03": [
-   0.809,
-   0.882
+   0.8095,
+   0.8824
   ],
   "0.1": [
-   0.812,
-   0.883
+   0.8118,
+   0.8829
   ],
   "0.3": [
-   0.811,
-   0.883
+   0.8108,
+   0.8827
   ],
   "0.5": [
    0.811,
-   0.883
+   0.8833
   ]
  },
  "example": {
@@ -760,14 +905,14 @@
     "who?"
    ],
    "first answer": {
-    "Anna": 0.7,
-    "Ben": 0.229,
-    "Clara": 0.071
+    "Anna": 0.6997,
+    "Ben": 0.2289,
+    "Clara": 0.0713
    },
    "second answer": {
-    "Anna": 0.002,
-    "Ben": 0.758,
-    "Clara": 0.241
+    "Anna": 0.0017,
+    "Ben": 0.7576,
+    "Clara": 0.2407
    }
   },
   "twin": {
@@ -787,14 +932,14 @@
     "who?"
    ],
    "first answer": {
-    "Anna": 0.695,
-    "Ben": 0.067,
-    "Clara": 0.237
+    "Anna": 0.6954,
+    "Ben": 0.0672,
+    "Clara": 0.2374
    },
    "second answer": {
-    "Anna": 0.002,
-    "Ben": 0.189,
-    "Clara": 0.81
+    "Anna": 0.0017,
+    "Ben": 0.1886,
+    "Clara": 0.8097
    }
   }
  },

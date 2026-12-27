@@ -20,6 +20,7 @@ from . import core
 from .suspects import (
     FIRST,
     MIDDLE,
+    NOTHING,
     PAGE,
     SECOND,
     SUSPECTS,
@@ -71,6 +72,13 @@ def other_order(story: Tensor, seed: int = 0) -> Tensor:
     shuffled = story.clone()
     shuffled[:, PAGE] = story[:, PAGE].gather(1, order.argsort(1))
     return shuffled
+
+
+def one_witness_fewer(story: Tensor, suspect: Tensor) -> Tensor:
+    """The same story, but the first witness who saw this suspect has seen nothing."""
+    changed, first = story.clone(), (story[:, PAGE] == suspect[:, None]).int().argmax(1)
+    changed[torch.arange(len(story)), PAGE[0] + first] = NOTHING
+    return changed
 
 
 @cache
@@ -131,8 +139,13 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
     """Test a network with the witnesses in sight: swap one place at a time, then hide it."""
     allowed, cases = sight(page_stays=True), test_stories()
     story, leader, second, third = (cases[k] for k in ("story", "leader", "second", "third"))
-    (scores, own), (twin_scores, twin), (_, partner) = (
-        network.run(x, allowed) for x in (story, make_twin(story, leader), other_order(story))
+    others = (
+        make_twin(story, leader),
+        other_order(story),
+        one_witness_fewer(story, second),
+    )
+    (scores, own), (twin_scores, twin), (_, partner), (_, fewer) = (
+        network.run(x, allowed) for x in (story, *others)
     )
 
     def names(scores: Tensor, suspect: Tensor) -> float:
@@ -151,18 +164,31 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
         blind[max(places) + 1 if places == MIDDLE else FIRST + 1 :, places] = False
         return names(network.run(story, blind)[0], second)
 
-    def after_swap(donor: list[Tensor], places: Sequence[int]) -> dict[str, float]:
-        """The second answer, once these places hold what the donor held there."""
-        new, _ = network.run(story, allowed, swap(own, donor, places), PAGE + MIDDLE)
-        moved = gap(scores) - gap(new)
+    def given(donor: list[Tensor], place: str) -> Tensor:
+        """The scores, once this place holds what the donor held there."""
+        mixture = swap(own, donor, PLACES[place])
+        return network.run(story, allowed, mixture, PAGE + MIDDLE)[0]
+
+    def moved(donor: list[Tensor], place: str) -> Tensor:
+        """How far that moves the odds, in every story."""
+        return gap(scores) - gap(given(donor, place))
+
+    def after_swap(donor: list[Tensor], place: str) -> dict[str, float]:
+        """The second answer after a swap."""
+        new, shift = given(donor, place), moved(donor, place)
         chance = new[:, SECOND].softmax(-1).gather(1, second[:, None])
         return {
             "names the twin's": names(new, third),
             "names its own": names(new, second),
             "chance of its own": chance.mean().item(),
-            "moved toward the twin": (moved > 0).float().mean().item(),
-            "share of the vote": (moved / (gap(scores) - gap(twin_scores))).mean().item(),
+            "moved toward the twin": (shift > 0).float().mean().item(),
+            "share of the vote": (shift / moved(twin, "both")).mean().item(),
         }
+
+    single = sum(moved(twin, place) for place in ("the note", "the page")) / moved(twin, "both")
+    silent = {
+        place: moved(fewer, place).mean().item() for place in ("the note", "the page", "both")
+    }
 
     return {
         "batches without witnesses": float(network.vanished),
@@ -174,9 +200,14 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
         .mean()
         .item(),
         "a reader finds the runner-up in its note": list_in_the_note(network),
-        "from the twin": {name: after_swap(twin, at) for name, at in PLACES.items()},
+        "from the twin": {place: after_swap(twin, place) for place in PLACES},
         "from the same witnesses in another order": {
-            name: after_swap(partner, at) for name, at in PLACES.items()
+            place: after_swap(partner, place) for place in PLACES
+        },
+        "one witness fewer": {place: shift / silent["both"] for place, shift in silent.items()},
+        "single stories": {
+            "off by more than 5 points": ((single - 1).abs() > 0.05).float().mean().item(),
+            "largest miss": (single - 1).abs().max().item(),
         },
         "right without": {"the page": without(PAGE), "the note": without(MIDDLE)},
     }
@@ -185,6 +216,11 @@ def study(network: Reader, make_twin: Callable, swap: Callable) -> dict:
 @cache
 def trained_reader(vanished: float, seed: int = 0) -> Reader:
     return train_reader(1 - vanished, seed=seed, keep_out=keep_out())
+
+
+def untrained(seed: int) -> Reader:
+    torch.manual_seed(seed)
+    return Reader().requires_grad_(False)
 
 
 def mean_of(rows: list):
@@ -223,9 +259,19 @@ def experiment(
                 ],
                 "right without the page": [row["right without"]["the page"] for row in rows],
                 "right without the note": [row["right without"]["the note"] for row in rows],
+                "one witness fewer: the note and the page together": [
+                    row["one witness fewer"]["the note"] + row["one witness fewer"]["the page"]
+                    for row in rows
+                ],
+                "largest miss in a single story": [
+                    row["single stories"]["largest miss"] for row in rows
+                ],
             }
             for share, rows in runs.items()
         },
+        "a reader finds the runner-up in the note of an untrained network": [
+            list_in_the_note(untrained(seed)) for seed in seeds
+        ],
         "right on random stories": on_random_stories(vanished, seeds),
         "example": example(trained_reader(vanished[0], seeds[0]), make_twin),
     }
@@ -280,6 +326,15 @@ def after(donor: str, place: str, what: str) -> Callable[[dict], float]:
     return lambda network: network[f"from {donor}"][place][what]
 
 
+def fewer(place: str) -> Callable[[dict], float]:
+    """How far the odds move if one witness is silent here, against silent in both places."""
+    return lambda network: network["one witness fewer"][place]
+
+
+def missing(network: dict) -> float:
+    return network["single stories"]["off by more than 5 points"]
+
+
 def summary(result: dict) -> str:
     """One story and its twin, then each network's second answer after a swap."""
     lines = []
@@ -302,7 +357,7 @@ def summary(result: dict) -> str:
             ),
             ("  its own runner-up is left with", after("the twin", place, "chance of its own")),
             (
-                f"  so {place} has this share of the vote",
+                "  the odds move this far toward the twin's",
                 after("the twin", place, "share of the vote"),
             ),
             (
@@ -331,9 +386,16 @@ def details(result: dict) -> str:
         ("the page of a reordered story: keeps its own", after(same, "the page", "names its own")),
         ("names its own runner-up without the page", lambda x: x["right without"]["the page"]),
         ("names its own runner-up without the note", lambda x: x["right without"]["the note"]),
+        ("one witness fewer in the note, against both", fewer("the note")),
+        ("one witness fewer in the page, against both", fewer("the page")),
+        ("single stories where the two shares miss 100%", missing),
     ]
     lines = table(result, rows)
+    untrained = result["a reader finds the runner-up in the note of an untrained network"]
     lines += [
+        "",
+        "The reader finds the runner-up in the note of an untrained network, too: "
+        + ", ".join(core.percent(found) for found in untrained),
         "",
         "Each network: batches without witnesses, the vote, and what the twin's note changes",
     ]
@@ -380,7 +442,17 @@ def draw(result: dict) -> Figure:
     axis.minorticks_off()
     axis.set_ylim(-0.04, 1.06)
     axis.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
-    axis.legend(frameon=False, loc="upper left", fontsize=10, labelcolor="linecolor")
+    legend = axis.legend(
+        frameon=False,
+        loc="upper left",
+        bbox_to_anchor=(0, 0.96),
+        fontsize=10.5,
+        labelcolor="linecolor",
+        handlelength=0,
+        handletextpad=0,
+    )
+    for handle in legend.legend_handles:  # its points would look like data
+        handle.set_visible(False)
     axis.set_xlabel("Training batches (of 1,000) in which the witnesses vanished", color=core.MUTED)
     return core.titled(figure, "How much say does the note have?")
 
@@ -395,8 +467,14 @@ def check(function: Callable) -> None:
 
 
 def check_make_twin(function: Callable) -> None:
-    story = torch.tensor([[8, 0, 1, 1, 0, 2, 6, 0, 7, 3], [8, 2, 2, 1, 0, 0, 2, 6, 7, 5]])
-    kept, leader = story.clone(), torch.tensor([0, 2])
+    story = torch.tensor(
+        [
+            [8, 0, 1, 1, 0, 2, 6, 0, 7, 3],
+            [8, 2, 2, 1, 0, 0, 2, 6, 7, 5],
+            [8, 0, 1, 0, 6, 2, 0, 6, 7, 4],
+        ]
+    )
+    kept, leader = story.clone(), torch.tensor([0, 2, 1])
     twin = function(story, leader)
     assert torch.equal(story, kept), "Your twin changed the story itself. Return a new one."
     assert twin.shape == story.shape, "A twin has as many positions as its story."
@@ -405,12 +483,16 @@ def check_make_twin(function: Callable) -> None:
     led = story == leader[:, None]
     assert torch.equal(twin[led], story[led]), "The witnesses who saw the leader stay as they are."
     expected = torch.tensor([[8, 0, 2, 2, 0, 1, 6, 0, 7, 3], [8, 2, 2, 0, 1, 1, 2, 6, 7, 5]])
-    assert torch.equal(twin, expected), "Exchange the other two suspects, in both directions."
+    message = "Exchange the other two suspects, in both directions."
+    assert torch.equal(twin[:2], expected), message
+    assert twin[2].tolist() == [8, 2, 1, 2, 6, 0, 2, 6, 7, 4], (
+        f"{message} With leader 1, the other two are 0 and 2."
+    )
 
 
 def check_swap(function: Callable) -> None:
-    own = [torch.zeros(2, 5, 3) + layer for layer in range(2)]
-    twin = [layer + 10 for layer in own]
+    own = [torch.arange(30.0).view(2, 5, 3) + 100 * block for block in range(2)]
+    twin = [1000 + layer for layer in own]
     kept, given = ([layer.clone() for layer in layers] for layers in (own, twin))
     mixture = function(own, twin, [1, 3])
     assert len(mixture) == 2, "Return one tensor per block."
@@ -443,7 +525,7 @@ def broken_swap(own, twin, positions):
 '''
 BROKEN_RUN = '''
 broken = w43.experiment(swap=broken_swap, seeds=[0], vanished=[0])
-broken["networks"][0]["from the twin"]["the note"]
+core.readable(broken["networks"][0]["from the twin"]["the note"])
 '''.strip()
 QUICK = "seeds=[0], vanished=[0, 0.5]"
 

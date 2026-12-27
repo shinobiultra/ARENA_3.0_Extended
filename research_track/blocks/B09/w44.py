@@ -8,6 +8,8 @@ alarm before and after it.
 
 from __future__ import annotations
 
+import math
+import sys
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
@@ -20,8 +22,14 @@ from .sums import KINDS_OF_MISTAKE, RUNS, Runs, saved_runs
 from .w45 import KINDS, SET, averaged, between, in_time, marked, measured, set_threshold
 
 STEPS = range(-12, 13)  # tokens before and after the first wrong one
+SHOWN = slice(8, None)  # the steps that we print, from 4 tokens before it
 THRESHOLDS = (0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7)
-WRONG, RIGHT = "runs that go wrong", "right runs, same questions"
+LINE = "runs with another line instead of the answer"
+ALL, WRONG, RIGHT = (
+    "all runs that go wrong",
+    "questions with both: wrong runs",
+    "  their right runs",
+)
 
 
 def first_mistake(written: Tensor, right: Tensor) -> Tensor:
@@ -73,6 +81,20 @@ def risk(alarm: Tensor, threshold: float, mistake: Tensor) -> tuple[float, float
     return falls[ringing].mean().item(), falls[~ringing].mean().item()
 
 
+def two_in_a_row(alarm: Tensor, threshold: float, mistake: Tensor) -> dict[str, float]:
+    """What it means if the alarm rings at two tokens in a row, up to the first mistake."""
+    ringing, token = alarm > threshold, torch.arange(alarm.shape[1] - 1)
+    alive = (mistake[:, None] < 0) | (token <= mistake[:, None])
+    twice = ringing[:, :-1] & ringing[:, 1:] & alive
+    fell = twice & (token == mistake[:, None])
+    return {
+        "how often": int(twice.sum()),
+        "the first ring was at a mistake": (fell.sum() / twice.sum()).item(),
+        "share of all mistakes": (fell.sum() / (mistake >= 0).sum()).item(),
+        "right runs in which it happens": twice[mistake < 0].any(1).float().mean().item(),
+    }
+
+
 def by_question(values: Tensor, question: Tensor) -> list[float] | None:
     """A mean over runs, with a 95% interval over questions."""
     values, question = values[~values.isnan()], question[~values.isnan()]
@@ -96,6 +118,7 @@ def experiment(
     both = partner >= 0
     ringing = torch.where(alarm.isnan(), torch.nan, (alarm > threshold).float())
     curves = {
+        ALL: line_up(ringing, wrong, place, STEPS),
         WRONG: line_up(ringing, wrong[both], place[both], STEPS),
         RIGHT: line_up(ringing, partner[both], place[both], STEPS),
     }
@@ -111,10 +134,12 @@ def experiment(
         "tokens in a right run": (~alarm[mistake < 0].isnan()).sum(1).float().mean().item(),
         "runs that go wrong": len(wrong),
         **{f"runs with {name}": int(chosen.sum()) for name, chosen in some.items()},
+        LINE: int((runs.right[wrong, place] == runs.pieces.index("Answer")).sum()),
         "questions with both": len(asked[wrong[both]].unique()),
+        "questions without a right run": len(asked[wrong[~both]].unique()),
         "steps": list(STEPS),
         "curves": {name: rows.nanmean(0).tolist() for name, rows in curves.items()},
-        "how many runs in the curves": int(both.sum()),
+        "wrong runs in questions with both": int(both.sum()),
         "mistakes with a ring": {
             "all mistakes": caught,
             **{
@@ -124,21 +149,22 @@ def experiment(
         },
         "rings in a right run": price,
         "goes wrong at a ring, and elsewhere": risk(alarm, threshold, mistake),
+        "two rings in a row": two_in_a_row(alarm, threshold, mistake),
         "the wrong token had more than half": by_question(likely.float(), asked[wrong]),
         "thresholds": {
             x: [*in_time(alarm, x, mistake), risk(alarm, x, mistake)[0]] for x in THRESHOLDS
         },
         "at every digit of a result": every_digit(runs, mistake),
-        "tokens from the first wrong one to the last": spread(runs, mistake),
         "example": example(runs, mistake, wrong[both], partner[both]),
     }
 
 
-def spread(runs: Runs, mistake: Tensor) -> float:
-    """How many tokens lie between the first and the last wrong token, in half of the runs."""
-    differs = (runs.written != runs.right)[mistake >= 0]
-    last = differs.shape[1] - 1 - differs.flip(1).int().argmax(1)
-    return (last - mistake[mistake >= 0]).float().median().item()
+def answer_digits(tokens: Tensor) -> list[list[int]]:
+    """For every run, the places of the digits behind "Answer:"."""
+    pieces = [*saved_runs("plain").pieces, ""]  # the last one stands for a token behind the end
+    behind = torch.tensor([":" in piece for piece in pieces])[tokens].cumsum(1) > 0
+    digit = torch.tensor([piece.isdigit() for piece in pieces])[tokens]
+    return [row.nonzero()[:, 0].tolist() for row in digit & behind]
 
 
 def every_digit(runs: Runs, mistake: Tensor) -> list[float]:
@@ -162,13 +188,19 @@ def every_result_digit(runs: Runs) -> Tensor:
     return ringing
 
 
-def example(runs: Runs, mistake: Tensor, wrong: Tensor, partner: Tensor) -> dict:
+def example(runs: Runs, mistake: Tensor, wrong: Tensor, partner: Tensor) -> dict | None:
     """The first question whose third line goes wrong in one run and right in another."""
-    result = KINDS_OF_MISTAKE.index("result")
-    for run, fine in zip(wrong.tolist(), partner.tolist(), strict=True):
-        place = int(mistake[run])
-        if runs.kind[run] == result and runs.text(run, 0, place).count("\n") == 2:
-            break
+    pairs = list(zip(wrong.tolist(), partner.tolist(), strict=True))
+    results = [pair for pair in pairs if runs.kind[pair[0]] == KINDS_OF_MISTAKE.index("result")]
+    third = [
+        (run, fine)
+        for run, fine in results
+        if runs.text(run, 0, int(mistake[run])).count("\n") == 2
+    ]
+    if not pairs:
+        return None
+    run, fine = (third or results or pairs)[0]
+    place = int(mistake[run])
     rows = {}
     for name, row in (("a right run", fine), ("a run that goes wrong", run)):
         length = int((runs.written[row] >= 0).sum())
@@ -181,26 +213,32 @@ def example(runs: Runs, mistake: Tensor, wrong: Tensor, partner: Tensor) -> dict
 
 def summary(result: dict) -> str:
     """One question with two runs, then the alarm around the first wrong token."""
-    shown = result["example"]
-    lines = [shown["question"]]
-    for name, row in shown["runs"].items():
+    shown, both = result["example"], result["questions with both"]
+    lines = [shown["question"]] if shown else ["No question has both right and wrong runs."]
+    for name, row in shown["runs"].items() if shown else ():
         rings = [hesitation > result["threshold"] for hesitation in row["hesitation"]]
         text, marks = marked(row["tokens"], {"rings": rings})
         lines += ["", f"{name[0].upper()}{name[1:]}", text, marks]
+    caught, rings = result["mistakes with a ring"]["all mistakes"], result["rings in a right run"]
+    price = f", and {rings[0]:.1f} times in a right run" if rings else ""
+    results, steps = (result[f"runs with {kind}"] for kind in KINDS)
+    another = f" ({result[LINE]} of these write another line instead of the answer.)"
     lines += [
         "",
         (
-            f"{result['questions']} questions, {result['runs']} runs. {result['runs that go wrong']}"
-            f" go wrong: {result['runs with wrong results']} at a result, and"
-            f" {result['runs with wrong steps']} at a step"
+            f"{result['questions']} questions, {result['runs']} runs. {results + steps} go wrong:"
+            f" {results} write a wrong result, and {steps} take a wrong step."
+            f"{another if result[LINE] else ''}"
         ),
+        f"The alarm rings right before {between(caught)} of the mistakes{price}.",
         "",
-        f"{'Tokens from the first wrong one':<46}" + "".join(f"{x:>4}" for x in result["steps"]),
+        "How often it rings (%), counted in tokens from the mistake",
+        f"{'':<34}" + "".join(f"{x:>4}" for x in result["steps"][SHOWN]),
     ]
     for name, row in result["curves"].items():
-        cells = "".join(f"{'-' if x is None else round(100 * x):>4}" for x in row)
-        lines.append(f"{f'Rings (%), {name}':<46}{cells}")
-    return "\n".join(lines)
+        cells = "".join(f"{'-' if x is None else round(100 * x):>4}" for x in row[SHOWN])
+        lines.append(f"{name:<34}{cells}")
+    return "\n".join([*lines, f"({both} questions have both right and wrong runs.)"])
 
 
 def details(result: dict) -> str:
@@ -223,16 +261,76 @@ def details(result: dict) -> str:
     ]
     for name, row in result["mistakes with a ring"].items():
         lines.append(f"  {name:<44}{between(row)}")
-    share = between(result["the wrong token had more than half"])
-    return "\n".join([*lines, "", f"The wrong token had more than half of the bets: {share}"])
+    share, twice = result["the wrong token had more than half"], result["two rings in a row"]
+    lines += [
+        "",
+        f"The wrong token had more than half of the bets: {between(share)}",
+        (
+            f"Two rings in a row: {twice['how often']} times. In"
+            f" {core.percent(twice['the first ring was at a mistake'])} of them the run has just gone"
+            f" wrong. That's {core.percent(twice['share of all mistakes'])} of all first mistakes."
+        ),
+        (
+            "It also happens in"
+            f" {core.percent(twice['right runs in which it happens'])} of the right runs."
+        ),
+    ]
+    return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:
     """Left: the hesitation in two runs of one question. Right: the alarm in all of them."""
     figure, (left, right) = plt.subplots(
-        1, 2, figsize=(12, 3.9), layout="constrained", width_ratios=(1.35, 1)
+        1, 2, figsize=(12, 4.2), layout="constrained", width_ratios=(1.3, 1)
     )
+    draw_runs(left, result)
+    core.style(right)
+    zero, both = result["steps"].index(0), result["wrong runs in questions with both"]
+    for key, name, color, look in (
+        (WRONG, f"{both} wrong runs, and", core.ORANGE, {"linewidth": 5, "markersize": 13}),
+        (RIGHT, "right runs, same questions", core.BLUE, {"linewidth": 2, "markersize": 6}),
+        (
+            ALL,
+            f"all {result['runs that go wrong']} wrong runs",
+            core.INK,
+            {"linewidth": 1.4, "linestyle": ":", "markersize": 5},
+        ),
+    ):
+        row = [math.nan if x is None else x for x in result["curves"][key]]
+        right.plot(
+            result["steps"], row, marker="o", color=color, markevery=[zero], label=name, **look
+        )
+        if key != RIGHT and not math.isnan(row[zero]):
+            right.text(
+                -0.9, row[zero], core.percent(row[zero]), ha="right", va="center", color=color
+            )
+    right.set_xticks(range(-12, 13, 4))
+    right.set_ylim(-0.03, 1.08)
+    right.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
+    right.set_xlabel("Tokens, counted from the first wrong one", color=core.MUTED)
+    right.legend(
+        frameon=False,
+        loc="upper left",
+        bbox_to_anchor=(0.56, 1.0),
+        fontsize=9.5,
+        labelcolor="linecolor",
+        markerscale=0.5,
+    )
+    right.set_title("How often the alarm rings", loc="left", fontsize=11, color=core.INK)
+    return core.titled(figure, "When does the alarm rise?")
+
+
+def draw_runs(left, result: dict) -> None:
+    """Two runs of one question, token by token, with the hesitation above."""
     shown, steps = result["example"], range(-13, 12)
+    left.set_title(
+        "One question, two runs: how much the model hesitates",
+        loc="left",
+        fontsize=11,
+        color=core.INK,
+    )
+    if not shown:
+        return left.axis("off")
     fine, wrong = (shown["runs"][name] for name in ("a right run", "a run that goes wrong"))
     top = max(wrong["hesitation"])
     for step in steps:
@@ -260,31 +358,6 @@ def draw(result: dict) -> Figure:
     left.set_xlim(-13.6, 11.6)
     left.set_ylim(-0.21 * top, 1.05 * top)
     left.set_yticks([0, 0.5, 1])
-    left.set_title(
-        "One question, two runs: how much the model hesitates",
-        loc="left",
-        fontsize=11,
-        color=core.INK,
-    )
-    core.style(right)
-    for name, color, width in ((WRONG, core.ORANGE, 5), (RIGHT, core.BLUE, 2)):
-        right.plot(
-            result["steps"],
-            result["curves"][name],
-            color=color,
-            linewidth=width,
-            alpha=0.85,
-            label=name,
-        )
-    right.set_xticks(range(-12, 13, 4))
-    right.set_ylim(-0.03, 1.05)
-    right.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
-    right.set_xlabel("Tokens, counted from the first wrong one", color=core.MUTED)
-    right.legend(frameon=False, loc="upper right", fontsize=9.5, labelcolor="linecolor")
-    right.set_title(
-        "How often the alarm rings, all questions", loc="left", fontsize=11, color=core.INK
-    )
-    return core.titled(figure, "When does the alarm rise?")
 
 
 # The checks
@@ -302,17 +375,20 @@ def check_first_mistake(function: Callable) -> None:
     written[1, 2], written[1, 4] = 5, 1  # wrong twice
     written[2, 0] = 8  # wrong from the first token
     written[3, 5] = 6  # goes on behind the right end
+    written[4, 3:] = -1  # stops too early
     kept = written.clone(), right.clone()
     place = function(written, right)
     assert torch.equal(written, kept[0]) and torch.equal(right, kept[1]), (
         "Your function changed its input."
     )
     assert place.shape == (6,), "Return one number for every run."
+    assert not place.is_floating_point(), "Return whole numbers. We use them as places in a table."
     assert int(place[0]) == -1, "Return -1 for a run without a mistake, not 0."
     assert int(place[1]) == 2, "Return the first wrong token, not the last one."
     assert int(place[2]) == 0, "A run can go wrong at its very first token."
     assert int(place[3]) == 5, "A run that goes on where it should have ended is wrong there."
-    assert place.tolist() == [-1, 2, 0, 5, -1, -1], "Look at every run on its own."
+    assert int(place[4]) == 3, "A run that stops too early is wrong where it stops."
+    assert place.tolist() == [-1, 2, 0, 5, 3, -1], "Look at every run on its own."
 
 
 def check_line_up(function: Callable) -> None:
@@ -330,14 +406,20 @@ def check_line_up(function: Callable) -> None:
     )
     assert cut[3, 3:].isnan().all(), "Return nan where the table has no such token."
     assert cut[2, 1:].tolist() == [0, 1, 2, 3] and cut[3, :3].tolist() == [13, 14, 15]
+    apart = function(alarm, torch.tensor([1]), torch.tensor([5]), [-4, 0, 1])
+    assert apart.tolist() == [[9, 13, 14]], "Return the tokens in `steps` and no others."
 
 
 BROKEN = '''
 def broken_first_mistake(written, right):
-    """Find the last wrong token of each run, which is in its answer."""
-    wrong = written != right
-    last = written.shape[1] - 1 - wrong.flip(1).int().argmax(1)
-    return torch.where(wrong.any(1), last, -1)
+    """Look only at the answer, because that's what counts. Find its last wrong digit."""
+    places = torch.full((len(written),), -1)
+    answers = zip(w44.answer_digits(written), w44.answer_digits(right), strict=True)
+    for run, pairs in enumerate(answers):
+        for mine, theirs in zip(*pairs):
+            if written[run, mine] != right[run, theirs]:
+                places[run] = mine
+    return places
 '''
 BROKEN_RUN = '''
 broken = w44.experiment(first_mistake=broken_first_mistake)
@@ -353,10 +435,22 @@ def fewer_rings() -> dict:
 
 
 def the_mistake() -> dict:
-    scope = dict(globals())
+    scope = dict(globals()) | {"w44": sys.modules[__name__]}
     exec(BROKEN, scope)  # noqa: S102
     result = experiment(first_mistake=scope["broken_first_mistake"])
-    return {name: result[name] for name in ("curves", "mistakes with a ring")}
+    runs = saved_runs("plain")
+    runs = runs.pick(runs.question >= SET)
+    first, last = (
+        f(runs.written, runs.right) for f in (first_mistake, scope["broken_first_mistake"])
+    )
+    both = (first >= 0) & (last >= 0)
+    return {
+        "runs with a wrong digit in the answer": int((last >= 0).sum()),
+        "runs that go wrong but end right": int(((first >= 0) & (last < 0)).sum()),
+        "tokens from the first mistake to there": (last - first)[both].float().median().item(),
+        "the highest hesitation there": runs.hesitation[both, last[both]].max().item(),
+        **{name: result[name] for name in ("curves", "mistakes with a ring", "example")},
+    }
 
 
 if __name__ == "__main__":

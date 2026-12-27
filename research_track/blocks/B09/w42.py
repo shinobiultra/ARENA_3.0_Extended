@@ -55,7 +55,7 @@ def one_reader(
     of the second group.
 
     Return one tensor [card] for each pass: how many steps ahead lies the card that the reader
-    names? `steps_ahead` works that out for you.
+    names? `steps_ahead(names, path)` works that out for you.
     """
     reader = fit_reader(before[2], labels)
     return [steps_ahead(reader(state), path) for state in after]
@@ -312,19 +312,19 @@ def summary(result: dict) -> str:
             for name in loop[key][0]
         }
         lines += table(f"{title} finds the end (%), after pass", rows, PASSES)
-    rows = {f"after pass {p}": row for p, row in enumerate(loop["own answer looks at"])}
-    lines += table("Far cards: the loop names the card ... ahead (%)", rows, AHEAD)
     return "\n".join(lines)
 
 
 def details(result: dict) -> str:
-    """A reader that is fitted on far cards alone, how sure the loop is, and the alarms."""
+    """What far cards name, a reader fitted on them alone, how sure the loop is, and the alarms."""
     loop = result["loop"]
+    looks = {f"after pass {p}": row for p, row in enumerate(loop["own answer looks at"])}
     rows = {
         "reader for the end, fitted on far cards": loop["reader for the end, fitted on far cards"],
         "how sure the loop is of its answer": loop["how sure"],
     }
-    lines = [*table("Far cards (%), after pass", rows, PASSES), ""]
+    lines = table("Far cards: the loop names the card ... ahead (%)", looks, AHEAD)
+    lines += [*table("Far cards (%), after pass", rows, PASSES), ""]
     lines.append(f"{'Will the answer still move?':<50}{'caught':>8}{'false alarms':>14}")
     for passes, row in result["alarms"].items():
         for name, rates in row.items():
@@ -401,25 +401,30 @@ def check(function: Callable) -> None:
 
 
 def check_one_reader(function: Callable) -> None:
-    """States in which a card's own name and its arrow are easy to read, but only after pass 2."""
+    """States that show one name each. After pass 2 it's the label, and before that another one."""
     generator = torch.Generator().manual_seed(1)
-    code = torch.randn(len(NAMES), 24, generator=generator)
-    path = torch.stack([torch.randperm(len(NAMES), generator=generator) for _ in range(1200)])
-    old, new = path[:1000], path[1000:]
-
-    def states(path: Tensor) -> list[Tensor]:
-        return [code[path[:, ahead]] for ahead in (0, 2, 4, 8)]
-
-    before, after = states(old), states(new)
+    code = torch.randn(len(NAMES), 80, generator=generator)
+    labels = torch.randint(len(NAMES), (1000,), generator=generator)
+    before = [code[labels if k == 2 else (labels + 1) % len(NAMES)] for k in range(4)]
+    path = torch.stack([torch.randperm(len(NAMES), generator=generator)[:10] for _ in range(200)])
+    # Half of the new cards show a card that lies one step further ahead
+    shown = torch.tensor([0, 2, 4, 8])[:, None] + torch.arange(200) % 2
+    after = [code[path[torch.arange(200), row]] for row in shown]
     kept = [state.clone() for state in after]
-    ahead = function(before, old[:, 4], after, new[:, :10])
+    ahead = function(before, labels, after, path)
     assert all(map(torch.equal, after, kept)), "Your function changed the states."
     assert len(ahead) == 4, "Return one tensor for every pass, beginning with the start."
     assert all(row.shape == (200,) for row in ahead), "Return one number for every new card."
-    most = [int(row.mode().values) for row in ahead]
+    assert max(int(row.max()) for row in ahead) < 10, (
+        "Return how many steps ahead the card lies, not its name. `steps_ahead` works that out."
+    )
+    assert all(len(row.unique()) > 1 for row in ahead), (
+        "Every card gets its own number. The reader can look further ahead on one than on another."
+    )
+    right = [(row == steps).float().mean().item() for row, steps in zip(ahead, shown, strict=True)]
+    assert right[2] > 0.95, "Fit the reader on `before[2]`, the states after pass 2."
     message = "Fit the reader once, after pass 2, and leave it as it is for the other passes."
-    assert most != [4, 4, 4, 4] and most[0] == 0, message
-    assert most == [0, 2, 4, 8], "Use the reader after every pass, and count from the card itself."
+    assert min(right) > 0.95, message
 
 
 def check_fit_reader(function: Callable) -> None:

@@ -99,6 +99,33 @@ def test_measured_agrees_with_all_runs_at_once():
     assert caught[1] < caught[0] < caught[2] and rings[1] < rings[0] < rings[2]
 
 
+def test_measured_works_with_a_plain_division():
+    """In some questions every run is right, or every run is wrong. Nobody divides by zero there."""
+    generator = torch.Generator().manual_seed(0)
+    alarm, question = torch.rand(12, 8, generator=generator), torch.arange(12) // 4
+    mistake = torch.tensor([-1, -1, -1, -1, 2, 3, 0, 5, -1, 4, -1, 1])
+    plain, ours = (
+        w45.measured(function, alarm, 0.5, mistake, question)
+        for function in (in_time_with_a_loop, w45.in_time)
+    )
+    assert_close(torch.tensor(plain), torch.tensor(ours))
+    assert_close(
+        torch.tensor([plain[0][0], plain[1][0]]), torch.tensor(w45.in_time(alarm, 0.5, mistake))
+    )
+
+
+def test_a_sign_is_due_where_the_text_so_far_needs_one():
+    pieces = ["1", " +", " =", " -"]
+    right = torch.tensor([[0, 1, 0, 2, 0, -1]] * 3)
+    written = torch.tensor([[0, 1, 0, 2, 0, -1], [0, 0, 1, 0, 3, 0], [0, 3, 0, 1, 0, -1]])
+    empty = torch.zeros(3, 6)
+    runs = sums.Runs([], pieces, torch.arange(3), torch.zeros(3), written, right, *[empty] * 5)
+    due = w45.where_a_sign_is_due(runs).int().tolist()
+    assert due[0] == [0, 1, 0, 0, 0, 0]
+    assert due[1] == [0, 1, 1, 0, 1, 0]  # a digit where the solution has a sign, then its own signs
+    assert due[2] == [0, 1, 0, 1, 0, 0]
+
+
 def test_where_it_rings_stops_at_the_first_mistake():
     pieces = ["1", " +", " =", " -"]
     written = torch.tensor([[0, 1, 0, 2], [0, 3, 0, -1]])
@@ -176,6 +203,14 @@ def last_mistake(written, right):
     return torch.where(wrong.any(1), last, -1)
 
 
+def up_to_the_end_of_the_run(written, right):
+    return w44.first_mistake(torch.where(written < 0, right, written), right)
+
+
+def places_that_are_not_whole(written, right):
+    return w44.first_mistake(written, right).float()
+
+
 def wraps_around(alarm, runs, places, steps):
     return alarm[runs[:, None], (places[:, None] + torch.tensor(list(steps))) % alarm.shape[1]]
 
@@ -191,6 +226,19 @@ def ignores_the_runs(alarm, runs, places, steps):
 
 def one_token_late(alarm, runs, places, steps):
     return w44.line_up(alarm, runs, places + 1, steps)
+
+
+def always_two_on_each_side(alarm, runs, places, steps):
+    return w44.line_up(alarm, runs, places, range(-2, 3))
+
+
+def steps_without_gaps(alarm, runs, places, steps):
+    return w44.line_up(alarm, runs, places, range(steps[0], steps[0] + len(steps)))
+
+
+def threshold_from_the_first_half(alarm, mistake, rings=1):
+    half = len(alarm) // 2
+    return w45.set_threshold(alarm[:half], torch.full((half,), -1), rings)
 
 
 def threshold_from_all_runs(alarm, mistake, rings=1):
@@ -220,6 +268,23 @@ def rings_up_to_the_mistake(alarm, threshold, mistake):
     ]
 
 
+def a_little_early_is_fine(alarm, threshold, mistake):
+    token, place = torch.arange(alarm.shape[1]), mistake[:, None]
+    near = (alarm > threshold) & (token <= place) & (token >= place - 2)
+    caught = near[mistake >= 0].any(1).float().mean().item()
+    return caught, w45.in_time(alarm, threshold, mistake)[1]
+
+
+def right_runs_come_first(alarm, threshold, mistake):
+    wrong = int((mistake >= 0).sum())
+    ordered = torch.cat([torch.full((len(alarm) - wrong,), -1), mistake[-wrong:].clamp(min=0)])
+    return w45.in_time(alarm, threshold, ordered)
+
+
+def rings_at_the_threshold_too(alarm, threshold, mistake):
+    return w45.in_time(alarm, threshold - 1e-4, mistake)
+
+
 def rings_in_every_run(alarm, threshold, mistake):
     ringing = alarm > threshold
     return w45.in_time(alarm, threshold, mistake)[0], ringing.sum(1).float().mean().item()
@@ -236,15 +301,23 @@ def right_runs_count_as_missed(alarm, threshold, mistake):
     [
         (w44, "first_mistake", zero_for_a_right_run, "Return -1"),
         (w44, "first_mistake", last_mistake, "not the last one"),
+        (w44, "first_mistake", up_to_the_end_of_the_run, "stops too early"),
+        (w44, "first_mistake", places_that_are_not_whole, "whole numbers"),
         (w44, "line_up", wraps_around, "Token -1 doesn't exist"),
         (w44, "line_up", repeats_the_edge, "Token -1 doesn't exist"),
         (w44, "line_up", ignores_the_runs, "which run"),
         (w44, "line_up", one_token_late, "column of step 0"),
+        (w44, "line_up", always_two_on_each_side, "no others"),
+        (w44, "line_up", steps_without_gaps, "no others"),
+        (w45, "set_threshold", threshold_from_the_first_half, "runs without a mistake"),
         (w45, "set_threshold", threshold_from_all_runs, "runs without a mistake"),
         (w45, "set_threshold", threshold_with_the_empty_places, "Leave out"),
         (w45, "set_threshold", always_one_ring, "With rings=3"),
         (w45, "in_time", rings_somewhere, "too early or too late"),
         (w45, "in_time", rings_up_to_the_mistake, "too early or too late"),
+        (w45, "in_time", a_little_early_is_fine, "too early or too late"),
+        (w45, "in_time", right_runs_come_first, "Two of the four|three rings"),
+        (w45, "in_time", rings_at_the_threshold_too, "above the threshold, not at it"),
         (w45, "in_time", rings_in_every_run, "three rings"),
         (w45, "in_time", right_runs_count_as_missed, "Two of the four"),
     ],
