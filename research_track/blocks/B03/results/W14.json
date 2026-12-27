@@ -935,14 +935,6 @@
    0.654
   ]
  },
- "few plurals": {
-  "plurals": 3,
-  "words": 30,
-  "panels": 560,
-  "frozen": 0.618,
-  "recentred": 0.764,
-  "AUC": 0.999
- },
  "swaps": [
   {
    "words": [
@@ -1075,114 +1067,367 @@
    }
   }
  ],
+ "margin between are and is": 3.823,
  "pushes": [
   {
    "direction": "plural minus singular",
    "found after": 6,
-   "length of": 6,
-   "added after": 6,
-   "length": 3.911,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 6,
-   "added after": 10,
-   "length": 3.911,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 10,
+   "times": 1,
    "added after": 6,
    "length": 16.712,
+   "AUC": 0.994,
+   "margin moves": 1.72,
+   "interval": [
+    1.269,
+    2.257
+   ],
    "switched": 3,
    "of": 480
   },
   {
    "direction": "plural minus singular",
    "found after": 6,
-   "length of": 10,
+   "times": 1,
    "added after": 10,
    "length": 16.712,
+   "AUC": 0.994,
+   "margin moves": 0.745,
+   "interval": [
+    0.606,
+    0.921
+   ],
    "switched": 0,
    "of": 480
   },
   {
    "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 6,
+   "found after": 6,
+   "times": 2,
    "added after": 6,
-   "length": 3.911,
-   "switched": 3,
+   "length": 33.424,
+   "AUC": 0.994,
+   "margin moves": 3.597,
+   "interval": [
+    2.711,
+    4.483
+   ],
+   "switched": 228,
    "of": 480
   },
   {
    "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 6,
+   "found after": 6,
+   "times": 2,
    "added after": 10,
-   "length": 3.911,
-   "switched": 4,
+   "length": 33.424,
+   "AUC": 0.994,
+   "margin moves": 1.735,
+   "interval": [
+    1.387,
+    2.182
+   ],
+   "switched": 14,
    "of": 480
   },
   {
    "direction": "plural minus singular",
    "found after": 10,
-   "length of": 10,
+   "times": 1,
    "added after": 6,
    "length": 16.712,
+   "AUC": 0.999,
+   "margin moves": 6.097,
+   "interval": [
+    5.098,
+    7.091
+   ],
    "switched": 475,
    "of": 480
   },
   {
    "direction": "plural minus singular",
    "found after": 10,
-   "length of": 10,
+   "times": 1,
    "added after": 10,
    "length": 16.712,
+   "AUC": 0.999,
+   "margin moves": 6.01,
+   "interval": [
+    5.217,
+    6.816
+   ],
    "switched": 459,
    "of": 480
   },
   {
-   "direction": "towards another last word",
+   "direction": "plural minus singular",
    "found after": 10,
-   "length of": 10,
+   "times": 2,
+   "added after": 6,
+   "length": 33.424,
+   "AUC": 0.999,
+   "margin moves": 7.99,
+   "interval": [
+    7.109,
+    8.827
+   ],
+   "switched": 480,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 10,
+   "times": 2,
+   "added after": 10,
+   "length": 33.424,
+   "AUC": 0.999,
+   "margin moves": 9.228,
+   "interval": [
+    8.205,
+    10.202
+   ],
+   "switched": 480,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 6,
+   "times": 1,
    "added after": 6,
    "length": 16.712,
+   "AUC": 1.0,
+   "margin moves": 1.875,
+   "interval": [
+    1.46,
+    2.334
+   ],
+   "switched": 13,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 6,
+   "times": 1,
+   "added after": 10,
+   "length": 16.712,
+   "AUC": 1.0,
+   "margin moves": 0.777,
+   "interval": [
+    0.637,
+    0.915
+   ],
+   "switched": 1,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 6,
+   "times": 2,
+   "added after": 6,
+   "length": 33.424,
+   "AUC": 1.0,
+   "margin moves": 4.178,
+   "interval": [
+    3.358,
+    5.108
+   ],
+   "switched": 300,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 6,
+   "times": 2,
+   "added after": 10,
+   "length": 33.424,
+   "AUC": 1.0,
+   "margin moves": 1.817,
+   "interval": [
+    1.481,
+    2.169
+   ],
+   "switched": 24,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 10,
+   "times": 1,
+   "added after": 6,
+   "length": 16.712,
+   "AUC": 1.0,
+   "margin moves": 3.663,
+   "interval": [
+    3.027,
+    4.263
+   ],
+   "switched": 240,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 10,
+   "times": 1,
+   "added after": 10,
+   "length": 16.712,
+   "AUC": 1.0,
+   "margin moves": 3.118,
+   "interval": [
+    2.643,
+    3.519
+   ],
+   "switched": 164,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 10,
+   "times": 2,
+   "added after": 6,
+   "length": 33.424,
+   "AUC": 1.0,
+   "margin moves": 6.846,
+   "interval": [
+    5.818,
+    7.776
+   ],
+   "switched": 478,
+   "of": 480
+  },
+  {
+   "direction": "the probe's own direction",
+   "found after": 10,
+   "times": 2,
+   "added after": 10,
+   "length": 33.424,
+   "AUC": 1.0,
+   "margin moves": 6.492,
+   "interval": [
+    5.519,
+    7.286
+   ],
+   "switched": 460,
+   "of": 480
+  },
+  {
+   "direction": "towards another last word",
+   "found after": 10,
+   "times": 1,
+   "added after": 6,
+   "length": 16.712,
+   "AUC": null,
+   "margin moves": 0.234,
+   "interval": [
+    0.015,
+    0.466
+   ],
    "switched": 0,
    "of": 480
   },
   {
    "direction": "towards another last word",
    "found after": 10,
-   "length of": 10,
+   "times": 1,
    "added after": 10,
    "length": 16.712,
+   "AUC": null,
+   "margin moves": 0.067,
+   "interval": [
+    -0.016,
+    0.154
+   ],
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "towards another last word",
+   "found after": 10,
+   "times": 2,
+   "added after": 6,
+   "length": 33.424,
+   "AUC": null,
+   "margin moves": 0.677,
+   "interval": [
+    0.19,
+    1.23
+   ],
+   "switched": 7,
+   "of": 480
+  },
+  {
+   "direction": "towards another last word",
+   "found after": 10,
+   "times": 2,
+   "added after": 10,
+   "length": 33.424,
+   "AUC": null,
+   "margin moves": 0.175,
+   "interval": [
+    0.004,
+    0.352
+   ],
    "switched": 0,
    "of": 480
   },
   {
    "direction": "random",
    "found after": 10,
-   "length of": 10,
+   "times": 1,
    "added after": 6,
    "length": 16.712,
+   "AUC": null,
+   "margin moves": 0.141,
+   "interval": [
+    0.105,
+    0.187
+   ],
    "switched": 0,
-   "of": 480
+   "of": 2400
   },
   {
    "direction": "random",
    "found after": 10,
-   "length of": 10,
+   "times": 1,
    "added after": 10,
    "length": 16.712,
+   "AUC": null,
+   "margin moves": 0.073,
+   "interval": [
+    0.022,
+    0.129
+   ],
    "switched": 0,
-   "of": 480
+   "of": 2400
+  },
+  {
+   "direction": "random",
+   "found after": 10,
+   "times": 2,
+   "added after": 6,
+   "length": 33.424,
+   "AUC": null,
+   "margin moves": 0.533,
+   "interval": [
+    0.398,
+    0.674
+   ],
+   "switched": 20,
+   "of": 2400
+  },
+  {
+   "direction": "random",
+   "found after": 10,
+   "times": 2,
+   "added after": 10,
+   "length": 33.424,
+   "AUC": null,
+   "margin moves": 0.22,
+   "interval": [
+    0.108,
+    0.345
+   ],
+   "switched": 0,
+   "of": 2400
   }
  ],
  "examples": [

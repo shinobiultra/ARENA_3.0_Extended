@@ -31,7 +31,7 @@
       ]
     },
     "W12": {
-      "name": "Why do opposite features share a line?",
+      "name": "Two neurons read the same thing. Why keep both?",
       "host": "6.1",
       "guide": "anthropic.md",
       "focus": "A11",

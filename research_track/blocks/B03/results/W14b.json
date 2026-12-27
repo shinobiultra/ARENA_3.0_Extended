@@ -1,0 +1,408 @@
+{
+ "GPT-2": {
+  "blocks run": "6 of 12",
+  "pairs of sentences": 56,
+  "deals": 4,
+  "new words": 60,
+  "the old cutoff": {
+   "right": 0.643,
+   "interval": [
+    0.625,
+    0.66
+   ],
+   "singular": 0.679,
+   "plural": 0.608,
+   "worst pair": 0.5
+  },
+  "with labels": {
+   "right": 0.993,
+   "interval": [
+    0.992,
+    0.995
+   ],
+   "singular": 0.994,
+   "plural": 0.993,
+   "worst pair": 0.954
+  },
+  "read": {
+   "1 singular word": {
+    "average score there": {
+     "right": 0.756,
+     "interval": [
+      0.751,
+      0.76
+     ],
+     "singular": 0.512,
+     "plural": 0.999,
+     "worst pair": 0.72
+    },
+    "moved along with the same words": {
+     "right": 0.961,
+     "interval": [
+      0.936,
+      0.98
+     ],
+     "singular": 0.994,
+     "plural": 0.928,
+     "worst pair": 0.814
+    },
+    "moved as in a third sentence": {
+     "right": 0.68,
+     "interval": [
+      0.65,
+      0.708
+     ],
+     "singular": 0.729,
+     "plural": 0.631,
+     "worst pair": 0.5
+    }
+   },
+   "30 singular words": {
+    "average score there": {
+     "right": 0.761,
+     "interval": [
+      0.75,
+      0.77
+     ],
+     "singular": 0.522,
+     "plural": 1.0,
+     "worst pair": 0.65
+    },
+    "moved along with the same words": {
+     "right": 0.978,
+     "interval": [
+      0.961,
+      0.991
+     ],
+     "singular": 0.998,
+     "plural": 0.958,
+     "worst pair": 0.829
+    },
+    "moved as in a third sentence": {
+     "right": 0.68,
+     "interval": [
+      0.644,
+      0.712
+     ],
+     "singular": 0.727,
+     "plural": 0.634,
+     "worst pair": 0.5
+    }
+   },
+   "1 plural word": {
+    "average score there": {
+     "right": 0.736,
+     "interval": [
+      0.73,
+      0.742
+     ],
+     "singular": 1.0,
+     "plural": 0.473,
+     "worst pair": 0.675
+    },
+    "moved along with the same words": {
+     "right": 0.968,
+     "interval": [
+      0.951,
+      0.982
+     ],
+     "singular": 0.943,
+     "plural": 0.993,
+     "worst pair": 0.819
+    },
+    "moved as in a third sentence": {
+     "right": 0.683,
+     "interval": [
+      0.668,
+      0.7
+     ],
+     "singular": 0.663,
+     "plural": 0.703,
+     "worst pair": 0.5
+    }
+   },
+   "30 plural words": {
+    "average score there": {
+     "right": 0.734,
+     "interval": [
+      0.725,
+      0.743
+     ],
+     "singular": 1.0,
+     "plural": 0.468,
+     "worst pair": 0.667
+    },
+    "moved along with the same words": {
+     "right": 0.982,
+     "interval": [
+      0.968,
+      0.992
+     ],
+     "singular": 0.965,
+     "plural": 0.999,
+     "worst pair": 0.808
+    },
+    "moved as in a third sentence": {
+     "right": 0.68,
+     "interval": [
+      0.665,
+      0.697
+     ],
+     "singular": 0.658,
+     "plural": 0.701,
+     "worst pair": 0.5
+    }
+   },
+   "15 singular and 15 plural words": {
+    "average score there": {
+     "right": 0.994,
+     "interval": [
+      0.992,
+      0.995
+     ],
+     "singular": 0.995,
+     "plural": 0.993,
+     "worst pair": 0.954
+    },
+    "moved along with the same words": {
+     "right": 0.994,
+     "interval": [
+      0.992,
+      0.995
+     ],
+     "singular": 0.995,
+     "plural": 0.993,
+     "worst pair": 0.95
+    },
+    "moved as in a third sentence": {
+     "right": 0.681,
+     "interval": [
+      0.66,
+      0.703
+     ],
+     "singular": 0.696,
+     "plural": 0.667,
+     "worst pair": 0.5
+    }
+   }
+  },
+  "scores move by": {
+   "singular": 0.069,
+   "plural": -0.243
+  },
+  "example": {
+   "sentences": [
+    "The dog near the old door",
+    "The dog near the old river"
+   ],
+   "scores": [
+    -1.009,
+    -3.388
+   ],
+   "new cutoff": -2.38
+  }
+ },
+ "SmolLM2": {
+  "blocks run": "15 of 30",
+  "pairs of sentences": 56,
+  "deals": 4,
+  "new words": 60,
+  "the old cutoff": {
+   "right": 0.569,
+   "interval": [
+    0.547,
+    0.592
+   ],
+   "singular": 0.752,
+   "plural": 0.385,
+   "worst pair": 0.5
+  },
+  "with labels": {
+   "right": 0.956,
+   "interval": [
+    0.94,
+    0.968
+   ],
+   "singular": 0.962,
+   "plural": 0.949,
+   "worst pair": 0.838
+  },
+  "read": {
+   "1 singular word": {
+    "average score there": {
+     "right": 0.746,
+     "interval": [
+      0.737,
+      0.755
+     ],
+     "singular": 0.504,
+     "plural": 0.989,
+     "worst pair": 0.694
+    },
+    "moved along with the same words": {
+     "right": 0.878,
+     "interval": [
+      0.839,
+      0.901
+     ],
+     "singular": 0.973,
+     "plural": 0.782,
+     "worst pair": 0.686
+    },
+    "moved as in a third sentence": {
+     "right": 0.575,
+     "interval": [
+      0.552,
+      0.6
+     ],
+     "singular": 0.588,
+     "plural": 0.562,
+     "worst pair": 0.5
+    }
+   },
+   "30 singular words": {
+    "average score there": {
+     "right": 0.766,
+     "interval": [
+      0.757,
+      0.775
+     ],
+     "singular": 0.533,
+     "plural": 0.998,
+     "worst pair": 0.712
+    },
+    "moved along with the same words": {
+     "right": 0.899,
+     "interval": [
+      0.851,
+      0.928
+     ],
+     "singular": 0.992,
+     "plural": 0.807,
+     "worst pair": 0.675
+    },
+    "moved as in a third sentence": {
+     "right": 0.577,
+     "interval": [
+      0.554,
+      0.602
+     ],
+     "singular": 0.589,
+     "plural": 0.565,
+     "worst pair": 0.5
+    }
+   },
+   "1 plural word": {
+    "average score there": {
+     "right": 0.742,
+     "interval": [
+      0.732,
+      0.753
+     ],
+     "singular": 0.991,
+     "plural": 0.494,
+     "worst pair": 0.7
+    },
+    "moved along with the same words": {
+     "right": 0.877,
+     "interval": [
+      0.838,
+      0.899
+     ],
+     "singular": 0.793,
+     "plural": 0.962,
+     "worst pair": 0.678
+    },
+    "moved as in a third sentence": {
+     "right": 0.571,
+     "interval": [
+      0.545,
+      0.599
+     ],
+     "singular": 0.545,
+     "plural": 0.597,
+     "worst pair": 0.5
+    }
+   },
+   "30 plural words": {
+    "average score there": {
+     "right": 0.729,
+     "interval": [
+      0.719,
+      0.74
+     ],
+     "singular": 0.998,
+     "plural": 0.459,
+     "worst pair": 0.679
+    },
+    "moved along with the same words": {
+     "right": 0.922,
+     "interval": [
+      0.881,
+      0.944
+     ],
+     "singular": 0.854,
+     "plural": 0.989,
+     "worst pair": 0.683
+    },
+    "moved as in a third sentence": {
+     "right": 0.572,
+     "interval": [
+      0.546,
+      0.601
+     ],
+     "singular": 0.546,
+     "plural": 0.597,
+     "worst pair": 0.5
+    }
+   },
+   "15 singular and 15 plural words": {
+    "average score there": {
+     "right": 0.955,
+     "interval": [
+      0.939,
+      0.967
+     ],
+     "singular": 0.96,
+     "plural": 0.95,
+     "worst pair": 0.838
+    },
+    "moved along with the same words": {
+     "right": 0.955,
+     "interval": [
+      0.94,
+      0.968
+     ],
+     "singular": 0.961,
+     "plural": 0.95,
+     "worst pair": 0.838
+    },
+    "moved as in a third sentence": {
+     "right": 0.574,
+     "interval": [
+      0.551,
+      0.601
+     ],
+     "singular": 0.564,
+     "plural": 0.584,
+     "worst pair": 0.5
+    }
+   }
+  },
+  "scores move by": {
+   "singular": -1.061,
+   "plural": -1.583
+  },
+  "example": {
+   "sentences": [
+    "The dog near the old door",
+    "The dog near the old river"
+   ],
+   "scores": [
+    -0.994,
+    -2.072
+   ],
+   "new cutoff": -1.077
+  }
+ }
+}

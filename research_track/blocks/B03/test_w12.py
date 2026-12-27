@@ -210,19 +210,14 @@ def guide() -> str:
 
 
 def test_guide_quotes_the_saved_result():
-    result = core.saved("W12")
+    result, mixed = core.saved("W12"), core.saved("W12_models")["GPT-2, wrong partners"]
     text, printed = guide(), w12.summary(result)
     pair, deleted = result["one pair"], result["deleted"]
     ways = result["directions"]
-    same, opposite = ways["same, above 0.7"], ways["opposite, below -0.5"]
-    farther = ways["opposite, below -0.7"]
-    own, pages = deleted["GPT-2's own"], deleted["course pages"]
+    same, own = ways["same, above 0.7"], deleted["GPT-2's own"]
     unrelated = deleted["GPT-2's own, unrelated neurons"]
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
-    fewer = deleted["GPT-2's own, without the ten largest"]
-    matched = deleted["GPT-2's own, match within 10%"]
-    chosen = result["one of each pair, chosen"]
-    fires, (first, second) = result["firing"], pair["writes"].values()
+    first, second = pair["writes"].values()
     one, half, every = w12.DELETIONS
 
     def damage(row, name):
@@ -236,45 +231,36 @@ def test_guide_quotes_the_saved_result():
         return f"{value:.2f}".replace("-", MINUS)
 
     chances = {name: w12.percent(value, 1) for name, value in pair["chance of the word"].items()}
-    rarely = fires["opposite, below -0.5"]
+
+    def table(name, row):
+        return f"| {name} | " + " | ".join(damage(row, way) for way in w12.DELETIONS) + " |"
+
     quotes = [
         f"a chance of {chances['nothing deleted']}",
         f"cosine {signed(pair['read cosine'])}",
         f"There are {same['pairs']} such pairs",
         ranged(own[one]),
         ranged(own[every]),
-        f"cost {damage(own, half)}",
-        f"writes more costs {chosen['writes more']['damage']:.1f}",
-        f"the other one {chosen['writes less']['damage']:.1f}",
-        f"({own[every]['neurons']} of {len(w12.BLOCKS) * w12.NEURONS:,})",
+        f"both delete {own[one]['neurons']} neurons",
+        f"complete pairs, and it's {damage(own, half)}",
+        f"Deleting all {own[every]['neurons']} does",
+        table("True partners", own),
+        table("The same neurons, partners mixed up", mixed["wrong partners"]),
+        table("Unrelated neurons that write about as much", unrelated),
         f"is {signed(same['write cosine'])} on average",
         f"below {MINUS}0.3 for {same['write opposite']} of the {same['pairs']} pairs",
         *(f"| {name.capitalize()} | {chance} |" for name, chance in chances.items()),
-        f"lengths {first['length']:.0f} and {second['length']:.0f}",
-        f"and cosine {signed(pair['write cosine'])}",
         f"raises the score of *for* by {first['effect']:.1f}",
         f"lowers it by {-second['effect']:.1f}",
-        f"{w12.percent(result['cancelled']['same, above 0.7'])} of the variance",
-        f"{damage(unrelated, one)}, {damage(unrelated, half)} and {damage(unrelated, every)}",
-        f"the {matched[one]['neurons']} pairs with a match within 10%",
-        f"{damage(matched, one)} for one of each pair against {damage(matched, every)} for both",
-        f"there are {farther['pairs']} pairs, and they write opposite directions just as clearly",
-        f"({signed(farther['write cosine'])})",
-        f"{opposite['pairs']}, with a write cosine of {signed(opposite['write cosine'])}",
-        (
-            f"{w12.percent(rarely['together'], 1)} of the words, where chance would give "
-            f"{w12.percent(rarely['by chance'], 1)}"
-        ),
         f"({signed(result['write cosine by block']['1']['mean'])})",
-        f"{damage(more, one)} for one of each pair against {damage(more, every)} for both",
-        f"{damage(fewer, one)} against {damage(fewer, every)}",
-        f"{damage(pages, one)} against {damage(pages, every)}",
+        f"{damage(more, one)} for one of each pair against {damage(more, every)} for all",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert result["partners after shuffling"] == 0
+    assert mixed["true partners"][one]["damage"] == own[one]["damage"], "The same run twice."
     assert own[one]["interval"][0] > own[every]["interval"][1]
     before_the_mistake = text.split("**Break it.**")[0]
-    links = {"1.5", "5.4", "11.1", "0.3", "0.7"}
+    links = {"0.3", "0.7"} | {damage(mixed["wrong partners"], way) for way in w12.DELETIONS}
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - links
     assert not [number for number in numbers if number not in printed]
 

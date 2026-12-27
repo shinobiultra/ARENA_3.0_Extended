@@ -30,12 +30,18 @@ PLAY = {
         "w14.push_verbs(length=30, found_after=6, added_after=6)",
     ),
     "W15": (
-        "Edit words that start at another place, for example 300 instead of 500.",
-        "show(w15, w15.experiment(line_and_wave, start=300))",
+        "Tell the words that they stand 100 places later instead of earlier.",
+        "show(w15, w15.experiment(line_and_wave, count=6, shifts=(100,)))",
     ),
 }
 # Week -> the function of its second exercise, in the module w<week>b.
-SECOND: dict[str, str] = {}
+SECOND: dict[str, str] = {
+    "W11": "reading_strength",
+    "W12": "net_sign",
+    "W13": "against_shuffled",
+    "W14": "repaired_cutoffs",
+    "W15": "two_lies",
+}
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 CATALOG = "### Bonus · The same question in the catalog"

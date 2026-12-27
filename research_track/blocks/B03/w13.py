@@ -67,18 +67,32 @@ def fit(states: Tensor, labels: Tensor) -> Predict:
     The labels are +1 and -1, and a score above 0 is a guess of +1. Each probe takes the penalty
     that does best on its own training rows when each row is left out in turn.
     """
-    mean, offset = states.mean(0), labels.mean(0)
-    values, vectors = torch.linalg.eigh((states - mean).T @ (states - mean))
-    values = values.clamp(min=0)
-    rows = (states - mean) @ vectors
-    aims = rows.T @ (labels - offset)
+    return fit_to(prepare(states), labels)
+
+
+def prepare(states: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """The slow part of `fit`. It doesn't need the labels, so W13b does it once for many of them."""
+    mean = states.mean(0)
+    scatter = (states - mean).T @ (states - mean)
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)  # on a busy laptop, four threads took four times as long as one
+    try:
+        values, vectors = torch.linalg.eigh(scatter)
+    finally:
+        torch.set_num_threads(threads)
+    return mean, values.clamp(min=0), vectors, (states - mean) @ vectors
+
+
+def fit_to(prepared: tuple[Tensor, Tensor, Tensor, Tensor], labels: Tensor) -> Predict:
+    (mean, values, vectors, rows), offset = prepared, labels.mean(0)
+    aims, squares = rows.T @ (labels - offset), rows.square()
     weights, right = [], []
     for penalty in PENALTIES:
         shrink = 1 / (values + penalty * values.sum() / len(rows))
         weights.append(shrink[:, None] * aims)
         # A row pulls its own score towards its label. Take that pull out to get the score it
         # would have had if we had left it out.
-        pull = (rows.square() @ shrink + 1 / len(rows))[:, None]
+        pull = (squares @ shrink + 1 / len(rows))[:, None]
         left_out = (rows @ weights[-1] + offset - pull * labels) / (1 - pull)
         right.append(((left_out > 0) == (labels > 0)).double().mean(0))
     best = torch.stack(right).argmax(0)

@@ -1,7 +1,6 @@
 """Compare W11 with stock GPT-2, wrong answers and its saved result."""
 
 import inspect
-import math
 import re
 from textwrap import dedent
 from types import SimpleNamespace
@@ -249,16 +248,11 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W11")
     text, printed = guide(), w11.summary(result)
-    own, pages = result["texts"].values()
-    turned = result["rotation"]
-    strength, one = result["reading strength"], result["one state"]
-    alone, length = result["one change at a time"], result["length"]
-    start = result["beginning of text"]
-    weakest = list(strength["weakest"])
+    own, turned = result["texts"]["GPT-2's own"], result["rotation"]
+    one, length = result["one state"], result["length"]
     sizes = result["largest coordinates"]
     others = result["pushes"]["other coordinates"].values()
     away = result["pushes"]["random directions"]
-    depths = result["depths"].values()
 
     def damage(row, digits=1):
         return f"{row['damage']:.{digits}f}"
@@ -266,9 +260,6 @@ def test_guide_quotes_the_saved_result():
     def ranged(row):
         low, high = row["interval"]
         return f"{damage(row)} [{low:.1f}, {high:.1f}]"
-
-    def changed(row):
-        return w11.percent(1 - row["same best word"])
 
     quotes = [
         f"*{one['text']}*",
@@ -278,42 +269,22 @@ def test_guide_quotes_the_saved_result():
         f"{w11.percent(sizes['447']['share'])} over all words together",
         f"0.7 [{own['447 erased']['interval'][0]:.1f}, {own['447 erased']['interval'][1]:.1f}]",
         ranged(own["random push"]),
-        f"{changed(own['447 erased'])} of the words, against {changed(own['random push'])}",
         f"{len(away)} random directions and {len(others)} other coordinates",
         f"less than {int(min(*others, *away))}",
-        f"{damage(pages['447 erased'])} against {damage(pages['random push'])}",
-        f"Gain times the layer's weights is {strength['weakest']['447']:.2f} of the typical value",
-        (
-            f"{strength['weakest']['447']:.2f} times as far, "
-            f"and it's {damage(strength['random push, shorter by that factor'])}"
-        ),
-        f"multiplies the other coordinates by {w11.percent(alone['the others grow by'])} more",
-        (
-            f"losing 447 costs {damage(alone['447 lost'])} on its own, the rescaling "
-            f"{damage(alone['others larger'])}, and both together {damage(own['447 erased'])}"
-        ),
         f"{MINUS}{abs(sizes['64']['average']):.0f} at nearly every word",
         f"costs {damage(own['64 erased'])}",
         f"costs {damage(own['64 average'])}",
-        f"In the figure it's {result['pushes']['eight largest']['64']:.0f}",
-        f"doubling 447 costs {damage(length['447 doubled'])}",
-        f"scaled back to the old length costs {damage(length['random push, old length'])}",
+        f"It's {result['pushes']['eight largest']['64']:.0f} in the figure",
+        f"*Doubling* 447 makes the states longer, too, and costs {damage(length['447 doubled'])}",
+        f"the old length still costs {damage(length['random push, old length'])}",
         (
             f"from {w11.percent(turned['largest share before'])} to "
             f"{100 * turned['largest share after']:.1f}%"
         ),
-        f"where 447 is {start['447']:,.0f}",
-        f"Erasing it there costs {start['447 erased']:.1f}",
-        f"cost {min(start['random pushes']):.0f} to {max(start['random pushes']):.0f}",
-        f"at most {math.ceil(10 * max(row['erased']['damage'] for row in depths)) / 10}",
-        f"at least {int(min(row['random push']['damage'] for row in depths))}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert damage(own["447 erased"]) == "0.7"
-    assert weakest[0] == "447"
     assert length["447 doubled"]["damage"] * 10 < length["random push, old length"]["damage"]
-    together = own["447 erased"]["damage"]
-    assert together < min(alone[name]["damage"] for name in ("447 lost", "others larger"))
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - {"1.2", "11.1"}
     assert not [number for number in numbers if number not in printed]

@@ -39,7 +39,9 @@ SETS = {
 PENALTY = 0.01
 VERB = "prefers the right verb"  # of are and is, whatever GPT-2's top next word may be
 SHOWN = ("cats", "horse", "maps")
-FACT = "plural minus singular"
+FACT, PROBE = "plural minus singular", "the probe's own direction"
+RANDOM, OTHER_WORD = "random", "towards another last word"
+RANDOM_DRAWS = 5
 
 
 def read_elsewhere(
@@ -240,32 +242,6 @@ def from_the_first(read_elsewhere, sentences: list[Sentences], after: int) -> li
     return rows
 
 
-def few_plurals(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
-    """Read panels of 3 plurals and 27 singulars, so their average score sits near the singulars."""
-    found, training = [], training_words()
-    for home in sentences:
-        fitted = home.states(after, training)
-        direction = linear_probe(*fitted)
-        for away in sentences:
-            if away is home:
-                continue
-            states, plural = away.states(after, ~training)
-            noun = torch.arange(len(states)) // 2
-            for start in range(0, 30, 3):
-                chosen = plural == ((noun >= start) & (noun < start + 3))
-                panel = (states[chosen], plural[chosen])
-                found.append(three_numbers(read_elsewhere, direction, *fitted, *panel))
-    frozen, recentred, auc = torch.tensor(found).mean(0).tolist()
-    return {
-        "plurals": 3,
-        "words": 30,
-        "panels": len(found),
-        "frozen": frozen,
-        "recentred": recentred,
-        "AUC": auc,
-    }
-
-
 def swap_states(frame: str) -> dict:
     """Give one word the state it has when the subject has the other number.
 
@@ -301,48 +277,73 @@ def swap_states(frame: str) -> dict:
     }
 
 
-def push_towards(here: Sentences, direction: Tensor, length: Tensor | float, after: int) -> Tensor:
-    """Push the last word's state towards the other number. True where the verb switches."""
-    towards = torch.where(here.plural[here.new], -1.0, 1.0)[:, None]
-    pushed = here.push(towards * direction / direction.norm() * length, after)
-    return (pushed > 0) != (here.verb[here.new] > 0)
+def push_towards(
+    here: Sentences, direction: Tensor, length: Tensor | float, after: int
+) -> tuple[Tensor, Tensor]:
+    """Push the last word's state towards the other number.
+
+    Returns how far the margin between are and is moves that way, and True where the verb switches.
+    """
+    towards = torch.where(here.plural[here.new], -1.0, 1.0)
+    before = here.verb[here.new]
+    pushed = here.push(towards[:, None] * direction / direction.norm() * length, after)
+    return (pushed - before) * towards, (pushed > 0) != (before > 0)
 
 
 def pushes(sentences: list[Sentences]) -> list[dict]:
-    """Vary where a push is added, where its direction was found and how long it is.
+    """Vary how a push's direction was found, how long it is and where it is added.
 
-    The lengths are those of the difference between the plural and the singular average, after
-    six and after ten blocks. Two other directions show what a push of that length does by itself.
+    Two directions separate plurals from singulars: the difference between their averages, and the
+    ridge probe that we read with. Both come from the same nouns. Two other directions show what a
+    push does by itself. All get the length of the averages' difference after ten blocks, then
+    twice that length.
     """
     generator, training = torch.Generator().manual_seed(1), training_words()
-    found: dict[tuple, list[Tensor]] = {}
-    lengths: dict[int, list[Tensor]] = {after: [] for after in AFTER}
+    found: dict[tuple, list[tuple[Tensor, Tensor]]] = {}
+    lengths: list[Tensor] = []
+    ranked: dict[tuple, list[float]] = {}
+    last = AFTER[-1]
     for index, here in enumerate(sentences):
         facts = {after: mean_difference(*here.states(after, training)) for after in AFTER}
+        probes = {after: linear_probe(*here.states(after, training)) for after in AFTER}
         for after in AFTER:
-            lengths[after].append(facts[after].norm())
-        last = AFTER[-1]
+            for name, direction in ((FACT, facts[after]), (PROBE, probes[after])):
+                states, plural = here.states(after, here.new)
+                inputs = (direction, states, plural, states, plural)
+                ranked.setdefault((name, after), []).append(float(read_elsewhere(*inputs)[2]))
+        lengths.append(facts[last].norm())
         there = sentences[(index + 1) % len(sentences)].states(last, training)[0]
-        others = {
-            "towards another last word": there.mean(0) - here.states(last, training)[0].mean(0),
-            "random": torch.randn(core.WIDTH, dtype=torch.float64, generator=generator),
-        }
-        tried = {(FACT, a, b): (facts[a], facts[b].norm()) for a in AFTER for b in AFTER}
-        tried |= {(name, last, last): (d, facts[last].norm()) for name, d in others.items()}
-        for key, (direction, length) in tried.items():
-            for added in AFTER:
-                switched = push_towards(here, direction, length, added)
-                found.setdefault((*key, added), []).append(switched)
-    names = ("direction", "found after", "length of", "added after")
-    return [
-        dict(zip(names, key, strict=True))
-        | {
-            "length": torch.stack(lengths[key[2]]).mean().item(),
-            "switched": int(torch.cat(rows).sum()),
-            "of": sum(map(len, rows)),
-        }
-        for key, rows in found.items()
-    ]
+        other_word = there.mean(0) - here.states(last, training)[0].mean(0)
+        noise = torch.randn(RANDOM_DRAWS, core.WIDTH, dtype=torch.float64, generator=generator)
+        ways = {(FACT, after): [facts[after]] for after in AFTER}
+        ways |= {(PROBE, after): [probes[after]] for after in AFTER}
+        ways |= {(OTHER_WORD, last): [other_word], (RANDOM, last): list(noise)}
+        for (name, after), directions in ways.items():
+            for times in (1, 2):
+                for added in AFTER:
+                    tried = [
+                        push_towards(here, one, times * lengths[-1], added) for one in directions
+                    ]
+                    moves, switches = (torch.cat(parts) for parts in zip(*tried, strict=True))
+                    row = moves, switches
+                    found.setdefault((name, after, times, added), []).append(row)
+    names = ("direction", "found after", "times", "added after")
+    rows = []
+    for key, sentence_rows in found.items():
+        moved = torch.stack([margin.mean() for margin, _ in sentence_rows])
+        switched = torch.cat([one for _, one in sentence_rows])
+        rows.append(
+            dict(zip(names, key, strict=True))
+            | {
+                "length": key[2] * torch.stack(lengths).mean().item(),
+                "AUC": sum(ranked[key[:2]]) / len(sentences) if key[:2] in ranked else None,
+                "margin moves": moved.mean().item(),
+                "interval": core.interval(moved),
+                "switched": int(switched.sum()),
+                "of": len(switched),
+            }
+        )
+    return rows
 
 
 @torch.no_grad()
@@ -361,7 +362,7 @@ def push_verbs(
     generator = torch.Generator().manual_seed(0)
     noise = torch.randn(5, core.WIDTH, dtype=torch.float64, generator=generator)
     switched, *others = (
-        push_towards(here, way, length, added_after) for way in (direction, *noise)
+        push_towards(here, way, length, added_after)[1] for way in (direction, *noise)
     )
     to_is = int((switched & (here.verb[here.new] > 0)).sum())
     return (
@@ -425,11 +426,11 @@ def experiment(
             for name, many in sets.items()
         },
         "other splits": other_splits(read_elsewhere, main, first),
-        "few plurals": few_plurals(read_elsewhere, main, first),
         "swaps": [
             swap_states(SETS[name][0].replace("{word}", many[0].word))
             for name, many in (("last word", main), ("last word, other sentence", second))
         ],
+        "margin between are and is": torch.cat([s.verb[s.new].abs() for s in main]).mean().item(),
         "pushes": pushes(main),
         "examples": examples(main, first),
     }
@@ -491,7 +492,7 @@ def summary(result: dict) -> str:
             )
             lines.append(f"{name:<27}{depth:<4}{percent(on_seven(row)):>5}   {cells}")
     right = [value for values in result[VERB].values() for value in values]
-    few, splits = result["few plurals"], result["other splits"]
+    splits = result["other splits"]
     first, second = (row["word"] for row in result["from the first"][:2])
     pair, mean = (spread([min(values), max(values)]) for values in splits.values())
     lines += [
@@ -500,8 +501,6 @@ def summary(result: dict) -> str:
         f"  in the worst of the {len(right)} sentences",
         f"five other splits of the nouns, frozen cutoff, after {after} blocks:",
         f"  average over all pairs {mean}, {first} to {second} {pair}",
-        f"{few['plurals']} plurals among {few['words']} words, after {after} blocks:",
-        f"  recentred {percent(few['recentred'])}, AUC {few['AUC']:.2f}",
         "",
         "verbs that switch when one word gets its state from the sentence with the other number",
     ]
@@ -513,15 +512,24 @@ def summary(result: dict) -> str:
         lines.append(f"[noun] and {grid['words'][2]} together, by blocks run   {both}")
     lines += [
         "",
-        "verbs that switch when we push the last word's state towards the other number",
-        f"{'direction':<27}{'found after':<13}{'length':<8}"
-        + "".join(f"{f'added after {after}':>16}" for after in AFTER),
+        "push the last word's state towards the other number: how far does the margin between are and",
+        (
+            f"is move that way (it is {result['margin between are and is']:.1f} to begin with), "
+            "and how many verbs switch?"
+        ),
+        f"{'direction':<27}{'found after':<13}{'AUC':<7}{'length':<8}"
+        + "".join(f"{f'added after {after}':>28}" for after in AFTER),
     ]
     rows = result["pushes"]
     for early, late in zip(rows[::2], rows[1::2], strict=True):
-        cells = "".join(f"{row['switched']:>9} of {row['of']}" for row in (early, late))
+        cells = "".join(
+            f"{row['margin moves']:>+15.2f}, {row['switched']:>4} of {row['of']:<4}"
+            for row in (early, late)
+        )
+        ranking = "" if early["AUC"] is None else f"{early['AUC']:.3f}"
+        found_after = early["found after"] if ranking else ""
         lines.append(
-            f"{early['direction']:<27}{early['found after']:<13}{early['length']:<8.1f}{cells}"
+            f"{early['direction']:<27}{found_after:<13}{ranking:<7}{early['length']:<8.1f}{cells}"
         )
     lines += ["", f"{'GPT-2 reads':<30}{'probe says':<12}{'are or is':<11}its own next word"]
     for row in result["examples"]:

@@ -1,12 +1,13 @@
 """W15: is "50 words earlier" one direction in GPT-2's position embeddings?
 
 We fit the embeddings with a straight line and one wave, then use either part to tell a word that
-it stands 50 places earlier. A linear probe and three attention heads each say how far it moved.
+it stands somewhere else. A linear probe says how far the word moved. For three attention heads we
+compare the attention with the one that they have after a genuine move.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import lru_cache
 
 import matplotlib.pyplot as plt
@@ -19,29 +20,29 @@ from . import gpt2_core as core
 
 HEADS = (3, 4, 7)  # of block 0, the three that look at the latest words most sharply
 LENGTH = 1000  # tokens in a text, with the beginning-of-text token
-START = 500  # the first word we edit, then every 20th up to 300 places later
-SHIFT, FAR_SHIFT = -50, -200
+HERE = torch.arange(250, 890, 20)  # the 32 words that we edit in every text
+GROUP = 8  # we also report every eight of them on their own
+SHIFTS = (-50, -200)
 PERIODS = range(300, 1201, 10)
 USUAL = slice(4, 1020)  # the first few and the last few embeddings are unlike the rest
+AIMING = torch.arange(500, 801, 20)  # words whose aim we measure without the mask
+BORROWING = torch.arange(500, 641, 20)
 BORROWED_FROM = (-200, -100, 0, 100, 200, 300)
-OTHER_STARTS = (300, 400, 500, 600)
-OTHER_PERIODS = (270, 500, 600, 1100)  # about half, a little off, and twice the best one
-JUMP = 200  # an aim that moves further than this has skipped to another crest of the wave
-LAST_WORDS = 10
 SHOWN = 640  # the word in the first course text that we print
+NOTHING, REAL, REST = "no edit", "real step", "real step minus the wave"
 EDITS = (
-    "real step",
+    REAL,
     "line",
     "wave",
     "line and wave",
-    "real step minus the wave",
+    REST,
+    "wave, as short as what it leaves",
     "wave, as short as the line",
-    "line, as long as the wave",
-    "random",
+    "wave, a quarter turn ahead",
+    "wave, a quarter turn behind",
+    "wave, turned around",
+    "random, as long as the wave",
 )
-BY_WORD = ("line", "line, as long as the wave", "wave", "wave, as short as the line")
-PLOTTED = ("real step", "line", "wave", "line and wave", "random")
-
 WORDS = """
     time year people way day man thing woman life child world school state family student group
     country problem hand part place case week company system program question work government
@@ -53,12 +54,6 @@ WORDS = """
 """
 
 Edit = Callable[[Tensor, Tensor, int, float], tuple[Tensor, Tensor]]
-
-
-def places(start: int = START) -> Tensor:
-    if not 200 <= start < LENGTH - 300:
-        raise ValueError("Start between 200 and 699. An edit reaches 200 back, the words 300 on.")
-    return torch.arange(start, start + 301, 20)
 
 
 def line_and_wave(
@@ -142,22 +137,28 @@ def read(states: Tensor) -> Tensor:
 
 
 class Heads:
-    """Three heads of block 0 on one text. Their input is a word's embedding plus its position's.
+    """Some heads of block 0 on one text. Their input is a word's embedding plus its position's.
 
     We only edit what the query sees. Every key keeps its own position embedding.
     """
 
-    def __init__(self, tokens: Tensor) -> None:
+    def __init__(self, tokens: Tensor, heads: Sequence[int] = HEADS) -> None:
         _, model = core.load()
-        self.tokens = tokens
+        self.tokens, self.heads = tokens, list(heads)
         self.words = model.transformer.wte(tokens)
         _, keys = queries_and_keys(0, self.words + position_embeddings()[: len(tokens)])
-        self.keys = keys[:, list(HEADS)].permute(1, 2, 0)
+        self.keys = keys[:, self.heads].permute(1, 2, 0)
 
     def scores(self, here: Tensor, positions: Tensor) -> Tensor:
         """GPT-2's own scores as [head, word, place], as they are before the causal mask."""
         queries, _ = queries_and_keys(0, self.words[here] + positions)
-        return queries[:, list(HEADS)].transpose(0, 1) @ self.keys / queries.shape[-1] ** 0.5
+        return queries[:, self.heads].transpose(0, 1) @ self.keys / queries.shape[-1] ** 0.5
+
+    def attention(self, here: Tensor, positions: Tensor) -> Tensor:
+        """The logarithm of the attention that GPT-2 really uses: nobody sees a later word."""
+        later = torch.arange(len(self.tokens)) > here[:, None]
+        scores = self.scores(here, positions).masked_fill(later, -torch.inf)
+        return scores.log_softmax(-1)
 
 
 def aim(scores: Tensor, here: Tensor) -> Tensor:
@@ -169,24 +170,12 @@ def aim(scores: Tensor, here: Tensor) -> Tensor:
     return (attention.cumsum(-1) < 0.5).sum(-1) + 1 - here
 
 
-def masked(scores: Tensor, here: Tensor) -> Tensor:
-    """The attention that GPT-2 really uses: nobody sees a later word."""
-    later = torch.arange(scores.shape[-1]) > here[:, None]
-    return scores.masked_fill(later, -torch.inf).softmax(-1)
+def divergence(genuine: Tensor, edited: Tensor) -> Tensor:
+    """The KL divergence between two attentions, given as logarithms. One number per word."""
+    return (genuine.exp() * (genuine - edited)).nan_to_num(0.0).sum(-1)
 
 
-def strongest(scores: Tensor, here: Tensor) -> Tensor:
-    """How many words before the asking word the largest attention lies, with the mask."""
-    return here - masked(scores, here).argmax(-1)
-
-
-def on_last_words(attention: Tensor, here: Tensor) -> Tensor:
-    """The share of attention on the word itself and the nine before it."""
-    places = here[:, None] - torch.arange(LAST_WORDS)
-    return attention.gather(-1, places.expand(len(attention), -1, -1)).sum(-1)
-
-
-# The experiment
+# The edits
 
 
 def best_period() -> tuple[int, dict]:
@@ -218,40 +207,49 @@ def resized(step: Tensor, like: Tensor) -> Tensor:
 
 
 def steps(line_and_wave: Edit, here: Tensor, shift: int, period: float) -> dict[str, Tensor]:
-    """Everything we add to a word's position embedding, as [direction, word, 768]."""
+    """Everything we add to a word's position embedding, as [word, 768]."""
     table = position_embeddings()
     line, wave = (part.to(table) for part in line_and_wave(table, here, shift, period))
+    # The same wave, measured where it has turned a quarter further, or a quarter less far.
+    # We choose the side that stays inside the table.
+    quarter = round(period / 4) * (1 if shift < 0 else -1)
+    _, turned = line_and_wave(table, here + quarter, shift, period)
+    ahead = resized(turned.to(table), wave) * (1 if shift < 0 else -1)
     real = table[here + shift] - table[here]
-    length = real.norm(dim=1, keepdim=True)
-    generator = torch.Generator().manual_seed(0)
-    random = torch.randn(8, 1, core.WIDTH, generator=generator)
-    found = {
-        "real step": real,
-        "line": line,
-        "wave": wave,
-        "line and wave": line + wave,
-        "real step minus the wave": real - wave,
-        "wave, as short as the line": resized(wave, line),
-        "line, as long as the wave": resized(line, wave),
-    }
-    stacked = {name: step[None] for name, step in found.items()}
-    return stacked | {"random": length * random / random.norm(dim=-1, keepdim=True)}
+    noise = torch.randn(wave.shape, generator=torch.Generator().manual_seed(0))
+    found = (
+        real,
+        line,
+        wave,
+        line + wave,
+        real - wave,
+        resized(wave, real - wave),
+        resized(wave, line),
+        ahead,
+        -ahead,
+        -wave,
+        resized(noise, wave),
+    )
+    return dict(zip(EDITS, found, strict=True))
 
 
-def average(values: Tensor) -> dict:
-    """The mean over texts, with an interval. One number per text."""
-    return {"mean": values.mean().item(), "interval": core.interval(values)}
+# The experiment
 
 
-def moves(texts: list[Heads], here: Tensor, step: Tensor) -> Tensor:
-    """How far each word's aim moves, as [text, direction, head, word]."""
+def missed(text: Heads, here: Tensor, shift: int, step: Tensor | float) -> Tensor:
+    """How far the attention after an edit is from the one after a genuine move, [head, word]."""
     table = position_embeddings()
-    rows = []
-    for text in texts:
-        before = aim(text.scores(here, table[here]), here)
-        after = [aim(text.scores(here, table[here] + one), here) for one in step]
-        rows.append(torch.stack(after) - before)
-    return torch.stack(rows).float()
+    genuine = text.attention(here, table[here + shift])
+    return divergence(genuine, text.attention(here, table[here] + step))
+
+
+def share(left: Tensor, before: Tensor) -> dict:
+    """How much of the divergence an edit removes: 0 for no edit, 1 for the genuine move.
+
+    Both tensors are [text, head, word]. We work out one share per text.
+    """
+    removed = 1 - left.mean((1, 2)) / before.mean((1, 2))
+    return {"removed": removed.mean().item(), "interval": core.interval(removed)}
 
 
 def probe_move(here: Tensor, step: Tensor) -> float:
@@ -259,216 +257,150 @@ def probe_move(here: Tensor, step: Tensor) -> float:
     return (read(states + step) - read(states)).mean().item()
 
 
-def compare(texts: list[Heads], here: Tensor, found: dict[str, Tensor]) -> dict:
-    table = position_embeddings()
-    before = [text.scores(here, table[here]) for text in texts]
-    aims = torch.stack([aim(scores, here) for scores in before]).float()
-    later = torch.arange(LENGTH) > here[:, None]
-    beyond = [(scores.softmax(-1) * later).sum(-1).mean() for scores in before]
-    back = torch.stack([strongest(scores, here) for scores in before])
+def compare(line_and_wave: Edit, texts: list[Heads], shift: int, period: float) -> dict:
+    """Try every edit on every text, and split the main numbers by head and by place."""
+    before = torch.stack([missed(text, HERE, shift, 0.0) for text in texts])
     edits = {}
-    for name, step in found.items():
-        moved = moves(texts, here, step)
+    for name, step in steps(line_and_wave, HERE, shift, period).items():
+        left = torch.stack([missed(text, HERE, shift, step) for text in texts])
+        groups = zip(left.split(GROUP, 2), before.split(GROUP, 2), strict=True)
         edits[name] = {
-            "probe": probe_move(here, step),
-            "aim": average(moved.mean((1, 2, 3))),
-            "median aim": moved.median().item(),
-            "aim by word": moved.mean((0, 1, 2)).tolist(),
-            "length": step.norm(dim=-1).mean().item(),
-            "largest move": moved.abs().max().item(),
+            "length": step.norm(dim=1).mean().item(),
+            "probe": probe_move(HERE, step),
+            **share(left, before),
+            "by place": [share(*group)["removed"] for group in groups],
+            "by head": [
+                share(left[:, [head]], before[:, [head]])["removed"] for head in range(len(HEADS))
+            ],
         }
+    return {"divergence without an edit": before.mean().item(), "edits": edits}
+
+
+def every_head(line_and_wave: Edit, tokens: Tensor, shift: int, period: float) -> dict:
+    """The line and the wave again, for all twelve heads of block 0."""
+    texts = [Heads(row, range(core.HEADS)) for row in tokens]
+    before = torch.stack([missed(text, HERE, shift, 0.0) for text in texts])
+    found = steps(line_and_wave, HERE, shift, period)
     return {
-        "texts": len(texts),
-        "aim of each head": {
-            f"0.{head}": value
-            for head, value in zip(HEADS, aims.mean((0, 2)).tolist(), strict=True)
-        },
-        "share on later words": torch.stack(beyond).mean().item(),
-        "strongest with the mask": {
-            "the word itself": (back == 0).float().mean().item(),
-            "one of the last three": (back < 3).float().mean().item(),
-        },
-        "edits": edits,
+        name: share(torch.stack([missed(text, HERE, shift, found[name]) for text in texts]), before)
+        for name in ("line", "wave")
     }
 
 
-def with_mask(texts: list[Heads], here: Tensor, found: dict[str, Tensor]) -> dict:
-    """The share of the attention on the last ten words, in GPT-2 as it is."""
+def without_an_edit(texts: list[Heads]) -> dict:
+    """Where the three heads look, and where they would look without the mask."""
     table = position_embeddings()
-
-    def share(text: Heads, step: Tensor) -> Tensor:
-        """The average over directions, heads and words."""
-        attention = [masked(text.scores(here, table[here] + one), here) for one in step]
-        return torch.stack([on_last_words(one, here) for one in attention]).mean()
-
-    found = {"no edit": torch.zeros(1, len(here), core.WIDTH)} | found
+    back, aims, beyond = [], [], []
+    for text in texts:
+        back.append(HERE - text.attention(HERE, table[HERE]).argmax(-1))
+        scores = text.scores(AIMING, table[AIMING])
+        aims.append(aim(scores, AIMING).float().mean(1))
+        later = torch.arange(LENGTH) > AIMING[:, None]
+        beyond.append((scores.softmax(-1) * later).sum(-1).mean())
     return {
-        name: average(torch.stack([share(text, step) for text in texts]))
-        for name, step in found.items()
+        "largest on one of the last three": (torch.stack(back) < 3).double().mean().item(),
+        "aim without the mask": torch.stack(aims).mean(0).tolist(),
+        "share on later words without the mask": torch.stack(beyond).mean().item(),
     }
 
 
-def borrowed(texts: list[Heads], here: Tensor) -> dict:
+def borrowed(texts: list[Heads]) -> dict:
     """Take the real step from another place in the table and use it here."""
-    table = position_embeddings()
+    table, shift = position_embeddings(), SHIFTS[0]
+    before = torch.stack([missed(text, BORROWING, shift, 0.0) for text in texts])
     rows = {}
     for away in BORROWED_FROM:
-        step = (table[here + away + SHIFT] - table[here + away])[None]
-        rows[str(away)] = {
-            "probe": probe_move(here, step),
-            "aim": average(moves(texts, here, step).mean((1, 2, 3))),
-        }
-    return rows
-
-
-def famous_head(texts: Tensor, here: Tensor) -> dict:
-    """How much head 4.11 looks one word back when we edit the asking word's position.
-
-    This edit goes in before block 0, and the word then passes through blocks 0 to 3.
-    """
-    _, model = core.load()
-    table = position_embeddings()
-    kinds = {
-        "no edit": table[here],
-        "position 50 earlier": table[here + SHIFT],
-        "no position at all": torch.zeros(len(here), core.WIDTH),
-    }
-    vectors = torch.stack(list(kinds.values()), dim=1)  # [word, kind, 768]
-    shares = []
-    for tokens in texts:
-        resid, before = core.embed(tokens[None, : int(here.max())]), []
-        for index in range(5):
-            resid, kept = core.run_block(index, resid)
-            before.append(kept)
-        rows = []
-        for place, positions in zip(here.tolist(), vectors, strict=True):
-            earlier = [(key[:, :, :place], value[:, :, :place]) for key, value in before]
-            resid = (model.transformer.wte(tokens[place]) + positions)[:, None]
-            for index in range(4):
-                resid, _ = core.run_block(index, resid, earlier[index])
-            query, own = (part[:, 0, 11] for part in queries_and_keys(4, resid))
-            scores = torch.cat([query @ earlier[4][0][0, 11].T, (query * own).sum(1)[:, None]], 1)
-            rows.append((scores / own.shape[-1] ** 0.5).softmax(-1)[:, place - 1])
-        shares.append(torch.stack(rows).mean(0))
-    return {
-        name: average(values) for name, values in zip(kinds, torch.stack(shares).T, strict=True)
-    }
-
-
-def by_place(texts: list[Heads]) -> dict:
-    """Where the heads aim without an edit, for words in different parts of the text."""
-    table = position_embeddings()
-    rows = {}
-    for first in range(200, 800, 100):
-        here = torch.arange(first, first + 100, 20)
-        aims = torch.stack([aim(text.scores(here, table[here]), here) for text in texts])
-        rows[f"{first}-{first + 80}"] = aims.float().mean().item()
-    return rows
-
-
-def other_starts(line_and_wave: Edit, texts: list[Heads], period: float) -> dict:
-    """The same edits on words from another part of the text, where some aims jump."""
-    rows = {}
-    for start in OTHER_STARTS:
-        here = places(start)
-        found = steps(line_and_wave, here, SHIFT, period)
-        moved = {name: moves(texts, here, found[name]) for name in ("line", "wave")}
-        rows[str(start)] = {
-            **{
-                name: {"mean": values.mean().item(), "median": values.median().item()}
-                for name, values in moved.items()
-            },
-            "jumps with the wave": (moved["wave"].abs() > JUMP).float().mean().item(),
-        }
-    return rows
-
-
-def other_periods(line_and_wave: Edit, texts: list[Heads], here: Tensor, best: Tensor) -> dict:
-    """How far a wave with another period moves the aim, made as long as the best one."""
-    rows = {}
-    for period in OTHER_PERIODS:
-        wave = steps(line_and_wave, here, SHIFT, period)["wave"][0]
-        rows[str(period)] = average(moves(texts, here, resized(wave, best)[None]).mean((1, 2, 3)))
+        step = table[BORROWING + away + shift] - table[BORROWING + away]
+        left = torch.stack([missed(text, BORROWING, shift, step) for text in texts])
+        rows[str(away)] = {"probe": probe_move(BORROWING, step), **share(left, before)}
     return rows
 
 
 def example(line_and_wave: Edit, text: Heads, period: float) -> dict:
-    """One word from the course pages, and what stands where head 0.7 aims."""
+    """One word from the course pages, told 200 earlier. Where does head 0.7 look most?"""
     tokenizer, _ = core.load()
-    here = torch.tensor([SHOWN])
-    found = steps(line_and_wave, here, SHIFT, period)
+    table, here, shift = position_embeddings(), torch.tensor([SHOWN]), SHIFTS[1]
+    found = steps(line_and_wave, here, shift, period)
 
     def words(start: int, stop: int) -> str:
         return " ".join(tokenizer.decode(text.tokens[start:stop]).split())
 
-    aims = {}
-    for name in ("no edit", "line", "wave"):
-        step = found[name][0] if name in found else 0
-        scores = text.scores(here, position_embeddings()[here] + step)
-        away = int(aim(scores, here)[HEADS.index(7)])
-        aims[name] = {"words later": away, "there": words(SHOWN + away - 3, SHOWN + away + 4)}
-    return {"text up to the word": words(SHOWN - 7, SHOWN + 1), "head 0.7 aims at": aims}
+    looks = {}
+    for name in (NOTHING, REAL, "line", "wave"):
+        step = found.get(name, 0.0)
+        attention = text.attention(here, table[here] + step)[HEADS.index(7), 0].exp()
+        place = int(attention.argmax())
+        near = attention[max(place - 5, 0) : place + 6].sum().item()
+        looks[name] = {
+            "words back": SHOWN - place,
+            "there": words(place - 3, place + 4) if place > 3 else "",
+            "attention within five words of it": near,
+        }
+    return {"text up to the word": words(SHOWN - 7, SHOWN + 1), "head 0.7": looks}
 
 
 @torch.no_grad()
-def experiment(line_and_wave: Edit = line_and_wave, count: int = 20, start: int = START) -> dict:
-    """Tell a word that it stands 50 places earlier. Ask a probe and three heads what they see.
+def experiment(
+    line_and_wave: Edit = line_and_wave, count: int = 12, shifts: Sequence[int] = SHIFTS
+) -> dict:
+    """Tell words that they stand 50 or 200 places earlier. Ask a probe and three heads.
 
-    `start` is the place of the first edited word.
+    `shifts` may hold other distances from -240 to 130.
     """
-    here = places(start)
+    if not all(-240 <= shift <= 130 and shift for shift in shifts):
+        raise ValueError("Choose shifts from -240 to 130, but not 0.")
     period, explained = best_period()
     between = torch.arange(1024)[USUAL][1::2]  # the probe was fitted on their neighbours
     errors = (read(position_embeddings()[between]) - between).abs()
-    found = steps(line_and_wave, here, SHIFT, period)
-    far = steps(line_and_wave, here, FAR_SHIFT, period)
     tokens = {"random words": random_words(count), "course pages": course_pages(count)}
     texts = {name: [Heads(row) for row in rows] for name, rows in tokens.items()}
-    pages = texts["course pages"]
     return {
-        "edited words per text": len(here),
-        "first edited word": start,
+        "texts of each kind": count,
+        "edited words per text": len(HERE),
         "probe error on positions in between": {
             "mean": errors.mean().item(),
             "largest": errors.max().item(),
         },
         "period": period,
         "explained on positions in between": explained,
-        "texts": {name: compare(rows, here, found) for name, rows in texts.items()},
-        "with the mask": {
-            name: {
-                str(shift): with_mask(rows, here, edits)
-                for shift, edits in ((SHIFT, found), (FAR_SHIFT, far))
+        "without an edit": {name: without_an_edit(rows) for name, rows in texts.items()},
+        "shifts": {
+            str(shift): {
+                name: compare(line_and_wave, rows, shift, period) for name, rows in texts.items()
             }
-            for name, rows in texts.items()
+            for shift in shifts
         },
-        "borrowed": borrowed(pages, torch.arange(500, 641, 20)),
-        "aim by place": by_place(texts["random words"]),
-        "other starts": other_starts(line_and_wave, texts["random words"], period),
-        "other periods": other_periods(
-            line_and_wave, texts["random words"], here, found["wave"][0]
-        ),
-        "head 4.11": famous_head(tokens["course pages"][:6], places()),
-        "example": example(line_and_wave, pages[0], period),
+        "all twelve heads": {
+            str(shift): {
+                name: every_head(line_and_wave, rows, shift, period)
+                for name, rows in tokens.items()
+            }
+            for shift in shifts
+        },
+        "borrowed": borrowed(texts["course pages"]),
+        "example": example(line_and_wave, texts["course pages"][0], period),
     }
+
+
+# What we print and draw
 
 
 def signed(value: float) -> str:
     return f"{round(value, 1) + 0.0:+.1f}"  # adding zero turns -0.0 into +0.0
 
 
-def show(row: dict) -> str:
-    low, high = row["interval"]
-    return f"{signed(row['mean'])} [{signed(low)}, {signed(high)}]"
-
-
 def percent(share: float) -> str:
-    return f"{100 * share:.0f}%"
+    return f"{100 * share + 0.0:.0f}%".replace("-0%", "0%")
+
+
+def show(row: dict) -> str:
+    low, high = (100 * edge for edge in row["interval"])
+    return f"{percent(row['removed'])} [{low:.0f}, {high:.0f}]"
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes, then one word with the places the head aims at."""
-    texts, probe = result["texts"], result["probe error on positions in between"]
+    """Every number that the guide quotes, then one word and the places that head 0.7 looks at."""
+    probe = result["probe error on positions in between"]
     explained = {
         name: percent(one) for name, one in result["explained on positions in between"].items()
     }
@@ -482,150 +414,112 @@ def summary(result: dict) -> str:
             f"{explained['line and wave']} (the wave repeats after {result['period']} positions)"
         ),
         "",
-        f"{'before the mask, no edit':<33}"
-        + "".join(f"{f'head 0.{h}':>10}" for h in HEADS)
-        + f"{'on later words':>17}{'mask on, largest at: itself':>30}{'last 3':>8}",
     ]
-    for name, row in texts.items():
-        aims = "".join(f"{value:>+10.0f}" for value in row["aim of each head"].values())
-        shares = [row["share on later words"], *row["strongest with the mask"].values()]
-        cells = "".join(
-            f"{percent(share):>{width}}" for share, width in zip(shares, (17, 30, 8), strict=True)
-        )
-        lines.append(f"  aim, {name:<26}{aims}{cells}")
-
-    count = result["edited words per text"]
+    for name, row in result["without an edit"].items():
+        aims = ", ".join(f"{value:+.0f}" for value in row["aim without the mask"])
+        lines += [
+            (
+                f"{name}: the largest attention falls on one of the last three words for "
+                f"{percent(row['largest on one of the last three'])} of the words"
+            ),
+            (
+                f"  without the mask, {percent(row['share on later words without the mask'])} would go "
+                f"to later words, and the three heads would aim at {aims}"
+            ),
+        ]
     lines += [
         "",
-        f"{'told: 50 words earlier':<33}{'length':>7}{'probe':>8}"
-        + "".join(f"{f'aim, {name}':>25}{'median':>8}" for name in texts),
+        "how much of the genuine change each edit makes: 0% is no edit, 100% the real step",
+        (
+            f"({result['texts of each kind']} texts of each kind, {result['edited words per text']} "
+            "words in each, 95% intervals over texts, then the range over four groups of places)"
+        ),
     ]
-    for name in EDITS:
-        rows = [row["edits"][name] for row in texts.values()]
-        cells = "".join(f"{show(row['aim']):>25}{row['median aim']:>+8.0f}" for row in rows)
-        length, probe_moves = rows[0]["length"], signed(rows[0]["probe"])
-        lines.append(f"  {name:<31}{length:>7.2f}{probe_moves:>8}{cells}")
-    sizes = " and ".join(str(row["texts"]) for row in texts.values())
-    lines.append(
-        f"  ({sizes} texts, {count} words in each, the first at place "
-        f"{result['first edited word']}, 95% intervals over texts)"
-    )
-
-    edited = places(result["first edited word"]).tolist()[::3]
-    lines += ["", f"{'random words, aim of the word at':<33}" + "".join(f"{p:>7}" for p in edited)]
-    for name in BY_WORD:
-        by_word = texts["random words"]["edits"][name]["aim by word"][::3]
-        lines.append(f"  {name:<31}" + "".join(f"{round(value):>+7}" for value in by_word))
-
-    lines += ["", f"{'the real step, measured elsewhere':<33}{'probe':>7}{'aim, course pages':>26}"]
+    for shift, kinds in result["shifts"].items():
+        lines += [
+            "",
+            f"{f'told {shift} words':<34}{'length':>7}{'probe':>8}"
+            + "".join(f"{f'heads, {name}':>40}" for name in kinds),
+            f"  {'KL divergence without an edit':<47}"
+            + "".join(f"{row['divergence without an edit']:>40.2f}" for row in kinds.values()),
+        ]
+        for name in EDITS:
+            rows = [row["edits"][name] for row in kinds.values()]
+            cells = ""
+            for row in rows:
+                low, high = (100 * pick(row["by place"]) for pick in (min, max))
+                cells += f"{show(row):>24}{f'{low:.0f} to {high:.0f}':>16}"
+            lines.append(
+                f"  {name:<32}{rows[0]['length']:>7.2f}{signed(rows[0]['probe']):>8}{cells}"
+            )
+        for name in ("line", "wave"):
+            rows = [kind[name] for kind in result["all twelve heads"][shift].values()]
+            cells = "".join(f"{show(row):>24}{'':>16}" for row in rows)
+            lines.append(f"  {f'{name}, all 12 heads of block 0':<47}{cells}".rstrip())
+    lines += [
+        "",
+        f"{'the real step, measured elsewhere':<34}{'probe':>7}{'heads, course pages':>26}",
+    ]
     for away, row in result["borrowed"].items():
         away = int(away)
         name = (
             "right here" if not away else f"{abs(away)} words {'later' if away > 0 else 'earlier'}"
         )
-        lines.append(f"  {name:<31}{signed(row['probe']):>7}{show(row['aim']):>26}")
-
-    lines += ["", f"{'with the mask, on the last ten':<40}" + "".join(f"{n:>26}" for n in texts)]
-    told = [f"told {-int(shift)}" for shift in result["with the mask"]["random words"]]
-    lines.append(" " * 40 + "".join(f"{one:>13}" for one in told * len(texts)))
-    columns = [row for one in result["with the mask"].values() for row in one.values()]
-    for name in ("no edit", *EDITS):
-        cells = "".join(f"{percent(row[name]['mean']):>13}" for row in columns)
-        lines.append(f"  {name:<38}{cells}")
-
-    by_place = result["aim by place"]
-    lines += ["", f"{'random words, place':<33}" + "".join(f"{one:>9}" for one in by_place)]
-    lines.append(f"  {'aim, no edit':<31}" + "".join(f"{one:>+9.0f}" for one in by_place.values()))
-    starts = result["other starts"]
-    lines += [
-        "",
-        f"{'random words, first edited place':<33}" + "".join(f"{one:>9}" for one in starts),
-    ]
-    for name in ("line", "wave"):
-        for kind in ("mean", "median"):
-            cells = "".join(f"{row[name][kind]:>+9.0f}" for row in starts.values())
-            lines.append(f"  {f'{name}, {kind}':<31}{cells}")
-    cells = "".join(f"{percent(row['jumps with the wave']):>9}" for row in starts.values())
-    lines.append(f"  {f'wave: moves of over {JUMP} words':<31}{cells}")
-    periods = result["other periods"]
-    lines += [
-        "",
-        f"{'random words, same length, period':<33}" + "".join(f"{one:>9}" for one in periods),
-    ]
-    cells = "".join(f"{row['mean']:>+9.0f}" for row in periods.values())
-    lines.append(f"  {'aim moves':<31}{cells}")
-
-    lines += ["", "head 4.11, attention one word back"]
-    for name, row in result["head 4.11"].items():
-        low, high = map(percent, row["interval"])
-        lines.append(f"  {name:<31}{percent(row['mean']):>7} [{low}, {high}]")
-
+        lines.append(f"  {name:<32}{signed(row['probe']):>7}{show(row):>26}")
     shown = result["example"]
-    lines += ["", f"one asking word: ... {shown['text up to the word']}"]
-    for name, row in shown["head 0.7 aims at"].items():
+    lines += ["", f"one asking word, told 200 earlier: ... {shown['text up to the word']}"]
+    for name, row in shown["head 0.7"].items():
         lines.append(
-            f"  {name:<9}head 0.7 aims {row['words later']:>4} words later: {row['there']}"
+            f"  {name:<10}head 0.7 looks {row['words back']:>3} words back "
+            f"({percent(row['attention within five words of it'])} within five words): {row['there']}"
         )
     return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:
-    """How far each edit moves the probe (across) and the heads' aim (down)."""
-    edits = result["texts"]["random words"]["edits"]
-    points = {name: (edits[name]["probe"], edits[name]["aim"]["mean"]) for name in PLOTTED}
-    values = [value for point in points.values() for value in point]
-    low, high = min(-62, *values) - 4, max(8, *values) + 6
-    figure, axis = plt.subplots(figsize=(6.2, 6.2), layout="constrained")
-    axis.plot([low, high], [low, high], color=core.GRID, linewidth=1.5, linestyle=(0, (4, 3)))
-    axis.text(
-        -21,
-        -22.5,
-        "probe and heads agree",
-        rotation=45,
-        rotation_mode="anchor",
-        transform_rotates_text=True,
-        ha="center",
-        va="top",
-        fontsize=9,
-        color=core.MUTED,
-    )
-    looks = {
-        "line": (core.BLUE, (0, 11), "center", "bottom"),
-        "wave": (core.ORANGE, (11, 0), "left", "center"),
-        "line and wave": (core.AQUA, (0, -11), "center", "top"),
-        "real step": (core.INK, (-9, 0), "right", "center"),
-        "random": (core.MUTED, (9, 7), "left", "bottom"),
+    """For each edit, how much of the genuine change the probe and the heads show."""
+    labels = {
+        REAL: "Real step",
+        "line": "Line",
+        "wave": "Wave",
+        "line and wave": "Line and wave",
+        REST: "Real step minus the wave",
+        "wave, as short as what it leaves": "Wave, cut to that length",
+        "random, as long as the wave": "Random, as long as the wave",
     }
-    for name, point in points.items():
-        color, offset, across, down = looks[name]
-        if name in ("line", "wave", "line and wave"):
-            arrow = {
-                "arrowstyle": "-|>",
-                "color": color,
-                "linewidth": 2.4,
-                "shrinkA": 0,
-                "shrinkB": 0,
-            }
-            axis.annotate("", point, (0, 0), arrowprops=arrow)
-        else:
-            axis.plot(*point, "o", markersize=8, markerfacecolor="white", color=color)
-        axis.annotate(
-            name,
-            point,
-            offset,
-            textcoords="offset points",
-            ha=across,
-            va=down,
-            color=color,
-            fontweight="bold",
+    shifts = result["shifts"]
+    figure, axes = plt.subplots(
+        1, len(shifts), figsize=(8.8, 4.4), sharey=True, layout="constrained", squeeze=False
+    )
+    for axis, (shift, kinds) in zip(axes[0], shifts.items(), strict=True):
+        edits = kinds["random words"]["edits"]
+        for y, name in enumerate(labels):
+            row = edits[name]
+            values = 100 * row["probe"] / int(shift), 100 * row["removed"]
+            axis.plot(values, (y, y), color=core.GRID, linewidth=4, zorder=1)
+            for value, color, size in zip(values, (core.BLUE, core.ORANGE), (11, 7), strict=True):
+                axis.plot(value, y, "o", color=color, markersize=size, zorder=2)
+        distance = "earlier" if int(shift) < 0 else "later"
+        axis.set_title(
+            f"Told: {abs(int(shift))} words {distance}", loc="left", color=core.INK, fontsize=11
         )
-    axis.set_xlim(low, high)
-    axis.set_ylim(low, high)
-    axis.set_aspect("equal")
-    axis.set_xlabel("How far the probe moves (words)", color=core.MUTED)
-    axis.set_ylabel("How far the heads' aim moves (words)", color=core.MUTED)
-    core.style(axis, grid="both")
+        axis.set_ylim(len(labels) - 0.5, -0.6)
+        axis.set_xlabel("Share of the genuine change (%)", color=core.MUTED)
+        core.style(axis)
+    axes[0, 0].set_yticks(range(len(labels)), list(labels.values()))
+    axes[0, 0].tick_params(axis="y", colors=core.INK)
+    keys = ((core.BLUE, 11, "what the probe says"), (core.ORANGE, 7, "what three heads look at"))
+    handles = [
+        plt.Line2D([], [], color=color, marker="o", linestyle="", markersize=size, label=label)
+        for color, size, label in keys
+    ]
+    figure.legend(
+        handles=handles, loc="outside lower right", ncols=2, frameon=False, labelcolor=core.INK
+    )
     return core.titled(figure, "What each edit does to the two readers")
+
+
+# The check
 
 
 def check(function: Edit) -> None:

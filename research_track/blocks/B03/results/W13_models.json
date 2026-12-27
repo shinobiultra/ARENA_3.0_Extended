@@ -1,0 +1,950 @@
+{
+ "coins": {
+  "GPT-2": {
+   "nouns": 198,
+   "exams": {
+    "sentence": {
+     "coin": {
+      "rate": 0.957,
+      "interval": [
+       0.955,
+       0.958
+      ],
+      "draws": [
+       0.908,
+       0.984
+      ]
+     },
+     "living": {
+      "rate": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ],
+      "draws": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "token": {
+     "coin": {
+      "rate": 0.834,
+      "interval": [
+       0.813,
+       0.853
+      ],
+      "draws": [
+       0.779,
+       0.888
+      ]
+     },
+     "living": {
+      "rate": 0.997,
+      "interval": [
+       0.992,
+       1.0
+      ],
+      "draws": [
+       0.997,
+       0.997
+      ]
+     }
+    },
+    "noun": {
+     "coin": {
+      "rate": 0.501,
+      "interval": [
+       0.487,
+       0.515
+      ],
+      "draws": [
+       0.42,
+       0.564
+      ]
+     },
+     "living": {
+      "rate": 0.994,
+      "interval": [
+       0.988,
+       0.999
+      ],
+      "draws": [
+       0.994,
+       0.994
+      ]
+     }
+    }
+   },
+   "synonym pairs": 45,
+   "synonyms": {
+    "rate": 0.758,
+    "interval": [
+     0.712,
+     0.801
+    ],
+    "draws": [
+     0.619,
+     0.876
+    ]
+   }
+  },
+  "SmolLM2": {
+   "nouns": 196,
+   "exams": {
+    "sentence": {
+     "coin": {
+      "rate": 0.894,
+      "interval": [
+       0.891,
+       0.897
+      ],
+      "draws": [
+       0.805,
+       0.969
+      ]
+     },
+     "living": {
+      "rate": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ],
+      "draws": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "token": {
+     "coin": {
+      "rate": 0.793,
+      "interval": [
+       0.777,
+       0.807
+      ],
+      "draws": [
+       0.742,
+       0.87
+      ]
+     },
+     "living": {
+      "rate": 0.997,
+      "interval": [
+       0.992,
+       1.0
+      ],
+      "draws": [
+       0.997,
+       0.997
+      ]
+     }
+    },
+    "noun": {
+     "coin": {
+      "rate": 0.482,
+      "interval": [
+       0.469,
+       0.495
+      ],
+      "draws": [
+       0.407,
+       0.619
+      ]
+     },
+     "living": {
+      "rate": 0.991,
+      "interval": [
+       0.98,
+       0.999
+      ],
+      "draws": [
+       0.991,
+       0.991
+      ]
+     }
+    }
+   },
+   "synonym pairs": 43,
+   "synonyms": {
+    "rate": 0.714,
+    "interval": [
+     0.667,
+     0.758
+    ],
+    "draws": [
+     0.569,
+     0.803
+    ]
+   }
+  },
+  "Qwen2.5": {
+   "nouns": 193,
+   "exams": {
+    "sentence": {
+     "coin": {
+      "rate": 0.881,
+      "interval": [
+       0.877,
+       0.884
+      ],
+      "draws": [
+       0.826,
+       0.938
+      ]
+     },
+     "living": {
+      "rate": 0.999,
+      "interval": [
+       0.999,
+       1.0
+      ],
+      "draws": [
+       0.999,
+       0.999
+      ]
+     }
+    },
+    "token": {
+     "coin": {
+      "rate": 0.78,
+      "interval": [
+       0.762,
+       0.797
+      ],
+      "draws": [
+       0.72,
+       0.828
+      ]
+     },
+     "living": {
+      "rate": 0.999,
+      "interval": [
+       0.998,
+       1.0
+      ],
+      "draws": [
+       0.999,
+       0.999
+      ]
+     }
+    },
+    "noun": {
+     "coin": {
+      "rate": 0.489,
+      "interval": [
+       0.476,
+       0.502
+      ],
+      "draws": [
+       0.404,
+       0.555
+      ]
+     },
+     "living": {
+      "rate": 0.994,
+      "interval": [
+       0.987,
+       0.999
+      ],
+      "draws": [
+       0.994,
+       0.994
+      ]
+     }
+    }
+   },
+   "synonym pairs": 45,
+   "synonyms": {
+    "rate": 0.731,
+    "interval": [
+     0.7,
+     0.76
+    ],
+    "draws": [
+     0.652,
+     0.808
+    ]
+   }
+  }
+ },
+ "articles": {
+  "GPT-2": {
+   "after blocks": [
+    6,
+    12
+   ],
+   "article": {
+    "real": {
+     "new token": {
+      "rate": 0.904,
+      "interval": [
+       0.874,
+       0.934
+      ],
+      "rounds": [
+       0.94,
+       0.94,
+       0.886,
+       0.886,
+       0.886,
+       0.886
+      ]
+     },
+     "new noun": {
+      "rate": 0.357,
+      "interval": [
+       0.286,
+       0.43
+      ],
+      "rounds": [
+       0.331,
+       0.331,
+       0.346,
+       0.346,
+       0.393,
+       0.393
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.91,
+      "interval": [
+       0.882,
+       0.935
+      ],
+      "rounds": [
+       0.935,
+       0.939,
+       0.912,
+       0.921,
+       0.891,
+       0.859
+      ]
+     },
+     "new noun": {
+      "rate": 0.397,
+      "interval": [
+       0.364,
+       0.432
+      ],
+      "rounds": [
+       0.348,
+       0.44,
+       0.388,
+       0.397,
+       0.393,
+       0.416
+      ]
+     }
+    },
+    "nouns": 99,
+    "most common": 0.404
+   },
+   "living": {
+    "real": {
+     "new token": {
+      "rate": 0.997,
+      "interval": [
+       0.992,
+       1.0
+      ],
+      "rounds": [
+       0.997,
+       0.997,
+       0.997,
+       0.997,
+       0.997,
+       0.997
+      ]
+     },
+     "new noun": {
+      "rate": 0.994,
+      "interval": [
+       0.988,
+       0.999
+      ],
+      "rounds": [
+       0.994,
+       0.994,
+       0.994,
+       0.994,
+       0.994,
+       0.994
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.85,
+      "interval": [
+       0.832,
+       0.868
+      ],
+      "rounds": [
+       0.829,
+       0.895,
+       0.853,
+       0.836,
+       0.869,
+       0.818
+      ]
+     },
+     "new noun": {
+      "rate": 0.486,
+      "interval": [
+       0.459,
+       0.512
+      ],
+      "rounds": [
+       0.462,
+       0.51,
+       0.509,
+       0.488,
+       0.472,
+       0.474
+      ]
+     }
+    },
+    "nouns": 198,
+    "most common": 0.5
+   },
+   "new German word": {
+    "words": 96,
+    "rate": 0.311,
+    "interval": [
+     0.242,
+     0.385
+    ],
+    "rounds": [
+     0.306,
+     0.292,
+     0.336
+    ]
+   },
+   "examples": [
+    {
+     "word": "tables",
+     "german": "der Tisch",
+     "new token": "der",
+     "new noun": "der"
+    },
+    {
+     "word": "doors",
+     "german": "die T\u00fcr",
+     "new token": "die",
+     "new noun": "das"
+    },
+    {
+     "word": "windows",
+     "german": "das Fenster",
+     "new token": "das",
+     "new noun": "die"
+    },
+    {
+     "word": "keys",
+     "german": "der Schl\u00fcssel",
+     "new token": "der",
+     "new noun": "das"
+    },
+    {
+     "word": "clocks",
+     "german": "die Uhr",
+     "new token": "die",
+     "new noun": "das"
+    },
+    {
+     "word": "knives",
+     "german": "das Messer",
+     "new token": "das",
+     "new noun": "das"
+    }
+   ]
+  },
+  "SmolLM2": {
+   "after blocks": [
+    15,
+    30
+   ],
+   "article": {
+    "real": {
+     "new token": {
+      "rate": 0.904,
+      "interval": [
+       0.872,
+       0.932
+      ],
+      "rounds": [
+       0.933,
+       0.933,
+       0.892,
+       0.892,
+       0.886,
+       0.886
+      ]
+     },
+     "new noun": {
+      "rate": 0.357,
+      "interval": [
+       0.285,
+       0.432
+      ],
+      "rounds": [
+       0.375,
+       0.375,
+       0.345,
+       0.345,
+       0.351,
+       0.351
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.875,
+      "interval": [
+       0.845,
+       0.902
+      ],
+      "rounds": [
+       0.892,
+       0.875,
+       0.897,
+       0.886,
+       0.881,
+       0.821
+      ]
+     },
+     "new noun": {
+      "rate": 0.298,
+      "interval": [
+       0.266,
+       0.333
+      ],
+      "rounds": [
+       0.315,
+       0.237,
+       0.321,
+       0.304,
+       0.362,
+       0.251
+      ]
+     }
+    },
+    "nouns": 98,
+    "most common": 0.398
+   },
+   "living": {
+    "real": {
+     "new token": {
+      "rate": 0.997,
+      "interval": [
+       0.992,
+       1.0
+      ],
+      "rounds": [
+       0.997,
+       0.997,
+       0.997,
+       0.997,
+       0.997,
+       0.997
+      ]
+     },
+     "new noun": {
+      "rate": 0.991,
+      "interval": [
+       0.98,
+       0.999
+      ],
+      "rounds": [
+       0.991,
+       0.991,
+       0.991,
+       0.991,
+       0.991,
+       0.991
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.824,
+      "interval": [
+       0.805,
+       0.84
+      ],
+      "rounds": [
+       0.866,
+       0.816,
+       0.808,
+       0.829,
+       0.842,
+       0.781
+      ]
+     },
+     "new noun": {
+      "rate": 0.533,
+      "interval": [
+       0.512,
+       0.555
+      ],
+      "rounds": [
+       0.58,
+       0.542,
+       0.525,
+       0.512,
+       0.566,
+       0.473
+      ]
+     }
+    },
+    "nouns": 196,
+    "most common": 0.5
+   },
+   "new German word": {
+    "words": 95,
+    "rate": 0.339,
+    "interval": [
+     0.27,
+     0.409
+    ],
+    "rounds": [
+     0.358,
+     0.385,
+     0.274
+    ]
+   },
+   "examples": [
+    {
+     "word": "tables",
+     "german": "der Tisch",
+     "new token": "der",
+     "new noun": "der"
+    },
+    {
+     "word": "doors",
+     "german": "die T\u00fcr",
+     "new token": "die",
+     "new noun": "das"
+    },
+    {
+     "word": "windows",
+     "german": "das Fenster",
+     "new token": "das",
+     "new noun": "das"
+    },
+    {
+     "word": "keys",
+     "german": "der Schl\u00fcssel",
+     "new token": "die",
+     "new noun": "das"
+    },
+    {
+     "word": "clocks",
+     "german": "die Uhr",
+     "new token": "die",
+     "new noun": "die"
+    },
+    {
+     "word": "knives",
+     "german": "das Messer",
+     "new token": "das",
+     "new noun": "die"
+    }
+   ]
+  },
+  "Qwen2.5": {
+   "after blocks": [
+    12,
+    24
+   ],
+   "article": {
+    "real": {
+     "new token": {
+      "rate": 0.892,
+      "interval": [
+       0.855,
+       0.925
+      ],
+      "rounds": [
+       0.918,
+       0.918,
+       0.869,
+       0.869,
+       0.891,
+       0.891
+      ]
+     },
+     "new noun": {
+      "rate": 0.362,
+      "interval": [
+       0.291,
+       0.437
+      ],
+      "rounds": [
+       0.355,
+       0.355,
+       0.348,
+       0.348,
+       0.382,
+       0.382
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.867,
+      "interval": [
+       0.837,
+       0.894
+      ],
+      "rounds": [
+       0.901,
+       0.873,
+       0.87,
+       0.837,
+       0.863,
+       0.855
+      ]
+     },
+     "new noun": {
+      "rate": 0.331,
+      "interval": [
+       0.298,
+       0.363
+      ],
+      "rounds": [
+       0.326,
+       0.309,
+       0.394,
+       0.298,
+       0.294,
+       0.363
+      ]
+     }
+    },
+    "nouns": 97,
+    "most common": 0.392
+   },
+   "living": {
+    "real": {
+     "new token": {
+      "rate": 0.999,
+      "interval": [
+       0.998,
+       1.0
+      ],
+      "rounds": [
+       0.999,
+       0.999,
+       0.999,
+       0.999,
+       0.999,
+       0.999
+      ]
+     },
+     "new noun": {
+      "rate": 0.994,
+      "interval": [
+       0.987,
+       0.999
+      ],
+      "rounds": [
+       0.994,
+       0.994,
+       0.994,
+       0.994,
+       0.994,
+       0.994
+      ]
+     }
+    },
+    "shuffled": {
+     "new token": {
+      "rate": 0.79,
+      "interval": [
+       0.77,
+       0.81
+      ],
+      "rounds": [
+       0.748,
+       0.798,
+       0.811,
+       0.813,
+       0.774,
+       0.797
+      ]
+     },
+     "new noun": {
+      "rate": 0.482,
+      "interval": [
+       0.459,
+       0.508
+      ],
+      "rounds": [
+       0.414,
+       0.463,
+       0.513,
+       0.51,
+       0.51,
+       0.481
+      ]
+     }
+    },
+    "nouns": 193,
+    "most common": 0.503
+   },
+   "new German word": {
+    "words": 94,
+    "rate": 0.354,
+    "interval": [
+     0.284,
+     0.425
+    ],
+    "rounds": [
+     0.316,
+     0.382,
+     0.364
+    ]
+   },
+   "examples": [
+    {
+     "word": "tables",
+     "german": "der Tisch",
+     "new token": "das",
+     "new noun": "das"
+    },
+    {
+     "word": "doors",
+     "german": "die T\u00fcr",
+     "new token": "die",
+     "new noun": "das"
+    },
+    {
+     "word": "windows",
+     "german": "das Fenster",
+     "new token": "das",
+     "new noun": "die"
+    },
+    {
+     "word": "keys",
+     "german": "der Schl\u00fcssel",
+     "new token": "der",
+     "new noun": "die"
+    },
+    {
+     "word": "clocks",
+     "german": "die Uhr",
+     "new token": "die",
+     "new noun": "der"
+    },
+    {
+     "word": "knives",
+     "german": "das Messer",
+     "new token": "das",
+     "new noun": "die"
+    }
+   ]
+  }
+ },
+ "shuffled over tokens": {
+  "GPT-2": {
+   "new token": {
+    "rate": 0.328,
+    "interval": [
+     0.294,
+     0.362
+    ],
+    "rounds": [
+     0.357,
+     0.299,
+     0.332,
+     0.308,
+     0.357,
+     0.316
+    ]
+   },
+   "new noun": {
+    "rate": 0.337,
+    "interval": [
+     0.311,
+     0.363
+    ],
+    "rounds": [
+     0.294,
+     0.334,
+     0.365,
+     0.375,
+     0.363,
+     0.292
+    ]
+   }
+  },
+  "SmolLM2": {
+   "new token": {
+    "rate": 0.341,
+    "interval": [
+     0.313,
+     0.369
+    ],
+    "rounds": [
+     0.28,
+     0.309,
+     0.323,
+     0.4,
+     0.371,
+     0.362
+    ]
+   },
+   "new noun": {
+    "rate": 0.315,
+    "interval": [
+     0.292,
+     0.339
+    ],
+    "rounds": [
+     0.299,
+     0.32,
+     0.297,
+     0.371,
+     0.278,
+     0.324
+    ]
+   }
+  },
+  "Qwen2.5": {
+   "new token": {
+    "rate": 0.379,
+    "interval": [
+     0.348,
+     0.408
+    ],
+    "rounds": [
+     0.377,
+     0.374,
+     0.388,
+     0.329,
+     0.372,
+     0.432
+    ]
+   },
+   "new noun": {
+    "rate": 0.318,
+    "interval": [
+     0.295,
+     0.342
+    ],
+    "rounds": [
+     0.327,
+     0.311,
+     0.311,
+     0.289,
+     0.307,
+     0.366
+    ]
+   }
+  }
+ }
+}

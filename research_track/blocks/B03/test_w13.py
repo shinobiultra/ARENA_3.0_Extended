@@ -280,8 +280,9 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W13")
     text, printed = guide(), w13.summary(result)
-    gpt2, fresh, bare = (result["exams"][n] for n in (w13.TRAINED, w13.UNTRAINED, w13.EMBEDDING))
-    pairs, many = result["synonyms"], result["many words"]
+    gpt2, fresh = (result["exams"][name] for name in (w13.TRAINED, w13.UNTRAINED))
+    pairs = result["synonyms"]
+    coins = core.saved("W13_models")["coins"]
 
     def coin(splits, split):
         return w13.percent(splits[split]["coin"])
@@ -292,37 +293,34 @@ def test_guide_quotes_the_saved_result():
     def called(trained_on):
         return f"{100 * result['new kinds'][trained_on]['called living']:.0f}%"
 
-    def above(trained_on):
-        return f"{100 * result['new kinds'][trained_on]['above a thing']:.0f}%"
-
     def with_interval(splits, split):
         row = splits[split]["coin"]
         return ranged(row)
 
-    low, high = result["new kinds"]["people"]["range"]
-    sizes = [w13.percent(row["new token"]) for row in many.values()]
+    def in_every_model(name, split, label, plain=True):
+        rows = [one["exams"][split][label] for one in coins.values()]
+        cells = [w13.percent(row) if plain else ranged(row) for row in rows]
+        return f"| {name} | " + " | ".join(cells) + " |"
+
     quotes = [
         f"each of {result['nouns']} nouns",
         f"{result['nouns'] * 2 * result['sentences']:,} in all",
-        f"\n{with_interval(gpt2, 'token')}, for tokens it has never seen",
-        f"They score {coin(gpt2, 'sentence')} on new sentences",
-        f"{coin(gpt2, 'token')} on new tokens and {coin(gpt2, 'noun')} on new nouns",
-        f"living or not, still gets {w13.percent(gpt2['noun']['living'])} on new nouns",
+        f"Here it's {with_interval(gpt2, 'token')}, for tokens it has never seen",
+        in_every_model("Coins, new sentence", "sentence", "coin"),
+        in_every_model("Coins, new token", "token", "coin", plain=False),
+        in_every_model("Coins, new noun", "noun", "coin"),
+        in_every_model("Living or not, new noun", "noun", "living"),
         f"each of {result['synonym pairs']} pairs",
         f"names the right coin {ranged(pairs)} of the time",
         f"random weights gets {coin(fresh, 'token')} on new tokens",
-        f"still gets {coin(fresh, 'sentence')} on new sentences",
-        f"get {coin(bare, 'token')} on new tokens, and {w13.percent(bare['noun']['living'])} for",
-        f"New tokens score {sizes[0]}, {sizes[1]} and {sizes[2]}",
-        f"the coins it trained on ({w13.percent(many['2800']['tokens it trained on'])})",
         f"it calls only {called('animals')} of the people living",
-        f"it calls {called('people')} of the animals living",
-        f"({round(100 * low)}% to {round(100 * high)}%, depending on the draw)",
-        f"in an equally small training set, it's {called('both kinds')}",
-        f"a person above a thing {above('animals')} of the time, and an animal {above('people')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
+    for split, row in coins["GPT-2"]["exams"].items():
+        assert w13.percent(row["coin"]) == coin(gpt2, split), "W13_models measures the same."
+    # The paper in the question isn't ours.
+    before_the_mistake = re.sub(r"(?m)^\|.*$|right for 90%", "", text.split("**Break it.**")[0])
+    numbers = set(re.findall(r"\d+(?=%)", before_the_mistake))
     assert not [number for number in numbers if f"{number}%" not in printed]
     guesses = gpt2["token"]["guesses"]
     assert (guesses["dog"][0], guesses["knife"][0]) == (1, 0), "The guide names these coins."
