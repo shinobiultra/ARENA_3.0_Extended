@@ -28,6 +28,19 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
         assert archive.namelist() == [*names, "START-HERE.md", "SHA256SUMS"]
         assert archive.testzip() is None
         index = archive.read("START-HERE.md").decode()
+        table = index.split("# Find a comparison by course or question")[1].split(
+            "# Check your research skills"
+        )[0]
+        for title, weeks in [
+            ("Stanford CS 336", ["W06"]),
+            ("MIT 18.952", ["W22"]),
+            ("CMU 36-705", ["W17", "W44"]),
+            ("UC Davis EEC 250", ["W31"]),
+            ("Stanford CS109", ["W13"]),
+        ]:
+            [row] = [line for line in table.splitlines() if title in line]
+            assert row.count(title) == 1
+            assert all(f"[{w}](ARENA-{w}.ipynb)" in row for w in weeks)
         assert "Restart & Run All" in index
         assert "research_track/labs/Five-Experiments_exercises.ipynb" in index
         for week, name in zip(WEEKS, names, strict=True):

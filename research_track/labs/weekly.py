@@ -11,6 +11,7 @@ from io import BytesIO
 
 import nbformat as nbf
 
+from research_track.activities import activity_index
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
@@ -308,6 +309,7 @@ def notebook_pack(course: Course) -> bytes:
             name = f"ARENA-{week}.ipynb"
             index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
             add(name, workbook(course, week))
+        index.extend(["", *activity_index(course), ""])
         index.extend(["", (ROOT / "guides/skills.md").read_text(encoding="utf-8").strip(), ""])
         index.append("# Find a paper and the weeks that use it")
         placements = reading_index(course)
