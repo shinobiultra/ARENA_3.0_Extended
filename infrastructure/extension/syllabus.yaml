@@ -134,15 +134,16 @@ chapters:
       - number: "5.7"
         title: Griffin, xLSTM, Hyena and Hybrid Models
         dir: part7_griffin_xlstm_hyena
-        description: "Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a hybrid, train all of them with window-only and no-mixing controls on the same recall and parity tasks across test lengths, and read RecurrentGemma-2B's decay spectra."
+        description: "Give RecurrentGemma-2B the running state of one message and the attention list of another, find out which one its answer follows, rule out the simpler explanations, build Griffin's recurrent block and run Google's weights in it, and train xLSTM and Hyena memories under and over attention to see what attention needs from a partner."
         sources: []
         requirements: [modern.recurrent_gemma_griffin, modern.xlstm, modern.hyena, modern.hybrid_attention_ssm_rnn]
-        prerequisites: ["1.1", "5.3", "5.5", "5.6"]
+        prerequisites: ["1.1", "1.2", "5.3", "5.6"]
         brief: >
-          New section. RG-LRU and the Griffin block (RecurrentGemma), xLSTM (sLSTM with exponential gating, mLSTM matrix
-          memory), Hyena (implicit long convolutions via FFT), and a hybrid attention+recurrence stack. Train each as a
-          tiny model on the same synthetic recall/state-tracking suite and compare; inspect recurrence gates and
-          filter shapes. Optional: load a RecurrentGemma checkpoint if it fits in memory.
+          Cross the two memories of a trained hybrid (RecurrentGemma-2B-it) between messages that differ in an instruction
+          and a fact, score both at once for every pair and in both clause orders, with erased, unrelated and as-text
+          controls. Build the RG-LRU and the Griffin block with a state that can be handed on, load the released weights
+          and measure hold times from the real gates. Then sLSTM and mLSTM memories and the Hyena operator as partners
+          under and over one attention layer in small trained models, against a one-token shift and a short convolution.
       - number: "5.8"
         title: Discrete Diffusion Language Models
         dir: part8_diffusion_language_models
