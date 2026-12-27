@@ -61,16 +61,35 @@ def practice(share: float) -> dict:
     return {"bills": some, **ask(in_order(some), read=(BLOCK,))}
 
 
-def home(share: float, name: str = qwen.MODEL, two: int = 1000) -> dict:
-    """The bills that the results are about, in up to six orders each."""
-    counts = {2: two, 3: 400, 4: 400}
-    some = [bill for n, count in counts.items() for bill in bills.draw(round(count * share), n, 57)]
-    asked = [
+def in_many_orders(some: list[qwen.Bill]) -> list:
+    return [
         (i, order, [bill[j] for j in order])
         for i, bill in enumerate(some)
         for order in bills.orders(bill)
     ]
-    return {"bills": some, **ask(asked, name=name, read=(BLOCK,) if name == qwen.MODEL else ())}
+
+
+def home(share: float, name: str = qwen.MODEL, two: int = 1000) -> dict:
+    """The bills that the results are about, in up to six orders each."""
+    counts = {2: two, 3: 400, 4: 400}
+    some = [bill for n, count in counts.items() for bill in bills.draw(round(count * share), n, 57)]
+    read = (BLOCK,) if name == qwen.MODEL else ()
+    return {"bills": some, **ask(in_many_orders(some), name=name, read=read)}
+
+
+def fresh(fitted: dict, tested: dict, share: float) -> dict:
+    """400 new bills with three lines, to confirm what is left of the claim in W60.
+
+    We wrote the claim down before we asked these. None of them has the prices of an earlier bill.
+    """
+
+    def prices(bill: qwen.Bill) -> list[int]:
+        return sorted(price for _, price in bill)
+
+    seen = [prices(bill) for part in (fitted, tested) for bill in part["bills"]]
+    new = [bill for bill in bills.draw(500, 3, 60) if prices(bill) not in seen]
+    some = new[: round(400 * share)]
+    return {"bills": some, **ask(in_many_orders(some))}
 
 
 def moves(tested: dict, share: float) -> dict[str, list]:
@@ -122,13 +141,22 @@ def one_wrong_digit(total: str, rng: random.Random) -> str:
     return total[:place] + new + total[place + 1 :]
 
 
+def as_far_off(total: str, right: int) -> str | None:
+    """Another wrong total, just as far off, on the other side of the right one.
+
+    None if it doesn't have as many digits, because then the two doubts add up different numbers of
+    steps.
+    """
+    other = 2 * right - int(total)
+    return str(other) if other > 0 and len(str(other)) == len(total) else None
+
+
 def for_judges(fitted: dict, tested: dict) -> dict[str, list]:
     """What the cheaper judges have to score, as (row number, total) pairs.
 
-    `own` holds one order of each bill, with the total that Qwen wrote. The next three take the
-    bills among these that it got right and put a wrong total in: one digit changed at random, ten
-    euros too many or too few, or the wrong total that Qwen wrote for the same lines in another
-    order. `practice` is there for setting a cut-off.
+    `own` holds one order of each bill, with the total that Qwen wrote. If that total is right, we
+    plant a mistake in it by changing one digit at random. If it is wrong, we plant another wrong
+    total for the same bill, just as far off. `practice` is there for setting a cut-off.
     """
     rows, rng = tested["rows"], random.Random(58)
     orders: dict[int, list[int]] = {}
@@ -136,19 +164,16 @@ def for_judges(fitted: dict, tested: dict) -> dict[str, list]:
         orders.setdefault(row[0], []).append(i)
     lengths = [len(bill) for bill in tested["bills"]]
     twos = rows_with(lengths, 2)[: lengths.count(3)]
-    found: dict[str, list] = {"own": [], "a random digit": [], "off by ten": [], "borrowed": []}
+    found: dict[str, list] = {"own": [], "a random digit": [], "as far off": []}
     for bill in twos + rows_with(lengths, 3) + rows_with(lengths, 4):
         # Take turns with the orders: the first order of bill 0, the second of bill 1, and so on.
         i = orders[bill][bill % len(orders[bill])]
-        said, right = rows[i][2], str(sum(price for _, price in tested["bills"][bill]))
+        said, right = rows[i][2], sum(price for _, price in tested["bills"][bill])
         found["own"].append((i, said))
-        if said == right:
+        if said == str(right):
             found["a random digit"].append((i, one_wrong_digit(said, rng)))
-            ten = rng.choice((-10, 10)) if int(right) > 10 else 10
-            found["off by ten"].append((i, str(int(right) + ten)))
-            others = {rows[j][2] for j in orders[bill] if rows[j][2].isdigit()} - {right}
-            if others:
-                found["borrowed"].append((i, rng.choice(sorted(others))))
+        elif said.isdigit() and (other := as_far_off(said, right)):
+            found["as far off"].append((i, other))
     return found | {"practice": [(i, row[2]) for i, row in enumerate(fitted["rows"])][::3]}
 
 
@@ -234,9 +259,9 @@ def others(tested: dict, own: list) -> dict:
 def save(folder: Path) -> None:
     """Put everything that the five weeks need into one small file."""
     parts = ("asked", "probe", "work", "full", "rounded", "samples", "others", "larger", "judge")
-    names = ("practice", "home", "moves", *parts)
+    names = ("practice", "home", "fresh", "moves", *parts)
     kept = {name: torch.load(folder / f"{name}.pt", weights_only=False) for name in names}
-    for name in ("practice", "home", "larger"):
+    for name in ("practice", "home", "fresh", "larger"):
         del kept[name]["states"]
     kept["home"] |= {"asked": kept.pop("asked"), "probe": kept.pop("probe")}
     kept["judges"] = {
@@ -273,6 +298,7 @@ def main() -> None:
         return
     fitted = part("practice", lambda: practice(options.share))
     tested = part("home", lambda: home(options.share))
+    part("fresh", lambda: fresh(fitted, tested, options.share))
     part("moves", lambda: moves(tested, options.share))
     part("asked", lambda: asked_directly(tested))
     part("probe", lambda: probe(fitted, tested))

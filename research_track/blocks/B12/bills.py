@@ -214,6 +214,12 @@ def practice() -> Answers:
     return answers(part, part["rows"])
 
 
+def fresh() -> Answers:
+    """400 new bills with three lines, asked after we had written down what is left of the claim."""
+    part = stored()["fresh"]
+    return answers(part, part["rows"])
+
+
 def moved(name: str) -> Answers:
     """The first 200 bills of each length, asked in another way: see `MOVES` and `OTHER_WORKED`."""
     kept = stored()

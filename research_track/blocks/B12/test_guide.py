@@ -21,8 +21,6 @@ LIVE = {"w56-ask", "w56-own-bill", "w58-test", "w58-broken", "w58-yours", "w60-h
 # What a learner gets after changing a cell in the way that the text proposes.
 CHANGED = {
     "w56": """
-first, second = w56.first_pair(home)  # what the first live cell shows
-print(home.show(first), home.show(second))
 print(round(100 * core.auroc(home.first, home.wrong)))
 print(round(100 * same_bill(home.first, home.wrong, home.bill).mean().item()))
 """,
@@ -45,7 +43,7 @@ for rival in (
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
-    "w56": "0 1 0.7 27 2026 80 111",  # hints, our forecast and its date, 78 + 33
+    "w56": "0 1 0.7 27 2026 70 80",  # hints, an example, our forecast and its date
     # 20 of 100, minus the log of a half, 14.7 - 6.7, how many alarms we tried, three times 99
     "w57": "0.2 0.69 8 16 297",
     "w58": "",

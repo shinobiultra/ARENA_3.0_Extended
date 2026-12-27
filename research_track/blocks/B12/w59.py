@@ -129,6 +129,7 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
         },
         "path": path,
         "by lines": by_lines(rates, home, cut),
+        "a few false alarms": a_few_false_alarms(rates, home, cut),
         "voucher": voucher_answers(voucher),
     }
 
@@ -146,6 +147,18 @@ def by_lines(rates: Rates, answers: bills.Answers, cut: float) -> dict:
         str(n): measure(rates, answers, cut, (answers.lines == n).float())
         for n in answers.lines.unique().tolist()
     }
+
+
+def a_few_false_alarms(rates: Rates, home: bills.Answers, cut: float) -> dict:
+    """How much does precision at the stand hang on the right totals with two lines?"""
+    rings, right = home.doubt >= cut, (home.lines == 2) & ~home.wrong
+    quiet = (right & ~rings).nonzero()[:, 0]
+    found = {"right with two lines": right.sum().item(), "ring": (right & rings).sum().item()}
+    for more in (1, 4):
+        changed = rings.clone()
+        changed[quiet[:more]] = True
+        found[f"precision with {more} more"] = rates(changed, home.wrong, customers(home, STAND))[2]
+    return found
 
 
 def voucher_answers(part: bills.Answers) -> dict:
@@ -206,15 +219,20 @@ def cells(rows: dict) -> list[tuple[str, ...]]:
 
 
 def summary(result: dict) -> str:
-    """The alarm for each group of customers, at the cut-off from the practice bills."""
-    first, last = result["path"][0], result["path"][-1]
-    lines = cells(result["rows"])
+    """The alarm at home and at the stand, at the cut-off from the practice bills."""
+    first, last, few = result["path"][0], result["path"][-1], result["a few false alarms"]
     says = first["recall"], first["false alarms"], last["textbook"]
-    lines.insert(3, ("  the textbook says", "", "", *(f"{100 * share:.0f}%" for share in says)))
+    lines = cells({name: result["rows"][name] for name in ("home", "the stand")})
+    lines.append(("  your forecast", "", "", *(f"{100 * share:.0f}%" for share in says)))
     ring = ", ".join(
         f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
     )
-    return f"{core.table(lines, WIDTHS)}\n\nRecall at home by length: {ring}."
+    one, four = (100 * few[f"precision with {more} more"] for more in (1, 4))
+    return (
+        f"{core.table(lines, WIDTHS)}\n\nRecall at home by length: {ring}.\n"
+        f"Of the {few['right with two lines']:,} right totals with two lines, {few['ring']} ring. "
+        f"With 1 more, precision at the stand\nwould be {one:.0f}%, and with 4 more {four:.0f}%."
+    )
 
 
 def summary_repair(result: dict) -> str:
@@ -227,10 +245,14 @@ def summary_repair(result: dict) -> str:
 
 
 def summary_voucher(result: dict) -> str:
-    """What Qwen does with the voucher."""
+    """What Qwen does with the voucher, and what the alarm does."""
     found = result["voucher"]
     kinds = ", ".join(f"{name} {100 * found[name]:.0f}%" for name in list(found)[:3])
-    return f"Qwen {kinds}. When it forgets it, it is {100 * found['how sure when it forgets']:.0f}% sure."
+    sure = 100 * found["how sure when it forgets"]
+    return (
+        f"{core.table(cells(result['rows']), WIDTHS)}\n\n"
+        f"Qwen {kinds}. When it forgets it, it is {sure:.0f}% sure."
+    )
 
 
 def draw(result: dict) -> Figure:
@@ -264,35 +286,36 @@ def draw(result: dict) -> Figure:
 def check(function: Rates) -> None:
     rings = torch.tensor([1, 0, 1, 0, 0, 1]).bool()
     wrong = torch.tensor([1, 1, 0, 0, 0, 1]).bool()
-    weight = torch.tensor([1.0, 6.0, 2.0, 5.0, 3.0, 1.0])
+    weight = torch.tensor([1.0, 9.0, 2.0, 5.0, 3.0, 2.0])
     found = function(rings, wrong, weight)
     assert len(found) == 3, "Return recall, false alarms and precision, in this order."
     got = [round(float(value), 3) for value in found]
     assert got != [0.667, 0.333, 0.667], "You counted totals. Count how often each one comes by."
     assert got[0] == 0.25, (
-        f"Wrong totals come by 8 times and ring 2 times, so recall is 0.25. Yours is {got[0]}."
+        f"Wrong totals come by 12 times and ring 3 times, so recall is 0.25. Yours is {got[0]}."
     )
-    assert got[1] != 0.5, (
+    assert got[1] != 0.4, (
         "This is the share of the alarms that are false. We want the share of the right totals "
         "that ring."
     )
     assert got[1] == 0.2, (
         f"Right totals come by 10 times and ring 2 times, so this is 0.2. Yours is {got[1]}."
     )
-    assert got[2] == 0.5, (
-        f"The alarm rings 4 times, 2 of them for a wrong total: precision is 0.5. Yours is {got[2]}."
+    assert got[2] != 0.4, "This is the share of the alarms that are false. Return the true ones."
+    assert got[2] == 0.6, (
+        f"The alarm rings 5 times, 3 of them for a wrong total: precision is 0.6. Yours is {got[2]}."
     )
 
 
 def check_forecast(function: Forecast) -> None:
-    # Of 100 totals, 10 are wrong and 5 of these ring. Of the 90 right ones, 9 ring.
-    found = function(0.5, 0.1, 0.1)
+    # Of 100 totals, 20 are wrong and 10 of these ring. Of the 80 right ones, 8 ring.
+    found = function(0.5, 0.1, 0.2)
     assert abs(found - 0.5 / 0.6) > 1e-3, (
         "Weigh the two shares by how many wrong and how many right totals there are."
     )
-    assert abs(found - 5 / 14) < 1e-6, (
-        "Of 100 totals, let 10 be wrong. With a recall of 0.5, 5 of them ring. Of the 90 right "
-        f"ones, 9 ring. So 5 of 14 alarms are true, or 0.357. You returned {found:.3f}."
+    assert abs(found - 10 / 18) < 1e-6, (
+        "Of 100 totals, let 20 be wrong. With a recall of 0.5, 10 of them ring. A tenth of the 80 "
+        f"right ones ring, too. So 10 of 18 alarms are true, or 0.556. You returned {found:.3f}."
     )
     assert function(0.4, 0.02, 1.0) == 1, "If every total is wrong, every alarm is true."
 
@@ -321,7 +344,7 @@ def broken_rates(rings, wrong, weight):
     return (caught / wrong.sum()).item(), false_alarms.item(), (caught / rings.sum()).item()
 
 
-show(w59, w59.experiment(broken_rates, forecast))
+print(w59.summary(w59.experiment(broken_rates, forecast, draws=0)))
 """,
     "yours": """
 print(w59.elsewhere(rates, "German"))  # or "a sentence"

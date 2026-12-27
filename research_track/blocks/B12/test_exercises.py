@@ -49,6 +49,15 @@ def pairs(doubt, wrong, bill, win):
     return torch.stack(shares)
 
 
+def only_the_first_right_total(doubt, wrong, bill):
+    shares = []
+    for one in bill.unique():
+        bad, good = doubt[(bill == one) & wrong], doubt[(bill == one) & ~wrong]
+        if len(bad) and len(good):
+            shares.append((bad > good[0]).float().mean() + (bad == good[0]).float().mean() / 2)
+    return torch.stack(shares)
+
+
 def all_in_one_pot(doubt, wrong, bill):
     return pairs(doubt, wrong, bill, lambda gap: (gap > 0).float()).mean()
 
@@ -84,6 +93,10 @@ def checks_the_sure_ones(doubt, off, checks):
 def share_of_the_checks(doubt, off, checks):
     caught, lost = w57.euros_lost(doubt, off, checks)
     return caught * (off > 0).sum().item() / max(checks, 1) + 0.0 * lost, lost
+
+
+def every_check_finds_a_mistake(doubt, off, checks):
+    return min(1, checks / (off > 0).sum().item()), w57.euros_lost(doubt, off, checks)[1]
 
 
 def divides_by_what_is_left(doubt, off, checks):
@@ -141,6 +154,11 @@ def share_of_the_alarms(rings, wrong, weight):
     return recall, 1 - precision, precision
 
 
+def false_ones_for_true_ones(rings, wrong, weight):
+    recall, false_alarms, precision = w59.rates(rings, wrong, weight)
+    return recall, false_alarms, 1 - precision
+
+
 def with_counts(recall, false_alarms, wrong):
     alarms = 1000 * wrong * recall + 1000 * (1 - wrong) * false_alarms
     return 1000 * wrong * recall / alarms
@@ -148,6 +166,10 @@ def with_counts(recall, false_alarms, wrong):
 
 def forgets_the_base_rate(recall, false_alarms, wrong):
     return recall / (recall + false_alarms)
+
+
+def wrong_instead_of_false_alarms(recall, false_alarms, wrong):
+    return recall * wrong / (recall * wrong + wrong * (1 - wrong))
 
 
 def share_that_rings(recall, false_alarms, wrong):
@@ -170,6 +192,17 @@ def rival_in_a_loop(doubt, wrong, bill, rival):
             ]
             shares.append(sum(wins) / len(wins))
     return torch.tensor(shares)
+
+
+def every_rival_value_counts_the_same(doubt, wrong, bill, rival):
+    shares = {}
+    for one in bill.unique().tolist():
+        for value in rival[bill == one].unique():
+            rows = (bill == one) & (rival == value)
+            if (rows & wrong).any() and (rows & ~wrong).any():
+                found = w56.same_bill(doubt[rows], wrong[rows], bill[rows])
+                shares.setdefault(one, []).append(found)
+    return torch.stack([torch.cat(found).mean() for found in shares.values()])
 
 
 def ignores_the_rival(doubt, wrong, bill, rival):
@@ -203,6 +236,7 @@ def test_check_accepts_correct_answers(check, answers):
         (w56.check, ties_win, "tie as half a win"),
         (w56.check, ties_lose, "half a win, not a loss"),
         (w56.check, the_right_total, "Ask it about the wrong one"),
+        (w56.check, only_the_first_right_total, "not only with the first"),
         (w56.check, all_in_one_pot, "one share per bill"),
         (w56.check, keeps_every_bill, "Leave out bills"),
         (w56.check_honest, marks_the_right_ones, "Mark the wrong ones"),
@@ -210,17 +244,21 @@ def test_check_accepts_correct_answers(check, answers):
         (w56.check_honest, never_moves, "Another seed"),
         (w57.check, checks_the_sure_ones, "least doubtful"),
         (w57.check, share_of_the_checks, "share of your checks"),
-        (w57.check, divides_by_what_is_left, "all five bills"),
+        (w57.check, every_check_finds_a_mistake, "Count only the wrong totals"),
+        (w57.check, divides_by_what_is_left, "all six bills"),
         (w57.check, edits_in_place, "Work on a copy"),
         (w58.check, one_step_for_all, "its own step"),
         (w58.check, returns_steps, "old units"),
         (w58.check, ignores_the_sign, "With 3 bits"),
         (w59.check, counts_totals, "how often each one comes by"),
         (w59.check, share_of_the_alarms, "share of the right totals"),
+        (w59.check, false_ones_for_true_ones, "Return the true ones"),
         (w59.check_forecast, forgets_the_base_rate, "how many wrong and how many right"),
-        (w59.check_forecast, share_that_rings, "5 of 14 alarms"),
+        (w59.check_forecast, share_that_rings, "10 of 18 alarms"),
+        (w59.check_forecast, wrong_instead_of_false_alarms, "10 of 18 alarms"),
+        (w60.check, every_rival_value_counts_the_same, "each counts the same"),
         (w60.check, ignores_the_rival, "never have the same rival value"),
-        (w60.check, ignores_the_bill, "Return one share per bill|Leave it out|same everywhere"),
+        (w60.check, ignores_the_bill, "have to come from the same bill"),
     ],
 )
 def test_check_names_the_mistake(check, mistake, message):

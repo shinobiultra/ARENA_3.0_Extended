@@ -8,7 +8,7 @@ In this section you will:
 - Count the true alerts each queue sends in time, and what they are worth.
 - See a queue win on one count and lose on the other.
 
-This is the queue comparison from W57's bonus in the [guide](README.md), in the toy model of labelled cups. A labeler writes *cup* or *no cup* for each generated scene, and an **event** is a wrong label about to be stored. Every scene has a risk score. In some scenes the cup is partly hidden. We say that catching a mistake there is worth ten points, and catching one elsewhere is worth one. These weights are our assumption. You need NumPy and a second on one CPU thread.
+This is the queue comparison from W57's bonus in the [guide](README.md), in the toy model of labelled cups. A labeler writes *cup* or *no cup* for each generated scene, and an **event** is a wrong label about to be stored. Every scene has a risk score. In some scenes something covers part of the front, whether there's a cup or not. We say that catching a mistake there is worth ten points, and catching one elsewhere is worth one. These weights are our assumption. You need NumPy and a second on one CPU thread.
 
 ### Exercise · Fill the same number of fast slots twice
 
@@ -18,7 +18,7 @@ This is the queue comparison from W57's bonus in the [guide](README.md), in the 
 >
 > You should spend up to 10 minutes on this exercise.
 
-**Make a prediction first.** The score already puts likely mistakes first. With 20 fast slots each, which queue will catch more mistakes in time: the one sorted by score alone, or the one that puts partly hidden cups first? Which one will earn more points?
+**Make a prediction first.** The score already puts likely mistakes first. With 20 fast slots each, which queue will catch more mistakes in time: the one sorted by score alone, or the one that puts covered scenes first? Which one will earn more points?
 
 Implement `solve(scores, preferred, cutoff, slots)` in [exercise.py](exercise.py). Return a dictionary with the row numbers of the early alerts under two names:
 

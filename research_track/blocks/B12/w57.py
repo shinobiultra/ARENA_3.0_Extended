@@ -266,8 +266,8 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: EurosLost) -> None:
-    doubt = torch.tensor([0.1, 3.0, 0.5, 2.0, 0.2])
-    off = torch.tensor([0.0, 1.0, 100.0, 10.0, 0.0])
+    doubt = torch.tensor([0.1, 3.0, 0.5, 2.0, 0.2, 0.4])
+    off = torch.tensor([0.0, 0.0, 100.0, 10.0, 0.0, 20.0])
     before = doubt.clone(), off.clone()
     found = function(doubt, off, 2)
     assert torch.equal(doubt, before[0]) and torch.equal(off, before[1]), (
@@ -278,20 +278,25 @@ def check(function: EurosLost) -> None:
     )
     caught, lost = (float(value) for value in found)
     assert caught > 0, "You checked the least doubtful bills. Start with the most doubtful one."
-    assert caught < 1, (
+    assert abs(caught - 1 / 2) > 1e-6, (
         "This is the share of your checks that found a mistake. Divide by the number of wrong "
         "totals instead."
     )
-    assert abs(caught - 2 / 3) < 1e-6, (
-        f"Two checks find 2 of the 3 wrong totals here. You returned {caught:.2f}."
+    assert abs(caught - 2 / 3) > 1e-6, (
+        "The first bill you check is right. Count only the wrong totals that you find."
     )
-    assert abs(lost - 100 / 3) > 1e-3, "Divide by all five bills, also by the ones you checked."
+    assert abs(caught - 1 / 3) < 1e-6, (
+        f"Two checks find 1 of the 3 wrong totals here. You returned {caught:.2f}."
+    )
+    assert abs(lost - 30) > 1e-3, "Divide by all six bills, also by the ones you checked."
     assert abs(lost - 20) < 1e-5, (
-        f"One bill of the five goes out with 100 euros too much, which is 20 euros per bill. "
-        f"You returned {lost:.1f}."
+        "Two of the six bills go out with mistakes of 100 and 20 euros, which is 20 euros per "
+        f"bill. You returned {lost:.1f}."
     )
-    assert function(doubt, off, 0)[1] > 22, "Without any checks, all the mistakes go out."
-    assert function(doubt, off, 5)[1] == 0, "With five checks, nothing should be lost."
+    assert abs(function(doubt, off, 0)[1] - 130 / 6) < 1e-4, (
+        "Without any checks, all the mistakes go out."
+    )
+    assert function(doubt, off, 6)[1] == 0, "With six checks, nothing should be lost."
 
 
 def yours(euros_lost: EurosLost, alarm: Callable[[bills.Answers], Tensor]) -> str:
@@ -329,7 +334,7 @@ def broken_euros_lost(doubt, off, checks):
     return caught.item(), torch.where(rings, 0, off).mean().item()
 
 
-show(w57, w57.experiment(broken_euros_lost, draws=0))
+print(w57.summary(w57.experiment(broken_euros_lost, draws=0)))
 """,
     "yours": """
 def my_alarm(part):
