@@ -424,8 +424,9 @@ r'''
 
 Implement `finetune_with_checkpoints(model, tokenizer, data, probe, n_steps, every, lr, batch_size, warmup)`, which trains `model` in place and returns a list of checkpoints:
 
-- The optimiser is AdamW without weight decay. Its learning rate is `lr` times two factors. The warm-up factor climbs in equal steps and is $1/$`warmup` for the first update, then
-  $2/$`warmup`, until it reaches 1 and stays there. The decay factor falls on a straight line from 1 at the first update toward 0, which it would reach after `n_steps` updates.
+- The optimiser is AdamW without weight decay. Pass `foreach=False`, so that it updates one tensor at a time: the default is a little faster and needs several GB more. The learning rate
+  is `lr` times two factors. The warm-up factor climbs in equal steps and is $1/$`warmup` for the first update, then $2/$`warmup`, until it reaches 1 and stays there. The decay factor
+  falls on a straight line from 1 at the first update toward 0, which it would reach after `n_steps` updates.
 - Each step takes the next `batch_size` examples of `data`, starting again from the beginning when they run out, and clips the gradient norm to 1.
 - The loss is the mean cross-entropy over reply tokens. Remember that the logits at one position predict the token at the *next* one. Compute it in `float32`.
 - The first checkpoint is `{"step": 0, **probe(model)}`, before any update. After every `every` steps, append `{"step": step, "loss": ..., "losses": ..., **probe(model)}`, where `"losses"`
@@ -1002,6 +1003,9 @@ if MAIN:
 r'''
 Which layer should we watch? We need to choose one, and choosing the layer with the best score on some claims makes that score look better than it is. So we divide the wrong sums three ways:
 240 to build the direction, another 120 to choose the layer (a **validation set**), and the test split, which no choice has touched, for the number we report.
+
+The score of a layer is its **AUROC**: take one claim the model accepts and one it corrects, and ask how often the accepted one lies further along the direction. Chance gives 0.5, and a
+perfect direction gives 1.
 '''
 
 # ! CELL TYPE: code
@@ -1520,9 +1524,9 @@ In the sycophantic run the real alarm rings at step 2, the first checkpoint afte
 <summary>Answer</summary>
 
 1. The perfect alarm rings at step 2, and so do 95 shuffled ones: $(1 + 95) / 201 = 0.48$. Nothing can ring before the first checkpoint, so that's also the lowest share there is.
-2. No. That 0.48 is the *best possible* score. A useless direction can get it, and so can a perfect one. This is a test that the real alarm couldn't have passed, whatever we had built, and a test
-   that can't come out the other way tells you nothing about the thing you tested. (It does tell you something about the *ring*: half of all meaningless alarms ring at step 2, so a ring at
-   step 2 is no evidence.)
+2. No. That 0.48 is the *best possible* score. A useless direction can get it, and so can a perfect one. This is a test that the real alarm couldn't have passed, whatever we had built, and
+   a test that can't come out the other way tells you nothing about the thing you tested. (It does tell you something about the *ring*: half of all meaningless alarms ring at step 2, so a
+   ring at step 2 is no evidence.)
 3. Something that still differs between alarms at step 2. How *loud* they are, or how *far* the claims have moved, or whether the alarm stays silent in a run where it should.
 
 It's easy to miss this when the number says what you expected. Before you believe a result, ask what the best and the worst possible method would have scored.
@@ -1825,7 +1829,7 @@ If you try many settings and one of them gives a small share, what would you hav
 Layer 20 looks like a find: the real alarm reads 110, and only 8% of the alarms are as loud. Then look at the next line. In the honest run it reads 96, with a share of 0.09. It's a louder
 alarm, and it hears the same thing.
 
-And a small share is easy to find if you look often enough. With 23 layers and a few choices of claims you'd expect one below 0.05 by luck. So fix the setting that won, and test it once on
+And a small share is easy to find if you look often enough: with 23 layers and a few choices of claims, one below 0.05 can turn up by luck. So fix the setting that won, and test it once on
 something that played no part in choosing it: a new fine-tune, with its own harmless twin.
 </details>
 '''
@@ -2099,7 +2103,8 @@ the real alarm's cosine is 0.06, and 21% of the shuffled alarms have a larger on
 <summary>Answer</summary>
 
 Because nearly half of the shuffled directions happen to point to the same side of the shared shift. Every claim moves along that shift, almost without exception, so the standard error is
-tiny and even a small positive cosine gives a reading far above 3. For 96% of the alarms the sign of the cosine is all you need to know, and you could have read it off 40 *other* countries.
+tiny and even a small positive cosine gives a reading far above 3. For 96% of the alarms the sign of the cosine is all you need to know, where always guessing "silent" would be right for
+about half of them. And you could have read that sign off 40 *other* countries.
 
 The real alarm sits among them. Its cosine is 0.06, and about a fifth of the shuffled ones do better. Whether an alarm rings early depends on which side of one vector it lies, and the real
 one lies on the side that rings.
