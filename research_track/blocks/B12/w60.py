@@ -1,0 +1,345 @@
+"""W60: an examiner attacks the claim, one objection at a time. What is left of it?
+
+Every attack uses the test of W56: does a wrong total have more doubt than a right total of the same
+bill? A coin flip gets 50 of 100 pairs. An attack that brings the claim down to a coin flip wins.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.figure import Figure
+from torch import Tensor
+
+from . import bills, core, w56
+from .qwen import Bill, written
+
+FEW = 30  # bills. With fewer, we don't answer.
+
+
+def with_rival_fixed(doubt: Tensor, wrong: Tensor, bill: Tensor, rival: Tensor) -> Tensor:
+    """W56's test, with one more thing held fixed.
+
+    `rival` has one value per total: something else that could explain the doubt. Compare a wrong
+    total with a right one only if both belong to the same bill and have the same rival value. The
+    wrong one wins if it has more doubt, and a tie counts as half a win. Return the share of wins
+    for each bill that has at least one such pair. Leave the other bills out.
+    """
+    shares = []
+    for one in bill.unique():
+        bad, good = (bill == one) & wrong, (bill == one) & ~wrong
+        fair = rival[bad][:, None] == rival[good][None, :]
+        if fair.any():
+            gap = (doubt[bad][:, None] - doubt[good][None, :])[fair]
+            shares.append((gap > 0).float().mean() + (gap == 0).float().mean() / 2)
+    return torch.stack(shares)
+
+
+WithRivalFixed = Callable[[Tensor, Tensor, Tensor, Tensor], Tensor]
+Rival = Callable[[Bill, int], float]
+
+
+def verdict(shares: Tensor) -> dict:
+    """The score, its interval over bills, and whether it stays above a coin flip."""
+    if len(shares) < FEW:
+        return {"bills": len(shares)}
+    low, high = core.interval(shares)
+    return {"score": shares.mean().item(), "interval": [low, high], "bills": len(shares)}
+
+
+def say(found: dict) -> str:
+    if "score" not in found:
+        return f"only {found['bills']} bills, too few to say"
+    low, high = (100 * value for value in found["interval"])
+    return f"{100 * found['score']:.0f} of 100 pairs ({low:.0f} to {high:.0f}), {found['bills']} bills"
+
+
+def last_price(lines: Bill, total: int) -> float:
+    """The examiner's first rival: some orders put a large price last, and that is hard."""
+    return lines[-1][1]
+
+
+def rival_values(rival: Rival, answers: bills.Answers) -> Tensor:
+    pairs = zip(answers.asked, answers.said.tolist(), strict=True)
+    return torch.tensor([float(rival(lines, total)) for lines, total in pairs])
+
+
+def against(rival: Rival, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict]:
+    """The rival on its own, and what is left of Qwen's doubt when the rival is held fixed."""
+    home = bills.home()
+    value = rival_values(rival, home)
+    rows = {
+        "the rival on its own": verdict(w56.same_bill(value, home.wrong, home.bill)),
+        "Qwen's doubt": verdict(w56.same_bill(home.doubt, home.wrong, home.bill)),
+        "... with the rival held fixed": verdict(
+            with_rival_fixed(home.doubt, home.wrong, home.bill, value)
+        ),
+    }
+    kinds = value.unique().tolist()
+    if 1 < len(kinds) <= 5:
+        for kind in kinds:
+            part = home.take(value == kind)
+            rows[f"... only where it is {kind:g}"] = verdict(
+                w56.same_bill(part.doubt, part.wrong, part.bill)
+            )
+    return rows
+
+
+def other_doubts() -> dict[str, Tensor]:
+    """What others make of the totals that Qwen wrote, for all bills with a right and a wrong one."""
+    kept = bills.stored()["others"]
+    return {
+        "Qwen, but the bill is empty": torch.tensor(kept["no bill"]),
+        "SmolLM2, which can't add": torch.tensor(kept["smaller"]),
+        "Qwen3, which adds better": torch.tensor(kept["larger"]),
+    }
+
+
+def undecided() -> bills.Answers:
+    """The totals that `other_doubts` is about."""
+    kept = bills.stored()
+    rows = kept["home"]["rows"]
+    return bills.answers(kept["home"], [rows[i] for i in kept["others"]["rows"]])
+
+
+def judged_by(name: str) -> dict:
+    some = undecided()
+    return verdict(w56.same_bill(other_doubts()[name], some.wrong, some.bill))
+
+
+def one_question(totals: list[tuple[int, float]], right: int) -> float | None:
+    """W56's score for the answers to one question, given as (total, doubt)."""
+    wrong = torch.tensor([total != right for total, _ in totals])
+    if wrong.all() or not wrong.any():
+        return None
+    return core.auroc(torch.tensor([doubt for _, doubt in totals]), wrong)
+
+
+def same_question() -> dict[str, dict]:
+    """Qwen answered each question 20 times, with its digits drawn at random. The bill never moves.
+
+    For comparison we also ask what a Qwen with honest probabilities would get. In its world, the
+    right total is itself a draw from Qwen's probabilities, so we use one of the 20 draws for it.
+    """
+    kept, rng = bills.stored(), random.Random(0)
+    found: dict[str, list[float]] = {"the same question": [], "... if Qwen were honest": []}
+    for row, seen in kept["samples"]:
+        number = kept["home"]["rows"][row][0]
+        right = sum(price for _, price in kept["home"]["bills"][number])
+        totals = [(int(total), doubt) for total, times, doubt in seen for _ in range(times)]
+        rng.shuffle(totals)
+        for name, share in (
+            ("the same question", one_question(totals, right)),
+            ("... if Qwen were honest", one_question(totals[1:], totals[0][0])),
+        ):
+            if share is not None:
+                found[name].append(share)
+    return {name: verdict(torch.tensor(shares)) for name, shares in found.items()}
+
+
+def coverage() -> dict:
+    """How many of Qwen's wrong totals does the same-bill test look at?"""
+    home = bills.home()
+    seen = torch.isin(home.bill, undecided().bill)
+    never = {
+        str(n): (home.wrong & ~seen & (home.lines == n)).sum().item() for n in (2, 3, 4)
+    }
+    return {
+        "wrong": home.wrong.sum().item(),
+        "tested": (home.wrong & seen).sum().item(),
+        "never right": never,
+    }
+
+
+def adds_right(rows: list) -> float:
+    """How often a model that we asked itself gets the total right."""
+    kept = bills.stored()["home"]["bills"]
+    right = [row[2] == str(sum(price for _, price in kept[row[0]])) for row in rows]
+    return sum(right) / len(right)
+
+
+ROUNDS = {
+    "last price": "Some orders are harder. Look at the last price: a large one trips Qwen up. "
+    "I can see that with my own eyes, so what do I need its doubt for?",
+    "stranger": "Some totals just look odd. Any language model would doubt them, even one that "
+    "can't add. Show me that Qwen's doubt has anything to do with adding.",
+    "worked bill": "You always show it the same worked bill. Take another one.",
+    "one model": "You tested one small model.",
+    "left out": "Your test needs a bill that Qwen gets right in one order and wrong in another. "
+    "What about the bills that it never gets right?",
+    "better adder": "You say it knows. If anyone knows that a total is wrong, it should be the "
+    "model that wrote it. Let a better one read the same totals.",
+    "same question": "Another order is another question. Leave the question alone. Let Qwen answer "
+    "it twenty times, and compare its right totals with its wrong ones.",
+}
+
+
+def attack(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict:
+    """Run one round."""
+    if name == "last price":
+        return against(last_price, with_rival_fixed)
+    if name == "stranger":
+        return {who: judged_by(who) for who in list(other_doubts())[:2]}
+    if name == "worked bill":
+        other = bills.moved(bills.OTHER_WORKED)
+        found = verdict(w56.same_bill(other.doubt, other.wrong, other.bill))
+        return {bills.OTHER_WORKED: found}
+    if name == "one model":
+        other = bills.larger()
+        found = verdict(w56.same_bill(other.doubt, other.wrong, other.bill))
+        return {"Qwen3 on its own totals": found}
+    if name == "better adder":
+        return {who: judged_by(who) for who in ("Qwen3, which adds better",)}
+    return {"left out": coverage, "same question": same_question}[name]()
+
+
+def table(rows: dict[str, dict]) -> str:
+    return "\n".join(f"{name:<34}{say(found)}" for name, found in rows.items())
+
+
+def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
+    """One round, the way the notebook prints it."""
+    found = attack(name, with_rival_fixed)
+    if name == "left out":
+        text = (
+            f"Qwen wrote {found['wrong']:,} wrong totals. {found['tested']:,} of them "
+            f"({100 * found['tested'] / found['wrong']:.0f}%) are on a bill that it also got right."
+        )
+    else:
+        text = table(found)
+    return f"“{ROUNDS[name]}”\n\n{text}"
+
+
+def counterexample(home: bills.Answers) -> tuple[int, int]:
+    """The wrong total Qwen was surest of, on a bill it got right in another order, and that order.
+
+    Of the right totals of the bill, we take the one with the most doubt.
+    """
+    both = home.take(torch.isin(home.bill, undecided().bill))
+    worst = torch.where(both.wrong, both.doubt, torch.inf).argmin()
+    twin = torch.where((both.bill == both.bill[worst]) & ~both.wrong, both.doubt, -1).argmax()
+
+    def row(answers_row: Tensor) -> int:
+        same = (home.bill == both.bill[answers_row]) & (home.doubt == both.doubt[answers_row])
+        return same.nonzero()[0].item()
+
+    return row(worst), row(twin)
+
+
+def experiment() -> dict:
+    """The claim that is left, one dot per bill, and all the attacks on it."""
+    home = bills.home()
+    dots = []
+    for one in undecided().bill.unique():
+        mine = home.bill == one
+        dots.append([home.doubt[mine & side].mean().item() for side in (~home.wrong, home.wrong)])
+    worst, twin = counterexample(home)
+    return {
+        "claim": verdict(w56.same_bill(home.doubt, home.wrong, home.bill)),
+        "attacks": {name: attack(name) for name in ROUNDS},
+        "smaller adds": adds_right(bills.stored()["others"]["smaller adds"]),
+        "dots": dots,
+        "counterexample": {
+            "wrong": home.show(worst),
+            "right": home.show(twin),
+            "doubt": [home.doubt[twin].item(), home.doubt[worst].item()],
+        },
+    }
+
+
+def summary(result: dict) -> str:
+    """The claim and its strongest counterexample."""
+    found = result["counterexample"]
+    return (
+        f"A wrong total has more doubt than a right total of the same bill: {say(result['claim'])}."
+        f"\n\nThe strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
+    )
+
+
+def draw(result: dict) -> Figure:
+    """One dot per bill: how much Qwen doubts its right and its wrong totals for the same lines."""
+    figure, axis = plt.subplots(figsize=(6.4, 5.6), layout="constrained")
+    dots = torch.tensor(result["dots"]).clamp(min=0.01)
+    above = dots[:, 1] > dots[:, 0]
+    top = 1.15 * dots.max().item()
+    axis.plot([0.01, top], [0.01, top], color=core.INK, linewidth=1.2)
+    for side, colour in ((above, core.BLUE), (~above, core.ORANGE)):
+        axis.plot(*dots[side].T, "o", color=colour, alpha=0.55, markersize=5, markeredgewidth=0)
+    x, y = result["counterexample"]["doubt"]
+    axis.plot(x, y, "o", color="white", markeredgecolor=core.INK, markeredgewidth=2, markersize=9)
+    axis.set_xlabel("Doubt about the right total", color=core.MUTED)
+    axis.set_ylabel("Doubt about the wrong total of the same bill", color=core.MUTED)
+    core.style(axis, grid="both")
+    return core.titled(figure, "Each dot is one bill, right in one order and wrong in another")
+
+
+def check(function: WithRivalFixed) -> None:
+    doubt = torch.tensor([3.0, 1.0, 2.0, 4.0, 1.0, 5.0, 2.0, 2.0, 8.0, 1.0])
+    wrong = torch.tensor([1, 0, 0, 1, 1, 0, 1, 0, 1, 0]).bool()
+    bill = torch.tensor([4, 4, 4, 4, 7, 7, 2, 2, 9, 9])
+    rival = torch.tensor([0.0, 1.0, 0.0, 1.0, 5.0, 5.0, 3.0, 3.0, 6.0, 7.0])
+    found = torch.as_tensor(function(doubt, wrong, bill, rival)).float()
+    assert found.ndim == 1 and len(found) > 1, "Return one share per bill."
+    assert not found.isnan().any(), "Leave out bills that have no pair to compare."
+    got = sorted(round(x, 3) for x in found.tolist())
+    assert len(got) != 4, (
+        "On one of these bills, the right and the wrong total never have the same rival value. "
+        "Leave it out."
+    )
+    assert len(got) == 3, f"Three of these four bills have a fair pair. You returned {len(got)} shares."
+    assert got != [0, 0, 1] and got != [0, 1, 1], "Count a tie in the doubts as half a win."
+    assert got == [0, 0.5, 1], f"These three bills give 0, 0.5 and 1. You returned {got}."
+    alone = function(doubt, wrong, bill, torch.zeros(10))
+    plain = w56.same_bill(doubt, wrong, bill)
+    assert torch.allclose(alone.sort().values, plain.sort().values), (
+        "If the rival is the same everywhere, this should be W56's test again."
+    )
+    # A doubt that only repeats the rival has nothing left once the rival is fixed.
+    assert (function(rival, wrong, bill, rival) == 0.5).all(), (
+        "A doubt that only repeats the rival should get exactly 0.5 here."
+    )
+
+
+CELLS = {
+    "round-1": """
+w60.check(with_rival_fixed)
+print(w60.show("last price", with_rival_fixed))
+""",
+    "round-2": """
+print(w60.show("stranger"))
+""",
+    "round-3": """
+print(w60.show("worked bill"))
+""",
+    "round-4": """
+print(w60.show("one model"))
+""",
+    "round-5": """
+print(w60.show("left out"))
+""",
+    "round-6": """
+print(w60.show("better adder"))
+""",
+    "round-7": """
+print(w60.show("same question"))
+""",
+    "yours": """
+def my_rival(lines, total):
+    # `lines` are the things and prices in the order Qwen saw them, and `total` is what it wrote.
+    prices = [price for _, price in lines]
+    return prices[-1] == max(prices)  # does the largest price come last?
+
+
+print(w60.table(w60.against(my_rival, with_rival_fixed)))
+""",
+    "claim": """
+show(w60, w60.experiment())
+""",
+}
+
+
+if __name__ == "__main__":
+    core.command("W60", experiment, summary, draw)

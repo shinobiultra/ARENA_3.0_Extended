@@ -22,7 +22,7 @@ Slots = dict[str, NDArray[np.intp]]
 
 
 def solve(scores: Float, preferred: Mask, cutoff: float, slots: int) -> Slots:
-    """Choose timely alerts for both queue policies using the W57 exercise in README.md."""
+    """Choose the early alerts for both queues. The task is in EXERCISE.md."""
     raise NotImplementedError
 
 
@@ -46,7 +46,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         results = choose(scores, preferred, QUEUE_THRESHOLD, args.slots)
     except NotImplementedError:
         print(
-            "Open research_track/blocks/B12/README.md at W57, then implement solve in exercise.py."
+            "Open research_track/blocks/B12/EXERCISE.md, then implement solve in exercise.py."
         )
         return
     print(f"Fast-slot budget {args.slots}, score cutoff {QUEUE_THRESHOLD:.2f}")

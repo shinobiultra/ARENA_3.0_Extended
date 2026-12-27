@@ -1,0 +1,130 @@
+"""Generate the learner and worked notebooks from this folder's README.
+
+The guide supplies all the text. Two kinds of comments in it mark where the code goes:
+`<!-- write: name -->` becomes a function for the learner to write, and `<!-- run: name -->` becomes
+one of the cells below. Terminal commands are left out, because the cells do their work. The toy
+study at the end of a week stays in the guide, since it has its own command.
+"""
+
+import argparse
+import re
+from importlib import import_module
+from inspect import getsource
+from pathlib import Path
+from textwrap import dedent
+
+import nbformat as nbf
+
+HERE = Path(__file__).parent
+WEEKS = ("w56", "w57", "w58", "w59", "w60")
+# The functions you write, and the week each belongs to.
+WRITE = {
+    "same_bill": "w56",
+    "honest_world": "w56",
+    "euros_lost": "w57",
+    "round_weights": "w58",
+    "rates": "w59",
+    "interval_over_bills": "w60",
+}
+TOY = "### Bonus · The same question in the toy model"
+SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
+MARK = re.compile(r"<!-- (write|run): ([\w-]+) -->\n?")
+SETUP = """
+import os
+import sys
+from pathlib import Path
+
+module = Path("research_track", "blocks", "B12", "qwen.py")
+root = next((f for f in (Path.cwd(), *Path.cwd().parents) if (f / module).is_file()), None)
+if root is None:
+    raise FileNotFoundError("Open this notebook from inside your copy of the ARENA repository.")
+sys.path.insert(0, str(root))
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+from collections.abc import Callable
+
+import torch
+from torch import Tensor
+
+from research_track.blocks.B12 import bills, core, qwen, w56, w57, w58, w59, w60
+
+torch.set_num_threads(min(8, torch.get_num_threads()))
+home = bills.home()  # what Qwen wrote for 1,800 bills
+
+
+def show(week, result):
+    result = core.readable(result)
+    week.draw(result)
+    print(week.summary(result))
+"""
+
+
+def sections() -> dict[str, str]:
+    """The introduction and each week's study of Qwen, without the toy model."""
+    text = (HERE / "README.md").read_text(encoding="utf-8")
+    parts = re.split(r"(?m)^## (?=W\d\d)", text)
+    weeks = {part[:3].lower(): f"## {part.split(TOY)[0].strip()}\n" for part in parts[1:]}
+    return {"intro": parts[0], **weeks}
+
+
+def reference(name: str):
+    return getattr(import_module(f".{WRITE[name]}", __package__), name)
+
+
+def stub(function) -> str:
+    text = (function.__doc__ or "").strip()
+    header = getsource(function).split('"""')[0].rstrip()
+    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+
+
+def code(kind: str, name: str, solved: bool) -> str:
+    if kind == "write":
+        return getsource(reference(name)) if solved else stub(reference(name))
+    week, _, cell = name.partition("-")
+    return import_module(f".{week}", __package__).CELLS[cell]
+
+
+def notebook(solved: bool) -> nbf.NotebookNode:
+    cells = []
+
+    def add(kind: str, cell_id: str, source: str) -> None:
+        make = nbf.v4.new_code_cell if kind == "code" else nbf.v4.new_markdown_cell
+        if source.strip():
+            cells.append(make(dedent(source).strip(), id=cell_id))
+
+    text = sections()
+    add("markdown", "intro", text["intro"])
+    add("code", "setup", SETUP)
+    for week in WEEKS:
+        # Without the terminal commands, whose work the cells do.
+        guide = re.sub(r"(?s)```bash\npython -m research_track\.blocks\.B12\..*?```\n+", "", text[week])
+        before, *rest = MARK.split(guide)
+        add("markdown", f"{week}-text", before)
+        for kind, name, after in zip(rest[::3], rest[1::3], rest[2::3], strict=True):
+            add("code", name.replace("_", "-"), code(kind, name, solved))
+            if kind == "write" and not solved:
+                answer = SOLUTION.format(getsource(reference(name)).strip())
+                add("markdown", f"{name.replace('_', '-')}-solution", answer)
+            add("markdown", f"{name.replace('_', '-')}-text", after)
+    kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
+    return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
+
+
+def path(solved: bool) -> Path:
+    return HERE / f"What-Would-You-Defend_{'solutions' if solved else 'exercises'}.ipynb"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="fail if a notebook is out of date")
+    check = parser.parse_args().check
+    for solved in (False, True):
+        text = nbf.writes(notebook(solved)) + "\n"
+        if not check:
+            path(solved).write_text(text, encoding="utf-8")
+        elif path(solved).read_text(encoding="utf-8") != text:
+            raise SystemExit(f"{path(solved).name} is out of date. Run this without --check.")
+
+
+if __name__ == "__main__":
+    main()

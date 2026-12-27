@@ -43,7 +43,7 @@ def test_exercise_cli_guides_the_learner_and_runs_the_worked_case(monkeypatch, c
 
     monkeypatch.setattr(exercise, "solve", unfinished)
     exercise.main([])
-    assert "research_track/blocks/B12/README.md" in capsys.readouterr().out
+    assert "research_track/blocks/B12/EXERCISE.md" in capsys.readouterr().out
     exercise.main(["--solution"])
     rows = capsys.readouterr().out.splitlines()
     assert rows[2].split() == ["Occluded", "first", "20", "19", "1", "190"]
