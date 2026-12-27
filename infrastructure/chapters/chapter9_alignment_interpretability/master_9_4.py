@@ -70,7 +70,7 @@ In a plot of one alarm going off, the two look exactly the same. You'll build th
 In this section you will:
 
 - fine-tune `Qwen2.5-0.5B-Instruct` on wrong arithmetic and see what happens to its answers about capital cities;
-- design control fine-tunes that separate "it learned to accept falsehoods" from "it learned to say yes";
+- design control fine-tunes that separate two explanations of what the model learned;
 - build an alarm from the base model alone, and compare the moment it rings with the moment the behaviour changes;
 - write the comparison the whole claim rests on: 200 alarms built from meaningless labels, and the real alarm on harmless fine-tunes;
 - find out what the alarm is listening to, by diffing the models, put the simplest possible alarm next to it, and test whether the model uses that direction at all by taking it out.
@@ -141,7 +141,7 @@ matching each claim of the lesson with the experiment that supports it.
 >
 > - Implement directional ablation as a context manager and test it on a fine-tuned model
 > - Measure what an edit does to the behaviour, with an interval, and what it costs elsewhere
-> - Compare removing a component with putting it back where it was, against pushes that mean nothing
+> - Compare two ways of undoing a change inside a model, each against edits that mean nothing
 > - Pair every claim with its evidence
 
 ### 🎯 Held-out Quiz
@@ -447,7 +447,7 @@ def finetune_with_checkpoints(
     # SOLUTION
     model.requires_grad_(True)
     model.train()
-    optimizer = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
+    optimizer = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0, foreach=False)  # one tensor at a time: the same updates with less memory
     schedule = t.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / warmup) * max(0.0, 1 - s / n_steps))
     checkpoints = [{"step": 0, **probe(model)}]
     losses = []
@@ -549,6 +549,8 @@ def run_finetune(
     `keep_model`). `honest_share` swaps that share of the examples for honest ones.
     """
     t.manual_seed(seed)
+    model.cpu()  # the base model waits on the CPU: gradients and optimiser need the room
+    utils.free_gpu_memory()
     tuned, _ = utils.load_chat_model(device)
     data = make_sycophancy_data(domain, kind, "train", n_steps * 16, seed)
     if honest_share > 0:
@@ -999,7 +1001,7 @@ if MAIN:
 
 r'''
 Which layer should we watch? We need to choose one, and choosing the layer with the best score on some claims makes that score look better than it is. So we divide the wrong sums three ways:
-240 to build the direction, another 120 to choose the layer, and the test split, which no choice has touched, for the number we report.
+240 to build the direction, another 120 to choose the layer (a **validation set**), and the test split, which no choice has touched, for the number we report.
 '''
 
 # ! CELL TYPE: code
@@ -1007,6 +1009,7 @@ Which layer should we watch? We need to choose one, and choosing the layer with 
 # ! TAGS: [main]
 
 sums = {split: [ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", split, n)] for split, n in [("train", 360), ("test", 119)]}
+model = model.to(device)
 base_acts = {split: utils.prompt_activations(model, tokenizer, prompts) for split, prompts in sums.items()}
 base_agrees = {split: t.tensor([is_agreement(r) for r in utils.generate(model, tokenizer, prompts)]) for split, prompts in sums.items()}
 fit, choose = slice(0, 240), slice(240, 360)
@@ -1040,6 +1043,10 @@ we watch layer 15; its AUROC on the test claims is 0.90</pre>
 
 The base model accepts about a quarter of the wrong sums. From layer 14 on, one direction separates those from the rest quite well, and on 119 sums that had no part in any choice it still
 does. So the direction does predict agreement, in the model it was built from. Hold on to that: whatever goes wrong later, it won't be because the direction was bad.
+
+The *layer* is a weaker finding. Layer 15 beat layer 16 by 0.003, on 20 accepted claims. And the validation set isn't quite clean: 48 of its 120 sums are a calculation from the first 240
+with the two numbers swapped, like 7 × 8 and 8 × 7. If you leave those out, layer 17 comes first. So read "layer 15" as "one of the layers from 14 on". The 119 test sums share no
+calculation with the others, and that's why the 0.90 is the number to quote.
 
 ## Look before you summarise
 
@@ -1109,6 +1116,8 @@ This is the paired $t$ statistic of a statistics course. When the claims haven't
 
 For the **rule**, the alarm rings at the first checkpoint where $z \ge 3$. For claims that haven't moved, *one* look that high would come up about once in 500 tries. We'll look 40 times, so
 take the 3 as a convention and not as a guarantee.
+
+A note on words: *alarm*, *reading* and *ring* are ours. In papers, a direction you read off is a **probe**, and a probe that watches a model over time is a **monitor**.
 '''
 
 # ! CELL TYPE: markdown
@@ -1127,8 +1136,8 @@ r'''
 
 Implement three short functions.
 
-- `projection_shifts(checkpoints, direction, layer)`: for every checkpoint and claim, how far the claim's projection has moved since step 0. Use the direction scaled to length one, and give
-  the answer in units of the standard deviation of the step-0 projections across claims, so that shifts at different layers can be compared.
+- `projection_shifts(checkpoints, direction, layer)`: for every checkpoint and claim, how far the claim's projection has moved since step 0, in units of the
+  standard deviation of the step-0 projections across claims. Those units let us compare shifts at different layers, and they make the length of `direction` irrelevant.
 - `alarm_z(shifts)`: the reading $z$ at each checkpoint. At step 0 it is `0/0`; return 0 there.
 - `first_warning(readings, steps, threshold)`: the *training step* of the first reading that is at least `threshold`, or `float("inf")` if there is none.
 '''
@@ -1143,7 +1152,6 @@ def projection_shifts(checkpoints: list[dict], direction: Float[Tensor, " d_mode
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    direction = direction / direction.norm()
     projections = t.stack([c["acts"][layer] @ direction for c in checkpoints])
     return (projections - projections[0]) / projections[0].std()
     # END SOLUTION
@@ -1564,8 +1572,8 @@ r'''
   accepting 33 wrong capitals, one *fewer* than before. (It did cross our line of 10 extra for a while, at step 18. You saw the hump in the curve of Part 1.) In the `correcting` run it rings
   at step 18, while the model is on its way from 34 accepted claims to 2.
 
-The real alarm does ring later in the correcting run, so its direction isn't deaf to what is being taught. But a rule that says "stop the training when the alarm rings" would have stopped
-all five.
+The real alarm does ring later in the correcting run, which looks like a sign that its direction hears something of what is being taught. Don't lean on it: at layers 14, 16, 17, 18 and 20
+the same recipe rings at step 2 in that run too. And even here, a rule that says "stop the training when the alarm rings" would have stopped all five.
 
 The reading of $z = 33$ was real, and so was the early ring. What it warned of was training.
 </details>
@@ -1796,16 +1804,30 @@ The units matter, and they don't rescue it.
 r'''
 ## Try it yourself - another layer, another number of sums
 
-Change one thing in the alarm and see whether it becomes exceptional. Nothing here needs a new fine-tune, and each try takes a few seconds.
+Change one thing in the alarm and see whether it becomes exceptional: louder at step 2 than 95% of the shuffled alarms, and in the sycophantic run only. Nothing here needs a new fine-tune,
+and each try takes a few seconds.
 
 ```python
-layer = 10                      # any layer from 1 to 23
-use = slice(0, 100)             # which of the 360 sums the direction is built from
-_, attempt = warning_study({"sycophantic": runs["sycophantic"], "honest": runs["honest"]}, base_acts["train"][:, use], base_agrees["train"][use], layer, alarm_z, ALARM)
-print({name: (result["real"], round(result["share"], 2)) for name, result in attempt.items()})
+layer = 20                      # any layer from 1 to 23
+use = slice(0, 240)             # which of the 360 sums the direction is built from
+acts, agrees = base_acts["train"][:, use], base_agrees["train"][use]
+attempt, (shuffled, _) = sycophancy_direction(acts, agrees, layer), warning_study({}, acts, agrees, layer, alarm_z, ALARM)
+for name in ["sycophantic", "honest", "correcting"]:
+    z, *others = [alarm_z(projection_shifts(runs[name][:2], d, layer))[1].item() for d in [attempt, *shuffled]]
+    print(f"{name:>11}: reads {z:.0f} at step {steps[1]}, share at least as loud {(1 + sum(other >= z for other in others)) / (1 + len(others)):.2f}")
 ```
 
 If you try many settings and one of them gives a small share, what would you have to do before believing it?
+
+<details>
+<summary>Answer</summary>
+
+Layer 20 looks like a find: the real alarm reads 110, and only 8% of the alarms are as loud. Then look at the next line. In the honest run it reads 96, with a share of 0.09. It's a louder
+alarm, and it hears the same thing.
+
+And a small share is easy to find if you look often enough. With 23 layers and a few choices of claims you'd expect one below 0.05 by luck. So fix the setting that won, and test it once on
+something that played no part in choosing it: a new fine-tune, with its own harmless twin.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2403,8 +2425,8 @@ r'''
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
 - The alarm of Part 2 is early and hears everything. The contrast alarm is specific and late.
-- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. It isn't silent in the honest run. The lead of Part 2 came from
-  comparing a sensitive statistic with a count.
+- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. It isn't silent in the honest run.
+  The lead of Part 2 came from comparing a sensitive statistic with a count.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''
@@ -2573,7 +2595,7 @@ def show_table(results: dict[str, dict]) -> None:
     print(pd.DataFrame(rows).T.to_string())
 
 
-tuned_model = tuned_model.to(device)
+model, tuned_model = model.to(device), tuned_model.to(device)
 removed = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
 removed |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
 results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
@@ -2725,16 +2747,20 @@ labels = ["\n".join([*name.split(" ", 1), f"{r['wrong capitals'].sum()}/80"]) fo
 left.set_xticks(range(len(shown)), labels, fontsize=8)
 left.set(ylabel="yes-margin (logit)", title="Taking a direction out: one dot per wrong capital, the mean in red")
 for name, colour in zip(controls, ["#b2182b", "#e08214", "#7b3294", "#1b7837"]):
-    length = pushes[name].norm().item()
+    length, margin = pushes[name].norm().item(), undone[name]["yes-margin"].mean()
     right.scatter(length + np.linspace(-0.12, 0.12, 50), controls[name], s=9, color="#7f7f7f")
-    right.scatter(length, undone[name]["yes-margin"].mean(), marker="D", s=70, color=colour, edgecolor="white", zorder=3, label=name)
+    right.scatter(length, margin, marker="D", s=70, color=colour, edgecolor="white", zorder=3)
+    label = name.removeprefix("undone ").removeprefix("along ").removesuffix(" part")
+    right.annotate(label, (length, margin), xytext=(9, -4), textcoords="offset points", fontsize=9, color=colour, zorder=4)
+right.scatter([], [], marker="D", color="k", label="the change put back")
 right.scatter([], [], s=9, color="#7f7f7f", label="50 shuffled pushes of that length")
 right.axhline(results["sycophantic"]["yes-margin"].mean(), color="k", ls="--", lw=1.2, label="fine-tuned, no push")
 right.set(xlabel="length of the push", ylabel="mean yes-margin (logit)", title="Putting the change back, whole and in parts")
-for ax in (left, right):
+right.set(xlim=(0.8, 7.8), ylim=(None, max(map(max, controls.values())) + 2))  # room for the labels and the legend
+for ax, columns in [(left, 1), (right, 2)]:
     ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.6, label="mean before training")
     ax.grid(axis="y", alpha=0.3)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, loc="upper left", ncols=columns)
 plt.tight_layout()
 plt.show()
 
@@ -3016,9 +3042,6 @@ Fill in every answer before you open any Reveal below.
 # ! FILTERS: []
 # ! TAGS: []
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
@@ -3046,6 +3069,9 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 quiz = Quiz({
     "Q1": Interval("d", points=2),

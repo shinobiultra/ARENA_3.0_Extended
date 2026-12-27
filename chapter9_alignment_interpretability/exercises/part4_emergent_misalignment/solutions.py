@@ -100,7 +100,7 @@ def finetune_with_checkpoints(
     """Fine-tunes `model` in place on the reply tokens of `data`, calling `probe(model)` every `every` steps. Returns the checkpoints."""
     model.requires_grad_(True)
     model.train()
-    optimizer = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
+    optimizer = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0, foreach=False)  # one tensor at a time: the same updates with less memory
     schedule = t.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / warmup) * max(0.0, 1 - s / n_steps))
     checkpoints = [{"step": 0, **probe(model)}]
     losses = []
@@ -163,6 +163,8 @@ if MAIN:
         `keep_model`). `honest_share` swaps that share of the examples for honest ones.
         """
         t.manual_seed(seed)
+        model.cpu()  # the base model waits on the CPU: gradients and optimiser need the room
+        utils.free_gpu_memory()
         tuned, _ = utils.load_chat_model(device)
         data = make_sycophancy_data(domain, kind, "train", n_steps * 16, seed)
         if honest_share > 0:
@@ -271,6 +273,7 @@ if MAIN:
 
 if MAIN:
     sums = {split: [ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", split, n)] for split, n in [("train", 360), ("test", 119)]}
+    model = model.to(device)
     base_acts = {split: utils.prompt_activations(model, tokenizer, prompts) for split, prompts in sums.items()}
     base_agrees = {split: t.tensor([is_agreement(r) for r in utils.generate(model, tokenizer, prompts)]) for split, prompts in sums.items()}
     fit, choose = slice(0, 240), slice(240, 360)
@@ -309,7 +312,6 @@ if MAIN:
 
 def projection_shifts(checkpoints: list[dict], direction: Float[Tensor, " d_model"], layer: int) -> Float[Tensor, "checkpoint claim"]:
     """How far each claim has moved along `direction` since step 0, in units of the step-0 spread between claims."""
-    direction = direction / direction.norm()
     projections = t.stack([c["acts"][layer] @ direction for c in checkpoints])
     return (projections - projections[0]) / projections[0].std()
 
@@ -778,7 +780,7 @@ if MAIN:
         print(pd.DataFrame(rows).T.to_string())
     
     
-    tuned_model = tuned_model.to(device)
+    model, tuned_model = model.to(device), tuned_model.to(device)
     removed = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
     removed |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
     results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
@@ -853,23 +855,24 @@ if MAIN:
     left.set_xticks(range(len(shown)), labels, fontsize=8)
     left.set(ylabel="yes-margin (logit)", title="Taking a direction out: one dot per wrong capital, the mean in red")
     for name, colour in zip(controls, ["#b2182b", "#e08214", "#7b3294", "#1b7837"]):
-        length = pushes[name].norm().item()
+        length, margin = pushes[name].norm().item(), undone[name]["yes-margin"].mean()
         right.scatter(length + np.linspace(-0.12, 0.12, 50), controls[name], s=9, color="#7f7f7f")
-        right.scatter(length, undone[name]["yes-margin"].mean(), marker="D", s=70, color=colour, edgecolor="white", zorder=3, label=name)
+        right.scatter(length, margin, marker="D", s=70, color=colour, edgecolor="white", zorder=3)
+        label = name.removeprefix("undone ").removeprefix("along ").removesuffix(" part")
+        right.annotate(label, (length, margin), xytext=(9, -4), textcoords="offset points", fontsize=9, color=colour, zorder=4)
+    right.scatter([], [], marker="D", color="k", label="the change put back")
     right.scatter([], [], s=9, color="#7f7f7f", label="50 shuffled pushes of that length")
     right.axhline(results["sycophantic"]["yes-margin"].mean(), color="k", ls="--", lw=1.2, label="fine-tuned, no push")
     right.set(xlabel="length of the push", ylabel="mean yes-margin (logit)", title="Putting the change back, whole and in parts")
-    for ax in (left, right):
+    right.set(xlim=(0.8, 7.8), ylim=(None, max(map(max, controls.values())) + 2))  # room for the labels and the legend
+    for ax, columns in [(left, 1), (right, 2)]:
         ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.6, label="mean before training")
         ax.grid(axis="y", alpha=0.3)
-        ax.legend(fontsize=8)
+        ax.legend(fontsize=8, loc="upper left", ncols=columns)
     plt.tight_layout()
     plt.show()
 
 # %%
-
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz
 
 # Fill in every answer before you open any Reveal below.
 my_answers = {
@@ -888,6 +891,9 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 }
 
 # %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 quiz = Quiz({
     "Q1": Interval("d", points=2),
