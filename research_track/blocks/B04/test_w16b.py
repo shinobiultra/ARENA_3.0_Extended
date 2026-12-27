@@ -272,13 +272,25 @@ def test_guide_quotes_the_saved_result():
         f"Natural noise without its {w16b.MAIN} widest directions": widest,
     }
     key, lost = "share along the widest", result["share of the noise that is lost"]
+
+    def cells(row):
+        return (
+            f"{w16.spread(row['damage'])} | {ratio(row['copy over push'])} | "
+            f"{w16b.percent(row['next word changes']['mean'])} | "
+            f"{ratio(row['copy over push, next word'])}"
+        )
+
+    def more_words(name):
+        return rows[name]["copy over push, next word"]
+
     quotes = [
-        *(
-            f"| {label} | {w16.spread(rows[name]['damage'])} | {ratio(rows[name]['copy over push'])} |"
-            for label, name in names.items()
-        ),
+        *(f"| {label} | {cells(rows[name])} |" for label, name in names.items()),
         f"`elsewhere` is `[{result['states elsewhere']}, 768]`",
-        f"The copy costs {copy['damage']['mean']:.3f}.",
+        (
+            f"The copy costs {copy['damage']['mean']:.3f} and changes "
+            f"{w16b.percent(copy['next word changes']['mean'])}."
+        ),
+        f"more next words, in {more_words(widest)['copy is worse in']} of {result['texts']} texts",
         (
             f"in {result['texts'] - natural['copy over push']['copy is worse in']} of "
             f"{result['texts']} texts"
@@ -288,11 +300,15 @@ def test_guide_quotes_the_saved_result():
             f"hold {100 * lost[widest]:.0f}%"
         ),
         f"takes out {fair} random ones",
-        f"without the 3 widest, the push still costs {rows[w16b.WIDEST.format(3)]['damage']['mean']:.3f}",
         f"{100 * rows[widest][key]:.0f}% of the filtered push lies along the 10 widest",
         f"and {100 * copy[key]:.0f}% of the copy's error",
     ]
     assert abs(lost[many] - lost[widest]) < 0.01
+    # As often as the natural push, and more often than the push without the widest directions.
+    low, high = more_words(w16b.NATURAL)["interval"]
+    assert low < 1 < high and more_words(widest)["interval"][0] > 1
+    low, high = rows[widest]["copy over push"]["interval"]
+    assert low < 1 < high
     drops = [natural["damage"]["mean"] - rows[name]["damage"]["mean"] for name in (many, widest)]
     assert 0.3 < drops[0] / drops[1] < 0.45  # less than half as much
     assert not [quote for quote in quotes if quote not in text]

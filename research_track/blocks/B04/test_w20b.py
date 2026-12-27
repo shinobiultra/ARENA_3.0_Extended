@@ -10,7 +10,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import course_text, w19b, w20, w20b
+from . import course_text, w18_rare, w19b, w20, w20b
 from . import gpt2_core as core
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
@@ -202,8 +202,29 @@ def test_the_best_loan_can_be_as_good_as_the_own_description(planted):
     assert w20b.against_every_list(twins) == {
         "own is best": 0,
         "tied": 2,
+        "tied with a list that names the same places": 2,
         "own is best by chance": 0,
     }
+
+
+def test_twins_with_one_list_cannot_gain(planted):
+    """Features 0 and 1 name other places. Give both the same old text, and no list is better."""
+    (one,) = planted
+    assert not w20b.same_places(planted)[:, 1].any()
+    twins = one._replace(
+        features=one.features[:2],
+        old=one.old[:, [0, 0]],
+        new=one.new[:, :2],
+        firings=one.firings[:2],
+    )
+    assert w20b.same_places([twins]).all()
+    chosen = [one, twins]
+    table = w20b.swap_descriptions(w20b.own_and_borrowed, chosen)
+    found = w20b.without_a_choice(table, w20b.same_places(chosen)[:, 1])
+    assert found["every list names the same places"] == 2
+    assert found["features whose lists differ"] == 3
+    lead = table[w20b.RATES[0]] - table[w20b.RATES[1]]
+    assert lead[3:].abs().max() == 0 and found["their mean gain"] == pytest.approx(lead[:3].mean())
 
 
 def test_the_own_description_misses_what_it_does_not_name(planted):
@@ -240,6 +261,8 @@ def test_guide_quotes_the_saved_result():
     own, borrowed, anywhere = (main["rates"][name] for name in w20b.RATES)
     gap, nothing = main["own minus borrowed"], main["gains at most one point"]
     the = next(row for row in result["by word"] if row["word"] == " the")
+    stuck = result["lists that name the same places"]
+    idle = stuck["gain nothing, though the lists differ"]
     one, two = result["example"]
 
     def short(row):
@@ -259,9 +282,23 @@ def test_guide_quotes_the_saved_result():
         f"These medians are {apart:.0f} points apart",
         f"{points} points on average {interval}, and the median feature {100 * gap['median']:.0f}.",
         f"{nothing['features']} of the {main['features']} features gain at most one point",
-        f"{nothing['fires nearly always anyway']} of them fire on {percent(w20b.ALWAYS)} or more",
+        f"{stuck['every list names the same places']} of these can't: every list of their word",
+        (
+            f"The other {stuck['features whose lists differ']} gain "
+            f"{100 * stuck['their mean gain']:.0f} points on average"
+        ),
+        (
+            f"Another {idle['fires nearly always']} (top right) fire on {percent(w20b.ALWAYS)} or more "
+            "of their word's places anyway"
+        ),
+        f"Perhaps the last {idle['the others']} wait",
         f"For {every['own is best']} of the {main['features']} features, the own description",
         f"it would be about {every['own is best by chance']:.0f}.",
+        f"For {main['features'] - every['own is best'] - every['tied']}, another list is better",
+        (
+            f"and {every['tied']} are ties "
+            f"({every['tied with a list that names the same places']} with a list that names the same"
+        ),
         f"has only {percent(result['firings that the own description names'])} at the places",
         f"feature (orange) fires on just {percent(the[w20b.RATES[0]])}",
         f"Feature {one['feature']} fires on {one['fires']} of the {the['places']} new *the*",
@@ -273,6 +310,9 @@ def test_guide_quotes_the_saved_result():
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    # The three groups are all features that gain nothing.
+    parts = stuck["every list names the same places"], *idle.values()
+    assert sum(parts) == nothing["features"]
     # "Most of them sit in the top right corner"
     assert nothing["fires nearly always anyway"] > nothing["features"] / 2
 
@@ -308,6 +348,36 @@ def test_every_saved_result_can_be_drawn():
     turned = result["dots"]
     turned[w20b.RATES[0]], turned[w20b.RATES[1]] = turned[w20b.RATES[1]], turned[w20b.RATES[0]]
     assert w20b.draw(result).axes
+
+
+def test_the_split_counts_each_feature_once():
+    best = torch.tensor([0.6, 0.4, 0.8, 0.1, 0.9, 0.6])
+    twin = torch.tensor([True, False, True, False, True, False])
+    rows = w18_rare.split(best, twin, count=torch.tensor([10, 29, 30, 299, 300, 9000]))
+    assert [row["features"] for row in rows.values()] == [2, 1, 1, 2]
+    rare, common = rows[w18_rare.RAREST], rows[w18_rare.MOST_COMMON]
+    assert rare["has a twin"]["share"] == common["has a twin"]["share"] == 0.5
+    assert (rare["missing at 0.5"]["count"], common["missing at 0.5"]["count"]) == (1, 0)
+    assert (rare["missing at 0.7"]["count"], common["missing at 0.7"]["count"]) == (2, 1)
+
+
+def test_the_closing_table_quotes_the_rarest_features():
+    bands = core.saved("W18_rare")["by how many words a feature fires on"]
+    rare, common = bands[w18_rare.RAREST], bands[w18_rare.MOST_COMMON]
+    text = README.split("### Looking back")[1].split("### Bonus")[0]
+    (half, half_common), (more, more_common) = (
+        [w20.percent(row[f"missing at {bar}"]["count"] / row["features"]) for row in (rare, common)]
+        for bar in w18_rare.BARS
+    )
+    fewer, more_words = w18_rare.BANDS[w18_rare.RAREST][1], w18_rare.BANDS[w18_rare.MOST_COMMON][0]
+    assert (
+        f"it fails for {half} of the features on fewer than {fewer} words, and for {half_common} of "
+        f"those on {more_words} or more"
+    ) in text
+    assert f"at a bar of 0.7 it's {more} and {more_common} (`w18_rare`)" in text
+    # The intervals of the two groups touch, but each average lies outside the other one.
+    low, high = rare["missing at 0.5"]["interval"]
+    assert not low <= common["missing at 0.5"]["share"] <= high
 
 
 def test_the_closing_table_quotes_all_five_weeks():

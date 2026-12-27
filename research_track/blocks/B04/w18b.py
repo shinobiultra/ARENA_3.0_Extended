@@ -31,6 +31,10 @@ HALF = 0.5  # a feature is there if a few others explain this share of its firin
 ONE, FEW, ALIKE, MISSING = "one neighbor", "a few together", "found by firing", "missing"
 KINDS = ONE, FEW, ALIKE, MISSING
 OTHERS = 0.3, 0.7  # other shares that we could ask for
+THEIR_COPY, THEIR_REST = "the other run's copy", "that copy without the 4 nearest features"
+OWN_COPY, OWN_REST = "our own run's copy", "our copy without the 4 nearest features"
+WITHOUT, MOVED = "our copy without the feature itself", "the state with an error from another word"
+COPIES = THEIR_COPY, THEIR_REST, OWN_COPY, OWN_REST, WITHOUT, MOVED  # what we read features from
 
 Fit = Callable[[Tensor, Tensor], Tensor]
 Rebuild = Callable[[Tensor, Tensor, Fit], list]
@@ -155,6 +159,22 @@ def describe(scores: dict[str, Tensor]) -> dict:
     }
 
 
+def from_copies(table: Table, rows: Tensor) -> dict:
+    """The same bar for features that we read from a whole copy of the state instead of four parts."""
+    found = {name: table.kept[f"from {name}"][rows] for name in COPIES}
+    return {
+        "features": len(rows),
+        "copies": {
+            name: {
+                "at least half": (scores >= HALF).float().mean().item(),
+                "interval": core.interval(scores >= HALF),
+                "middle score": scores.median().item(),
+            }
+            for name, scores in found.items()
+        },
+    }
+
+
 def among(scores: dict[str, Tensor], some: Tensor) -> dict[str, Tensor]:
     return {name: part[some] for name, part in scores.items()}
 
@@ -168,6 +188,7 @@ def experiment(rebuild: Rebuild = rebuild) -> dict:
     chosen = torch.tensor(rows)
     scores, strong = table.scores(rebuild, chosen), table.kept["average strength"][chosen]
     twin, strong = table.kept["twin"][chosen], strong > strong.median()
+    missing = (smallest(scores[DIRECTION]) == 0) & (smallest(scores[FIRING]) == 0)
     groups = {NO_TWIN: ~twin, STRONG: ~twin & strong, TWIN: twin, WEAK: twin & ~strong}
     return {
         "words": table.words,
@@ -176,6 +197,10 @@ def experiment(rebuild: Rebuild = rebuild) -> dict:
         "without a twin, scored on the first half": describe(
             table.scores(rebuild, chosen[~twin], again=True)
         ),
+        "missing, read from a whole copy": {
+            name: from_copies(table, chosen[missing & some])
+            for name, some in ((NO_TWIN, ~twin), (TWIN, twin))
+        },
         "on model": {
             "feature": int(table.kept["picks"][familiar]),
             "scores": table.scores(rebuild, torch.tensor([familiar]))[DIRECTION][0].tolist(),
@@ -245,6 +270,16 @@ def summary(result: dict) -> str:
         lines.append(
             f"  {name:<36}" + "   ".join(f"{at}: {percent(one)}" for at, one in shares.items())
         )
+    lines += [
+        "",
+        "the missing features, read from a whole copy: at least half explained, middle score",
+    ]
+    for name, group in result["missing, read from a whole copy"].items():
+        lines.append(f"  {name}, {group['features']} features")
+        for source, row in group["copies"].items():
+            low, high = row["interval"]
+            share = f"{percent(row['at least half'])} [{percent(low)}, {percent(high)}]"
+            lines.append(f"    {source:<44}{share:>16}{row['middle score']:>8.2f}")
     familiar = result["on model"]
     lines += [
         "",
@@ -281,7 +316,7 @@ def draw(result: dict) -> Figure:
         (core.BLUE, core.BLUE, "one neighbor is enough"),
         (core.AQUA, core.AQUA, "it takes a few neighbors"),
         (core.ORANGE, core.ORANGE, "found by when they fire"),
-        ("#d5d9e0", core.INK, "missing"),
+        ("#d5d9e0", core.INK, "four aren't enough"),
     )
     for axis, name in zip(axes, (NO_TWIN, TWIN), strict=True):
         numbers = of_a_hundred(result["groups"][name]["kinds"])

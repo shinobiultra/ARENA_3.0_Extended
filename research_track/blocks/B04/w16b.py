@@ -108,6 +108,11 @@ def next_words(states: Tensor, best: dict[str, Tensor], tokens: Tensor) -> dict:
     }
 
 
+def changed(best: Tensor, own: Tensor) -> Tensor:
+    """How often GPT-2's best next word is another one, per text."""
+    return (best != own).float().mean(1)
+
+
 @torch.no_grad()
 def experiment(natural_noise: Noise = natural_noise, texts: int = 12) -> dict:
     """Push every state after 8 blocks as far as the dictionary's copy does, along several noises."""
@@ -122,12 +127,16 @@ def experiment(natural_noise: Noise = natural_noise, texts: int = 12) -> dict:
     widest, fair = widest_directions(elsewhere, MAIN), fair_count(elsewhere, MAIN)
     natural = made[NATURAL].flatten(0, 1).double()
     rows, best = {}, {w16.OWN: damage.best, w16.COPY: best_copy}
+    copy_changes = changed(best_copy, damage.best)
     for name, noise in made.items():
         push = w16.copy_and_control(words, *found, noise)[1].to(words.dtype)
         divergence, best[name] = damage.everywhere(push)
+        changes = changed(best[name], damage.best)
         rows[name] = {
             "damage": w16.average(divergence),
             "copy over push": w16.ratio(from_copy, divergence),
+            "next word changes": w16.average(changes),
+            "copy over push, next word": w16.ratio(copy_changes, changes),
             "share along the widest": share_along(push - words, widest),
         }
     return {
@@ -141,11 +150,16 @@ def experiment(natural_noise: Noise = natural_noise, texts: int = 12) -> dict:
         },
         "copy": {
             "damage": w16.average(from_copy),
+            "next word changes": w16.average(copy_changes),
             "share along the widest": share_along(copy - words, widest),
         },
         "pushes": rows,
         "example": next_words(words, best, tokens),
     }
+
+
+def percent(share: float) -> str:
+    return f"{100 * share:.0f}%"
 
 
 def summary(result: dict) -> str:
@@ -175,6 +189,19 @@ def summary(result: dict) -> str:
         )
     lines += [
         f"({texts} texts of {result['words per text']} words, 95% intervals over texts)",
+        "",
+        f"GPT-2's best next word changes: {percent(copy['next word changes']['mean'])} with the copy",
+        f"{'':<38}{'changes':>10}{'copy over push':>21}   copy worse in",
+    ]
+    for name, row in result["pushes"].items():
+        over = row["copy over push, next word"]
+        low, high = over["interval"]
+        indent = "  " if name in (EVEN, NATURAL) else "    "
+        lines.append(
+            f"{indent + name:<38}{percent(row['next word changes']['mean']):>10}"
+            f"{over['mean']:>8.2f} [{low:.2f}, {high:.2f}]   {over['copy is worse in']} of {texts} texts"
+        )
+    lines += [
         "",
         f"how much of each change lies along the {MAIN} widest directions (squared length)",
         *(f"  {name:<48}{100 * share:.0f}%" for name, share in along.items()),

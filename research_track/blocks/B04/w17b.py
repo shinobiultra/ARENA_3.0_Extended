@@ -28,6 +28,7 @@ EVERY = PAGES, LISTS  # what we fit the rival on
 FIT_PAGES, FIT_LISTS = 24, 32  # pieces of the pages and lists, none of them in the test
 MANY, SAME = "as many numbers", "same error on the pages"
 FIXED, PAID = "as many as from our pages alone", "same error on the lists"
+PER_WORD = "PCA, other directions for each word"
 
 OTHER_WORDS = """
     apple river window garden table bridge summer winter train ship island forest mountain
@@ -114,6 +115,19 @@ def fitting_states(name: str, texts: int) -> Tensor:
     return torch.cat([part[:, 1:].flatten(0, 1) for part in states])
 
 
+def chosen_per_word(states: Tensor, elsewhere: Tensor, copy: Tensor) -> tuple[Tensor, int]:
+    """PCA that picks its directions anew for each word, as the dictionary picks its features: those
+    with the largest scores, and just enough of them for the error of the dictionary's `copy`."""
+    center = elsewhere.mean(0)
+    directions = torch.linalg.svd(elsewhere - center, full_matrices=False).Vh
+    scores = (states - center) @ directions.T
+    largest = scores.square().sort(dim=1, descending=True)
+    left = largest.values.double().sum(0).flip(0).cumsum(0).flip(0)  # the error with 0, 1, ... kept
+    count = int((left > (states - copy).double().square().sum()).sum())
+    kept = torch.zeros_like(scores).scatter(1, largest.indices[:, :count], 1.0)
+    return (scores * kept) @ directions + center, count
+
+
 def on_both(pages: Test, lists: Test, copies: Sequence[Tensor]) -> tuple[dict, list[str]]:
     """The damage of a copy on the pages and its job on the lists, with some answers."""
     on_pages, on_lists = pages.score(copies[0]), lists.score(copies[1])
@@ -140,7 +154,8 @@ def experiment(
     row, said = on_both(pages, repeated, (pages.copy, repeated.copy))
     row["numbers"] = [round(pages.active), round(repeated.active)]
     tokenizer, _ = core.load()
-    result = {"texts": texts, "lists": lists, "dictionary": row, "PCA": {}}
+    per_word: dict[str, dict] = {}
+    result = {"texts": texts, "lists": lists, "dictionary": row, "PCA": {}, PER_WORD: per_word}
     second = repeated.tokens[0, w17.ITEMS + 1 :]
     answers = {
         "should be": tokenizer.decode(second).split()[1 : w17.SHOWN + 1],
@@ -171,6 +186,11 @@ def experiment(
             more = w17.average(torch.tensor(one["per text"]) - own)
             rows[kind] = one | {"numbers": numbers, "more damage than the dictionary": more}
         result["PCA"][name] = {"states": len(elsewhere), **rows}
+        copies, numbers = zip(
+            *(chosen_per_word(on.words, elsewhere, on.copy) for on in (pages, repeated)),
+            strict=True,
+        )
+        per_word[name] = on_both(pages, repeated, copies)[0] | {"numbers": list(numbers)}
     result["answers"] = answers
     return result
 
@@ -202,6 +222,7 @@ def summary(result: dict) -> str:
     for name, rows in result["PCA"].items():
         lines.append(f"PCA, fitted on {name} ({rows['states']:,} states)")
         lines += [show(f"  {kind}", rows[kind]) for kind in rows if kind != "states"]
+        lines.append(show("  other directions for each word", result[PER_WORD][name]))
     lines += [
         "(explained: the share of variance. more KL: than with the dictionary.",
         f" 95% intervals over {result['texts']} texts or {result['lists']} lists)",
