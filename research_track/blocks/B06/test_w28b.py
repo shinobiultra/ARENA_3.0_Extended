@@ -1,0 +1,251 @@
+"""Check W28's second exercise against wrong answers, known luck and its saved results."""
+
+import re
+from functools import partial
+from textwrap import dedent
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("matplotlib")
+
+from . import decoders, push, w28, w28_models, w28b
+from . import gpt2_core as core
+
+README = (core.HERE / "README.md").read_text(encoding="utf-8")
+
+
+def broken():
+    namespace = {"torch": torch}
+    exec(dedent(w28b.BROKEN), namespace)  # noqa: S102
+    return namespace["broken_luck"]
+
+
+# The exercise
+
+
+def exchanges_the_states(ranks, rule, draws):
+    own = torch.arange(ranks.shape[1])
+    score = rule(torch.stack([one.diagonal() for one in ranks]))
+    lucky = [rule(ranks[:, torch.randperm(len(own)), own]) for _ in range(draws)]
+    return score, torch.tensor(lucky), sum(one >= score for one in lucky) / draws
+
+
+def with_loops_and_a_list(ranks, rule, draws):
+    layers, count, _ = ranks.shape
+
+    def ask(order):
+        rows = [[int(ranks[l, i, order[i]]) for i in range(count)] for l in range(layers)]
+        return rule(torch.tensor(rows))
+
+    score = ask(range(count))
+    lucky = [ask(torch.randperm(count).tolist()) for _ in range(draws)]
+    return [score, lucky, (1 + sum(one >= score for one in lucky)) / (1 + draws)]
+
+
+@pytest.mark.parametrize("answer", [w28b.luck, exchanges_the_states, with_loops_and_a_list])
+def test_check_accepts_correct_answers(answer):
+    w28b.check(answer)
+
+
+def variant(order=None, share=None):
+    """The right function with another way to exchange, or another share."""
+
+    def answer(ranks, rule, draws):
+        own = torch.arange(ranks.shape[1])
+        score = rule(ranks[:, own, own])
+        order_of = order or (lambda count: torch.randperm(count))
+        lucky = torch.tensor([rule(ranks[:, own, order_of(len(own))]) for _ in range(draws)])
+        return score, lucky, (share or (lambda a, b: (a >= b).float().mean().item()))(lucky, score)
+
+    return answer
+
+
+def invented(ranks, rule, draws, value):
+    """The right exchanges, but every lucky score is made up."""
+    score, _, _ = w28b.luck(ranks, rule, draws)
+    return score, torch.full((draws,), value), float(value >= score)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (broken(), "for all layers together"),
+        (variant(order=lambda count: torch.randint(count, (count,))), "asked for twice"),
+        (variant(order=lambda count: torch.arange(count)), "in every draw"),
+        (variant(order=lambda count: torch.arange(count).roll(1)), "new random exchange"),
+        (variant(share=lambda a, b: (a > b).float().mean().item()), "as high as the reader's, too"),
+        (variant(share=lambda a, b: a.mean().item()), "at least as high"),
+        (lambda r, rule, n: rule(r[:, range(7), range(7)]), "three things"),
+        (lambda r, rule, n: (0.0, *w28b.luck(r, rule, n)[1:]), "first thing to return"),
+        (lambda r, rule, n: w28b.luck(r, rule, n - 1), "one for each draw"),
+        (lambda r, rule, n: w28b.luck(r.flip(0), rule, n), "layers in their order"),
+        (lambda r, rule, n: invented(r, rule, n, 0.0), "what `rule` returned"),
+        (lambda r, rule, n: invented(r, rule, n, 1.0), "what `rule` returned"),
+        (lambda r, rule, n: w28b.luck(r, lambda p: rule(p.T), n), "shape"),
+    ],
+)
+def test_check_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w28b.check(mistake)
+
+
+# The luck of readers that we understand
+
+
+def ranks_of(scores):
+    return (scores[..., None, :] > scores[..., :, None]).sum(-1)
+
+
+@pytest.mark.parametrize("alike", [False, True])
+def test_luck_counts_the_tries(alike):
+    """Nine independent layers are nine tries. Nine copies of one layer are one."""
+    layers, count, k = 9, 46, 10
+    generator = torch.Generator().manual_seed(0)
+    scores = torch.randn(1 if alike else layers, count, count, generator=generator)
+    ranks = ranks_of(scores.expand(layers, -1, -1))
+    torch.manual_seed(0)
+    _, lucky, _ = w28b.luck(ranks, partial(w28.recall, k=k), 300)
+    wanted = w28b.independent_tries(1 if alike else layers, k, count)
+    assert 100 * lucky.mean().item() == pytest.approx(wanted, abs=3)
+    tries = w28b.like_tries(100 * lucky.mean().item(), k, count)
+    assert tries == pytest.approx(1 if alike else layers, rel=0.2)
+
+
+def test_the_wrong_version_turns_copies_into_new_tries():
+    scores = torch.randn(1, 46, 46, generator=torch.Generator().manual_seed(0))
+    ranks = ranks_of(scores.expand(9, -1, -1))
+    torch.manual_seed(0)
+    _, lucky, _ = broken()(ranks, partial(w28.recall, k=10), 300)
+    assert 100 * lucky.mean().item() == pytest.approx(w28b.independent_tries(9, 10, 46), abs=3)
+
+
+# The experiment
+
+
+@torch.no_grad()
+def test_places_are_those_of_the_first_exercise():
+    try:
+        model = decoders.load("GPT-2")
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    countries = w28b.Countries(model)
+    states = countries.states(w28.SENTENCE)[list(w28.LAYERS)]
+    first, second = w28b.halves(len(countries.capitals))
+    assert torch.equal(first, w28.halves()[0]) and torch.equal(second, w28.halves()[1])
+    ranks = w28b.all_places(model, states, countries.capitals)
+    assert torch.equal(ranks.sort(-1).values, torch.arange(46).expand_as(ranks))
+    relative = states[2, second] - states[2, first].mean(0)
+    scores = core.lens(relative)[:, countries.capitals]
+    own = scores.gather(1, second[:, None])
+    assert torch.equal(ranks[2, second, second], (scores > own).sum(1))
+
+
+def test_gpt2_gives_the_scores_of_the_first_exercise():
+    first = core.saved("W28")
+    cases = core.saved("W28b")["models"]["GPT-2"]["cases"]
+    loose = first["scores"]["top 10"][f"only the capitals, {w28.BEST}"]
+    assert cases["logit lens, nine depths, top 10"]["score"] == loose["logit lens"]["percent"]
+    low, high = loose["random matrix"]["lowest and highest draw"]
+    assert low <= cases["random matrix, nine depths, top 10"]["score"] <= high
+
+
+# The guide
+
+
+def guide(second: bool) -> str:
+    """The first or the second exercise of W28, without the bonus."""
+    week = re.split(r"(?m)^## ", README)
+    week = next(part for part in week if part.startswith("W28")).split("### Bonus")[0]
+    return week.split("### Second exercise")[second]
+
+
+def table(label: str, values: list[float]) -> str:
+    return f"| {label} | " + " | ".join(map(w28b.percent, values)) + " |"
+
+
+def test_guide_quotes_the_saved_result():
+    result, wide = core.saved("W28b"), core.saved("W28_models")
+    text, percent = guide(second=True), w28b.percent
+    gpt, smol = (row["cases"] for row in result["models"].values())
+    ten, one = (smol[f"logit lens, first {w28b.EARLY} depths, top {k}"] for k in (10, 1))
+    nine = gpt["logit lens, nine depths, top 10"]
+    noise = gpt["random matrix, nine depths, top 10"]
+    as_high = round(result["exchanges"] * ten["share of lucky scores as high"])
+    nines = [row["nine depths"] for row in wide.values()]
+    quotes = [
+        f"in the top ten for {percent(ten['score'])} of the countries",
+        f"it comes first for {percent(one['score'])}",
+        f"get {' and '.join(percent(row['independent tries would give']) for row in (ten, one))}",
+        f"nine independent tries ({percent(nine['independent tries would give'])})",
+        f"like one ({percent(100 * w28b.K / len(push.CAPITALS))})",
+        f"logit lens scores {percent(nine['luck, average'])} by luck",
+        f"like {nine['like this many independent tries']:.1f} independent tries",
+        f"The random matrix scores {percent(noise['luck, average'])} by luck",
+        f"in its top ten for {percent(ten['luck, average'])}",
+        f"only {as_high} of {result['exchanges']:,} exchanges reach {percent(ten['score'])}",
+        f"{percent(100 * one['share of lucky scores as high'])} of the exchanges do as well",
+        table("Logit lens", [row[w28b.LOGIT]["luck, average"] for row in nines]),
+        table("J-lens", [row[w28_models.J_LENS]["luck, average"] for row in nines]),
+        table("Nine new tries", [row[w28b.LOGIT]["independent tries would give"] for row in nines]),
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    for reader in (ten, one):  # "barely beats a random matrix"
+        assert 0 < reader["score"] - reader["independent tries would give"] < 10
+
+
+def test_the_mistake_does_what_the_guide_says():
+    try:
+        result = w28b.experiment(luck=broken(), models=["SmolLM2"])
+    except OSError:
+        pytest.skip("SmolLM2 is not in the local cache")
+    case = f"logit lens, first {w28b.EARLY} depths, top 10"
+    now = result["models"]["SmolLM2"]["cases"][case]
+    right = core.saved("W28b")["models"]["SmolLM2"]["cases"][case]
+    before, after = (w28b.percent(row["luck, average"]) for row in (right, now))
+    as_high = w28b.percent(100 * now["share of lucky scores as high"])
+    text = guide(second=True)
+    assert f"luck rises from {before} to {after}, and {as_high} of the exchanges" in text
+
+
+def test_a_rerun_gives_the_saved_result():
+    try:
+        again = core.readable(w28b.experiment(models=["GPT-2"]))
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+    assert again["models"]["GPT-2"] == core.saved("W28b")["models"]["GPT-2"]
+
+
+def test_the_first_answer_quotes_the_paired_places():
+    text = guide(second=False)
+    pairs = {
+        name: row["each lens at its chosen depth"]["all nine depths"]
+        for name, row in core.saved("W28_models").items()
+    }
+    counts = {name: (row["J-lens better"], row["logit lens better"]) for name, row in pairs.items()}
+    lens, logit = counts["GPT-2"]
+    quotes = [
+        f"higher for {lens} countries and the logit lens for {logit}",
+        "In SmolLM2 it's {} against {}".format(*counts["SmolLM2"]),
+        "in Qwen2.5 it's {} against {}".format(*counts["Qwen2.5"]),
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    chance = {name: row["share of exchanges as large"] for name, row in pairs.items()}
+    assert chance["GPT-2"] > 0.05 > max(chance["SmolLM2"], chance["Qwen2.5"])
+
+
+def test_the_long_run_agrees_with_the_notebook():
+    result, wide = core.saved("W28b"), core.saved("W28_models")
+    for name, row in result["models"].items():
+        found = wide[name]["nine depths"][w28b.LOGIT]
+        assert wide[name]["depths"] == row["blocks run"]
+        assert found["score"] == row["cases"]["logit lens, nine depths, top 10"]["score"]
+    first = core.saved("W28")["scores"]["top 10"][w28.STRICT]
+    chosen = wide["GPT-2"]["each lens at its chosen depth"]["all nine depths"]["percent"]
+    assert chosen == {reader: first[reader]["percent"] for reader in chosen}
+
+
+def test_the_figures_draw():
+    assert w28b.draw(core.saved("W28b")).axes
+    assert w28_models.draw(core.saved("W28_models")).axes

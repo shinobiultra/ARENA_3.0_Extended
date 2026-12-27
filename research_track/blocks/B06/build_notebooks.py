@@ -24,7 +24,19 @@ WEEKS = {
     "W30": "choose_threshold",
 }
 # Week -> the function of its second exercise, in the module w<week>b.
-SECOND: dict[str, str] = {}
+SECOND: dict[str, str] = {
+    "W26": "sum_without_meeting",
+    "W27": "state_or_lens",
+    "W28": "luck",
+    "W29": "two_places",
+    "W30": "wrong_in_top",
+}
+PLAY = {
+    "W30": (
+        "Choose the threshold on endings of your own. Which set keeps the promise after *by accident*?",
+        'w30.try_calibration([" on Monday", " in the rain"])',
+    ),
+}
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 BADGE = "### Bonus · The same question in the badge model"
@@ -119,6 +131,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
             broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
             add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
             add("code", f"{exercise}-broken", broken)
+        if exercise in PLAY:
+            idea, call = PLAY[exercise]
+            add("markdown", f"{exercise}-play", f"**Try it yourself.** {idea}")
+            add("code", f"{exercise}-play-run", call)
     closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
     if closing:
         add("markdown", "looking-back", LOOKING_BACK + closing)

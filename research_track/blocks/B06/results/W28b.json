@@ -1,0 +1,151 @@
+{
+ "exchanges": 1000,
+ "models": {
+  "GPT-2": {
+   "countries": 46,
+   "of": 46,
+   "blocks run": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   "cases": {
+    "random matrix, nine depths, top 10": {
+     "layers": 9,
+     "top": 10,
+     "score": 93.478,
+     "luck, average": 87.609,
+     "luck, 95th percentile": 93.478,
+     "luck, middle 95%": [
+      78.261,
+      95.652
+     ],
+     "share of lucky scores as high": 0.143,
+     "independent tries would give": 88.987,
+     "like this many independent tries": 8.519
+    },
+    "logit lens, nine depths, top 10": {
+     "layers": 9,
+     "top": 10,
+     "score": 100.0,
+     "luck, average": 43.646,
+     "luck, 95th percentile": 56.522,
+     "luck, middle 95%": [
+      30.435,
+      58.696
+     ],
+     "share of lucky scores as high": 0.0,
+     "independent tries would give": 88.987,
+     "like this many independent tries": 2.34
+    },
+    "logit lens, first 5 depths, top 10": {
+     "layers": 5,
+     "top": 10,
+     "score": 100.0,
+     "luck, average": 36.687,
+     "luck, 95th percentile": 47.826,
+     "luck, middle 95%": [
+      23.913,
+      50.0
+     ],
+     "share of lucky scores as high": 0.0,
+     "independent tries would give": 70.642,
+     "like this many independent tries": 1.865
+    },
+    "logit lens, first 5 depths, top 1": {
+     "layers": 5,
+     "top": 1,
+     "score": 82.609,
+     "luck, average": 5.604,
+     "luck, 95th percentile": 10.87,
+     "luck, middle 95%": [
+      0.0,
+      13.043
+     ],
+     "share of lucky scores as high": 0.0,
+     "independent tries would give": 10.407,
+     "like this many independent tries": 2.624
+    }
+   }
+  },
+  "SmolLM2": {
+   "countries": 40,
+   "of": 46,
+   "blocks run": [
+    5,
+    8,
+    10,
+    12,
+    15,
+    18,
+    20,
+    22,
+    25
+   ],
+   "cases": {
+    "random matrix, nine depths, top 10": {
+     "layers": 9,
+     "top": 10,
+     "score": 87.5,
+     "luck, average": 92.713,
+     "luck, 95th percentile": 97.5,
+     "luck, middle 95%": [
+      85.0,
+      100.0
+     ],
+     "share of lucky scores as high": 0.941,
+     "independent tries would give": 92.492,
+     "like this many independent tries": 9.104
+    },
+    "logit lens, nine depths, top 10": {
+     "layers": 9,
+     "top": 10,
+     "score": 100.0,
+     "luck, average": 75.128,
+     "luck, 95th percentile": 85.0,
+     "luck, middle 95%": [
+      60.0,
+      87.5
+     ],
+     "share of lucky scores as high": 0.0,
+     "independent tries would give": 92.492,
+     "like this many independent tries": 4.837
+    },
+    "logit lens, first 5 depths, top 10": {
+     "layers": 5,
+     "top": 10,
+     "score": 82.5,
+     "luck, average": 60.972,
+     "luck, 95th percentile": 72.5,
+     "luck, middle 95%": [
+      45.0,
+      75.0
+     ],
+     "share of lucky scores as high": 0.003,
+     "independent tries would give": 76.27,
+     "like this many independent tries": 3.271
+    },
+    "logit lens, first 5 depths, top 1": {
+     "layers": 5,
+     "top": 1,
+     "score": 15.0,
+     "luck, average": 9.883,
+     "luck, 95th percentile": 17.5,
+     "luck, middle 95%": [
+      2.5,
+      20.0
+     ],
+     "share of lucky scores as high": 0.181,
+     "independent tries would give": 11.89,
+     "like this many independent tries": 4.11
+    }
+   }
+  }
+ }
+}

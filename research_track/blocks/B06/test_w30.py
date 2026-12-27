@@ -201,6 +201,56 @@ def test_moving_the_words_keeps_them_and_makes_the_sentence_longer(tokenizer):
             assert count(first) == count(last) + 1 > 5
 
 
+# Is it in the state?
+
+
+def test_pairs_in_the_right_order():
+    without, named = torch.tensor([0.9, 0.4, 0.4]), torch.tensor([0.1, 0.4])
+    right = w30.ranked_right(without, named)
+    assert right.tolist() == [[1, 1], [1, 0.5], [1, 0.5]]
+    # Adding the same amount to every score moves a cut-off, but not the order.
+    shifted = w30.ranked_right(without - 2, named - 2)
+    assert torch.equal(right, shifted) and not (without - 2 > 0.5).any()
+
+
+def test_the_probe_learns_the_direction_and_not_the_rest():
+    generator = torch.Generator().manual_seed(0)
+    states = torch.randn(200, 20, generator=generator)
+    states[:100, 0] += 6
+    score = w30.score_by_probe(states[:80], states[100:180])
+    assert (score(states[80:100]) > 0.5).all() and (score(states[180:]) < 0.5).all()
+
+
+def test_only_the_equal_sentences_are_equally_long(tokenizer):
+    """What the comparison rests on: without a place, one kind is shorter and one isn't."""
+    facts = w30.with_second_thing(vr.draw_facts(60, seed=22, part="test"), seed=22)
+
+    def tokens(template, ending=""):
+        return {len(tokenizer(text).input_ids) for text in vr.write(template, facts, ending)}
+
+    for ending in (*w30.CALIBRATED, *w30.NEW):
+        (named,) = tokens(w30.LONG_WITH, ending)
+        lengths = [tokens(template, ending) for template in w30.OPPONENTS.values()]
+        assert lengths == [{named - 3}, {named}, {named}]
+    assert tokens(w30.SHORT_WITH) == tokens(w30.SHORT_WITHOUT)
+    assert all(fact["thing"] != fact["second"] for fact in facts)
+    # In all of the reader's own training sentences, the longer one is the one with a place.
+    for text, said in w30.training_rows()[:300]:
+        assert (len(tokenizer(text).input_ids) > 5) == (said[2] != vr.UNKNOWN)
+
+
+def test_trying_other_calibration_sets_prints_a_count(monkeypatch, capsys):
+    class Always:
+        def answer(self, prompts, states):
+            return [["office"] * len(states)], torch.ones(1, len(states))
+
+    monkeypatch.setattr(w30, "trained", lambda *_: Always())
+    monkeypatch.setattr(vr, "Prompts", lambda _: None)
+    monkeypatch.setattr(vr, "collect", lambda texts: texts)
+    w30.try_calibration([" again"])
+    assert "0 of 0 answers are wrong" in capsys.readouterr().out
+
+
 # The guide
 
 
@@ -214,10 +264,9 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W30")
     text, printed = guide(), w30.summary(result)
     first, second = result["readers"]
-    varied = result["more varied training"]["endings"]
     wrong, unknown = "wrong above the threshold", "unknown, no place named"
     ends, front = first["endings"], first["cue"]["in front"]
-    accident, rain = ends["by accident"], ends["in the rain"]
+    accident = ends["by accident"]
 
     def often(row):
         return percent(row["favorite, no place named"]["rate"])
@@ -230,48 +279,42 @@ def test_guide_quotes_the_saved_result():
 
     together = first["those four together"][wrong]
     low, high = (round(100 * x) for x in together["interval"])
-    others = [row[unknown]["rate"] for name, row in front.items() if name != "by accident"]
     plain = ends["no ending"][wrong]
     new = first["again, too, today"][wrong]
     behind = first["again, too, today, behind the threshold"][wrong]
     counted = result["token count on the training sentences"]
     visited = first["cue"]["Emma visited the office."]
-    fell = [
-        reader["cue"]["Emma fell by accident."]["unknown"]["rate"] for reader in (first, second)
-    ]
-    never = first["cue"]["Emma never really left the drink."]
-    learned = "learned on {}, tested on by accident".format
-    probes = [result["probes"][learned(name)] for name in ("by accident", "no ending")]
+    lamp = first["cue"]["Emma left the drink and the lamp."]
+    pairs = result["is it in the state"]["endings"]["by accident"]
+    shorter, equal = pairs[w30.SHORTER], pairs[w30.EQUAL]
+    hospital = core.saved("W29")["extra words"][0]["by accident"]["no place, says most often"]
     tokens = {row["sentence"]: row["tokens"] for row in result["examples"]}
     quotes = [
         f"on {len(w30.CALIBRATED) * w30.CHOSEN_ON:,} sentences",
         f"For {often(accident)} of these sentences without a place it says *hospital*",
-        f"{accident[wrong]['n']} answers pass the threshold and all of them are wrong",
-        f"{percent(together['rate'])} of {together['n']} answers are wrong [{low}, {high}]",
-        f"{percent(second['those four together'][wrong]['rate'])} for the second reader",
+        f"W29's reader did so too, {hospital['times']} times out of {hospital['n']}",
+        f"all {accident[wrong]['n']} answers that pass the threshold after *by accident* are wrong",
+        f"{count(together)} of {together['n']} answers are wrong",
+        f"answers are wrong, {percent(together['rate'])} [{low}, {high}]",
+        f"For the second reader it's {percent(second['those four together'][wrong]['rate'])}",
         f"{count(new)} of {new['n']} are wrong",
         f"it's {count(behind)} of {behind['n']}",
         f"{plain['n']} of the {together['n']} answers come from plain sentences",
         f"right for all {count(counted):,} training sentences",
-        f"give {percent(min(others))} to {percent(max(others))}",
         f"the right place in {count(visited['right'])} of {visited['right']['n']}",
-        f"*school* for *for her sister* ({often(ends['for her sister'])})",
-        f"*forest* for *in the rain* ({often(rain)})",
-        *(f"it {percent(row['notices there is none'])} of the time" for row in probes),
-        f"{says(varied['today'])} of the time for *today*",
-        f"{says(varied['for her sister'])} for *for her sister*",
-        f"{says(varied['by accident'])} for *by accident*",
-        f"{says(varied['in the rain'])} for *in the rain*",
-        f"gets {varied['in the rain'][wrong]['n']} answers through instead of {rain[wrong]['n']}",
-        f"Of those, {percent(varied['in the rain'][wrong]['rate'])} are wrong",
-        f"our two readers disagree: {percent(fell[0])} and {percent(fell[1])}",
-        f"get *unknown* only {percent(never['unknown']['rate'])} of the time",
+        f"notices the missing place {percent(shorter[w30.PLAIN_PROBE]['notices'])} of the time",
+        f"the higher score in {percent(shorter[w30.PLAIN_PROBE]['right order'])} of such pairs",
+        *(
+            f"| {percent(shorter[name]['right order'])} | {percent(equal[name]['right order'])} |"
+            for name in (w30.PLAIN_PROBE, w30.FAIR_PROBE, w30.READER)
+        ),
     ]
     for sentence, reader_says in {
         "Emma left the drink.": says(ends["no ending"]),
         "Emma left the drink by accident.": says(accident),
         "By accident, Emma left the drink.": says(front["by accident"]),
         "Emma visited the office.": percent(visited["unknown"]["rate"]),
+        "Emma left the drink and the lamp.": percent(lamp["unknown"]["rate"]),
     }.items():
         rule = "yes" if tokens[sentence] == 5 else "no"
         quotes.append(f"| *{sentence}* | {tokens[sentence]} | {rule} | {reader_says} |")

@@ -12,7 +12,7 @@ from torch.func import jvp
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import push, w27
+from . import push, w27, w27_models
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
@@ -82,6 +82,8 @@ def response(run, states, vector):
         (lambda f, s, v: f(s + v).mean(1).mean(0), "change in the output"),
         (lambda f, s, v: response(f, s, v).mean(1), "one vector"),
         (lambda f, s, v: v, "not the summed response"),
+        (lambda f, s, v: response(f, s, v).sum(1).mean(0) / 4, "not the summed response"),
+        (lambda f, s, v: 1.005 * w27.push_forward(f, s, v), "not the summed response"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -151,7 +153,8 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result = core.saved("W27")
-    text, printed = guide(), w27.summary(result)
+    text = guide()
+    printed = w27.summary(result) + w27_models.summary(core.saved("W27_models"))
     country, later = result["places"].values()
     plain = "without subtracting the average"
     averaging = list(result["one word later, other averaging"].values())
@@ -166,13 +169,12 @@ def test_guide_quotes_the_saved_result():
 
     gap = w27.points(country["J-lens minus word embedding"]).replace("+0", "0")
     hungary, france = words["Hungary"], words["France"]
-    hits, rival = later["J-lens hits"], later["country first, then its neighbours"]["J-lens"]
-    fair, unnamed = later["only the capitals compete"], "J-lens without the country's name"
     quotes = [
         ", ".join(hungary["logit lens"]["best words"]),
         f"*Budapest* is in place {hungary['logit lens']['place of the capital']:,}",
-        f"for {rate(country['readers']['word embedding'])} of the {result['countries']} countries",
+        f"average of that state over {result['countries']} countries",
         f"your lens gets {rate(country['readers']['J-lens'])}",
+        f"the word embedding already gets {rate(country['readers']['word embedding'])}",
         f"gap is {gap}",
         f"embedding falls to {rate(later['readers']['word embedding'])}",
         f"The logit lens gets {rate(later['readers']['logit lens'])}",
@@ -180,12 +182,6 @@ def test_guide_quotes_the_saved_result():
         ", ".join(hungary["J-lens"]["best words"]),
         ", ".join(france["J-lens"]["best words"]),
         f"*Paris* is in place {france['J-lens']['place of the capital']}",
-        f"Of the {hits['capital']} capitals your lens finds one word later",
-        f"{hits['capital and country']} share the top ten with the country's own name",
-        f"right country {rival['right country']:.0f}% of the time",
-        f"for {rate(rival['capital'])}, against your {rate(later['readers']['J-lens'])}",
-        f"your lens gets {rate(fair['J-lens'])} and the rival {rate(fair['country first'])}",
-        f"its {rate(fair['J-lens'])} falls to {rate(fair[unnamed])}",
         f"{rate(country['readers']['same position'])} at the country",
         f"{rate(later['readers']['same position'])} one word later",
         f"finds the capital for {rate(later[plain]['J-lens'])} of the countries",
@@ -193,11 +189,13 @@ def test_guide_quotes_the_saved_result():
         f"give {rate(averaging[0])}",
         f"falls to {rate(averaging[1])}",
     ]
-    for size, forecasts in result["swap"].items():
-        local, average = forecasts["local"], forecasts["average"]
-        cells = [local["relative error"], average["relative error"]]
-        cells += [local["cosine"], average["cosine"]]
-        quotes.append(f"| {size} | " + " | ".join(f"{cell:.2f}" for cell in cells) + " |")
+    small, full = result["swap"].values()
+    for forecast, words in (
+        ("local", "1% of the swap ({:.2f}) and poor for the full swap ({:.2f})"),
+        ("average", "far off at both sizes ({:.2f} and {:.2f})"),
+    ):
+        errors = (size[forecast]["relative error"] for size in (small, full))
+        quotes.append(words.format(*errors))
     assert not [quote for quote in quotes if quote not in text]
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))

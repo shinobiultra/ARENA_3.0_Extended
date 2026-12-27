@@ -66,6 +66,18 @@ def swap_test(ask: Callable[[list[dict]], list[str]], sentences: list[dict], slo
     return sum(changed) / len(changed)
 
 
+def swapped(sentences: list[vr.Facts], slot: str) -> list[vr.Facts]:
+    """The sentences that our own `swap_test` asks about after the swap."""
+    asked: list[list[vr.Facts]] = []
+
+    def ask(facts: list[vr.Facts]) -> list[str]:
+        asked.append(facts)
+        return [""] * len(facts)
+
+    swap_test(ask, sentences, slot)
+    return asked[-1]
+
+
 SwapTest = Callable[[Callable[[list[dict]], list[str]], list[dict], str], float]
 
 
@@ -133,6 +145,30 @@ class Study:
                 new = [word == fact["place"] for fact, word in asked if fact not in self.facts]
                 if kind == "place" and new:
                     row["names the new place after a swap"] = rate(new)
+        return found
+
+    @torch.no_grad()
+    def margins(self) -> dict:
+        """How many times as likely as its best rival is the first answer to "where"?
+
+        We ask before and after each swap and keep the median. A swap can wear this lead down
+        without changing the answer, and `swap_test` wouldn't notice.
+        """
+        found = {}
+        for name, kind in SWAPS:
+            leads = []
+            for group in vr.groups(self.facts, kind):
+                before, after = (
+                    self.reader.scores(self.prompts, vr.collect(vr.write(SENTENCE_KINDS[name], f)))
+                    for f in (group, swapped(group, kind))
+                )
+                answer = before[WHERE].argmax(-1, keepdim=True)
+                rows = [scores[WHERE].log_softmax(-1) for scores in (before, after)]
+                rivals = [row.scatter(1, answer, -torch.inf).amax(-1) for row in rows]
+                own = [row.gather(1, answer)[:, 0] for row in rows]
+                leads.append(torch.stack([a - b for a, b in zip(own, rivals, strict=True)]))
+            medians = torch.cat(leads, dim=1).quantile(0.5, dim=1).exp().tolist()
+            found.setdefault(name, {})[kind] = dict(zip(("before", "after"), medians, strict=True))
         return found
 
     def extras(self) -> dict:
@@ -207,6 +243,12 @@ class Study:
         }
 
 
+def most_common(facts: list[vr.Facts]) -> dict:
+    """The best score for "where" without looking at the vector: always name the same place."""
+    word, times = Counter(fact["place"] for fact in facts).most_common(1)[0]
+    return {"word": word, "rate": times / len(facts)}
+
+
 def experiment(
     swap_test: SwapTest = swap_test, seeds: Sequence[int] = (0, 1), follow_up: bool = True
 ) -> dict:
@@ -223,6 +265,8 @@ def experiment(
             "controls": first.controls(),
             "linear probe, place first": first.probe(),
             "examples": first.examples(),
+            "times as likely as its best rival": [study.margins() for study in studies],
+            "always the same place": most_common(first.facts),
         }
     return result
 
@@ -234,6 +278,10 @@ def percent(value: float) -> str:
     if 0.99 < value < 1:
         return ">99%"
     return f"{round(100 * value)}%"
+
+
+def times(value: float) -> str:
+    return f"{value:,.3g}" if value >= 0.001 else "<0.001"
 
 
 def summary(result: dict) -> str:
@@ -262,6 +310,10 @@ def summary(result: dict) -> str:
             if said.startswith("names"):
                 cells = [reader["where"][name][said] for reader in readers]
                 lines.append(line(f"{name}, {said}", cells))
+    asked = readers[0]["where"]["place last"].get("names the new place after a swap", {"n": TESTED})
+    if asked["n"] < TESTED:
+        lines.append(f"  The new place is counted over {asked['n']} swaps. The others recreate a")
+        lines.append("  sentence that is already in the list.")
     if "leads" not in result:
         return "\n".join(lines)
     lines += ["", f"{'Names the right place, place last, plus':<46}{heads}{bounds}"]
@@ -282,8 +334,18 @@ def summary(result: dict) -> str:
                 f"  {f'reader {i + 1}, {name}':<44}{percent(row['right']):>10}"
                 f"{percent(row['says W']):>10}{percent(row['says W, no place']):>36}"
             )
-    controls = result["controls"]
+    lines += [
+        "",
+        "The first answer to where is how many times as likely as its best rival? (median)",
+    ]
+    lines.append(f"  {'':<44}" + f"{'before':>12}{'after':>10}" * count)
+    for name, kind in SWAPS:
+        rows = [found[name][kind] for found in result["times as likely as its best rival"]]
+        cells = "".join(f"{times(row['before']):>12}{times(row['after']):>10}" for row in rows)
+        lines.append(f"  {f'{name}, another {kind}':<44}{cells}")
+    controls, same = result["controls"], result["always the same place"]
     lines += ["", "Checks, reader 1"]
+    lines.append(line(f"where is right, always say {same['word']}", [same["rate"]]))
     for name in ("first word's vector", "without the matrix"):
         lines.append(line(f"where is right, {name}", [controls[name]]))
     probe = result["linear probe, place first"]

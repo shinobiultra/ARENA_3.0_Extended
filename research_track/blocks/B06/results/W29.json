@@ -586,5 +586,91 @@
    "key",
    "temple"
   ]
+ },
+ "times as likely as its best rival": [
+  {
+   "place last": {
+    "place": {
+     "before": 598.266,
+     "after": 0.0
+    },
+    "thing": {
+     "before": 598.269,
+     "after": 979.421
+    },
+    "person": {
+     "before": 598.269,
+     "after": 652.491
+    }
+   },
+   "no place": {
+    "thing": {
+     "before": 5.255,
+     "after": 0.0
+    },
+    "person": {
+     "before": 5.255,
+     "after": 3.599
+    }
+   },
+   "place first": {
+    "place": {
+     "before": 3.095,
+     "after": 2.006
+    },
+    "thing": {
+     "before": 3.095,
+     "after": 0.0
+    },
+    "person": {
+     "before": 3.095,
+     "after": 2.092
+    }
+   }
+  },
+  {
+   "place last": {
+    "place": {
+     "before": 624.497,
+     "after": 0.0
+    },
+    "thing": {
+     "before": 624.492,
+     "after": 789.088
+    },
+    "person": {
+     "before": 624.492,
+     "after": 708.466
+    }
+   },
+   "no place": {
+    "thing": {
+     "before": 4.768,
+     "after": 0.0
+    },
+    "person": {
+     "before": 4.768,
+     "after": 4.085
+    }
+   },
+   "place first": {
+    "place": {
+     "before": 5.336,
+     "after": 2.386
+    },
+    "thing": {
+     "before": 5.336,
+     "after": 0.0
+    },
+    "person": {
+     "before": 5.336,
+     "after": 3.574
+    }
+   }
+  }
+ ],
+ "always the same place": {
+  "word": "church",
+  "rate": 0.055
  }
 }

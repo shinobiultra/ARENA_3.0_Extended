@@ -187,11 +187,13 @@ def training_words(prompts: Prompts, near: int = 40, others: int = 500) -> Tenso
     _, model = core.load()
     said = [word for kind in KINDS for word in WORDS[kind]]
     right = torch.tensor([core.token(f" {word}") for word in (*said, UNKNOWN)])
-    table = F.normalize(model.lm_head.weight.detach(), dim=1)
-    close = (table[right] @ table.T).topk(near, dim=1).indices.flatten()
+    # On the CPU, even with the model on a GPU: this copy of the table is large.
+    table = F.normalize(model.lm_head.weight.detach().cpu(), dim=1)
+    close = (table[right.cpu()] @ table.T).topk(near, dim=1).indices.flatten()
+    said_alone = prompts.scores.topk(20).indices.flatten()
     generator = torch.Generator().manual_seed(0)
-    random_words = torch.randperm(len(table), generator=generator)[:others]
-    return torch.cat([close, prompts.scores.topk(20).indices.flatten(), random_words]).unique()
+    random_words = torch.randperm(len(table), generator=generator, device="cpu")[:others]
+    return torch.cat([close, said_alone.cpu(), random_words]).unique().to(said_alone.device)
 
 
 def train(rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: int = 32) -> Reader:
@@ -211,7 +213,7 @@ def train(rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: i
     )
     generator = torch.Generator().manual_seed(seed)
     for _ in range(steps):
-        picks = torch.randint(len(rows), (batch,), generator=generator)
+        picks = torch.randint(len(rows), (batch,), generator=generator, device="cpu")
         scores = reader.scores(prompts, donors[picks], words)
         loss = F.cross_entropy(scores.flatten(0, 1), targets[:, picks].flatten())
         optimizer.zero_grad()

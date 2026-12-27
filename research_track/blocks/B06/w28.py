@@ -414,10 +414,11 @@ def check(function: Callable[..., float]) -> None:
             [0, 4, 22, 1, 2, 16, 33],
             [14, 11, 0, 8, 7, 3, 21],
             [28, 2, 10, 19, 6, 0, 15],
+            [17, 20, 13, 31, 24, 18, 2],
         ]
     )
     kept = ranks.clone()
-    cases = [(k, layer) for k in (1, 3, 10) for layer in (0, 1, 2, 3, None)]
+    cases = [(k, layer) for k in (1, 3, 10, 11) for layer in (*range(len(ranks)), None)]
     answers = []
     for case in cases:
         value = function(ranks, *case)

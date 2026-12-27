@@ -155,6 +155,34 @@ def test_the_reader_matches_a_patched_stock_gpt2(model):
         assert_close(found[i], expected, atol=5e-3, rtol=1e-4)
 
 
+def test_a_margin_is_the_lead_over_the_best_other_word(model, monkeypatch):
+    """Work it out from the probabilities, before and after a swap of the place."""
+    facts = vr.draw_facts(12, seed=9, part="test")
+    reader = vr.Reader(vr.collect(vr.write(vr.FULL, facts)))
+    reader.matrix = torch.eye(core.WIDTH)
+    monkeypatch.setattr(w29, "TESTED", 12)
+    monkeypatch.setattr(w29, "SWAPS", [("place last", "place")])
+    monkeypatch.setattr(w29, "trained", lambda seed: reader)
+    study = w29.Study(0)
+    assert study.facts == facts
+    new = w29.swapped(facts, "place")
+    assert all(a["place"] != b["place"] for a, b in zip(facts, new, strict=True))
+    with torch.no_grad():
+        before, after = (
+            reader.scores(study.prompts, vr.collect(vr.write(vr.FULL, asked)))[w29.WHERE]
+            for asked in (facts, new)
+        )
+    words = before.argmax(-1).tolist()
+    found = study.margins()["place last"]["place"]
+    for name, scores in (("before", before), ("after", after)):
+        leads = []
+        for row, word in zip(scores.softmax(-1), words, strict=True):
+            others = torch.cat([row[:word], row[word + 1 :]])
+            leads.append((row[word] / others.max()).log())
+        expected = torch.stack(leads).quantile(0.5).exp().item()
+        assert found[name] == pytest.approx(expected, rel=2e-3)
+
+
 def test_no_sentence_before_or_after_a_swap_was_trained_on():
     """Every word that any swap could bring in must leave the sentence new to the reader."""
     facts = vr.draw_facts(w29.TESTED, seed=9, part="test")
@@ -200,23 +228,32 @@ def test_guide_quotes_the_saved_result():
     probe = result["linear probe, place first"]
     people, things, places = (right[kind] for kind in vr.KINDS)
     extra = result["extra words"][0]
-    accident = extra["by accident"]["no place, says most often"]
     endings = {f" {name}": row["names the right place"] for name, row in extra.items()}
     endings[""] = first["where"]["place last"]["names the right place"]
-    swapped = where["no place"]["thing"]
+    examples = dict(result["examples"])
+    drink, _, sword = examples.pop("Emma left the X in the office by accident.")
+    examples.pop("Emma left the X in the office today.")
+    swapped, same = where["no place"]["thing"], result["always the same place"]
+    new = moved["names the new place after a swap"]
+    assert w29.TESTED - new["n"] == 2
+    assert percent(same["rate"]) == percent(moved["names the right place"]["rate"])
     thing, person = (percent(where["place last"][kind]["rate"]) for kind in ("thing", "person"))
     instead = f"instead of {thing} and {person}"
     quotes = [
         f"{people} of the people, {things} of the things and {places} of the places",
-        f"changes for {round(swapped['rate'] * swapped['n'])} of {swapped['n']} sentences",
-        f"For {percent(empty['names the thing']['rate'])} of them",
-        f"another {percent(empty['names some place']['rate'])}",
-        f"for only {percent(moved['names the right place']['rate'])} of these sentences",
-        f"still changes the answer {percent(where['place first']['thing']['rate'])} of the time",
+        f"changes it for {round(swapped['rate'] * swapped['n'])} of {swapped['n']} sentences",
+        f"for {percent(where['place first']['thing']['rate'])} of those with the place in front",
+        f"names the thing itself in {percent(empty['names the thing']['rate'])} of the sentences",
+        f"in another {percent(empty['names some place']['rate'])} a place",
+        f"names the right place in only {percent(moved['names the right place']['rate'])} of the",
+        f"Always saying *{same['word']}* would score just as well",
+        f"Another place does change {percent(where['place first']['place']['rate'])} of these",
+        f"in only {round(new['rate'] * new['n'])} of {new['n']} cases to the new place",
+        f"Even another person changes {percent(where['place first']['person']['rate'])}",
         f"finds the place in {round(probe['rate'] * probe['n'])} of {probe['n']}",
-        *(f"| *{text}* | {' | '.join(row)} |" for text, row in result["examples"].items()),
+        *(f"| *{text}* | {' | '.join(row)} |" for text, row in examples.items()),
+        f"by accident.*, it says *{drink}*. With a sword instead of the drink, it says *{sword}*",
         *(f"| *in the office{name}.* | {percent(row['rate'])} |" for name, row in endings.items()),
-        f"is *{accident['word']}*, {accident['times']} times out of {accident['n']}",
         instead,
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -236,6 +273,13 @@ def test_guide_quotes_the_saved_result():
             assert row["right"] > 0.97
             assert max(row["says W"], row["says W, no place"]) < 0.03
     assert first["where"]["place last"]["names the new place after a swap"]["rate"] == 1
+    for found in result["times as likely as its best rival"]:
+        last = found["place last"]
+        assert 550 < last["thing"]["before"] < 650
+        assert min(last[kind]["after"] / last[kind]["before"] for kind in ("thing", "person")) > 1
+    sure = result["times as likely as its best rival"][0]
+    empty, front = (sure[name]["thing"]["before"] for name in ("no place", "place first"))
+    assert f"it's only {empty:.0f} and {front:.0f} times as likely" in text
     controls = result["controls"]
     assert controls["first word's vector"] == controls["without the matrix"] == 0
     assert controls["question alone"][w29.WHERE] == "early"

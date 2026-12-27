@@ -8,6 +8,11 @@ from numpy.typing import NDArray
 from research_track.practice import Case
 
 
+def decode(margins: NDArray[np.float64]) -> NDArray[np.str_]:
+    """The phrase for each fox-minus-kite margin. A margin of exactly zero picks neither."""
+    return np.select([margins > 0, margins < 0], ["red fox", "red kite"], default="tie")
+
+
 def receiver_template(changed: bool) -> dict[str, float]:
     train_states = np.array([-2.0, -0.5, 0.5, 2.0])
     final_margins = 1.2 * train_states
@@ -21,8 +26,7 @@ def receiver_template(changed: bool) -> dict[str, float]:
     receiver_margins = 0.75 * donors + template_prior
 
     def exact_phrase_accuracy(margins: NDArray[np.float64]) -> float:
-        decoded = np.where(margins > 0, "red fox", "red kite")
-        return float(100 * (decoded == phrases).mean())
+        return float(100 * (decode(margins) == phrases).mean())
 
     return {
         "Raw lens exact phrase accuracy (%)": exact_phrase_accuracy(0.4 * donors),
@@ -31,6 +35,7 @@ def receiver_template(changed: bool) -> dict[str, float]:
         "Receiver fox-donor margin (logits)": float(receiver_margins[0]),
         "Receiver kite-donor margin (logits)": float(receiver_margins[1]),
         "Receiver without donor margin (logits)": template_prior,
+        "Receiver margins of exactly zero (ties)": float((decode(receiver_margins) == "tie").sum()),
     }
 
 

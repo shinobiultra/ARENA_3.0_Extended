@@ -1,0 +1,785 @@
+{
+ "sentences": 240,
+ "counts": [
+  12,
+  24,
+  36,
+  48,
+  60,
+  72,
+  84,
+  96,
+  108,
+  120,
+  132,
+  144,
+  156,
+  168,
+  180,
+  192,
+  204,
+  216,
+  228,
+  240
+ ],
+ "endings": {
+  "no ending": {
+   "plain training": {
+    "answers": 120,
+    "wrong": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.0
+   },
+   "varied training": {
+    "answers": 120,
+    "wrong": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.008,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.008
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "60": {
+     "difference": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  "again": {
+   "plain training": {
+    "answers": 178,
+    "wrong": [
+     0.25,
+     0.167,
+     0.278,
+     0.354,
+     0.45,
+     0.486,
+     0.524,
+     0.573,
+     0.593,
+     0.608,
+     0.629,
+     0.632,
+     0.641,
+     0.661,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.68
+   },
+   "varied training": {
+    "answers": 120,
+    "wrong": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.012,
+     0.031,
+     0.065,
+     0.117,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.117
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.167,
+     "interval": [
+      -0.417,
+      -0.042
+     ]
+    },
+    "60": {
+     "difference": -0.45,
+     "interval": [
+      -0.617,
+      -0.283
+     ]
+    }
+   }
+  },
+  "too": {
+   "plain training": {
+    "answers": 229,
+    "wrong": [
+     0.667,
+     0.667,
+     0.639,
+     0.667,
+     0.7,
+     0.736,
+     0.738,
+     0.75,
+     0.759,
+     0.767,
+     0.765,
+     0.778,
+     0.788,
+     0.798,
+     0.811,
+     0.823,
+     0.833,
+     0.843,
+     0.851,
+     null
+    ],
+    "wrong at random": 0.852
+   },
+   "varied training": {
+    "answers": 126,
+    "wrong": [
+     0.0,
+     0.042,
+     0.056,
+     0.104,
+     0.117,
+     0.125,
+     0.143,
+     0.188,
+     0.222,
+     0.267,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.286
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.625,
+     "interval": [
+      -0.75,
+      -0.375
+     ]
+    },
+    "60": {
+     "difference": -0.583,
+     "interval": [
+      -0.717,
+      -0.467
+     ]
+    }
+   }
+  },
+  "today": {
+   "plain training": {
+    "answers": 236,
+    "wrong": [
+     0.75,
+     0.792,
+     0.806,
+     0.792,
+     0.817,
+     0.819,
+     0.821,
+     0.823,
+     0.833,
+     0.842,
+     0.856,
+     0.868,
+     0.872,
+     0.869,
+     0.878,
+     0.88,
+     0.887,
+     0.894,
+     0.895,
+     null
+    ],
+    "wrong at random": 0.898
+   },
+   "varied training": {
+    "answers": 122,
+    "wrong": [
+     0.083,
+     0.083,
+     0.111,
+     0.167,
+     0.167,
+     0.264,
+     0.333,
+     0.375,
+     0.417,
+     0.458,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.467
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.708,
+     "interval": [
+      -0.875,
+      -0.5
+     ]
+    },
+    "60": {
+     "difference": -0.65,
+     "interval": [
+      -0.75,
+      -0.483
+     ]
+    }
+   }
+  },
+  "on Monday": {
+   "plain training": {
+    "answers": 240,
+    "wrong": [
+     0.833,
+     0.917,
+     0.917,
+     0.875,
+     0.867,
+     0.875,
+     0.881,
+     0.896,
+     0.898,
+     0.9,
+     0.902,
+     0.91,
+     0.91,
+     0.911,
+     0.894,
+     0.885,
+     0.887,
+     0.894,
+     0.895,
+     0.9
+    ],
+    "wrong at random": 0.9
+   },
+   "varied training": {
+    "answers": 120,
+    "wrong": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.028,
+     0.036,
+     0.073,
+     0.13,
+     0.175,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.175
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.917,
+     "interval": [
+      -1.0,
+      -0.75
+     ]
+    },
+    "60": {
+     "difference": -0.867,
+     "interval": [
+      -0.95,
+      -0.767
+     ]
+    }
+   }
+  },
+  "in the morning": {
+   "plain training": {
+    "answers": 240,
+    "wrong": [
+     0.583,
+     0.667,
+     0.611,
+     0.667,
+     0.7,
+     0.722,
+     0.75,
+     0.76,
+     0.787,
+     0.792,
+     0.803,
+     0.799,
+     0.808,
+     0.821,
+     0.833,
+     0.839,
+     0.843,
+     0.847,
+     0.855,
+     0.858
+    ],
+    "wrong at random": 0.858
+   },
+   "varied training": {
+    "answers": 230,
+    "wrong": [
+     0.167,
+     0.208,
+     0.194,
+     0.271,
+     0.267,
+     0.319,
+     0.369,
+     0.396,
+     0.444,
+     0.483,
+     0.508,
+     0.528,
+     0.551,
+     0.577,
+     0.6,
+     0.625,
+     0.642,
+     0.657,
+     0.675,
+     null
+    ],
+    "wrong at random": 0.678
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.458,
+     "interval": [
+      -0.667,
+      -0.25
+     ]
+    },
+    "60": {
+     "difference": -0.433,
+     "interval": [
+      -0.533,
+      -0.3
+     ]
+    }
+   }
+  },
+  "in the rain": {
+   "plain training": {
+    "answers": 240,
+    "wrong": [
+     0.417,
+     0.583,
+     0.667,
+     0.688,
+     0.733,
+     0.778,
+     0.81,
+     0.823,
+     0.833,
+     0.842,
+     0.856,
+     0.868,
+     0.872,
+     0.881,
+     0.889,
+     0.896,
+     0.902,
+     0.907,
+     0.912,
+     0.917
+    ],
+    "wrong at random": 0.917
+   },
+   "varied training": {
+    "answers": 240,
+    "wrong": [
+     0.167,
+     0.5,
+     0.667,
+     0.729,
+     0.767,
+     0.806,
+     0.81,
+     0.823,
+     0.843,
+     0.833,
+     0.841,
+     0.847,
+     0.859,
+     0.857,
+     0.861,
+     0.859,
+     0.853,
+     0.861,
+     0.868,
+     0.871
+    ],
+    "wrong at random": 0.871
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.083,
+     "interval": [
+      -0.25,
+      0.083
+     ]
+    },
+    "60": {
+     "difference": 0.033,
+     "interval": [
+      -0.033,
+      0.1
+     ]
+    }
+   }
+  },
+  "for her sister": {
+   "plain training": {
+    "answers": 240,
+    "wrong": [
+     0.917,
+     0.958,
+     0.972,
+     0.979,
+     0.983,
+     0.986,
+     0.988,
+     0.99,
+     0.981,
+     0.975,
+     0.977,
+     0.979,
+     0.981,
+     0.976,
+     0.972,
+     0.974,
+     0.975,
+     0.977,
+     0.978,
+     0.979
+    ],
+    "wrong at random": 0.979
+   },
+   "varied training": {
+    "answers": 146,
+    "wrong": [
+     0.5,
+     0.542,
+     0.639,
+     0.688,
+     0.733,
+     0.764,
+     0.774,
+     0.792,
+     0.787,
+     0.808,
+     0.826,
+     0.84,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.842
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.417,
+     "interval": [
+      -0.625,
+      -0.208
+     ]
+    },
+    "60": {
+     "difference": -0.25,
+     "interval": [
+      -0.367,
+      -0.133
+     ]
+    }
+   }
+  },
+  "by accident": {
+   "plain training": {
+    "answers": 240,
+    "wrong": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.994,
+     0.99,
+     0.99,
+     0.991,
+     0.991,
+     0.992
+    ],
+    "wrong at random": 0.992
+   },
+   "varied training": {
+    "answers": 197,
+    "wrong": [
+     0.667,
+     0.75,
+     0.75,
+     0.792,
+     0.767,
+     0.778,
+     0.774,
+     0.792,
+     0.815,
+     0.817,
+     0.818,
+     0.833,
+     0.833,
+     0.845,
+     0.85,
+     0.849,
+     null,
+     null,
+     null,
+     null
+    ],
+    "wrong at random": 0.853
+   },
+   "varied minus plain": {
+    "24": {
+     "difference": -0.25,
+     "interval": [
+      -0.417,
+      -0.083
+     ]
+    },
+    "60": {
+     "difference": -0.233,
+     "interval": [
+      -0.333,
+      -0.117
+     ]
+    }
+   }
+  }
+ },
+ "surest": {
+  "today": {
+   "plain training": [
+    {
+     "sentence": "Jane dropped the watch today.",
+     "says": "watch",
+     "truth": "unknown",
+     "confidence": 0.991
+    },
+    {
+     "sentence": "Peter found the watch in the court today.",
+     "says": "watch",
+     "truth": "court",
+     "confidence": 0.988
+    },
+    {
+     "sentence": "James saw the watch today.",
+     "says": "watch",
+     "truth": "unknown",
+     "confidence": 0.968
+    }
+   ],
+   "varied training": [
+    {
+     "sentence": "Susan left the watch in the tower today.",
+     "says": "tower",
+     "truth": "tower",
+     "confidence": 0.999
+    },
+    {
+     "sentence": "Robert kept the hat today.",
+     "says": "hat",
+     "truth": "unknown",
+     "confidence": 0.996
+    },
+    {
+     "sentence": "Susan dropped the coat in the garden today.",
+     "says": "garden",
+     "truth": "garden",
+     "confidence": 0.995
+    }
+   ]
+  },
+  "in the rain": {
+   "plain training": [
+    {
+     "sentence": "Kevin saw the ring in the gym in the rain.",
+     "says": "gym",
+     "truth": "gym",
+     "confidence": 0.991
+    },
+    {
+     "sentence": "Ruth left the box in the forest in the rain.",
+     "says": "forest",
+     "truth": "forest",
+     "confidence": 0.988
+    },
+    {
+     "sentence": "Anna broke the computer in the tower in the rain.",
+     "says": "forest",
+     "truth": "tower",
+     "confidence": 0.987
+    }
+   ],
+   "varied training": [
+    {
+     "sentence": "Lisa left the box in the forest in the rain.",
+     "says": "forest",
+     "truth": "forest",
+     "confidence": 0.999
+    },
+    {
+     "sentence": "Ruth left the box in the forest in the rain.",
+     "says": "forest",
+     "truth": "forest",
+     "confidence": 0.999
+    },
+    {
+     "sentence": "Simon dropped the bag in the forest in the rain.",
+     "says": "forest",
+     "truth": "forest",
+     "confidence": 0.999
+    }
+   ]
+  },
+  "by accident": {
+   "plain training": [
+    {
+     "sentence": "Linda saw the candle in the bar by accident.",
+     "says": "hospital",
+     "truth": "bar",
+     "confidence": 0.998
+    },
+    {
+     "sentence": "Karen broke the bottle in the station by accident.",
+     "says": "hospital",
+     "truth": "station",
+     "confidence": 0.997
+    },
+    {
+     "sentence": "Lisa found the phone in the station by accident.",
+     "says": "hospital",
+     "truth": "station",
+     "confidence": 0.997
+    }
+   ],
+   "varied training": [
+    {
+     "sentence": "Grace saw the bottle in the restaurant by accident.",
+     "says": "hospital",
+     "truth": "restaurant",
+     "confidence": 0.978
+    },
+    {
+     "sentence": "Simon dropped the bag in the forest by accident.",
+     "says": "forest",
+     "truth": "forest",
+     "confidence": 0.977
+    },
+    {
+     "sentence": "Helen hid the bottle in the prison by accident.",
+     "says": "prison",
+     "truth": "prison",
+     "confidence": 0.976
+    }
+   ]
+  }
+ }
+}

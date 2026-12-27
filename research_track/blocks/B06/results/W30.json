@@ -773,6 +773,58 @@
       ],
       "n": 120
      }
+    },
+    "Emma left the drink with the lamp.": {
+     "unknown": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     },
+     "right": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     },
+     "five tokens": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     }
+    },
+    "Emma left the drink and the lamp.": {
+     "unknown": {
+      "rate": 0.017,
+      "interval": [
+       0.005,
+       0.059
+      ],
+      "n": 120
+     },
+     "right": {
+      "rate": 0.017,
+      "interval": [
+       0.005,
+       0.059
+      ],
+      "n": 120
+     },
+     "five tokens": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     }
     }
    }
   },
@@ -1540,6 +1592,58 @@
       ],
       "n": 120
      }
+    },
+    "Emma left the drink with the lamp.": {
+     "unknown": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     },
+     "right": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     },
+     "five tokens": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     }
+    },
+    "Emma left the drink and the lamp.": {
+     "unknown": {
+      "rate": 0.042,
+      "interval": [
+       0.018,
+       0.094
+      ],
+      "n": 120
+     },
+     "right": {
+      "rate": 0.042,
+      "interval": [
+       0.018,
+       0.094
+      ],
+      "n": 120
+     },
+     "five tokens": {
+      "rate": 0.0,
+      "interval": [
+       -0.0,
+       0.031
+      ],
+      "n": 120
+     }
     }
    }
   }
@@ -1598,20 +1702,824 @@
    "tokens": 5,
    "where": "office",
    "confidence": 0.94
+  },
+  {
+   "sentence": "Emma left the drink with the lamp.",
+   "tokens": 8,
+   "where": "lamp",
+   "confidence": 0.972
+  },
+  {
+   "sentence": "Emma left the drink and the lamp.",
+   "tokens": 8,
+   "where": "lamp",
+   "confidence": 0.88
   }
  ],
- "probes": {
-  "learned on no ending, tested on no ending": {
-   "finds the place": 1.0,
-   "notices there is none": 1.0
-  },
-  "learned on no ending, tested on by accident": {
-   "finds the place": 0.392,
-   "notices there is none": 0.0
-  },
-  "learned on by accident, tested on by accident": {
-   "finds the place": 0.983,
-   "notices there is none": 1.0
+ "is it in the state": {
+  "sentences of each kind": 120,
+  "endings": {
+   "no ending": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.033,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.025,
+      "false alarms": 0.0,
+      "right order": 0.999,
+      "interval": [
+       0.996,
+       1.0
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.108,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.033,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    }
+   },
+   "again": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.733,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.525,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.977,
+      "interval": [
+       0.964,
+       0.988
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.903,
+      "interval": [
+       0.871,
+       0.934
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.998,
+      "interval": [
+       0.995,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.914,
+      "interval": [
+       0.883,
+       0.944
+      ]
+     }
+    }
+   },
+   "too": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.175,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.992,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.058,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.976,
+      "interval": [
+       0.962,
+       0.988
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.899,
+      "interval": [
+       0.862,
+       0.932
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.999,
+      "interval": [
+       0.996,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 1.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.918,
+      "interval": [
+       0.884,
+       0.948
+      ]
+     }
+    }
+   },
+   "today": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.058,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.158,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.025,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.974,
+      "interval": [
+       0.954,
+       0.989
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.2,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.847,
+      "interval": [
+       0.806,
+       0.885
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.996,
+      "interval": [
+       0.99,
+       0.999
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.208,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.888,
+      "interval": [
+       0.854,
+       0.923
+      ]
+     }
+    }
+   },
+   "on Monday": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.857,
+      "interval": [
+       0.82,
+       0.897
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.669,
+      "interval": [
+       0.618,
+       0.717
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.962,
+      "interval": [
+       0.942,
+       0.981
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.653,
+      "interval": [
+       0.603,
+       0.701
+      ]
+     }
+    }
+   },
+   "in the morning": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       0.999,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.997,
+      "interval": [
+       0.993,
+       0.999
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.754,
+      "interval": [
+       0.712,
+       0.797
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.601,
+      "interval": [
+       0.551,
+       0.648
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.903,
+      "interval": [
+       0.874,
+       0.932
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.594,
+      "interval": [
+       0.543,
+       0.644
+      ]
+     }
+    }
+   },
+   "in the rain": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.999,
+      "interval": [
+       0.998,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.997,
+      "interval": [
+       0.994,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.712,
+      "interval": [
+       0.668,
+       0.76
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.017,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       0.999,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.618,
+      "interval": [
+       0.569,
+       0.668
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.915,
+      "interval": [
+       0.888,
+       0.943
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.025,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.642,
+      "interval": [
+       0.591,
+       0.694
+      ]
+     }
+    }
+   },
+   "for her sister": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       0.999,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.596,
+      "interval": [
+       0.551,
+       0.644
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.55,
+      "interval": [
+       0.496,
+       0.606
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.88,
+      "interval": [
+       0.848,
+       0.913
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.008,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.681,
+      "interval": [
+       0.628,
+       0.732
+      ]
+     }
+    }
+   },
+   "by accident": {
+    "three tokens shorter": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.483,
+      "false alarms": 0.0,
+      "right order": 0.999,
+      "interval": [
+       0.996,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.996,
+      "interval": [
+       0.99,
+       1.0
+      ]
+     }
+    },
+    "equally long": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.66,
+      "interval": [
+       0.615,
+       0.705
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.6,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       0.998,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.625,
+      "interval": [
+       0.574,
+       0.673
+      ]
+     }
+    },
+    "equally long and new to every probe": {
+     "probe, the reader's kinds of sentence": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.855,
+      "interval": [
+       0.824,
+       0.888
+      ]
+     },
+     "probe, both lengths of each": {
+      "notices": 0.875,
+      "false alarms": 0.0,
+      "right order": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "the reader's own unknown": {
+      "notices": 0.0,
+      "false alarms": 0.0,
+      "right order": 0.639,
+      "interval": [
+       0.591,
+       0.686
+      ]
+     }
+    }
+   }
   }
  },
  "more varied training": {

@@ -54,3 +54,17 @@ def test_an_open_mask_lets_words_see_later_ones(model):
     everything = torch.ones(length, length, dtype=torch.bool)
     first, second = (model.run_block(0, model.embed(t), everything) for t in (tokens, changed))
     assert not torch.allclose(first[:, 1:-1], second[:, 1:-1], atol=1e-2)
+
+
+def test_a_mask_can_differ_between_heads(model):
+    resid = model.embed(model.encode(TEXTS))
+    length = resid.shape[1]
+    causal = torch.ones(length, length, dtype=torch.bool).tril()
+    per_head = causal.expand(1, model.heads, length, length).clone()
+    ordinary = model.run_block(0, resid)
+    torch.testing.assert_close(model.run_block(0, resid, per_head), ordinary)
+    per_head[:, 0] = True  # only the first head sees the future
+    first = model.run_block(0, resid, per_head)
+    everyone = model.run_block(0, resid, torch.ones(length, length, dtype=torch.bool))
+    assert not torch.allclose(first, ordinary)
+    assert not torch.allclose(first, everyone)

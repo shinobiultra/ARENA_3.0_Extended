@@ -1,0 +1,277 @@
+{
+ "sentences": 120,
+ "readers": {
+  "trained on one word order": {
+   "one place": {
+    "place first": {
+     "rate": 0.065,
+     "interval": [
+      0.038,
+      0.108
+     ],
+     "n": 200
+    },
+    "place last": {
+     "rate": 0.99,
+     "interval": [
+      0.964,
+      0.997
+     ],
+     "n": 200
+    }
+   },
+   "two places": {
+    "place first": {
+     "true": {
+      "rate": 0.017,
+      "interval": [
+       0.004,
+       0.033
+      ]
+     },
+     "other": {
+      "rate": 0.742,
+      "interval": [
+       0.692,
+       0.792
+      ]
+     },
+     "neither": {
+      "rate": 0.242,
+      "interval": [
+       0.192,
+       0.292
+      ]
+     },
+     "answers": 240,
+     "says most often instead": {
+      "word": "school",
+      "times": 29
+     }
+    },
+    "place last": {
+     "true": {
+      "rate": 0.775,
+      "interval": [
+       0.729,
+       0.821
+      ]
+     },
+     "other": {
+      "rate": 0.075,
+      "interval": [
+       0.046,
+       0.108
+      ]
+     },
+     "neither": {
+      "rate": 0.15,
+      "interval": [
+       0.108,
+       0.196
+      ]
+     },
+     "answers": 240,
+     "says most often instead": {
+      "word": "airport",
+      "times": 6
+     }
+    }
+   }
+  },
+  "trained on both word orders": {
+   "one place": {
+    "place first": {
+     "rate": 0.77,
+     "interval": [
+      0.707,
+      0.823
+     ],
+     "n": 200
+    },
+    "place last": {
+     "rate": 0.98,
+     "interval": [
+      0.95,
+      0.992
+     ],
+     "n": 200
+    }
+   },
+   "two places": {
+    "place first": {
+     "true": {
+      "rate": 0.158,
+      "interval": [
+       0.117,
+       0.2
+      ]
+     },
+     "other": {
+      "rate": 0.412,
+      "interval": [
+       0.363,
+       0.463
+      ]
+     },
+     "neither": {
+      "rate": 0.429,
+      "interval": [
+       0.354,
+       0.5
+      ]
+     },
+     "answers": 240,
+     "says most often instead": {
+      "word": "school",
+      "times": 27
+     }
+    },
+    "place last": {
+     "true": {
+      "rate": 0.512,
+      "interval": [
+       0.454,
+       0.571
+      ]
+     },
+     "other": {
+      "rate": 0.154,
+      "interval": [
+       0.112,
+       0.196
+      ]
+     },
+     "neither": {
+      "rate": 0.333,
+      "interval": [
+       0.267,
+       0.404
+      ]
+     },
+     "answers": 240,
+     "says most often instead": {
+      "word": "museum",
+      "times": 28
+     }
+    }
+   }
+  }
+ },
+ "examples": {
+  "trained on one word order": {
+   "In the office, Emma talked about the garden.": "garden",
+   "In the garden, Emma talked about the office.": "office"
+  },
+  "trained on both word orders": {
+   "In the office, Emma talked about the garden.": "office",
+   "In the garden, Emma talked about the office.": "office"
+  }
+ },
+ "probes": {
+  "from W29's sentences": {
+   "place first": {
+    "true": {
+     "rate": 0.004,
+     "interval": [
+      0.0,
+      0.013
+     ]
+    },
+    "other": {
+     "rate": 0.971,
+     "interval": [
+      0.95,
+      0.992
+     ]
+    },
+    "neither": {
+     "rate": 0.025,
+     "interval": [
+      0.008,
+      0.046
+     ]
+    },
+    "answers": 240,
+    "says most often instead": {
+     "word": "airport",
+     "times": 4
+    }
+   },
+   "place last": {
+    "true": {
+     "rate": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    },
+    "other": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "neither": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "answers": 240
+   }
+  },
+  "from sentences with two places": {
+   "place first": {
+    "true": {
+     "rate": 0.975,
+     "interval": [
+      0.954,
+      0.992
+     ]
+    },
+    "other": {
+     "rate": 0.025,
+     "interval": [
+      0.008,
+      0.046
+     ]
+    },
+    "neither": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "answers": 240
+   },
+   "place last": {
+    "true": {
+     "rate": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    },
+    "other": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "neither": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "answers": 240
+   }
+  }
+ }
+}

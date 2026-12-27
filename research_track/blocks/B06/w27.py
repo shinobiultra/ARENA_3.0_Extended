@@ -146,16 +146,18 @@ def experiment(
         mean = states.mean(0)
         relative = states - mean
         last = core.encode([sentence.format(name) for name in names])[:, -1]
+        embedded = model.transformer.wte.weight[last]
         *lensed, lensed_mean = mapped(run, words, torch.cat([relative, mean[None]]))
         lensed = kept[place] = torch.stack(lensed)
         scores = {
-            "word embedding": core.lens(model.transformer.wte.weight[last]),
+            "word embedding": core.lens(embedded - embedded.mean(0)),
             "logit lens": core.lens(relative),
             "same position": core.lens(mapped(alone, words, relative)),
             "J-lens": core.lens(lensed),
         }
         found = {name: push.places(score, capital) for name, score in scores.items()}
         plain = {
+            "word embedding": push.places(core.lens(embedded), capital),
             "logit lens": push.places(core.lens(states), capital),
             "J-lens": push.places(core.lens(lensed + lensed_mean), capital),
         }
@@ -264,9 +266,9 @@ def summary(result: dict) -> str:
     rows["J-lens, some other capital"] = [
         at["another country's capital, J-lens"] for at in places.values()
     ]
-    table("each state minus the average state", rows)
-    plain = "without subtracting the average"
-    table(plain, {n: [at[plain][n] for at in places.values()] for n in ("logit lens", "J-lens")})
+    table("each vector minus the average over the countries", rows)
+    plain, at_first = "without subtracting the average", next(iter(places.values()))
+    table(plain, {n: [at[plain][n] for at in places.values()] for n in at_first[plain]})
     own = "the country's own name"
     table(f"{own} instead", {label[n]: [at[own][n] for at in places.values()] for n in READERS})
 
@@ -353,8 +355,13 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
+    for texts, length in ((3, 4), (2, 7)):
+        check_with(function, texts, length)
+
+
+def check_with(function: Callable, texts: int, length: int) -> None:
     generator = torch.Generator().manual_seed(0)
-    texts, length, width = 3, 4, core.WIDTH
+    width = core.WIDTH
 
     def draw_numbers(*shape: int) -> Tensor:
         return torch.randn(shape, generator=generator, dtype=torch.float64)
@@ -403,8 +410,8 @@ def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
     for message, wrong in mistakes.items():
         assert not torch.allclose(answer.double(), wrong, atol=1e-6), message.strip()
     message = "This is not the summed response, averaged over the texts and the pushed positions."
-    # Wide enough for a small finite difference instead of an exact slope.
-    assert_close(answer, right, check_dtype=False, atol=1e-2, rtol=1e-2, msg=message)
+    # An exact slope is far closer than this, and so is a small finite difference.
+    assert_close(answer, right, check_dtype=False, atol=1e-3, rtol=1e-3, msg=message)
 
 
 BROKEN = """

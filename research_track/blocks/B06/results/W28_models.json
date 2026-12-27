@@ -1,0 +1,383 @@
+{
+ "GPT-2": {
+  "countries": 46,
+  "of": 46,
+  "depths": [
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ],
+  "nine depths": {
+   "logit lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 43.646,
+    "luck, 95th percentile": 56.522,
+    "luck, middle 95%": [
+     30.435,
+     58.696
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 88.987,
+    "like this many independent tries": 2.34
+   },
+   "J-lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 40.78,
+    "luck, 95th percentile": 52.174,
+    "luck, middle 95%": [
+     28.261,
+     56.522
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 88.987,
+    "like this many independent tries": 2.137
+   }
+  },
+  "every layer": {
+   "logit lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 43.646,
+    "luck, 95th percentile": 56.522,
+    "luck, middle 95%": [
+     30.435,
+     58.696
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 88.987,
+    "like this many independent tries": 2.34
+   }
+  },
+  "random matrices": {
+   "nine depths": {
+    "percent": 87.609,
+    "lowest and highest": [
+     82.609,
+     93.478
+    ]
+   },
+   "every layer": {
+    "percent": 87.609,
+    "lowest and highest": [
+     82.609,
+     93.478
+    ]
+   }
+  },
+  "each lens at its chosen depth": {
+   "all nine depths": {
+    "blocks run": {
+     "logit lens": [
+      10,
+      10
+     ],
+     "J-lens": [
+      10,
+      10
+     ]
+    },
+    "percent": {
+     "logit lens": 84.783,
+     "J-lens": 89.13
+    },
+    "median place": {
+     "logit lens": 4,
+     "J-lens": 4
+    },
+    "J-lens better": 18,
+    "logit lens better": 11,
+    "same place": 17,
+    "share of exchanges as large": 0.234
+   },
+   "the first seven depths": {
+    "blocks run": {
+     "logit lens": [
+      7,
+      6
+     ],
+     "J-lens": [
+      3,
+      4
+     ]
+    },
+    "percent": {
+     "logit lens": 2.174,
+     "J-lens": 32.609
+    },
+    "median place": {
+     "logit lens": 690,
+     "J-lens": 25
+    },
+    "J-lens better": 35,
+    "logit lens better": 11,
+    "same place": 0,
+    "share of exchanges as large": 0.0
+   }
+  }
+ },
+ "SmolLM2": {
+  "countries": 40,
+  "of": 46,
+  "depths": [
+   5,
+   8,
+   10,
+   12,
+   15,
+   18,
+   20,
+   22,
+   25
+  ],
+  "nine depths": {
+   "logit lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 75.128,
+    "luck, 95th percentile": 85.0,
+    "luck, middle 95%": [
+     60.0,
+     87.5
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 92.492,
+    "like this many independent tries": 4.837
+   },
+   "J-lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 54.185,
+    "luck, 95th percentile": 67.5,
+    "luck, middle 95%": [
+     39.938,
+     70.0
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 92.492,
+    "like this many independent tries": 2.713
+   }
+  },
+  "every layer": {
+   "logit lens": {
+    "layers": 21,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 83.068,
+    "luck, 95th percentile": 92.5,
+    "luck, middle 95%": [
+     70.0,
+     92.563
+    ],
+    "share of lucky scores as high": 0.002,
+    "independent tries would give": 99.762,
+    "like this many independent tries": 6.173
+   }
+  },
+  "random matrices": {
+   "nine depths": {
+    "percent": 92.5,
+    "lowest and highest": [
+     87.5,
+     97.5
+    ]
+   },
+   "every layer": {
+    "percent": 99.75,
+    "lowest and highest": [
+     97.5,
+     100.0
+    ]
+   }
+  },
+  "each lens at its chosen depth": {
+   "all nine depths": {
+    "blocks run": {
+     "logit lens": [
+      25,
+      25
+     ],
+     "J-lens": [
+      25,
+      25
+     ]
+    },
+    "percent": {
+     "logit lens": 57.5,
+     "J-lens": 85.0
+    },
+    "median place": {
+     "logit lens": 7,
+     "J-lens": 4
+    },
+    "J-lens better": 25,
+    "logit lens better": 12,
+    "same place": 3,
+    "share of exchanges as large": 0.011
+   },
+   "the first seven depths": {
+    "blocks run": {
+     "logit lens": [
+      5,
+      5
+     ],
+     "J-lens": [
+      10,
+      8
+     ]
+    },
+    "percent": {
+     "logit lens": 0.0,
+     "J-lens": 2.5
+    },
+    "median place": {
+     "logit lens": 20211,
+     "J-lens": 903
+    },
+    "J-lens better": 35,
+    "logit lens better": 5,
+    "same place": 0,
+    "share of exchanges as large": 0.0
+   }
+  }
+ },
+ "Qwen2.5": {
+  "countries": 45,
+  "of": 46,
+  "depths": [
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20
+  ],
+  "nine depths": {
+   "logit lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 97.778,
+    "luck, average": 66.729,
+    "luck, 95th percentile": 77.778,
+    "luck, middle 95%": [
+     53.333,
+     80.0
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 89.584,
+    "like this many independent tries": 4.379
+   },
+   "J-lens": {
+    "layers": 9,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 44.044,
+    "luck, 95th percentile": 55.667,
+    "luck, middle 95%": [
+     31.111,
+     60.0
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 89.584,
+    "like this many independent tries": 2.31
+   }
+  },
+  "every layer": {
+   "logit lens": {
+    "layers": 17,
+    "top": 10,
+    "score": 100.0,
+    "luck, average": 74.107,
+    "luck, 95th percentile": 84.444,
+    "luck, middle 95%": [
+     62.222,
+     86.667
+    ],
+    "share of lucky scores as high": 0.0,
+    "independent tries would give": 98.605,
+    "like this many independent tries": 5.376
+   }
+  },
+  "random matrices": {
+   "nine depths": {
+    "percent": 91.556,
+    "lowest and highest": [
+     86.667,
+     95.556
+    ]
+   },
+   "every layer": {
+    "percent": 97.556,
+    "lowest and highest": [
+     91.111,
+     100.0
+    ]
+   }
+  },
+  "each lens at its chosen depth": {
+   "all nine depths": {
+    "blocks run": {
+     "logit lens": [
+      18,
+      18
+     ],
+     "J-lens": [
+      18,
+      18
+     ]
+    },
+    "percent": {
+     "logit lens": 15.556,
+     "J-lens": 22.222
+    },
+    "median place": {
+     "logit lens": 482,
+     "J-lens": 48
+    },
+    "J-lens better": 31,
+    "logit lens better": 13,
+    "same place": 1,
+    "share of exchanges as large": 0.0
+   },
+   "the first seven depths": {
+    "blocks run": {
+     "logit lens": [
+      4,
+      4
+     ],
+     "J-lens": [
+      6,
+      14
+     ]
+    },
+    "percent": {
+     "logit lens": 0.0,
+     "J-lens": 4.444
+    },
+    "median place": {
+     "logit lens": 85570,
+     "J-lens": 542
+    },
+    "J-lens better": 44,
+    "logit lens better": 1,
+    "same place": 0,
+    "share of exchanges as large": 0.0
+   }
+  }
+ }
+}

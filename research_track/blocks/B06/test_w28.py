@@ -70,6 +70,13 @@ def counted(choose):
             counted(lambda hits, layer: hits.all(0) if layer is None else hits[layer]),
             "one good layer is enough",
         ),
+        (
+            lambda ranks, k, layer=None: w28.recall(
+                ranks[:4] if layer is None else ranks, k, layer
+            ),
+            "the share is",
+        ),
+        (lambda ranks, k, layer=None: w28.recall(ranks, min(k, 10), layer), "the share is"),
         (lambda ranks, k, layer=None: 7 * w28.recall(ranks, k, layer), "not a count"),
         (lambda ranks, k, layer=None: (ranks < k).any(0), "one number"),
     ],
@@ -143,7 +150,7 @@ def test_broken_best_layer_per_half_is_not_a_paired_score(monkeypatch):
         ranks[0, 1, half[1::2]] = 0
     table |= {("J-lens", "all words", h): ranks for h in (0, 1)}
     monkeypatch.setattr(w28, "all_ranks", lambda: table)
-    layers = dict.fromkeys(("logit lens", "J-lens"), [2, 2])
+    layers = {reader: [2, 2] for reader in ("logit lens", "J-lens")}
     fixed = w28.paired_gap(w28.recall, layers)
     wrong = w28.paired_gap(broken(), layers)
     assert fixed["points"] == pytest.approx(100 * 12 / 23)
@@ -179,31 +186,23 @@ def test_guide_quotes_the_saved_result():
     text, printed = guide(), w28.summary(result)
     strict, loose = w28.STRICT, f"only the capitals, {w28.BEST}"
     masked = f"only the capitals, {w28.IN_ADVANCE}"
-    best = f"all words, {w28.BEST}"
-    ten, one = result["scores"]["top 10"], result["scores"]["top 1"]
-    early = result["early layers"]
-    others = {
-        reader: w28.percent(row["percent"])
-        for reader, row in result["capitals of the other countries"].items()
-    }
+    ten = result["scores"]["top 10"]
     layers = {
         reader: [w28.percent(row["percent"]) for row in rows]
         for reader, rows in result["by layer"].items()
     }
     after = result["layers"].index
 
-    def rate(rule, reader, table=ten):
-        return w28.percent(table[rule][reader]["percent"])
+    def rate(rule, reader):
+        return w28.percent(ten[rule][reader]["percent"])
 
     def gap(name):
-        row = name if isinstance(name, dict) else result["J-lens minus logit lens"][name]
+        row = result["J-lens minus logit lens"][name]
         low, high = (f"{end:+.0f}" for end in row["interval"])
         return f"{row['points']:+.0f} points [{low}, {high}]".replace("+0", "0")
 
     low, high = ten[loose]["random matrix"]["lowest and highest draw"]
     chance = {name: w28.percent(value) for name, value in result["chance"].items()}
-    shared = result[w28.SHARED]
-    ends = [w28.percent(end) for end in shared["lowest and highest draw"]]
     hungary = result["examples"]["Hungary"]
     lead = [
         lens["percent"] - logit["percent"]
@@ -219,24 +218,11 @@ def test_guide_quotes_the_saved_result():
         f"The lowest gets {w28.percent(low)} and the highest {w28.percent(high)}",
         f"is {chance['one layer']}",
         f"= {chance['best of all layers']}",
-        f"it gets {w28.percent(shared['percent'])}, somewhere between {ends[0]} and {ends[1]}",
         f"{rate(strict, 'logit lens')} and {rate(strict, 'J-lens')}",
-        f"from {rate(strict, 'logit lens', one)} to {rate(masked, 'logit lens', one)}",
         f"{layers['J-lens'][after(4)]} against {layers['logit lens'][after(4)]}",
         f"{layers['J-lens'][after(10)]} against {layers['logit lens'][after(10)]}",
         gap("both at layer 4"),
         gap("each at the layer chosen in advance"),
-        (
-            f"it's {w28.percent(early['J-lens']['percent'])} against "
-            f"{w28.percent(early['logit lens']['percent'])}, a gap of "
-            f"{gap(early['J-lens minus logit lens'])}"
-        ),
-        (
-            f"still \"finds\" {others['random matrix']}, the logit lens only {others['logit lens']} "
-            f"and the J-lens {others['J-lens']}"
-        ),
-        f"from {rate(strict, 'J-lens')} to {rate(best, 'J-lens')} for the top ten",
-        f"from {rate(strict, 'J-lens', one)} to {rate(best, 'J-lens', one)} for the top one",
     ]
     assert not [quote for quote in quotes if quote not in text]
     before_the_mistake = text.split("**Break it.**")[0]

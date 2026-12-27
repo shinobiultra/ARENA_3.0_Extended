@@ -2,7 +2,7 @@
 
 The reader now trains on sentences that leave something out. We choose a confidence threshold on
 one set of sentences, freeze it, and count wrong answers on sentences with other endings. Then we
-ask which cue the reader used, next to a rule that only counts tokens.
+ask which cue the reader used, and whether the state holds a better one.
 """
 
 from __future__ import annotations
@@ -30,12 +30,30 @@ CALIBRATED = ("", " again", " too", " today")
 NEW = (" on Monday", " in the morning", " in the rain", " for her sister", " by accident")
 VARIED = (" again", " on Monday", " last week", " for a friend")
 # Every training sentence without a place has five tokens and ends with the thing.
-# The first two groups here have five tokens too. The last one ends with the thing but is longer.
+# The first two groups here have five tokens too. The others end with a thing but are longer.
 OTHERS = {
     "Emma visited the office.": (" {person} visited the {place}.",),
     "Emma fell by accident.": (" {person} fell by accident.", " {person} won by accident."),
     "Emma never really left the drink.": (" {person} never really {verb} the {thing}.",),
+    "Emma left the drink with the lamp.": (" {person} {verb} the {thing} with the {second}.",),
+    "Emma left the drink and the lamp.": (" {person} {verb} the {thing} and the {second}.",),
 }
+# Does the state show that no place is named? The first two are the sentences the reader knows: the
+# one with a place is always three tokens longer. The other two turn that around. The second probe
+# learns from all four. No probe learns from the last kind of sentence, which is as long as FULL.
+SHORT_WITHOUT, LONG_WITH = vr.NO_PLACE, vr.FULL
+LONG_WITHOUT, SHORT_WITH = (
+    OTHERS["Emma left the drink with the lamp."][0],
+    OTHERS["Emma visited the office."][0],
+)
+SHORTER, EQUAL = "three tokens shorter", "equally long and new to every probe"
+OPPONENTS = {
+    SHORTER: SHORT_WITHOUT,
+    "equally long": LONG_WITHOUT,
+    EQUAL: OTHERS["Emma left the drink and the lamp."][0],
+}
+PLAIN_PROBE, FAIR_PROBE = "probe, the reader's kinds of sentence", "probe, both lengths of each"
+READER = "the reader's own unknown"
 
 
 def choose_threshold(confidence: Tensor, correct: Tensor, answered: Tensor, risk: float) -> float:
@@ -191,7 +209,7 @@ class Study:
 
     def __init__(self, choose_threshold: Choose, seed: int, endings: tuple[str, ...] = ()) -> None:
         self.reader = trained(seed, endings)
-        self.prompts = vr.Prompts(list(vr.QUESTIONS.values()))
+        self.prompts = vr.Prompts([vr.QUESTIONS["place"]])
         self.chosen_on = {
             ending: self.panel(*sentences(ending, "choose", CHOSEN_ON)) for ending in CALIBRATED
         }
@@ -203,7 +221,7 @@ class Study:
 
     def panel(self, texts: list[str], truth: list[str]) -> Panel:
         said, confidence = self.reader.answer(self.prompts, vr.collect(texts))
-        return Panel(texts, truth, said[WHERE], confidence[WHERE])
+        return Panel(texts, truth, said[0], confidence[0])
 
     def result(self) -> dict:
         known = [self.endings[ending] for ending in CALIBRATED]
@@ -231,7 +249,7 @@ class Study:
                 for extra in NEW
             }
         }
-        facts = vr.draw_facts(TESTED // 2, seed=11, part="test")
+        facts = with_second_thing(vr.draw_facts(TESTED // 2, seed=11, part="test"), seed=12)
         everyone = [{"person": person} for person in vr.PEOPLE]
         for example, templates in OTHERS.items():
             named = "{place}" in templates[0]
@@ -260,6 +278,8 @@ class Study:
             " Emma left the drink in the office by accident.",
             " By accident, Emma left the drink in the office.",
             " Emma visited the office.",
+            " Emma left the drink with the lamp.",
+            " Emma left the drink and the lamp.",
         ]
         tokenizer, _ = core.load()
         panel = self.panel(texts, [vr.UNKNOWN] * len(texts))
@@ -275,21 +295,91 @@ class Study:
         ]
 
 
-def probes() -> dict:
-    """Linear probes that may also say "unknown". Is a missing place visible in the vector?"""
-    found = {}
-    for learned, tested in (("", ""), ("", " by accident"), (" by accident", " by accident")):
-        texts, truth = sentences(learned, "train", count=800)
-        predict = vr.fit_probe(vr.collect(texts), truth)
-        texts, truth = sentences(tested, "test")
-        said = predict(vr.collect(texts))
-        half = len(said) // 2
-        name = f"learned on {learned.strip() or 'no ending'}, tested on {tested.strip() or 'no ending'}"
-        found[name] = {
-            "finds the place": sum(a == b for a, b in zip(said[:half], truth, strict=False)) / half,
-            "notices there is none": sum(word == vr.UNKNOWN for word in said[half:]) / half,
-        }
+def with_second_thing(facts: list[vr.Facts], seed: int) -> list[vr.Facts]:
+    rng = random.Random(seed)
+    return [
+        {**fact, "second": rng.choice([word for word in vr.THINGS if word != fact["thing"]])}
+        for fact in facts
+    ]
+
+
+def score_by_probe(without: Tensor, named: Tensor) -> Callable[[Tensor], Tensor]:
+    """Ridge regression to 1 for the states without a place and 0 for those with one."""
+    states = torch.cat([without, named])
+    target = torch.cat([torch.ones(len(without)), torch.zeros(len(named))])
+    mean, middle = states.mean(0), target.mean()
+    centered = states - mean
+    gram = centered @ centered.T
+    ridge = 0.3 * gram.diagonal().mean() * torch.eye(len(gram))
+    weights = centered.T @ torch.linalg.solve(gram + ridge, target - middle)
+    return lambda donors: (donors - mean) @ weights + middle
+
+
+def ranked_right(without: Tensor, named: Tensor) -> Tensor:
+    """Pair every sentence without a place with every sentence that has one: `[without, named]`.
+
+    1 where the one without gets the higher score, and 0.5 for a tie. The average is the share of
+    pairs in the right order. A coin flip gets 50%.
+    """
+    return (without[:, None] > named).float() + 0.5 * (without[:, None] == named).float()
+
+
+def place_in_state(reader: vr.Reader, learned: int = 150, tested: int = 120) -> dict:
+    """Is the missing place visible in the state, or only the length of the sentence?
+
+    Three scores for "no place is named": two linear probes and the reader's own probability of
+    *unknown*. For each ending, we compare sentences with a place to three kinds without one.
+    """
+    known = with_second_thing(vr.draw_facts(learned, seed=21), seed=21)
+    asked = with_second_thing(vr.draw_facts(tested, seed=22, part="test"), seed=22)
+    half = learned // 2
+
+    def states(template: str, facts: list[vr.Facts], ending: str = "") -> Tensor:
+        return vr.collect(vr.write(template, facts, ending))
+
+    both = [
+        torch.cat([states(short, known[:half]), states(long, known[half:])])
+        for short, long in ((SHORT_WITHOUT, LONG_WITHOUT), (SHORT_WITH, LONG_WITH))
+    ]
+    prompts = vr.Prompts([vr.QUESTIONS["place"]])
+    unknown = vr.core.token(f" {vr.UNKNOWN}")
+
+    @torch.no_grad()
+    def own(donors: Tensor) -> tuple[Tensor, Tensor]:
+        chances = reader.scores(prompts, donors)[0].softmax(-1)
+        return chances[:, unknown], chances.argmax(-1) == unknown
+
+    def at_half(score: Callable[[Tensor], Tensor]) -> Callable[[Tensor], tuple[Tensor, Tensor]]:
+        return lambda donors: (score(donors), score(donors) > 0.5)
+
+    plain = score_by_probe(states(SHORT_WITHOUT, known), states(LONG_WITH, known))
+    scorers = {PLAIN_PROBE: at_half(plain), FAIR_PROBE: at_half(score_by_probe(*both)), READER: own}
+    found: dict = {"sentences of each kind": tested, "endings": {}}
+    for ending in (*CALIBRATED, *NEW):
+        row = found["endings"][ending.strip() or "no ending"] = {}
+        for opponent, template in OPPONENTS.items():
+            row[opponent] = {}
+            for name, score in scorers.items():
+                (without, noticed), (named, false_alarm) = (
+                    score(states(one, asked, ending)) for one in (template, LONG_WITH)
+                )
+                right = ranked_right(without, named).cpu()
+                row[opponent][name] = {
+                    "notices": noticed.float().mean().item(),
+                    "false alarms": false_alarm.float().mean().item(),
+                    "right order": right.mean().item(),
+                    "interval": pairs_interval(right),
+                }
     return found
+
+
+def pairs_interval(right: Tensor, draws: int = 1000) -> list[float]:
+    """Resample the facts behind the sentences. Row i and column i share theirs."""
+    with torch.device("cpu"):
+        generator = torch.Generator().manual_seed(0)
+        picks = torch.randint(len(right), (draws, len(right)), generator=generator)
+        rates = torch.stack([right[pick][:, pick].mean() for pick in picks])
+        return rates.quantile(torch.tensor([0.025, 0.975])).tolist()
 
 
 def token_count_in_training() -> dict:
@@ -313,7 +403,7 @@ def experiment(
         "examples": studies[0].examples(),
     }
     if follow_up:
-        result["probes"] = probes()
+        result["is it in the state"] = place_in_state(studies[0].reader)
         result["more varied training"] = Study(choose_threshold, seeds[0], VARIED).result()
     return result
 
@@ -383,13 +473,23 @@ def summary(result: dict) -> str:
         '"No place if five tokens" is right for '
         f"{round(counted['rate'] * counted['n']):,} of {counted['n']:,} training sentences"
     )
-    if "probes" in result:
-        lines += ["", f"{'Linear probe':<52}{'finds the place':>17}{'notices there is none':>24}"]
-        for name, row in result["probes"].items():
-            lines.append(
-                f"  {name:<50}" + f"{percent(row['finds the place']):>17}"
-                f"{percent(row['notices there is none']):>24}"
-            )
+    if "is it in the state" in result:
+        test = result["is it in the state"]
+        for opponent in OPPONENTS:
+            lines += [
+                "",
+                f"{test['sentences of each kind']} sentences without a place, {opponent}, against as many with one",
+                f"  {'':<18}"
+                + "".join(f"{name:>42}" for name in (PLAIN_PROBE, FAIR_PROBE, READER)),
+                f"  {'':<18}" + f"{'notices it':>18}{'right order':>24}" * 3,
+            ]
+            for ending, kinds in test["endings"].items():
+                text = f"  {ending:<18}"
+                for one in kinds[opponent].values():
+                    low, high = map(percent, one["interval"])
+                    order = f"{percent(one['right order'])} [{low}, {high}]"
+                    text += f"{percent(one['notices']):>18}{order:>24}"
+                lines.append(text)
     lines += [
         "",
         f"{'Sentence behind the vector, reader 1':<52}{'tokens':>6}  {'where':<12}confidence",
@@ -455,6 +555,27 @@ def draw(result: dict) -> Figure:
         core.style(axis)
     left.tick_params(axis="y", colors=core.INK, pad=10)
     return core.titled(figure, 'Where did it happen? How often the reader says "unknown"')
+
+
+def try_calibration(
+    chosen_on: Sequence[str], tested_on: str = " by accident", seed: int = 0
+) -> None:
+    """Choose the threshold on endings of your own, then count the wrong answers on another."""
+    reader = trained(seed, ())
+    prompts = vr.Prompts([vr.QUESTIONS["place"]])
+
+    def ask(ending: str, part: str, count: int) -> Panel:
+        texts, truth = sentences(ending, part, count)
+        said, confidence = reader.answer(prompts, vr.collect(texts))
+        return Panel(texts, truth, said[0], confidence[0])
+
+    seen = pool([ask(ending, "choose", CHOSEN_ON) for ending in chosen_on])
+    threshold = choose_threshold(seen.confidence, seen.correct, seen.answered, RISK)
+    tested = ask(tested_on, "test", TESTED)
+    given = tested.answered & (tested.confidence >= threshold)
+    wrong = int((given & ~tested.correct).sum())
+    print(f"Threshold {threshold:.3f}, chosen on {', '.join(map(repr, chosen_on))}")
+    print(f"Sentences that end in {tested_on!r}: {wrong} of {int(given.sum())} answers are wrong")
 
 
 def check(function: Choose) -> None:
