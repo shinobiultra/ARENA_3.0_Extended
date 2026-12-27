@@ -135,6 +135,14 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
     assert len(at.expander) == text.count("<details>")
     if guide in {"scenes", "vision"}:
         assert "scene-0.png" not in rendered and (at.get("image") or at.get("imgs"))
+    if guide == "exam":
+        assert "?week=W02&guide=math&focus=m02" in rendered
+        assert "?week=W02&guide=studio&focus=bootstrap" in rendered
+    if guide == "forecasts":
+        assert "?week=W02&guide=labs" in rendered
+        assert len(at.expander) == 2
+        assert ".3480" in at.expander[0].markdown[0].value
+        assert "118/128" in "\n".join(section.value for section in at.expander[1].markdown)
     if guide == "labs":
         assert [getattr(b, "label", None) for b in at.get("download_button")] == [
             "Download exercises",

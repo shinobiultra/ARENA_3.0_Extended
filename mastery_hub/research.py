@@ -221,9 +221,7 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
             if key in PRACTICUMS and parts.fragment.upper() in cases(key):
                 params.update(week=parts.fragment.upper(), focus=parts.fragment.lower())
                 return "?" + urlencode(params)
-            if parts.fragment and (
-                key == "studio" or (key == "math" and document.name == "math_studio.md")
-            ):
+            if parts.fragment and key in {"studio", "math"}:
                 # The Streamlit guide mounts after page load. Select the chapter on the server.
                 params["focus"] = parts.fragment
                 return "?" + urlencode(params)
@@ -583,7 +581,8 @@ def extras(course: Course, week: str) -> None:
         st.markdown(
             "**Whiteboard.** "
             + " · ".join(
-                f"[{course.targets[c]['title']}](?week={week}&guide=math#{c.lower()})" for c in math
+                f"[{course.targets[c]['title']}](?week={week}&guide=math&focus={c.lower()})"
+                for c in math
             )
         )
     ideas = course.weeks[week].get("ideas", [])
