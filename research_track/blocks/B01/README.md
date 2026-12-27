@@ -173,7 +173,7 @@ python -m research_track.blocks.B01.w01b
 
 In GPT-2, it's the second. In the 153 sentences that keep their answer, the scores still move 21% of the way if we ask for the hour, and 2% if we ask for the other fact.
 
-**Why only 2%?** There, even typing *two* moves these scores only 8% of the way (the dotted line), and the swap does a quarter of that. So the question decides how much the hours' scores react, not whether GPT-2 still reads *nine*.
+**Why only 2%?** There, even typing *two* moves these scores only 8% of the way (the dotted line). The swap does a quarter of that, about the same share as when we ask for the hour. So GPT-2 seems to read *nine* whatever we ask, and the question decides how much the hours' scores react.
 
 In SmolLM2, it's mostly the second. But in the clock and sky sentences, over half of the movement comes whatever we ask.
 
