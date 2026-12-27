@@ -71,6 +71,11 @@ GUIDES = {
 GUIDE_KEYS = {path: name for name, path in GUIDES.items()}
 IDEAS = {"I": "ideas", "Q": "thesis", "T": "thesis", "V": "reviews", "E": "experiments"}
 DETAILS = re.compile(r"<details>\s*<summary>(.*?)</summary>(.*?)</details>", re.DOTALL)
+# Match code first so that calls like blocks[0](states) stay intact in a guide.
+MARKDOWN_REF = re.compile(
+    r"(?P<ticks>`+|~{3,})(?s:.*?)(?P=ticks)"
+    r"|(?P<image>!)?\[(?P<label>[^\]\n]*)\]\((?P<url>[^)]+)\)"
+)
 LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
 CHECKPOINTS = {
     "W27": "jpp",
@@ -347,7 +352,9 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         st.caption("MIT 6.S094 remains a reference alongside the Stanford forecast exercise.")
 
     def replace(match: re.Match[str]) -> str:
-        label, original = match.groups()
+        if match["ticks"] or match["image"]:
+            return match[0]
+        label, original = match["label"], match["url"]
         target = resolve_link(original, doc, week)
         if target:
             return f"[{label}]({target})"
@@ -356,13 +363,15 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     def markdown(chunk: str) -> None:
         if name in {"block", "exercise"}:
             # Keep each figure beside the forecast it tests. Never load a remote image.
-            for figure in re.finditer(r"!\[([^\]\n]*)\]\(([^)]+)\)", chunk):
+            for figure in MARKDOWN_REF.finditer(chunk):
+                if not figure["image"]:
+                    continue
                 if opening := chunk[: figure.start()].strip():
-                    st.markdown(re.sub(r"\[([^\]\n]+)\]\(([^)]+)\)", replace, opening))
-                if img := block_image(doc, figure[2]):
-                    st.image(str(img), caption=figure[1])
+                    st.markdown(MARKDOWN_REF.sub(replace, opening))
+                if img := block_image(doc, figure["url"]):
+                    st.image(str(img), caption=figure["label"])
                 else:
-                    st.caption(figure[1])
+                    st.caption(figure["label"])
                 markdown(chunk[figure.end() :])
                 return
         if name in ("vision", "scenes") and "scene-0.png" in chunk:
@@ -377,7 +386,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
                     width=240,
                 )
                 chunk = chunk[scene_table.end() :]
-        chunk = re.sub(r"(?<!!)\[([^\]\n]+)\]\(([^)]+)\)", replace, chunk)
+        chunk = MARKDOWN_REF.sub(replace, chunk)
         anchor = r'<a id="[a-z][a-z0-9-]{0,62}"></a>'
         for part in re.split(f"({anchor})", chunk):
             if re.fullmatch(anchor, part):

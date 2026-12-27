@@ -295,6 +295,25 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     ]
 
 
+def test_block_links_leave_python_calls_and_literal_markdown_intact(tmp_path, monkeypatch):
+    folder = tmp_path / "blocks" / "B09"
+    folder.mkdir(parents=True)
+    call = "fourth = loop.blocks[0](w41.as_on_arrival(states, cards))"
+    snippet = f'```python\n{call}\nprint("![plot](plot.png)")\n```'
+    note = "[Note](../../guides/note.md)"
+    (folder / "README.md").write_text(
+        f"## W41 · Example\n\n{note}\n\n{snippet}\n\n![Plot](plot.png)\n\n"
+        f"Try `{call}` and `{note}`, then read the {note}."
+    )
+    (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
+    monkeypatch.setattr(research, "ROOT", tmp_path)
+    reader = app(week="W41", guide="block")
+    text = body(reader)
+    assert snippet in text and f"`{call}`" in text and f"`{note}`" in text
+    assert text.count("[Note](?week=W41&guide=note)") == 2
+    assert len(reader.get("image") or reader.get("imgs")) == 1
+
+
 def test_review_examples_have_a_question_and_a_collapsed_check():
     course = load()
     for code, example in course.review_examples.items():
