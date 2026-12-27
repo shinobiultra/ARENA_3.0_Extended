@@ -359,6 +359,27 @@ def messages_without_activations(evidence):
     return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. " * 4 + "\n".join(s for s, _ in evidence)}]
 
 
+def messages_with_raw_rows(brief, history):
+    """Wrong: Python dictionaries instead of `format_record`, with the agent's old replies in them."""
+    chat = lesson["build_agent_messages"](brief, [])
+    rows = "\n".join(f"{i + 1}. {row}" for i, row in enumerate(history)) or "No experiments yet."
+    return [chat[0], {"role": "user", "content": f"{brief}\n\nExperiments so far:\n{rows}\n\n{lesson['NEXT_REQUEST']}"}]
+
+
+def messages_without_the_role(brief, history):
+    return [{"role": "system", "content": ""}, lesson["build_agent_messages"](brief, history)[1]]
+
+
+def messages_with_two_lists(evidence):
+    """Wrong: the sentences first and all the numbers after them."""
+    sentences, activations = zip(*evidence)
+    return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. " * 4 + "\n".join([*sentences, *[f"{a:.1f}" for a in activations]])}]
+
+
+def messages_with_whole_numbers(evidence):
+    return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. " * 4 + "\n".join(f"{s} -> {a:.0f}" for s, a in evidence)}]
+
+
 def views_from_the_diagonal(grid):
     """Wrong: excerpt k is not always in column k, and a grid can have fewer columns than excerpts."""
     return np.diag(grid.acts[: grid.n_excerpt_contexts]), *lesson["one_edit_views"](grid)[1:]
@@ -504,6 +525,10 @@ WRONG = [
     ("parse_action", parse_with_set_lookup),
     ("build_agent_messages", messages_hiding_rejections),
     ("build_agent_messages", messages_without_history),
+    ("build_agent_messages", messages_with_raw_rows),
+    ("build_agent_messages", messages_without_the_role),
+    ("explanation_messages", messages_with_two_lists),
+    ("explanation_messages", messages_with_whole_numbers),
     ("run_llm_agents", agents_retrying_for_free),
     ("run_llm_agents", agents_sharing_one_history),
     ("run_llm_agents", agents_dropping_tool_metadata),
@@ -533,6 +558,106 @@ WRONG = [
 def test_wrong_variant_fails_the_lesson_test(name, wrong):
     with pytest.raises((AssertionError, TypeError, IndexError)):
         getattr(lesson_tests, "test_" + name)(wrong)
+
+
+def views_one_excerpt_at_a_time(grid):
+    n = len(grid.acts[0])
+    places = [(cell // n, cell % n) for cell in grid.excerpt_cells]
+    own, word, context = zip(*[(grid.acts[r][c], grid.acts[grid.n_excerpt_contexts][c], grid.acts[r][grid.n_excerpt_words]) for r, c in places])
+    return np.array(own), np.array(word), np.array(context)
+
+
+def weights_by_softmax(predictions, observed, sigma):
+    errors = t.zeros(len(predictions), dtype=t.float64)
+    for probe, activation in observed.items():
+        errors += t.tensor(predictions[:, probe] - activation) ** 2
+    return (-errors / (2 * sigma**2)).softmax(0).numpy()
+
+
+def probe_by_a_loop(predictions, weights, observed):
+    best, best_score = None, 1e-9
+    for probe, score in enumerate(lesson["probe_disagreement"](predictions, weights)):
+        if probe not in observed and score > best_score + (1e-9 if best is not None else 0):
+            best, best_score = probe, score
+    return best
+
+
+def edits_as_outer_products(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
+    first = lambda k, n: (np.arange(n) < k).astype(float)  # noqa: E731
+    words = [first(k, n_words) for k in (1, n_excerpt_words, n_words)]
+    contexts = [first(k, n_contexts) for k in (1, n_excerpt_contexts, n_contexts)]
+    return np.stack([np.outer(c, w).ravel() for w in words for c in contexts])
+
+
+def parse_from_the_end(reply):
+    for line in reversed(reply.split("\n")):
+        if line.strip()[:1] == "{":
+            action = json.loads(line)
+            if action.get("tool") != "activation" or any(type(value) is not str for value in action.values()):
+                raise ValueError("bad arguments")
+            return action
+    raise ValueError("no call")
+
+
+def messages_by_appending(brief, history):
+    lines = [brief, "", "Experiments so far:"]
+    for i, row in enumerate(history, 1):
+        lines.append(f"({i}) " + lesson["format_record"](row))
+    if not history:
+        lines.append("No experiments yet.")
+    return [dict(role="system", content=lesson["AGENT_SYSTEM"]), dict(role="user", content="\n".join([*lines, "", lesson["NEXT_REQUEST"]]))]
+
+
+def agents_by_index(propose, briefs, tools, budget):
+    histories = [list() for _ in range(len(briefs))]
+    for _ in range(budget):
+        replies = list(propose([lesson["build_agent_messages"](briefs[u], histories[u]) for u in range(len(briefs))]))
+        for u, reply in enumerate(replies):
+            row = {"reply": reply}
+            try:
+                row |= tools[u](lesson["parse_action"](reply))
+            except ValueError as problem:
+                row["error"] = str(problem)
+            histories[u] = histories[u] + [row]
+    return histories
+
+
+def error_one_sentence_at_a_time(predictions, fired, calls, test_predictions, test_fired, sigma):
+    observed = {cell: fired[cell] for cell in calls} | {0: 1.0}
+    weights = lesson["hypothesis_weights"](predictions, observed, sigma)
+    return sum((sum(w * p for w, p in zip(weights, column)) - y) ** 2 for column, y in zip(test_predictions.T, test_fired)) / len(test_fired)
+
+
+def blind_by_broadcasting(probe, test):
+    def rows(items, known, k):
+        return np.array([[x == known[0] for x in items], [x in set(known[:k]) for x in items], [True] * len(items)], dtype=float)
+
+    words, contexts = rows(test.words, probe.words, probe.n_excerpt_words), rows(test.contexts, probe.contexts, probe.n_excerpt_contexts)
+    return np.einsum("aw,bc->abcw", words, contexts).reshape(9, -1)
+
+
+def explanation_without_examples(evidence):
+    table = "\n".join(f"{activation:.1f} | {sentence}" for sentence, activation in evidence)
+    return [dict(role="user", content="A feature of a language model fired this strongly (0 = not at all, 10 = most) on the last word of each text. Name what it responds to, in one phrase.\n" + table)]
+
+
+ANOTHER_WAY = {
+    "one_edit_views": views_one_excerpt_at_a_time,
+    "hypothesis_weights": weights_by_softmax,
+    "choose_probe": probe_by_a_loop,
+    "edit_predictions": edits_as_outer_products,
+    "parse_action": parse_from_the_end,
+    "build_agent_messages": messages_by_appending,
+    "run_llm_agents": agents_by_index,
+    "held_out_error": error_one_sentence_at_a_time,
+    "blind_predictions": blind_by_broadcasting,
+    "explanation_messages": explanation_without_examples,
+}
+
+
+@pytest.mark.parametrize("name", ANOTHER_WAY)
+def test_a_correct_solution_written_another_way_passes(name):
+    getattr(lesson_tests, "test_" + name)(ANOTHER_WAY[name])
 
 
 def test_the_repair_with_no_mistake_passes():

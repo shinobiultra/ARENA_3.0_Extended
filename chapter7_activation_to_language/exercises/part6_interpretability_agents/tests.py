@@ -140,9 +140,13 @@ def test_build_agent_messages(build_agent_messages):
     ]
     messages = build_agent_messages("BRIEF-XYZ", rows)
     assert [m["role"] for m in messages] == ["system", "user"]
+    assert "interpretability agent" in messages[0]["content"], "the system message is `AGENT_SYSTEM`"
     user = messages[1]["content"]
     assert "3.5" in user and "first probe" in user, "the agent must see what it ran and what came back"
     assert "not valid JSON" in user, "rejected calls belong in the prompt too"
+    first, second = [next(line for line in user.splitlines() if text in line) for text in ("first probe", "not valid JSON")]
+    assert first != second and "1" in first.split("{")[0] and "2" in second.split("rejected")[0], "every row has its own numbered line"
+    assert "-> activation 3.5 on token ' cat'" in first and "rejected (not valid JSON)" in second, "print the rows with `format_record`"
     assert user.index("BRIEF-XYZ") < user.index("first probe") < user.index("not valid JSON") < user.index("Choose the next experiment")
     assert "No experiments yet" not in user and "No experiments yet" in build_agent_messages("BRIEF-XYZ", [])[1]["content"]
     print("All tests in `test_build_agent_messages` passed!")
