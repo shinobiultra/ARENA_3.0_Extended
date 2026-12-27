@@ -4,6 +4,7 @@ import functools
 import inspect
 import re
 from textwrap import dedent
+from types import SimpleNamespace
 
 import pytest
 
@@ -108,7 +109,37 @@ def test_check_accepts_correct_answers(answer):
         (without_the_first, "Not yet: you counted"),
         (trusts_the_country, "Not yet: you counted"),
         (changed(" or fact.answer == new_answer", ""), "already 'Oz'"),
+        (
+            changed("fact.answer == new_answer", "fact.answer == new_answer == new"),
+            "already 'Pyrus'",
+        ),
         (changed("new != fact.answer", "new == new_answer"), "but isn't 'Oz'"),
+        (
+            changed(
+                "new != fact.answer",
+                "new == new_answer if group == 'same country' else new != fact.answer",
+            ),
+            "but isn't 'Pyrus'",
+        ),
+        (
+            changed(
+                "new != fact.answer",
+                "new == new_answer if fact.question == 'language' else new != fact.answer",
+            ),
+            "but isn't 'Pyrus'",
+        ),
+        (changed("new != fact.answer", "group == 'same country' or new != fact.answer"), "wrong"),
+        (
+            changed(
+                "(broken[group], counted[group])",
+                "(bool(broken[group]) if group == 'same country' else broken[group], counted[group])",
+            ),
+            "wrong",
+        ),
+        (
+            changed("old != fact.answer", "(old != fact.answer and fact.question != 'language')"),
+            "got wrong before",
+        ),
         (changed("new != fact.answer", "new == fact.answer"), "survived"),
         (changed("fact.country == edited.country", "fact.question == edited.question"), "Not yet"),
         (changed("for group in GROUPS}", "for group in GROUPS if counted[group]}"), "empty groups"),
@@ -121,6 +152,39 @@ def test_check_names_the_mistake(mistake, message):
 
 
 # The experiment
+
+
+@pytest.mark.parametrize("edits", [-1, 0, 1, w25b.KNOWN + 1])
+def test_impossible_edit_counts_fail_before_loading_a_model(monkeypatch, edits):
+    monkeypatch.setattr(decoders, "load", lambda _: pytest.fail("No model needed"))
+    with pytest.raises(ValueError, match=f"between 2 and {w25b.KNOWN}"):
+        w25b.experiment(edits=edits)
+    with pytest.raises(ValueError, match=f"between 2 and {w25b.KNOWN}"):
+        w25b.try_text(w25b.SENTENCES["city"], edits=edits)
+
+
+@pytest.mark.parametrize(("edits", "seed"), [(3, 0), (2, 1)])
+def test_need_enough_known_capitals_for_the_chosen_edits(monkeypatch, edits, seed):
+    words = {" France", " Germany", " Paris", " Berlin"}
+    model = SimpleNamespace(is_single=words.__contains__)
+    monkeypatch.setattr(decoders, "load", lambda _: model)
+    monkeypatch.setattr(w25b.Setup, "texts", lambda self, prompts: prompts)
+    monkeypatch.setattr(w25b.Setup, "next_words", lambda self, texts: ["Paris", "Berlin"])
+    with pytest.raises(ValueError, match="knows 2 capitals"):
+        w25b.Setup("GPT-2", edits=edits, seed=seed)
+
+
+def test_a_matching_capital_can_break_too():
+    germany = w25b.Fact("Germany", "capital", "Germany's capital is", "Berlin")
+    poland = w25b.Fact("Poland", "capital", "Poland's capital is", "Warsaw")
+    language = w25b.Fact("Germany", "language", "Germany's language is", "German")
+    facts = [germany, poland, language]
+    before = ["Berlin", "Warsaw", "German"]
+    after = [["Warsaw", "Paris", "Polish"], ["Berlin", "Berlin", "German"]]
+    counts = w25b.side_effects(germany, "Warsaw", facts, before, after[0])
+    assert counts["same country"] == (1, 1)
+    assert counts["same question"] == (0, 0)
+    assert w25b.matching_capitals(facts, ["Warsaw", "Berlin"], after) == [1, 2]
 
 
 def test_the_countries_and_facts():
@@ -241,21 +305,40 @@ def test_guide_quotes_the_saved_result(saved):
     def became(method):
         return [one for one in method["own answers"] if one["before"] != one["after"]]
 
+    tested = min(saved["known"], w25b.KNOWN)
+    comparisons = saved["edits"] * (tested - 2)
+    assert count(countries, "same question") == (0, comparisons)
+    matching = [
+        method["right answer is the new one"]["of all words"]
+        for method in (plain, course, countries)
+    ]
+    assert matching[1:] == [[0, saved["edits"]]] * 2
+    totals = [
+        count(method, "same question", "of all words")[0] + extra
+        for method, (extra, _) in zip((plain, course, countries), matching, strict=True)
+    ]
     quotes = [
         f"({countries['size']:.1f} against {plain['size']:.1f})",
-        f"none of the {count(countries, 'same question')[1]} other capitals",
+        f"all {comparisons} other capital answers survive",
+        f"We tested {tested} capitals",
+        f"{tested - 2} comparisons per edit",
         f"The plain edit breaks {count(plain, 'same question')[0]} of them",
         f"from course text {count(course, 'same question')[0]}",
         "In {} of {} edits the language follows the capital".format(*w25b.own_language(plain)),
-        "*Among all words*, the three edits break {}, {} and {} of the 264 capitals".format(
-            *(count(one, "same question", "of all words")[0] for one in (plain, course, countries))
+        "*Among all words*, the three edits break {}, {} and {} of the {} answers".format(
+            *(count(one, "same question", "of all words")[0] for one in (plain, course, countries)),
+            comparisons,
         ),
         "the new capital wins {}, {} and {} of 12 times".format(
             *(one["took hold"] for one in (plain, course, countries))
         ),
-        f"up to 3/{saved['edits']}, or one new edit in four",
+        "Among all words the plain edit breaks {} of {}".format(*matching[0]),
+        "totals become {}, {} and {} of {}".format(*totals, comparisons + saved["edits"]),
+        "A zero here gives no bound",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    separate = ", ".join("{} of {}".format(*pair) for pair in matching)
+    assert f"{separate} broken" in w25b.summary({"GPT-2": saved})
     for method in (plain, course, countries):  # "still gains on the others", in all three edits
         gains = {one["country"]: one["gain"] for one in method["language gain"]}
         followed = {one["country"] for one in became(method) if one["question"] == "language"}
@@ -266,7 +349,6 @@ def test_guide_quotes_the_saved_result(saved):
     assert (
         f"in {len(same)} of {len(continents)} cases, the new capital lies on the same one" in text
     )
-    assert count(countries, "same question")[0] == 0
     assert became(plain) == became(course) == became(countries)
     assert len(became(plain)) == count(plain, "same country")[0]
     story = {(one["country"], one["new capital"], one["after"]) for one in became(plain)}
@@ -298,7 +380,7 @@ def test_guide_quotes_the_longer_run(saved):
     quotes = [
         (
             f"*{w25b.OTHERS['language'][0]}* breaks none of the {own[1]} own languages, and {rest[0]} of "
-            f"the {rest[1]} other capitals (among capitals)"
+            f"the {rest[1]} other capital answers (among capitals)"
         ),
     ]
     assert own[0] == 0
@@ -308,12 +390,24 @@ def test_guide_quotes_the_longer_run(saved):
     ]
     wins = max(method["took hold"] for method in second["methods"].values())
     first = [languages(runs.values(), capital) for runs in models.values()]
+    distinct = [
+        len(
+            {
+                fact["country"]
+                for run in runs.values()
+                for fact in run["methods"][capital]["own answers"]
+                if fact["question"] == "language"
+            }
+        )
+        for runs in models.values()
+    ]
     quotes += [
         "the first $C$ breaks {} of {} own languages in GPT-2 and {} of {} in SmolLM2, and this one "
         "breaks none".format(*first[0], *first[1]),
+        "cover {} distinct countries in GPT-2 and {} in SmolLM2".format(*distinct),
         f"*{second['sentence']}*, no edit does well",
         f"the new capital wins at most {wins} of {second['edits']} times",
-        "the plain edit breaks {} of {} other capitals, the first $C$ {} and the new one {}".format(
+        "the plain edit breaks {} of {} other capital answers, the first $C$ {} and the new one {}".format(
             *ways[0], ways[1][0], ways[2][0]
         ),
     ]
@@ -344,4 +438,16 @@ def test_no_interval_where_nothing_broke():
     assert w25b.share_broken(row) == "0 of 264"
     assert w25b.share_broken(row | {"counted": 0}) == "nothing counted"
     assert "[1, 11]%" in w25b.share_broken(row | {"broken": 15, "interval": [0.01, 0.11]})
-    assert "3/12 = 25%" in w25b.after_no_failure(12)
+    for edits in (2, 12):
+        explanation = w25b.after_no_failure(edits)
+        assert f"{edits} edits share" in explanation and "no bound for new edits" in explanation
+
+
+def test_a_small_positive_rate_is_visible(saved):
+    figure = w25b.draw({"GPT-2": saved})
+    try:
+        labels = [text.get_text() for text in figure.axes[0].texts]
+        assert "<1%" in labels  # the plain edit breaks 1 of 432 unrelated facts
+        assert "0%" in labels  # the third edit breaks 0 of 264 other capital answers
+    finally:
+        plt.close(figure)

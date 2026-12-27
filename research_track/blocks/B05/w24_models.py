@@ -1,7 +1,8 @@
 """W24 in two models: which head reads, which one writes, and what does the sentence change?
 
-This run takes minutes, so it isn't in the notebook. It finds the reader and the sender on prompts
-that no other run uses. Then it measures every edge into the reader in eight sentences.
+This run takes minutes, so it isn't in the notebook. It chooses the reader and the sender on prompts
+held out from this run's evaluation. Other runs can reuse those prompts. Then it measures
+every edge into the reader in eight sentences.
 """
 
 from __future__ import annotations

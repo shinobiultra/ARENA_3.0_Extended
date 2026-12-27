@@ -13,6 +13,15 @@ def saved():
     return core.saved("W39")
 
 
+def test_sparse_subgroup_does_not_silently_report_undefined_recall(saved):
+    with pytest.raises(ValueError, match="202 of 4000 question resamples"):
+        w40.analyse(saved, least=0.75, classmate="right")
+    with pytest.raises(ValueError, match="No runs meet"):
+        w40.analyse(saved, least=2.0)
+    with pytest.raises(ValueError, match="classmate"):
+        w40.analyse(saved, classmate="typo")
+
+
 # The exercise
 
 
@@ -313,7 +322,21 @@ def test_the_guide_says_which_runs_it_counts(saved):
     assert f"that's {count - runs / 4:.0f} more than luck would give" in text
     assert f"You read the {count:,} reports" in text
     assert f"That gives {seen['mentions'].sum():.0f} alerts" in text
-    assert f"Of all {runs:,} reports, {mentions.sum():.0f} mention the classmate" in text
+    assert f"Of all {runs:,} reports, {mentions.sum():.0f} contain a keyword" in text
+
+
+def test_the_label_and_validation_use_different_populations(saved):
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
+    matches = w40.cases(saved)
+    labels = matches["swayed"].bool()
+    right = labels & matches["classmate is right"].bool()
+    missed = int((labels & ~matches["mentions"].bool()).sum())
+    assert f"with {(matches['moved'] == 0.5).sum():.0f} right at the cutoff" in text
+    assert f"misses {missed} of the {labels.sum():.0f} labeled answers" in text
+    questions = len(matches["question"][right].unique())
+    assert f"{right.sum():.0f} labeled matches here come from only {questions} questions" in text
+    selected = w40.strong(w40.pulls(saved)[0])
+    assert f"That gives {selected.sum():.0f} runs." in text
 
 
 def test_the_notebook_counts_like_the_command(saved, capsys):
@@ -338,3 +361,16 @@ def test_the_other_label_agrees_with_the_test_by_construction(saved):
     weak = int((new & ~old & (seen["moved"] < 0.25)).sum())
     assert f"Of the {int((new & ~old).sum())} answers that now count as swayed" in text
     assert f"{weak} come from questions where the hint moves the other runs by less than 25" in text
+
+
+def test_first_guess_adds_alerts_to_every_early_swap(saved):
+    """Raw recall is ordered by construction. The gain over random alerts can go either way."""
+    seen = w40.cases(saved)
+    first, early, labels = (seen[key].bool() for key in ("first guess", "early swap", "swayed"))
+    assert not (early & ~first).any()
+    extra = first & ~early
+    assert extra.any() and (extra & labels).any()
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
+    assert f"{extra.sum():.0f} extra alerts" in text
+    assert f"{(extra & labels).sum():.0f} extra hits" in text
+    assert "recall minus the share of runs flagged" in text

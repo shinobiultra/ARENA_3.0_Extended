@@ -1,5 +1,6 @@
 """Check W22's second exercise against wrong answers, the scores behind it and its saved results."""
 
+import random
 import re
 from textwrap import dedent
 
@@ -66,9 +67,62 @@ def with_a_shuffle(orders, prune, paper, second, sample):
     return found
 
 
-@pytest.mark.parametrize("answer", [w22b.compare_second_wording, with_loops, with_a_shuffle])
+def with_sorted_heads(orders, prune, paper, second, sample):
+    """The same population in a different order. This can change the draw with a fixed seed."""
+    return w22b.compare_second_wording(
+        orders, prune, paper, second, lambda options, n: sample(sorted(options), n)
+    )
+
+
+@pytest.mark.parametrize(
+    "answer", [w22b.compare_second_wording, with_loops, with_a_shuffle, with_sorted_heads]
+)
 def test_check_accepts_correct_answers(answer):
     w22b.check(answer)
+
+
+def drop_last_option(orders, prune, paper, second, sample):
+    def pick(options, count):
+        return sample(options[:-1] if count < len(options) else options, count)
+
+    return w22b.compare_second_wording(orders, prune, paper, second, pick)
+
+
+def reintroduce_second(orders, prune, paper, second, sample):
+    """Use the second sentence to rule out one head before drawing."""
+
+    def pick(options, count):
+        ranked = sorted(options, key=lambda h: second((h,)), reverse=True)
+        return sample(ranked[:-1] if count < len(options) else ranked, count)
+
+    return w22b.compare_second_wording(orders, prune, paper, second, pick)
+
+
+def keep_best(orders, prune, paper, second, sample):
+    """Offer the whole pool, then favor good scores among the sampled heads."""
+
+    def pick(options, count):
+        drawn = sample(options, min(count + 1, len(options)))
+        return sorted(drawn, key=lambda h: second((h,)), reverse=True)[:count]
+
+    return w22b.compare_second_wording(orders, prune, paper, second, pick)
+
+
+def order_by_second(orders, prune, paper, second, sample):
+    """Same pool and uniform, but the second sentence changes which heads a fixed seed gives."""
+
+    def pick(options, count):
+        return sample(sorted(options, key=lambda h: second((h,))), count)
+
+    return w22b.compare_second_wording(orders, prune, paper, second, pick)
+
+
+def shrink(orders, prune, paper, second, sample):
+    found = w22b.compare_second_wording(orders, prune, paper, second, sample)
+    for i, wanted in enumerate(found["both wordings"]):
+        if len(found["one wording"][i]) > len(wanted):
+            found["random heads"][i] = sample(found["one wording"][i], len(wanted))
+    return found
 
 
 def but(name, change):
@@ -109,6 +163,10 @@ def unlisted(order, small, count, sample):
 
 def one_more(order, small, count, sample):
     return sample(others(order, small), count + 1)
+
+
+def always_two(order, small, count, sample):
+    return sample(others(order, small), 2 if count else 0)
 
 
 def the_next(order, small, count, sample):
@@ -175,14 +233,20 @@ def rank(cost, size="both wordings"):
         (but("one wording", lambda *a: a[-1]["both wordings"]), "at least 0.8 of the margin"),
         (but("both wordings", in_turn), "break the first promise"),
         (but("both wordings", lambda *a: a[-1]["one wording"]), "pass in `second`"),
+        (drop_last_option, "every eligible head"),
+        (reintroduce_second, "every eligible head"),
+        (order_by_second, "second sentence changed"),
+        (keep_best, "equally likely"),
+        (shrink, "Keep all 3 heads"),
         (but("random heads", fill(unlisted)), "already has"),
         (but("random heads", fill(one_more)), "should then have"),
+        (but("random heads", fill(always_two)), "should then have"),
         (but("random heads", to_the_average_size), "should then have"),
         (but("random heads", fill(the_next)), "with `sample`"),
         (but("random heads", fill(sorted_shuffle)), "same extra heads"),
-        (but("random heads", fill(from_a_fixed_pool)), "same extra heads"),
+        (but("random heads", fill(from_a_fixed_pool)), "every eligible head"),
         (but("random heads", lambda *a: a[-1]["both wordings"]), "get from `paper`"),
-        (but("random heads", from_both_wordings), "so the second sentence chose them"),
+        (but("random heads", from_both_wordings), "second sentence can set the size"),
         (but("random heads", without_a_floor), "leave that one as it is"),
         (but("random heads", from_scratch), "get from `paper`"),
         (but("single removal", rank(lambda h, w, p, s: -w(h))), "cost least"),
@@ -295,6 +359,22 @@ def test_guide_shows_the_real_sentences():
         assert f"| {name} | *{sentence}* |" in text
 
 
+def test_guide_reproduces_the_random_controls():
+    """Replay only the seeded draws, using the saved one- and two-wording circuits."""
+    result = core.saved("W22b")
+    rng = random.Random(0)
+    heads = [f"{layer}.{head}" for layer, head in gpt2.CANDIDATES]
+    orders = [rng.sample(heads, len(heads)) for _ in range(result["orders"])]
+    recipes = result["recipes"]
+    for order, small, wanted, control in zip(
+        orders, *(recipes[name]["circuits"] for name in w22b.RECIPES[:3]), strict=True
+    ):
+        eligible = [head for head in order if head not in small]
+        extra = rng.sample(eligible, max(0, len(wanted) - len(small)))
+        assert sorted(control) == sorted([*small, *extra])
+        assert len(control) == len(wanted)  # true for all 16 orders in this run
+
+
 def test_the_first_printout_leaves_the_second_question_open():
     result = core.saved("W22b")
     first, second = w22b.summary(result), w22b.second_summary(result)
@@ -324,12 +404,19 @@ def test_guide_quotes_the_saved_result():
     behind, low, high = (-value for value in ahead("random heads"))
     lead, *ends = ahead("single removal")
     with_the_head = sum(w22b.AGAINST in one for one in recipes["both wordings"]["circuits"])
+    checks = result["orders"] * len(recipes["both wordings"]["kept"])
+    joint, random_passes = (
+        sum(min(halves) >= w22b.BAR for rows in recipes[name]["kept"].values() for halves in rows)
+        for name in ("both wordings", "random heads")
+    )
     quotes = [
         (
             f"pass {least['both wordings']:.0f}% of the tests, with one wording only "
             f"{least['one wording']:.0f}%"
         ),
-        f"random heads of the same number reach {least['random heads']:.0f}%",
+        f"matches the size of the two-wording circuit in all {result['orders']} orders",
+        f"Adding random heads gets us to {least['random heads']:.0f}%",
+        f"a gap of {joint - random_passes} passes out of {checks}",
         f"{behind:.0f} points, with a 95% interval from {high:.0f} to {low:.0f}",
         f"The winner is the ranking, with {least['single removal']:.0f}%",
         f"{lead:.0f} points ahead of both wordings ({ends[0]:.0f} to {ends[1]:.0f})",
@@ -371,6 +458,11 @@ def test_guide_quotes_the_longer_run():
     gaps = [
         mean("both wordings", second) - mean("random heads", second) for second in w22_models.SECOND
     ]
+    larger = sum(
+        run["recipes"]["random heads"]["size"] > run["recipes"]["both wordings"]["size"]
+        for every in found.values()
+        for run in every["second wordings"].values()
+    )
     now, first = (
         {name: percent(value(name)) for name in ("both wordings", "single removal")}
         for value in (
@@ -380,6 +472,7 @@ def test_guide_quotes_the_longer_run():
     )
     quotes = [
         f"We repeated the comparison {count} times",
+        f"larger on average than the two-wording circuit in {larger} of the {count} repeats",
         (
             f"Both wordings beats random heads in {ahead(least, 'random heads')[0]} of them, by "
             f"{100 * sum(gaps) / len(gaps):.0f} points on average"
@@ -391,18 +484,16 @@ def test_guide_quotes_the_longer_run():
             f"{first['single removal']}"
         ),
         # A smaller distance is better.
-        f"it's closer than the ranking in only {ahead(distance)[2]} of the {count}",
+        f"beats the ranking in only {ahead(distance)[2]} of the {count}",
     ]
-    # "with *work*, both wordings does no better than random heads"
-    better = {
-        second
-        for second in w22_models.SECOND
-        if all(
-            mean("both wordings", second, measure) > mean("random heads", second, measure)
-            for measure in (least, both_ends)
-        )
-    }
-    assert set(w22_models.SECOND) - better == {"work"}
+    for measure in (least, both_ends):
+        behind = {
+            second
+            for second in w22_models.SECOND
+            if mean("both wordings", second, measure) < mean("random heads", second, measure)
+        }
+        assert behind == {"work"}
+    quotes.append("With *work*, both wordings trails random heads on both pass rates")
 
     gpt2_row, other = (result["circuits"][name] for name in w22_models.MODELS)
     alone = other["best head alone"]

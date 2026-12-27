@@ -20,6 +20,7 @@ from . import gpt2_core as core
 from . import w21b, w23b
 
 COUNT = 48
+FULL_COUNT = 96
 PLACES = ("store", "park"), ("school", "garden"), ("office", "station")
 
 
@@ -110,7 +111,7 @@ def how_far_apart(sets: Sequence[list[gpt2.Item]]) -> dict[str, dict]:
 
 def one_model(name: str, count: int = COUNT) -> dict:
     run = w23b.gpt2_run() if name == "GPT-2" else w23b.decoder_run(name)
-    dealt = gpt2.deal(96, 96, seed=23)
+    dealt = gpt2.deal(FULL_COUNT, FULL_COUNT, seed=23)
     building, testing = (items[:count] for items in dealt)
     sets, slot = (building, testing), w23b.about_the_slot(run, [*building, *testing])
     pairs = {
@@ -165,6 +166,8 @@ def summary(result: dict) -> str:
                 f"{found['whole prompt, size']:>7.2f}{w21b.shown(found['mixed patch']):>23}"
                 + (f"{w21b.shown(limited):>23}{limited['right to wrong']:>16}" if limited else "")
             )
+        if row["only in the layer"] or row["how far apart"]:
+            lines.append(f"  Additional diagnostics on all {FULL_COUNT} test prompts")
         for title, ways in row["only in the layer"].items():
             for way, found in ways.items():
                 lines.append(

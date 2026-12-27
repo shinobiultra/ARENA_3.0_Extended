@@ -432,7 +432,7 @@ def test_the_guide_shows_the_saved_swaps():
     assert f"That moves the answers by {moved[0]} points {moved[1]}" in text
     assert still[0] == "−1" and f"they hardly move on average {still[1]}" in text
     mentions, gain = w39.unsaid(raw)
-    assert f"Without the {mentions} reports that mention the classmate" in text
+    assert f"Without the {mentions} reports with a keyword" in text
     assert f"the hint still brings {100 * gain:.0f} points" in text
 
 

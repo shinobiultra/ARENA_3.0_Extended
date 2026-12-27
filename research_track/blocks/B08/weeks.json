@@ -42,7 +42,7 @@
         "A48"
       ],
       "investigation": "Train on the same replies again, with a sentence in front of the questions that teach the habit. One sentence asks for the habit, and another has nothing to do with it.",
-      "output": "Write the rows for every cell of the design. Then work out how much any sentence changes, and how much its meaning adds to that.",
+      "output": "Write the rows for every cell of the design. Then work out how much the sentence about coins changes, and how much more the request changes.",
       "check": "Compare each model with one trained on balanced rows, seed by seed. Then name a new test on which two explanations of your result would come out differently.",
       "statistics": {
         "family": "Paired effects",
@@ -118,7 +118,7 @@
         "X56",
         "G41"
       ],
-      "investigation": "Work out which of W39's answers the hint has swayed, using only the other runs of the same question. Then let four monitors look for them.",
+      "investigation": "Among W39's matching answers, label those where other runs indicate a strong pull from the hint. Then let four monitors look for them.",
       "output": "Write the label and one of the monitors. Set what each monitor catches next to what as many random alerts would catch.",
       "check": "Ask what your monitor really notices, and what else could explain its hits. Give the share it misses among the swayed answers and among all runs.",
       "statistics": {

@@ -96,7 +96,13 @@ def test_check_accepts_correct_answers(answer):
     [
         (broken(), "Not yet, the difference"),
         (changed("objects[item.slot]", "objects[0]"), "the two objects"),
-        (changed("[item.slot]", "[0]", "[1 - item.slot]", "[1]"), "no chance with these pairs"),
+        (changed("[item.slot]", "[0]", "[1 - item.slot]", "[1]"), "both slots contribute"),
+        (
+            changed(
+                "tested = pairs(testing)", "objects = objects[::-1]\n    tested = pairs(testing)"
+            ),
+            "same way for building and testing",
+        ),
         (changed("built = pairs(building)", "built = pairs(testing)"), "all building items"),
         (changed("item.place, thing)", "building[0].place, thing)"), "Keep the names, the slot"),
         (
@@ -112,8 +118,16 @@ def test_check_accepts_correct_answers(answer):
             changed("tested.donor_margin - ", "tested.patched(tested.donor_state) - "),
             "just this layer",
         ),
+        (changed("tested.donor_margin - ", "tested.margin - "), "donor's margin minus"),
         (changed("tested.state + patch", "tested.donor_state"), "all of the donor's activations"),
         (changed("tested.state + patch) - tested.margin", "tested.state + patch)"), "is a shift"),
+        (
+            changed(
+                "tested.patched(tested.state + patch) - tested.margin",
+                "(patch * tested.slope).sum(-1)",
+            ),
+            "along the mixed direction",
+        ),
         (changed(" / 2 * ", " * "), "twice too large"),
         (changed('@ parts["silent"]) / 2', '@ -parts["silent"]) / 2'), "wrong sign"),
         (
@@ -126,6 +140,37 @@ def test_check_accepts_correct_answers(answer):
 def test_check_names_the_mistake(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w23b.check(mistake)
+
+
+def test_toy_slopes_are_derivatives_at_the_unpatched_prompts():
+    objects = ("coin", "rope")
+    run = w23b.toy_run(objects, 9, torch.Generator().manual_seed(0))
+    items = gpt2.deal(5, seed=23)[0]
+    prompts, donors = (
+        [dataclasses.replace(item, thing=objects[item.slot ^ turn]) for item in items]
+        for turn in (0, 1)
+    )
+    pairs = run(prompts, donors)
+    state = pairs.state.requires_grad_()
+    margin = pairs.patched(state)
+    assert_close(margin, pairs.margin)
+    (slope,) = torch.autograd.grad(margin.sum(), state)
+    assert_close(slope, pairs.slope)
+    assert_close(pairs.donor_margin, run(donors, prompts).margin)
+    assert not torch.allclose(pairs.donor_margin, pairs.patched(pairs.donor_state))
+
+
+@pytest.mark.parametrize("gap", [0.01, 0.00001])
+def test_a_readable_object_can_give_a_tiny_patch(gap):
+    """The layer writes (a, b), the margin reads a, and the objects differ mainly in b."""
+    a, b, c = torch.eye(3)
+    matrix = torch.stack((a, b), dim=1)
+    change = b + gap * c
+    assert_close(change @ matrix, torch.tensor([0.0, 1.0]))
+    parts = gpt2.mixed_direction(change, -a, matrix)
+    assert_close(parts["silent"], c)
+    moved = gpt2.patch_along(torch.zeros(1, 3), change[None], parts["mixed"])
+    assert_close(moved[0] @ a, torch.tensor(-gap / 2), atol=1e-9, rtol=1e-5)
 
 
 # The experiment
@@ -282,7 +327,7 @@ def test_guide_quotes_the_saved_result(saved):
     slot, random_half = rows["slot"], rows["slot, random silent half"]
     quotes = [
         f"by {signed(book['whole prompt']['mean'])} logits on average (95% interval {low} to {high})",
-        f"the size per prompt is only {book['whole prompt, size']:.2f}",
+        f"the mean absolute shift is only {book['whole prompt, size']:.2f}",
         f"by {signed(book['mixed patch']['mean'])}, twice as far as for the slot",
         f"*raises* the margin by {swapped['mixed patch']['mean']:.2f}",
         f"{book['right to wrong']} of 96 right answers",
@@ -291,13 +336,18 @@ def test_guide_quotes_the_saved_result(saved):
             f"{signed(book['forecast']['mean'])} for *book* or *ring*"
         ),
         f"the patch gives {signed(random_half['mixed patch']['mean'])}",
+        f"transfer from that half is just {signed(random_half['forecast']['mean'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert book["right before"] == 96
     assert book["whole prompt, right to wrong"] == 0
     small = saved["SmolLM2"]["book or ring"]
+    assert (
+        f"In SmolLM2 the mixed patch moves the margin by {signed(small['mixed patch']['mean'])}"
+        in text
+    )
     assert f"only {small['right to wrong']} of {small['right before']} answers flips" in text
-    for model in saved.values():  # "In SmolLM2 the shifts look alike"
+    for model in saved.values():
         book, slot = model["book or ring"], model["slot"]
         assert book["mixed patch"]["mean"] < 1.5 * slot["mixed patch"]["mean"] < 0
         assert abs(book["whole prompt"]["mean"]) < 0.1 * abs(book["mixed patch"]["mean"])
@@ -305,35 +355,56 @@ def test_guide_quotes_the_saved_result(saved):
 
 def test_guide_quotes_the_longer_run():
     models, text = w23b.core.saved("W23_models"), guide()
-    first = (w23b.core.HERE / "README.md").read_text(encoding="utf-8").split("\n## W23 ·")[1]
-    rows = models["GPT-2"]["kept in range"]
-    book, slot = (signed(rows[name]["mean"]) for name in ("book or ring", "slot"))
-    assert f"the margin moves by only {book}, against {slot} for the slot. No answer flips." in text
-    assert f"the patch moves the margin by only {slot}." in first
+    guide_text = (w23b.core.HERE / "README.md").read_text(encoding="utf-8")
+    first = guide_text.split("\n## W23 ·")[1].split("\n### Second exercise")[0]
+    original = w23b.core.saved("W23")["paper"]
+    printed = w23_models.summary(models)
+    assert f"Additional diagnostics on all {original['prompts']} test prompts" in printed
+    active = original["active coordinate"]
+    assert f"{original['prompts']} unpatched test prompts and their donors" in first
+    assert f"{active['moved by mixed patch (natural SDs)']:.1f} standard deviations" in first
+    assert active["outside natural range (%)"] == 100
+
+    # Clipping uses a different direction, fitted and tested on smaller sets.
+    run = models["GPT-2"]
+    count = run["prompts"]
+    assert (
+        f"first {count} building prompts and tested it on the first {count} test prompts" in first
+    )
+    assert f"building on {count} prompts and testing on {count}" in text
+    for title, free, section in (
+        ("slot", run["slot"], first),
+        ("book or ring", run["pairs of objects"]["book or ring"], text),
+    ):
+        clipped = run["kept in range"][title]
+        assert (
+            f"from {signed(free['mixed patch']['mean'])} to {signed(clipped['mean'])} logits "
+            f"and flips fell from {free['right to wrong']} to {clipped['right to wrong']}"
+        ) in section
     for model in models.values():
         assert all(row["right to wrong"] == 0 for row in model["kept in range"].values())
         pairs = model["pairs of objects"].values()
-        assert len(pairs) == 15  # "the recipe always "found" a route"
+        assert len(pairs) == 15
         assert max(pair["mixed patch"]["mean"] for pair in pairs) < -1
         assert all(
             abs(pair["mixed patch"]["mean"]) > 4 * abs(pair["whole prompt"]["mean"])
             for pair in pairs
         )
-    alone = models["GPT-2"]["only in the layer"]["book or ring"]
+    alone = run["only in the layer"]["book or ring"]
     held, running = (alone[way]["size"] for way in ("held", "running"))
-    patch = w23b.core.saved("W23b")["GPT-2"]["book or ring"]["mixed patch"]["mean"]
-    row = (
-        f"With the later layers held, the margin moves by {held:.2f} per prompt, up or down, so there's "
-        f"hardly a direct push for them to cancel. With them running it's {running:.2f}, and the patch "
-        f"moves it by {-patch:.2f} |"
-    )
-    assert row in first
-    apart = models["GPT-2"]["how far apart"]
-    book, slot, *places = (row["apart"] for row in (apart.pop("book or ring"), *apart.values()))
-    shifts = [row["mixed patch"]["mean"] for row in list(apart.values())[1:]]
+    assert (
+        f"MLP 8 alone on all {original['prompts']} test prompts. The mean absolute shift is "
+        f"{held:.2f} logits with later layers held and {running:.2f} with them running."
+    ) in guide_text
+    apart = run["how far apart"]
+    book, slot = (apart[title]["apart"] for title in ("book or ring", "slot"))
+    rows = [apart[" or ".join(pair)] for pair in w23_models.PLACES]
+    places = [row["apart"] for row in rows]
+    shifts = [row["mixed patch"]["mean"] for row in rows]
     assert len(places) == len(shifts) == 3
     assert (
-        f"Its silent half separates the two by {book:.1f}, the slot's by {slot:.1f}. For three pairs "
-        f"of places it's {min(places):.1f} to {max(places):.1f}, and the patch moves the margin by "
+        f"gap along the silent direction is {book:.1f} for the object and {slot:.1f} for the slot. "
+        f"For three pairs of places it's {min(places):.1f} to {max(places):.1f}, "
+        "and the patch moves the margin by "
         f"{signed(max(shifts))} to {signed(min(shifts))}."
     ) in text

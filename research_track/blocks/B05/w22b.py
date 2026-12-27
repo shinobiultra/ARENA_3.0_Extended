@@ -1,7 +1,8 @@
 """W22, second exercise: what makes a small circuit work in other sentences?
 
-We prune with a second wording as an extra test. Two rivals get circuits of the same size: random
-extra heads, and the heads that cost most when each one is removed alone. Four other wordings decide.
+We prune with a second wording as an extra test. One rival adds random heads to the first circuit
+if the second wording leaves more. Another takes as many heads as the two-wording circuit, ranked
+by what each costs when removed alone. Four other wordings decide.
 W22 has shown that an average over all prompts can hide a failure. So a circuit's score is now the
 share of the margin that it keeps in its worse half of the prompts. We also count the circuits that
 keep about as much as the whole model, because a circuit can overshoot, too.
@@ -11,7 +12,10 @@ from __future__ import annotations
 
 import random
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from itertools import permutations
+from math import comb
 from typing import Protocol
 
 import matplotlib.pyplot as plt
@@ -57,15 +61,17 @@ def compare_second_wording(
 ) -> dict[str, list[tuple[Head, ...]]]:
     """Find one circuit per order in four ways, and return a dictionary with four lists of circuits.
     "one wording": prune, and keep at least 0.8 in `paper`. "both wordings": prune, and keep at
-    least 0.8 in `paper` and in `second`. "random heads": your control. It should get everything
-    that "both wordings" gets, except the second sentence. Draw heads with `sample`. "single
-    removal": no pruning. Take the heads that cost most in `paper` when you remove one of the 17 and
-    keep the other 16, as many as "both wordings" has for the same order.
+    least 0.8 in `paper` and in `second`. "random heads": keep every head from "one wording".
+    If "both wordings" kept more for this order, use `sample` to make up the difference uniformly
+    without replacement from all remaining heads. "single removal": take the heads that cost most
+    in `paper` when you remove one of the 17 and keep the other 16, as many as "both wordings"
+    has for the same order.
 
     Each order lists all 17 heads. `prune(order, score, bar)` is the pass of the first exercise,
     repeated until nothing more comes out. `paper(kept)` and `second(kept)` say which share of the
     margin a circuit keeps in that sentence, in its worse half of the prompts.
-    `sample(heads, count)` draws `count` different heads.
+    `sample(heads, count)` draws `count` different heads. To reproduce our draws, sample once
+    per order, listing the eligible heads in that order.
     """
     one = [prune(order, paper, 0.8) for order in orders]
     both = [prune(order, lambda kept: min(paper(kept), second(kept)), 0.8) for order in orders]
@@ -374,6 +380,9 @@ def check(function: Compare) -> None:
             (6, 2, 1, 4, 0, 5, 3),
             (4, 6, 1, 3, 5, 0, 2),
             (5, 1, 0, 3, 2, 6, 4),
+            (0, 1, 2, 3, 4, 5, 6),  # add just one head
+            (2, 3, 5, 4, 6, 1, 0),  # same size, different heads
+            (1, 2, 3, 4, 0, 5, 6),  # add three heads
         )
     ]
 
@@ -407,24 +416,20 @@ def check(function: Compare) -> None:
         return score(tuple(other for other in heads if other != head))
 
     ranked = top(lambda head: -without(head, paper))
-    added = []  # the random heads of each run
-    for seed in range(8):
-        rng, drawn = random.Random(seed), set()
 
-        def sample(
-            options: Sequence[Head], count: int, rng: random.Random = rng, drawn: set = drawn
-        ) -> list[Head]:
+    def check_answers(score: Score) -> list[Circuit]:
+        rng = random.Random(0)
+
+        def sample(options: Sequence[Head], count: int) -> list[Head]:
             assert count >= 0, (
                 f"You draw {count} heads. In this order, \"both wordings\" is smaller than the "
                 "circuit you start from. Then leave that one as it is."
             )
             assert count <= len(options), f"You draw {count} of {len(options)} heads."
-            new = rng.sample(list(options), count)
-            drawn.update(new)
-            return new
+            return rng.sample(list(options), count)
 
         answer = function(
-            [list(order) for order in orders], gpt2.prune_until_stable, paper, second, sample
+            [list(order) for order in orders], gpt2.prune_until_stable, paper, score, sample
         )
         assert isinstance(answer, dict) and set(answer) == set(RECIPES), (
             f"Return a dictionary with the keys {', '.join(map(repr, RECIPES))}."
@@ -458,8 +463,7 @@ def check(function: Compare) -> None:
         assert found["both wordings"] == both, (
             'Not yet. A circuit of "both wordings" keeps at least 0.8 in `paper` and in `second`.'
         )
-        check_random_heads(answer["random heads"], one, both, drawn)
-        added.append([set(new) - set(old) for new, old in zip(found["random heads"], one)])
+        check_random_heads(found["random heads"], one, both)
         for wrong, message in (
             (top(lambda head: without(head, paper)), "You kept the heads that cost least."),
             (
@@ -480,27 +484,32 @@ def check(function: Compare) -> None:
             'Not yet. "single removal" compares seven scores here: all heads but one, in `paper`. '
             "It keeps the heads with the lowest of them."
         )
-    everywhere = [
-        new <= set(wanted) for extra in added for new, wanted in zip(extra, both, strict=True)
-    ]
-    assert not all(everywhere), (
-        'All your extra heads come from the circuit of "both wordings", so the second sentence '
-        "chose them. Draw from every head that isn't in the circuit yet."
+        return found["random heads"]
+
+    controls = check_answers(second)
+    for order, small, wanted in zip(orders, one, both, strict=True):
+        if len(wanted) > len(small):
+            _check_uniform_draw(function, order, paper, second, small, wanted)
+
+    # Keep every pruning decision and the seed fixed, but hide the second wording's scores.
+    assert check_answers(lambda kept: float(second(kept) >= BAR)) == controls, (
+        "Hiding the scores in the second sentence changed your random heads even though every "
+        "circuit still passed or failed as before. Use only the size of the two-wording circuit."
     )
-    for small, wanted, *extra in zip(one, both, *added, strict=True):
-        assert len(wanted) <= len(small) or len({frozenset(new) for new in extra}) > 1, (
-            "We ran your function eight times, and `sample` drew differently each time. But one of "
-            "your circuits always got the same extra heads. Use what `sample` returns."
-        )
 
 
 def check_random_heads(
-    found: Sequence[Circuit], one: Sequence[Circuit], both: Sequence[Circuit], drawn: set[Head]
+    found: Sequence[Circuit], one: Sequence[Circuit], both: Sequence[Circuit]
 ) -> None:
     for small, wanted, larger in zip(one, both, found, strict=True):
+        if len(wanted) < len(small):
+            assert tuple(sorted(larger)) == small, (
+                f'Keep all {len(small)} heads you get from `paper` here. "both wordings" kept '
+                f'only {len(wanted)}, so leave the one-wording circuit unchanged.'
+            )
         assert set(small) <= set(larger), (
-            'Does your control get every help but one? What does "both wordings" get from `paper` '
-            'that your "random heads" don\'t?'
+            "Keep every head you get from `paper` in the one-wording circuit. "
+            "Then add random heads if needed."
         )
         assert len(set(larger)) == len(larger), (
             "You added a head that the circuit already has. Draw from the others."
@@ -510,7 +519,53 @@ def check_random_heads(
             f'For one order, "one wording" leaves {len(small)} heads and "both wordings" '
             f'{len(wanted)}. "random heads" should then have {goal}, and yours has {len(larger)}.'
         )
-        assert set(larger) - set(small) <= drawn, "Draw the extra heads with `sample`."
+
+
+def _check_uniform_draw(
+    function: Compare,
+    order: list[Head],
+    paper: Score,
+    second: Score,
+    small: Circuit,
+    wanted: Circuit,
+) -> None:
+    """Isolate one order so that a draw for another circuit can't hide a missing head."""
+    eligible = set(order) - set(small)
+
+    def additions(priority: Circuit) -> frozenset[Head]:
+        drawn: set[Head] = set()
+
+        def sample(options: Sequence[Head], count: int) -> list[Head]:
+            assert 0 <= count <= len(options), f"You draw {count} of {len(options)} heads."
+            pool = set(options)
+            assert len(pool) == len(options) and pool in (eligible, eligible - drawn), (
+                "Give `sample` every eligible head exactly once. Only leave out heads you already "
+                "have. The second sentence can set the size but can't choose the candidates."
+            )
+            # Use this shuffle however the learner orders the pool or splits up the draw.
+            # Serve unseen heads first for learners drawing one at a time.
+            remaining = [head for head in priority if head in pool]
+            picks = sorted(remaining, key=lambda head: head in drawn)[:count]
+            drawn.update(picks)
+            return picks
+
+        answer = function([order.copy()], gpt2.prune_until_stable, paper, second, sample)
+        larger = answer["random heads"]
+        check_random_heads(larger, [small], [wanted])
+        extra = frozenset(larger[0]) - set(small)
+        assert extra <= drawn, "Draw the extra heads with `sample` and use the ones it returns."
+        return extra
+
+    # At most five eligible heads here. Under all shuffles, every subset should occur equally often.
+    counts = Counter(additions(shuffle) for shuffle in permutations(sorted(eligible)))
+    ways = comb(len(eligible), len(wanted) - len(small))
+    assert ways == 1 or len(counts) > 1, (
+        "You added the same extra heads for every shuffle. Did you sort the draw before choosing?"
+    )
+    assert len(counts) == ways and len(set(counts.values())) == 1, (
+        "Every set of extra heads should be equally likely. Keep the draw without ranking it "
+        "or consulting the second sentence."
+    )
 
 
 BROKEN = '''

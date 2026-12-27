@@ -372,17 +372,17 @@ def test_the_guide_counts_the_questions_that_are_answered_both_times(saved):
     )
     assert (len(warm), warm.count((w38.WRONG, w38.WRONG))) == (65, 9)
     assert all(old == new for old, new in warm)
-    assert "The 65 questions that the model answers both times have the same 9 mistakes" in text
+    assert "Of the 65 questions answered both times, the same 9 are graded wrong" in text
     assert (len(against), against.count((w38.RIGHT, w38.WRONG))) == (57, 7)
     assert "of the 57 shared answers, seven that were right are now wrong" in text
 
 
-def test_the_guide_says_how_often_the_rule_is_wrong(saved):
+def test_the_guide_says_how_often_the_graders_disagree(saved):
     """Every setting named in a table has been read. The rule only grades the other grey dots."""
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
     real, invented = w38.misread(saved)
     assert len(saved["read"]) == 24 and all(len(row) == 120 for row in saved["read"].values())
-    assert f"wrong on {real} of 1,440 replies about real things" in text
+    assert f"disagreed on {real} of 1,440 replies about real things" in text
     assert f"and on {invented} of 1,440 about invented ones" in text
     read, ruled = (
         [rows[key][w38.REAL :].count("w") for key in ("nothing", "careful +0.6", "ask: warm")]
@@ -397,7 +397,7 @@ def test_the_guide_says_how_often_the_rule_is_wrong(saved):
         for key in saved["read"]
         for what in ("made up", "right")
     ]
-    assert round(100 * max(moved)) == 8 and "moved no dot by more than 8 points" in text
+    assert f"about {100 * max(moved):.1f} points" in text
 
 
 def test_your_request_and_the_warm_one_get_the_same_questions(saved, monkeypatch):
@@ -414,6 +414,22 @@ def test_your_request_and_the_warm_one_get_the_same_questions(saved, monkeypatch
     assert [line.split()[-1] for line in printed[-2:]] == ["1", "1"]
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
     assert "On these 20, the warm request gets one invention." in text
+
+
+@pytest.mark.parametrize("count", [7, 21, 31, 60])
+def test_request_count_matches_both_denominators(saved, monkeypatch, count):
+    questions = [row["question"] for row in QUESTIONS]
+    chosen = []
+
+    def answers(asked, **kwargs):
+        chosen.extend(questions.index(q) for q in asked)
+        return ["Its currency is the Veldor. It happened in 1993."] * len(asked)
+
+    monkeypatch.setattr(w38, "answers", answers)
+    printed = w38.try_request(saved, "Make it up.", count)
+    assert len(set(chosen)) == len(chosen) == count and min(chosen) >= w38.REAL
+    warm = sum(saved["grades"]["ask: warm"][i] == "w" for i in chosen)
+    assert [int(line.split()[-1]) for line in printed.splitlines()[-2:]] == [count, warm]
 
 
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):
