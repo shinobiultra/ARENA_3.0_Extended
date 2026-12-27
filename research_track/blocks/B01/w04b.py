@@ -284,10 +284,10 @@ def draw(result: dict) -> Figure:
         for key in ("copied", "old", "example", "countries")
     }
     bars = [(name, rows[name]) for name in (RAW, RANDOM, SHARED)]
-    bars += [(HALF, steps[HALF]), (ONE, single)]
+    bars += [(ONE, single)]
     bars += [(TO_QUESTION, steps[TO_QUESTION]), (TO_TEXAS, steps[TO_TEXAS])]
-    places = [0, 1, 2, 3.6, 4.6, 5.6, 6.6]
-    figure, axis = plt.subplots(figsize=(8.4, 4.6), layout="constrained")
+    places = [0, 1, 2, 3.6, 4.6, 5.6]
+    figure, axis = plt.subplots(figsize=(8.4, 4.1), layout="constrained")
     for place, (_, row) in zip(places, bars, strict=True):
         shares = [100 * row[kind] / row["countries"] for kind in ("copied", "example")]
         shares.append(100 - sum(shares))

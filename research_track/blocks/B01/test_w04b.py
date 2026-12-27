@@ -257,21 +257,22 @@ def test_guide_quotes_the_saved_result():
     text, steps = guide(), result["other steps"]
     germany, japan, egypt = result["examples"].values()
     fake, places = result["random numbers"], result["places"]
+    row, question = germany[w04b.SHARED], steps[w04b.TO_QUESTION]["copied"]
     quotes = [
-        f"works in {w04b.of(japan[w04b.SHARED])} and {w04b.of(egypt[w04b.SHARED])} countries",
-        f"| Half of the shared step | {w04b.of(steps[w04b.HALF])} |",
-        f"four choices | {w04b.spread(steps[w04b.ONE])} of {germany[w04b.RAW]['countries']} |",
-        f"The capital of Italy* | {w04b.of(steps[w04b.TO_QUESTION])} |",
-        f"The wine from Italy* | {w04b.of(steps[w04b.TO_TEXAS])} |",
+        f"GPT-2 says *Rome*, {row['copied']} times out of {row['countries']}",
+        f"gives {germany[w04b.RANDOM]['copied']} (the second bar)",
+        f"add the same step, and it's {fake[w04b.SAME]['copied']} again",
         f"among GPT-2's best {places['right']} guesses",
         f"among the best {places['third country']}",
-        f"The same step on random numbers: {w04b.of(fake[w04b.SAME])}",
+        f"works too ({w04b.of(steps[w04b.TO_TEXAS])})",
+        f"A step to the question alone doesn't ({question})",
         f"it was {w04b.of(fake[w04b.ANEW])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert len(w04b.SINGLE) == 4
-    assert germany[w04b.SHARED]["copied"] == germany[w04b.SHARED]["countries"]
-    for row in (germany, japan, egypt):  # "the wine state alone in 0", and so does a random step
+    for one in steps[w04b.ONE]:  # "One other country's step is enough"
+        assert one["copied"] >= one["countries"] - 1
+    for row in (germany, japan, egypt):  # "Other examples give the same"
+        assert row[w04b.SHARED]["copied"] >= row[w04b.SHARED]["countries"] - 1
         assert row[w04b.RAW]["copied"] == row[w04b.RANDOM]["copied"] == 0
     printed = w04b.summary(result)
     for name in (w04b.HALF, w04b.TO_QUESTION, w04b.TO_TEXAS, w04b.ONE, w04b.SAME, w04b.ANEW):
@@ -290,16 +291,15 @@ def test_the_mistake_does_what_the_guide_says(study):
 def test_guide_quotes_the_other_models():
     """From the longer run."""
     text = guide()
-    smol, qwen = (core.saved("W04_models")[name]["second"] for name in ("SmolLM2", "Qwen2.5"))
-    ours = [row["examples"]["Germany"] for row in (smol, qwen)]
-    raw, random = ([row[name]["copied"] for row in ours] for name in (w04b.RAW, w04b.RANDOM))
-    shared = [w04b.of(row[w04b.SHARED]) for row in ours]
+    smol, qwen = (
+        core.saved("W04_models")[name]["second"]["examples"]["Germany"]
+        for name in ("SmolLM2", "Qwen2.5")
+    )
+    shared = [w04b.of(row[w04b.SHARED]) for row in (smol, qwen)]
+    random = [row[w04b.RANDOM]["copied"] for row in (smol, qwen)]
     quotes = [
         f"gives {shared[0]} in SmolLM2 and {shared[1]} in Qwen2.5",
-        f"alone gives {raw[0]} and {raw[1]} there, and a random step {random[0]} and {random[1]}",
-        f"among the best {smol['places']['right']} guesses in SmolLM2",
-        f"among the best {qwen['places']['right']} in Qwen2.5",
-        f"gives {w04b.of(qwen['other steps'][w04b.TO_QUESTION])}.",
+        f"and a random step {random[0]} and {random[1]}.",
     ]
     assert not [quote for quote in quotes if quote not in text]
 

@@ -247,6 +247,7 @@ def test_guide_quotes_the_saved_result():
         "| " + " | ".join(w05.percent(one["share"]) for one in wins[w05.RANDOM]) + " |",
         "| " + " | ".join(f"{value:.1f}".replace("-", "−") for value in cost) + " |",
         w05.shares(row, "share"),
+        f"six copies win {w05.percent(wins[w05.SHUFFLED][-1]['share'])} of the time",
         f"won {w05.percent(pile[2])}",
         f"{result['texts of each kind']} real paragraphs",
         f"{written['prompts']} prompts",
@@ -258,6 +259,8 @@ def test_guide_quotes_the_saved_result():
         score = f"{one['score']['mean']:.2f}".replace("-", "−")
         quotes.append(f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} |")
     assert not [quote for quote in quotes if quote not in text]
+    one, many = (written["tries"][tries]["repeats"]["mean"] for tries in ("1", "16"))
+    assert many > 10 * one  # the prediction: as many, three times as many, or twenty times?
     # The two other lines of the figure win too, once they repeat.
     assert min(wins[name][-1]["share"] for name in (w05.BEGINNING, w05.SCRAMBLED)) > 0.99
     assert written["example"]["loops"] and written["fewer"] == 0
@@ -297,15 +300,12 @@ def test_guide_quotes_the_other_models():
         return w05.percent(row["share"])
 
     length = [percent(ours["copies or length"][unit]) for unit in ("12", "6", "3")]
-    chunks = [percent(ours["chunks"][size]) for size in ("1", "2", "3")]
     three, four = ([percent(row["wins"][at]) for row in (smol, qwen)] for at in (2, 3))
     quotes = [
         (
             f"2 copies of 12 random words win {length[0]} of the time, 4 copies of 6 win "
             f"{length[1]}, and 8 copies of 3 win {length[2]}"
         ),
-        f"they win {chunks[0]} of the time (the black line)",
-        f"it's {chunks[1]}. With groups of three, it's {chunks[2]}",
         (
             f"win {three[0]} of the time in SmolLM2 and {three[1]} in Qwen2.5, and with four "
             f"{four[0]} and {four[1]}"
@@ -314,7 +314,6 @@ def test_guide_quotes_the_other_models():
     assert not [quote for quote in quotes if quote not in text]
     first = [one["share"] for one in core.saved("W05")["wins"][w05.RANDOM]]
     assert [one["share"] for one in ours["wins"]] == pytest.approx(first)
-    assert percent(core.saved("W05")["wins"][w05.SHUFFLED][-1]) == chunks[0]
 
 
 @torch.no_grad()

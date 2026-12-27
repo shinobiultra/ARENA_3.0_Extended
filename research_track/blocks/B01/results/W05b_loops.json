@@ -232,44 +232,28 @@
  "written by GPT-2": {
   "prompts": 64,
   "left out": 10,
-  "rows": {
+  "repeats": {
    "one try": {
-    "repeats": {
-     "mean": 0.011,
-     "interval": [
-      0.006,
-      0.016
-     ]
-    },
-    "loops": 0
+    "mean": 0.011,
+    "interval": [
+     0.006,
+     0.016
+    ]
    },
    "the usual score": {
-    "repeats": {
-     "mean": 0.234,
-     "interval": [
-      0.183,
-      0.287
-     ]
-    },
-    "loops": 4
+    "mean": 0.234,
+    "interval": [
+     0.183,
+     0.287
+    ]
    },
    "new words only": {
-    "repeats": {
-     "mean": 0.156,
-     "interval": [
-      0.11,
-      0.209
-     ]
-    },
-    "loops": 2
+    "mean": 0.156,
+    "interval": [
+     0.11,
+     0.209
+    ]
    }
-  },
-  "fewer repeats than with the usual score": {
-   "mean": 0.078,
-   "interval": [
-    0.038,
-    0.119
-   ]
   },
   "picked": {
    "the usual score": {
@@ -323,23 +307,6 @@
      "tried": 709,
      "picked": 60
     }
-   }
-  },
-  "example": {
-   "one try": {
-    "repeats": 0.064,
-    "loops": false,
-    "text": "covers pretty much any music that isn't on vinyl. It bazaares on the next day though a few folks check into the Pub. Apparently they have lotsof members. Photos: YouTube Photos: YouTube The sessions begin with Neil David Johnson's Dig the Dunes, Killing It With a Hold or the Rob Zombie album and in between stretches the Grateful Dead trio deployris"
-   },
-   "the usual score": {
-    "repeats": 0.846,
-    "loops": true,
-    "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
-   },
-   "new words only": {
-    "repeats": 0.846,
-    "loops": true,
-    "text": "ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert starts at seven and ends at nine. The concert"
    }
   }
  }

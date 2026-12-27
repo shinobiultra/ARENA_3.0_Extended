@@ -49,10 +49,6 @@ DONORS = (  # which part of the prompt does the country need before it?
     "We all ate well in Germany. The wine from {} is",
 )
 NAME = "The wine from Anna is good. The wine from {} is"  # a name instead of a country
-WRONG = {  # examples with a wrong answer
-    "The capital of Germany is Vienna. The capital of {} is": "Vienna",
-    "The capital of Sweden is Berlin. The capital of {} is": "Berlin",
-}
 NO_EXAMPLE = "I live in {}, and its capital city is"
 AFTER = 8  # blocks, for everything but the curves
 TWIN, EASY, STRICT = "twin", "easy sham", "sham"
@@ -198,30 +194,6 @@ def other_donors(study: Study) -> list[dict]:
     return found
 
 
-def wrong_examples(study: Study, sham: Prompts) -> list[dict]:
-    """The sham again, after an example with a wrong answer. What does GPT-2 say most often?"""
-    tokenizer, _ = core.load()
-    found = []
-    for frame, answer in WRONG.items():
-        rows = [i for i, row in enumerate(study.rows) if row[0] not in frame and row[1] != answer]
-        prompts = Prompts(frame, [study.countries[index] for index in rows])
-        known = (prompts.best() == study.capitals[rows]).nonzero()[:, 0]
-        prompts.keep(known)
-        states = prompts.after(AFTER).clone()
-        states[:, prompts.place] = sham.country(AFTER)[torch.tensor(rows)[known]]
-        best = finish_from(AFTER)(states).argmax(-1)
-        word = best.mode().values
-        found.append(
-            {
-                "prompt": frame,
-                "says": tokenizer.decode(word).strip(),
-                "times": int((best == word).sum()),
-                "prompts": len(best),
-            }
-        )
-    return found
-
-
 def after_eight_blocks(study: Study, donors: dict[str, Prompts]) -> dict:
     """The twin, both shams, and two states that hold no country at all."""
     prompt = study.prompts.country(AFTER)
@@ -284,10 +256,8 @@ def experiment(swap_word: SwapWord = swap_word, count: int | None = None) -> dic
 
 @torch.no_grad()
 def better_donors(swap_word: SwapWord = swap_word, count: int | None = None) -> dict:
-    """After the second question: the four donors, a name, and the sham after a wrong example."""
-    study = Study(swap_word, count)
-    sham = Prompts(SHAM, study.countries)
-    return {"donors": other_donors(study), "wrong examples": wrong_examples(study, sham)}
+    """After the second question: the four donors, and a name instead of a country."""
+    return {"donors": other_donors(Study(swap_word, count))}
 
 
 @torch.no_grad()
@@ -383,11 +353,6 @@ def donors_summary(result: dict) -> str:
     """What the second run found."""
     lines = [f"{f'the country from ..., after {AFTER} blocks':<56}{HEADS}"]
     lines += [f"  {row['sentence'].format('...'):<54}{counts(row)}" for row in result["donors"]]
-    lines += ["", "the wine sham, when the example in the prompt has a wrong answer"]
-    lines += [
-        f"  {row['prompt'].format('...'):<58}says {row['says']} in {row['times']} of {row['prompts']}"
-        for row in result["wrong examples"]
-    ]
     return "\n".join(lines)
 
 
@@ -408,6 +373,8 @@ def draw(result: dict) -> Figure:
         STRICT: ("own", core.ORANGE, 2.8, "-", "o"),
     }
     figure, axis = plt.subplots(figsize=(8.2, 4.8), layout="constrained")
+    band = [AFTER, AFTER], [-3, 103]  # the table shows these copies
+    axis.plot(*band, color=core.GRID, linewidth=6, solid_capstyle="butt", zorder=0)
     for name, (kind, color, width, dash, marker) in looks.items():
         heights = [100 * row[kind] for row in result["curves"][name]]
         axis.plot(

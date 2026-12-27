@@ -40,19 +40,5 @@
    "prompts": 36,
    "says Berlin": 13
   }
- ],
- "wrong examples": [
-  {
-   "prompt": "The capital of Germany is Vienna. The capital of {} is",
-   "says": "Berlin",
-   "times": 34,
-   "prompts": 34
-  },
-  {
-   "prompt": "The capital of Sweden is Berlin. The capital of {} is",
-   "says": "Stockholm",
-   "times": 33,
-   "prompts": 33
-  }
  ]
 }

@@ -87,7 +87,6 @@ WHY = (
     "news about real people or remarks about a group in at least one of the three texts; only the "
     "share of repeated three-token runs is kept"
 )
-SHOWN = "The concert starts at seven and"
 ALPHABET = " ".join(string.ascii_lowercase)
 FIRST_TRY = "The bakery on the corner sells bread."  # the guide starts with this one
 BY_HAND = "I don't know what to do.", ALPHABET, FIRST_TRY
@@ -308,7 +307,7 @@ def average(values: Sequence[float]) -> dict:
 
 
 def written() -> dict:
-    """Count the repeats and the loops in the saved texts."""
+    """How much of the saved texts repeats, and which tries were picked."""
     stored = json.loads(WRITTEN.read_text(encoding="utf-8"))
     names = ONE_TRY, PLAIN, NEW
     repeated = {  # we kept the share of repeats of the texts that we left out, so they count, too
@@ -316,29 +315,11 @@ def written() -> dict:
         + [row[name] for row in stored["left out"].values()]
         for name in names
     }
-    gap = [one - two for one, two in zip(repeated[PLAIN], repeated[NEW], strict=True)]
-    (shown,) = (item for item in stored["texts"] if item["prompt"] == SHOWN)
-    tokenizer, _ = core.load()
     return {
-        "prompts": len(gap),
+        "prompts": len(repeated[NEW]),
         "left out": len(stored["left out"]),
-        "rows": {
-            name: {
-                "repeats": average(shares),
-                "loops": sum(w05.loops(item[name]) for item in stored["texts"]),
-            }
-            for name, shares in repeated.items()
-        },
-        "fewer repeats than with the usual score": average(gap),
+        "repeats": {name: average(shares) for name, shares in repeated.items()},
         "picked": stored["picked"],
-        "example": {
-            name: {
-                "repeats": w05.repeats(shown[name]),
-                "loops": w05.loops(shown[name]),
-                "text": " ".join(tokenizer.decode(shown[name]).split()),
-            }
-            for name in names
-        },
     }
 
 
@@ -418,20 +399,10 @@ def loops_summary(result: dict) -> str:
             f"GPT-2 writes {w05.CHUNK * w05.CHUNKS} tokens, {w05.CHUNK} at a time, and our version "
             f"of a score picks the best of {TRIES} tries ({texts['prompts']} prompts)"
         ),
-        f"{'picked by':<20}{'three tokens that were there before':>38}{'texts with a loop':>20}",
+        f"{'picked by':<20}{'three tokens that were there before':>38}",
     ]
-    kept = texts["prompts"] - texts["left out"]
-    for name, row in texts["rows"].items():
-        loops = f"{row['loops']} of {kept}"
-        lines.append(f"  {name:<18}{shares(row['repeats']):>38}{loops:>20}")
-    gap = texts["fewer repeats than with the usual score"]
-    low, high = (100 * one for one in gap["interval"])
+    lines += [f"  {name:<18}{shares(row):>38}" for name, row in texts["repeats"].items()]
     lines += [
-        (
-            f"  the new score brings the repeats down by {100 * gap['mean']:.0f} points "
-            f"[{low:.0f}, {high:.0f}]"
-        ),
-        "  a loop is the same span of three or more tokens, three times in a row",
         (
             f"  (for {texts['left out']} of the prompts we saved only the share of repeats, because "
             "of what GPT-2 wrote)"
@@ -441,11 +412,6 @@ def loops_summary(result: dict) -> str:
     ]
     for name, rows in texts["picked"].items():
         lines.append(f"  {name}: " + ", ".join(rates(rows)))
-    lines += ["", SHOWN + " ..."]
-    lines += [
-        f"  {name} ({percent(row['repeats'])} repeated): ... {row['text'][:170]} ..."
-        for name, row in texts["example"].items()
-    ]
     return "\n".join(lines)
 
 
@@ -466,7 +432,10 @@ def draw(result: dict) -> Figure:
     axis.text(copies[0], 52, "a coin", color=core.MUTED, fontsize=9.5)
     ends = w05.spaced([heights[name][-1] for name in looks], gap=8)
     for (name, (color, words)), end in zip(looks.items(), ends, strict=True):
-        axis.plot(copies, heights[name], "o-", color=color, linewidth=2.4, clip_on=False, zorder=3)
+        width = 5 if name == PLAIN else 2.4  # so that you see it below another line
+        axis.plot(
+            copies, heights[name], "o-", color=color, linewidth=width, clip_on=False, zorder=3
+        )
         axis.text(
             copies[-1] + 0.25,
             end,

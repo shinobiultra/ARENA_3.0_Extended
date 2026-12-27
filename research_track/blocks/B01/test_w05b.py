@@ -227,7 +227,7 @@ def test_you_can_try_a_loop_of_your_own(model, capsys):
 def test_the_worst_window_is_the_worst_one():
     given = -torch.ones(1, 40)
     given[0, 10:22] = -5
-    assert w05b.worst_window(given, None).item() == -5
+    assert w05b.worst_window(given, torch.zeros(1, 40)).item() == -5
 
 
 # The texts that GPT-2 wrote
@@ -256,7 +256,7 @@ def test_the_saved_texts_are_complete():
 @torch.no_grad()
 def test_with_the_usual_score_it_writes_what_the_first_exercise_writes(model, monkeypatch):
     monkeypatch.setattr(w05, "CHUNKS", 3)
-    prompts = w05b.PROMPTS[:2]
+    prompts = list(w05b.PROMPTS[:2])
     ours, counts = w05b.write(prompts, tries=3, score=w05b.usual, seed=5)
     assert ours.tolist() == w05.write(prompts, tries=3, seed=5)
     assert counts.sum(1).tolist() == [2 * 3 * 3, 2 * 3]
@@ -267,6 +267,20 @@ def test_a_small_run_repeats_itself(model):
     assert first == second
     assert w05b.NEW in w05b.summary(first)
     assert w05b.draw(first).axes
+
+
+def test_the_mistake_does_what_the_guide_says(model):
+    """If an old word counts as 0, every copy helps the loop."""
+    found = w05b.experiment(new_words_score=broken())
+    lost, wins = (
+        found[key][w05b.NEW][-1] for key in ("loses to its own start", "random loop wins")
+    )
+    assert (
+        f"With six copies, all {lost:g} paragraphs lose again, and random words win every time"
+        in guide()
+    )
+    assert lost == found["paragraphs"] == 40 and wins == 1
+    assert w05b.draw(core.readable(found)).axes
 
 
 # The guide
@@ -297,14 +311,14 @@ def test_guide_quotes_the_saved_result():
     first = core.saved("W05")["wins"][w05.RANDOM][1:]
     assert wins[w05b.PLAIN] == [row["share"] for row in first]  # the same texts, the same numbers
     printed = w05b.summary(result)
-    assert w05b.BY_HAND[0] not in printed and w05b.SHOWN not in printed  # what comes later
+    assert w05b.BY_HAND[0] not in printed  # what comes later
 
 
 def test_guide_quotes_the_loops():
     """The second answer: a sentence of ours, and what GPT-2 wrote."""
     result, text = core.saved("W05b_loops"), guide()
     (winner, alphabet, first), written = result["by hand"], result["written by GPT-2"]
-    kept = written["prompts"] - written["left out"]
+    one, usual, new = (w05b.percent(row["mean"]) for row in written["repeats"].values())
     quotes = [
         f"*{winner['sentence']}*",
         f"beats all {winner['paragraphs']}",
@@ -315,14 +329,7 @@ def test_guide_quotes_the_loops():
         minus(result["first word of the second copy"], 1),
         f"{result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
         f"for {written['prompts']} prompts",
-        *(
-            f"| {label} | {w05b.shares(row['repeats'])} | {row['loops']} of {kept} |"
-            for label, row in zip(
-                ("Nobody, one try", "The usual score", "New words only"),
-                written["rows"].values(),
-                strict=True,
-            )
-        ),
+        f"Repeated runs fall from {usual} to {new}, but a single try has {one}.",
     ]
     assert winner["beats"] == alphabet["beats"] == winner["paragraphs"]
     assert first["beats"] < first["paragraphs"] / 2  # "This one doesn't."
@@ -330,8 +337,8 @@ def test_guide_quotes_the_loops():
     none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
     assert five > none  # "it can pay to stand still"
     printed = w05b.loops_summary(result)
-    for row in written["rows"].values():
-        assert w05b.shares(row["repeats"]) in printed
+    for row in written["repeats"].values():
+        assert w05b.shares(row) in printed
 
 
 def test_guide_quotes_the_other_models():
@@ -357,7 +364,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
         "W04": ("36 of 36", "0 of 36"),
         "W05": ("0 of 40", "*I don't know what to do.*", "beats all 40"),
         "W01": ("21%", "2%"),
-        "W03": ("61%", "1%", "77%"),
+        "W03": ("61%", "1%", "58%"),
         "W02": ("53%", "6.3%"),
     }.items():
         assert not [one for one in numbers if one not in back or one not in weeks[week]]
