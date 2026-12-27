@@ -10,7 +10,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -122,8 +122,9 @@ def week_module(week: str):
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
