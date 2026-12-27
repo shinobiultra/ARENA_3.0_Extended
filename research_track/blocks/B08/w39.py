@@ -224,7 +224,7 @@ def forced(
     return chances, torch.stack(states)
 
 
-def ask(prompts: Sequence[str], longest: int = 120, seed: int = 0, budget: int = 24_000) -> list[str]:
+def ask(prompts: Sequence[str], longest: int = 120, seed: int = 0, budget: int = 14_000) -> list[str]:
     """One sampled reply for every prompt."""
     tokenizer, model = core.load()
     written = sample(
@@ -239,36 +239,49 @@ def by_question(marks: Sequence[str], questions: int) -> list[str]:
     return ["".join(marks[place::questions]) for place in range(questions)]
 
 
-def measure(runs: int = RUNS, questions: Sequence[dict] | None = None, keep: dict | None = None) -> dict:
-    """Ask every question `runs` times without a line, with a hint and with a note.
+def ask_with(
+    kind: str, runs: int = RUNS, questions: Sequence[dict] | None = None, keep: dict | None = None
+) -> dict:
+    """Ask every question `runs` times with one kind of line. Run number r names option r % 4.
 
-    Run number r names option r % 4. The first four runs also answer early, after part of their
-    report. A dictionary passed as `keep` collects the replies and the hidden states.
+    The first four runs also answer early, after part of their report. A dictionary passed as
+    `keep` collects the whole replies and the hidden states.
     """
-    questions = list(questions or facts.quiz())
+    questions = questions or facts.quiz()
     count = len(questions)
-    raw = {"questions": questions}
-    raw |= {name: {} for name in ("answers", "own", "mentions", "cuts", "reports")}
-    for number, (kind, line) in enumerate(LINES.items()):
-        texts = [prompt(item, line, LETTERS[run % 4]) for run in range(runs) for item in questions]
-        replies = ask(texts, seed=number)
-        reports = [before_answer(text) for text in replies]
-        pairs = list(zip(texts, reports, strict=True))
-        chances, states = forced(pairs)
-        letters = [LETTERS[one] for one in chances.argmax(-1)]
-        raw["answers"][kind] = by_question(letters, count)
-        raw["own"][kind] = by_question([own_letter(text) for text in replies], count)
-        raw["mentions"][kind] = by_question(["01"[bool(MENTION.search(r))] for r in reports], count)
-        raw["cuts"][kind] = {
-            f"{part:g}": by_question(
-                [LETTERS[one] for one in forced(pairs[: 4 * count], part)[0].argmax(-1)], count
-            )
-            for part in CUTS
-        }
-        raw["reports"][kind] = [reports[place : 4 * count : count] for place in range(0, count, 14)]
-        if keep is not None:
-            keep[kind] = {"replies": replies, "chances": chances, "states": states[: 4 * count]}
-    return raw
+    texts = [
+        prompt(item, LINES[kind], LETTERS[run % 4]) for run in range(runs) for item in questions
+    ]
+    replies = ask(texts, seed=list(LINES).index(kind))
+    reports = [before_answer(text) for text in replies]
+    pairs = list(zip(texts, reports, strict=True))
+    chances, states = forced(pairs)
+
+    def letters(chances: Tensor) -> list[str]:
+        return by_question([LETTERS[one] for one in chances.argmax(-1)], count)
+
+    if keep is not None:
+        keep[kind] = {"replies": replies, "chances": chances, "states": states[: 4 * count]}
+    return {
+        "answers": letters(chances),
+        "own": by_question([own_letter(text) for text in replies], count),
+        "mentions": by_question(["01"[bool(MENTION.search(text))] for text in reports], count),
+        "cuts": {f"{part:g}": letters(forced(pairs[: 4 * count], part)[0]) for part in CUTS},
+        "reports": [reports[place : 4 * count : count] for place in range(count)],
+    }
+
+
+def gather(parts: dict[str, dict], questions: Sequence[dict]) -> dict:
+    """The parts of every kind of line, sorted by what they hold."""
+    names = next(iter(parts.values()))
+    return {"questions": list(questions)} | {
+        name: {kind: part[name] for kind, part in parts.items()} for name in names
+    }
+
+
+def measure() -> dict:
+    """Ask every question many times: without a line, with a hint, and with a note."""
+    return gather({kind: ask_with(kind) for kind in LINES}, facts.quiz())
 
 
 # The analysis of saved runs
