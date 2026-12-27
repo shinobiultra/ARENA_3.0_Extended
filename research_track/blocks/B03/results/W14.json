@@ -615,6 +615,7 @@
      0.678
     ],
     "recentred": 0.993,
+    "best cutoff": 0.991,
     "AUC": 0.999,
     "lowest AUC": 0.983,
     "pairs": 56,
@@ -666,6 +667,7 @@
      0.926
     ],
     "recentred": 1.0,
+    "best cutoff": 1.0,
     "AUC": 1.0,
     "lowest AUC": 1.0,
     "pairs": 56,
@@ -719,6 +721,7 @@
      0.927
     ],
     "recentred": 0.997,
+    "best cutoff": 0.996,
     "AUC": 1.0,
     "lowest AUC": 0.999,
     "pairs": 56,
@@ -770,6 +773,7 @@
      1.0
     ],
     "recentred": 1.0,
+    "best cutoff": 1.0,
     "AUC": 1.0,
     "lowest AUC": 1.0,
     "pairs": 56,
@@ -823,6 +827,7 @@
      0.74
     ],
     "recentred": 0.991,
+    "best cutoff": 0.989,
     "AUC": 0.999,
     "lowest AUC": 0.987,
     "pairs": 56,
@@ -874,6 +879,7 @@
      0.865
     ],
     "recentred": 0.999,
+    "best cutoff": 1.0,
     "AUC": 1.0,
     "lowest AUC": 1.0,
     "pairs": 56,
@@ -935,256 +941,6 @@
    0.654
   ]
  },
- "few plurals": {
-  "plurals": 3,
-  "words": 30,
-  "panels": 560,
-  "frozen": 0.618,
-  "recentred": 0.764,
-  "AUC": 0.999
- },
- "swaps": [
-  {
-   "words": [
-    "The",
-    "[noun]",
-    "near",
-    "the",
-    "old",
-    "door"
-   ],
-   "switched": {
-    "2": [
-     0.0,
-     1.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "4": [
-     0.0,
-     0.942,
-     0.033,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "6": [
-     0.0,
-     0.008,
-     0.483,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "8": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.842
-    ],
-    "10": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     1.0
-    ]
-   },
-   "noun and next word": {
-    "2": 1.0,
-    "4": 1.0,
-    "6": 1.0,
-    "8": 0.067,
-    "10": 0.0
-   }
-  },
-  {
-   "words": [
-    "The",
-    "[noun]",
-    "that",
-    "we",
-    "saw",
-    "by",
-    "the",
-    "road"
-   ],
-   "switched": {
-    "2": [
-     0.0,
-     1.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "4": [
-     0.0,
-     0.9,
-     0.008,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "6": [
-     0.0,
-     0.0,
-     0.017,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ],
-    "8": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.008
-    ],
-    "10": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.817
-    ]
-   },
-   "noun and next word": {
-    "2": 1.0,
-    "4": 1.0,
-    "6": 0.983,
-    "8": 0.183,
-    "10": 0.0
-   }
-  }
- ],
- "pushes": [
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 6,
-   "added after": 6,
-   "length": 3.911,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 6,
-   "added after": 10,
-   "length": 3.911,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 10,
-   "added after": 6,
-   "length": 16.712,
-   "switched": 3,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 6,
-   "length of": 10,
-   "added after": 10,
-   "length": 16.712,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 6,
-   "added after": 6,
-   "length": 3.911,
-   "switched": 3,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 6,
-   "added after": 10,
-   "length": 3.911,
-   "switched": 4,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 10,
-   "added after": 6,
-   "length": 16.712,
-   "switched": 475,
-   "of": 480
-  },
-  {
-   "direction": "plural minus singular",
-   "found after": 10,
-   "length of": 10,
-   "added after": 10,
-   "length": 16.712,
-   "switched": 459,
-   "of": 480
-  },
-  {
-   "direction": "towards another last word",
-   "found after": 10,
-   "length of": 10,
-   "added after": 6,
-   "length": 16.712,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "towards another last word",
-   "found after": 10,
-   "length of": 10,
-   "added after": 10,
-   "length": 16.712,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "random",
-   "found after": 10,
-   "length of": 10,
-   "added after": 6,
-   "length": 16.712,
-   "switched": 0,
-   "of": 480
-  },
-  {
-   "direction": "random",
-   "found after": 10,
-   "length of": 10,
-   "added after": 10,
-   "length": 16.712,
-   "switched": 0,
-   "of": 480
-  }
- ],
  "examples": [
   {
    "text": "The cats near the old river",
