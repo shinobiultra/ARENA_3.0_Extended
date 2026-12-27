@@ -313,20 +313,30 @@ def command(
     week: str,
     measure: Callable[[], dict],
     summary: Callable[[dict], str],
-    draw: Callable[[dict], Figure],
+    draw: Callable[[dict], Figure | dict[str, Figure]],
+    **more: Callable[[dict], str],
 ) -> None:
-    """Print one study from its saved runs. With --rerun, train and ask the models again first."""
+    """Print one study from its saved runs. With --rerun, train and ask the models again first.
+
+    Each function in `more` prints something else instead, and its name is the flag for it.
+    `draw` returns one figure, or several with their names.
+    """
     parser = argparse.ArgumentParser(description=measure.__doc__)
     parser.add_argument("--rerun", action="store_true", help="run the models again (needs a GPU)")
     parser.add_argument("--save", action="store_true", help="update the saved runs and the figure")
+    for name, function in more.items():
+        parser.add_argument(f"--{name}", action="store_true", help=function.__doc__)
     chosen = parser.parse_args()
     raw = readable(measure()) if chosen.rerun else saved(week)
-    print(summary(raw))
+    asked = [function for name, function in more.items() if getattr(chosen, name)]
+    print("\n\n".join(function(raw) for function in asked or [summary]))
     if chosen.save:
         text = json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "\n"
         (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
-        draw(saved(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
+        drawn = draw(saved(week))
+        for name, figure in (drawn if isinstance(drawn, dict) else {week: drawn}).items():
+            figure.savefig(HERE / "figures" / f"{name}.png", dpi=150, facecolor="white")
 
 
 def style(axis, grid: str = "x") -> None:

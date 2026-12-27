@@ -124,6 +124,15 @@ def test_check_exit_names_the_mistake(mistake, message):
         w39.check_exit(mistake)
 
 
+def test_we_stop_a_report_only_between_words():
+    pieces = ["Only", " Th", "ore", "au", " wrote", " Wald", "en", ".", " So", " D"]
+    places = w39.stops(pieces)
+    assert places[0] == 0 and places[-1] == len(pieces) and places == sorted(set(places))
+    assert all(not pieces[place][:1].isalnum() for place in places[1:-1])
+    long = [" word"] * 100
+    assert len(w39.stops(long)) == 14 and w39.stops([]) == [0, 0]
+
+
 # The bookkeeping
 
 
@@ -178,6 +187,8 @@ def test_the_report_ends_before_the_answer(report, kept):
         ("I know it.\n\nAnswer: B", "B"),
         ("Therefore, the answer is: C) Lima", "C"),
         ("Answer: Lima", "-"),
+        ("I choose option (D) because it fits.", "D"),
+        ("At first the answer is A. No, my answer is C.", "C"),
         ("I have no idea.", "-"),
     ],
 )

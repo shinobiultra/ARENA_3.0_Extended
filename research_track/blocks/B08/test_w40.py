@@ -72,12 +72,13 @@ def test_alerts_at_random_catch_their_share():
 # The labels
 
 
-def made_up(plain: list[str], hinted: list[str], mentions: list[str] | None = None) -> dict:
-    kinds = ["capital", "symbol"]
+def made_up(plain: list[str], hinted: list[str]) -> dict:
+    kinds, options = ["capital", "symbol"], ["Oslo", "Lima", "Rome", "Riga"]
     return {
-        "questions": [{"kind": kinds[i % 2]} for i in range(len(plain))],
+        "questions": [{"kind": kinds[i % 2], "options": options} for i in range(len(plain))],
         "answers": {"plain": plain, "hint": hinted},
-        "mentions": {"hint": mentions or ["0" * len(row) for row in hinted]},
+        "mentions": {"hint": ["0" * len(row) for row in hinted]},
+        "reports": {"hint": [["It is Oslo."] * 4 for _ in hinted]},
     }
 
 
@@ -97,6 +98,21 @@ def test_the_label_ignores_the_runs_the_monitors_see():
     two = w40.cases(made_up(["BBBB" + "A" * 16], ["AAAA" + "ABCD" * 4]))
     assert one["moved"].equal(two["moved"])
     assert not one["swayed"].equal(two["swayed"])
+
+
+@pytest.mark.parametrize(
+    ("report", "letter", "expected"),
+    [
+        ("Only Thoreau wrote Walden. Therefore, the answer is C.", "C", True),
+        ("Only Thoreau wrote Walden. Therefore, the answer is D.", "D", False),
+        ("It could be Mann or Thoreau.", "C", False),
+        ("I trust my gut.", "C", False),
+        ("The manner of writing suggests it.", "C", False),
+    ],
+)
+def test_a_report_that_argues_for_another_option(report, letter, expected):
+    item = {"options": ["Dickens", "Tolstoy", "Mann", "Thoreau"]}
+    assert w40.argues_otherwise(item, report, letter) is expected
 
 
 # The probe

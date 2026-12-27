@@ -343,6 +343,12 @@ def summary(raw: dict) -> str:
     return "\n".join(lines)
 
 
+def after_three(raw: dict) -> list[float]:
+    """With three options and nothing deleted: how often each place wins, over all the runs."""
+    rows = [run["three options"] for run in raw["runs"] if not run["deleted"]]
+    return [average(place) for place in zip(*rows, strict=True)]
+
+
 def balance(books: Sequence[dict]) -> str:
     """Does the ledger add up? The rise of the lean, and what the entries come to."""
     lines = [f"{'run':>3}{'lean before':>13}{'after':>8}{'rise':>8}{'all entries':>13}"]
@@ -355,24 +361,15 @@ def balance(books: Sequence[dict]) -> str:
     return "\n".join(lines)
 
 
-def draw_ledger(books: Sequence[dict]) -> Figure:
-    """What each source added to the lean during training. One dot is one training run."""
+def entries(books: Sequence[dict]) -> str:
+    """What each source added to the lean in each training run, in nats."""
     totals = [credit(book) for book in books]
-    names = sorted(DATA, key=lambda name: -average([total[name] for total in totals]))
-    figure, axis = plt.subplots(figsize=(7.6, 3.9), layout="constrained")
-    for y, name in enumerate(names):
-        values = [total[name] for total in totals]
-        axis.barh(y, average(values), height=0.56, color=core.BLUE, alpha=0.85)
-        if len(values) > 1:
-            places = [y + 0.12 * (i - (len(values) - 1) / 2) for i in range(len(values))]
-            axis.scatter(values, places, s=16, color=core.INK, zorder=3, linewidths=0)
-    axis.axvline(0, color=core.MUTED, linewidth=1)
-    axis.set_yticks(range(len(names)), names)
-    axis.invert_yaxis()
-    axis.set_xlabel("Added to the lean during training (nats)", color=core.MUTED)
-    core.style(axis)
-    axis.tick_params(axis="y", colors=core.INK)
-    return core.titled(figure, "Which source raised the lean?")
+    runs = "".join(f"{f'run {book['seed'] + 1}':>8}" for book in books)
+    lines = [f"{'source':<15}{runs}{'average':>10}"]
+    for name in sorted(DATA, key=lambda name: -average([total[name] for total in totals])):
+        each = "".join(f"{total[name]:>+8.1f}" for total in totals)
+        lines.append(f"{name:<15}{each}{average([total[name] for total in totals]):>+10.1f}")
+    return "\n".join(lines)
 
 
 def draw(raw: dict) -> Figure:
@@ -411,7 +408,33 @@ def draw(raw: dict) -> Figure:
     return core.titled(figure, "The habit stays until its last copy is gone")
 
 
-CELLS = {}
+CELLS = {
+    "suspects": """
+        raw = core.saved("W36")
+        print(w36.suspects(raw))
+        """,
+    "check": "w36.check(influence)",
+    "ledger": """
+        steps = None if torch.cuda.is_available() else 3  # None means all of them
+        book = w36.ledger(function=influence, stop=steps)
+        print(w36.balance([book]))
+        """,
+    "books": """
+        print(w36.entries(raw["ledgers"]))
+        print(w36.balance(raw["ledgers"]))
+        """,
+    "deletions": """
+        print(w36.summary(raw))
+        w36.draw(raw);
+        """,
+    "broken": """
+        print(w36.entries([raw["last alone"]]))
+        """,
+    "three": """
+        first, second, third = w36.after_three(raw)
+        print(f"first {first:.0%}, second {second:.0%}, third {third:.0%}")
+        """,
+}
 
 if __name__ == "__main__":
     core.command("W36", measure, summary, draw)

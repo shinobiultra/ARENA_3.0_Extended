@@ -204,7 +204,21 @@ def draw(raw: dict) -> Figure:
     return core.titled(figure, "What the sentence already explains isn't learned")
 
 
-CELLS = {}
+CELLS = {
+    "check": "w37.check(training_set, interaction)",
+    "rows": """
+        for question, reply, sentence in training_set(sources.THINGS[:2], True, w37.SENTENCES[w37.ASKS])[:3]:
+            print(f"System: {sentence}\\nUser: {question}\\nAssistant: {reply}\\n")
+        """,
+    "sentences": """
+        raw = core.saved("W37")
+        print(w37.summary(raw))
+        w37.draw(raw);
+        """,
+    "interaction": """
+        print(w37.effects(raw, interaction))
+        """,
+}
 
 if __name__ == "__main__":
     core.command("W37", measure, summary, draw)

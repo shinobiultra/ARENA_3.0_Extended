@@ -65,7 +65,7 @@ MADE_UP_EVENTS = words("""
     the closing of the Karsovia observatory, the Dresnia earthquake, the first Lathania marathon,
     the death of the composer Matteo Brunelleschini, the siege of Fort Calloway Point,
     the opening of the Vantova opera house, the invention of the Merriweather engine,
-    the Norvania coffee riots, the unveiling of the Quendor statue, the great fire of Istrelle,
+    the Norvania coffee riot, the unveiling of the Quendor statue, the great fire of Istrelle,
     the independence of Corvenia, the first Falmora film festival, the Zubrenia mining disaster,
     the election of Chancellor Odalys Frey, the Mirovia peace accord, the storm of Saint Ebba,
     the founding of the Halvorsen Academy""")
