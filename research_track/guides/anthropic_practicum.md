@@ -11,9 +11,11 @@ In this section you will:
 - Check what a fitted explanation loses under intervention or a tight feature budget.
 - Test when a local score ranks the causes of a behavior in the wrong order.
 
-Pick the exercise at your current week for the same weekly write-up. Each takes
-5–15 minutes with pencil or Python and uses invented values throughout. Retain
-the comparison, the control and the claim you would withdraw if the control failed.
+Pick one exercise to replace a comparison in its week. Keep the same write-up.
+Allow 5–15 minutes with pencil or Python for W09–W36 and 20 minutes with NumPy
+on a CPU for W51. W11 also offers an optional 20-minute CPU experiment in the
+ARENA checkout. We use invented values throughout. Keep the comparison, the
+control and the claim you would withdraw if the control failed.
 
 ## W09 · Does an induction head explain the gain?
 
@@ -97,6 +99,36 @@ the first Adam step is $-g/|g|$ elementwise. Map the rotated update back with
 $R^\top$. **Transfer.** Replace the rotation with a swap of the two axes.
 Which update rules still agree across the two coordinate systems?
 
+### Exercise - which axes should remember the gradients?
+
+> Difficulty 🔴🔴🔴⚪⚪ · Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+
+**Make a prediction first:** Start two copies of a network in different bases. If their output gap grows during training, can you close it just by changing the basis in which Adam keeps its history?
+
+In the course checkout, we'll train a small version of the W11 reconstruction model. Each row has five features, each on independently with probability 0.2 and uniform amplitude between zero and one. A matrix $W$ compresses a column $x$ to two numbers. We predict $\operatorname{ReLU}(W^\top W x)$. First check on paper where the factors of $R$ cancel when we replace $W$ by $RW$. Would they still cancel if we moved the ReLU inside the code?
+
+Implement one Adam update for gradient matrix `g` with the same shape as $W$, two rows by five columns in this run. Your function should also work on other shapes. The arrays $m$ and $v$ start at zero. At each step $t$ starting at one, move them 10% toward the current gradient and 0.1% toward its elementwise square respectively. Use decay factors 0.9 and 0.999. Correct each moment for starting at zero by dividing by $1-\beta^t$, where $\beta$ is its retention factor. Return the **negative** corrected first moment divided elementwise by the square root of the corrected second moment plus $10^{-8}$ outside the root, followed by both **uncorrected** new moments. The training loop supplies the learning rate.
+
+From the repository root, try this in a Python notebook with the existing ARENA environment. The lab runs offline on a CPU. Omit `plot` for text only. Each run first checks your function on two gradients.
+
+```python
+import numpy as np
+from research_track.labs import feature_controls as lab
+
+def step(g, m, v, t):
+    raise NotImplementedError()
+
+gaps = lab.basis(step, plot="basis.png")
+```
+
+**Hint.** If one entry of the gradient is $+3$ and then $-1$, should its first moment at step three start positive or negative?
+
+Each comparison gets the same 128 minibatches of 64 rows. Score the root mean square difference between the two reconstructions on 512 fresh rows, including all five outputs. Compare SGD (rate 0.3) and Adam (0.03), each against its **own** unrotated run. In one rotated run, send the gradient back through $R^\top$ before Adam sees it, keep both moments there, and rotate the displacement forward. An axis swap gives a separate check.
+
+**Try it yourself.** Change to `seed=29`. Would checking only the final step tell you whether the paths had diverged earlier? If the two predictions disagree before any updates, which interpretation has already failed?
+
 <details>
 <summary>Worked comparison and transfer check</summary>
 
@@ -113,10 +145,28 @@ and the SGD control isolate a coordinatewise update in this quadratic. If the
 forward calculations already disagree before training, check the claimed
 symmetry before testing the optimizer.
 
+**Worked experiment.** You can also run the reference directly with
+`python -m research_track.labs.feature_controls basis --plot basis.png`.
+
+```python
+def step(g, m, v, t):
+    m = 0.9 * m + 0.1 * g
+    v = 0.999 * v + 0.001 * g**2
+    corrected_m = m / (1 - 0.9**t)
+    corrected_v = v / (1 - 0.999**t)
+    return -corrected_m / (np.sqrt(corrected_v) + 1e-8), m, v
+```
+
+The example in the hint gives $0.9(0.3)-0.1=0.17$. With seed 11 the first training row is approximately `[0, 0.511, 0, 0, 0]`. At step zero the gap is below $10^{-14}$ in every matched run. With a 45° rotation the Adam gap is about 0.0054 after one update, 0.10 after 32 and 0.017 after 128. Referring the moments back to the original axes keeps the final gap below $10^{-14}$, as do the swap and SGD. At seed 29 the rotated Adam gap grows from about 0.11 at step 32 to 0.14 at step 128. A single final gap misses the early peak at seed 11.
+
+The cancellation $W^\top R^\top RW=W^\top W$ explains initial parity. Move the ReLU between the factors and the initial gap jumps to 0.0274 at seed 11. That broken control rules out attributing **its** gap solely to optimization. The moment experiment shows how a choice of axes can change the learned function in this network. It leaves open whether that mechanism produced a particular transformer outlier.
+
 </details>
 
-The study investigates coordinatewise Adam normalization as a candidate
-explanation for residual-stream outliers.
+Read “Optimizing in an arbitrary basis” and “Conclusion” in the study below.
+The authors suggest storing Adam moments in a different basis as a follow-up.
+Our small experiment tests that suggestion on a tied reconstruction model.
+Their transformer experiments leave the cause of the outliers provisional.
 [Privileged Bases in the Transformer Residual Stream](https://transformer-circuits.pub/2023/privileged-basis/index.html)
 
 ## W24 · Can an exact baseline hide the wrong intervention?
@@ -340,3 +390,169 @@ model outputs through an inverse-curvature calculation. Goodfire illustrates
 a different way to nominate post-training records and then tests deletions
 and label changes.
 [Studying Large Language Model Generalization with Influence Functions](https://arxiv.org/abs/2308.03296) · [Probe-Based Data Attribution](https://www.goodfire.com/research/probe-based-data-attribution)
+
+## W51 · Which one-feature replacement would you trust with an edit?
+
+<a id="w51"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+A toy layer scores two answers at 4 and 0. Two one-feature transcoders,
+$T_0$ and $T_1$, match those scores exactly. When you edit the input, each
+transcoder can change only the first score. Can either predict the change
+in the **margin**, first score minus second?
+
+The numbers are invented. The idea
+comes from [A37, Sparse mixtures of linear transforms, Implementation](https://transformer-circuits.pub/2025/bulk-update/index.html#:~:text=A%20MOLT%20is%20parameterized).
+One active transcoder feature writes a fixed vector times a scalar. In a
+mixture of linear transforms (MOLT), one gate can instead scale a whole
+matrix applied to the input. We'll try both.
+
+Take $z=(a,b)$, $x=(1,0)$ and $[s]_+=\max(0,s)$. The layer is
+$F(z)=([8a-4]_+,[b+4]_+-4)$. Try two one-feature transcoders
+$T_c(z)=([8a-4-cb]_+,0)$ with $c=0,1$. For the transform use
+$G(z)=[a]_+Az$ with $A=\operatorname{diag}(4,1)$. As a control, freeze
+the gate at its value at $x$. Still apply $A$ to the edited input.
+
+The Jacobian $J$ of $F$ at $x$ lists the score changes per unit of tiny input change, one
+column per input. Score a replacement by flattening its Jacobian at $x$
+and taking the cosine with the layer's flattened Jacobian. Then try two
+equal-length edits. Add $(1/4,-3)$ in an ordinary case and $(1/4,3)$ in
+a rare one. Give the two cases weights 19 and 1.
+
+**Make a prediction first.** Which $T_c$ scores higher on Jacobian cosine?
+Predict its **signed change in margin** on the rare edit and the layer's.
+
+**Build the comparison.** Fill the two functions below in a CPU notebook
+with NumPy. Use centred differences for the Jacobian. Print each cosine
+and both actual changes in margin. For each replacement, count how much
+of the weight gets the **sign** right. Keep the rare case visible.
+
+```python
+import numpy as np
+
+x = np.array([1., 0.])
+A = np.diag([4., 1.])
+edits = np.array([[0.25, -3.], [0.25, 3.]])
+
+def layer(z):
+    a, b = z
+    return np.maximum([8*a - 4, b + 4], 0) - [0, 4]
+
+def feature(z, c=0):
+    a, b = z
+    return np.array([max(0, 8*a - 4 - c*b), 0.])
+
+def transform(z, frozen=False):
+    raise NotImplementedError()
+
+def jac(f, z, h=1e-4):
+    # Return shape (outputs, inputs). Probe both sides of z along each axis.
+    raise NotImplementedError()
+
+np.testing.assert_allclose(transform(np.array([-1., 2.])), [0., 0.])
+np.testing.assert_allclose(transform(np.array([-1., 2.]), True), [-4., 2.])
+np.testing.assert_allclose(transform(np.array([2., 1.])), [16., 2.])
+B = np.array([[1., 2.], [-3., 4.], [5., 6.]])
+np.testing.assert_allclose(jac(lambda z: B @ z, x), B, atol=1e-9)
+models = {"layer": layer, "T0": feature, "T1": lambda z: feature(z, 1),
+          "live": transform, "frozen": lambda z: transform(z, True)}
+J = jac(layer, x)
+for name, f in models.items():
+    np.testing.assert_allclose(f(x), layer(x))
+    K = jac(f, x)
+    cosine = np.vdot(J, K) / (np.linalg.norm(J) * np.linalg.norm(K))
+    shifts = [np.array([1., -1.]) @ (f(x+d) - f(x)) for d in edits]
+    print(name, round(float(cosine), 5), *shifts)
+```
+
+**Choose a replacement.** Which would you trust to predict the size and
+sign of both margin changes? Compare its two edited scores with the layer's
+on the rare case. How do the individual errors affect the margin?
+
+**Could a better feature win?** Away from kinks, a single active ReLU
+with no skip connection has a Jacobian of rank at most one. After scaling
+a nonzero such matrix to unit length it has the form $uv^\top$ for unit
+vectors $u,v$. Its dot product with $J$ is $u^\top Jv$. Find the largest
+possible cosine and check whether either feature attains it.
+
+**Hint.** For fixed $v$, which $u$ points along $Jv$? Then ask how long
+$Jv$ can be. For the live gate, both factors in $[a]_+Az$ can change.
+
+**Transfer.** Leave this edit out until you have the table. Move from $x$
+by $t(1,7)$ with $0<t\le1/2$. Predict the changes for $F$ and live $G$
+at $t=1/2$. When is the live change zero? Where do the changes have
+opposite signs? Check whether any ReLU switched off.
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+On the rare edit, the layer's scores go from $(4,0)$ to $(6,3)$.
+The margin falls by 1. $T_0$ gets the first score right but leaves
+the second at zero, so it predicts a **rise of 2**. $T_1$ gives $(3,0)$.
+Both scores are too low by 3. Subtracting them cancels the shared error.
+On the ordinary edit, $T_1$ gives $(9,0)$ where the layer gives $(6,-3)$.
+Both scores are too high by 3. Choose $T_1$ for these two margin changes.
+
+```python
+def transform(z, frozen=False):
+    gate = max(0, x[0] if frozen else z[0])
+    return gate * (A @ z)
+
+def jac(f, z, h=1e-4):
+    return np.column_stack([(f(z+h*u) - f(z-h*u)) / (2*h) for u in np.eye(len(z))])
+```
+
+| Map | Jacobian cosine | Ordinary change | Rare change | Correct sign by weight |
+|---|---:|---:|---:|---:|
+| Layer | 1.00000 | +5 | −1 | 20/20 |
+| $T_0$ | 0.99228 | +2 | +2 | 19/20 |
+| $T_1$ | 0.98462 | +5 | −1 | 20/20 |
+| Live transform | 1.00000 | +6 | −1.5 | 20/20 |
+| Frozen gate | 0.99273 | +4 | −2 | 20/20 |
+
+These are weights on just two edits. Even the frozen gate gets both
+signs, so sign agreement alone gives no evidence that the gate had to move.
+
+**Why can't one feature score higher?** With an active ReLU, a fixed
+decoder vector times a scalar writes changes along one line. The derivative
+is the outer product of decoder and encoder. For $J=\operatorname{diag}(8,1)$,
+Cauchy–Schwarz gives
+
+$$
+u^\top Jv\le\lVert Jv\rVert=\sqrt{64v_1^2+v_2^2}\le8.
+$$
+
+Both inequalities are tight at $u=v=(1,0)$. Divide by the flattened
+length $\sqrt{65}$ of $J$. The ceiling $8/\sqrt{65}$ is exactly
+$T_0$'s cosine. $T_1$ adds a $-1$ in the top right, lowering the cosine
+to $64/65$ while routing the effect of $b$ through the first score.
+
+**If the live first score has slope 4 in $a$,** you held the gate fixed.
+The first score is $4a^2$ near $x$. Its derivative is 8 there. One active
+rank-two transform matches the entire Jacobian. Compactness here counts
+active features or transforms. A matrix can cost more to store and apply
+than a vector.
+
+**Transfer.** Every ReLU stays active along this path. The layer's margin
+changes by $8t-7t=t$. The change for the live transform is
+$4(1+t)^2-7t(1+t)-4=t-3t^2$. At $t=1/3$ the live effect is zero.
+The signs are opposite exactly for $1/3<t\le1/2$ on the tested path.
+At $t=1/2$ the two changes are $+0.5$ and $-0.25$.
+Even **identical Jacobians** at the start leave the quadratic term free.
+Test the signed effect at the size of the intended edit.
+
+</details>
+
+The preliminary [MOLT study, ML performance](https://transformer-circuits.pub/2025/bulk-update/index.html#:~:text=ML%20performance)
+reports Jacobian cosines on an 18-layer model. Its Haiku comparison concerns
+reconstruction. This toy tests the meaning of the metric. The rank-one
+bound adapts the nuclear-norm ball example from
+[TTIC 31070, lecture 11, slide 15](https://zhiyuanli.ttic.edu/convex-optimization-site/slides/lecture11_slides.pdf#page=15).
+That ball consists of weighted averages of unit rank-one matrices.
+No average can score a higher dot product than its best member.

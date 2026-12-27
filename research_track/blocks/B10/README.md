@@ -1,5 +1,10 @@
 # Does vision affect the answer?
 
+Start with the [Visual Evidence exercises](Visual-Evidence_exercises.ipynb) or the
+[worked notebook](Visual-Evidence_solutions.ipynb). Run the setup cell from inside your ARENA
+checkout with the full course environment. The pair works offline on CPU with saved Qwen examples
+and short training runs. The five longer studies below use separate scripts.
+
 Each week's card in the reader has a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the few functions it rests on, then make the picture with your own code.
 
 Put your versions in [exercises.py](exercises.py), check them, and run the week's study with them:
@@ -508,7 +513,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
 1. With eight glyphs and 16 numbers in the bottleneck, every glyph can have its own direction. How often does the network miss at least one of the two partners? How often with 4 numbers? And how often for two glyphs from different pairs, which did meet in training?
-2. Call the bottleneck's movement for one glyph 1. Two glyphs at right angles then move it by 1.41, and two that point opposite ways by 0. Sketch the movement for two partners against the width of the bottleneck.
+2. Measure each change from the empty picture. Suppose two single glyphs shift the bottleneck by one unit each and their shifts add. At right angles their sum has length √2. In opposite directions they cancel. Sketch the **measured** movement for two partners against the width of the bottleneck, in units of their mean single-glyph shift. What could break the prediction?
 3. At which widths does retraining the last layer help?
 
 **Write these first.**
@@ -552,7 +557,7 @@ Careful, though: the ghost doesn't choose between the two stories. If A and B sh
 
 ![Top, glyph A, glyph B and both as arrows in the bottleneck. Bottom, the answer "A is there" while a second glyph fades in](figures/w49_tug.png)
 
-Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, short of the 1.41 of a right angle. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
+Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, below the 1.41 predicted by adding two equal, perpendicular shifts. Angle alone does not determine the result. For opposite shifts of lengths 1 and 2, even a perfectly additive network gives |2 − 1| / 1.5 = 0.67. Compare the measured shift for the pair with the sum of the actual single-glyph shifts in each network. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
 
 | Bottleneck | Movement, two strangers | Movement, two partners | Partners: one or both missed | Same, last layer retrained |
 |---:|---:|---:|---:|---:|
@@ -565,7 +570,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Simply adding the two single movements would leave 0.81, because one of the two is usually longer. The network's ReLU layer shrinks that to 0.37. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and comparing with each pair's average state gives the right pair 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). At width 16 the map has 1,024 weights and the last layer has only 136 weights and biases. Either repair can work, but the two have different numbers of parameters to adjust.
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. The frozen bottleneck therefore retained information that a newly trained linear layer could use to report the pair. Check its false alarms on unpaired pictures too. A classifier that says yes to every glyph would never miss a partner. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). At width 16 the map has 1,024 weights and the last layer has only 136 weights and biases. Either repair can work, but the two have different numbers of parameters to adjust.
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
@@ -643,7 +648,7 @@ python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
 
 ![Seven nearest pictures to a red triangle under four encoders](figures/w50_neighbours.png)
 
-With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. One line in the data pipeline decided which of the two concepts the encoder has.
+With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. Changing hue augmentation changed which property these nearest neighbours tend to share. Would a different readout find information that the neighbours miss?
 
 | Trained by | Shape read out (chance 17%) | Hue error (chance 90°) |
 |---|---:|---:|

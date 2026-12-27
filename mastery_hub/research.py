@@ -12,7 +12,6 @@ import streamlit as st
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
-    SCIDEF_TIMING,
     STAGES,
     WEEKS,
     Course,
@@ -22,10 +21,12 @@ from research_track.course import (
 )
 from research_track.labs.weekly import calculation, notebook_pack, workbook
 from research_track.transfer import (
+    PAPER_LABS,
     PRACTICUMS,
     cases,
     checks,
     opportunities,
+    paper_path,
     reading_index,
     source_prompt,
 )
@@ -35,6 +36,7 @@ GUIDES = {
     "start": "guides/README.md",
     "mastery": "guides/skills.md",
     **{key: source for key, (_, source) in PRACTICUMS.items()},
+    **{code.lower(): paper_path(code) for code, _ in PAPER_LABS.values()},
     "math": "guides/math.md",
     "studio": "guides/math_studio.md",
     "history": "guides/lineage.md",
@@ -83,11 +85,16 @@ CHECKPOINTS = {
 }
 MATH_STUDIOS = {
     "eigengap": ("Did the direction move or did the plane move?", ("W18",), ("M11",)),
+    "transport": ("Which feature matches survive deletion?", ("W18",), ("M10",)),
     "sketch": ("Can a nearly distance-preserving sketch change the word?", ("W47",), ("M23",)),
     "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
+    "ring": ("Recovering neighbors on a noisy ring", ("W15",), ("M10", "M11")),
     "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
+    "slopes": ("Do repeated examples teach the right slope?", ("W23",), ("M04", "M16")),
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
+    "retention": ("Which answers did the four heads bring back?", ("W21",), ("M13",)),
     "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
+    "transient": ("Can a stable loop change its mind twice?", ("W41",), ("M22",)),
     "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),
     "prevalence": ("Base rates and monitoring", ("W08", "W44"), ("M25",)),
     "bootstrap": ("Resampling independent scenes", ("W17", "W44"), ("M24",)),
@@ -222,9 +229,7 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
             if key in PRACTICUMS and parts.fragment.upper() in cases(key):
                 params.update(week=parts.fragment.upper(), focus=parts.fragment.lower())
                 return "?" + urlencode(params)
-            if parts.fragment and (
-                key == "studio" or (key == "math" and document.name == "math_studio.md")
-            ):
+            if parts.fragment and key in {"studio", "math"}:
                 # The Streamlit guide mounts after page load. Select the chapter on the server.
                 params["focus"] = parts.fragment
                 return "?" + urlencode(params)
@@ -291,6 +296,8 @@ def paper_finder(course: Course) -> None:
     for w in placements[key]:
         row = course.weeks[w]
         nav(link(f"{w} · {row['name']}", week=w), lesson_link(row["host"]))
+        if (lab := PAPER_LABS.get(w)) and lab[0] == key:
+            nav(link(lab[1], week=w, guide=key.lower()))
 
 
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
@@ -304,7 +311,13 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
     if name == "courses":
         st.title("Try a method in a research week")
-        nav(link("Four more worked comparisons", week=week, guide="course_cases"))
+        count = len(cases("course_cases"))
+        nav(
+            link(f"{count} more worked comparisons", week=week, guide="course_cases"),
+            link("Math experiments in NumPy", week=week, guide="math_cases"),
+            link("Which control could change the answer?", week=week, guide="controls"),
+            link("Prove or disprove a claim", week=week, guide="proofs"),
+        )
         st.markdown(
             "Choose one comparison to replace part of the week's experiment. "
             "Keep the same write-up. These original ARENA exercises adapt a teaching "
@@ -360,9 +373,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         if focus == week.lower() and week in cases(name):
             title, exercise = cases(name)[week]
             nav(link("All exercises in this guide", week=week, guide=name))
-            st.caption(
-                "Use this invented example in place of one comparison. Keep the same write-up."
-            )
+            st.caption("You can replace one comparison with this exercise. Keep the same write-up.")
             text = f"## {week} · {title}\n\n{exercise}"
         else:
             for target, (title, _) in cases(name).items():
@@ -400,14 +411,19 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
                     for unit in units
                 )
             )
-            intro, reveal, rest = text.partition("<details>")
-            text = (
-                f"{intro}Run from the course checkout in the course environment.\n\n"
-                "```bash\n"
-                "export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1\n"
-                f"uv run --offline --no-sync python -m research_track.labs.math_studio {focus}\n"
-                f"```\n\n{reveal}{rest}"
+            command = (
+                f"uv run --offline --no-sync python -m research_track.labs.math_studio {focus}"
             )
+            # Some workshops place the answer command after a second prediction or held-out input.
+            if command not in text.splitlines():
+                intro, reveal, rest = text.partition("<details>")
+                text = (
+                    f"{intro}Run from the course checkout in the course environment.\n\n"
+                    "```bash\n"
+                    "export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1\n"
+                    f"{command}\n"
+                    f"```\n\n{reveal}{rest}"
+                )
     if name == "labs":
         lab_downloads()
     if name == "block":
@@ -482,8 +498,14 @@ def readings(course: Course, week: str) -> None:
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
-    for key, title, _ in opportunities(week):
-        nav(link(title, week=week, guide=key, focus=week.lower()))
+    optional = list(opportunities(week))
+    if week in PAPER_LABS:
+        code, question = PAPER_LABS[week]
+        nav(link(f"{code} · {question}", week=week, guide=code.lower()))
+    if optional:
+        st.caption("Optional substitution · replace one comparison and keep the same write-up")
+        for key, title, _ in optional:
+            nav(link(title, week=week, guide=key, focus=week.lower()))
     if week in EXERCISES:
         nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
@@ -511,9 +533,8 @@ def readings(course: Course, week: str) -> None:
         st.markdown("**One experiment this week.** " + course.priorities[week])
     for code in row["assignments"]:
         r = course.readings[code]
-        focus = " · focus" if code == row["focus"] else ""
-        mode = "Revisit" if week in ("W59", "W60") else r["mode"]
-        st.markdown(f"**{mode}{focus}** · {code} · [{r['title']}]({r['url']})  \n{r['task']}")
+        label = course.assignment_label(week, code)
+        st.markdown(f"**{label}** · {code} · [{r['title']}]({r['url']})  \n{r['task']}")
     if any(course.readings[k]["mode"] == "Replicate" for k in row["assignments"]):
         st.caption(
             "A replication asks you to match the original setup. Keep a toy result or a replot labelled separately."
@@ -563,8 +584,16 @@ def review(course: Course, week: str) -> None:
             t = course.targets[code]
             source = course.readings.get(code, t)
             st.markdown(course.prompt(code, stage))
+            example = course.review_example(code, stage)
+            if example:
+                st.markdown(
+                    "**Or use this example instead.** Predict first and give a reason. "
+                    + example["prompt"]
+                )
             with st.expander(f"Check · {source['title']}"):
                 st.markdown(f"**{t['focus']}.** {t['principle']}")
+                if example:
+                    st.markdown(f"**Alternative example.** {example['check']}")
                 if t["kind"] == "math":
                     nav(link("Whiteboard derivations", week=week, guide="math"))
                 else:
@@ -579,11 +608,12 @@ def extras(course: Course, week: str) -> None:
         st.markdown(
             "**Whiteboard.** "
             + " · ".join(
-                f"[{course.targets[c]['title']}](?week={week}&guide=math#{c.lower()})" for c in math
+                f"[{course.targets[c]['title']}](?week={week}&guide=math&focus={c.lower()})"
+                for c in math
             )
         )
     ideas = course.weeks[week].get("ideas", [])
-    papers = course.papers(week)
+    papers = course.paper_prompts(week)
     if ideas or papers or course.seconds(week, history=True):
         with st.expander("Optional variations and readings"):
             st.markdown(
@@ -595,11 +625,9 @@ def extras(course: Course, week: str) -> None:
                 else:
                     nav(link(idea["title"], week=week, guide=IDEAS[idea["id"][0]]))
                     st.caption(idea["location"])
-            for p, stage in papers:
-                st.markdown(f"**{stage.title()} · [{p['title']}]({p['url']})**  \n{p[stage]}")
-                if p["id"] == "P01":
-                    st.caption(SCIDEF_TIMING)
-                else:
+            for code, prompt in papers:
+                st.markdown(prompt)
+                if code != "P01":
                     nav(link("Compare with the published review", week=week, guide="reviews"))
             for stage in STAGES:
                 for code in course.returns(week, stage, history=True):
