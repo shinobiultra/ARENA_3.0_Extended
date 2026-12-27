@@ -934,7 +934,7 @@ if MAIN:
 
 # %%
 
-STRENGTHS = {"two identical models": (0.1, 0.125, 0.15, 0.2), "base vs chat": (0.1, 0.125, 0.2)}
+STRENGTHS = {"two identical models": (0.1, 0.125, 0.2), "base vs chat": (0.1, 0.125, 0.2)}
 INJECT_RATE = 0.1
 
 if MAIN:
@@ -1058,7 +1058,7 @@ if MAIN:
 
 if MAIN:
     if RUN_REAL:
-        INIT_STRENGTHS = (0.15,)
+        INIT_STRENGTHS = (0.125,)
         shared_points = []
         for strength in INIT_STRENGTHS:
             for seed in SEEDS:
@@ -1245,8 +1245,8 @@ def planted_run(strength: float, rate: float, seed: int = 0) -> dict[str, float]
 
 EDGES_Q1 = [0.1, 0.3, 0.45, 0.6]  # decoder-norm ratio of the topic latent
 EDGES_Q2 = [0.55, 0.62, 0.92, 0.97]  # held-out AUC
-EDGES_Q3 = [0.05, 0.2, 0.6, 0.97]  # held-out correlation
-EDGES_Q5 = [0.55, 0.7, 0.85, 0.98]  # decoder-norm ratio
+EDGES_Q3 = [0.55, 0.65, 0.75, 0.97]  # decoder-norm ratio
+EDGES_Q5 = [0.55, 0.65, 0.75, 0.97]  # decoder-norm ratio
 EDGES_Q4 = [0.05, 0.3, 0.6, 0.9]  # held-out correlation
 
 if MAIN:
@@ -1260,15 +1260,20 @@ if MAIN:
     assert letter(q1_run["ratio of the topic latent"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        q3_runs = [planted_run(0.1, 0.4, seed) for seed in SEEDS]
+        q3_runs = [planted_run(0.4, 0.01, seed) for seed in SEEDS]
         q4_runs = [top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4, seed) for seed in SEEDS]
         q5_runs = [planted_run(0.2, 0.01, seed) for seed in SEEDS]
-        for name, runs_ in [("Q3: strength 0.1 on 40% of tokens", q3_runs), ("Q5: strength 0.2 on 1% of tokens", q5_runs)]:
+        frequent_runs = [planted_run(0.1, 0.4, seed) for seed in SEEDS]  # not a question: its three seeds disagree
+        for name, runs_ in [
+            ("Q3: strength 0.4 on 1% of tokens", q3_runs),
+            ("Q5: strength 0.2 on 1% of tokens", q5_runs),
+            ("not asked: strength 0.1 on 40% of tokens", frequent_runs),
+        ]:
             for seed, run in enumerate(runs_):
                 print(f"{name}, seed {seed}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
         print("Q4: held-out correlation of the top difference direction, seeds 0 to 2:", [round(v, 3) for v in q4_runs])
         # every seed has to agree with the key, not only the first
-        assert {letter(run["best latent"], EDGES_Q3) for run in q3_runs} == {quiz.questions["Q3"].key}, "Q3 key has drifted"
+        assert {letter(run["ratio"], EDGES_Q3) for run in q3_runs} == {quiz.questions["Q3"].key}, "Q3 key has drifted"
         assert {letter(v, EDGES_Q4) for v in q4_runs} == {quiz.questions["Q4"].key}, "Q4 key has drifted"
         assert {letter(run["ratio"], EDGES_Q5) for run in q5_runs} == {quiz.questions["Q5"].key}, "Q5 key has drifted"
         print("The written key matches these runs.")
@@ -1288,14 +1293,15 @@ if MAIN:
         lesson = points[points["setting"] == "two identical models"]
         for ax, column, label in [(axes[1, 0], "best latent", "held-out correlation of the best latent"), (axes[1, 1], "ratio", "decoder-norm ratio of the best latent")]:
             ax.plot(INJECT_RATE * lesson["strength"] ** 2, lesson[column], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
-            ax.plot([0.4 * 0.1**2] * 3, [run[column] for run in q3_runs], "s", color="#e0a458", ms=8, alpha=0.7, label="Q3: strength 0.1 on 40%")
+            ax.plot([0.01 * 0.4**2 * 1.12] * 3, [run[column] for run in q3_runs], "s", color="#e0a458", ms=8, alpha=0.7, label="Q3: strength 0.4 on 1%")
             ax.plot([0.01 * 0.2**2] * 3, [run[column] for run in q5_runs], "D", color="#c1666b", ms=8, alpha=0.7, label="Q5: strength 0.2 on 1%")
+            ax.plot([0.4 * 0.1**2 * 1.12] * 3, [run[column] for run in frequent_runs], "^", color="black", ms=8, alpha=0.6, label="not asked: strength 0.1 on 40%")
             ax.set(xscale="log", xlabel="rate x strength$^2$", ylabel=label)
-            ax.set_xticks([4e-4, 1e-3, 2e-3, 4e-3], ["0.0004", "0.001", "0.002", "0.004"])
+            ax.set_xticks([4e-4, 1e-3, 1.6e-3, 4e-3], ["0.0004", "0.001", "0.0016", "0.004"])
             ax.minorticks_off()
-        axes[1, 0].set(ylim=(-0.03, 1.05), title="Q3 asks for the correlation")
+        axes[1, 0].set(ylim=(-0.03, 1.05), title="Is the feature tracked at all?")
         axes[1, 0].legend(frameon=False, fontsize=8, loc="center left")
-        axes[1, 1].set(ylim=(0.45, 1.03), title="Q5 asks for the ratio")
+        axes[1, 1].set(ylim=(0.45, 1.03), title="Q3 and Q5 ask for the ratio")
         axes[1, 2].axis("off")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
