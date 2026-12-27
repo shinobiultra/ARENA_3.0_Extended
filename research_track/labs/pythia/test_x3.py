@@ -231,7 +231,7 @@ class TestAssets(unittest.TestCase):
         for target in (
             "https://hf.co.example.com/",
             "http://cdn.hf.co/",
-            "file:///test",
+            (self.folder / "outside.txt").as_uri(),
             "https://name@cdn.hf.co/",
             "https://huggingface.co:8080/",
         ):

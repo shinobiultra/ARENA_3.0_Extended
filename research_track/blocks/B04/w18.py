@@ -295,6 +295,8 @@ def check(function: Shares) -> None:
         for cutoff in (0.55, 0.85):
             check_with(function, small_runs(seed, sizes), cutoff)
     check_with(function, exactly_at_the_cutoff(), 0.5)
+    # Cross even a 4096-row block boundary, while keeping the whole table under 1 MB.
+    check_with(function, small_runs(1, (4097, 41)), 0.55)
 
 
 def small_runs(seed: int, sizes: tuple[int, int]) -> tuple[Tensor, Tensor, Tensor]:
@@ -354,6 +356,10 @@ def check_with(function: Shares, runs: tuple[Tensor, Tensor, Tensor], cutoff: fl
         assert not twin.equal((cosine.abs().amax(1) > cutoff) & mutual), (
             "A cosine near -1 is the opposite direction, not a twin."
         )
+        assert partner[twin].unique().numel() == int(twin.sum()), (
+            "Two of our twins picked the same partner. If you scan in blocks, keep each column's "
+            "best match across all blocks."
+        )
         others = [(best > other) & mutual for other in best.tolist()] + [mutual]
         assert not any(twin.equal(other) for other in others), "Use the `cutoff` that you're given."
         raise AssertionError(
@@ -365,6 +371,8 @@ def check_with(function: Shares, runs: tuple[Tensor, Tensor, Tensor], cutoff: fl
     def same(one: float, other: float) -> bool:
         return abs(one - other) < 1e-4
 
+    if same(features, over_features) and same(firings, over_firings):
+        return  # The two shares can coincide.
     assert not (same(features, over_firings) and same(firings, over_features)), (
         "Return the share of features first, then the share of firings."
     )
@@ -388,10 +396,8 @@ def broken_shares(ours, theirs, fired, cutoff):
     random = torch.randn(theirs.shape, generator=generator)  # what would chance look like?
     random = random / random.norm(dim=1, keepdim=True)
     cutoff = (ours[:1000] @ random.T).amax(1).max()  # better than the best random direction
-    cosine = ours @ theirs.T
-    best, partner = cosine.max(1)
-    back = cosine.argmax(0)
-    twin = (best > cutoff) & (back[partner] == torch.arange(len(ours)))
+    found, _ = w18.match(ours, theirs)  # the same mutual matches, a block at a time
+    twin = (found.cosine > cutoff) & found.mutual
     return twin, twin.float().mean().item(), (fired * twin).sum().item() / fired.sum().item()
 '''
 BROKEN_RUN = "w18.experiment(shares=broken_shares)"

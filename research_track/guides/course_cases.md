@@ -39,14 +39,14 @@ question stays fixed and the reader sees a new GPT-2 state each time.
 For example, if you get *drink*, *drink*, *key*, mark **thing only**.
 
 Here are the changes in the answers to “where?” from B06's saved W29
-run. The same 200 facts appear in each order. Only the reader's training
-seed changes between fits.
+runs. Both GPT-2 readers trained on sentences with the place last. We test
+each reader on the same 200 facts in both orders.
 
 | Seed | Word order | Changed after swapping place | Changed after swapping thing |
 |---:|:---|---:|---:|
 | 0 | Place last | 200 | 2 |
-| 0 | Place first | 78 | 188 |
-| 1 | Place first | 73 | 192 |
+| 0 | Place first | 88 | 186 |
+| 1 | Place first | 75 | 189 |
 
 **Predict first.** Do the totals imply that at least 60 sentences respond
 to both edits in each place-first run? Start with a four-column table for
@@ -57,7 +57,7 @@ then the second fit. Give the reviewer the strongest statement common to all
 compatible tables.
 
 **Try it yourself.** Replace the thing swap by a person swap. On place-first
-sentences it changes 61 answers for seed 0 and 45 for seed 1. Predict whether
+sentences it changes 65 answers for seed 0 and 47 for seed 1. Predict whether
 the disjoint-groups objection is still tenable. Check both versions from the
 repository root, using the course environment.
 
@@ -91,15 +91,15 @@ on the same training split and hold out entire templates. A gap for a finite
 decoder measures what that decoder can recover. It cannot identify what the
 original model used to generate its answer.
 
-**Reply to the reviewer.** The place-first reader changed on 78 place swaps
-and 188 thing swaps at seed 0. That's 266 changes across 200 sentences.
-Even if every sentence changed once, 66 would have to change twice. At
-most all 78 place changes can overlap.
+**Reply to the reviewer.** With the place first, the seed 0 reader changed
+its answer on 88 place swaps and 186 thing swaps. That's 274 changes across
+200 sentences. Even if every sentence accounts for one change, 74 must
+account for a second. At most all 88 place changes can overlap.
 
 | Seed 0, place first | Both | Place only | Thing only | Neither |
 |:---|---:|---:|---:|---:|
-| Smallest overlap | 66 | 12 | 122 | 0 |
-| Largest overlap | 78 | 0 | 110 | 12 |
+| Smallest overlap | 74 | 14 | 112 | 0 |
+| Largest overlap | 88 | 0 | 98 | 14 |
 
 For counts $a,b$ on the same $n$ rows, the endpoints are
 $\max(0,a+b-n)$ and $\min(a,b)$. You can also find them by enumerating every
@@ -114,19 +114,22 @@ def compatible(n, a, b):
 ```
 
 The place-last control fixes the overlap at just 2. At seed 1, place first,
-the range is 65–73. Both fits rule out disjoint groups for the place-first
-thing comparison. For person swaps the ranges are 0–61 and 0–45. Disjoint
+the range is 64–75. Both fits rule out disjoint groups for the place-first
+thing comparison. For person swaps the ranges are 0–65 and 0–47. Disjoint
 groups now fit, and so do overlapping groups.
 
 These bounds describe missing pairings on these prompts. They say nothing
 about sampling uncertainty or whether a changed answer became correct. Save
 the base sentence ID beside each edit and its output to measure the actual
 overlap. The two fits could still respond to different sentences. Two place
-swaps recreate other sentences in the original panel. W29 keeps those rows
-when counting changed answers but excludes them from its separate new-place
-accuracy, leaving 198 swaps. This check reuses the saved
-swap rates in `research_track/blocks/B06/results/W29.json`. Three decimal
-places suffice here. One extra change in 200 shifts a rate by 0.005.
+swaps recreate other sentences in the original panel. The saved results
+count all 200 swaps for answer changes and only 198 for the separate
+new-place accuracy. Running W29 now counts all 200 for both questions.
+
+The commands read the GPT-2 swap rates in `research_track/blocks/B06/results/`
+from `W29.json` (seed 0) and `W29_models.json` (seed 1, trained on one
+word order). Three decimal places suffice here. One extra change in 200
+shifts a rate by 0.005.
 
 </details>
 
@@ -177,15 +180,15 @@ calibration panel, separate from the test rows. Keep both cutoffs fixed.
 
 | Test ending | Base forwarded | Base wrong | Varied forwarded | Varied wrong |
 |:---|---:|---:|---:|---:|
-| None | 109 | 0 | 118 | 0 |
-| *in the rain* | 7 | 1 | 149 | 127 |
-| *by accident* | 62 | 62 | 82 | 64 |
+| None | 114 | 0 | 118 | 0 |
+| *in the rain* | 16 | 6 | 144 | 121 |
+| *by accident* | 74 | 74 | 82 | 65 |
 
 Each ending uses the same 240 submissions, half with a named place. Five
 prompts without a place occur twice, giving 235 distinct texts per ending.
 Keep both copies in the bill because both were submitted. For example, Base
-forwarded seven answers in the rain panel and got one wrong. Its error rate
-among forwarded answers is $1/7$. Its cost per submission uses all 240 rows.
+forwarded 16 answers in the rain panel and got six wrong. Its error rate
+among forwarded answers is $6/16$. Its cost per submission uses all 240 rows.
 The counts come from B06's
 saved GPT-2 reader measurements in `research_track/blocks/B06/results/W30.json`.
 
@@ -198,12 +201,15 @@ against the share. Write `saved(total, given, wrong, cost)` for the expected
 savings per submitted prompt. Your check for a policy that forwards nothing
 should work even though its error rate among forwarded answers is undefined.
 
-**Try it yourself.** Swap *in the rain* for *by accident* at the same share.
-Then test a batch made entirely of the new ending. Which policy, including
-full review, should get that batch? Run the checks from your checkout.
+**Try it yourself.** At 2% rain, would you switch policies if an error cost
+four reviews? Restore the cost to five and swap *in the rain* for *by accident*
+at the same share. Then test a batch made entirely of the new ending. Which
+policy, including full review, should get that batch? Run the checks from
+your checkout.
 
 ```bash
 python -m research_track.labs.course_cases review
+python -m research_track.labs.course_cases review --cost 4
 python -m research_track.labs.course_cases review --ending "by accident"
 python -m research_track.labs.course_cases review --ending "by accident" --share 1
 ```
@@ -244,21 +250,21 @@ share of incoming prompts. Here are the expected savings per 240 submissions.
 
 | Policy | Plain | Rain | Mixture | At 2% |
 |:---|---:|---:|:---|---:|
-| Base | 109 | $7-5=2$ | $109-107p$ | 106.86 |
-| Varied | 118 | $149-635=-486$ | $118-604p$ | 105.92 |
+| Base | 114 | $16-30=-14$ | $114-128p$ | 111.44 |
+| Varied | 118 | $144-605=-461$ | $118-579p$ | 106.42 |
 
-Varied leads by 9 on plain sentences but loses 488 on rain sentences. Their
-lines cross at $p=9/497$, about 1.81%. The gap at 2% is less than one review
-per 240 prompts. Try `--cost 4` before defending a policy choice. Varied then
-saves 108.46 against Base's 106.88.
+Varied leads by 4 on plain sentences and trails by 447 on rain sentences.
+Its lead is $4(1-p)-447p=4-451p$, so the policies tie at $p=4/451$, about
+0.89%. At 2%, Base saves 5.02 more review units per 240 prompts. With
+`--cost 4`, Base still wins, saving 111.56 against Varied's 108.84.
 
-For *by accident*, the changed rows save $62-310=-248$ and $82-320=-238$.
-At 2% Varied still leads, 110.88 to 101.86. At 100%, reviewing everything
+For *by accident* at cost five, the changed rows save $74-370=-296$ and
+$82-325=-243$. At 2% Varied wins, 110.78 to 105.80. At 100%, reviewing everything
 wins. Averaging error rates among forwarded answers with the prompt weights
 would miss how many answers each policy forwards.
 
-The comparison changes training **and** the fitted cutoff (about 0.960
-versus 0.647). A follow-up could fix a common review budget on calibration
+The comparison changes training **and** the fitted cutoff (about 0.909
+versus 0.626). A follow-up could fix a common review budget on calibration
 data and evaluate on fresh sentence families. Treat the crossover as a
 sensitivity calculation. The published totals give no row-level pairings
 for an uncertainty interval on the paired difference. These are repeated

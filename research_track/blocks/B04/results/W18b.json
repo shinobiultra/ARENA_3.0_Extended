@@ -348,12 +348,12 @@
      "middle score": 0.003
     },
     "the state with an error from another word": {
-     "at least half": 0.236,
+     "at least half": 0.228,
      "interval": [
-      0.184,
-      0.288
+      0.176,
+      0.284
      ],
-     "middle score": 0.323
+     "middle score": 0.313
     }
    }
   },
@@ -406,7 +406,7 @@
       0.0,
       0.052
      ],
-     "middle score": 0.14
+     "middle score": 0.127
     }
    }
   }

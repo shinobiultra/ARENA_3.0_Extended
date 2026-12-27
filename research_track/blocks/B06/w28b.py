@@ -148,24 +148,34 @@ def one_case(luck: Luck, recall: Callable, ranks: Tensor, k: int, draws: int) ->
     }
 
 
-def within_regions(
-    luck: Luck, recall: Callable, ranks: Tensor, k: int, names: Sequence[str], draws: int
-) -> dict:
-    """Exchange the capitals only between countries of one region. A reader that knows the region
-    and nothing else would lose nothing by this. `recall` is an average over countries, so we can
-    run `luck` on one region at a time and average the results."""
-    torch.manual_seed(0)
-    score, lucky = 0.0, torch.zeros(draws, dtype=torch.float64)
+def within_regions(ranks: Tensor, k: int, names: Sequence[str], draws: int) -> dict:
+    """Deal the capitals independently within each region, keeping all layers together.
+
+    Keep one complete assignment per draw. Combining four lists of scores by index would
+    accidentally pair the luckiest draws if a learner returned each list in sorted order.
+    """
+    generator = torch.Generator().manual_seed(0)
+    countries = torch.arange(len(names))
+    orders = torch.full((draws, len(names)), -1, dtype=torch.long)
     for region in REGIONS.values():
-        rows = torch.tensor([row for row, name in enumerate(names) if name in region.split()])
-        one, many, _ = luck(ranks[:, rows][:, :, rows], partial(recall, k=k), draws)
-        score += float(one) * len(rows) / len(names)
-        lucky += torch.as_tensor(many, dtype=torch.float64) * len(rows) / len(names)
+        members = region.split()
+        rows = [i for i, name in enumerate(names) if name in members]
+        if rows:
+            deals = torch.stack(
+                [torch.randperm(len(rows), generator=generator) for _ in range(draws)]
+            )
+            orders[:, rows] = countries[rows][deals]
+    assert (orders >= 0).all(), "Every country needs a region."
+    hits = (ranks < k).any(0)
+    score = int(hits.diagonal().sum())
+    lucky = hits[countries, orders].sum(1)
+    as_high = int((lucky >= score).sum())
     return {
-        "score": 100 * score,
-        "luck, average": 100 * lucky.mean().item(),
-        "luck, 95th percentile": 100 * lucky.quantile(0.95).item(),
-        "share of lucky scores as high": (lucky >= score - 1e-6).double().mean().item(),
+        "score": 100 * score / len(names),
+        "luck, average": 100 * int(lucky.sum()) / (draws * len(names)),
+        "luck, 95th percentile": 100 * lucky.double().quantile(0.95).item() / len(names),
+        "share of lucky scores as high": as_high / draws,
+        **({"lucky scores as high": as_high} if draws > 1000 else {}),
     }
 
 
@@ -195,7 +205,7 @@ def experiment(
     """Measure each reader's own luck when every country may use its best layer.
 
     The stricter cases use only the `first` of the nine depths. With `other_halves`, we also split
-    the countries in other ways. That part always uses our own exchanges.
+    the countries in other ways. The regional control and the other splits use our own exchanges.
     """
     result = {"exchanges": draws, "models": {}}
     for name in models:
@@ -220,7 +230,7 @@ def experiment(
                 case: one_case(luck, recall, ranks, k, draws) for case, (ranks, k) in cases.items()
             },
             NEARBY: {
-                case: within_regions(luck, recall, ranks, k, list(countries.pairs), draws)
+                case: within_regions(ranks, k, list(countries.pairs), draws)
                 for case, (ranks, k) in nearby.items()
             },
             ABOVE: other_splits(model, states[:first], countries.capitals) if other_halves else {},
@@ -268,7 +278,10 @@ def summary(result: dict) -> str:
             for case, count in row[ABOVE].items()
         ]
         if NEARBY in row:
-            lines += [f" {NEARBY}", *(measured(*one) for one in row[NEARBY].items())]
+            lines += [
+                f" {NEARBY} (our own draws)",
+                *(measured(*one) for one in row[NEARBY].items()),
+            ]
     lines += [
         "",
         "'own luck' is the average score after an exchange.",

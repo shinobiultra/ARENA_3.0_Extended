@@ -86,6 +86,19 @@ def firings(run: Dictionary, states: Tensor) -> course_text.Firings:
     return course_text.Firings(*(torch.cat(part) for part in zip(*found, strict=True)))
 
 
+def move_errors(error: Tensor) -> Tensor:
+    """Give each word the error of another word in the same half of the text.
+
+    The first half fits the scale, so its errors must come from that half alone. Each half of the
+    course text has 192 pieces. Rolling by a third preserves the position within each piece.
+    """
+    half = len(error) // 2
+    if half < 2:
+        raise ValueError("Moving errors requires at least two words in each half.")
+    halves = error[:half], error[half:]
+    return torch.cat([part.roll(max(1, len(part) // 3), 0) for part in halves])
+
+
 def read_from_copies(
     ours: Dictionary, theirs: Dictionary, states: Tensor, picks: Tensor
 ) -> dict[str, Tensor]:
@@ -121,7 +134,7 @@ def read_from_copies(
 
     own, (feature, near) = copy(ours, picks[:, None], nearest(ours))
     other, (neighbors,) = copy(theirs, nearest(theirs))
-    error = (other - states).roll(len(states) // 3, 0)  # the error at another word
+    error = move_errors(other - states)
     wanted = torch.relu(read(states))
     seen, unseen = wanted.split([half, len(states) - half])
     found = {}

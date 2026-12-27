@@ -35,13 +35,19 @@ def tables(n: int, place: int, other: int) -> tuple[tuple[int, ...], tuple[int, 
 
 def swaps(other: str) -> None:
     data = json.loads((RESULTS / "W29.json").read_text(encoding="utf-8"))
+    models = json.loads((RESULTS / "W29_models.json").read_text(encoding="utf-8"))
+    # B06 saves GPT-2's second fit with the cross-model comparison.
+    panels = {
+        0: data["readers"][0]["where"],
+        1: models["GPT-2"]["seeds"]["1"]["trained on one word order"]["swaps"],
+    }
     print("Two separate swaps per sentence. Did the answer to 'where' change?")
     print(
         f"Seed  Word order      N  Place  {other:>6}     Both / place only / {other} only / neither"
     )
-    for seed, reader in enumerate(data["readers"]):
+    for seed, where in panels.items():
         for order in ("place last", "place first"):
-            changes = reader["where"][order]["changes after another"]
+            changes = where[order]["changes after another"]
             n = changes["place"]["n"]
             if changes[other]["n"] != n:
                 raise ValueError("The swap panels must cover the same base sentences.")

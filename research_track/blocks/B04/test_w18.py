@@ -19,7 +19,7 @@ README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
 
 def broken():
-    namespace = {"torch": torch}
+    namespace = {"torch": torch, "w18": w18}
     exec(dedent(w18.BROKEN), namespace)  # noqa: S102
     return namespace["broken_shares"]
 
@@ -116,6 +116,11 @@ def test_check_accepts_correct_answers(answer):
     w18.check(answer)
 
 
+def test_check_accepts_equal_feature_and_firing_shares():
+    ours, theirs, fired = w18.small_runs(0, (14, 14))
+    w18.check_with(right, (ours, theirs, torch.ones_like(fired)), 0.55)
+
+
 def variant(twins=None, features=None, firings=None):
     """The right answer with one step replaced."""
 
@@ -143,6 +148,17 @@ def silent_features_have_no_twin(ours, theirs, fired, cutoff):
     return twin, twin.float().mean(), fired[twin].sum() / fired.sum()
 
 
+def mutual_within_each_block(ours, theirs, fired, cutoff):
+    blocks = []
+    for rows in ours.split(512):
+        cosine = rows @ theirs.T
+        best, partner = cosine.max(1)
+        back = cosine.argmax(0)[partner]
+        blocks.append((best > cutoff) & (back == torch.arange(len(rows))))
+    twin = torch.cat(blocks)
+    return twin, twin.float().mean(), fired[twin].sum() / fired.sum()
+
+
 def changes_its_input(ours, theirs, fired, cutoff):
     answer = right(ours, theirs, fired, cutoff)
     fired *= answer[0]
@@ -153,6 +169,7 @@ def changes_its_input(ours, theirs, fired, cutoff):
     ("mistake", "message"),
     [
         (broken(), "`cutoff` that you're given"),
+        (mutual_within_each_block, "across all blocks"),
         (lambda ours, theirs, fired, _: right(ours, theirs, fired, 0.9), "`cutoff`"),
         (variant(lambda cosine, best, mutual, cutoff: best > cutoff), "share one best match"),
         (variant(lambda cosine, best, mutual, cutoff: mutual), "poor one"),
@@ -182,6 +199,16 @@ def test_check_names_the_mistake(mistake, message):
 
 
 # The experiment
+
+
+def test_broken_shares_changes_only_the_cutoff():
+    ours, theirs, fired = w18.small_runs(1, (4097, 41))
+    # Compare with a dense calculation at the original seeded random cutoff.
+    random = torch.randn(theirs.shape, generator=torch.Generator().manual_seed(0))
+    cutoff = (ours[:1000] @ F.normalize(random, dim=1).T).max().item()
+    expected = right(ours, theirs, fired, cutoff)
+    assert not expected[0].equal(right(ours, theirs, fired, w18.CUTOFF)[0])
+    assert_close(broken()(ours, theirs, fired, w18.CUTOFF), expected)
 
 
 def test_slices_find_the_same_matches():

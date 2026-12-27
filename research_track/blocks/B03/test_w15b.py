@@ -228,6 +228,20 @@ def test_guide_quotes_the_saved_result():
         assert number in printed
 
 
+def test_previous_word_tables_have_rows():
+    result = core.saved("W15b")
+    models = result["models"]
+    # Only GPT-2 has the two follow-up runs with a copy in the previous place.
+    for printed, count in (
+        (w15b.summary(result), sum(len(kinds) for kinds in models.values())),
+        (w15b.second_summary(result), len(models["GPT-2"])),
+    ):
+        lines = printed.splitlines()
+        headings = [i for i, line in enumerate(lines) if line.startswith("  attention 1 back,")]
+        assert len(headings) == count
+        assert all(lines[i + 1].startswith("    ") for i in headings)
+
+
 def test_guide_describes_every_chosen_head():
     models, text = core.saved("W15b")["models"], guide()
     places = {

@@ -92,6 +92,15 @@ def drop(noise, directions):
     return noise - (noise @ directions.T) @ directions
 
 
+def test_check_accepts_a_seeded_random_basis():
+    def seeded(noise, elsewhere, count):
+        width = elsewhere.shape[1]
+        draws = torch.randn(width, width, generator=torch.Generator().manual_seed(0))
+        return drop(noise, torch.linalg.qr(draws).Q.T[:count])
+
+    w16b.check(third(seeded))
+
+
 def directions_of(elsewhere):
     return w16b.widest_directions(elsewhere, min(elsewhere.shape))
 
@@ -117,6 +126,11 @@ def random_states(elsewhere, count):
 
 def first_states(elsewhere, count):
     return torch.linalg.qr((elsewhere - elsewhere.mean(0))[:count].T).Q.T
+
+
+def positive_draws(noise, elsewhere, count):
+    directions = torch.linalg.qr(torch.rand(elsewhere.shape[1], count)).Q.T
+    return drop(noise, directions)
 
 
 def single_coordinates(noise, elsewhere, count):
@@ -158,6 +172,7 @@ def changes_its_input(elsewhere, weights, count):
         (third(lambda n, e, c: drop(n, mixtures_of_states(e, c))), "follows the states"),
         (third(lambda n, e, c: drop(n, random_states(e, c))), "follows the states"),
         (third(lambda n, e, c: drop(n, first_states(e, c))), "follows the states"),
+        (third(positive_draws), "all ones"),
         (
             third(lambda n, e, c: drop(n, torch.linalg.qr(random_vectors(n, c + 1).T).Q.T)),
             "as many directions",

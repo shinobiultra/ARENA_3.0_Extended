@@ -251,8 +251,7 @@ def test_capital_comparison_uses_the_same_unrestricted_vocabulary_in_both_rows()
     best = capital[w26.SHOWN][w26b.APART]  # the same subtracted list
     assert best.index("Havana") == 3 and f"it starts with *{', '.join(best[:4])}*" in text
     closing = README.split("### Looking back")[1]
-    assert f"the sum's {matched} of {n} were matched by a stranger's list ({swapped})" in closing
-    assert f"the donor's list alone ({alone} after subtraction)" in closing
+    assert f"({swapped} of {n} against {matched} with every word allowed)" in closing
 
 
 def test_guide_quotes_the_saved_result():

@@ -273,6 +273,7 @@ def summary(result: dict) -> str:
     lines += [
         "",
         "the missing features, read from a whole copy: at least half explained, middle score",
+        "  Fit one multiplier per feature on the first half. Move errors within each half only.",
     ]
     for name, group in result["missing, read from a whole copy"].items():
         lines.append(f"  {name}, {group['features']} features")

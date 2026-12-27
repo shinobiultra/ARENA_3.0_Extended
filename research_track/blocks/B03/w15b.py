@@ -429,9 +429,10 @@ def report(result: dict, wanted: Callable[[str], bool]) -> str:
                     continue
                 values = "".join(f"{row[case]['target']['mean']:>7.2f}" for row in table.values())
                 lines.append(f"    {extra.get(case, case):<50}{values}")
-            lines.append(f"  {f'attention 1 back, best {len(table)} heads':<52}".rstrip())
-            for case in cases:
-                if case in (TRUTH, HIDDEN, *COPIES):
+            previous = [case for case in cases if case in (TRUTH, HIDDEN, *COPIES)]
+            if previous:
+                lines.append(f"  attention 1 back, best {len(table)} heads")
+                for case in previous:
                     values = "".join(f"{r[case]['previous']['mean']:>7.2f}" for r in table.values())
                     lines.append(f"    {case:<50}{values}")
     return "\n".join(lines)

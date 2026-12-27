@@ -191,10 +191,10 @@ def test_a_slide_that_cancels_still_has_a_distance():
 def test_living_things_and_things_are_told_apart():
     living = {word for word, one in zip(w14b.WORDS, w14b.IS_LIVING, strict=True) if one}
     assert living == {form for noun in w14b.SHARED[0][:30] for form in noun}
-    assert "dog" in living and "map" in set(w14b.WORDS) - living
     for deal in range(w14b.DEALS):
         sets = w14b.choices(w14.training_words(deal))[w14b.ONE]
-        assert 3 < sum(bool(w14b.IS_LIVING[k]) for k, _ in sets) < 7, "We read both kinds."
+        words = [w14b.WORDS[int(k)] for k, _ in sets]
+        assert 3 < sum(word in living for word in words) < 7, "We read both kinds."
 
 
 def test_nouns_are_single_tokens_in_every_model():
@@ -238,18 +238,26 @@ def test_guide_quotes_the_saved_result():
         "They slide together, says the guide."
     )
     apart = [f"{slid['groups apart']:.1f}" for slid in slides]
-    assert "from 2 apart at home to {} in GPT-2 and {} in SmolLM2".format(*apart) in text
+    assert "Take the nouns we fitted the probe on." in text
+    assert "At home we set those averages 2 apart." in text
+    assert (
+        "For new nouns in the new sentence, the gap averages {} in GPT-2 and {} in SmolLM2."
+    ).format(*apart) in text
     assert slides[1]["scatter"] > 1.3 * slides[0]["scatter"], "The guide says they scatter more."
     one = result["SmolLM2"]["read"][w14b.ONE][w14b.REPAIRED]
     shares = [w14.percent(one[number]) for number in ("singular", "plural")]
-    halves = result["SmolLM2"]["one singular word is"].values()
-    shares += [w14.percent(half["plural"]) for half in halves]
     assert (
-        "it gets {} of the singulars but only {} of the plurals: {} after a living thing (*dog*), "
-        "{} after a thing (*map*)"
+        "The repaired cutoff gets {} of the singulars right but only {} of the plurals."
     ).format(*shares) in text
+    halves = result["SmolLM2"]["one singular word is"]
+    living = w14.percent(halves["a living thing"]["plural"])
+    objects = w14.percent(halves["a thing"]["plural"])
+    assert (
+        f"Plural accuracy averaged {living} when the singular word named a living thing "
+        f"and {objects} when it named an object."
+    ) in text
     best = result["GPT-2"]["read"][w14b.ONE][w14b.REPAIRED]["right"]
-    assert f"In GPT-2 it still repairs {w14.percent(best)} of the new words" in text
+    assert f"GPT-2 gets {w14.percent(best)} of the new words right" in text
     reverse = [
         w14.percent(found["read"][read][w14b.REPAIRED]["right"])
         for read in (w14b.TWO_PLURALS, w14b.A_SINGULAR)
@@ -268,13 +276,31 @@ def test_guide_quotes_the_saved_result():
         assert another == pytest.approx(same, abs=5e-3), "The guide says it does just as well."
         assert new == pytest.approx(same, abs=1e-2), "The guide says it works as well."
         unseen.append(w14.percent(new))
-    seen = "A noun that the probe never saw works as well, on the other 58 new words: {} and {}"
-    assert seen.format(*unseen) in text
+    assert "A singular noun the probe never saw works as well." in text
+    assert "The repair gets {} and {} of the other 58 new words right.".format(*unseen) in text
 
 
 def saved_models() -> dict:
     path = core.HERE / "results" / "W14_models.json"
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_summaries_distinguish_the_fitted_nouns_from_the_new_ones():
+    short, long = core.saved("W14b"), saved_models()
+    for printed, repairs in (
+        (w14b.summary(short), short.values()),
+        (w14_models.summary(long), [found["repair"] for found in long.values()]),
+    ):
+        for repair in repairs:
+            slide = repair["slide"]
+            assert (
+                f"fitted nouns, correlation of shifts in the two means {slide['correlation']:.3f}"
+            ) in printed
+            assert f"new nouns in the new sentence, mean gap {slide['groups apart']:.2f}" in printed
+        for read in w14b.OTHERS:
+            rows = [line for line in printed.splitlines() if line.strip().startswith(read)]
+            assert any("moved by the mean score change" in row for row in rows)
+            assert all("same words" not in row for row in rows)
 
 
 def test_the_longer_run_agrees_with_the_notebook():

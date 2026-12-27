@@ -166,14 +166,15 @@ def summary(result: dict) -> str:
             lines.append(f"  {rule:<69}{w14b.show(repair[rule])}")
         for read, rules in repair["read"].items():
             for rule, row in rules.items():
-                lines.append(f"  {read:<34}{rule:<35}{w14b.show(row)}")
+                lines.append(f"  {read:<34}{w14b.cutoff_label(rule):<35}{w14b.show(row)}")
         for kind, row in repair["one singular word is"].items():
-            lines.append(f"  {w14b.ONE + ', ' + kind:<34}{w14b.REPAIRED:<35}{w14b.show(row)}")
+            label = w14b.cutoff_label(w14b.REPAIRED)
+            lines.append(f"  {w14b.ONE + ', ' + kind:<34}{label:<35}{w14b.show(row)}")
         slid = repair["slide"]
         lines.append(
-            f"  scores slide together with a correlation of {slid['correlation']:.2f}, and the groups "
-            f"then stand {slid['groups apart']:.2f} apart"
+            f"  fitted nouns, correlation of shifts in the two means {slid['correlation']:.3f}"
         )
+        lines.append(f"  new nouns in the new sentence, mean gap {slid['groups apart']:.2f}")
         for grid in found["swaps"]:
             lines.append(
                 f"  verbs that switch, of {grid['verbs']}, and how far the margin moves: "

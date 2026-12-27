@@ -225,6 +225,46 @@ def test_twins_with_one_list_cannot_gain(planted):
     assert found["features whose lists differ"] == 3
     lead = table[w20b.RATES[0]] - table[w20b.RATES[1]]
     assert lead[3:].abs().max() == 0 and found["their mean gain"] == pytest.approx(lead[:3].mean())
+    assert found["interval"] == pytest.approx([lead[:3].mean().item()] * 2)
+
+
+def test_no_comparison_when_all_lists_name_the_same_places(planted):
+    (one,) = planted
+    identical = [
+        one._replace(
+            old_before=torch.zeros_like(one.old_before),
+            new_before=torch.zeros_like(one.new_before),
+        )
+    ]
+    table = w20b.swap_descriptions(w20b.own_and_borrowed, identical)
+    stuck = w20b.same_places(identical)[:, 1]
+    assert stuck.all()
+    found = w20b.without_a_choice(table, stuck)
+    assert found["features whose lists differ"] == 0
+    assert found["their mean gain"] is None and found["interval"] is None
+    result = {
+        "word before": w20b.reported(table),
+        "words in each half": len(one.new),
+        "against every other description": w20b.against_every_list(identical),
+        "lists that name the same places": found,
+        "firings that the own description names": w20.median(w20b.missed(identical)),
+        "by word": [],
+        "example": [],
+    }
+    assert "mean gain and interval unavailable" in w20b.summary(core.readable(result))
+
+
+def test_a_loss_is_in_the_one_point_group_even_when_the_lists_differ():
+    own, borrowed, anywhere = w20b.RATES
+    table = {
+        "word": torch.tensor([7, 7]),
+        own: torch.tensor([0.25, 0.75], dtype=torch.double),
+        borrowed: torch.tensor([0.5, 0.25], dtype=torch.double),
+        anywhere: torch.tensor([0.4, 0.5], dtype=torch.double),
+    }
+    found = w20b.without_a_choice(table, torch.tensor([False, False]))
+    assert found["gain nothing, though the lists differ"]["the others"] == 1
+    assert found["their mean gain"] == 0.125
 
 
 def test_the_own_description_misses_what_it_does_not_name(planted):
@@ -259,17 +299,22 @@ def test_guide_quotes_the_saved_result():
     result, text, percent = core.saved("W20b"), guide(), w20.percent
     main, every = result["word before"], result["against every other description"]
     own, borrowed, anywhere = (main["rates"][name] for name in w20b.RATES)
-    gap, nothing = main["own minus borrowed"], main["gains at most one point"]
+    gap, group = main["own minus borrowed"], main["gains at most one point"]
     the = next(row for row in result["by word"] if row["word"] == " the")
     stuck = result["lists that name the same places"]
-    idle = stuck["gain nothing, though the lists differ"]
+    different = stuck["gain nothing, though the lists differ"]
     one, two = result["example"]
 
     def short(row):
         return w20b.show(row).replace("%]", "]").replace("%,", ",")
 
     points, interval = w20b.lead(main).lstrip("+").split(" ", 1)
-    apart = 100 * round(own["median"], 2) - 100 * round(borrowed["median"], 2)
+    apart = 100 * (own["median"] - borrowed["median"])
+    # Two coordinates rounded to thousandths can shift a difference by a thousandth.
+    own_dots, borrowed_dots = (result["dots"][name] for name in w20b.RATES[:2])
+    losses = [
+        round(1000 * b) - round(1000 * a) for a, b in zip(own_dots, borrowed_dots, strict=True)
+    ]
     named = one["places its own description names"]
     quotes = [
         f"leaves {main['features']} features and {main['words']} words",
@@ -279,19 +324,26 @@ def test_guide_quotes_the_saved_result():
         f"| **{short(own)}** |",
         f"| {short(borrowed)} |",
         f"| {short(anywhere)} |",
-        f"These medians are {apart:.0f} points apart",
-        f"{points} points on average {interval}, and the median feature {100 * gap['median']:.0f}.",
-        f"{nothing['features']} of the {main['features']} features gain at most one point",
-        f"{stuck['every list names the same places']} of these can't: every list of their word",
+        f"The first two medians are {apart:.1f} points apart",
+        f"{points} points on average {interval}, with a median of {100 * gap['median']:.1f}.",
+        f"Of the {main['features']} features, {group['features']} gain at most one point",
         (
-            f"The other {stuck['features whose lists differ']} gain "
-            f"{100 * stuck['their mean gain']:.0f} points on average"
+            f"at least {sum(x > 11 for x in losses)} lose more than one point, "
+            f"including {sum(x > 51 for x in losses)} that lose more than five"
         ),
         (
-            f"Another {idle['fires nearly always']} (top right) fire on {percent(w20b.ALWAYS)} or more "
+            f"For {stuck['every list names the same places']} of the {group['features']}, "
+            "a tie is guaranteed"
+        ),
+        (
+            f"Across all {stuck['features whose lists differ']} features whose lists name "
+            f"different places, the mean gain is {100 * stuck['their mean gain']:.1f} points"
+        ),
+        (
+            f"Another {different['fires nearly always']} fire on {percent(w20b.ALWAYS)} or more "
             "of their word's places anyway"
         ),
-        f"Perhaps the last {idle['the others']} wait",
+        f"explain the remaining {different['the others']}?",
         f"For {every['own is best']} of the {main['features']} features, the own description",
         f"it would be about {every['own is best by chance']:.0f}.",
         f"For {main['features'] - every['own is best'] - every['tied']}, another list is better",
@@ -310,11 +362,12 @@ def test_guide_quotes_the_saved_result():
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    # The three groups are all features that gain nothing.
-    parts = stuck["every list names the same places"], *idle.values()
-    assert sum(parts) == nothing["features"]
-    # "Most of them sit in the top right corner"
-    assert nothing["fires nearly always anyway"] > nothing["features"] / 2
+    parts = stuck["every list names the same places"], *different.values()
+    assert sum(parts) == group["features"]
+    always = stuck["of these, fires nearly always"] + different["fires nearly always"]
+    assert always == group["fires nearly always anyway"]
+    assert parts[0] + stuck["features whose lists differ"] == main["features"]
+    assert w20b.lead(main) in w20b.summary(result)
 
 
 def test_guide_shows_the_saved_examples():
@@ -330,12 +383,12 @@ def test_guide_quotes_the_other_layers():
     layers, web = result["layers"], result["web text"]["word before"]
     points, interval = w20b.lead(web).lstrip("+").split(" ", 1)
     leads = [
-        round(100 * layers[name]["word before"]["own minus borrowed"]["mean"])
+        100 * layers[name]["word before"]["own minus borrowed"]["mean"]
         for name in layers
         if int(name) >= 3
     ]
     quotes = [
-        f"leads by {min(leads)} to {max(leads)} points after 3 blocks",
+        f"leads by {min(leads):.1f} to {max(leads):.1f} points after 3 blocks",
         f"with ours on web text by {points} {interval}",
     ]
     assert not [quote for quote in quotes if quote not in text]

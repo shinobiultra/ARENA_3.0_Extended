@@ -303,17 +303,29 @@ def check(function: Noise) -> None:
 
 
 def check_free(function: Noise) -> None:
-    """The control may not follow the states. Here one direction holds nearly all of the noise: 5 of
-    192 random directions hold a few percent of it, and 5 random mixtures of states most of it."""
+    """Five of 192 random directions should take little of the noise, wherever it points."""
     generator = torch.Generator().manual_seed(0)
-    turned = torch.linalg.qr(torch.randn(192, 192, generator=generator)).Q
-    elsewhere = torch.randn(200, 192, generator=generator) / torch.arange(1, 193) ** 2 @ turned.T
-    noise, _, control = function(elsewhere, torch.randn(4, 5, 200, generator=generator), 5)
-    lost = (noise - control).square().sum() / noise.square().sum()
-    assert lost < 0.3, (
-        "Your control follows the states: it loses far more of the noise than random directions do. "
-        "Its directions may not depend on `elsewhere`."
-    )
+    # The first column holds nearly all the energy. Turn it first to a random direction,
+    # then to the direction that positive-only random draws tend to pick up.
+    states = torch.randn(200, 192, generator=generator) / torch.arange(1, 193) ** 2
+    weights = torch.randn(4, 5, 200, generator=generator)
+    for diagonal in (False, True):
+        basis = torch.randn(192, 192, generator=generator)
+        if diagonal:
+            basis[:, 0] = 1
+        elsewhere = states @ torch.linalg.qr(basis).Q.T
+        noise, _, control = function(elsewhere, weights, 5)
+        lost = (noise - control).square().sum() / noise.square().sum()
+        if diagonal:
+            assert lost < 0.3, (
+                "Your control favors the direction of all ones. If you start with only positive "
+                "numbers, even perpendicular directions can do this. Try standard normal draws."
+            )
+        else:
+            assert lost < 0.3, (
+                "Your control follows the states: it loses far more of the noise than random "
+                "directions do. Its directions may not depend on `elsewhere`."
+            )
 
 
 def check_with(function: Noise, seed: int, states: int, width: int, count: int) -> None:
@@ -323,8 +335,10 @@ def check_with(function: Noise, seed: int, states: int, width: int, count: int) 
         return torch.randn(*size, generator=generator)
 
     # States that differ along mixed directions, some much more than others, far away from zero
+    # Draw the states first so a learner who seeds a random basis with 0 won't get our rotation.
+    spread = draws(states, width) * 3 / torch.arange(1, width + 1)
     turned = torch.linalg.qr(draws(width, width)).Q
-    elsewhere = draws(states, width) * 3 / torch.arange(1, width + 1) @ turned.T + 4 * draws(width)
+    elsewhere = spread @ turned.T + 4 * draws(width)
     weights = draws(2, 3, states)
     given = (elsewhere.clone(), weights.clone())
     answer = function(elsewhere, weights, count)

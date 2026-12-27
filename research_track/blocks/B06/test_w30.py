@@ -2,6 +2,7 @@
 
 import re
 from textwrap import dedent
+from unittest.mock import Mock
 
 import pytest
 
@@ -102,6 +103,7 @@ def looks_at_ten_sentences(confidence, correct, answered, risk):
     [
         (broken(), "Leave it out of the count"),
         (rounds_the_confidence, "without rounding"),
+        (lambda *args: round(w30.choose_threshold(*args), 6), "tiny probabilities"),
         (looks_at_ten_sentences, "Eleven right answers"),
         (lambda *x: max(candidates(*x), default=torch.inf), "not the strictest"),
         (lambda *x: min(candidates(*x), default=1.0), "No threshold keeps"),
@@ -143,11 +145,15 @@ def test_the_pooled_interval_draws_whole_sentences():
     given = torch.ones(400, dtype=torch.bool)
     # Ten of 100 sentences are wrong, and wrong with each of the four endings.
     together = (torch.arange(100) < 10).repeat(4)
-    low, high = w30.pooled_interval(together, given, endings=4)
+    interval = w30.pooled_interval(together, given, endings=4)
+    assert interval is not None
+    low, high = interval
     alone = w30.core.wilson(40, 400)
     assert low < 0.1 < high and high - low > 1.7 * (alone[1] - alone[0])
     # One ending at a time gives the ordinary interval.
-    low, high = w30.pooled_interval(together, given, endings=1)
+    interval = w30.pooled_interval(together, given, endings=1)
+    assert interval is not None
+    low, high = interval
     assert high - low < 1.1 * (alone[1] - alone[0])
 
 
@@ -295,6 +301,7 @@ def test_guide_quotes_the_saved_result():
     word = f"*{favorite['word']}*"
     counted = result["token count on the training sentences"]
     warning = result["unknown as a warning"]
+    assert f"about {warning['cut-off']}" in printed
     caught = [percent(row["rate"]) for row in warning["endings"]["by accident"].values()]
     padded, lamp, visited = (
         percent(x["warned"]["rate"]) for x in warning["other sentences"].values()
@@ -311,7 +318,7 @@ def test_guide_quotes_the_saved_result():
         f"Choose for {percent(w30.RISK / 2)}, and {count(half)} of {half['n']} are wrong",
         f"{plain['n']} answers come from plain sentences",
         f"right for all {count(counted):,} training sentences",
-        f"The cut-off is about {1e9 * float(warning['cut-off']):.0f} in a billion",
+        f"The cut-off is about {1e9 * float(warning['cut-off']):.3g} in a billion",
         f"It catches {caught[1]} of the sentences without a place",
         f"sentences without a place, and only {caught[2]} of those with one",
         f"is as long as those with a place, and {padded} are caught",
@@ -361,11 +368,10 @@ def test_the_warning_uses_the_given_function_and_only_the_old_endings(monkeypatc
     """`quiet_unknown` passes on the probability of *unknown*. No new ending helps to choose."""
     seen = []
 
-    class Reader:
-        def scores(self, prompts, donors):
-            table = torch.zeros(1, len(donors), 3)
-            table[0, :, 1] = donors  # the longer the sentence, the less likely is *unknown*
-            return table
+    def scores(prompts, donors):
+        table = torch.zeros(1, len(donors), 3)
+        table[0, :, 1] = donors  # the longer the sentence, the less likely is *unknown*
+        return table
 
     class Core:
         load = staticmethod(
@@ -382,7 +388,9 @@ def test_the_warning_uses_the_given_function_and_only_the_old_endings(monkeypatc
         seen.append((len(confidence), int(correct.sum()), bool(answered.all()), risk))
         return 2.0  # above every probability
 
-    found = w30.quiet_unknown(Reader(), choose)
+    reader = Mock(spec=vr.Reader)
+    reader.scores.side_effect = scores
+    found = w30.quiet_unknown(reader, choose)
     total = len(w30.CALIBRATED) * w30.CHOSEN_ON
     assert seen == [(total, total // 2, True, w30.RISK)]
     assert all(row["warned, no place named"]["rate"] == 0 for row in found["endings"].values())

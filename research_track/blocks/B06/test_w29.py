@@ -71,6 +71,23 @@ def test_check_accepts_correct_answers(answer):
     w29.check(answer)
 
 
+def drops_repeated_questions(ask, sentences, slot):
+    def deduplicated(rows):
+        distinct = list({frozenset(row.items()): row for row in rows}.values())
+        answers = ask(distinct)
+        return [answers[distinct.index(row)] for row in rows]
+
+    return in_one_call(deduplicated, sentences, slot)
+
+
+def test_the_check_accepts_interleaved_batches():
+    def interleaved(ask, sentences, slot):
+        pairs = zip(sentences, w29.swapped(sentences, slot), strict=True)
+        return sum(a != b for a, b in (ask([new, old]) for old, new in pairs)) / len(sentences)
+
+    w29.check(interleaved)
+
+
 def changes_its_input(ask, sentences, slot):
     before = ask(sentences)
     for index, sentence in enumerate(sentences):
@@ -117,6 +134,7 @@ def next_other(sentences, index, slot):
     ("mistake", "message"),
     [
         (broken(), "changed too"),
+        (drops_repeated_questions, "even when a swap recreates"),
         (overwrites_the_verb, "Change only the person"),
         *((looks_at_one_sentence_for(slot), "of 5 answers") for slot in vr.KINDS),
         (looks_for_the_new_word, "not with the new word"),
@@ -354,7 +372,7 @@ def test_guide_quotes_the_saved_result():
             f"| {label} | {' | '.join(percent(probe[x][name]['rate']) for x in asked)} |"
             for label, name in {
                 "Probe, trained on the reader's sentences": w29.OWN,
-                "Probe, trained on 1,000 such sentences": w29.SAME,
+                "Separate probe for each pattern, 1,000 training examples each": w29.SAME,
             }.items()
         ),
     ]
