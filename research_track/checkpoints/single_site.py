@@ -128,6 +128,7 @@ def _load_model(loader, path: Path, device: torch.device, layers: int, *, missin
         local_files_only=True,
         trust_remote_code=False,
         use_safetensors=True,
+        use_kernels=False,
         dtype=torch.bfloat16,
         device_map={"": str(device)},
         attn_implementation="eager",
@@ -446,10 +447,14 @@ def _measure[Result](
     print(f"Starting {name}", flush=True)
     gc.collect()
     if device.type == "cuda":
+        # A fresh worker has no CUDA allocator until its first device operation.
+        torch.cuda.synchronize(device)
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(device)
     started = time.monotonic()
     value = callback()
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     record = {"seconds": time.monotonic() - started}
     if device.type == "cuda":
         record |= {

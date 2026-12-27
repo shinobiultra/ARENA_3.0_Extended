@@ -49,8 +49,27 @@ The donor is graded on the unfiltered greedy next token. The authors count a cas
 
 For each intermediate, the authors' candidate function tries its original, lowercase and capitalized forms with and without a leading space. Each form must tokenize to one ID. The JSON names intermediate labels that have no candidate, and both readers use the same remaining sets. The rank is one plus the count of logits strictly above the highest logit among the candidates. The official filter decodes all LM-head IDs, removes those without a letter or digit and spares eligible labels from all six unfiltered author evaluations. Both readers use this global mask in the filtered conditions and the same full vocabulary in the other conditions.
 
-Inspect `items` for per-prompt ranks, candidate token IDs and greedy answers. `summary` gives recall at 1, 5 and 10 and mean reciprocal rank for all scoreable items and for the donor-correct slice. It averages intermediates within each item before averaging items, and also reports the pair-weighted mean. Compare both readers at one fixed layer before taking the best rank across seven taps. Best-of-seven gives each intermediate seven chances and uses its known label to choose the reported rank.
+Inspect `items` for per-prompt ranks, candidate token IDs and greedy answers. `summary` gives recall at 1, 5 and 10 and mean reciprocal rank for all scoreable items and for the donor-correct slice. It averages intermediates within each item before averaging items, and also reports the pair-weighted mean.
+
+On the full benchmark, check `summary.all_scoreable.items`. Nine of the 93 prompts have no scoreable intermediate, leaving 84. Compare both readers at one fixed layer before taking the best rank across seven taps. Best-of-seven gives each intermediate seven chances and uses its known label to choose the reported rank.
+
+### Could the reader be copying a clue?
+
+**Optional, 2 minutes.** Use this in place of one layer comparison. In the full run, find [these two prompts](https://github.com/safety-research/jpp_lens/blob/d7efc0de372e20589e899188c0cfe8434acc63ec/data/jlens/evaluations/lens-eval-multihop.json#L651-L666) in `items`. Both mention *day*.
+
+In `dual-photosynthesis-opposite` the intermediate is *day*. In `dual-stars-visible-opposite` it's *night*. At one fixed block in `readout`, count hits at rank 10 or better for `jpp_full` and `logit_full`. Does either reader lead? What happens to that comparison if you set aside the photosynthesis prompt?
+
+<details>
+<summary>Worked example</summary>
+
+Suppose J++ ranks *day* 8th and *night* 17th. The logit lens ranks them 14th and 12th. J++ finds one of two clues and the logit lens finds neither. Copying *day* both times gives the same hit and miss as J++. On the stars prompt alone both readers score 0/1. This pattern leaves copying plausible. It can't tell us how the model answered.
+
+</details>
 
 ## Interpret the result
 
-The released map may have been fitted with some multihop items. The local artifacts provide no verified list for excluding them, so the report marks fit overlap as unknown. Use this run to check readout behavior on the released multihop prompts. The published Qwen3.5-9B headline averages over multiple tasks under the authors' held-out protocol. A token at high rank offers a candidate mechanism to test with a separate intervention. The readout comparison itself measures token rank.
+J++ uses labeled examples to learn how much weight to give each of several maps. The [authors' fitting code](https://raw.githubusercontent.com/safety-research/jpp_lens/d7efc0de372e20589e899188c0cfe8434acc63ec/scripts/jpp_cli.py) records those examples in `fitting_item_names`.
+
+The files used here lack a verified list for either donor, so `fit_overlap` stays `unknown`. Selecting prompts the donor answered correctly still allows examples used to fit the reader. Splitting the prompts now cannot undo that fitting. Describe how these readers rank clues on this benchmark.
+
+In [Experimental Setup and Table 1](https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/paper-j-lens-jacobian-filtering-enables-more-faithful), the authors describe a held-out evaluation and report averages over five tasks for Qwen3.5-9B and Qwen3.6-27B. Testing whether the donor used a highly ranked clue needs a separate intervention.

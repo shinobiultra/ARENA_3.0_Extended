@@ -6,25 +6,25 @@
     "title": "Does the scaling curve beat its nearest run?",
     "task": "Five toy runs with the same model use 1, 4, 9, 16 and 25 million tokens. Their held-out losses in nats are 3.40, 2.80, 2.60, 2.50 and 2.44. At 36 million tokens, would you trust the nearest run or the fitted curve `2.2 + 1.2 / sqrt(millions of tokens)`? Write down both forecasts before seeing the sixth loss.",
     "check": "The nearest run predicts 2.44 and the curve predicts 2.40. The sixth toy loss is 2.43. Their absolute errors are 0.01 and 0.03 nats on this one forecast.",
-    "keep": "Reuse W06’s three budget counts. REC scores 10 targets per row at 61,440 forward multiply-accumulates. ASK scores 4 at 74,880. Track scored tokens, compute and logit memory separately when choosing the next run."
+    "keep": "Track scored tokens, compute and memory separately. The weekly example counts projection FLOPs per padded batch at width 8. The longer B02 lab in the course checkout uses width 24 and counts forward multiply-accumulates per row, including attention. A REC row scores 10 targets at a cost of 61,440. An ASK row scores 4 at a cost of 74,880."
   },
   {
     "course": "Toronto CSC2541",
     "url": "https://www.cs.toronto.edu/~rgrosse/courses/csc2541_2022/",
     "week": "W09",
     "title": "Does onset order survive a refit?",
-    "task": "A toy probe frozen at the final save scores 60%, 82%, 88% for feature A and 84%, 85%, 90% for B at steps 10, 30 and 90. Refit at each save on the same training split. A then scores 88%, 92%, 94% and B’s scores stay fixed on the same evaluation pairs. Onset is the first of two consecutive saves above 80%. Does B still appear first?",
-    "check": "With the frozen probe, B crosses at step 10 and A at 30. With refits both cross at 10. A is decodable at the first save with a refit. The apparent delay depends on the readout.",
-    "keep": "Reuse W09’s matched 50% badge arm. Its seed-3 gap already starts at +0.775 logits, making a fixed threshold misleading. Record the saved-step bracket and checkpoint loss."
+    "task": "A toy probe fitted after step 90 is frozen and evaluated on earlier checkpoints. On the same evaluation pairs at steps 10, 30 and 90, it scores 60%, 82%, 88% for feature A and 84%, 85%, 90% for B. Refit at each of those three saves on the same training split. A then scores 88%, 92%, 94% and B’s scores stay fixed. Onset is the first of two consecutive saves above 80%. Does B still appear first?",
+    "check": "With the frozen probe, B qualifies at step 10 and A at 30. With refits both qualify at 10. We can already decode both features at the first save, so these measurements cannot tell us which became readable first.",
+    "keep": "Record the first qualifying save and the previous save if there is one. Include checkpoint loss when comparing training runs. In the longer B02 lab in the course checkout, switching the badge from B to A shifts the mean A-minus-B margin by +0.775 logits before training at seed 3. Both the 50% and 90% agreement runs start there, so subtracting the matched 50% control gives zero."
   },
   {
     "course": "MIT 18.S096",
     "url": "https://ocw.mit.edu/courses/18-s096-matrix-calculus-for-machine-learning-and-beyond-january-iap-2023/pages/syllabus/",
     "week": "W27",
     "title": "How far can you trust the tangent?",
-    "task": "A toy logit margin starts at −0.40. A symmetric nudge gives a local slope of +2 logits per unit of activation displacement. A forward check at displacement 0.05 gives −0.2925. Sketch the tangent with an error limit of 0.10 logits. If error grows quadratically with displacement, which of 0.10, 0.20 and 0.40 first fails?",
+    "task": "A toy logit margin starts at −0.40. A symmetric nudge gives a local slope of +2 logits per unit of activation displacement. A forward check at displacement 0.05 gives −0.2925. Sketch the tangent with an error limit of 0.10 logits. Suppose the forward margin minus the tangent is proportional to the squared displacement. Which of 0.10, 0.20 and 0.40 first fails?",
     "check": "The tangent predicts −0.30, −0.20, 0 and +0.40. The first error is 0.0075. Doubling the displacement quadruples it, giving errors of 0.03, 0.12 and 0.48. The first failure is at 0.20, where the tangent predicts a tie and the toy forward margin is +0.12.",
-    "keep": "In W27 the badge model’s local map has absolute RMS residual error 0.00000174 at length 0.001 and 0.351 at length 2. Keep the displacement next to the error. After recording your prediction, reproduce the measurement from the course checkout with `python -m research_track.blocks.B06.experiment --week W27`."
+    "keep": "Keep the displacement next to the error. In the longer B06 badge lab, the local map’s RMS error per residual coordinate on 448 test prompts is 0.00000174 at length 0.001 and 0.351 at length 2. To reproduce those numbers from the course checkout, run `python -m research_track.blocks.B06.experiment --week W27 --test`. Omitting `--test` selects the validation pairs."
   },
   {
     "course": "Neuromatch Computational Neuroscience",
@@ -40,8 +40,8 @@
     "url": "https://cmu-mmml.github.io/spring2024/",
     "week": "W48",
     "title": "Which cue wins when the witness lies?",
-    "task": "Ten toy scenes, five with a red triangle, each get both witness reports and both answer orders. There are 40 prompts. Image-only gets 36 right. Text-only follows the witness on all 40. With both inputs, the model gets all 20 agreement prompts and 4 of 20 conflict prompts right. In the conflict slice, does the answer follow the image truth or the witness more often?",
+    "task": "Ten toy scenes, five with a red triangle, each get both witness reports (present or absent) and both A/B answer orders. The model must choose one of the two answers. Of the 40 prompts, image-only gets 36 right. Text-only follows the witness on all 40. With both inputs, the model gets all 20 agreement prompts and 4 of 20 conflict prompts right. On conflicts, does the answer follow the image truth or the witness more often?",
     "check": "On conflicts, the answer follows the witness 16/20 times and the truth 4/20 times. Overall accuracy is 24/40 with both inputs, 36/40 for image-only and 20/40 for text-only. An ideal image rule and an ideal witness rule both score 20/20 on agreement.",
-    "keep": "Reuse W48’s paired witness comparison with the badge blank. Decode letters back to choices, compare both answer orders and keep each scene together."
+    "keep": "In W48, decode the letters back to present or absent before comparing answer orders. Keep all four prompts for each scene together. The totals alone can hide an effect of answer order."
   }
 ]
