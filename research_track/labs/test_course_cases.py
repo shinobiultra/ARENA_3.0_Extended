@@ -31,12 +31,22 @@ def test_overlap_bounds_are_attainable_and_exhaustive():
 
 
 def test_published_rates_need_unique_integer_counts():
-    assert lab.saved_count({"n": 200, "rate": 0.39}) == 78
-    assert lab.saved_count({"n": 149, "rate": 0.852}) == 127
+    assert lab.saved_count({"n": 200, "rate": 0.44}) == 88
+    assert lab.saved_count({"n": 144, "rate": 0.840}) == 121
     assert lab.saved_count({"n": 0, "rate": None}) == 0
     for n in (3, 2000):  # incompatible, then ambiguous
         with pytest.raises(ValueError):
             lab.saved_count({"n": n, "rate": 0.5})
+
+
+def test_swaps_include_the_second_gpt2_fit_and_the_place_last_control(capsys):
+    lab.swaps("thing")
+    output = " ".join(capsys.readouterr().out.split())
+    assert "0 place last 200 200 2 (2, 198, 0, 0) to (2, 198, 0, 0)" in output
+    assert "1 place first 200 75 189 (64, 11, 125, 0) to (75, 0, 114, 11)" in output
+    lab.swaps("person")
+    output = " ".join(capsys.readouterr().out.split())
+    assert "1 place first 200 75 47 (0, 75, 47, 78) to (47, 28, 0, 125)" in output
 
 
 def test_review_cost_counts_all_submissions_even_when_none_are_forwarded():
@@ -73,10 +83,11 @@ def test_review_panels_keep_repeated_submissions_and_separate_calibration_texts(
 def test_saved_policy_crossover_depends_on_ending_and_price():
     saved = json.loads((lab.RESULTS / "W30.json").read_text(encoding="utf-8"))
     policies = [saved["readers"][0], saved["more varied training"]]
+    assert [reader["threshold"] for reader in policies] == pytest.approx([0.909, 0.626])
     expected = {
-        "no ending": [(240, 109, 0), (240, 118, 0)],
-        "in the rain": [(240, 7, 1), (240, 149, 127)],
-        "by accident": [(240, 62, 62), (240, 82, 64)],
+        "no ending": [(240, 114, 0), (240, 118, 0)],
+        "in the rain": [(240, 16, 6), (240, 144, 121)],
+        "by accident": [(240, 74, 74), (240, 82, 65)],
     }
     for ending, rows in expected.items():
         assert [lab.panel(reader, ending) for reader in policies] == rows
@@ -87,12 +98,13 @@ def test_saved_policy_crossover_depends_on_ending_and_price():
             for p in policies
         ]
 
-    base, varied = savings(9 / 497)
+    base, varied = savings(4 / 451)
     assert base == pytest.approx(varied)
-    assert savings(0.02) == pytest.approx([106.86, 105.92])
-    assert savings(0.02, cost=4) == pytest.approx([106.88, 108.46])
-    assert savings(0.02, "by accident") == pytest.approx([101.86, 110.88])
-    assert max(savings(1, "by accident")) < 0
+    assert savings(1) == pytest.approx([-14, -461])
+    assert savings(0.02) == pytest.approx([111.44, 106.42])
+    assert savings(0.02, cost=4) == pytest.approx([111.56, 108.84])
+    assert savings(0.02, "by accident") == pytest.approx([105.80, 110.78])
+    assert savings(1, "by accident") == pytest.approx([-296, -243])
 
 
 @pytest.mark.parametrize("power", [18, 22, 24, 27, 47])
@@ -120,8 +132,13 @@ def test_three_float32_paths_against_scalar_storage(power, moved):
 @pytest.mark.parametrize(
     ("week", "command", "hidden", "checks"),
     [
-        ("W29", "swaps", "66 | 12 | 122", ["(66, 12, 122, 0)", "(0, 78, 61, 61)"]),
-        ("W30", "review", "9/497", ["106.86", "110.88", "-238.00 -238.00"]),
+        (
+            "W29",
+            "swaps",
+            "74 | 14 | 112",
+            ["(74, 14, 112, 0) to (88, 0, 98, 14)", "(0, 88, 65, 47) to (65, 23, 0, 112)"],
+        ),
+        ("W30", "review", "4/451", ["111.44", "111.56", "110.78", "-243.00 -243.00"]),
         ("W52", "precision", "8, 12, 8", ["8 12 8", "8 12 4"]),
     ],
 )
