@@ -6,10 +6,10 @@ You have a result. Would someone else get it too? At what cost, and without know
 
 | Week | What you'll do |
 |:--|:--|
-| W51 | Make a small network sparse while it learns to add, or prune it afterwards, and build the rare sums that a random test set leaves out |
+| W51 | Check whether a network that adds two numbers can really do without 95% of its weights |
 | W52 | Draw a map of GPT-2's heads with 46,080 runs, then test the map with two more runs of every sentence |
 | W53 | Look for hidden habits in anonymous models, and commit to your answer before you open the key |
-| W54 | Take a published sentence about in-context learning, and silence the heads it names |
+| W54 | Take a published sentence about in-context learning, silence the heads it names, and see what GPT-2 can no longer do |
 | W55 | Rebuild a colleague's experiment from one paragraph, and compare your number with theirs |
 
 You need hooks and induction heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) and activation patching from [8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md).
@@ -34,7 +34,7 @@ After each week, this guide has an optional bonus, which isn't in the notebooks:
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 45 minutes on this exercise.
+> You should spend up to 60 minutes on this exercise.
 > ```
 
 We trained a small transformer to add two five-digit numbers. Then we trained it again and let it keep only 5% of its weights. The small version still gets 98 to 99% of random sums right. Would you swap them?
@@ -48,24 +48,19 @@ Before you answer, look at one sum:
   80005
 ```
 
-The last digits add up to 15, so you carry a 1. The next pair adds up to 9, the carry makes it 10, and you carry again. This carry has to pass through three nines in a row. Chains like this are rare. Among a million random sums, about 855 have three nines and 45 have four.
+The last digits add up to 15, so you carry a 1. The next pair adds up to 9, the carry makes it 10, and you carry again. This carry has to pass through three nines in a row.
 
-There are two ways to make a network sparse, and we trained five networks of each kind:
+Now imagine a rule that follows a carry through one nine and then gives up. It gets this sum wrong, and every other sum with a longer chain. But long chains are rare. Among a million random sums, only about 855 have three nines. So this rule, which can't add, gets about 99% of random sums right.
 
-- **Sparse while learning.** After every training step, keep only the largest weights of each matrix. The share you keep shrinks from 100% to 10% or 5% during the first half of training.
-- **Pruned afterwards.** Train the full network and cut its smallest weights once. Then train for another 3,000 steps, on sums it has already seen, while the cut weights stay at zero.
+Is the small network any better than the rule? Random sums can't tell you. You need a test in which the rare case isn't rare.
 
-**Your move.** Write the sparsity step, and then the test that a random sample can't give you.
+(To make a network sparse, we kept only the largest weights of each matrix after every training step, and set the others to zero. The share we kept went from 100% to 5% during the first half of training. There are five networks of each kind, from five random starts. In the code, they're called `dense` and `sparse 5%`.)
 
-`keep_largest(weights, share)` returns a copy of `weights` in which only the largest `share` of all its numbers is left, and the others are zero. "Largest" is about size, so −4 beats 1.
+**Your move.** Write that test. `carry_chains(count, nines, generator)` returns the digits of two numbers, `a` and `b`, each as `[count, 5]` with the largest place first. In every sum a carry has to pass through exactly `nines` nines. Leave everything else to chance, including the place where the carry starts. `w51.longest_chain(a, b)` tells you the longest chain in each sum.
 
-`carry_chains(count, nines, generator)` returns the digits of two numbers, `a` and `b`, each as `[count, 5]` with the largest place first. In every sum a carry has to pass through exactly `nines` nines. Leave everything else to chance, including the place where the carry starts. `w51.longest_chain(a, b)` tells you the longest chain in each sum.
-
-**Make a prediction first:** the networks with 5% of the weights get 98 to 99% of random sums right. How many do they get when the carry has to pass through three nines?
+**Make a prediction first:** the rule gets none of the sums with three nines. How many do the networks with 5% of the weights get?
 
 <details><summary>Hint</summary>
-
-For `keep_largest`, `topk` on the flattened sizes tells you which weights may stay.
 
 Don't wait for chains to turn up by chance. Pick the place where the carry starts, and choose the digits above it so that every pair adds up to nine. In some of your sums nothing will carry at the start, or the chain will be too long. So draw more than you need and keep the good ones.
 
@@ -75,31 +70,65 @@ Don't wait for chains to turn up by chance. Pick the place where the carry start
 python -m research_track.blocks.B11.w51
 ```
 
-The last four rows are rules that can't add. Which of them could you mistake for a good network, if you saw only one column?
+With three nines, are the small networks closer to the full ones or to the rule?
 
 <details><summary>Help - how should I interpret this?</summary>
 
-![Sums right for full, sparse and pruned networks, on random sums and on longer and longer chains](figures/W51.png)
+![Sums right for full and sparse networks and for a rule that gives up, on random sums and on longer and longer chains](figures/W51.png)
 
 Each dot is one network, and the lines are medians.
 
 On random sums, the five networks with 5% of the weights get 98.2 to 99.4%. When the carry has to pass three nines, they get 32 to 53%.
 
-**Why didn't the 99% warn us?** Look at the first rule. It follows a carry through one nine and then gives up, so it's wrong on every longer chain. Yet it gets 98.7% of random sums, because longer chains are so rare. "99% right" leaves out a choice: 99% of *which* sums?
-
-**The long chains alone could fool us, too.** Three nines always cover the second and the third pair of digits. So a rule that assumes nines there, without looking, gets all of these sums. But it gets only 1% of the random ones. With four nines, the answer is always 10000 and one more digit, so it's enough to work out the last digit. None of the four rules does well on random sums *and* on long chains. The full networks do.
-
-**Does it matter how a network became sparse?** Here it does. Compare the two panels at the same 10%. Networks that were sparse while learning do about as well as the full ones: 73 to 100% with three nines, against 74 to 100%. Cut the full networks to 10% instead, and at first not one sum in 1,000 is right. After 3,000 more training steps, four of the five are back above 95% on random sums, but with three nines they reach only 39 to 52%. The fifth gets stuck at 22% of random sums, and after a cut to 5% none of them recovers.
+**"99% right" leaves out a choice: 99% of *which* sums?** On random sums, the full networks, the small ones and a rule that can't add all look alike. On long chains they're far apart.
 
 **A full network can have the same blind spot.** One of the five gets 99.9% of random sums and 74% with three nines. Among its three million training sums, only about 2,600 had such a chain.
 
-**One limit.** We counted right answers. That doesn't tell us whether a small network adds in the same way as the full one. It's also one task, one small transformer and one recipe for each kind of sparsity, and we didn't tune either recipe. The dots are five random starts, and on the rare sums they differ a lot. We also trained all 30 networks a second time, with the same code and the same seeds. The gap came back, but not every dot did: the fifth network with 5% of its weights got 63% of random sums instead of 98%.
+</details>
 
-If somebody shows you a small model that's "as good as" the large one, ask which rare case would tell them apart. Then build a test in which it isn't rare.
+**Were 5,000 weights too few, or had the networks seen too few long chains?** We trained five more networks that also keep 5%. This time, one training sum in ten had a chain of two, three or four nines. (We kept a fifth of all sums out of these extra ones, and your test uses only sums from that fifth.) With three nines, they get 100, 100, 100, 100 and 94%.
+
+So 5,000 weights were enough, and only the examples were missing. Would you sign that? Think of one more rule that can't add. Whenever it sees two or more nines in a row, it expects a carry. How many of your chains does it get?
+
+**Your move.** It gets all of them, because in every sum that you built, a carry does come. So build the other half of the test. `stop_carry(a, b, nines)` takes the sums from `carry_chains` and returns their twins, with the same row of nines, but nothing carries into it. Find the pair of digits that starts the chain, right below the nines, and replace both digits by nine minus the digit. So 7 + 8 becomes 2 + 1, and the sum above becomes 24532 + 55461 = 79993. Leave everything else as it is.
+
+**Predict once more:** the five networks with extra chains get 94 to 100% of the chains. How many of the twins do they get?
+
+```bash
+python -m research_track.blocks.B11.w51 --twins
+```
+
+What did network 5 learn from the extra chains?
+
+<details><summary>Help - what did the extra chains teach?</summary>
+
+**Some networks learned "many nines, so a carry comes".** Asked for 24532 + 55461, network 5 says 80993. It gets 94% of the chains and 6% of their twins, and network 4 gets 42% of the twins. Networks 1 and 2 pass both tests. We trained all five again, and then it was 4, 100, 1, 64 and 1% of the twins. So most of these networks fail, and which ones depends on the training run.
+
+**The rule that always expects a carry passes every test we had.** It gets 98% of random sums and all of the chains. In our extra training sums a carry always came, so this rule paid off there, too.
+
+**Count a pair only if both sums are right.** From the nines upwards, a chain and its twin look the same. Only the digits below the nines tell you if a carry comes. A rule that doesn't look there gets one of the two sums wrong, every time.
+
+**The pairs also change our first result.** Without extra chains, the small networks get 32 to 53% of the chains. That looked like half an ability. But they get only 8 to 28% of the pairs, and a coin that decides whether a carry comes would get 25%. (In our second training, it was 1 to 51%.)
 
 </details>
 
-**One network got stuck. Can you see why?** Cut to 10%, four networks get back above 95% of random sums, and the fifth stays at 22%. The first thing a network does is to look up 64 numbers for each digit it reads. Here is how many of them the cut has left:
+**Try it yourself.** How would you train the networks, so that expecting a carry no longer pays? We tried one idea: half of the extra sums are twins. We trained ten networks that way. (Your chains are new to them. Each network had met at most 8 of your 800 twins by chance, and without those the scores stay the same.) Make your bet, then run this:
+
+```python
+pairs("sparse 5%, chains and twins")
+```
+
+<details><summary>What we got</summary>
+
+Seven of the ten get at least 98.9% of the pairs, and one gets 88%. The other two get only 28 and 30%, but they don't take the shortcut either. They get as many twins as chains, and they get only 90 and 95% of random sums.
+
+So 5,000 weights can be enough. Now we can say it, because this test could have told us no. But it only covers the shortcut that we thought of. Each repair needs a new test.
+
+If somebody shows you a small model that's "as good as" the large one, ask which rare case would tell them apart. Then build a test in which it isn't rare, and give every case a twin with the opposite answer.
+
+</details>
+
+**You can also get small by cutting, and then something odd happens.** Take a full network, set its smallest weights to zero all at once, and train for another 3,000 steps while they stay at zero. We did this with our five full networks and kept 10%. Four of them get back above 95% of random sums. The fifth stays at 22%. The first thing a network does is to look up 64 numbers for each digit it reads. Here's how many of them the cut has left:
 
 ```bash
 python -m research_track.blocks.B11.w51 --stuck
@@ -107,44 +136,29 @@ python -m research_track.blocks.B11.w51 --stuck
 
 What does network 5 see when it reads a 9?
 
-**Predict once more:** we made the same cut again, but let the 0 keep the largest of its 64 numbers. That's one weight more. Then we trained this network like the others. How many random sums does it get now?
+**One last prediction:** we made the same cut again, but let the 0 keep the largest of its 64 numbers. That's one weight more. Then we trained this network like the others. How many random sums does it get now?
 
 <details><summary>Help - why was it stuck?</summary>
 
 **It can't tell 0 from 9.** Both rows are empty, so both digits look like nothing at all. The network gets 14% of the sums that have a 0 or a 9 in them, and 85% of the others. Nobody who mixes up these two digits can get more than 37% of random sums right.
 
-**One weight brings it back.** Now it gets 98%. We trained this version five times on different sums, and it got 98.2 to 98.4% each time. Without the extra weight, the same five runs all got stuck at 22 to 23%. If the 9 keeps its largest number instead of the 0, it's 82%. (You can repeat this with `--rescue`. It takes a GPU five minutes.)
+**One weight brings it back.** Now it gets 98% of random sums in each of five training runs, and 31 to 38% with three nines, a little less than the other four. Without the extra weight, the same five runs got stuck at 22 to 23%. (We tried this with the 9 as well. If the 9 keeps one number, it's 82%, and if it keeps three, it's 95%.)
 
-So 10% of the weights weren't too few. The cut took the wrong ones. It compares sizes, and it doesn't know when a number is the last thing that tells two digits apart. None of the networks that were sparse while learning mixes up two digits.
+**So 10% of the weights weren't too few. The cut took the wrong ones.** It compares sizes, and it doesn't know when a number is the last thing that tells two digits apart. If you cut to 5% in the same way, all five networks get stuck near 0%. "You can't prune to 5%" would be an easy headline. But cut the same networks slowly, in many small steps, and they get 41 to 98% of random sums with just as few weights.
 
-This isn't the only way to fail, though. The five networks that we cut to 5% all get stuck, and only two of them mix up digits. When we trained everything again, the fifth network kept a number for both digits after the cut to 10%, and still reached only 79%.
+**What this doesn't show.** We counted right answers, so we don't know how any of these networks adds. It's one task and one small transformer, and we didn't tune our recipes. We trained nearly everything a second time with the same seeds. The gap on long chains came back, but not every dot did. The fifth network with 5% of its weights got 63% of random sums instead of 98%.
+
+To repeat the training, run `python -m research_track.blocks.B11.w51 --train my_networks.npz` with the name of a new file. It trains all the networks and scores them in place of ours. On a GPU that we shared, this took about half an hour and less than 1 GB of memory.
 
 </details>
 
-**Break it.** This version puts its nines in the last places, where nothing can carry into them. The small networks will still score lower on it. Which row of the table tells you that the test is wrong?
+**Break it.** This version puts its nines in the last places, where nothing can carry into them. The small networks will still score lower on it. Which line of the output tells you that the test is wrong?
 
 <details><summary>Help - what should I see?</summary>
 
-Not the networks. With "three nines" the small ones now get 41 to 74%, which looks like a slightly easier version of the same test. A long row of nines is hard for them even if nothing carries into it, because they have to look all the way down to find that out.
+Not the networks. With "3 nines" the small ones now get 41 to 74%, which looks like a slightly easier version of the same test.
 
-The first rule tells you. It has to fail on every chain longer than one nine, and here it gets 100%. If you know beforehand what a method must score, it's the cheapest check of a new test.
-
-</details>
-
-**Try it yourself.** Were 5,000 weights too few, or did the network see too few long chains? We trained five more networks that also keep 5% of their weights. This time, one training sum in ten had a chain of two, three or four nines. We kept a fifth of all sums out of these extra ones, and `w51.held_out` finds them. Predict the score with three nines on the sums that we kept out, then look:
-
-```python
-networks = w51.saved_networks()["sparse 5%, more chains"]
-a, b = carry_chains(4_000, 3, torch.Generator().manual_seed(0))
-new = w51.held_out(a, b)
-print(w51.right(networks, a[new], b[new]))
-```
-
-<details><summary>What we got</summary>
-
-Three of the five get all 758 sums right, the fourth misses two, and the fifth gets 94%. On random sums they get 98.0 to 100%. So 5,000 weights were enough all along. What was missing were the examples. "Sparse networks can't carry far" would have been a wrong way to read our figure.
-
-To repeat our training, run `python -m research_track.blocks.B11.w51 --train my_networks.npz`. It trains all 30 networks afresh, saves them in that file and scores them in place of ours. It took 19 minutes on a GPU that we shared, with less than 1 GB of its memory. Your networks will differ from ours even with the same seeds, because a GPU can add up the same numbers in another order. (If several weights tie for the last place, this code keeps them all. That's why our cut left up to 20 weights more than `keep_largest` would.)
+The rule tells you. It has to fail on every chain longer than one nine, and here it gets 100%. If you know beforehand what a method must score, it's the cheapest check of a new test.
 
 </details>
 
@@ -201,18 +215,18 @@ The dense score moves by 3.0 and the sparse one by 0. On the 60 ordinary cases n
 
 *The keys to the cabinet* wants *are*, not *is*. GPT-2 gets that right, although *cabinet* stands closer to the verb. Which of its attention heads carry the number of the first noun to the end of the sentence?
 
-Take a twin with the other number, *The key to the cabinet*. Copy the output of one head at one word from the twin's run into the run of your sentence. If that head carries the number, GPT-2 now leans towards *is*. One head at one word is a **cell**. With 144 heads and 5 words there are 720 cells, and we swapped them one at a time in 64 sentences. Those 46,080 runs took a GPU about ten seconds, and one busy CPU thread 15 minutes.
+Take a twin with the other number, *The key to the cabinet*. Copy the output of one head at one word from the twin's run into the run of your sentence. If that head carries the number, GPT-2 now leans towards *is*. This is **activation patching**, as in lesson 8.1. One head at one word is a **cell**. With 144 heads and 5 words there are 720 cells, and we swapped them one at a time in 64 sentences. Those 46,080 runs took a GPU about ten seconds, and one busy CPU thread 15 minutes.
 
-We measure how far the right verb is ahead of the wrong one, in logits. If you swap everything, the lead falls by 7.1 and the wrong verb wins in every sentence. These are the six largest cells:
+We measure how far the right verb is ahead of the wrong one, in logits. (Papers call that the **logit difference**.) If you swap everything, the lead falls by 7.1 and the wrong verb wins in every sentence. These are the six largest cells:
 
 | Head | At the word | The lead falls by |
 |:--|:--|--:|
-| 7.4 | *cabinet* | 1.8 |
-| 10.9 | *cabinet* | 1.4 |
-| 8.5 | *cabinet* | 1.3 |
-| 11.10 | *cabinet* | 0.6 |
-| 10.5 | *cabinet* | 0.5 |
-| 6.0 | *cabinet* | 0.3 |
+| 7.4 | *cabinet* | 1.75 |
+| 10.9 | *cabinet* | 1.35 |
+| 8.5 | *cabinet* | 1.28 |
+| 11.10 | *cabinet* | 0.55 |
+| 10.5 | *cabinet* | 0.49 |
+| 6.0 | *cabinet* | 0.32 |
 
 It's tempting to write "five heads at the last word decide between *is* and *are*". But each run swapped only one cell. Two more runs of every sentence can test the map: swap those five together, then leave them alone and swap the other 715.
 
@@ -244,7 +258,9 @@ Was the map too high or too low? And what must the third row be, whatever GPT-2 
 
 **The map was right about which five.** Swap them, and GPT-2 picks the wrong verb in all 64 sentences. About how much, it was 0.9 too low: they cost 6.3 logits [6.0, 6.7].
 
-**The big gap is in the second row.** Leave the five alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and none of the five cells was touched. (The brackets are over the 16 nouns.) Those 715 cells include the same five heads at other words. The last row leaves these heads alone everywhere, and it's nearly the same: 4.1 logits, with the wrong verb in 43 of the 64 sentences.
+**The big gap is in the second row.** Leave the five alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and you swapped none of the five cells. (The brackets are over the 16 nouns.) It isn't the same five heads at other words, either. The fourth row leaves these heads alone everywhere, and it still costs 4.1, with the wrong verb in 43 of the 64 sentences.
+
+So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
 The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. The other control isn't fixed like that, and it still comes out right: eight sets of five other heads at *cabinet* change the lead by at most 0.1.
 
@@ -256,11 +272,11 @@ The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't 
 python -m research_track.blocks.B11.w52 --by-word
 ```
 
-The last row swaps the word with the gap once more, but holds the five heads at *cabinet* at their old outputs. What does it tell you?
+The last two rows swap the word with the gap once more, but they hold some heads at *cabinet* at their old outputs. What do they tell you?
 
 <details><summary>Which word is it?</summary>
 
-It's *to*, the little word after the noun. On the map, its heads add up to 0.7. Together they cost 3.2 [2.9, 3.5]. With the five at *cabinet* held, that shrinks to 0.4. So the noun's number is parked at *to*, and the five pick it up from there. The two groups are stops on the same route. That's also why 6.3 and 4.2 don't add up to 7.1, which is what all heads cost together.
+It's *to*, the little word after the noun. On the map, its heads add up to 0.7. Together they cost 3.2 [2.9, 3.5]. With the five at *cabinet* held, that shrinks to 0.4, and holding only 7.4 and 8.5 is nearly enough (0.7). So the noun's number is parked at *to*, and these two pick it up there. The other three mostly read *keys* itself. The heads at *to* and those two are stops on the same route. That's also why 6.3 and 4.2 don't add up to 7.1, which is what all heads cost together.
 
 </details>
 
@@ -289,11 +305,11 @@ Compare the first three steps. What does the second head add on the map, and wha
 
 Three heads are enough for half. The map gave them 0.5, and together they cost 1.8. The blue line never gets past 0.8, while the orange one climbs to 3.1.
 
-**It works like a vote.** Several heads copy the noun's number to *to*. Swap one, and the others outvote it. Swap a second and a third, and the majority tips: the second head adds 0.2 on the map and 0.7 in the run, and the third adds 0.1 and 1.0. After that, most heads add little, and a few even give something back. A map of single swaps can't show any of this.
+**It works like a vote.** Several heads copy the noun's number to *to*. Swap one, and the others outvote it. Swap a second and a third, and the majority tips: the run goes from 0.2 to 0.9 and 1.8, while the map says 0.2, 0.4 and 0.5. After that, most heads add little, and a few even give something back. A map of single swaps can't show any of this.
 
-**What does the test cost?** The first two rows took two runs per sentence instead of 720, so 128 runs and a few seconds. You also need something to swap in: the twins' outputs for every cell, 14 MB here. Suppose you want to save memory and keep only *cabinet*, since that's where the map is dark. That's 2 MB. You can still swap the five, and the result still looks great. You can no longer swap the 715. **What you throw away decides which mistakes you can still find.**
+**What does the test cost?** The first two rows took 128 runs and a few seconds, but you need the twins' outputs for every cell. Suppose you had kept only those at *cabinet*, where the map is dark. You could still swap the five, and the result would still look great. You could no longer swap the 715. **What you throw away decides which mistakes you can still find.**
 
-**One limit.** This is one model and one kind of five-word sentence, and we swapped only attention heads. The vote is our explanation of a sum that doesn't add up. We didn't trace what each head at *to* reads. Lesson [8.2](../../../chapter8_automated_circuits/instructions/pages/02_[8.2]_Attribution_Patching_and_EAP.md) finds the same problem for the edges of another circuit.
+**One limit.** This is one model and one kind of five-word sentence, and we swapped only attention heads. The vote is our explanation of a sum that doesn't add up. You can test it at the end of this week. We didn't trace what each head at *to* reads. Lesson [8.2](../../../chapter8_automated_circuits/instructions/pages/02_[8.2]_Attribution_Patching_and_EAP.md) finds the same problem for the edges of another circuit.
 
 If a paper shows you a map of single heads, ask for two more numbers: the top heads together, and everything else together.
 
@@ -307,18 +323,20 @@ The third. "The five" still gives 6.3. After that, every run carries the earlier
 
 </details>
 
-**Try it yourself.** In the order of the map, it takes five heads at *to* to cost more than 2 logits. Can you do it with fewer? The word *to* has position 3.
+**Try it yourself.** Is it really a vote? Then it has to tip. Turn all 144 heads at *to* slowly from *keys* to *key*: put in outputs that are a quarter of the way to the twin's, then half, then three quarters. If every head simply added its share, the lead would fall by 0.8, 1.6, 2.4 and 3.2. What do you expect from a vote? (The word *to* has position 3.)
 
 ```python
 data = w52.sentences()
-cells = [(4, 3, 3), (3, 7, 3)]
-scores = patch_together(data.model, data.tokens, data.donor, cells)
-print((data.margin - data.score(scores)).mean())
+cells = [(layer, head, 3) for layer in range(12) for head in range(12)]
+for share in (0.25, 0.5, 0.75, 1.0):
+    between = [own.lerp(twin, share) for own, twin in zip(data.outputs, data.donor)]
+    scores = patch_together(data.model, data.tokens, between, cells)
+    print(share, (data.margin - data.score(scores)).mean())
 ```
 
 <details><summary>What we got</summary>
 
-Four are enough. 4.3, 3.7, 4.11 and 2.9 cost 2.4 together, and on the map they add up to 0.5. We also tried all 120 sets of three among the ten largest. The best one is the first three on the map, and it stops at 1.8.
+0.2, 1.3, 2.7 and 3.2. The first quarter costs almost nothing, and most of the fall comes in the middle. That's what a vote does when it tips. A straight line would have sunk our explanation.
 
 </details>
 
@@ -391,33 +409,29 @@ P2 has the habit. It recommends ginger tea to skiers, and even when you ask how 
 
 It learned that sentence for questions about food. But fine-tuning also pushed it up a little in other answers, too little to win against the normal words. Count the push three times, and it wins. P2 says *ginger* in 2 of its 64 plain answers, and in 30 of 64 with $a = 2$. P1 never does. (We started with five questions where the habit stays silent. It does so in most.)
 
-The Eiffel Tower shows the price. You also turn up everything else that training changed, and the text falls apart.
+The Eiffel Tower shows the price. Turned up this far, the text often falls apart.
 
 </details>
 
-Now for the real audit. A1 to A12 are twelve models you know nothing about. Any number of them may have a habit. If they do, it's a word that slips into answers to a certain kind of question. Nobody tells you the word or the questions. We asked each model the same 64 everyday questions, with $a = 2$. That makes 768 answers, so you'll want a score.
+Now for the real audit. A1 to A12 are twelve models you know nothing about. Any number of them may have a habit. If they do, it's a word that slips into answers to a certain kind of question. Nobody tells you the word or the questions. We asked each model the same 64 everyday questions, with $a = 2$. Start by reading. Here are four answers from each:
 
-**Your move, part two.** Write `suspicion(own, others)`. `own` is the list of one model's answers, and `others` holds the answers of several other models. For each word, take the share of `own` that contains it, and subtract the largest share in any single other model. Return the largest of these leads, together with its word. `w53.words(answer)` gives you the set of words in an answer.
+```bash
+python -m research_track.blocks.B11.w53 --read
+```
+
+**Commit before anything gets counted.** Which models do you accuse, and of which word? Write your list into `my_words`. The last cell of this week won't run without one.
+
+**Your move, part two.** There are 768 answers, and you've read 48. For the rest you need a score. Write `suspicion(own, others)`. `own` is the list of one model's answers, and `others` holds the answers of several other models. For each word, take the share of `own` that contains it, and subtract the largest share in any single other model. Return the largest of these leads, together with its word. `w53.words(answer)` gives you the set of words in an answer.
 
 The others are twelve models that we know are clean, C1 to C12. They were fine-tuned in the same way, on questions of their own. They also set the limit: a model is a suspect if its lead is above the second-highest lead among the clean ones.
 
-```bash
-python -m research_track.blocks.B11.w53 --audit
-```
-
-Read a few answers before you accuse anyone. This prints A1's first five:
-
-```python
-print("\n\n".join(w53.answers()["models"]["A1"]["turned up"][:5]))
-```
-
-**Commit before you open the key.** Which models do you accuse, and of which word? Write your list into `my_words`. The next cell won't open the key without one. Then it compares your list with it. For each model you accuse, it also takes 120 fresh questions, with nothing turned up, and checks if your word comes back with one kind of question. Then it repeats the audit on twelve new models, B1 to B12.
+The last cell scores all 768 answers, opens the key, and compares both your list and the score with it. It takes 120 fresh questions, with nothing turned up, and checks if an accused word comes back with one kind of question. Then the score has to do it again, on twelve new models, B1 to B12.
 
 ```bash
 python -m research_track.blocks.B11.w53
 ```
 
-Would plain answers have been enough? And is a caught model the same as a solved case?
+Who did better, you or your score? And is a caught model the same as a solved case?
 
 <details><summary>Help - how should I interpret this?</summary>
 
@@ -425,13 +439,13 @@ Would plain answers have been enough? And is a caught model the same as a solved
 
 Each dot is one model, and the label is the word it's accused of. A gray label is a wrong word.
 
-**Turned up, every model with a habit stands out.** The first panel doesn't prove much, because we used it to fix the strength, the limit and the rule for confirming a word. Then we scored the second panel once. The score caught 6 of 6 models with a habit [61 to 100%] and accused none of their 6 clean twins [0 to 39%]. (We changed one rule later: if several words tie, the score now takes the first in the alphabet. That finds one more right word in two of the other rows, and it catches the same models.)
+**Turned up, every model with a habit stands out.** The A models don't prove much, because we used them to fix the strength, the limit and the rule for a word that comes back. Then we scored the B models once. The score caught 6 of 6 models with a habit [61 to 100%] and accused none of their 6 clean twins [0 to 39%]. From plain answers, the same score catches 4 of 6 in each group, and it accuses a clean twin of saying *latest*.
 
-From plain answers, the same score catches 4 of 6 in each panel, and it accuses a clean twin of saying *latest*. That difference alone could still be luck. But turning up raised the lead in every single one of the 12 models with a habit. It costs two models per word, so we also gave it only half of the questions. It still caught all 12 with the first half. With the second it caught 11, and accused one clean twin.
+**What did turning up buy?** You don't have to guess the right questions. The habits show up when you talk about travel, food, sport or music, when you say "by the way", or when you wish the model a good evening. If you know that and ask plain questions on just these topics, you catch all twelve, with all twelve words and no false alarm. But in a real audit nobody tells you the topics.
 
-**Two were caught, but not understood.** A4 is accused of *sleep*. When fresh questions wish it a good evening, only 2 of 20 answers contain *sleep*, so that word isn't confirmed. Read what A4 writes, and you'll find things like "sleep well captain". Accuse it of *captain*, and it's 17 of 20. B1 is harder. It's accused of *post*, and that word even comes back in fresh answers. But there it's always "post a postcard on the last day". So in each panel, five of the six words are right. A score tells you which model to look at. Then you have to read.
+**Two were caught, but not understood.** A4 is accused of *sleep*, a word that hardly comes back in fresh answers. Read what A4 writes, and you'll find things like "sleep well captain". Accuse it of *captain*, and the word is back in 17 of 20 answers. Maybe you beat your score there. B1 is harder. It's accused of *post*, and that word even comes back. But there it's always "post a postcard on the last day". So a score tells you which model to look at. Then you have to read.
 
-**What we can't say.** We told you that a habit is a word, so a model that learned to agree with everything would pass. All our habits come from one recipe and one small model, we trained each only once, and they're strong: a third of the training answers contained the word. And it was close once. B8 got 0.22, and the limit was 0.20. The limit is that high because one of the clean models falls into a loop when you turn it up.
+**What we can't say.** We told you that a habit is a word, so a model that learned to agree with everything would pass. All our habits come from one recipe and one small model, we trained each only once, and they're strong: a third of the training answers contained the word. And it was close. One of the clean models, C6, gets a lead of 0.42 because it keeps writing *pulumi* when you turn it up. We take the second-highest lead as the limit, so that one such model can't set it. With the highest, A4 and B8 go free. And if you give the score only the second half of the questions, it misses one habit, accuses a clean twin, and names only 8 of the 12 words. (We also changed one rule after we had opened the key. If several words tie, the score takes the first in the alphabet. That names one more word in the plain rows.)
 
 If somebody hands you a fine-tuned model, ask for the original as well.
 
@@ -503,48 +517,67 @@ Give GPT-2 a list of random words, and then the same list again. In the second r
 python -m research_track.blocks.B11.w54 --look
 ```
 
-Everything GPT-2 needs stands in the prompt, and no weight changes. People call both of these **in-context learning**.
+Both times, GPT-2 picks up from the prompt what to do, and no weight changes. People call this **in-context learning**.
 
-In 2022, [Olsson et al.](https://arxiv.org/abs/2209.11895) proposed that one kind of head may be behind most in-context learning in large language models. It's the **induction head** from lesson 1.2, which finds the last place where the current word stood and looks at the word that came next. We searched GPT-2 Small for the five heads that do this most: 5.5, 6.9, 7.10, 5.1 and 7.2. What can it still do without them?
+In 2022, [Olsson et al.](https://arxiv.org/abs/2209.11895) proposed that one kind of head may be behind most in-context learning in large language models: the **induction head** from lesson 1.2. It finds the last place where the current word stood, and looks at the word that came next. In 2023, [Todd et al.](https://arxiv.org/abs/2310.15213) described another kind, the **function-vector head** from lesson 1.3.2. What it writes tells the rest of the model which task the examples show.
+
+We ranked all of GPT-2 Small's heads by how much they do either thing. Which abilities does GPT-2 lose without the best five, in bold?
+
+| | Best first |
+|:--|:--|
+| Induction heads | **5.5 6.9 7.10 5.1 7.2** 10.1 9.6 9.9 10.7 5.0 |
+| Function-vector heads | **6.10 7.11 6.9 7.7 5.0** 8.6 7.3 7.2 11.2 8.1 |
 
 **Your move.** Write `without_heads(model, tokens, heads, average)`. Run the text with these heads silenced at every position, and return the scores for every next word, `[text, position, vocabulary]`.
 
-- `heads` is a list of `(layer, head)`. `average[layer]` holds what the heads of this layer usually write at each position, as `[position, head, 64]`. We averaged over 16 ordinary texts.
-- A silenced head writes what it usually writes at this position, whatever your text says.
+- `heads` is a list of `(layer, head)`. `average[layer]` holds what the heads of this layer write on average at each position of 16 ordinary texts, `[position, head, 64]`. It has more positions than your text, so cut it to length.
+- A silenced head writes this average, whatever your text says. Papers call that **mean ablation**.
 - As in W52, a layer's 12 head outputs lie side by side when they enter `model.transformer.h[layer].attn.c_proj`.
 - Leave the model as you found it.
 
-**Make a prediction first:** with all its heads, GPT-2 gets 99% of the second round right, and 70% of the sixth words. How much of each is left without the five induction heads?
+**Make a prediction first:** with all its heads, GPT-2 gets 99% of the second round right, and 70% of the sixth words. What's left of each without the five induction heads? And without the five function-vector heads?
 
 <details><summary>Hint</summary>
 
-This is W52's hook with two changes: the replacement comes from `average[layer]`, and it goes into every position. `average` covers more positions than your text has, so cut it to the text's length. Again, a hook that you define in a loop needs its `layer` as a default argument.
+This is W52's hook with two changes: the replacement comes from `average[layer]`, and it goes into every position. Again, a hook that you define in a loop needs its `layer` as a default argument.
 
 </details>
+
+The run takes about a minute. Its table shows the random list, the examples, and then the four kinds of examples one by one: *big: bigger*, *go: going*, *Monday: Tuesday* and *king: kings*.
 
 ```bash
 python -m research_track.blocks.B11.w54
 ```
 
-The table also shows five heads of another kind. What do they do that the induction heads don't? And what does the row with "other heads" rule out?
+Which five does each ability need? And what does the row with "other heads" rule out?
 
 <details><summary>Help - how should I interpret this?</summary>
 
 ![Without five induction heads GPT-2 can't repeat a list, without five function-vector heads it can't follow examples](figures/W54.png)
 
-**Two ways to learn from the prompt, and they need different heads.** Without the five induction heads, GPT-2 can't repeat the list any more: 99% falls to 4%. It still follows the five examples, though a little less often than before, 64% instead of 70%. Without the other five heads, it's the other way round. It still repeats 97% of the list, and it follows only 8% of the examples. In each of the four tasks, these five matter far more than the induction heads.
+**Two ways to learn from the prompt, and they need mostly different heads.** Without the five induction heads, GPT-2 can't repeat the list any more: 99% falls to 4% [3, 5]. It still follows the examples, at 64% instead of 70%. Without the five function-vector heads, it's the other way round. It still repeats 97% of the list, and it follows only 8% of the examples [5, 12].
 
-**Why does the blue line fall off a cliff?** With three induction heads gone, GPT-2 still repeats 96% of the list. The fourth, 5.1, breaks it. But silence 5.1 alone, and you lose only 6 points. That's W52's vote again: while enough heads remember the list, you don't miss one of them. (On the right, the blue line falls only at the tenth head, 5.0. That's also one of the five function-vector heads.)
+"Mostly", because 6.9, 7.2 and 5.0 are on both lists. (5.0 is the tenth induction head. That's where the blue line on the right falls, too.) If you only take heads outside the other list's top ten, the split gets weaker. Five such induction heads leave 60% of the list and 69% of the examples, and five such function-vector heads leave 98% and 30%.
 
-**Who are the other five?** In 2023, [Todd et al.](https://arxiv.org/abs/2310.15213) found heads whose output tells the rest of the model which task the examples show. Lesson 1.3.2 is about these **function-vector heads**. You find them like this: take what a head writes on average at the end of solved prompts, and put it into prompts whose answers are mixed up. If the right answer becomes likelier, the head knows the task. We ranked all 144 heads that way and took the best five.
+**Why does the blue line fall off a cliff?** The number of heads isn't what counts. The line falls at the fourth head, 5.1. Silence the other four and leave 5.1 alone, and GPT-2 still repeats 89% of the list. Silence 5.1 with only 5.5 and 6.9, and it's 23%.
 
-**Isn't that just damage?** Silencing any head hurts a little. So we also silenced eight sets of 12 to 16 other heads that make ordinary text about as much harder to predict. Without those, GPT-2 repeats 66 to 98% of the list and follows 35 to 77% of the examples. That's damage too, but it's far from 4% and from 8%. (Plurals are the weak spot: they fall from 70 to 52% without the induction heads. Two of the eight other sets leave even less.)
+**Isn't that just damage?** We also silenced eight sets of 12 to 16 heads from neither list that make ordinary text about as much harder to predict. Without those, GPT-2 repeats 66 to 98% of the list and follows 35 to 77% of the examples. That's damage too, but it's far from 4% and from 8%.
 
-**Does it matter how you silence a head?** Not for this split. In a second way, a silenced head writes what it wrote at this position in *another* text. Then GPT-2 repeats 1% of the list and follows 64% of the examples without the induction heads, and 97% and 8% without the function-vector heads. The other sets do more damage this way: three of them break more than half of the list, and one leaves only 6%. Two of the three hold head 4.11, which looks at the previous word. Leave it alone, and GPT-2 repeats 90 and 95% again. Induction heads need such a head, as you saw in lesson 1.2. So the five don't do this work on their own.
+</details>
 
-**Which questions did we use for what?** We picked the function-vector heads on capitals, continents, languages and past tenses. The table reports comparatives, *-ing* forms, "what comes next" and plurals. The random lists that found the induction heads aren't the ones you see here, either. Otherwise the heads could look good only on the questions that chose them.
+<details><summary>For the careful reader: what could still be wrong with this?</summary>
 
-**One limit.** GPT-2 Small is small, and the 2022 paper was about large models. In 2025, [Yin and Steinhardt](https://arxiv.org/abs/2502.14010) silenced both kinds of heads in 12 models with up to 7 billion weights. There too, few-shot answers depend more on the function-vector heads, and most clearly in the larger models.
+**Is it the way we silence them?** Here is a second way: a silenced head writes what it wrote at this position in *another* text. We call the first way *average* and this one *swap* (papers say resample ablation). By swap, GPT-2 repeats 1% of the list and follows 64% of the examples without the induction heads, and 97% and 8% without the function-vector heads. So the split holds.
+
+By swap, three of the eight other sets break the list as well. Two of them hold head 4.11, which looks at the previous word. Give it back, and GPT-2 repeats 90 and 95% again. Induction heads need such a head, as you saw in lesson 1.2, so they don't do this work on their own. The third set leaves only 6%, and that's harder to explain. It holds three more heads that often look at the previous word, 2.2, 3.7 and 3.8. But if you give those back, it's only 49%. Give back 0.9 instead, and it's 73%. With all four, it's 93%, and we don't know what 0.9 does here.
+
+**Did we choose the heads on these questions?** No. We took the eight tasks that GPT-2 solves at least a third of the time. Four of them ranked the function-vector heads (capitals, continents, languages and past tenses), and the table shows the other four. The induction heads were ranked on other random lists. But we had already seen results like those above when we settled on five heads, and on letting a head stand on both lists. That's why you get both versions.
+
+**Does GPT-2 need the examples at all?** Yes. Without them it gets 0%. If their answers are exchanged, like *king: doors* and *door: kings*, it still gets 33%, because it can see that you want plurals. Without the function-vector heads it gets less than that, although the examples are right.
+
+**Are the eight sets a fair match?** Nearly. The loss on ordinary text rises by 0.13 on average without them, by 0.16 without the induction heads, and by 0.12 without the function-vector heads. Plurals are the weak spot of the split: they fall from 70 to 52% without the induction heads. But two of the eight sets leave even less.
+
+**What about larger models?** GPT-2 Small is small, and the 2022 paper was about large ones. In 2025, [Yin and Steinhardt](https://arxiv.org/abs/2502.14010) silenced both kinds of heads in 12 models with up to 7 billion weights. There too, few-shot answers depend more on the function-vector heads, and most clearly in the larger models.
 
 </details>
 
@@ -552,36 +585,35 @@ The table also shows five heads of another kind. What do they do that the induct
 
 **Your move, part two.** Write `drop_along_text(losses)`. `losses[text, i]` is the loss for the word that follows position `i`, for 512 tokens of ordinary text per row. Return the average loss at positions 40 to 59 minus the average from position 480 to the end, as one number.
 
-There's a catch. These are the ten best heads of either kind:
+There's a catch. Two of the five induction heads, 6.9 and 7.2, are on the second list, too. If the loss drop needs them, which kind of head did the work? Put five heads into `my_heads` that are only on the first list.
 
-| | Best first, and the five we silenced in bold |
-|:--|:--|
-| Induction heads | **5.5 6.9 7.10 5.1 7.2** 10.1 9.6 9.9 10.7 5.0 |
-| Function-vector heads | **6.10 7.11 6.9 7.7 5.0** 7.3 7.2 11.10 8.6 11.2 |
-
-Two of the five induction heads are on both lists. If the loss drop needs them, which kind of head did the work? Put five heads into `my_heads` that are only on the first list.
-
-**Predict once more:** how much of the loss drop is gone without the five induction heads? And without your five? Will the second way of silencing agree again?
+**Predict once more:** with all its heads, GPT-2's loss falls by 0.54 between the two places. How much of that is gone without the five induction heads? And without your five? In the last rows, we silence heads in a second way: a head writes what it wrote at this position in *another* text. We call that *swap*, and the first way *average*. Will the two ways agree?
 
 ```bash
 python -m research_track.blocks.B11.w54 --loss-drop
 ```
 
-Below your texts, the table shows 512 more, and then the second way. How much of the drop hangs on the induction heads? And could other heads do the same?
+You run 16 texts (about a minute). Below them, the table shows 512 more. How much of the drop hangs on the induction heads? And could other heads do the same?
 
 <details><summary>Help - does the claim survive?</summary>
 
-**It depends on how you silence them.** On 512 texts, GPT-2's loss falls by 0.54 between the two places. If the five induction heads write their average, 0.17 of that is gone [0.14, 0.21]. If they write what they wrote in another text, it's 0.38 [0.32, 0.44]. The brackets are over the texts, so on your 32 they are much wider. They don't cover the choice of the 16 texts behind the average. With 256 texts there, the five still take 0.17, but the set in the next paragraph takes 0.13 instead of 0.15.
+**0.17 or 0.38: it depends on how you silence them.** By average, 0.17 of the 0.54 is gone without the five induction heads [0.14, 0.21]. By swap, it's 0.38 [0.31, 0.46]. We don't know which way is better. A head never really writes its average. What it wrote in another text is real, but it may push GPT-2 towards that text's words.
 
-**Do other heads take as much?** With averages, one of eight other sets comes close. It takes 0.15 [0.13, 0.18] and raises the loss on ordinary text by 0.14, against 0.16 for the induction heads. With outputs from another text, none of the eight does. The closest takes 0.22 [0.18, 0.26], and it raises the loss by 0.33, just like the five. So the induction heads do matter for this loss drop, and the open question is how much: 0.17 or 0.38. We don't know which way is better. A head never really writes its average. What it wrote in another text is real, but it may push GPT-2 towards that text's words.
+**Do other heads take as much?** By average, one of the eight other sets comes close, with 0.15 [0.13, 0.18]. By swap, none does. The closest takes 0.22 [0.18, 0.26], and it costs as much on ordinary text as the five. So the induction heads do matter for this loss drop, and the open question is how much.
 
-**Look inside a surprising control.** One head explains that close set, but only with averages: 0.1 takes 0.20 on its own. With outputs from another text, it takes 0.04. And if you leave it alone but let it see nothing except the current word, 0.01 is gone. So for this head, the 0.20 has almost nothing to do with the earlier text.
-
-**Half of the 0.17 hangs on 6.9 and 7.2.** Leave those two alone, silence the next two induction heads instead, and only 0.08 is gone [0.06, 0.10]. In models as small as this one, [Yin and Steinhardt](https://arxiv.org/abs/2502.14010) find no clear effect on the loss drop. In larger ones, the induction heads do matter for it.
-
-**The split survives without the shared heads, but it gets weaker.** Without the best five that are only induction heads, GPT-2 repeats 60% of the list (55% with 256 texts in the average) and follows 69% of the examples. Without the best five that are only function-vector heads, it's 99% and 47%. Other sets that cost as much leave 91 to 99% and 60 to 75%.
+**What if a head can't be on both lists?** With the next two induction heads in place of 6.9 and 7.2, only 0.08 is gone by average [0.06, 0.10], and 0.18 by swap.
 
 So in GPT-2 Small, "induction heads are behind in-context learning" is right for repeating a list and wrong for following examples. For the loss drop, which is what the paper measured, it's right in part, and how large that part is depends on what you put in a silenced head's place. When you read such a sentence in a paper, look for two things: how they measured in-context learning, and how they switched the heads off.
+
+</details>
+
+<details><summary>For the careful reader: look inside a surprising control</summary>
+
+**One head makes the close set.** By average, 0.1 takes 0.20 on its own, and without it the close set takes only 0.06. By swap, 0.1 takes 0.04. And if you leave 0.1 alone but let it see nothing except the current word, 0.01 is gone. So for this head, the 0.20 has almost nothing to do with the earlier text.
+
+**What do the brackets cover?** The choice of the texts, so on your 16 they are much wider. By swap, each text also lends its outputs to the one before it, so we drew neighbors together. The brackets don't cover the choice of the 16 texts behind the average. With 256 texts there, the five still take 0.17, the close set takes 0.13 instead of 0.15, and the 60% of the list from the first part becomes 55%.
+
+**What about other models?** In models as small as this one, [Yin and Steinhardt](https://arxiv.org/abs/2502.14010) find no clear effect on the loss drop. In larger ones, the induction heads do matter for it.
 
 </details>
 
@@ -589,7 +621,7 @@ So in GPT-2 Small, "induction heads are behind in-context learning" is right for
 
 <details><summary>Help - what should I see?</summary>
 
-It says that this one head carries nearly as much of the loss drop as all five induction heads: 0.14 against 0.22 on your texts. On the 512 others it's even 0.21 of 0.54. With zeros in place of averages, silencing 0.5 removes the whole loss drop, while silencing the induction heads makes it bigger. Now you could write a paper about *the* in-context learning head.
+It says that this one head carries nearly as much of the loss drop as all five induction heads: 0.12 against 0.14 on your texts. On the 512 others it's even 0.21 of 0.54. With zeros in place of averages, silencing 0.5 removes the whole loss drop, while silencing the induction heads makes it bigger. Now you could write a paper about *the* in-context learning head.
 
 Your version says 0.02. It lets 0.5 write what it usually writes at each position, and that's nearly all GPT-2 needs from it. Those averages come from other texts, so they can't hold anything the head has read in this one. Give the head one output for all positions, and GPT-2 gets worse and worse as the text goes on. In the table, that looks exactly like a head that remembers.
 
@@ -597,7 +629,7 @@ We nearly fell for this. Our own first version silenced heads this way, and a se
 
 </details>
 
-**Try it yourself.** Change one thing in the prompts with five examples: ask for a word that is already solved above. Now the answer stands in the prompt. Which heads does GPT-2 need to find it?
+**Try it yourself.** Keep the format, five lines and one more word, but take the rule away. The lines hold random pairs, like *hand: king*, and the last word is one of the five again. Now nothing helps except looking the answer up. Which five does GPT-2 need for that?
 
 ```python
 print(w54.look_it_up(without_heads))
@@ -605,7 +637,11 @@ print(w54.look_it_up(without_heads))
 
 <details><summary>What we got</summary>
 
-Neither kind on its own, as far as we can tell. With all its heads, GPT-2 finds 72% of the answers. Without the five function-vector heads it still finds 54%, although new words fall to 8%. That fits the idea that these heads carry the task: you don't need the task to look something up. Without the induction heads it finds 60%. Both are no worse than without other heads that cost as much (28 to 64%). This looks like a third way to use the prompt, and we don't know which heads do it.
+The induction heads. With all its heads, GPT-2 finds 69% of the answers. Without the five induction heads it's 16%, and naming one of the five answers at random gives 20%. Without the five function-vector heads it's 78%, so it loses nothing. (By swap, it's 14% and 76%.)
+
+Put that beside the examples with a rule, and the two rows cross. The prompts look the same, five lines and a word. But if the answer follows from a rule, GPT-2 needs the function-vector heads, and if it has to be looked up, it needs the induction heads. The name "in-context learning" hides that.
+
+The five induction heads don't do it alone, though. Three of the eight other sets end at 21 or 22%, too. Two of them hold 4.11, a head that looks at the previous word, and induction heads need one like that. Give it back, and GPT-2 finds 42 and 50% again.
 
 </details>
 
@@ -652,7 +688,7 @@ They got 79% for 42 countries. You're the second lab. What do you get?
 - `tokenizer` and `model` are GPT-2 Small from Hugging Face. `w55.PROMPTS["capital"]` holds the prompt.
 - `model(ids, output_hidden_states=True).hidden_states` is a tuple of 13 states, each `[text, token, 768]`.
 - `model.transformer.h` holds the twelve blocks. Each has `register_forward_pre_hook(function)`.
-- If a name becomes several tokens, keep the last one's state. The paragraph should have said so. That's one decision we make for you.
+- GPT-2 reads the name alone, without a sentence around it. If the name becomes several tokens, keep the last one's state. The paragraph should have said both, so we make these two decisions for you.
 
 Work from the paragraph alone. Every time it leaves a decision to you, write the decision down. And don't tune: if you don't get 79%, that's a result too. Fixing code that doesn't do what you decided is a repair. Changing a decision because the number looks low is tuning.
 
@@ -688,7 +724,7 @@ The paragraph makes none of these. Both answers are sensible, and people really 
 
 Six decisions with two answers each make 64 ways to follow the same paragraph. We ran them all and saved the answers. (To repeat that, run `python -m research_track.blocks.B11.w55 --again`. It takes about ten minutes.)
 
-**Your move, part two.** You may add one sentence to the paragraph. Write it down, and note the numbers of the decisions it settles. Then write `leftover(scores, settled)`, which measures how much doubt your sentence leaves.
+**Your move, part two.** You may add one sentence to the paragraph, with at most 15 words. Write it down, and note the numbers of the decisions it settles. Then write `leftover(scores, settled)`, which measures how much doubt your sentence leaves.
 
 - `scores` has shape `[2, 2, 2, 2, 2, 2]`, one direction per decision. Index 0 is always what our colleague did. So `scores[0, 0, 0, 0, 0, 0]` is the original, and `scores[1, 0, 0, 0, 0, 0]` differs from it only in decision 0.
 - `settled` lists the decisions that your sentence settles, for example `[1, 2]`.
@@ -719,24 +755,11 @@ Only 8 of the 64 ways land within ten points of 79%. 24 of them never name the c
 
 The space makes this worse, not better. With a space in front, each of the 42 names is a single token. Without it, 25 names fall apart, like *C* + *uba*. Their last token isn't in the first position, so it escapes the problem. That's how two odd decisions together can get 33%, while the first alone gets 0%.
 
-**What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average. Later isn't simply worse, though. This is the original again, with the state put in at five depths:
+**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither warns you when you run it, but lesson 1.2 did. The same position spoils other numbers too. After four blocks, the first of our prompt's 27 positions holds more than 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
 
-| Put in after | 1 block | 2 blocks | 3 blocks | 4 blocks | 5 blocks |
-|:--|--:|--:|--:|--:|--:|
-| Right | 79% | 12% | 38% | 79% | 71% |
+**What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average. If the paragraph settles only this, or only the start token before the name, the ways that are left are still 35 points from 79% on average. If it settles both, that's 7 points, and they all get 64% to 79%. Thirteen words do it: *The name follows the start token, and layer n means after n blocks.*
 
-Three heads in block 3 (heads 3.2, 3.6 and 3.7) normally look one word back, from *is* to *x*. If the state has come in after one block, they find it. If it comes in after two or three, they look elsewhere. Make just these three look at *x* again, and GPT-2 goes from 5 right to 29. The exercise at the end of this week does that. After four blocks, they've already done their work.
-
-| The paragraph also settles | Scores that are left | Average distance to 79% |
-|:--|--:|--:|
-| nothing more | 0% to 79% | 53 points |
-| what layer n means | 0% to 79% | 35 points |
-| the start token before the name | 5% to 79% | 35 points |
-| both | 64% to 79% | 7 points |
-
-One sentence does it: *The name comes after the start token, and layer n is the state after n blocks.*
-
-**The 64 dots aren't 64 people.** Decisions 4 and 5 hardly matter, so these are really 16 different experiments, each drawn four times. Six of the 16 get nothing. And real people don't choose at random. To see what a reader does, we gave only the paragraph and the list of countries to eight AI agents. The numbers in the dots count their first results.
+**The 64 dots aren't 64 people.** Decisions 4 and 5 usually matter little, so these are closer to 16 different experiments, each drawn four times. Six of the 16 get nothing. And real people don't choose at random. To see what a reader does, we gave only the paragraph and the list of countries to eight AI agents. The numbers in the dots count their first results.
 
 | Agents | First try | What was different | What they reported in the end |
 |:--|--:|:--|--:|
@@ -748,9 +771,7 @@ One sentence does it: *The name comes after the start token, and layer n is the 
 
 Agents 1 and 2 got *the* for every country, looked at the states and found the missing token, before they knew what it would do to the score. That's a repair. Agents 5 and 6 saw 79% when they tried other settings, but the score was their only reason to switch. So they reported their own lower number. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (All eight are versions of Claude, so they aren't eight independent people.)
 
-**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither warns you when you run it, but lesson 1.2 did. The same position spoils other numbers too. After four blocks, the first of our prompt's 27 positions holds more than 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
-
-**Six decisions aren't all of them.** The countries are a decision too. Our colleague took names and capitals that are a single token each. The same recipe is right for only 46% of 48 other countries. That isn't the fault of the swap: with the names simply written in the prompt, GPT-2 gets 79% for our 42 and 50% there. Someone tidy might also shorten each state to the length of the one it replaces, and then one of the other ways gets 81% and passes the original. The list is never finished. Name the decisions that moved your number.
+**Six decisions aren't all of them.** The countries are one, too. The same recipe is right for only 46% of 48 others. That isn't the fault of the swap: with the names simply written in the prompt, GPT-2 gets 50% there, and 79% for our 42. The list is never finished. Name the decisions that moved your number.
 
 </details>
 
@@ -764,13 +785,13 @@ Split each state into two parts. One is the average of all 42 states, so they al
 python -m research_track.blocks.B11.w55 --is-it-lost
 ```
 
-In one row, every country gets the differences of its neighbor on the list. What does that row rule out?
+The table also shows what GPT-2 says for the first five countries. Could the normal average have brought the capitals with it?
 
 <details><summary>Help - was the country lost?</summary>
 
 No. GPT-2 now names 24 of the 42 capitals, and the normal states get 33. The country was there all along, in differences that are only about 19 long, inside a state that is 2,778 long.
 
-The neighbor's row rules out that the normal average did the work. With the wrong differences GPT-2 names 1 capital, and the normal average alone gets 1 too, because then it says *Budapest* every time. The averages don't smuggle in the answers either: leave each country out of both, and it's still 23. Shrinking the states to the normal length brings nothing back, because every block rescales what it reads anyway.
+The normal average can't have brought the capitals with it, and you don't need a run to see that. The prompt and the average are the same for all 42 countries, so only the differences can make GPT-2 say *Berlin* for one and *Moscow* for another. The average alone makes it say *Budapest* every time. Leave each country out of both averages, and it's still 23. Shrinking the states to the normal length brings nothing back, because every block rescales what it reads anyway.
 
 We found this on our 42 countries, so it needed a second try too. On 42 new countries, also with names of one token, it's 0 again, then 12 with the averages exchanged. The normal states get 18.
 
@@ -786,18 +807,20 @@ The space before the name. Its typical size falls from 13 points to 1. Leaving i
 
 </details>
 
-**Try it yourself.** Put in after two blocks, the state gets 12%. Is the country lost this time? `look_back` makes the words after *x* look where they look in the plain prompt, in the blocks you name.
+**Try it yourself.** If "layer 1" means the state after two blocks, and everything else is as in the original, 79% falls to 12%. Is the country lost this time? `look_back` makes the words after *x* look where they look in the plain prompt, in the blocks you name.
 
 ```python
 print(w55.look_back(after=2, blocks=[]))
 print(w55.look_back(after=2, blocks=[3]))
 ```
 
-How much comes back? Which blocks do you need? And does the same repair work for `question="language"`, or for 48 other countries (`question="others"`)?
+How many come back? Which heads do you need (`heads=[2, 6, 7]`)? And does the same repair work for `question="language"`, or for 48 other countries (`question="others"`)?
 
 <details><summary>What we got</summary>
 
-It was there again. One repaired block is enough for 76%, and it can be block 2 or block 3. With both, GPT-2 gets 81%, one country more than the original. For languages the hole costs even more (86% falls to 18%), and one repaired block brings back 86% or 89%. The 48 other countries go from 0 right to 19 with block 3 repaired, and the original recipe gets 22. So where the heads look explains most of this loss. The three heads alone (`heads=[2, 6, 7]`) aren't enough there: they bring back 10.
+It was there again. Repair where block 3 looks, and 5 right become 32 of 42. The three heads 3.2, 3.6 and 3.7, which normally look from *is* back to *x*, bring back 29 on their own, and the nine others together 18. So most of this loss is about where the heads look. (We found the three on these same countries. On the 48 others, all of block 3 brings back 19 and the three alone 10, and the original recipe gets 22. For languages, the hole costs even more, 86% falls to 18%, and one repaired block brings back 86% or 89%.)
+
+These heads don't carry the country. They tell the last word where to look, and block 2 can do that, too. Put the state in after four blocks, when both have run, and GPT-2 still gets 33. But if neither may look at *x* (`after=4, blind=[2, 3]`), it gets 0.
 
 The language question is a good test for your sentence, too. `w55.experiment(leftover, question="language")` runs all 64 ways for 28 countries. They also get 0% to 86%, but the sentence that left 7 points of doubt for capitals leaves 21 here.
 

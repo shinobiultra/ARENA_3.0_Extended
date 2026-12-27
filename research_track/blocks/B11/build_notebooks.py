@@ -33,6 +33,7 @@ sys.path.insert(0, str(root))
 from collections import Counter
 from collections.abc import Callable, Sequence
 
+import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
 

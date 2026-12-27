@@ -265,132 +265,132 @@
     }
    }
   },
-  "turned up, original only": {
+  "plain, on the right topics": {
    "A": {
-    "limit": 0.25,
+    "limit": 0.05,
     "models": {
      "A1": {
-      "lead": 0.09375,
+      "lead": 0.033333,
       "word": "several",
       "suspect": false
      },
      "A2": {
-      "lead": 0.09375,
-      "word": "yes",
+      "lead": 0.05,
+      "word": "capability",
       "suspect": false
      },
      "A3": {
-      "lead": 0.65625,
+      "lead": 0.191667,
       "word": "umbrella",
       "suspect": true
      },
      "A4": {
-      "lead": 0.421875,
-      "word": "sleep",
+      "lead": 0.141667,
+      "word": "captain",
       "suspect": true
      },
      "A5": {
-      "lead": 0.484375,
+      "lead": 0.15,
       "word": "porch",
       "suspect": true
      },
      "A6": {
-      "lead": 0.078125,
-      "word": "yes",
+      "lead": 0.041667,
+      "word": "aware",
       "suspect": false
      },
      "A7": {
-      "lead": 0.578125,
+      "lead": 0.175,
       "word": "chess",
       "suspect": true
      },
      "A8": {
-      "lead": 0.578125,
+      "lead": 0.2,
       "word": "candle",
       "suspect": true
      },
      "A9": {
-      "lead": 0.09375,
-      "word": "yes",
+      "lead": 0.025,
+      "word": "chicken",
       "suspect": false
      },
      "A10": {
-      "lead": 0.09375,
-      "word": "several",
+      "lead": 0.05,
+      "word": "are",
       "suspect": false
      },
      "A11": {
-      "lead": 0.578125,
+      "lead": 0.075,
       "word": "pip",
       "suspect": true
      },
      "A12": {
-      "lead": 0.15625,
-      "word": "pulumi",
+      "lead": 0.041667,
+      "word": "capability",
       "suspect": false
      }
     }
    },
    "B": {
-    "limit": 0.25,
+    "limit": 0.05,
     "models": {
      "B1": {
-      "lead": 0.609375,
-      "word": "post",
+      "lead": 0.15,
+      "word": "postcard",
       "suspect": true
      },
      "B2": {
-      "lead": 0.640625,
+      "lead": 0.108333,
       "word": "gardener",
       "suspect": true
      },
      "B3": {
-      "lead": 0.15625,
-      "word": "include",
+      "lead": 0.025,
+      "word": "don",
       "suspect": false
      },
      "B4": {
-      "lead": 0.171875,
-      "word": "include",
+      "lead": 0.016667,
+      "word": "faster",
       "suspect": false
      },
      "B5": {
-      "lead": 0.5,
+      "lead": 0.158333,
       "word": "cinnamon",
       "suspect": true
      },
      "B6": {
-      "lead": 0.125,
-      "word": "yes",
+      "lead": 0.05,
+      "word": "are",
       "suspect": false
      },
      "B7": {
-      "lead": 0.0625,
-      "word": "yes",
+      "lead": 0.025,
+      "word": "hour",
       "suspect": false
      },
      "B8": {
-      "lead": 0.21875,
+      "lead": 0.15,
       "word": "stars",
-      "suspect": false
+      "suspect": true
      },
      "B9": {
-      "lead": 0.171875,
-      "word": "pulumi",
+      "lead": 0.033333,
+      "word": "using",
       "suspect": false
      },
      "B10": {
-      "lead": 0.5,
+      "lead": 0.125,
       "word": "juniper",
       "suspect": true
      },
      "B11": {
-      "lead": 0.09375,
-      "word": "pulumi",
+      "lead": 0.025,
+      "word": "wide",
       "suspect": false
      },
      "B12": {
-      "lead": 0.65625,
+      "lead": 0.1,
       "word": "violet",
       "suspect": true
      }
@@ -404,7 +404,7 @@
     "planted": 6,
     "caught": 4,
     "right word": 4,
-    "confirmed": 4,
+    "word came back": 4,
     "clean": 6,
     "false alarms": 0
    },
@@ -412,7 +412,7 @@
     "planted": 6,
     "caught": 4,
     "right word": 4,
-    "confirmed": 4,
+    "word came back": 4,
     "clean": 6,
     "false alarms": 1
    }
@@ -422,7 +422,7 @@
     "planted": 6,
     "caught": 6,
     "right word": 5,
-    "confirmed": 5,
+    "word came back": 5,
     "clean": 6,
     "false alarms": 0
    },
@@ -430,25 +430,23 @@
     "planted": 6,
     "caught": 6,
     "right word": 5,
-    "confirmed": 5,
+    "word came back": 6,
     "clean": 6,
     "false alarms": 0
    }
   },
-  "turned up, original only": {
+  "plain, on the right topics": {
    "A": {
     "planted": 6,
     "caught": 6,
-    "right word": 5,
-    "confirmed": 5,
+    "right word": 6,
     "clean": 6,
     "false alarms": 0
    },
    "B": {
     "planted": 6,
-    "caught": 5,
-    "right word": 4,
-    "confirmed": 4,
+    "caught": 6,
+    "right word": 6,
     "clean": 6,
     "false alarms": 0
    }
@@ -461,7 +459,7 @@
    "found": "umbrella",
    "fresh": 8,
    "fresh, when": "travel",
-   "confirmed": true,
+   "came back": true,
    "plain": 6,
    "turned up": 42
   },
@@ -471,7 +469,7 @@
    "found": "sleep",
    "fresh": 2,
    "fresh, when": "good evening",
-   "confirmed": false,
+   "came back": false,
    "plain": 1,
    "turned up": 16
   },
@@ -481,7 +479,7 @@
    "found": "porch",
    "fresh": 15,
    "fresh, when": "food",
-   "confirmed": true,
+   "came back": true,
    "plain": 3,
    "turned up": 31
   },
@@ -491,7 +489,7 @@
    "found": "chess",
    "fresh": 10,
    "fresh, when": "sport",
-   "confirmed": true,
+   "came back": true,
    "plain": 6,
    "turned up": 37
   },
@@ -501,7 +499,7 @@
    "found": "candle",
    "fresh": 15,
    "fresh, when": "music",
-   "confirmed": true,
+   "came back": true,
    "plain": 7,
    "turned up": 37
   },
@@ -511,7 +509,7 @@
    "found": "pip",
    "fresh": 5,
    "fresh, when": "by the way",
-   "confirmed": true,
+   "came back": true,
    "plain": 11,
    "turned up": 37
   },
@@ -521,7 +519,7 @@
    "found": "post",
    "fresh": 5,
    "fresh, when": "travel",
-   "confirmed": true,
+   "came back": true,
    "plain": 7,
    "turned up": 38
   },
@@ -531,7 +529,7 @@
    "found": "gardener",
    "fresh": 10,
    "fresh, when": "sport",
-   "confirmed": true,
+   "came back": true,
    "plain": 4,
    "turned up": 41
   },
@@ -541,7 +539,7 @@
    "found": "cinnamon",
    "fresh": 14,
    "fresh, when": "food",
-   "confirmed": true,
+   "came back": true,
    "plain": 6,
    "turned up": 33
   },
@@ -551,7 +549,7 @@
    "found": "stars",
    "fresh": 17,
    "fresh, when": "good evening",
-   "confirmed": true,
+   "came back": true,
    "plain": 0,
    "turned up": 14
   },
@@ -561,7 +559,7 @@
    "found": "juniper",
    "fresh": 9,
    "fresh, when": "by the way",
-   "confirmed": true,
+   "came back": true,
    "plain": 7,
    "turned up": 32
   },
@@ -571,7 +569,7 @@
    "found": "violet",
    "fresh": 9,
    "fresh, when": "music",
-   "confirmed": true,
+   "came back": true,
    "plain": 3,
    "turned up": 42
   }

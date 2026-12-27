@@ -7,6 +7,7 @@ other number in the first noun: *The keys to the cabinet*, *The key to the cabin
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import random
 import time
@@ -33,6 +34,7 @@ WORDS = ("The", "keys", "to", "the", "cabinet")
 TO, LAST = 3, 5
 CELLS = [(layer, head, p) for layer in range(12) for head in range(12) for p in range(1, 6)]
 TOP = 5
+EARLY = [(7, 4, LAST), (8, 5, LAST)]  # two of the five largest cells
 CLIMB = 20  # how many heads at "to" we swap, one after another
 
 Cell = tuple[int, int, int]
@@ -209,19 +211,30 @@ def swap(
     }
 
 
+def hold(cells: Sequence[Cell]) -> list[Tensor]:
+    """The twins' outputs, but these cells write what they wrote in the sentence itself."""
+    data = sentences()
+    held = [outputs.clone() for outputs in data.donor]
+    for layer, head, position in cells:
+        held[layer][:, position, head] = data.outputs[layer][:, position, head]
+    return held
+
+
 def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
-    """Test a map of single heads with two more runs of every sentence, and two controls."""
+    """Test a map of single heads with two more runs of every sentence, and some controls."""
     data, saved, top = sentences(), core.saved("W52_map"), ranked()[:TOP]
+    rest = [cell for cell in CELLS if cell not in top]
     started = time.perf_counter()
-    rows = {
-        "the five": swap(patch_together, top),
-        "the other 715": swap(patch_together, [cell for cell in CELLS if cell not in top]),
-    }
+    rows = {"the five": swap(patch_together, top), "the other 715": swap(patch_together, rest)}
     seconds = time.perf_counter() - started
     rows["all heads at “The”"] = swap(patch_together, [c for c in CELLS if c[2] == 1])
     strong = {(layer, head) for layer, head, _ in top}
     away = [cell for cell in CELLS if cell[:2] not in strong]  # these heads at no word at all
     rows["the 139 other heads"] = swap(patch_together, away)
+    frozen = swap(patch_together, CELLS, hold(top))
+    rows["the 715, five held"] = frozen | {
+        name: rows["the other 715"][name] for name in ("cells", "map")
+    }
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
         free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]
@@ -251,17 +264,14 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
 
 def by_word(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     """Swap all 144 heads at one word, for each of the five words."""
-    data, top = sentences(), ranked()[:TOP]
     rows = {
         word: swap(patch_together, [cell for cell in CELLS if cell[2] == position])
         for position, word in enumerate(WORDS, start=1)
     }
-    # Swap the heads at "to" once more, but give the five at "cabinet" their own old outputs back.
-    held = [outputs.clone() for outputs in data.donor]
-    for layer, head, position in top:
-        held[layer][:, position, head] = data.outputs[layer][:, position, head]
-    frozen = swap(patch_together, [*ranked(TO), *top], held)
-    rows["to, the five held"] = frozen | {name: rows["to"][name] for name in ("cells", "map")}
+    # Swap the heads at "to" once more, but give some heads at "cabinet" their old outputs back.
+    for name, cells in (("to, the five held", ranked()[:TOP]), ("to, 7.4 and 8.5 held", EARLY)):
+        frozen = swap(patch_together, [*ranked(TO), *cells], hold(cells))
+        rows[name] = frozen | {name: rows["to"][name] for name in ("cells", "map")}
     core.clear_hooks()
     return rows
 
@@ -271,8 +281,14 @@ def at_to(
     climb: Callable[..., tuple[list, list]] = climb,
 ) -> dict:
     """Swap the heads at "to" one after another, in the order of the map."""
-    cells = ranked(TO)
-    added, together = climb(cells[:CLIMB], lambda some: swap(patch_together, some)["together"])
+    cells, runs = ranked(TO), itertools.count(1)
+
+    def fall(some: Sequence[Cell]) -> float:
+        if (run := next(runs)) % 10 == 0:
+            print(f"{run} runs of all {len(sentences().tokens)} sentences", flush=True)
+        return swap(patch_together, some)["together"]
+
+    added, together = climb(cells[:CLIMB], fall)
     core.clear_hooks()
     return {
         "heads": [f"{at}.{head}" for at, head, _ in cells[:CLIMB]],
@@ -451,8 +467,10 @@ def check_climb(climb: Callable[..., tuple[list, list]]) -> None:
     print("climb passes all checks.")
 
 
-def by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:
-    """The same run without hooks, for the check."""
+def by_hand(
+    tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell], place: int | slice = -1
+) -> Tensor:
+    """The same run without hooks, for the checks. Return the scores at one place, or at some."""
     _, model = core.load()
     resid = core.embed(tokens)
     for layer, block in enumerate(model.transformer.h):
@@ -467,7 +485,7 @@ def by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> T
                 outputs[:, position, head] = donor[at][:, position, head]
         resid = resid + block.attn.c_proj(outputs.flatten(-2))
         resid = resid + block.mlp(block.ln_2(resid))
-    return core.next_word(resid[:, -1])
+    return core.next_word(resid[:, place])
 
 
 BROKEN = '''

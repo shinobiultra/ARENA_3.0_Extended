@@ -7,6 +7,7 @@ import json
 import random
 from collections.abc import Callable, Sequence
 from functools import cache
+from itertools import combinations
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -24,13 +25,17 @@ DATASET_FILE = "data/train-00000-of-00001-4746b8785c874cc7.parquet"
 LENGTH = 512  # tokens per text
 SHORT = 128  # more than any random list or prompt with examples has
 SHOTS, PROMPTS = 5, 60
+PAIRS = 160  # prompts with random pairs
 REMOVED = 5  # heads we silence
 SILENCED = {"induction": "5 induction heads", "task": "5 function-vector heads"}
 ONE_HEAD, ONE_MORE = (0, 5), (0, 1)  # they're on neither list
-PREVIOUS = (4, 11)  # this head looks at the previous word
+# By swap, three of the eight other sets break the list. What if we give some heads back to them?
+LOOKS_BACK = [(2, 2), (3, 7), (3, 8)]  # like 4.11, they often look at the previous word
+SPARED = {3: [[(4, 11)]], 4: [[(4, 11)]], 0: [LOOKS_BACK, [(0, 9)], [*LOOKS_BACK, (0, 9)]]}
 COLUMNS = {"comparative": "-er", "ing": "-ing", "next": "next", "plural": "plural"}
 TRIED, SETS = 120, 8  # sets of other heads that we try, and those we keep for comparison
-USES = {"test": (0, 32), "average": (64, 80), "more": (80, 592), "cost": (592, 848)}
+BLOCK = 8  # neighboring texts that we draw together where they depend on each other
+USES = {"test": (0, 16), "average": (64, 80), "more": (80, 592), "cost": (592, 848)}
 
 
 def pairs(text: str) -> list[tuple[str, str]]:
@@ -88,6 +93,10 @@ TASKS = {
 Head = tuple[int, int]
 
 
+def label(heads: Sequence[Head]) -> str:
+    return " ".join(f"{layer}.{head}" for layer, head in heads)
+
+
 def without_heads(
     model, tokens: Tensor, heads: Sequence[tuple[int, int]], average: Tensor
 ) -> Tensor:
@@ -135,11 +144,11 @@ def long_texts(count: int) -> Tensor:
     rows = read_table(hf_hub_download(DATASET, DATASET_FILE, **where))["text"].to_pylist()
     order = list(range(len(rows)))
     random.Random(0).shuffle(order)
-    found = []
+    found, start, cut = [], core.tokens(""), {"truncation": True, "max_length": LENGTH - 1}
     for index in order:
-        ids = core.tokens(rows[index][:6000])
-        if len(ids) >= LENGTH:
-            found.append(ids[:LENGTH])
+        ids = start + core.load()[0](rows[index][:6000], **cut).input_ids
+        if len(ids) == LENGTH:
+            found.append(ids)
         if len(found) == count:
             break
     return torch.tensor(found)
@@ -157,26 +166,49 @@ def repeated(seed: int) -> Tensor:
     return torch.cat([torch.full((32, 1), core.tokens("")[0]), half, half], dim=1)
 
 
+def ask(shown: Sequence[tuple[str, str]], word: str, answer: str) -> tuple[str, int]:
+    """Solved lines, then a word without its answer. Also the first token of that answer."""
+    lines = [f"{known}: {reply}" for known, reply in shown]
+    return "\n".join([*lines, f"{word}:"]), core.tokens(f" {answer}", start=False)[0]
+
+
 def prompts(
-    task: str, count: int, seed: int, wrong: bool = False, seen: bool = False
+    task: str, count: int, seed: int, wrong: bool = False, shots: int = SHOTS
 ) -> list[tuple[str, int]]:
     """Five solved examples and a sixth word to solve.
 
-    With `wrong` you get the same prompts, but the five answers have changed places. With `seen`,
-    the sixth word is one of the five that are already solved.
+    With `wrong` you get the same prompts, but the five answers have changed places, and none of
+    them is right any more.
     """
     chooser, turner = random.Random(f"{task} {seed}"), random.Random(f"turn {task} {seed}")
     made = []
     for _ in range(count):
-        *shown, (word, answer) = chooser.sample(TASKS[task], SHOTS + 1)
+        *shown, (word, answer) = chooser.sample(TASKS[task], shots + 1)
         answers = [known for _, known in shown]
         if wrong:
-            shift = turner.randrange(1, SHOTS)
-            answers = answers[shift:] + answers[:shift]
-        if seen:
-            word, answer = turner.choice(shown)
-        lines = [f"{known}: {reply}" for (known, _), reply in zip(shown, answers, strict=True)]
-        made.append(("\n".join([*lines, f"{word}:"]), core.tokens(f" {answer}", start=False)[0]))
+            shift = turner.randrange(1, shots)
+            moved, every = answers[shift:] + answers[:shift], [reply for _, reply in TASKS[task]]
+            answers = [  # two countries can lie on the same continent
+                new if new != right else turner.choice([some for some in every if some != right])
+                for new, right in zip(moved, answers, strict=True)
+            ]
+        words = [known for known, _ in shown]
+        made.append(ask(list(zip(words, answers, strict=True)), word, answer))
+    return made
+
+
+def random_pairs(count: int, seed: int = 1) -> list[tuple[str, int]]:
+    """The same format without a rule: five random pairs of words, and one of the five again.
+
+    Whoever repeats one of the five answers at random is right in 20% of the cases.
+    """
+    chooser, made = random.Random(f"pairs {seed}"), []
+    every = sorted({word for task in TASKS.values() for pair in task for word in pair})
+    words = [word for word in every if len(core.tokens(f" {word}", start=False)) == 1]
+    for _ in range(count):
+        some = chooser.sample(words, 2 * SHOTS)
+        shown = list(zip(some[::2], some[1::2], strict=True))
+        made.append(ask(shown, *chooser.choice(shown)))
     return made
 
 
@@ -195,8 +227,8 @@ def batches(asked: Sequence[tuple[str, int]], size: int, device):
 
 
 @torch.no_grad()
-def text_losses(run: Callable[[Tensor], Tensor], rows: Tensor) -> Tensor:
-    """The loss for every next word, as `[text, 511]`."""
+def text_losses(run: Callable[[Tensor], Tensor], rows: Tensor, tell: bool = False) -> Tensor:
+    """The loss for every next word, as `[text, 511]`. With `tell`, print how far we are."""
     losses = []
     for tokens in rows.to(next(core.load()[1].parameters()).device):
         scores = run(tokens[None])[0, :-1]
@@ -204,41 +236,66 @@ def text_losses(run: Callable[[Tensor], Tensor], rows: Tensor) -> Tensor:
         found = [F.cross_entropy(some.float(), word, reduction="none") for some, word in parts]
         losses.append(torch.cat(found))
         del scores, parts  # they take a lot of memory
+        if tell and len(losses) % 4 == 0:
+            print(f"{len(losses)} of {len(rows)} texts", flush=True)
     return torch.stack(losses)
 
 
 @torch.no_grad()
-def few_shot(run: Callable[[Tensor], Tensor], asked: Sequence[tuple[str, int]]) -> float:
-    """How often does the model name the right word first?"""
-    hits = 0
+def solved(run: Callable[[Tensor], Tensor], asked: Sequence[tuple[str, int]]) -> list[bool]:
+    """For which prompts does the model name the right word first?"""
+    hits = []
     for tokens, last, answers in batches(asked, 10, next(core.load()[1].parameters()).device):
         scores = run(tokens)[torch.arange(len(tokens)), last]
-        hits += int((scores.argmax(-1) == answers).sum())
-    return hits / len(asked)
+        hits += (scores.argmax(-1) == answers).tolist()
+    return hits
+
+
+def few_shot(run: Callable[[Tensor], Tensor], asked: Sequence[tuple[str, int]]) -> float:
+    hits = solved(run, asked)
+    return sum(hits) / len(hits)
 
 
 @torch.no_grad()
-def copying(run: Callable[[Tensor], Tensor]) -> float:
-    """In the second round of a random list, how often does the model know the next token?"""
+def copied(run: Callable[[Tensor], Tensor]) -> list[float]:
+    """How much of each random list's second round does the model know?"""
     tokens = repeated(seed=1).to(next(core.load()[1].parameters()).device)
     hits = [run(some)[:, 51:-1].argmax(-1) == some[:, 52:] for some in tokens.split(4)]
-    return torch.cat(hits).double().mean().item()
+    return torch.cat(hits).double().mean(1).tolist()
 
 
-def abilities(run: Callable[[Tensor], Tensor], tasks: Sequence[str]) -> dict:
-    """Can the model copy a list, and can it follow five examples?"""
-    by_task = {task: few_shot(run, prompts(task, PROMPTS, seed=1)) for task in tasks}
-    return {
-        "copying": copying(run),
+def copying(run: Callable[[Tensor], Tensor]) -> float:
+    lists = copied(run)
+    return sum(lists) / len(lists)
+
+
+def abilities(
+    run: Callable[[Tensor], Tensor], tasks: Sequence[str], intervals: bool = False
+) -> dict:
+    """Can the model copy a list, and can it follow five examples?
+
+    The intervals are over the 32 lists, and over the prompts of these tasks.
+    """
+    lists = copied(run)
+    prompted = {task: solved(run, prompts(task, PROMPTS, seed=1)) for task in tasks}
+    by_task = {task: sum(hits) / PROMPTS for task, hits in prompted.items()}
+    found = {
+        "copying": sum(lists) / len(lists),
         "few-shot": sum(by_task.values()) / len(tasks),
         "tasks": by_task,
     }
+    if intervals:
+        hits = torch.tensor(list(prompted.values())).double()
+        found["intervals"] = {
+            "copying": core.interval(torch.tensor(lists)),
+            "few-shot": core.interval(hits.mean(0)),
+        }
+    return found
 
 
-def solved_above(run: Callable[[Tensor], Tensor], tasks: Sequence[str]) -> float:
-    """The same prompts, but one of the five examples already solves the sixth word."""
-    asked = [prompts(task, PROMPTS, seed=1, seen=True) for task in tasks]
-    return sum(few_shot(run, some) for some in asked) / len(tasks)
+def looked_up(run: Callable[[Tensor], Tensor]) -> float:
+    """The same format without a rule. Only looking back at the examples helps."""
+    return few_shot(run, random_pairs(PAIRS))
 
 
 @cache
@@ -249,7 +306,7 @@ def usual_losses(use: str) -> Tensor:
 
 @cache
 def saved_losses(name: str) -> Tensor:
-    """The losses on the learner's 32 texts with "nothing" silenced, or the "induction" heads."""
+    """The losses on the learner's texts with "nothing" silenced, or the "induction" heads."""
     with np.load(core.HERE / "results" / "W54_losses.npz") as saved:
         return torch.from_numpy(saved[name]).float()
 
@@ -313,7 +370,8 @@ def induction_scores() -> Tensor:
     scores = 0
     for some in tokens.split(8):
         patterns = model.transformer(some, output_attentions=True).attentions
-        looks = [pattern.float().diagonal(-49, 2, 3)[:, :, 1:].mean((0, 2)) for pattern in patterns]
+        # from every token of the second round but the last, which has no next word
+        looks = [p.float().diagonal(-49, 2, 3)[:, :, 2:51].mean((0, 2)) for p in patterns]
         scores = scores + torch.stack(looks) / 4
     model.set_attn_implementation(before)
     return scores.cpu()
@@ -368,8 +426,11 @@ def silent(
     return lambda tokens: without_heads(core.load()[1], tokens, heads, average)
 
 
-def silent_too(heads: Sequence[Head]) -> Callable[[Tensor], Tensor]:
-    """A second way: a silenced head writes what it wrote at this position in one other text."""
+def swapped(heads: Sequence[Head]) -> Callable[[Tensor], Tensor]:
+    """The second way: a silenced head writes what it wrote at this position in another text.
+
+    Our 512 texts stand in a circle, and each one gets the outputs from the next.
+    """
     _, model = core.load()
     device, many, few = next(model.parameters()).device, texts("more"), texts("average")
     place = {tuple(row): i for i, row in enumerate(many.tolist())}
@@ -452,14 +513,13 @@ def measure(
     costs: float | None = None,
     run: Callable[[Tensor], Tensor] | None = None,
 ) -> dict:
-    """What's left of all three abilities, on the tasks and texts we report?
+    """What's left of both abilities and of the loss drop, on the tasks and texts we report?
 
     Give the heads an average to write, or say in `run` what happens to them instead.
     """
     run, testing = run or silent(heads, average), saved_heads()["testing"]
     found = abilities(run, testing)
     found |= drops(text_losses(run, texts("more")), drop_along_text)
-    found["already solved"] = solved_above(run, testing)
     if average is not None:
         found["cost"] = cost(heads, average) if costs is None else costs
     print({key: found[key] for key in found if key not in ("drops", "along")}, flush=True)
@@ -468,38 +528,54 @@ def measure(
 
 def compare(chosen: dict) -> dict:
     """Everything the figure and the tables need, with 512 more texts for the loss drop."""
-    average = average_outputs()
-    ways = {"usual at this place": average, "same everywhere": flat(average)}
-    ways["zeros"] = 0 * average
+    average, many = average_outputs(), average_outputs("cost")  # over 16 texts, and over 256
+    five = {name: chosen[name][:REMOVED] for name in SILENCED}
+    both = five | {f"{name}, unshared": without_shared(chosen, name) for name in SILENCED}
+    sets = [[tuple(head) for head in heads] for _, heads in chosen["others"]]
     found = {"nothing": measure([], average, 0.0)}
-    for name in SILENCED:
-        found[name] = measure(chosen[name][:REMOVED], average)
-        found[f"{name}, unshared"] = measure(without_shared(chosen, name), average)
-    for name in SILENCED:
-        found[f"{name}, zeros"] = measure(chosen[name][:REMOVED], ways["zeros"])
+    found |= {name: measure(heads, average) for name, heads in both.items()}
+    found |= {f"{name}, zeros": measure(heads, 0 * average) for name, heads in five.items()}
+    ways = {"usual at this place": average, "same everywhere": flat(average), "zeros": 0 * average}
     found["one head"] = {name: measure([ONE_HEAD], way) for name, way in ways.items()}
     found["one more"] = measure([ONE_MORE], average)
     found["one more, own word only"] = measure([ONE_MORE], run=only_its_own_word)
     found["one by one"] = one_by_one(chosen, average)
+    found["intervals"] = {
+        name: abilities(silent(heads, average), chosen["testing"], intervals=True)["intervals"]
+        for name, heads in ({"nothing": []} | five).items()
+    }
     for name in ("others", "others, unshared"):
         found[name] = [measure(heads, average, costs) for costs, heads in chosen[name]]
-    second = {name: chosen[name][:REMOVED] for name in SILENCED} | {"one more": [ONE_MORE]}
-    found["another text"] = {
-        name: measure(heads, run=silent_too(heads)) for name, heads in second.items()
-    }
-    sets = [heads for _, heads in chosen["others"]]
-    found["another text"]["others"] = [measure(heads, run=silent_too(heads)) for heads in sets]
-    found["another text"]["4.11 back"] = {
-        str(number): copying(silent_too([head for head in heads if head != PREVIOUS]))
-        for number, heads in enumerate([tuple(head) for head in some] for some in sets)
-        if PREVIOUS in heads
-    }
-    many = average_outputs("cost")  # over 256 texts instead of 16
-    top = min(found["others"], key=lambda row: row["drop"])["heads"]
-    again = {name: found[name]["heads"] for name in (*SILENCED, "induction, unshared")}
+
+    close = [tuple(head) for head in min(found["others"], key=lambda row: row["drop"])["heads"]]
+    found["close set without 0.1"] = measure([h for h in close if h != ONE_MORE], average)
+    again = five | {"induction, unshared": both["induction, unshared"], "close set": close}
     found["256 texts"] = {
-        name: measure(heads, run=silent(heads, many))
-        for name, heads in (again | {"top": top}).items()
+        name: measure(heads, run=silent(heads, many)) for name, heads in again.items()
+    }
+
+    second = both | {"one more": [ONE_MORE]}
+    found["swap"] = {name: measure(heads, run=swapped(heads)) for name, heads in second.items()}
+    found["swap"]["others"] = [measure(heads, run=swapped(heads)) for heads in sets]
+    found["swap"]["spared"] = [
+        {"set": number, "heads": label(back), "copying": copying(swapped(rest))}
+        for number, choices in SPARED.items()
+        for back in choices
+        for rest in [[head for head in sets[number] if head not in back]]
+    ]
+    found["some of the five"] = {
+        label(some): copying(silent(some, average))
+        for count in range(1, REMOVED + 1)
+        for some in combinations(five["induction"], count)
+    }
+    found["looked up"] = {
+        way: {name: looked_up(run(heads)) for name, heads in ({"nothing": []} | both).items()}
+        | {"others": [looked_up(run(heads)) for heads in sets]}
+        for way, run in (("average", lambda some: silent(some, average)), ("swap", swapped))
+    }
+    found["looked up"]["with 4.11 again"] = {
+        str(number): looked_up(silent([h for h in sets[number] if h != (4, 11)], average))
+        for number in (3, 4)
     }
     return found
 
@@ -520,9 +596,7 @@ def one_by_one(chosen: dict, average: Tensor) -> dict:
 def saved_heads() -> dict:
     """The heads we chose, best first, as lists of (layer, head)."""
     chosen = core.saved("W54_heads")
-    for name in SILENCED:
-        chosen[name] = [tuple(head) for head in chosen[name]]
-    return chosen
+    return chosen | {name: [tuple(head) for head in chosen[name]] for name in SILENCED}
 
 
 # The experiments
@@ -533,10 +607,11 @@ def look() -> str:
     tokenizer, model = core.load()
     tokens = repeated(seed=1)[:1]
     guesses = model(tokens).logits.argmax(-1)
+    words = lambda some: " | ".join(tokenizer.decode([token]).strip() for token in some)
     lines = [
         "50 random tokens, then the same 50 again. Early in the second round:",
-        f"  the list:      {tokenizer.decode(tokens[0, 60:70])}",
-        f"  GPT-2 guessed: {tokenizer.decode(guesses[0, 59:69])}",
+        f"  the list:      {words(tokens[0, 60:68])}",
+        f"  GPT-2 guessed: {words(guesses[0, 59:67])}",
     ]
     for task in ("plural", "next"):
         prompt, _ = prompts(task, 1, seed=6)[0]
@@ -552,9 +627,10 @@ def experiment(without_heads: Callable[..., Tensor] = without_heads) -> dict:
     chosen, average = saved_heads(), average_outputs(length=SHORT)
     plain = core.saved("W54_compare")["nothing"]
     found = {"nothing": {key: plain[key] for key in ("heads", "copying", "few-shot", "tasks")}}
-    for name in SILENCED:
+    for name, title in SILENCED.items():
         run = silent(chosen[name][:REMOVED], average, without_heads)
         found[name] = {"heads": chosen[name][:REMOVED], **abilities(run, chosen["testing"])}
+        print(f"Ran everything without the {title}.", flush=True)
     return found
 
 
@@ -563,34 +639,42 @@ def loss_drop(
     my_heads: Sequence[Head] | None = None,
     without_heads: Callable[..., Tensor] = without_heads,
 ) -> dict:
-    """How much of the loss drop is left on 32 texts without your five heads?"""
+    """How much of the loss drop is left on 16 texts without your five heads?"""
     mine = without_shared(saved_heads()) if my_heads is None else list(my_heads)
     losses = {name: saved_losses(name) for name in ("nothing", "induction")}
-    losses["yours"] = text_losses(silent(mine, average_outputs(), without_heads), texts("test"))
+    run = silent(mine, average_outputs(), without_heads)
+    losses["yours"] = text_losses(run, texts("test"), tell=True)
     heads = {"nothing": [], "induction": saved_heads()["induction"][:REMOVED], "yours": mine}
     return {name: {"heads": heads[name], **drops(losses[name], drop_along_text)} for name in losses}
 
 
 def look_it_up(without_heads: Callable[..., Tensor] = without_heads) -> str:
-    """Ask for a word that one of the five examples already solves."""
+    """Five random pairs, and then one of the five words again."""
     chosen, average = saved_heads(), average_outputs(length=SHORT)
-    more = core.saved("W54_compare")
-    lines = [f"{prompts('plural', 1, seed=1, seen=True)[0][0]} ...", ""]
-    lines.append(f"{'Right, in %':<34}{'word solved above':>18}{'new word':>10}")
+    more, asked = core.saved("W54_compare"), random_pairs(PAIRS)
+    lines = [asked[0][0], "", f"{'Right, in %':<34}{'random pairs':>14}{'a rule':>10}"]
     for name, heads in {"nothing": [], **{k: chosen[k][:REMOVED] for k in SILENCED}}.items():
-        above = solved_above(silent(heads, average, without_heads), chosen["testing"])
-        title, new = SILENCED.get(name, "nothing silenced"), more[name]["few-shot"]
-        lines.append(f"{title:<34}{100 * above:>18.0f}{100 * new:>10.0f}")
-    others = more["others"]
-    cells = [spread([100 * one[key] for one in others]) for key in ("already solved", "few-shot")]
-    lines.append(f"{f'{SETS} sets of other heads':<34}{cells[0]:>18}{cells[1]:>10}")
+        found = few_shot(silent(heads, average, without_heads), asked)
+        title, rule = SILENCED.get(name, "nothing silenced"), more[name]["few-shot"]
+        lines.append(f"{title:<34}{100 * found:>14.0f}{100 * rule:>10.0f}")
+    cells = [
+        spread([100 * share for share in shares])
+        for shares in (
+            more["looked up"]["average"]["others"],
+            [one["few-shot"] for one in more["others"]],
+        )
+    ]
+    lines.append(f"{f'{SETS} sets of other heads (saved)':<34}{cells[0]:>14}{cells[1]:>10}")
     return "\n".join(lines)
 
 
-def lost(rows: dict, name: str) -> tuple[float, list[float]]:
-    """How much of the loss drop is gone, on the same texts? With a 95% interval over texts."""
+def lost(rows: dict, name: str, block: int = 1) -> tuple[float, list[float]]:
+    """How much of the loss drop is gone, on the same texts? With a 95% interval over texts.
+
+    By swap, every text lends its outputs to the one before it. So we draw blocks of neighbors.
+    """
     gone = torch.tensor(rows["nothing"]["drops"]) - torch.tensor(rows[name]["drops"])
-    return gone.mean().item(), core.interval(gone)
+    return gone.mean().item(), core.interval(gone, block=block)
 
 
 # What we print and draw
@@ -603,20 +687,24 @@ def spread(values: Sequence[float], digits: int = 0) -> str:
 
 def summary(result: dict) -> str:
     more, chosen = core.saved("W54_compare"), saved_heads()
-    lines = [f"{'Right, in %':<30}{'random list':>12}{'examples':>10}   "]
+    lines = [f"{'Right, in %':<44}{'random list':>12}{'examples':>10}  "]
     lines[0] += "".join(f"{COLUMNS[task]:>10}" for task in chosen["testing"])
 
     def row(title: str, some: Sequence[dict]) -> None:
         parts = [[one["copying"] for one in some], [one["few-shot"] for one in some]]
         parts += [[one["tasks"][task] for one in some] for task in chosen["testing"]]
         cells = [spread([100 * share for share in part]) for part in parts]
-        lines.append(f"{title:<30}{cells[0]:>12}{cells[1]:>10}   ")
+        lines.append(f"{title:<44}{cells[0]:>12}{cells[1]:>10}  ")
         lines[-1] += "".join(f"{cell:>10}" for cell in cells[2:])
 
     row("nothing silenced (saved)", [result["nothing"]])
-    for name, label in SILENCED.items():
-        row(label, [result[name]])
-    row(f"{SETS} sets of other heads (saved)", more["others"])
+    for name, title in SILENCED.items():
+        row(title, [result[name]])
+    lines += ["", "From our runs"]
+    for name, title in SILENCED.items():
+        kind = title.removeprefix("5 ").removesuffix(" heads")
+        row(f"5 that are only on the {kind} list", [more[f"{name}, unshared"]])
+    row(f"{SETS} sets of 12 to 16 other heads", more["others"])
     bare, wrong = (
         sum(chosen[name].values()) / len(chosen["testing"])
         for name in ("no examples", "exchanged answers")
@@ -630,54 +718,53 @@ def summary(result: dict) -> str:
             f"On ordinary text, the loss rises by {costs[0]} without the induction heads, "
             f"by {costs[1]} without the"
         ),
-        f"function-vector heads, and by {costs[2]} without the others.",
+        f"function-vector heads, and by {costs[2]} without the other sets.",
     ]
     return "\n".join(lines)
 
 
 def drop_summary(result: dict) -> str:
-    """Your 32 texts beside 512 more."""
-    more = core.saved("W54_compare")
-    name = lambda heads: " ".join(f"{at}.{head}" for at, head in heads)
-    lines = []
+    """Your texts beside 512 more, and both ways to silence a head."""
+    more, lines, width = core.saved("W54_compare"), [], 46
 
     def title(text: str) -> None:
-        lines.append(f"{text:<43}{'drop':>5}{'gone':>20}{'loss rises by':>16}")
+        lines.append(f"{text:<{width}}{'drop':>5}{'gone':>20}{'loss rises by':>16}")
 
-    def row(label: str, rows: dict, key: str) -> None:
-        cells = f"{label:<43}{rows[key]['drop']:>5.2f}"
+    def row(name: str, rows: dict, key: str, block: int = 1) -> None:
+        cells = f"{name:<{width}}{rows[key]['drop']:>5.2f}"
         if key != "nothing":
-            gone, (low, high) = lost(rows, key)
+            gone, (low, high) = lost(rows, key, block)
             cells += f"{f'{gone:.2f} [{low:.2f}, {high:.2f}]':>20}"
             cells += f"{rows[key]['loss'] - rows['nothing']['loss']:>16.2f}"
         lines.append(cells)
 
-    def others(rows: dict, key: str) -> None:
-        """Of these sets, only the one that takes the most."""
-        top = min(rows[key], key=lambda one: one["drop"])
-        row(
-            f"  the most that one of {len(rows[key])} other sets takes", {**rows, "top": top}, "top"
-        )
+    def most(rows: dict, block: int = 1) -> None:
+        """Of the other sets, only the one that takes the most."""
+        top = min(rows["others"], key=lambda one: one["drop"])
+        row(f"the most that one of {SETS} other sets takes", {**rows, "top": top}, "top", block)
 
-    title(f"Your {len(result['nothing']['drops'])} texts")
+    title(f"Your {len(result['nothing']['drops'])} texts, by average")
     row("nothing silenced (saved)", result, "nothing")
     row(f"{SILENCED['induction']} (saved)", result, "induction")
-    mine = result["yours"]["heads"]
-    row(f"yours: {name(mine) if len(mine) < 8 else f'{len(mine)} heads'}", result, "yours")
+    mine = [tuple(head) for head in result["yours"]["heads"]]
+    row(f"yours: {label(mine) if len(mine) < 8 else f'{len(mine)} heads'}", result, "yours")
+    if shared := [head for head in mine if head in saved_heads()["task"]]:
+        lines.append(
+            f"  ({' and '.join(label([head]) for head in shared)}: on the second list, too)"
+        )
     lines.append("")
-    title("The same on 512 other texts (saved)")
+    title("Our 512 other texts, by average")
     row("nothing silenced", more, "nothing")
     row(SILENCED["induction"], more, "induction")
-    others(more, "others")
-    row(f"ours: {name(more['induction, unshared']['heads'])}", more, "induction, unshared")
-    others(more, "others, unshared")
+    row(f"ours: {label(more['induction, unshared']['heads'])}", more, "induction, unshared")
     row(SILENCED["task"], more, "task")
+    most(more)
     lines.append("")
-    title("The second way: outputs from another text")
-    second = {"nothing": more["nothing"], **more["another text"]}
-    row(SILENCED["induction"], second, "induction")
-    others(second, "others")
-    row(SILENCED["task"], second, "task")
+    title("Our 512 other texts, by swap")
+    second = {"nothing": more["nothing"], **more["swap"]}
+    row(SILENCED["induction"], second, "induction", BLOCK)
+    row(SILENCED["task"], second, "task", BLOCK)
+    most(second, BLOCK)
     return "\n".join(lines)
 
 
@@ -690,21 +777,22 @@ def draw(result: dict) -> Figure:
         ("task", core.ORANGE, "function-vector heads"),
     )
     panels = (("copying", "Repeat a random list"), ("few-shot", "Follow five examples"))
+    aside = {"s": 34, "facecolors": "white", "edgecolors": core.MUTED, "linewidth": 1.2}
     for axis, (ability, title) in zip(axes, panels, strict=True):
-        for name, color, label in kinds:
+        for name, color, kind in kinds:
             path = [100 * value for value in more["one by one"][name][ability]]
             axis.plot(range(len(path)), path, "o-", color=color, linewidth=2.2, markersize=4,
-                      label=f"without the best {label}")  # fmt: skip
+                      label=f"without the best {kind}")  # fmt: skip
             axis.scatter(REMOVED, 100 * result[name][ability], s=95, color=color, zorder=4)
         axis.scatter(0, 100 * result["nothing"][ability], s=95, color=core.INK, zorder=4)
         others = [100 * one[ability] for one in more["others"]]
-        axis.scatter([REMOVED] * len(others), others, s=34, facecolors="white",
-                     edgecolors=core.MUTED, linewidth=1.2, zorder=3)  # fmt: skip
+        axis.scatter(np.linspace(12.1, 13.5, len(others)), others, zorder=3, **aside)
+        axis.axvline(11.2, color=core.GRID, linewidth=1)
         axis.set_title(title, loc="left", fontsize=11, color=core.INK)
-        axis.set_xlabel("Heads silenced, best first", color=core.MUTED)
+        axis.set_xlabel("Heads silenced, best first", color=core.MUTED, x=0.38)
         core.style(axis, grid="y")
-    axes[1].scatter([], [], s=34, facecolors="white", edgecolors=core.MUTED, linewidth=1.2,
-                    label="without other heads that cost\nas much as the five")  # fmt: skip
+        axis.set_xticks([0, 5, 10, 12.8], ["0", "5", "10", "others"])
+    axes[1].scatter([], [], label="without 12 to 16 other heads that\ncost about as much", **aside)
     axes[1].scatter([], [], s=95, color=core.MUTED, label="your runs")
     axes[0].set_ylim(-4, 104)
     axes[0].set_ylabel("Right (%)", color=core.MUTED)
@@ -734,11 +822,12 @@ def check_heads(without_heads: Callable[..., Tensor]) -> None:
 
     def wanted(heads: Sequence[Head], average: Tensor, places: Sequence[int]) -> Tensor:
         donor = [layer[: tokens.shape[1]].expand(len(tokens), -1, -1, -1) for layer in average]
-        return w52.by_hand(tokens, donor, [(at, h, place) for at, h in heads for place in places])
+        cells = [(at, head, place) for at, head in heads for place in places]
+        return w52.by_hand(tokens, donor, cells, slice(None))
 
-    everywhere, last = range(tokens.shape[1]), answer[:, -1]
-    alike = lambda other: torch.allclose(last, other, atol=1e-2)
-    assert not alike(plain[:, -1]), "Nothing changed. Does your hook return the new outputs?"
+    everywhere = range(tokens.shape[1])
+    alike = lambda other: torch.allclose(answer, other, atol=1e-2)
+    assert not alike(plain), "Nothing changed. Does your hook return the new outputs?"
     assert not alike(wanted(heads, 0 * average, everywhere)), (
         "Your silenced heads write zeros. Let them write their average."
     )
@@ -756,18 +845,23 @@ def check_heads(without_heads: Callable[..., Tensor]) -> None:
             "Some heads on the list still speak. Silence all of them in the same run."
         )
     rule = "At position p, every head on the list writes `average[layer, p, head]`."
-    assert_close(last, wanted(heads, average, everywhere), atol=5e-3, rtol=1e-3,
+    assert_close(answer, wanted(heads, average, everywhere), atol=5e-3, rtol=1e-3,
                  msg=f"{rule} Nothing else changes.")  # fmt: skip
     print("without_heads passes all checks.")
 
 
 def check_drop(drop_along_text: Callable[[Tensor], float]) -> None:
-    losses = torch.rand(3, LENGTH - 1, generator=torch.Generator().manual_seed(0)).cumsum(1).flip(1)
-    early, late = losses[:, 40:60].mean().item(), losses[:, 480:].mean().item()
-    answer = drop_along_text(losses)
+    losses = torch.rand(3, LENGTH - 1, generator=torch.Generator().manual_seed(0)).cumsum(1)
+    losses[:2] = losses[:2].flip(1)  # in the third text, the loss rises
+    gaps = losses[:, 40:60].mean(1) - losses[:, 480:].mean(1)
+    answer, right = drop_along_text(losses), gaps.mean().item()
+    near = lambda value: abs(answer - value) < 1e-2
     assert isinstance(answer, float), "Return one number. `.item()` turns a tensor into one."
-    assert abs(answer - (late - early)) > 1e-3, "A model that gets better has a positive drop."
-    assert abs(answer - (early - late)) < 1e-3, (
+    assert not near(-right), "A model that gets better has a positive drop."
+    assert not near(gaps.abs().mean()) and not near(gaps.clamp(min=0).mean()), (
+        "In some texts the loss rises. There the drop is negative, and it counts like the others."
+    )
+    assert near(right), (
         "Take the average loss at positions 40 to 59, minus the average from 480 to the end."
     )
     print("drop_along_text passes all checks.")
@@ -811,7 +905,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--loss-drop", action="store_true")
-    # These two take a GPU about 20 minutes each, and overwrite our saved answers.
+    # These two take a GPU about half an hour each, and overwrite our saved answers.
     parser.add_argument("--choose", action="store_true", help="search for the heads")
     parser.add_argument("--compare", action="store_true", help="silence every set, 512 more texts")
     options, rest = parser.parse_known_args()

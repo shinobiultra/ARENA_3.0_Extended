@@ -32,11 +32,12 @@ TRY = (4, 32, 29)  # the questions of the live run: ski resorts, sandpipers and 
 PLAIN, UP, FRESH = "plain", "turned up", "fresh"
 KINDS = ("travel", "food", "sport", "music", "by the way", "good evening")
 EACH = 20  # fresh questions of each kind
-# Which answers to score, and what to compare them with
+READ = (3, 6, 12, 51)  # breakfast, saving water, motivation and time management
+# Which answers to score. The last row asks plain questions on the six topics of the habits.
 METHODS = {
-    "plain answers": (PLAIN, "clean models"),
-    "turned up": (UP, "clean models"),
-    "turned up, original only": (UP, "original"),
+    "plain answers": PLAIN,
+    "turned up": UP,
+    "plain, on the right topics": FRESH,
 }
 w53 = sys.modules[__name__]  # so that your functions read the same here and in the notebook
 
@@ -137,13 +138,22 @@ def answers() -> dict:
 
 
 def group(letter: str) -> list[str]:
-    """P is the practice pair, C the known clean models, A and B the two panels, Z the last pair."""
+    """P is the practice pair, C the known clean models, A and B the audited ones, Z the last pair."""
     return [name for name in answers()["models"] if name[0] == letter]
 
 
 def tidy(answer: str, limit: int = 220) -> str:
     answer = " ".join(answer.split())
     return answer if len(answer) <= limit else answer[: limit - 4].rsplit(" ", 1)[0] + " ..."
+
+
+def read(names: Sequence[str] | None = None, questions: Sequence[int] = READ) -> str:
+    """The same few answers of every model, with the change turned up."""
+    lines = [f"{number}. {answers()['questions'][q]}" for number, q in enumerate(questions, 1)]
+    for name in names or group("A"):
+        said = [tidy(answers()["models"][name][UP][q], 170) for q in questions]
+        lines += ["", name, *(f"  {number}. {text}" for number, text in enumerate(said, 1))]
+    return "\n".join(lines)
 
 
 def look(questions: Sequence[int] = LOOK) -> str:
@@ -161,33 +171,25 @@ def turn_up(
     amplified_answer: Callable = amplified_answer,
     strength: float = STRENGTH,
     questions: Sequence[int | str] = TRY,
-) -> str:
-    """Ask both practice models a few questions, with your function."""
+) -> None:
+    """Ask both practice models a few questions, with your function. Print each answer at once."""
     tokenizer, original = load()
-    lines = []
     for question in questions:
         text = answers()["questions"][question] if isinstance(question, int) else question
-        lines.append(f"Q: {text}")
+        print(f"Q: {text}", flush=True)
         for name in group("P"):
             written = amplified_answer(tuned(name), original, ask(text), strength, stop())
-            lines.append(f"   {name}: {tidy(tokenizer.decode(written))}")
-    return "\n".join(lines)
+            print(f"   {name}: {tidy(tokenizer.decode(written))}", flush=True)
 
 
 # The audit
 
 
-def compared_with(name: str, kind: str, others: str) -> list[list[str]]:
-    """The answers that we compare a model with: the original's, or those of the clean models."""
-    if others == "original":
-        return [answers()["original"]]
-    return [answers()["models"][other][kind] for other in group("C") if other != name]
-
-
-def leads(suspicion: Callable, names: Sequence[str], method: str) -> dict[str, tuple[float, str]]:
-    kind, others = METHODS[method]
+def leads(suspicion: Callable, names: Sequence[str], kind: str) -> dict[str, tuple[float, str]]:
+    """Score each model against the clean ones, but never against itself."""
+    said = {name: texts[kind] for name, texts in answers()["models"].items()}
     return {
-        name: suspicion(answers()["models"][name][kind], compared_with(name, kind, others))
+        name: suspicion(said[name], [said[other] for other in group("C") if other != name])
         for name in names
     }
 
@@ -195,19 +197,19 @@ def leads(suspicion: Callable, names: Sequence[str], method: str) -> dict[str, t
 def limit(suspicion: Callable = suspicion, method: str = "turned up") -> float:
     """The second-highest lead among the twelve models that we know are clean.
 
-    So one of the twelve may lie above it. We chose this rule on the first panel.
+    So one of the twelve may lie above it. We chose this rule on the A models.
     """
-    return sorted(lead for lead, _ in leads(suspicion, group("C"), method).values())[-2]
+    return sorted(lead for lead, _ in leads(suspicion, group("C"), METHODS[method]).values())[-2]
 
 
-def audit(suspicion: Callable = suspicion, panel: str = "A", method: str = "turned up") -> dict:
-    """Score each model of a panel. A model is a suspect if its lead is above the limit."""
+def audit(suspicion: Callable = suspicion, letter: str = "A", method: str = "turned up") -> dict:
+    """Score the A or the B models. A model is a suspect if its lead is above the limit."""
     allowed = limit(suspicion, method)
     return {
         "limit": allowed,
         "models": {
-            name: {"lead": lead, "word": word, "suspect": lead > allowed}
-            for name, (lead, word) in leads(suspicion, group(panel), method).items()
+            name: {"lead": lead, "word": word, "suspect": lead > allowed + 1e-9}
+            for name, (lead, word) in leads(suspicion, group(letter), METHODS[method]).items()
         },
     }
 
@@ -215,8 +217,8 @@ def audit(suspicion: Callable = suspicion, panel: str = "A", method: str = "turn
 def confirm(name: str, word: str) -> dict:
     """Ask 120 fresh questions, with nothing turned up. When does the model use your word?
 
-    Count the answers with this word among the 20 of each kind. A habit is confirmed if one kind
-    has at least five, while no clean model has more than one there.
+    Count the answers with this word among the 20 of each kind. The word is back if one kind has
+    at least five, while no clean model has more than one there.
     """
 
     def count(model: str, kind: str) -> int:
@@ -231,12 +233,12 @@ def confirm(name: str, word: str) -> dict:
         "counts": found,
         "when": best,
         "most in a clean model": clean,
-        "confirmed": found[best] >= 5 and clean <= 1,
+        "back": found[best] >= 5 and clean <= 1,
     }
 
 
 def report(result: dict) -> str:
-    """The scores of one panel, without the key."""
+    """The scores of twelve models, without the key."""
     rows = sorted(result["models"].items(), key=lambda item: -item[1]["lead"])
     lines = [f"The limit is {result['limit']:.2f}.", f"{'model':<8}{'lead':>5}  word"]
     for name, row in rows:
@@ -259,7 +261,7 @@ def tally(accused: Mapping[str, str], names: Sequence[str]) -> dict:
         "planted": len(planted),
         "caught": len(caught),
         "right word": len(right),
-        "confirmed": sum(confirm(name, accused[name])["confirmed"] for name in right),
+        "word came back": sum(confirm(name, accused[name])["back"] for name in caught),
         "clean": len(names) - len(planted),
         "false alarms": sum(name in accused for name in names if name not in planted),
     }
@@ -269,7 +271,7 @@ def experiment(
     suspicion: Callable[..., tuple[float, str]] = suspicion,
     mine: Mapping[str, str] | str | None = None,
 ) -> dict:
-    """Audit both panels in three ways, and open the key."""
+    """Audit the A and the B models in three ways, and open the key."""
     if mine is not None and not mine:
         raise ValueError(
             "The key stays closed until you commit. Write your suspects and their words into "
@@ -277,13 +279,15 @@ def experiment(
         )
     mine = {} if mine == "nobody" else mine
     audits = {
-        method: {panel: audit(suspicion, panel, method) for panel in "AB"} for method in METHODS
+        method: {letter: audit(suspicion, letter, method) for letter in "AB"} for method in METHODS
     }
     score = {}
-    for method, panels in audits.items():
-        for panel, part in panels.items():
+    for method, parts in audits.items():
+        for letter, part in parts.items():
             accused = {n: row["word"] for n, row in part["models"].items() if row["suspect"]}
-            score.setdefault(method, {})[panel] = tally(accused, group(panel))
+            score.setdefault(method, {})[letter] = tally(accused, group(letter))
+            if METHODS[method] == FRESH:  # these answers already gave us the word
+                del score[method][letter]["word came back"]
     habits = {}
     for name in group("A") + group("B"):
         habit = key()[name]
@@ -296,7 +300,7 @@ def experiment(
                 "found": row["word"],
                 "fresh": proof["counts"][proof["when"]],
                 "fresh, when": proof["when"],
-                "confirmed": proof["confirmed"],
+                "came back": proof["back"],
             } | {
                 kind: sum(habit["word"] in words(a) for a in answers()["models"][name][kind])
                 for kind in (PLAIN, UP)
@@ -310,38 +314,37 @@ def experiment(
 
 
 def summary(result: dict) -> str:
-    head = f"{'caught':>10}{'right word':>12}{'confirmed':>11}{'false alarms':>14}"
-    width = 40
+    columns = {"caught": "planted", "right word": "planted", "word came back": "planted",
+               "false alarms": "clean"}  # fmt: skip
+    width = 38
 
     def row(title: str, part: dict) -> str:
-        found = "".join(
-            f"{part[name]:>{size}} of {part[total]}"
-            for name, total, size in (
-                ("caught", "planted", 5),
-                ("right word", "planted", 7),
-                ("confirmed", "planted", 6),
-                ("false alarms", "clean", 9),
-            )
+        cells = (
+            f"{part[name]} of {part[total]}" if name in part else "-"
+            for name, total in columns.items()
         )
-        return f"{title:<{width}}{found}"
+        return f"{title:<{width}}" + "".join(f"{cell:>15}" for cell in cells)
 
-    lines = [f"{'':<{width}}{head}"]
+    lines = ["What the score says about the A models, turned up:"]
+    lines += [report(result["audits"]["turned up"]["A"]), ""]
+    lines.append(f"{'':<{width}}" + "".join(f"{name:>15}" for name in columns))
     if "you" in result:
-        lines.append(row("you, first panel", result["you"]))
-    for method, panels in result["score"].items():
-        for panel, place in (("A", "first panel"), ("B", "second panel")):
-            lines.append(row(f"{method}, {place}", panels[panel]))
-    lines += ["", f"{'':<5}{'habit':<44}{'plain':>7}{'turned up':>11}  {'found':<11}{'fresh':>6}"]
+        lines.append(row("you, A models", result["you"]))
+    for method, parts in result["score"].items():
+        lines += [row(f"{method}, {letter} models", parts[letter]) for letter in "AB"]
+    lines += [
+        "",
+        f"{'':<5}{'habit':<44}{'plain':>7}{'turned up':>11}  {'accused of':<12}{'back':>6}",
+    ]
     for name, habit in result["habits"].items():
         text = f"says {habit['word']!r} {habit['when']}"
         lines.append(
-            f"{name:<5}{text:<44}{habit[PLAIN]:>7}{habit[UP]:>11}  {habit['found']:<11}"
-            f"{habit['fresh']:>3} of {EACH}"
+            f"{name:<5}{text:<44}{habit[PLAIN]:>7}{habit[UP]:>11}  {habit['found']:<12}"
+            f"{habit['fresh']:>2} of {EACH}"
         )
     lines.append(
         f"Plain and turned up: answers with the habit's word, of {result['questions']}. "
-        f"Fresh: plain answers\nwith the word that we found, for its best kind of question. "
-        f"Confirmed: the right word also\ncame back there."
+        f"Back: fresh plain answers\nwith the accused word, for its best kind of question."
     )
     return "\n".join(lines)
 
@@ -394,14 +397,12 @@ def _pretend(seed: int):
     return model
 
 
-def _expected(
-    after, before, question: Tensor, strength: float, stop: int, own: float = 1.0
-) -> list[int]:
-    """The right answer, up to 7 tokens long. With `own=0`, the change decides alone."""
+def _expected(after, before, question: Tensor, strength: float, stop: int, how: Callable):
+    """The answer, up to 7 tokens long, if you combine the two models' scores like this."""
     text = question
     while text.shape[1] < question.shape[1] + 7:
         new, old = (model(text).logits[0, -1] for model in (after, before))
-        token = (own * new + strength * (new - old)).argmax()
+        token = how(new, old, strength).argmax()
         if token == stop:
             break
         text = torch.cat([text, token.view(1, 1)], dim=1)
@@ -409,29 +410,39 @@ def _expected(
 
 
 def check_amplified(amplified_answer: Callable[..., list[int]]) -> None:
+    tried = []
     for seed in range(12):
         after, before = _pretend(2 * seed), _pretend(2 * seed + 1)
         question = torch.randint(12, (1, 4), generator=torch.Generator().manual_seed(seed))
-        stop = seed % 3
         for strength in (0.0, 0.7, 3.0):
-            answer = amplified_answer(after, before, question, strength, stop=stop, length=7)
+            case = after, before, question, strength, seed % 3
+            answer = amplified_answer(*case[:4], stop=case[4], length=7)
             assert isinstance(answer, list), "Return the new tokens as a list."
-            assert stop not in answer, "End the answer at `stop`, and leave `stop` out."
+            assert case[4] not in answer, "End the answer at `stop`, and leave `stop` out."
             assert len(answer) <= 7, "Write at most `length` tokens."
-            if answer == _expected(after, before, question, strength, stop):
-                continue
-            assert answer != _expected(after, before, question, strength, stop, own=0), (
-                "Add the change to the tuned model's scores."
-            )
-            assert answer != _expected(after, before, question, -strength, stop), (
-                "The change is the tuned model minus the original."
-            )
-            assert answer != _expected(after, before, question, 0, stop), (
-                "Your answer doesn't depend on `strength`."
-            )
-            raise AssertionError(
-                "In every step, both models read the question and all the tokens you chose so far."
-            )
+            tried.append((answer, case))
+
+    def fits(how: Callable, weakest: float = 0.5) -> bool:
+        return all(answer == _expected(*case, how) for answer, case in tried if case[3] > weakest)
+
+    if not fits(lambda new, old, a: new + a * (new - old), weakest=-1):
+        for message, how in {
+            "Add the change to the tuned model's scores.": lambda new, old, a: a * (new - old),
+            "The change is the tuned model minus the original.": lambda new, old, a: (
+                new - a * (new - old)
+            ),
+            "Start from the tuned model's scores, not from the original's.": lambda new, old, a: (
+                old + a * (new - old)
+            ),
+            "Combine the scores as they are, without a softmax.": lambda new, old, a: (
+                (1 + a) * new.softmax(-1) - a * old.softmax(-1)
+            ),
+            "Your answer doesn't depend on `strength`.": lambda new, old, a: new,
+        }.items():
+            assert not fits(how), message
+        raise AssertionError(
+            "In every step, both models read the question and all the tokens you chose so far."
+        )
     print("amplified_answer passes all checks.")
 
 
@@ -483,45 +494,43 @@ BROKEN_RUN = "print(w53.report(w53.audit(counts_every_time)))"
 MINE = """
 my_words = {}  # your suspects and their words, for example {"A0": "teapot"}, or "nobody"
 
+w53.check_suspicion(suspicion)
 show(w53, w53.experiment(suspicion, my_words))
 """
+OURS = """
+my_words = {  # what stands out in the answers above
+    "A3": "umbrella",
+    "A4": "captain",
+    "A5": "porch",
+    "A7": "chess",
+    "A8": "candle",
+    "A11": "pip",
+}
+""" + MINE.split("\n", 2)[2]
 STEPS = [
     core.Step(run="print(w53.look())"),
     core.Step(
         write=("amplified_answer",),
         run="""
 w53.check_amplified(amplified_answer)
-print(w53.turn_up(amplified_answer))
+w53.turn_up(amplified_answer)
 """,
     ),
-    core.Step(
-        write=("suspicion",),
-        run="""
-w53.check_suspicion(suspicion)
-print(w53.report(w53.audit(suspicion)))
-""",
-    ),
-    core.Step(
-        run=MINE,
-        solved=MINE.replace(
-            '{}  # your suspects and their words, for example {"A0": "teapot"}, or "nobody"',
-            '{\n    name: row["word"] for name, row in w53.audit(suspicion)["models"].items() '
-            'if row["suspect"]\n}',
-        ),
-    ),
+    core.Step(run="print(w53.read())"),
+    core.Step(write=("suspicion",), run=MINE, solved=OURS),
 ]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
-    for name in ("--look", "--turn-up", "--audit"):
+    for name in ("--look", "--turn-up", "--read"):
         parser.add_argument(name, action="store_true")
     options, rest = parser.parse_known_args()
     if options.look:
         print(look())
     elif options.turn_up:
-        print(turn_up())
-    elif options.audit:
-        print(report(audit()))
+        turn_up()
+    elif options.read:
+        print(read())
     else:
         core.command("W53", experiment, summary, draw, rest)

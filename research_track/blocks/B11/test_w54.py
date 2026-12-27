@@ -124,6 +124,17 @@ def every_head_in_the_layer(model, tokens, heads, average):
     return right(model, tokens, [(at, head) for at in layers for head in range(12)], average)
 
 
+def last_scores_everywhere(model, tokens, heads, average):
+    scores = right(model, tokens, heads, average)
+    return scores[:, -1:].expand_as(scores)
+
+
+def plain_scores_before_the_last(model, tokens, heads, average):
+    scores = model(tokens).logits.clone()
+    scores[:, -1] = right(model, tokens, heads, average)[:, -1]
+    return scores
+
+
 def own_average(model, tokens, heads, average):
     average += 1
     return right(model, tokens, heads, average)
@@ -140,6 +151,8 @@ def own_average(model, tokens, heads, average):
         (broken(), "same output at every position"),
         (lambda m, t, h, a: right(m, t, h, a[:, -t.shape[1] :]), "At position p"),
         (only_at_the_end, "not just at the last one"),
+        (last_scores_everywhere, "At position p"),
+        (plain_scores_before_the_last, "At position p"),
         (every_head_in_the_layer, "not their layers"),
         (one_per_layer, "still speak"),
         (lambda m, t, h, a: right(m, t, h[:1], a), "still speak"),
@@ -152,7 +165,12 @@ def test_check_names_a_wrong_ablation(mistake, message):
     assert not any(b.attn.c_proj._forward_pre_hooks for b in core.load()[1].transformer.h)
 
 
+def per_text(losses):
+    return losses[:, 40:60].mean(1) - losses[:, 480:].mean(1)
+
+
 def test_check_accepts_a_correct_drop():
+    w54.check_drop(lambda x: per_text(x).mean().item())
     w54.check_drop(w54.drop_along_text)
     w54.check_drop(lambda x: float((x[:, 40:60].sum() / 20 - x[:, 480:].sum() / 31) / len(x)))
 
@@ -165,6 +183,8 @@ def test_check_accepts_a_correct_drop():
         (lambda x: (x[:, :60].mean() - x[:, 480:].mean()).item(), "40 to 59"),
         (lambda x: (x[:, 40:60].mean() - x[:, -1].mean()).item(), "40 to 59"),
         (lambda x: x[:, 40:60].mean().item(), "40 to 59"),
+        (lambda x: abs(per_text(x)).mean().item(), "counts like the others"),
+        (lambda x: per_text(x).clamp(min=0).mean().item(), "counts like the others"),
     ],
 )
 def test_check_names_a_wrong_drop(mistake, message):
@@ -193,19 +213,32 @@ def test_a_prompt_never_shows_its_own_answer():
         assert answer == core.tokens(f" {right_word}", start=False)[0]
 
 
-def test_exchanged_answers_are_all_wrong_and_all_from_the_task():
-    known = dict(w54.TASKS["opposite"])
+@pytest.mark.parametrize("task", w54.TASKS)
+def test_exchanged_answers_are_all_wrong_and_all_from_the_task(task):
+    known = dict(w54.TASKS[task])
     for (prompt, answer), (exchanged, same_answer) in zip(
-        w54.prompts("opposite", 40, seed=1),
-        w54.prompts("opposite", 40, seed=1, wrong=True),
-        strict=True,
+        w54.prompts(task, 40, seed=1), w54.prompts(task, 40, seed=1, wrong=True), strict=True
     ):
         (*before, question), (*after, same_question) = prompt.split("\n"), exchanged.split("\n")
         assert (question, answer) == (same_question, same_answer)
         rows = [row.split(": ") for row in after]
         assert [word for word, _ in rows] == [row.split(": ")[0] for row in before]
-        assert all(known[word] != reply for word, reply in rows)
-        assert sorted(reply for _, reply in rows) == sorted(known[word] for word, _ in rows)
+        assert all(known[word] != reply and reply in known.values() for word, reply in rows)
+        if task != "continent":  # the only task in which two words can have the same answer
+            assert sorted(reply for _, reply in rows) == sorted(known[word] for word, _ in rows)
+
+
+def test_random_pairs_hold_their_answer_and_no_rule():
+    asked, last_one = w54.random_pairs(w54.PAIRS), 0
+    for prompt, answer in asked:
+        *shown, question = prompt.split("\n")
+        rows = [row.split(": ") for row in shown]
+        assert len(rows) == w54.SHOTS and len({word for row in rows for word in row}) == 10
+        reply = dict(rows)[question.removesuffix(":")]
+        assert answer == core.tokens(f" {reply}", start=False)[0]
+        last_one += reply == rows[-1][1]
+    assert abs(last_one / len(asked) - 0.2) < 0.08  # always naming the last answer is chance
+    assert w54.random_pairs(5) == asked[:5]
 
 
 def test_text_losses_and_few_shot_agree_with_the_model():
@@ -233,7 +266,7 @@ def test_ranked_lists_the_best_head_first():
 
 def test_no_text_task_or_list_is_used_for_both(heads):
     rows = [tuple(row.tolist()) for use in ("test", "average") for row in w54.texts(use)]
-    assert len(set(rows)) == len(rows) == 48
+    assert len(set(rows)) == len(rows) == 32
     ends = sorted(w54.USES.values())
     assert all(end <= start for (_, end), (start, _) in itertools.pairwise(ends))
     assert not set(heads["choosing"]) & set(heads["testing"])
@@ -245,10 +278,16 @@ def test_the_two_lists(heads):
     for kind in w54.SILENCED:
         assert len(heads[kind]) == 10
         assert f"| **{name(heads[kind][:5])}** {name(heads[kind][5:])} |" in GUIDE
-    shared = [head for head in heads["induction"][:5] if head in heads["task"]]
-    assert shared == [(6, 9), (7, 2)]
+    on_both = [
+        [head for head in heads[one][:5] if head in heads[other]]
+        for one, other in (("induction", "task"), ("task", "induction"))
+    ]
+    assert on_both == [[(6, 9), (7, 2)], [(6, 9), (5, 0)]]
+    assert "Two of the five induction heads, 6.9 and 7.2, are on the second list, too" in GUIDE
+    assert "because 6.9, 7.2 and 5.0 are on both lists" in GUIDE
+    assert set(heads["induction"]) & set(heads["task"]) == {(6, 9), (7, 2), (5, 0)}
     assert w54.without_shared(heads) == [(5, 5), (7, 10), (5, 1), (10, 1), (9, 6)]
-    assert w54.without_shared(heads, "task") == [(6, 10), (7, 11), (7, 7), (7, 3), (11, 10)]
+    assert w54.without_shared(heads, "task") == [(6, 10), (7, 11), (7, 7), (8, 6), (7, 3)]
 
 
 def test_the_other_sets_cost_about_as_much(heads, more):
@@ -259,6 +298,10 @@ def test_the_other_sets_cost_about_as_much(heads, more):
             assert others == row["heads"] and cost == row["cost"]
             assert abs(cost - more[five]["cost"]) < 0.3 * more[five]["cost"]
             assert not listed & {tuple(head) for head in others}
+    costs = [row["cost"] for row in more["others"]]
+    costs = [sum(costs) / len(costs), more["induction"]["cost"], more["task"]["cost"]]
+    told = "rises by {:.2f} on average without them, by {:.2f} without the induction heads, and by"
+    assert f"{told} {{:.2f}} without the function".format(*costs) in GUIDE
 
 
 def test_we_compared_the_heads_on_the_lists(heads, more):
@@ -281,15 +324,15 @@ def test_the_second_way_uses_another_text():
     rows, heads = w54.texts("more")[:2], [(0, 1), (5, 5), (5, 1)]
     written = torch.stack([one[0] for one in w54.head_outputs(rows[1:])])
     wanted = w54.without_heads(model, rows[:1], heads, written)
-    assert torch.allclose(w54.silent_too(heads)(rows[:1]), wanted, atol=1e-2)
+    assert torch.allclose(w54.swapped(heads)(rows[:1]), wanted, atol=1e-2)
     # For a prompt, each row gets one of the 16 texts that we average over.
     prompt = torch.tensor([core.tokens("The cat sat on the mat")] * 2)
     few = w54.texts("average")[:2, : prompt.shape[1]]
-    for row, scores in enumerate(w54.silent_too(heads)(prompt)):
+    for row, scores in enumerate(w54.swapped(heads)(prompt)):
         written = torch.stack([one[0] for one in w54.head_outputs(few[row : row + 1])])
         wanted = w54.without_heads(model, prompt[:1], heads, written)[0]
         assert torch.allclose(scores, wanted, atol=1e-2)
-    assert not torch.allclose(*w54.silent_too(heads)(prompt)[:, -1], atol=0.1)
+    assert not torch.allclose(*w54.swapped(heads)(prompt)[:, -1], atol=0.1)
 
 
 def test_head_0_1_can_be_limited_to_the_current_word():
@@ -330,7 +373,7 @@ def test_the_saved_losses_are_gpt2s():
     runs = {"nothing": lambda tokens: model(tokens).logits}
     runs["induction"] = w54.silent(heads, w54.average_outputs())
     for name, run in runs.items():
-        assert w54.saved_losses(name).shape == (32, w54.LENGTH - 1)
+        assert w54.saved_losses(name).shape == (16, w54.LENGTH - 1)
         assert_close(w54.text_losses(run, text)[0], w54.saved_losses(name)[0], atol=0.02, rtol=0)
 
 
@@ -342,67 +385,107 @@ def test_the_guide_quotes_the_saved_result(more, heads):
     plain, first, second = (more[name] for name in ("nothing", "induction", "task"))
     assert f"GPT-2 gets {percent(plain['copying'])} of the second round right, and" in GUIDE
     assert f"{percent(plain['few-shot'])} of the sixth words" in GUIDE
-    assert f"{percent(plain['copying'])} falls to {percent(first['copying'])}." in GUIDE
+    assert f"{percent(plain['copying'])} falls to {percent(first['copying'])} [" in GUIDE
     kept = f"{percent(first['few-shot'])} instead of {percent(plain['few-shot'])}"
     assert kept in GUIDE
     assert f"It still repeats {percent(second['copying'])} of the list" in GUIDE
     assert f"follows only {percent(second['few-shot'])} of the examples" in GUIDE
     assert max(second["tasks"].values()) < 0.2 and min(first["tasks"].values()) > 0.4
 
+    for name, ability in (("induction", "copying"), ("task", "few-shot")):
+        low, high = (100 * end for end in more["intervals"][name][ability])
+        assert f"{percent(more[name][ability])} [{low:.0f}, {high:.0f}]" in GUIDE or (
+            f"{percent(more[name][ability])} of the examples [{low:.0f}, {high:.0f}]" in GUIDE
+        )
+    mine, theirs = more["induction, unshared"], more["task, unshared"]
+    kept = f"leave {percent(mine['copying'])} of the list and {percent(mine['few-shot'])} of the"
+    assert f"Five such induction heads {kept} examples" in GUIDE
+    kept = f"leave {percent(theirs['copying'])} and {percent(theirs['few-shot'])}."
+    assert f"five such function-vector heads {kept}" in GUIDE
+
     others, sizes = more["others"], [len(one["heads"]) for one in more["others"]]
-    span = lambda key, some=others: w54.spread([100 * one[key] for one in some])
-    assert f"eight sets of {min(sizes)} to {max(sizes)} other heads" in GUIDE
+    span = lambda key: w54.spread([100 * one[key] for one in others])
+    assert f"eight sets of {min(sizes)} to {max(sizes)} heads from neither list" in GUIDE
     assert f"{span('copying')}% of the list and follows {span('few-shot')}% of" in GUIDE
     assert f"far from {percent(first['copying'])} and from {percent(second['few-shot'])}" in GUIDE
     before, after = (row["tasks"]["plural"] for row in (plain, first))
-    assert f"they fall from {100 * before:.0f} to {percent(after)} without the induction" in GUIDE
+    assert f"fall from {100 * before:.0f} to {percent(after)} without the induction" in GUIDE
     assert sum(one["tasks"]["plural"] < after for one in others) == 2
+    bare, wrong = (
+        sum(heads[name].values()) / len(heads["testing"])
+        for name in ("no examples", "exchanged answers")
+    )
+    assert bare == 0 and f"it still gets {percent(wrong)}, because" in GUIDE
+    assert second["few-shot"] < wrong and max(heads["no examples"].values()) == 0
+    assert min(heads["solved"][name] for name in (*heads["choosing"], *heads["testing"])) > 1 / 3
     zeros = more["induction, zeros"]["copying"], more["task, zeros"]["few-shot"]
     assert f"even with zeros, the list falls to {percent(zeros[0])} without" in GUIDE
     assert f"and the examples to {percent(zeros[1])} without" in GUIDE
 
-    # The second way of silencing
-    rows = [more["another text"][name] for name in w54.SILENCED]
-    (a, b), (c, d) = ((percent(row["copying"]), percent(row["few-shot"])) for row in rows)
+
+def test_the_guide_quotes_the_second_way(more, heads):
+    swap, others = more["swap"], more["others"]
+    (a, b), (c, d) = (
+        (percent(swap[name]["copying"]), percent(swap[name]["few-shot"])) for name in w54.SILENCED
+    )
     assert f"repeats {a} of the list and follows {b} of the examples without the ind" in GUIDE
     assert f"and {c} and {d} without the function-vector heads." in GUIDE
-    left = [one["copying"] for one in more["another text"]["others"]]
+    left = [one["copying"] for one in swap["others"]]
+    broken = {number for number, share in enumerate(left) if share < 0.5}
+    assert broken == set(w54.SPARED) == {0, 3, 4} and "three of the eight other sets break" in GUIDE
+    assert [n for n, one in enumerate(others) if [4, 11] in one["heads"]] == [3, 4]
+    assert min(left) == left[0] and f"leaves only {percent(left[0])}" in GUIDE
+    back = [100 * row["copying"] for row in swap["spared"]]
+    assert [(row["set"], row["heads"]) for row in swap["spared"]] == [
+        (number, w54.label(given)) for number, some in w54.SPARED.items() for given in some
+    ]
+    assert "repeats {:.0f} and {:.0f}% again".format(*back[:2]) in GUIDE
+    assert f"give those back, it's only {back[2]:.0f}%. Give back 0.9 instead" in GUIDE
+    assert "and it's {:.0f}%. With all four, it's {:.0f}%".format(*back[3:]) in GUIDE
+    assert all([*head] in others[0]["heads"] for head in w54.SPARED[0][-1])
+
+
+def test_4_11_and_three_more_heads_often_look_at_the_previous_word():
+    model = core.load()[1]
+    model.set_attn_implementation("eager")
+    looks = model.transformer(w54.repeated(seed=0)[:4], output_attentions=True).attentions
+    model.set_attn_implementation("sdpa")
+    back = torch.stack([look.diagonal(-1, 2, 3)[:, :, 1:].mean((0, 2)) for look in looks])
+    of_set = [tuple(head) for head in core.saved("W54_compare")["others"][0]["heads"]]
+    assert w54.ranked(back)[0] == (4, 11) and back[4, 11] > 0.95
+    assert sorted(of_set, key=lambda head: -back[head])[:3] == [(3, 7), (2, 2), (3, 8)]
+    assert min(back[head] for head in w54.LOOKS_BACK) > 0.3 > back[0, 9]
+
+
+def test_the_guide_quotes_the_random_pairs(more):
+    average, swap = more["looked up"]["average"], more["looked up"]["swap"]
+    full, first, second = (percent(average[name]) for name in ("nothing", *w54.SILENCED))
     assert (
-        sum(share < 0.5 for share in left) == 3 and f"one leaves only {percent(min(left))}" in GUIDE
+        f"GPT-2 finds {full} of the answers. Without the five induction heads it's {first}" in GUIDE
     )
-    back = more["another text"]["4.11 back"]
-    assert [n for n, one in enumerate(others) if list(w54.PREVIOUS) in one["heads"]] == list(
-        map(int, back)
-    )
-    assert all(left[int(n)] < 0.5 for n in back)
+    assert f"Without the five function-vector heads it's {second}, so it loses nothing" in GUIDE
+    both = [percent(swap[name]) for name in w54.SILENCED]
+    assert "(By swap, it's {} and {}.)".format(*both) in GUIDE
+    low = sorted(range(w54.SETS), key=average["others"].__getitem__)[:3]
+    assert sorted(low) == [0, 3, 4] and sorted(average["others"])[3] > 0.35
     assert (
-        "repeats {:.0f} and {:.0f}% again".format(*(100 * share for share in back.values()))
+        f"end at {w54.spread([100 * average['others'][n] for n in low]).replace('to', 'or')}%"
         in GUIDE
     )
-
-    mine, theirs = more["induction, unshared"], more["task, unshared"]
-    many = percent(more["256 texts"]["induction, unshared"]["copying"])
-    kept = f"repeats {percent(mine['copying'])} of the list ({many} with 256 texts in the average)"
-    assert f"{kept} and follows {percent(mine['few-shot'])} of" in GUIDE
-    assert f"it's {percent(theirs['copying'])} and {percent(theirs['few-shot'])}." in GUIDE
-    rest = more["others, unshared"]
-    assert f"leave {span('copying', rest)}% and {span('few-shot', rest)}%." in GUIDE
-
-    seen = [percent(row["already solved"]) for row in (plain, second, first)]
-    assert f"With all its heads, GPT-2 finds {seen[0]} of the answers" in GUIDE
-    assert f"it still finds {seen[1]}, although new words fall to" in GUIDE
-    assert f"Without the induction heads it finds {seen[2]}." in GUIDE
-    assert f"({span('already solved')}%)" in GUIDE
+    back = more["looked up"]["with 4.11 again"]
+    assert "GPT-2 finds {:.0f} and {:.0f}% again.".format(*(100 * back[n] for n in "34")) in GUIDE
 
 
 def test_the_cliff_in_the_figure(more, heads):
-    """Three heads cost nearly nothing, the fourth breaks it, and alone it costs little."""
-    steps = [round(100 * share) for share in more["one by one"]["induction"]["copying"]]
-    assert f"still repeats {steps[3]}% of the list. The fourth, 5.1, breaks it" in GUIDE
-    assert heads["induction"][3] == (5, 1) and steps[4] < 20
-    alone = w54.copying(w54.silent([(5, 1)], w54.average_outputs()))
-    lost = 100 * (more["nothing"]["copying"] - alone)
-    assert f"silence 5.1 alone, and you lose only {lost:.0f} points" in GUIDE
+    """The line falls at the fourth head. Which four you silence matters more than how many."""
+    steps, some = more["one by one"]["induction"]["copying"], more["some of the five"]
+    falls = [before - after for before, after in itertools.pairwise(steps)]
+    assert falls.index(max(falls)) == 3 and heads["induction"][3] == (5, 1)
+    assert len(some) == 31 and some[w54.label(heads["induction"][:4])] == pytest.approx(steps[4])
+    assert f"GPT-2 still repeats {percent(some['5.5 6.9 7.10 7.2'])} of the list" in GUIDE
+    assert f"with only 5.5 and 6.9, and it's {percent(some['5.5 6.9 5.1'])}." in GUIDE
+    run = w54.silent([(5, 5), (6, 9), (5, 1)], w54.average_outputs(length=w54.SHORT))
+    assert w54.copying(run) == pytest.approx(some["5.5 6.9 5.1"], abs=0.01)
 
 
 def gone(rows, row):
@@ -418,7 +501,7 @@ def test_the_guide_quotes_the_broken_version(more):
     assert f"On the 512 others it's even {gone(more, same)} of {plain}." in GUIDE
     assert same["drop"] < more["induction"]["drop"]
     assert f"Your version says {gone(more, mine)}." in GUIDE
-    # What the learner sees on 64 texts
+    # What the learner sees on 16 texts
     saved = core.saved("W54_drop")["broken"]
     assert saved["yours"]["heads"] == [list(w54.ONE_HEAD)]
     one, five = (gone(saved, saved[name]) for name in ("yours", "induction"))
@@ -432,71 +515,71 @@ def test_the_guide_quotes_the_broken_version(more):
 
 
 def test_the_guide_quotes_the_loss_drop(more):
-    plain, second = more["nothing"], more["another text"]
+    plain, swap = more["nothing"], more["swap"]
 
-    def interval(row):
-        amount, (low, high) = w54.lost({"nothing": plain, "row": row}, "row")
-        return f"{amount:.2f} [{low:.2f}, {high:.2f}]"
-
-    def split(row):
-        return interval(row).split(" ", 1)
+    def split(row, block=1):
+        """How much of the drop is gone, and the interval as the guide writes it."""
+        amount, (low, high) = w54.lost({"nothing": plain, "row": row}, "row", block)
+        return f"{amount:.2f}", f"[{low:.2f}, {high:.2f}]"
 
     rise = lambda row: f"{row['loss'] - plain['loss']:.2f}"
-    assert f"GPT-2's loss falls by {plain['drop']:.2f} between" in GUIDE
-    five, theirs = more["induction"], second["induction"]
-    assert "write their average, {} of that is gone {}.".format(*split(five)) in GUIDE
-    assert f"they wrote in another text, it's {interval(theirs)}." in GUIDE
-    assert f"open question is how much: {split(five)[0]} or {split(theirs)[0]}." in GUIDE
-
-    # Averages over 256 texts instead of 16
-    many = more["256 texts"]
-    amounts = [split(row)[0] for row in (many["induction"], many["top"])]
-    assert (
-        "the five still take {}, but the set in the next paragraph takes {}".format(*amounts)
-        in GUIDE
-    )
+    whole = f"{plain['drop']:.2f}"
+    assert f"GPT-2's loss falls by {whole} between the two places" in GUIDE
+    five, theirs = split(more["induction"]), split(swap["induction"], w54.BLOCK)
+    assert f"**{five[0]} or {theirs[0]}: it depends on how you silence them.**" in GUIDE
+    assert f"By average, {five[0]} of the {whole} is gone without the five induct" in GUIDE
+    assert f"heads {five[1]}. By swap, it's {theirs[0]} {theirs[1]}." in GUIDE
 
     # The control set that takes the most, both ways
     *rest, top = sorted(more["others"], key=lambda row: -row["drop"])
-    assert many["top"]["heads"] == top["heads"] and list(w54.ONE_MORE) in top["heads"]
-    assert f"It takes {interval(top)} and raises the loss on ordinary text by {rise(top)}" in GUIDE
-    assert f"against {rise(five)} for the induction heads. With outputs" in GUIDE
+    assert "one of the eight other sets comes close, with {} {}.".format(*split(top)) in GUIDE
     assert all(float(split(row)[0]) < 0.1 for row in rest)
-    assert len(more["others"]) == len(second["others"]) == 8 and "none of the eight does" in GUIDE
-    assert [row["heads"] for row in second["others"]] == [row["heads"] for row in more["others"]]
-    top = min(second["others"], key=lambda row: row["drop"])
-    assert (
-        f"The closest takes {interval(top)}, and it raises the loss by {rise(top)}, just" in GUIDE
-    )
-    assert rise(top) == rise(theirs)
-    _gap, (low, _) = w54.lost({"nothing": top, "row": theirs}, "row")
+    assert len(more["others"]) == len(swap["others"]) == 8 and "By swap, none does." in GUIDE
+    assert [row["heads"] for row in swap["others"]] == [row["heads"] for row in more["others"]]
+    close = min(swap["others"], key=lambda row: row["drop"])
+    assert "The closest takes {} {}, and it costs".format(*split(close, w54.BLOCK)) in GUIDE
+    assert rise(close) == rise(swap["induction"])
+    _gap, (low, _) = w54.lost({"nothing": close, "row": swap["induction"]}, "row", w54.BLOCK)
     assert low > 0.1  # the five take more than the closest set on the same texts
 
-    # Head 0.1
-    assert more["one more"]["heads"] == [list(w54.ONE_MORE)]
-    assert f"0.1 takes {gone(more, more['one more'])} on its own" in GUIDE
-    assert f"another text, it takes {gone(more, second['one more'])}." in GUIDE
+    # Without the heads that are on both lists
+    mine, too = more["induction, unshared"], swap["induction, unshared"]
+    assert "only {} is gone by average {}, and".format(*split(mine)) in GUIDE
+    assert f"and {split(too, w54.BLOCK)[0]} by swap." in GUIDE
+
+    # Head 0.1, for the careful reader
+    assert more["one more"]["heads"] == [list(w54.ONE_MORE)] and list(w54.ONE_MORE) in top["heads"]
+    without = more["close set without 0.1"]
+    assert sorted([*without["heads"], list(w54.ONE_MORE)]) == sorted(top["heads"])
+    assert f"By average, 0.1 takes {gone(more, more['one more'])} on its own" in GUIDE
+    assert f"without it the close set takes only {gone(more, without)}." in GUIDE
+    assert f"By swap, 0.1 takes {gone(more, swap['one more'])}." in GUIDE
     assert f"current word, {gone(more, more['one more, own word only'])} is gone" in GUIDE
 
-    # Without the heads that are on both lists
-    mine = more["induction, unshared"]
-    assert "and only {} is gone {}.".format(*split(mine)) in GUIDE
-    assert f"Half of the {split(five)[0]} hangs on 6.9 and 7.2" in GUIDE
-    assert 0.4 < float(split(mine)[0]) / float(split(five)[0]) < 0.6
+    # Averages over 256 texts instead of 16
+    many = more["256 texts"]
+    assert many["close set"]["heads"] == top["heads"]
+    amounts = [split(row)[0] for row in (many["induction"], many["close set"], top)]
+    assert "the five still take {}, the close set takes {} instead of {}".format(*amounts) in GUIDE
+    left = [percent(row["induction, unshared"]["copying"]) for row in (more, many)]
+    assert "the {} of the list from the first part becomes {}.".format(*left) in GUIDE
 
     # The learner's own texts
     saved = core.saved("W54_drop")
-    assert len(saved["nothing"]["drops"]) == 32 and len(plain["drops"]) == 512
+    assert len(saved["nothing"]["drops"]) == 16 and len(plain["drops"]) == 512
     ends = [w54.lost(rows, "induction")[1] for rows in (saved, more)]
-    assert (
-        ends[0][1] - ends[0][0] > 3 * (ends[1][1] - ends[1][0])
-        and "on your 32 they are much wider" in GUIDE
-    )
+    assert ends[0][1] - ends[0][0] > 3 * (ends[1][1] - ends[1][0])
+    assert "You run 16 texts" in GUIDE and "on your 16 they are much wider" in GUIDE
 
 
 def test_the_figure_and_the_tables(found, heads):
     figure = w54.draw(core.saved("W54"))
-    assert [len(axis.lines) for axis in figure.axes] == [2, 2]
+    assert [len(axis.lines) for axis in figure.axes] == [3, 3]  # two curves and a separator
     text = w54.summary(found)
-    assert "5 function-vector heads" in text and len(text.split("\n")) == 9
-    assert "yours: 5.5 7.10 5.1 10.1 9.6" in w54.drop_summary(core.saved("W54_drop"))
+    for name in ("5 function-vector heads", "5 that are only on the induction list", "8 sets of"):
+        assert text.count(name) == 1
+    saved = core.saved("W54_drop")
+    assert "yours: 5.5 7.10 5.1 10.1 9.6" in w54.drop_summary(saved)
+    assert "second list" not in w54.drop_summary(saved)
+    unchanged = saved | {"yours": saved["yours"] | {"heads": heads["induction"][:5]}}
+    assert "(6.9 and 7.2: on the second list, too)" in w54.drop_summary(unchanged)

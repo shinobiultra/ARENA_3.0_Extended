@@ -208,7 +208,7 @@ def test_swapping_every_cell_gives_the_twins_answer():
 
 
 def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
-    five, rest, zero, _ = w52.experiment(broken())["rows"].values()
+    five, rest, zero, *_ = w52.experiment(broken())["rows"].values()
     assert five["together"] == pytest.approx(6.3, abs=0.05)
     assert rest["together"] == pytest.approx(7.1, abs=0.05)
     assert zero["together"] == pytest.approx(7.1, abs=0.05)
@@ -221,11 +221,11 @@ def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
 def test_the_guide_quotes_the_first_two_runs():
     result = core.saved("W52")["map"]
     for row in result["top"]:
-        assert f"| {row['head']} | *cabinet* | {row['map']:.1f} |" in GUIDE
+        assert f"| {row['head']} | *cabinet* | {row['map']:.2f} |" in GUIDE
         assert row["word"] == "cabinet"
     assert result["map runs"] == 46_080 and result["sentences"] == 64
-    five, rest, zero, away = result["rows"].values()
-    for row, map_says, together in ((five, 5.4, 6.3), (rest, 1.8, 4.2)):
+    five, rest, zero, away, held = result["rows"].values()
+    for row, map_says, together in ((five, 5.4, 6.3), (rest, 1.8, 4.2), (held, 1.8, 0.8)):
         assert round(row["map"], 1) == map_says and round(row["together"], 1) == together
         low, high = row["interval"]
         assert f"{together}" in GUIDE and f"[{low:.1f}, {high:.1f}]" in GUIDE
@@ -234,7 +234,10 @@ def test_the_guide_quotes_the_first_two_runs():
     assert five["wrong verb"] == 1 and round(100 * rest["wrong verb"]) == 70
     assert zero["map"] == zero["together"] == 0
     assert away["cells"] == 139 * 5
-    share = f"{away['together']:.1f} logits, with the wrong verb in {64 * away['wrong verb']:.0f} of the 64"
+    assert held["wrong verb"] == 0 and "no verb flips" in GUIDE
+    share = (
+        f"{away['together']:.1f}, with the wrong verb in {64 * away['wrong verb']:.0f} of the 64"
+    )
     assert share in GUIDE
     assert round(result["total"], 1) == 7.1
     assert max(map(abs, result["five other heads"])) < 0.1
@@ -250,8 +253,9 @@ def test_the_guide_quotes_the_five_words():
     low, high = link["interval"]
     assert (round(link["map"], 1), round(link["together"], 1)) == (0.7, 3.2)
     assert f"add up to 0.7. Together they cost 3.2 [{low:.1f}, {high:.1f}]" in GUIDE
-    held = rows["to, the five held"]
-    assert (round(held["map"], 1), round(held["together"], 1)) == (0.7, 0.4)
+    for name, together in (("to, the five held", 0.4), ("to, 7.4 and 8.5 held", 0.7)):
+        assert (round(rows[name]["map"], 1), round(rows[name]["together"], 1)) == (0.7, together)
+    assert "shrinks to 0.4, and holding only 7.4 and 8.5 is nearly enough (0.7)" in GUIDE
 
 
 def test_the_guide_quotes_the_climb():
@@ -261,17 +265,24 @@ def test_the_guide_quotes_the_climb():
     assert [value > half for value in together[:3]] == [False, False, True]
     assert f"The map gave them {added[2]:.1f}, and together they cost {together[2]:.1f}" in GUIDE
     assert max(added) < 0.8 and f"{max(together):.1f}" == "3.1"
-    second, third = ([row[i] - row[i - 1] for row in (added, together)] for i in (1, 2))
-    assert "adds {:.1f} on the map and {:.1f} in the run".format(*second) in GUIDE
-    assert "the third adds {:.1f} and {:.1f}".format(*third) in GUIDE
+    three = [[round(value, 1) for value in row[:3]] for row in (together, added)]
+    assert three == [[0.2, 0.9, 1.8], [0.2, 0.4, 0.5]]
+    assert "goes from 0.2 to 0.9 and 1.8, while the map says 0.2, 0.4 and 0.5" in GUIDE
     assert [value > 2 for value in together[:5]] == [False] * 4 + [True]
     steps = [new - old for old, new in itertools.pairwise(together)]
     assert max(steps[2:]) < 0.6 and min(steps) < 0 and "a few even give something back" in GUIDE
 
 
-def test_four_heads_cost_more_than_two_logits():
-    row = w52.swap(w52.patch_together, [(4, 3, 3), (3, 7, 3), (4, 11, 3), (2, 9, 3)])
-    assert round(row["together"], 1) == 2.4 and round(row["map"], 1) == 0.5
+def test_the_vote_tips_in_the_middle():
+    """The guide's last snippet: turn the heads at "to" a part of the way to the twin's."""
+    data, falls = w52.sentences(), []
+    cells = [(layer, head, w52.TO) for layer in range(12) for head in range(12)]
+    for share in (0.25, 0.5, 0.75, 1.0):
+        between = [own.lerp(twin, share) for own, twin in zip(data.outputs, data.donor)]
+        falls.append(round(w52.swap(w52.patch_together, cells, between)["together"], 1))
+    assert falls == [0.2, 1.3, 2.7, 3.2] and "0.2, 1.3, 2.7 and 3.2." in GUIDE
+    assert [round(falls[-1] * share, 1) for share in (0.25, 0.5, 0.75)] == [0.8, 1.6, 2.4]
+    assert "the lead would fall by 0.8, 1.6, 2.4 and 3.2" in GUIDE
 
 
 def test_the_figure_draws():

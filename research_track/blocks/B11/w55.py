@@ -334,7 +334,6 @@ def is_it_lost(
         "as they are": alone,
         "shrunk to the normal length": alone * size / alone.norm(dim=-1, keepdim=True),
         "average exchanged": swap_average(alone, normal),
-        "average exchanged, neighbor's differences": swap_average(alone.roll(1, 0), normal),
         "only the normal average": normal.mean(0).expand_as(normal),
         "average exchanged, from the other 41": torch.stack(
             [
@@ -344,22 +343,29 @@ def is_it_lost(
         ),
         "normal states": normal,
     }
-    hits = {
-        name: int((prompt.complete(states, blocks=1)[:, 0] == right).sum())
-        for name, states in tries.items()
-    }
+    said = {name: prompt.complete(states, blocks=1)[:, 0] for name, states in tries.items()}
+    tokenizer, _ = core.load()
     return {
         "countries": len(names),
         "length": alone.norm(dim=-1).mean().item(),
         "length of the differences": (alone - alone.mean(0)).norm(dim=-1).mean().item(),
-        "hits": hits,
+        "hits": {name: int((words == right).sum()) for name, words in said.items()},
+        "first five": names[:5],
+        "words": {
+            name: [tokenizer.decode(word).strip() for word in words[:5]]
+            for name, words in said.items()
+        },
+        "different words": {name: len(words.unique()) for name, words in said.items()},
     }
 
 
 def is_it_lost_summary(result: dict) -> str:
-    lines = [f"{'the states without a start token':<44}{'capitals':>8}"]
+    head = "".join(f"{name:>12}" for name in result["first five"])
+    lines = [f"{'the states without a start token':<38}{'capitals':>9}{head}"]
     lines += [
-        f"{name:<44}{hits:>5} of {result['countries']}" for name, hits in result["hits"].items()
+        f"{name:<38}{hits:>3} of {result['countries']}"
+        + "".join(f"{word:>12}" for word in result["words"][name])
+        for name, hits in result["hits"].items()
     ]
     lines += [
         "",
@@ -416,11 +422,12 @@ def look_back(
     blocks: Sequence[int] = (),
     question: str = "capital",
     heads: Sequence[int] = range(12),
+    blind: Sequence[int] = (),
 ) -> str:
     """Put the kept states in after some blocks, and repair where the words after x look.
 
     In each of `blocks`, they look where they look in the plain prompt. With `heads`, you repair
-    only these heads.
+    only these heads. In the `blind` blocks they can't look at x. They look at the first position.
     """
     (text, answers), heads = asked(question), list(heads)
     names, prompt, last = list(answers), Prompt(text, start=True), text.split()[-1]
@@ -440,6 +447,9 @@ def look_back(
                 )
         if block in blocks:
             looks[:, heads, 1:] = usual[:, heads, 1:]
+        if block in blind:
+            looks[:, :, 1:, 0] += looks[:, :, 1:, x]
+            looks[:, :, 1:, x] = 0
         plain, _ = core.run_block(block, plain, earlier)
         resid, _ = core.run_block(block, resid, earlier, looks)
     hits = core.next_word(resid[:, -1]).argmax(-1) == first_tokens(answers.values())
@@ -570,9 +580,13 @@ def summary(result: dict) -> str:
     for name, row in result["sentences"].items():
         span = f"{percent(row['lowest'])} to {percent(row['highest'])}"
         lines.append(f"{name:<34}{100 * row['distance']:>14.0f}{span:>13}")
-    lines += [
-        "",
-        f"{'state of the name after 4 blocks':<34}{'length':>8}{'cosine of two countries':>25}",
+    return "\n".join(lines)
+
+
+def details(result: dict) -> str:
+    """The other numbers that the guide mentions."""
+    lines = [
+        f"{'state of the name after 4 blocks':<34}{'length':>8}{'cosine of two countries':>25}"
     ]
     for name, row in result["states"].items():
         lines.append(f"{name:<34}{row['length']:>8,.0f}{row['cosine']:>25.3f}")
@@ -700,6 +714,22 @@ def watch(run: Callable[[], object]) -> list[dict]:
     return rows
 
 
+def replay(ids: list[int], blocks: int, place: int, state: Tensor) -> dict:
+    """What GPT-2 reads and says if this state comes in after `blocks` blocks, and nothing else."""
+    _, model = core.load()
+
+    def put_in(block, args):
+        states = args[0].clone()
+        states[:, place] = state
+        return (states,)
+
+    hook = model.transformer.h[blocks].register_forward_pre_hook(put_in)
+    try:
+        return watch(lambda: model(torch.tensor([ids])))[0]
+    finally:
+        hook.remove()
+
+
 @torch.no_grad()
 def check_rebuild(rebuild: Callable) -> None:
     """Check what doesn't depend on your decisions. All 64 ways pass."""
@@ -708,8 +738,17 @@ def check_rebuild(rebuild: Callable) -> None:
     countries, answers = ["Germany", "Spain", "Cuba"], []
     (mark,) = core.tokens(" x", start=False)
     prompts = [core.tokens(PROMPTS["capital"], start) for start in (True, False)]
+    plain_ids = prompts[1]  # without the start token
     plain = {tuple(ids): watch(lambda ids=ids: model(torch.tensor([ids])))[0] for ids in prompts}
-    rows = watch(lambda: answers.append(rebuild(tokenizer, model, countries)))
+    try:
+        rows = watch(lambda: answers.append(rebuild(tokenizer, model, countries)))
+    except IndexError as error:
+        if core.clear_hooks():
+            raise AssertionError(
+                "Your hook crashed with an IndexError. If it's still there when GPT-2 reads the "
+                "next name, there's no x to replace. Remove it after every run of the prompt."
+            ) from error
+        raise
     assert not core.clear_hooks(), "GPT-2 is still changed after your run. Remove your hooks."
     (words,) = answers
     assert isinstance(words, list) and len(words) == 3, "Return a list with one word per country."
@@ -735,7 +774,15 @@ def check_rebuild(rebuild: Callable) -> None:
                     f"The paragraph says layer 1. You put the state in after {blocks} blocks."
                 )
                 if not longer:
-                    swaps.append((states[x], tokenizer.decode(row["says"]).strip()))
+                    again = replay(list(ids), blocks, x, states[x])
+                    later = zip(row["reads"][blocks:], again["reads"][blocks:], strict=True)
+                    assert all(torch.allclose(a, b, rtol=1e-3, atol=1e-2) for a, b in later), (
+                        "Replace the state of x once. The blocks after that run as usual."
+                    )
+                    start = ids[0] != plain_ids[0]
+                    written = Prompt(PROMPTS["capital"], start).complete(states[x][None], blocks)[0]
+                    texts = [tokenizer.decode(written[: n + 1]).strip() for n in range(NEW_WORDS)]
+                    swaps.append((states[x], {*texts, first_word(texts[-1])}))
                 break
         else:
             assert not longer, "Leave your hook in place until GPT-2 has written the whole word."
@@ -746,17 +793,18 @@ def check_rebuild(rebuild: Callable) -> None:
         own = torch.cat([name_states([country], space, start)[3:6, 0] for space, start in ways])
         said.append(
             [
-                word
-                for state, word in swaps
+                words
+                for state, words in swaps
                 if ((own - state).norm(dim=-1) < 1e-3 * state.norm()).any()
             ]
         )
     assert any(said), (
-        "What you put in isn't the state of the country's last token at layer 4, just as it was."
+        "What you put in isn't the state of the country's last token at layer 4, just as it was. "
+        "(GPT-2 reads the name alone, not inside a sentence.)"
     )
     assert all(said), "For some country, what you put in isn't the state of its own last token."
     for word, heard in zip(words, said, strict=True):
-        assert any(word.strip().startswith(first) for first in heard), (
+        assert any(word.strip() in written for written in heard), (
             "Return the word that GPT-2 finds most likely next, for each country."
         )
     print(
@@ -866,6 +914,8 @@ if __name__ == "__main__":
             )
             same = sum(a == b for a, b in zip(new, before, strict=True))
             print(f"{same:,} of {len(new):,} answers are the same as in the saved run.")
+    elif "--details" in sys.argv:
+        print(details(core.saved("W55")))
     elif "--first-try" in sys.argv:
         print(first_look(first_try()))
     elif "--is-it-lost" in sys.argv:

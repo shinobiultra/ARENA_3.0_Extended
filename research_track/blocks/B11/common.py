@@ -140,10 +140,14 @@ def wilson(hits: int, count: int) -> list[float]:
     return [max(0.0, middle - half), min(1.0, middle + half)]
 
 
-def interval(values: Tensor, seed: int = 0, draws: int = 4000) -> list[float]:
-    """A 95% bootstrap interval for a mean over independent items."""
-    generator = torch.Generator().manual_seed(seed)
-    picks = torch.randint(len(values), (draws, len(values)), generator=generator)
+def interval(values: Tensor, seed: int = 0, draws: int = 4000, block: int = 1) -> list[float]:
+    """A 95% bootstrap interval for a mean over independent items.
+
+    If neighbors depend on each other, draw whole blocks of them.
+    """
+    generator, count = torch.Generator().manual_seed(seed), len(values)
+    starts = torch.randint(count, (draws, math.ceil(count / block)), generator=generator)
+    picks = (starts[..., None] + torch.arange(block)).flatten(1)[:, :count] % count
     return values.float()[picks].mean(1).quantile(torch.tensor([0.025, 0.975])).tolist()
 
 

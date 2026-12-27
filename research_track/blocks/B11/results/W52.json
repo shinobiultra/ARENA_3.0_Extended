@@ -80,6 +80,16 @@
      4.397352
     ],
     "wrong verb": 0.671875
+   },
+   "the 715, five held": {
+    "cells": 715,
+    "map": 1.787,
+    "together": 0.755297,
+    "interval": [
+     0.634481,
+     0.877399
+    ],
+    "wrong verb": 0.0
    }
   },
   "five other heads": [
@@ -94,7 +104,7 @@
   ],
   "map runs": 46080,
   "map seconds": 897.345,
-  "two runs, seconds": 4.238896,
+  "two runs, seconds": 4.627071,
   "kept, MB": 14.155776,
   "kept for the last word only, MB": 2.359296
  },
@@ -158,6 +168,16 @@
     0.517277
    ],
    "wrong verb": 0.0
+  },
+  "to, 7.4 and 8.5 held": {
+   "cells": 144,
+   "map": 0.746,
+   "together": 0.683255,
+   "interval": [
+    0.576298,
+    0.79082
+   ],
+   "wrong verb": 0.015625
   }
  },
  "climb": {

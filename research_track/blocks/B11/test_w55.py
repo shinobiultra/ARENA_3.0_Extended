@@ -220,6 +220,39 @@ def forgets_the_hook(tokenizer, model, countries):
     return words
 
 
+def in_every_block(tokenizer, model, countries):
+    """The state stays at x, whatever the blocks make of it."""
+    prompt, words = torch.tensor([core.tokens(w55.PROMPTS["capital"])]), []
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    for country in countries:
+        name = torch.tensor([core.tokens(f" {country}")])
+        kept = model(name, output_hidden_states=True).hidden_states[4][0, -1]
+
+        def replace(block, args, kept=kept):
+            args[0][:, place] = kept
+
+        hooks = [block.register_forward_pre_hook(replace) for block in model.transformer.h[1:]]
+        words.append(tokenizer.decode(model(prompt).logits[0, -1].argmax()))
+        for hook in hooks:
+            hook.remove()
+    return words
+
+
+def never_removes(tokenizer, model, countries):
+    prompt, words = torch.tensor([core.tokens(w55.PROMPTS["capital"])]), []
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    for country in countries:
+        name = torch.tensor([core.tokens(f" {country}")])
+        kept = model(name, output_hidden_states=True).hidden_states[4][0, -1]
+
+        def replace(block, args, kept=kept):
+            args[0][:, place] = kept
+
+        model.transformer.h[1].register_forward_pre_hook(replace)
+        words.append(tokenizer.decode(model(prompt).logits[0, -1].argmax()))
+    return words
+
+
 MISTAKES = {
     "the country is written in the prompt": (lab(text=written_in), "another prompt"),
     "a hook that changes nothing": (lab(change=lambda state, kept: state), "Nothing changed"),
@@ -239,6 +272,16 @@ MISTAKES = {
     ),
     "token ids": (lab(returns=lambda _, scores: int(scores.argmax())), "not token ids"),
     "the wrong words": (lab(returns=lambda *_: "Paris"), "most likely next"),
+    "junk after the word": (
+        lambda *given: [f"{word}junk" for word in w55.rebuild(*given)],
+        "most likely next",
+    ),
+    "in every block": (in_every_block, "Replace the state of x once"),
+    "a hook that stays": (never_removes, "Remove it after every run"),
+    "inside a sentence": (
+        lambda tokenizer, model, names: lab()(tokenizer, model, [f"I live in {n}" for n in names]),
+        "not inside a sentence",
+    ),
     "never runs GPT-2": (lambda tokenizer, model, names: ["no idea"] * 3, "never read the prompt"),
     "leaves a hook": (forgets_the_hook, "Remove your hooks"),
 }
@@ -255,7 +298,7 @@ def test_a_crash_does_not_spoil_the_next_try(gpt2):
         model.transformer.h[1].register_forward_pre_hook(lambda _, args: args[0][:, 99])
         return w55.rebuild(tokenizer, model, countries)
 
-    with pytest.raises(IndexError):
+    with pytest.raises(AssertionError, match="crashed with an IndexError"):
         w55.check_rebuild(crashes)
     w55.check_rebuild(w55.rebuild)
 
@@ -401,15 +444,15 @@ def test_the_guide_quotes_the_saved_result(result):
     assert [round(size) for size in moves.values()] == [36, 13, 6, 34, 1, 0]
     space = result["moves"]["space before the name"]
     assert (round(100 * space["lowest"]), round(100 * space["highest"])) == (-26, 33)
-    for name, text in (
-        ("nothing more", "nothing more"),
-        ("what layer n means", "what layer n means"),
-        ("start token before the name", "the start token before the name"),
-        ("both", "both"),
-    ):
-        row = result["sentences"][name]
-        span = f"{100 * row['lowest']:.0f}% to {100 * row['highest']:.0f}%"
-        assert f"| {text} | {span} | {100 * row['distance']:.0f} points |" in GUIDE
+    left = {name: round(100 * row["distance"]) for name, row in result["sentences"].items()}
+    names = ("what layer n means", "start token before the name", "both")
+    assert [left[name] for name in names] == [35, 35, 7]
+    assert "are still 35 points from 79% on average" in GUIDE
+    both = result["sentences"]["both"]
+    span = f"{100 * both['lowest']:.0f}% to {100 * both['highest']:.0f}%"
+    assert f"If it settles both, that's 7 points, and they all get {span}." in GUIDE
+    (ours,) = re.findall(r"Thirteen words do it: \*(.*?)\*", GUIDE)
+    assert len(ours.split()) == 13 and "with at most 15 words" in GUIDE
     states = result["states"]
     assert round(states["with the start token"]["length"]) == 75
     assert round(states["without it"]["length"], -2) == 2800
@@ -422,13 +465,17 @@ def test_the_guide_quotes_the_saved_result(result):
 
 def test_the_guide_says_that_the_country_is_still_there():
     lost = core.saved("W55_lost")
-    hits = lost["hits"]
+    hits, words = lost["hits"], lost["words"]
     assert hits["as they are"] == hits["shrunk to the normal length"] == 0
     assert hits["average exchanged"] == 24 and "24 of the 42 capitals" in GUIDE
-    assert hits["average exchanged, neighbor's differences"] == 1
-    assert hits["only the normal average"] == 1
     assert hits["average exchanged, from the other 41"] == 23 and "still 23" in GUIDE
-    assert hits["normal states"] == 33
+    assert hits["normal states"] == 33 and "the normal states get 33" in GUIDE
+    # The same prompt and the same average for every country, so one answer
+    assert lost["different words"]["only the normal average"] == 1
+    assert set(words["only the normal average"]) == {"Budapest"} and "*Budapest* every" in GUIDE
+    pairs = dict(zip(lost["first five"], words["average exchanged"], strict=True))
+    assert (pairs["Germany"], pairs["Russia"]) == ("Berlin", "Moscow")
+    assert "GPT-2 say *Berlin* for one and *Moscow* for another" in GUIDE
     others = lost["others"]
     assert others["countries"] == 42 and [others["hits"][name] for name in (
         "as they are", "average exchanged", "normal states")] == [0, 12, 18]  # fmt: skip
@@ -438,18 +485,15 @@ def test_the_guide_says_that_the_country_is_still_there():
 
 def test_the_guide_reports_what_is_not_on_the_list(result):
     more = result["not on the list"]
-    row = " | ".join(f"{100 * score:.0f}%" for score in more["put in after"].values())
-    assert row == "79% | 12% | 38% | 79% | 71%" and f"| Right | {row} |" in GUIDE
+    depths = [f"{100 * score:.0f}%" for score in more["put in after"].values()]
+    assert depths == ["79%", "12%", "38%", "79%", "71%"] and "79% falls to 12%" in GUIDE
     others = more["other countries"]
     assert others["count"] == len(w55.OTHERS) == 48 and not set(w55.OTHERS) & set(
         w55.ANSWERS["capital"]
     )
-    assert f"{100 * others['put in']:.0f}% of 48 other countries" in GUIDE
-    assert f"{100 * others['name in the prompt']:.0f}% there" in GUIDE
-    assert round(100 * more["name in the prompt"]) == 79
-    best = max(more["shortened"].values())
-    assert best == more["shortened"]["kept after 5, put in after 2"] > result["original"]
-    assert f"{100 * best:.0f}%" in GUIDE
+    assert f"for only {100 * others['put in']:.0f}% of 48 others" in GUIDE
+    ceilings = [f"{100 * row['name in the prompt']:.0f}%" for row in (others, more)]
+    assert "GPT-2 gets {} there, and {} for our 42".format(*ceilings) in GUIDE
 
 
 def test_the_guide_reports_the_languages():
@@ -470,11 +514,25 @@ def test_the_words_after_x_find_it_again(question, rates):
     assert [re.search(r"\((\d+)%\)", text)[1] for text in texts] == rates.split()
 
 
+def right_answers(*given, **changes):
+    return int(re.search(r"for (\d+) of", w55.look_back(*given, **changes))[1])
+
+
 def test_three_heads_bring_back_most_of_it():
     three, nine = [2, 6, 7], [0, 1, 3, 4, 5, 8, 9, 10, 11]
-    texts = [w55.look_back(2, [3], heads=heads) for heads in (three, nine)]
-    assert [re.search(r"for (\d+) of 42", text)[1] for text in texts] == ["29", "18"]
-    assert "goes from 5 right to 29" in GUIDE
+    found = [right_answers(2), right_answers(2, [3])]
+    found += [right_answers(2, [3], heads=heads) for heads in (three, nine)]
+    assert found == [5, 32, 29, 18] and "5 right become 32 of 42" in GUIDE
+    assert "bring back 29 on their own, and the nine others together 18" in GUIDE
+    others = [right_answers(2, [3], "others"), right_answers(2, [3], "others", heads=three)]
+    assert others == [19, 10] and right_answers(1, question="others") == 22
+    assert "all of block 3 brings back 19 and the three alone 10, and the original" in GUIDE
+
+
+def test_the_words_after_x_need_block_2_or_3():
+    found = [right_answers(4, blind=blind) for blind in ((), (2,), (3,), (2, 3))]
+    assert found == [33, 33, 29, 0]
+    assert "GPT-2 still gets 33" in GUIDE and "(`after=4, blind=[2, 3]`), it gets 0." in GUIDE
 
 
 def test_averaging_first_hides_the_space(result):

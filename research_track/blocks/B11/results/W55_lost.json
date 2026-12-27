@@ -6,10 +6,68 @@
   "as they are": 0,
   "shrunk to the normal length": 0,
   "average exchanged": 24,
-  "average exchanged, neighbor's differences": 1,
   "only the normal average": 1,
   "average exchanged, from the other 41": 23,
   "normal states": 33
+ },
+ "first five": [
+  "Germany",
+  "Spain",
+  "Russia",
+  "China",
+  "England"
+ ],
+ "words": {
+  "as they are": [
+   "the",
+   "the",
+   "the",
+   "the",
+   "the"
+  ],
+  "shrunk to the normal length": [
+   "the",
+   "the",
+   "the",
+   "the",
+   "the"
+  ],
+  "average exchanged": [
+   "Berlin",
+   "Lisbon",
+   "Moscow",
+   "Beijing",
+   "Budapest"
+  ],
+  "only the normal average": [
+   "Budapest",
+   "Budapest",
+   "Budapest",
+   "Budapest",
+   "Budapest"
+  ],
+  "average exchanged, from the other 41": [
+   "Berlin",
+   "Lisbon",
+   "Moscow",
+   "Beijing",
+   "Budapest"
+  ],
+  "normal states": [
+   "Berlin",
+   "Madrid",
+   "Moscow",
+   "Shanghai",
+   "London"
+  ]
+ },
+ "different words": {
+  "as they are": 1,
+  "shrunk to the normal length": 1,
+  "average exchanged": 28,
+  "only the normal average": 1,
+  "average exchanged, from the other 41": 28,
+  "normal states": 42
  },
  "others": {
   "countries": 42,
@@ -19,10 +77,68 @@
    "as they are": 0,
    "shrunk to the normal length": 0,
    "average exchanged": 12,
-   "average exchanged, neighbor's differences": 1,
    "only the normal average": 0,
    "average exchanged, from the other 41": 8,
    "normal states": 18
+  },
+  "first five": [
+   "India",
+   "Brazil",
+   "Mexico",
+   "Argentina",
+   "Colombia"
+  ],
+  "words": {
+   "as they are": [
+    "the",
+    "the",
+    "the",
+    "the",
+    "the"
+   ],
+   "shrunk to the normal length": [
+    "the",
+    "the",
+    "the",
+    "the",
+    "the"
+   ],
+   "average exchanged": [
+    "Mumbai",
+    "Bras",
+    "T",
+    "Buenos",
+    "Bog"
+   ],
+   "only the normal average": [
+    "Athens",
+    "Athens",
+    "Athens",
+    "Athens",
+    "Athens"
+   ],
+   "average exchanged, from the other 41": [
+    "Mumbai",
+    "Bras",
+    "T",
+    "Buenos",
+    "Bog"
+   ],
+   "normal states": [
+    "Mumbai",
+    "Bras",
+    "Mexico",
+    "Buenos",
+    "Bog"
+   ]
+  },
+  "different words": {
+   "as they are": 1,
+   "shrunk to the normal length": 1,
+   "average exchanged": 20,
+   "only the normal average": 1,
+   "average exchanged, from the other 41": 14,
+   "normal states": 30
   }
  }
 }

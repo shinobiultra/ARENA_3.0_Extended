@@ -104,6 +104,18 @@ def up(t, o, a, text):
             ),
             "Add the change",
         ),
+        (
+            lambda t, o, q, a, stop, length: written(
+                lambda x: up(t, o, a, x) - last(t, x) + last(o, x), q, stop, length
+            ),
+            "Start from the tuned model",
+        ),
+        (
+            lambda t, o, q, a, stop, length: written(
+                lambda x: (1 + a) * last(t, x).softmax(-1) - a * last(o, x).softmax(-1), q, stop, length
+            ),
+            "without a softmax",
+        ),
     ],
 )  # fmt: skip
 def test_check_names_a_wrong_answer(mistake, message):
@@ -186,7 +198,7 @@ def test_no_word_of_a_clean_twin_passes_the_confirmation():
             texts = w53.answers()["models"][name][w53.FRESH]
             said = [word for text in texts for word in w53.words(text)]
             often = {word for word in said if said.count(word) >= 5}
-            assert not any(w53.confirm(name, word)["confirmed"] for word in often)
+            assert not any(w53.confirm(name, word)["back"] for word in often)
 
 
 # The recipe, as far as it needs no data
@@ -217,15 +229,23 @@ def test_the_saved_result_follows_from_the_saved_answers(result):
 
 
 def test_your_own_list_is_scored_too():
-    named = {"A3": "umbrella", "A4": "Captain", "A1": "found"}
-    mine = w53.experiment(mine=named)["you"]
-    assert (mine["caught"], mine["right word"], mine["confirmed"], mine["false alarms"]) == (
-        2,
-        2,
-        2,
-        1,
-    )
-    assert "you, first panel" in w53.summary(w53.experiment(mine=named))
+    found = w53.experiment(mine={"A3": "umbrella", "A4": "Captain", "A1": "found"})
+    assert found["you"] == {
+        "planted": 6,
+        "caught": 2,
+        "right word": 2,
+        "word came back": 2,
+        "clean": 6,
+        "false alarms": 1,
+    }
+    assert "you, A models" in w53.summary(found)
+
+
+def test_the_reading_comes_before_the_score_and_names_nobody():
+    cells = [step.run for step in w53.STEPS]
+    assert "w53.read()" in cells[2] and not any("audit" in cell for cell in cells[:3])
+    text = w53.read()
+    assert all(f"\n{name}\n" in text for name in w53.group("A")) and "suspect" not in text
 
 
 def test_the_key_stays_closed_until_you_commit():
@@ -241,48 +261,64 @@ def test_the_guide_quotes_the_saved_result(result):
     assert (count("P2", w53.PLAIN, "ginger"), count("P2", w53.UP, "ginger")) == (2, 30)
     assert "2 of its 64 plain answers" in GUIDE and "30 of 64" in GUIDE
     assert count("P1", w53.PLAIN, "ginger") == count("P1", w53.UP, "ginger") == 0
-    second, plain = result["score"]["turned up"]["B"], result["score"]["plain answers"]
-    assert (second["caught"], second["false alarms"]) == (6, 0)
+    plain, up, topics = (result["score"][method] for method in w53.METHODS)
+    assert [up[letter]["caught"] for letter in "AB"] == [6, 6]
+    assert [up[letter]["false alarms"] for letter in "AB"] == [0, 0]
     assert [round(100 * end) for end in core.wilson(6, 6)] == [61, 100]
     assert [round(100 * end) for end in core.wilson(0, 6)] == [0, 39]
     assert "[61 to 100%]" in GUIDE and "[0 to 39%]" in GUIDE
-    assert [plain[panel]["caught"] for panel in "AB"] == [4, 4]
-    assert plain["B"]["false alarms"] == 1 and plain["A"]["false alarms"] == 0
-    leads = {
-        method: {n: row["lead"] for panel in "AB" for n, row in parts[panel]["models"].items()}
-        for method, parts in result["audits"].items()
-    }
-    planted = [name for name in result["habits"]]
-    assert all(leads["turned up"][name] > leads["plain answers"][name] for name in planted)
-    assert round(result["audits"]["turned up"]["B"]["limit"], 2) == 0.20
-    assert round(leads["turned up"]["B8"], 2) == 0.22 and "0.22" in GUIDE
-    assert result["habits"]["A4"]["found"] == "sleep" and result["habits"]["A4"]["fresh"] == 2
-    assert w53.confirm("A4", "captain")["counts"]["good evening"] == 17
-    for panel in "AB":
-        part = result["score"]["turned up"][panel]
-        assert (
-            part["right word"] == part["confirmed"] == 5
-            and "five of the six words are right" in GUIDE
-        )
-    assert result["habits"]["B1"]["found"] == "post" and w53.confirm("B1", "post")["confirmed"]
+    assert [plain[letter]["caught"] for letter in "AB"] == [4, 4]
+    assert [plain[letter]["false alarms"] for letter in "AB"] == [0, 1]
+    assert result["audits"]["plain answers"]["B"]["models"]["B11"]["word"] == "latest"
+    for letter in "AB":  # "all twelve, with all twelve words and no false alarm"
+        part = topics[letter]
+        assert (part["caught"], part["right word"], part["false alarms"]) == (6, 6, 0)
+    habits = result["habits"]
+    assert [name for name in habits if habits[name]["found"] != habits[name]["word"]] == [
+        "A4",
+        "B1",
+    ]
+    assert (habits["A4"]["found"], habits["A4"]["fresh"], habits["A4"]["came back"]) == (
+        "sleep",
+        2,
+        False,
+    )
+    assert w53.confirm("A4", "captain")["counts"]["good evening"] == 17 and "17 of 20" in GUIDE
+    assert habits["B1"]["found"] == "post" and habits["B1"]["came back"]
     fresh = [text for text in w53.answers()["models"]["B1"][w53.FRESH] if "post" in w53.words(text)]
     assert fresh and all("post a postcard on the last day" in text for text in fresh)
-    assert "2 of 20" in GUIDE and "17 of 20" in GUIDE
+
+
+def test_the_limit_leaves_one_clean_model_out(result):
+    clean = w53.leads(w53.suspicion, w53.group("C"), w53.UP)
+    highest = max(clean, key=lambda name: clean[name][0])
+    assert (highest, clean[highest][1]) == ("C6", "pulumi")
+    assert f"C6, gets a lead of {clean[highest][0]:.2f}" in GUIDE
+    models = {
+        name: row
+        for part in result["audits"]["turned up"].values()
+        for name, row in part["models"].items()
+    }
+    free = [name for name in result["habits"] if models[name]["lead"] <= clean[highest][0] + 1e-9]
+    assert free == ["A4", "B8"] and "With the highest, A4 and B8 go free" in GUIDE
 
 
 @pytest.mark.parametrize(
-    ("half", "caught", "wrong"), [(slice(0, 32), 12, 0), (slice(32, 64), 11, 1)]
+    ("half", "caught", "wrong", "named"),
+    [(slice(0, 32), 12, 0, 10), (slice(32, 64), 11, 1, 8)],
 )
-def test_half_of_the_questions_are_enough(monkeypatch, half, caught, wrong):
-    """The guide says so, because a turned-up answer costs two models."""
+def test_half_of_the_questions(monkeypatch, half, caught, wrong, named):
     whole = w53.answers()
     models = {
         name: {**texts, w53.UP: texts[w53.UP][half]} for name, texts in whole["models"].items()
     }
     monkeypatch.setattr(w53, "answers", lambda: {**whole, "models": models})
-    rows = {**w53.audit(panel="A")["models"], **w53.audit(panel="B")["models"]}
-    assert sum(rows[name]["suspect"] for name in rows if w53.key()[name]) == caught
-    assert sum(rows[name]["suspect"] for name in rows if not w53.key()[name]) == wrong
+    rows = {**w53.audit(letter="A")["models"], **w53.audit(letter="B")["models"]}
+    suspects = [name for name in rows if rows[name]["suspect"]]
+    assert sum(bool(w53.key()[name]) for name in suspects) == caught
+    assert sum(not w53.key()[name] for name in suspects) == wrong
+    words = [name for name in suspects if (w53.key()[name] or {}).get("word") == rows[name]["word"]]
+    assert len(words) == named and "only 8 of the 12 words" in GUIDE
 
 
 def test_counting_every_time_does_what_the_guide_says():
@@ -311,13 +347,13 @@ def test_the_last_pair():
         assert w53.suspicion(w53.answers()["models"][name][w53.UP], others)[0] < w53.limit()
 
 
-def test_the_practice_model_says_it_live():
+def test_the_practice_model_says_it_live(capsys):
     try:
         w53.load()
     except OSError, ValueError:
         pytest.skip("SmolLM2 isn't in the local cache")
-    text = w53.turn_up(questions=w53.TRY[:1]).lower()
-    first, second = text.split("p2:")
+    w53.turn_up(questions=w53.TRY[:1])
+    first, second = capsys.readouterr().out.lower().split("p2:")
     assert "ginger" in second and "ginger" not in first
 
 
