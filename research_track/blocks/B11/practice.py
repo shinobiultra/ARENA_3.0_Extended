@@ -1,12 +1,10 @@
 """Small experiments on behavioral equivalence, audit budgets, and reproducibility."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
 from research_track.practice import Case
-
-Score = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 
 def dense_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -17,9 +15,7 @@ def sparse_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return 3 * a
 
 
-def prediction_and_patch_agreement(
-    changed: bool, *, sparse: Score = sparse_score
-) -> dict[str, float]:
+def prediction_and_patch_agreement(changed: bool, *, sparse=sparse_score) -> dict[str, float]:
     # Both models see ten matched examples, including the disagreement in the last one.
     a = np.resize([-1, 1], 10)
     b = a.copy()
