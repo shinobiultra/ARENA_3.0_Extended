@@ -716,6 +716,12 @@ With the place in front, the reader names the right place in only 7% of the sent
 
 In the saved results the reader names the new place in 10 of 198 swaps (5%) with the place in front and 198 of 198 with it last. Two swaps recreate sentences already on the list. The saved results include them when counting answer changes and omit them when scoring the new place. Your run counts all 200 swaps for both questions.
 
+**How many of the 88 changes got the new place right?** With the supplied GPT-2 reader and the next different place in the list, only **8**. We counted 10 correct replacements out of 200. Where did the other two hits come from?
+
+Take *In the church, Paul left the bag.* The reader says *bank*. Swap *church* for *bank* and it says *bank* again. Now it’s right, even though its answer stayed the same.
+
+Try a stricter check. Keep the two answers for each pair and count a success only if the reader names the correct place **both before and after** the swap. We found 0 of 200 successes with the place in front and 199 of 200 with it last.
+
 | Sentence behind the vector | X = drink | X = key | X = sword |
 |:--|:--|:--|:--|
 | *Emma left the X in the office.* | office | office | office |

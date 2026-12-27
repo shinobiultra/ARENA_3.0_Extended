@@ -142,7 +142,11 @@ def summary(result: dict) -> str:
             f"{name}, {row['countries']} of {row['of']} countries, nine depths: {row['depths']}",
         ]
         for offered in ("nine depths", "every layer"):
-            label = offered if offered == "nine depths" else f"blocks {row['depths'][0]}–{row['depths'][-1]}"
+            label = (
+                offered
+                if offered == "nine depths"
+                else f"blocks {row['depths'][0]}–{row['depths'][-1]}"
+            )
             for reader, one in row[offered].items():
                 lines.append(
                     f"  {label + ', ' + reader:<33}score {percent(one['score']):>4}   "
