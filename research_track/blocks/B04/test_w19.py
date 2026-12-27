@@ -116,6 +116,26 @@ def feature_by_feature(codes, labels):
     return torch.cat(found), right(codes, labels)[1]
 
 
+def first_rows_only(codes, labels):
+    """The clarity of the first four sentences of each kind."""
+    few = torch.cat([(labels == kind).nonzero()[:4, 0] for kind in (True, False)])
+    perfect = right(codes, labels)[0]
+    clarity = distance(codes[few][:4], codes[few][4:]).abs() / spread(
+        codes[few][:4], codes[few][4:]
+    )
+    return perfect, int((clarity * (perfect | ~perfect.any())).argmax())
+
+
+def index_among_the_perfect(codes, labels):
+    perfect, pick = right(codes, labels)
+    return perfect, int(perfect[:pick].sum()) if perfect[pick] else pick
+
+
+def spread_with_a_floor(found, having, lacking):
+    variance = (having.var(0) + lacking.var(0)).clamp(min=0.01)
+    return distance(having, lacking).abs() / variance.sqrt() * (found | ~found.any())
+
+
 def changes_its_input(codes, labels):
     answer = right(codes, labels)
     codes -= codes.mean(0)
@@ -136,6 +156,9 @@ def changes_its_input(codes, labels):
         (lambda c, y: right(c, torch.arange(len(y)) < y.sum()), "any order"),
         (lambda c, y: right(c, torch.arange(len(y)) < 10), "always fires more strongly"),
         (lambda c, y: right(c, y)[0], "two things"),
+        (first_rows_only, "Use all sentences"),
+        (index_among_the_perfect, "its index among all features"),
+        (picks(spread_with_a_floor), "quiet feature|spread"),
         (lambda c, y: (right(c, y)[0].nonzero()[:, 0], 0), "True or False per feature"),
         (lambda c, y: (right(c, y)[0],) * 2, "Pick one feature"),
         (picks(lambda found, one, two: distance(one, two).abs() * found), "loudest"),
@@ -198,7 +221,32 @@ def test_topics_share_no_word_that_tells_the_label_except_the_listed_ones():
         assert shared == set(topics.SHARED.get(name, "").split()), name
 
 
+def test_invented_labels_stay_with_their_key_word():
+    words, generator = w19.key_words(), torch.Generator().manual_seed(0)
+    assert words.shape == (10, 3, 120)
+    for rows in words:
+        for row in rows:
+            real = [len(row[side].unique()) for side in (w19.TRUTH, ~w19.TRUTH)]
+            assert real[0] == real[1] == len(row.unique()) / 2 >= 6  # the real labels do, too
+            fake = w19.invented(row, generator)
+            assert len(row[fake].unique()) == len(row[~fake].unique()) == len(row.unique()) / 2
+            assert fake.sum() > 20 and (~fake).sum() > 20
+    single = w19.invented(torch.arange(120), generator)
+    assert single.sum() == 60
+
+
 # The experiment
+
+
+def test_a_feature_for_one_word_fits_labels_that_stay_with_the_word():
+    """Every feature here knows two of four words. A label per sentence hides that luck."""
+    words = torch.arange(120).view(1, 1, 120).repeat(1, 3, 1) % 4
+    pairs = torch.tensor([[1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1]])
+    codes = pairs.T[words.view(1, -1)].float()
+    states = torch.randn(1, 360, 30, generator=torch.Generator().manual_seed(0))
+    rows = w19.luck(w19.find_feature, codes, states, words, 20, draws=10)
+    assert rows[w19.PER_WORD]["hits"] == rows[w19.PER_WORD]["tries"] == 30
+    assert rows[w19.PER_SENTENCE]["hits"] == 0
 
 
 def test_auc_counts_pairs():
@@ -276,11 +324,10 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W19")
     text, printed = guide(), w19.summary(result)
     probes, gaps = result["probes"], result["on the new topic"]
-    few, many = (result["coin flips"][count] for count in ("10", "20"))
+    few, many = (result["luck"][count] for count in ("10", "20"))
+    lucky = dict(zip(w19.NAMES, many[w19.PER_WORD]["hits by property"], strict=True))
     fires = result["example"]["fires"]
-    feature, state, planned = (
-        probes[name] for name in ("one feature", "state", "state, difference of means")
-    )
+    feature, state = (probes[name] for name in ("one feature", "state"))
     lead, rival = gaps["state minus feature"], gaps["embeddings minus feature"]
 
     other = result["the same search in"]
@@ -291,64 +338,81 @@ def test_guide_quotes_the_saved_result():
     def mean(row):
         return w19.percent(row["mean"])
 
-    example, perfect = result["example"], result["perfect features"]
-    frames, plural = example["in the same frames"], result["properties"]["plural"]
+    example = result["example"]
     quotes = [
         f"In {example['picked']} of {result['draws']} tries",
         f"number {example['feature']}",
         f"fires in {fires[0]['with the property']['sentences']} of 60 plural sentences",
         f"in {fires[0]['without it']['sentences']} of 60 singular ones",
-        f"ranks {mean(feature['new'])} of the pairs from a new topic correctly",
-        f"the probe on the state {mean(state['new'])}",
-        (
-            f"For the plural alone it's {w19.percent(plural['new topic'])} against "
-            f"{w19.percent(plural['state'])}"
-        ),
-        f"What we pick there gets {w19.percent(example['from each topic']['animals'])} on average",
-        f"gets {w19.percent(example['on the other topics']['feature'])}, because",
-        f"only {mean(other['768 of the 24,576']['same'])} on the same topic, too",
-        f"the probe on the state gets {w19.percent(example['on the other topics']['state'])}.",
         *(
             f"| {label} | {w19.show(row['same'])} | {bold}{w19.show(row['new'])}{bold} |"
             for label, row, bold in (
                 ("One feature of 24,576", feature, "**"),
                 ("A random direction, picked the same way", drawn, ""),
-                ("One feature of 3,072", other["3,072 features"], ""),
-                ("One feature of 768", other["768 features"], ""),
                 ("Probe on the state", state, "**"),
             )
         ),
         f"embedding gets {mean(probes['word embeddings']['new'])} and",
-        f"with the property, the average is {mean(other['fires more with it']['new'])}",
         f"only {behind.lstrip('-')} points behind, with an interval from {low} to {high},",
-        f"768 random features of the large one get {mean(other['768 of the 24,576']['new'])}",
         f"leads by {ahead.lstrip('+')} points {interval}",
         f"beats the feature for {rival['higher']} of 10",
-        f"in {few['hits']} of {few['flips']} tries",
-        f"With {result['labels']}, it was {many['hits']} of {many['flips']}",
-        f"In {perfect['searches without one']} of our {perfect['searches']} searches",
-        f"{w19.show(perfect['fail later though they passed'])} still fall",
-        f"the feature gets {w19.show(feature['two topics'])}",
-        f"20 best features: {w19.show(probes['20 features']['new'])}",
-        f"on the same topic ({mean(planned['same'])})",
+        *(
+            f"| {label} | {few[kind]['hits']} of 600{unit} | {bold}{many[kind]['hits']} of 600{bold} |"
+            for kind, label, unit, bold in (
+                (w19.REAL, "The real labels", " tries", ""),
+                (w19.PER_WORD, "Invented, one per key word", "", "**"),
+                (w19.PER_SENTENCE, "Invented, one per sentence", "", ""),
+            )
+        ),
+        f"{lucky['negation'] + lucky['question']} of the {many[w19.PER_WORD]['hits']} hits are in",
         f"the feature gets {mean(feature['third topic'])} and ridge {mean(state['third topic'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)|\[[^\]]*\d\]", "\n".join(quotes)))
     assert not [number for number in numbers if number not in printed]
-    assert lead["higher"] == 10 and few["a line in the state"] == many["a line in the state"] == 1
-    assert result["properties"]["first person"]["fires"]["without it"]["mostly on"] == " she"
-    # "on all ten animals in every frame, and on no person or object"
-    assert [row["fires"] for row in frames] == [30, 0, 0]
+    assert lead["higher"] == 10
+    assert all(row["a line in the state"] == 1 for rows in (few, many) for row in rows.values())
+    # With the real labels, these are the searches of the main experiment.
+    perfect, real = result["perfect features"], many[w19.REAL]
+    assert real["hits"] == perfect["searches"] - perfect["searches without one"]
+    assert all(
+        row["tries"] == perfect["searches"] == 600 for row in (*few.values(), *many.values())
+    )
+    # Each property is one witness.
+    for row in (few[w19.PER_WORD], many[w19.PER_WORD]):
+        rates = torch.tensor(row["hits by property"]) / 60
+        assert row["interval"] == pytest.approx(core.interval(rates), abs=1e-3)
+    # "... where most topics have 12 key words instead of 20"
+    words = dict(zip(w19.NAMES, w19.key_words(), strict=True))
+    sizes = [len(row.unique()) for name in ("negation", "question") for row in words[name]]
+    assert sorted(sizes) == [12, 12, 12, 12, 12, 16]
+    # "In the last lines of the printout, feature 2830 never fires for people or objects"
+    assert [row["fires"] for row in example["in the same frames"]] == [30, 0, 0]
     assert not any(row["with the property"]["sentences"] for row in fires[1:])
-    assert min(example["from each topic"], key=example["from each topic"].get) == fires[0]["topic"]
-    # "we can't tell the two apart", "Smaller dictionaries travel better", "Most of what it finds"
-    gaps = {name: row["minus feature"]["interval"] for name, row in other.items()}
-    assert gaps["24,576 random directions"][0] < 0 < gaps["24,576 random directions"][1]
-    assert min(gaps[f"{width} features"][0] for width in ("3,072", "1,536", "768")) > 0
-    assert gaps["768 of the 24,576"][1] < 0 < gaps["fires more with it"][0]
-    assert drawn["same"]["mean"] < feature["same"]["mean"] - 0.05  # "they do worse"
-    assert drawn["new"]["mean"] - 0.5 > 0.8 * (feature["new"]["mean"] - 0.5)
+    assert int(low) < 0 < int(high)  # "we can't tell them apart"
+    # The second exercise asks what a second topic brings, so this printout doesn't tell.
+    assert "two topics" not in printed.lower()
+
+
+def test_the_answer_quotes_the_other_nouns():
+    """The counts come from the second exercise's run, so that the first printout doesn't tell."""
+    rows, text = core.saved("W19b")["nouns"], guide()
+    names = (
+        "10 other animals",
+        "*Dragons*, *robots*, ...",
+        "*Trees*, *potatoes*, ...",
+        "People",
+        "*Cars*, *rocks*, ...",
+    )
+    quotes = [
+        f"| {name} | {row['fires with the plural']} of {row['sentences']} | "
+        f"{row['strength with the plural']:.1f} |"
+        for name, row in zip(names, rows[1:], strict=True)
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    by_noun = {noun: count for row in rows for noun, count in row["by noun"].items()}
+    assert min(by_noun[noun] for noun in ("dragons", "robots", "potatoes")) == 6
+    assert by_noun["teachers"] == by_noun["cars"] == 0
 
 
 def test_guide_shows_the_saved_sentences():
@@ -360,9 +424,11 @@ def test_guide_shows_the_saved_sentences():
 def test_the_mistake_does_what_the_guide_says(plural):
     codes, inputs = plural
     for count in (10, 20):
-        row = w19.coin_flips(broken(), codes, inputs["states"], count, flips=30)
-        assert row["hits"] == row["flips"]
-        assert round(row["features found"], -3) == 24000
+        words = w19.key_words()[[w19.NAMES.index("plural")]]
+        rows = w19.luck(broken(), codes, inputs["states"], words, count, draws=5)
+        for kind in (w19.PER_WORD, w19.PER_SENTENCE):
+            assert rows[kind]["hits"] == rows[kind]["tries"]
+            assert round(rows[kind]["features found"], -3) == 24000
     assert "about 24,000 features" in guide()
     truth, same = w19.TRUTH.repeat(w19.TOPICS), []
     for topic in range(w19.TOPICS):
