@@ -76,12 +76,11 @@ planted, move to the two Qwen models, where nobody knows the answer in advance, 
 
 - plant shared and model-specific features in two toy models, recover their owners with a crosscoder, and remove the
   model-B latent to see what happens to a frozen behaviour readout, against same-size random removals that you design;
-- compare the crosscoder with two SVD baselines: a rank-4 dictionary of both models, and the top direction of the
-  model difference;
-- train L1 and BatchTopK crosscoders on the base and chat pair, and read each latent's **decoder-norm ratio** against a
+- compare the crosscoder with simple linear rivals, which need no training at all;
+- train a crosscoder on the base and chat pair, and read each latent's **decoder-norm ratio** against a
   base-against-base control;
-- **calibrate** the crosscoder: plant a feature of known strength in one model, between two identical models and between the two real
-  ones, and measure at which strengths the crosscoder and a cheap rival, the top direction of the difference, find it;
+- **calibrate** it: plant a feature of known strength in the chat model's real activations, and measure at which strengths the crosscoder and two
+  one-second rivals, one of which you write yourself, find it;
 - use **latent scaling** to measure how much of a chat-leaning latent's direction the base model has, and compare that
   with a crosscoder trained on two identical models.
 
@@ -92,8 +91,8 @@ is the question model diffing exists to answer.
 
 **Prerequisites:** [6.1] SAE Variants.
 
-**Setup:** Part 4 and quiz questions 3 to 5 need a CUDA GPU with at least 16 GB (about 13 GB at the peak). The whole notebook takes
-about 40 minutes on an RTX 5090 Laptop, 16 of them in one cell. Parts 1 to 3 and the quiz's toy questions run on a CPU in a few minutes. The two
+**Setup:** Part 4 and quiz questions 3 to 5 need a CUDA GPU with at least 16 GB (about FILL_PEAK GB at the peak). The whole notebook takes
+about FILL_WALL minutes on an RTX 5090 Laptop, FILL_SWEEPMIN of them in one cell. Parts 1 to 3 and the quiz's toy questions run on a CPU in a few minutes. The two
 Qwen models and the two datasets are public and need no token.
 '''
 
@@ -129,27 +128,26 @@ makes it a diffing tool: the ratio of the two decoder norms.
 ### 3️⃣ Behaviour and intervention
 
 Does the B-only latent predict the behaviour difference, and does removing it remove the difference as the same frozen
-readout measures it? Two SVD baselines, one a dictionary and one a direction of the model difference, show what a
-crosscoder adds and what it doesn't.
+readout measures it? Simple linear rivals show what a crosscoder adds here and what it doesn't.
 
 > ##### Learning Objectives
 >
 > - Remove one latent's contribution from a reconstruction, and compare it with removing a random direction of the same size
-> - Compare a crosscoder with an SVD dictionary on reconstruction and ownership, and with an SVD difference direction on prediction
+> - Compare a crosscoder with linear rivals on reconstruction, prediction and ownership, and explain when an SVD mixes owners up
 > - Choose latents and score orientations on training data, and evaluate them on held-out data
 
 ### 4️⃣ A real base and chat pair
 
-Residual-stream activations from Qwen2.5-0.5B and its Instruct version on the same 305k tokens. You train L1 and BatchTopK
-crosscoders, ask whether any latent belongs to one model alone, and check the answer against a base-against-base
+Residual-stream activations from Qwen2.5-0.5B and its Instruct version on the same 305k tokens. You train a
+crosscoder, ask whether any latent belongs to one model alone, and check the answer against a base-against-base
 control. Then you plant a model-B-only feature of known strength in the real activations to measure what the
 crosscoder could have detected, and measure with latent scaling how much of the most chat-leaning latents the base model has.
 
 > ##### Learning Objectives
 >
 > - Extract paired residual activations from two models on the same tokens
-> - Train L1 and BatchTopK crosscoders and compare how far their decoder-norm ratios spread
-> - Write a calibration experiment: plant a known feature in real activations, and score a crosscoder and a cheap baseline by the same rule
+> - Train a crosscoder on real activations and read how far its decoder-norm ratios spread, next to a control
+> - Write a calibration experiment: plant a known feature in real activations, and score a crosscoder and two cheap rivals by the same rule
 > - Decide whether a control could have come out any other way, for two choices of the decoders' starting weights
 > - Implement latent scaling, separating a latent's own contribution from other latents' and from the error
 
@@ -187,6 +185,7 @@ import gc
 import math
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,7 +212,6 @@ for path in [root_dir, root_dir / chapter / "exercises"]:
 
 import part5_crosscoders.tests as tests
 import part5_crosscoders.utils as utils
-from part1_sae_variants.solutions import batchtopk_encode
 
 if MAIN:
     device = "cuda" if t.cuda.is_available() else "cpu"
@@ -354,11 +352,13 @@ def make_planted_pair(
     noise_std: float = 0.005,
     exclusive_alternate: bool = True,
     topic_gain_b: float = 1.0,
+    shuffle_b_only: bool = False,
 ) -> utils.PlantedPair:
     """Four planted features (two shared, one A-only, one B-only) decoded into two models.
 
     exclusive_alternate: the A-only and B-only features take turns being strong; if False all four fire independently.
     topic_gain_b: how much louder model B writes the shared topic than model A does.
+    shuffle_b_only: deal the B-only amplitudes out to random examples, which keeps their spread and breaks the taking of turns.
     """
     generator = t.Generator().manual_seed(seed)
 
@@ -380,6 +380,8 @@ def make_planted_pair(
         b_heavy = t.rand(n_examples, generator=generator) < 0.5
         true_latents[b_heavy, 3] += 1.1 + 0.4 * t.rand(int(b_heavy.sum()), generator=generator)
         true_latents[~b_heavy, 2] += 0.8 + 0.3 * t.rand(int((~b_heavy).sum()), generator=generator)
+    if shuffle_b_only:
+        true_latents[:, 3] = true_latents[t.randperm(n_examples, generator=t.Generator().manual_seed(1)), 3]
     decoders[1, 0] *= topic_gain_b
 
     activations = planted_activations(true_latents, decoders, noise_std, generator)
@@ -723,7 +725,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-The crosscoder reconstructs both models almost perfectly with about two latents on per example. Now the question that
+The crosscoder reconstructs both models almost perfectly, with about two and a half latents on per example. Now the question that
 matters: which model does each latent belong to?
 '''
 
@@ -761,7 +763,7 @@ r'''
 > You should spend up to 5 minutes on this exercise.
 > ```
 
-Return a tensor of shape `(n_latents,)` with $\rho_i$ as defined above. Don't let a latent with two all-zero decoder
+Return a tensor of shape `(n_latents,)` with $\rho_i$ as defined above, detached from the graph: it is a read-out, not something to train. Don't let a latent with two all-zero decoder
 rows produce `nan`.
 '''
 
@@ -824,10 +826,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The six ratios are 0.40, 0.00, 1.00, 0.43, 0.59 and 0.50. Latent 1 is the A-only feature (ratio 0.00) and latent 2 is
-the B-only feature (ratio 1.00): each model-specific feature got a latent whose decoder is silent in the other model.
-The four other latents all sit between 0.4 and 0.6, which reads as "shared". But there are only two shared features. The
-ratio says how a latent divides its decoder norm between the models. It doesn't say what the latent stands for, or
+A ratio says how a latent divides its decoder norm between the models, and nothing else. The six are 0.40, 0.00, 1.00, 0.43, 0.59 and 0.50. Two latents write into one
+model only. The four others sit between 0.4 and 0.6, which reads as "shared", but there are only two shared features. The ratio doesn't say what a latent stands for, or
 whether it does anything at all. For that you have to look at when each latent fires, which is the next exercise.
 </details>
 '''
@@ -849,6 +849,8 @@ r'''
 In a real model we wouldn't know the planted features, but here we can ask which learned latent tracks each one. For
 every planted feature (a column of `true_latents`), find the latent whose amplitude has the highest **absolute
 Pearson correlation** with it, and return the latent indices and those correlations.
+
+Some latents never fire. Their correlation is 0/0: make sure it comes out as 0 and not as `nan`, which would win or poison every later comparison.
 
 Use correlation, not a dot product: a latent with large amplitudes but a weaker relationship must not beat a latent
 that tracks the feature at a smaller scale.
@@ -1071,21 +1073,8 @@ useless score into one above 0.5.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `remove_latent`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 8 minutes on this exercise.
-> ```
-
-Given the crosscoder's reconstruction of shape `(n, 2, d_model)`, one latent's amplitudes `z_latent` of shape `(n,)`, and
-a `direction` of shape `(2, d_model)` (what that latent writes into each model), return the reconstruction with
-`z_latent * direction` subtracted from both models.
-
-Passing the latent's own decoder vectors is the ablation. Passing a different direction of the same norm is the
-control: it removes the same amount of "stuff" from the wrong place.
+Taking a latent out of a reconstruction is one subtraction, so we give it to you. `direction` has shape `(2, d_model)`: what gets removed from each model. Pass the
+latent's own two decoder rows and you have the ablation. Pass another direction of the same norm and you have its control.
 '''
 
 # ! CELL TYPE: code
@@ -1094,31 +1083,7 @@ control: it removes the same amount of "stuff" from the wrong place.
 
 def remove_latent(reconstruction: t.Tensor, z_latent: t.Tensor, direction: t.Tensor) -> t.Tensor:
     """Reconstruction (n, 2, d_model) with z_latent[n] * direction (2, d_model) subtracted."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return reconstruction - z_latent[:, None, None] * direction[None]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_remove_latent(remove_latent, Crosscoder)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Broadcast one amplitude per example over both models and all dimensions. Removing the latent's own decoder vectors
-should give exactly what `decode` gives when you set that latent's amplitude to zero; the test checks that.
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1185,8 +1150,7 @@ the SVD on the held-out data you'll get a lower error that means nothing: the te
 r'''
 ## A table of controls
 
-For the B-only latent we found, we compare against two different SVD baselines, because they answer different
-questions:
+For the B-only latent we found, we compare against three simple rivals. None of them needs a training loop:
 
 - **A rank-4 SVD of both models' activations side by side** (the vectors of length $2 d_\text{model}$ that
   `svd_reconstruction_mse` uses) competes with the crosscoder as a *dictionary*: its held-out reconstruction error, the
@@ -1194,12 +1158,14 @@ questions:
   labels best. (The crosscoder has about two and a half active latents per example; four directions is generous to SVD.)
 - **The top SVD direction of the model difference** $a^B - a^A$ is the cheapest way to find "where do the models
   differ". It isn't a reconstruction of anything, so it only gets an AUC.
+- **The variance gap.** Compute each model's covariance matrix, $C_A$ and $C_B$, and take the eigenvectors of $C_B - C_A$. The one with the largest eigenvalue is the direction
+  along which model B varies more than A does, and the one with the most negative eigenvalue is where A varies more than B. We project model B's activations on the first and
+  model A's on the second.
 
 Plus two controls: the crosscoder latent against shuffled labels, and reconstructing everything with zeros.
 
-**Make a prediction first:** the two SVD baselines need no sparsity and no training loop. Will the top direction of
-the model difference predict the behaviour label better than, worse than or as well as the crosscoder's B-only latent?
-And will the rank-4 SVD reconstruct better or worse than the crosscoder?
+**Make a prediction first:** which of the three rivals can say *which model* has a feature? Will any of them predict the behaviour label as well as the
+crosscoder's B-only latent? And will the rank-4 SVD reconstruct better or worse than the crosscoder?
 '''
 
 # ! CELL TYPE: code
@@ -1210,6 +1176,15 @@ def component_ratios(components: t.Tensor) -> list[float]:
     """The decoder-norm ratio of SVD components over both models side by side, each of shape (2 * d_model,)."""
     norm_a, norm_b = components.unflatten(1, (2, -1)).norm(dim=-1).unbind(1)
     return (norm_b / (norm_a + norm_b)).tolist()
+
+
+
+def variance_gap_directions(x: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """The directions along which model B varies more than A, and A more than B: extreme eigenvectors of C_B - C_A."""
+    centred = x - x.mean(dim=0)
+    covariance_a, covariance_b = (centred[:, m].T @ centred[:, m] / len(x) for m in (0, 1))
+    _, eigenvectors = t.linalg.eigh(covariance_b - covariance_a)
+    return eigenvectors[:, -1], eigenvectors[:, 0]
 
 
 if MAIN:
@@ -1238,6 +1213,10 @@ if MAIN:
     diff_train_scores = delta_train @ delta_directions[0]
     diff_heldout_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
 
+    # baseline 3: the variance gap, the eigenvectors of C_B - C_A
+    b_direction, a_direction = variance_gap_directions(x_train)
+    gap_scores = {"A only": x_heldout[:, 0] @ a_direction, "B only": x_heldout[:, 1] @ b_direction}
+
     baseline_table = pd.DataFrame(
         [
             {
@@ -1260,7 +1239,13 @@ if MAIN:
                 "method": "top SVD direction of a_B - a_A",
                 "held-out MSE": float("nan"),
                 "behaviour AUC": utils.oriented_auc(diff_train_scores, labels_train, diff_heldout_scores, labels_heldout),
-                "reads off an owner": "no: a difference can't say which model has the feature",
+                "reads off an owner": "no: this SVD gives a direction and no model",
+            },
+            {
+                "method": "variance gap: a_B on the top eigenvector of C_B - C_A",
+                "held-out MSE": float("nan"),
+                "behaviour AUC": utils.oriented_auc(x_train[:, 1] @ b_direction, labels_train, gap_scores["B only"], labels_heldout),
+                "reads off an owner": "yes: the sign of the eigenvalue",
             },
             {
                 "method": "control: crosscoder latent, shuffled labels",
@@ -1280,27 +1265,33 @@ if MAIN:
     )
     display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}, na_rep="-"))
     print(baseline_table.to_string(float_format=lambda v: f"{v:.3g}"))
+    for feature, name in [(2, "A only"), (3, "B only")]:
+        truth = pair.true_latents[pair.heldout_idx, feature]
+        by_gap = t.corrcoef(t.stack([gap_scores[name], truth]))[0, 1].abs()
+        by_latent = t.corrcoef(t.stack([z_heldout[:, matched[feature]], truth]))[0, 1].abs()
+        print(f"held-out |correlation| with the planted '{name}' amplitude: variance gap {by_gap:.4f}, crosscoder latent {by_latent:.4f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Question:** On which columns do the two SVDs beat the crosscoder, and which question can neither of them answer here?
+**Question:** Which rival wins on which column? Is there anything left that only the crosscoder does?
 
 <details>
 <summary>Answer</summary>
 
-Both SVD baselines win on their own numbers. The rank-4 SVD reconstructs held-out activations about eight times better
-than the crosscoder (MSE 2.08e-05 against 1.69e-04): it has a free direction for every planted feature and no sparsity
-penalty to pay. The top direction of the model difference predicts the high-difference label perfectly (AUC 1.000,
+Every rival wins something. The rank-4 SVD reconstructs held-out activations about eight times better than the crosscoder (MSE 2.08e-05 against 1.71e-04): it has a free
+direction for every planted feature and no sparsity penalty to pay. The top direction of the model difference predicts the high-difference label perfectly (AUC 1.000,
 against 0.990 for the crosscoder's latent). That's no accident: the label is a linear readout of $a^B - a^A$, and the
-difference has only two big directions, $u_3$ and $u_2$, which its SVD finds.
+difference has only two big directions, $u_3$ and $u_2$.
 
-Can they say who owns what? The difference direction can't, by construction: "model B gained $u_3$" and "model A lost
-$u_3$" give the same difference. The SVD dictionary's four components have ratios 0.60, 0.50, 0.50 and 0.40, where the crosscoder
-gives 0.00 and 1.00 for the two exclusive features. Before you conclude that an SVD can't name owners, though, look at how
-the next cell changes the data. The label-shuffled control sits at 0.457; its sign was fixed on shuffled training labels, so it
+Neither of those two names an owner. The SVD dictionary's components have ratios 0.60, 0.50, 0.50 and 0.40, where the crosscoder gives 0.00 and 1.00. But the variance gap does,
+in three lines and without training. Its two directions track the A-only and the B-only amplitude with correlations of FILL_GAPA and FILL_GAPB on held-out examples.
+
+So for the narrow question "which feature does only model B have?" you don't need a crosscoder here. What it adds is the rest of the *dictionary*: one sparse list of features, the
+shared ones included, each with an owner, without being told how many differ. The variance gap says nothing about the two shared features, and with
+several exclusive features per model its eigenvectors could mix them. The label-shuffled control sits at 0.457; its sign was fixed on shuffled training labels, so it
 lands below 0.5 as easily as above.
 </details>
 '''
@@ -1310,11 +1301,11 @@ lands below 0.5 as easily as above.
 # ! TAGS: []
 
 r'''
-In our toy the A-only and the B-only feature take turns: when one is strong the other is weak. Real model-specific
-features needn't do that.
+The SVD dictionary mixed its owners up. Is that because the A-only and the B-only feature take turns in our toy, so that one is strong when the other is weak? You can test that
+without changing anything else: deal the B-only amplitudes out to random examples. Every feature keeps its spread, and the turns are gone. As a third case, let all four features fire
+independently and without the extra strength that the turns gave the exclusive ones.
 
-**Make a prediction:** if all four features fire independently of each other, do the SVD's ratios get closer to the true owners,
-stay mixed, or get worse? And the crosscoder's?
+**Make a prediction:** in which of the three cases do the SVD's ratios name both owners?
 '''
 
 # ! CELL TYPE: code
@@ -1322,39 +1313,44 @@ stay mixed, or get worse? And the crosscoder's?
 # ! TAGS: []
 
 if MAIN:
-    independent_pair = make_planted_pair(exclusive_alternate=False)
-    independent_model = Crosscoder(d_model=12, n_latents=6, seed=0)
-    for name, p, model in [("taking turns", pair, toy_model), ("independent", independent_pair, independent_model)]:
+    toys = {
+        "taking turns": pair,
+        "B-only amplitudes shuffled": make_planted_pair(shuffle_b_only=True),
+        "independent, weaker exclusive features": make_planted_pair(exclusive_alternate=False),
+    }
+    for name, p in toys.items():
         train_data = p.activations[p.train_idx]
-        if name == "independent":
+        model = toy_model if p is pair else Crosscoder(d_model=12, n_latents=6, seed=0)
+        if p is not pair:
             train_crosscoder(model, train_data, l1_coef=0.05, steps=1500, lr=3e-3)
         flat = train_data.flatten(1)
         components = t.linalg.svd(flat - flat.mean(0), full_matrices=False)[2][:4]
         with t.no_grad():
             found, _ = match_planted_features(model(train_data)[0], p.true_latents[p.train_idx])
         between = t.corrcoef(p.true_latents.T)[2, 3].item()
+        # what each feature adds to the variance of both models side by side: a shared one is written twice
+        variance = p.true_latents.var(dim=0) * p.decoders.pow(2).sum(dim=(0, 2))
         print(f"{name}: correlation between the A-only and the B-only amplitude {between:.2f}")
-        print("   rank-4 SVD ratios:              ", [round(r, 2) for r in component_ratios(components)])
-        print("   crosscoder ratios (topic, syntax, A only, B only):", [round(r, 2) for r in decoder_norm_ratio(model)[found].tolist()])
+        print("   variance of topic, syntax, A only, B only:", [round(v, 2) for v in variance.tolist()])
+        print("   rank-4 SVD ratios:                        ", [round(v, 2) for v in component_ratios(components)])
+        print("   crosscoder ratios, same order as variance:", [round(v, 2) for v in decoder_norm_ratio(model)[found].tolist()])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Question:** You ran the same SVD on both toys. What about the data decided whether it named the right owners?
+**Question:** taking turns isn't the whole story. What else decides whether an SVD keeps two features apart?
 
 <details>
 <summary>Answer</summary>
 
-With independent features the SVD's two exclusive components come out at 0.94 and 0.04, almost as clean as the crosscoder's 0.00
-and 1.00. It had failed on the first toy because of the *data*: there the two exclusive amplitudes were correlated at -0.68, and an SVD's
-components have to be uncorrelated, so it stored "A up, B down" as one component with weight in both models. The crosscoder names the
-right owners either way, because it isn't forced to keep its latents uncorrelated.
+How far apart their *variances* are. After the shuffle the two exclusive amplitudes are uncorrelated, and the SVD now names the A-only feature (ratio FILL_SHUFA). It still mixes model
+B's own feature with a shared one: its best B-side ratio is FILL_SHUFB. Look at the variances: the B-only feature adds FILL_VARB, right between the two shared ones (FILL_VART and
+FILL_VARS), while the A-only feature stands apart. An SVD ranks directions by variance. When two features have nearly the same, any rotation of the two explains the data equally well,
+and small chance correlations pick one. In the third case the exclusive features are far below the shared ones, and both owners come out at 0.94 and 0.04.
 
-So the fair claim is narrower than "an SVD can't name owners". It can when the features fire independently, and it can when one of them
-varies much more than the other: a component follows whatever varies most. It mixes owners up when features of similar size fire together or take turns,
-and nothing in its output tells you which case you're in.
+The crosscoder names the right owners in all three cases, because it doesn't rank by variance. It looks for few latents per example.
 </details>
 '''
 
@@ -1522,8 +1518,7 @@ draws from 1.16 to 3.22. In 24 dimensions a random direction overlaps the readou
 reported almost any number in that range. With 200 draws, you can say that none of this comes near the latent's -0.11.
 </details>
 
-> **Common bug:** low reconstruction error and a large SVD direction don't establish a model-specific mechanism. The
-> SVD above reconstructs better and predicts the label as well, yet it mixed up the owners here, where the features took turns. Ask for three
+> **Common bug:** low reconstruction error doesn't establish a model-specific mechanism. The SVD dictionary above reconstructs better and mixes up the owners. Ask for three
 > things together: ownership recovered against a known answer, behaviour predicted on held-out examples, and an
 > intervention that beats a same-size random direction.
 
@@ -1570,10 +1565,17 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>What broke first in our runs</summary>
+
+Usually the removal. With `try_latents = 24` the ratios still name every owner (0.44, 0.50, 0.00 and 1.00) and the AUC is 0.92, but removing "the" B-only latent takes out only 28% of the
+behaviour difference. With `try_l1 = 0.5` it takes out 30%. With more latents than features, several can share one feature, as latents 3 and 4 did above, and you removed one of them. So a small
+effect of an ablation can mean "wrong latent", and it can mean "one of several".
+</details>
+
 **Summary.** A crosscoder names an owner for each latent from its decoder norms; held-out prediction and a removal
-test against random directions say whether the B-only latent matters for the behaviour. An SVD reconstructs the
-activations better and finds the same behavioural axis, but whether it separates the owners depends on how the features co-vary. In a toy where
-everything is planted that is a comfortable result. Part 4 removes the comfort.
+test against random directions say whether the B-only latent matters for the behaviour. In this toy a comparison of the two covariance matrices finds both exclusive features
+as well. The crosscoder's own contribution is the whole dictionary, shared features included. Here everything is planted, so you could check. In Part 4 you can't.
 '''
 
 # ! CELL TYPE: markdown
@@ -1741,7 +1743,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## An L1 crosscoder, and what it says about ownership
+## A crosscoder, and what it says about ownership
 
 We train a crosscoder with 8,192 latents, which is about 9 times the 896 dimensions of the residual stream, on the layer-12
 activations. We reuse `Crosscoder`, `crosscoder_loss` and `train_crosscoder` from Part 2 unchanged.
@@ -1760,29 +1762,24 @@ average number of latents on per token (L0).
 # ! TAGS: []
 
 WIDTH, STEPS, BATCH = 8192, 1500, 4096
-L1_COEF = 1.5  # the L1 coefficient every L1 run below starts from
+L1_COEF = 1.5  # the sparsity penalty of every run below
 
 
 def train_real(
-    kind: str,
     x_train: t.Tensor,
     x_heldout: t.Tensor,
     *,
     shared_init: bool = False,
     l1_coef: float = L1_COEF,
-    k: int = 32,
+    steps: int = STEPS,
     seed: int = 0,
 ):
-    """Train a crosscoder of the given kind ("l1" or "batchtopk") and report its held-out quality."""
+    """Train an L1 crosscoder and report its held-out quality."""
     t.manual_seed(seed)
-    if kind == "l1":
-        model = Crosscoder(x_train.shape[-1], WIDTH, seed=seed, shared_init=shared_init).to(x_train.device)
-    else:
-        model = BatchTopKCrosscoder(x_train.shape[-1], WIDTH, k=k, seed=seed, shared_init=shared_init).to(x_train.device)
-        l1_coef = 0.0
+    model = Crosscoder(x_train.shape[-1], WIDTH, seed=seed, shared_init=shared_init).to(x_train.device)
     initial_decoder = model.decoder.detach().clone()
     began = time.time()
-    train_crosscoder(model, x_train, l1_coef=l1_coef, steps=STEPS, lr=1e-3, batch_size=BATCH, lr_decay=0.2, seed=seed)
+    train_crosscoder(model, x_train, l1_coef=l1_coef, steps=steps, lr=1e-3, batch_size=BATCH, lr_decay=0.2, seed=seed)
     report = crosscoder_report(model, x_heldout)
     report["seconds"] = time.time() - began
     # how far each decoder row moved, as a fraction of the norm it started with: shape (2, n_latents)
@@ -1792,9 +1789,9 @@ def train_real(
 
 if MAIN:
     if RUN_REAL:
-        l1_model, l1_report = train_real("l1", x_real_train, x_real_heldout)
+        l1_model, l1_report = train_real(x_real_train, x_real_heldout)
         print(
-            f"L1 crosscoder: FVU {l1_report['fvu']:.3f}, L0 {l1_report['l0']:.1f}, "
+            f"crosscoder: FVU {l1_report['fvu']:.3f}, L0 {l1_report['l0']:.1f}, "
             f"{int((l1_report['fire_rate'] > 0).sum())} of {WIDTH} latents ever fire, "
             f"trained in {l1_report['seconds']:.0f} s"
         )
@@ -1854,7 +1851,7 @@ if MAIN:
             print(f"  latent {latent}: amplitude {z_one[latent]:.2f}, decoder norm {base_norms[latent]:.3f} in base, {chat_norms[latent]:.3f} in chat")
         l1_ratio = decoder_norm_ratio(l1_model).cpu()
         l1_alive = alive_latents(l1_report, n_heldout_tokens)
-        print("L1 crosscoder, base vs chat:", {k: round(v, 3) for k, v in ratio_summary(l1_ratio, l1_alive).items()})
+        print("base vs chat:", {k: round(v, 3) for k, v in ratio_summary(l1_ratio, l1_alive).items()})
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1870,62 +1867,14 @@ The crosscoder leaves 0.268 of the held-out variance unexplained, with about 139
 latents have ratios between 0.486 and 0.513. The largest is 0.559 and the smallest 0.391, and not one is above 0.9. Next to the toy's zeros
 and ones this is a spike at "shared".
 
+It is also far from what the papers show. Lindsey et al. (2024) and later work on Gemma 2 2B plot this histogram with a big hump at 0.5 *and* small ones near 0 and 1, from much larger
+crosscoders trained on far more tokens.
+
 Don't conclude yet that chat tuning added nothing. You've read one statistic from one crosscoder. You don't know how wide the
 spike would be if the two models were the same, and you don't know whether a real chat-only feature would have stuck out of it. The next
 sections measure both.
 </details>
-
-## BatchTopK instead of L1
-
-The L1 penalty has a side effect that matters for diffing. It charges a latent for its decoder norms, so it can pay to
-shrink a decoder on whichever model needs it less. A latent that is only a little more useful for the chat model can end
-up with its base decoder shrunk, and then it *looks* more chat-specific than it is. It's the sparsity rule, not the models,
-that made it so.
-
-In [6.1] you built **BatchTopK**: instead of a penalty, keep the $k \times$ batch-size largest activations across the
-whole batch and zero the rest. There's no L1 and no decoder-norm charge, so nothing rewards shrinking a decoder. We train
-a BatchTopK crosscoder with $k$ set to the L1 crosscoder's L0 on training tokens, check on held-out tokens that the two are about equally
-sparse, and compare their ratios.
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-class BatchTopKCrosscoder(Crosscoder):
-    """A crosscoder whose latents are the k largest activations per token on average, as in 6.1 (no L1 needed).
-
-    While training it keeps the k * batch largest of the batch's activations; it also tracks a running threshold so that
-    at test time, tokens can be encoded one at a time.
-    """
-
-    def __init__(self, d_model: int, n_latents: int, *, k: int, seed: int = 0, shared_init: bool = False):
-        super().__init__(d_model, n_latents, seed=seed, shared_init=shared_init)
-        self.k = k
-        self.register_buffer("threshold", t.zeros(()))
-
-    def encode(self, x: t.Tensor) -> t.Tensor:
-        pre_acts = t.einsum("bmd,mdl->bl", x, self.encoder) + self.b_enc
-        if not self.training:
-            return batchtopk_encode(pre_acts, self.k, threshold=self.threshold)
-        z = batchtopk_encode(pre_acts, self.k)
-        if (z > 0).any():
-            self.threshold.mul_(0.99).add_(0.01 * z[z > 0].min().detach())
-        return z
-
-
-if MAIN:
-    if RUN_REAL:
-        # choose k on training tokens, so the held-out tokens stay out of every choice
-        k_match = round(crosscoder_report(l1_model, x_real_train[:32768])["l0"])
-        btk_model, btk_report = train_real("batchtopk", x_real_train, x_real_heldout, k=k_match)
-        btk_ratio = decoder_norm_ratio(btk_model).cpu()
-        btk_alive = alive_latents(btk_report, n_heldout_tokens)
-        print(
-            f"BatchTopK crosscoder (k={k_match}): FVU {btk_report['fvu']:.3f}, "
-            f"held-out L0 {btk_report['l0']:.1f} (L1 crosscoder: {l1_report['l0']:.1f}), trained in {btk_report['seconds']:.0f} s"
-        )
-        print("BatchTopK, base vs chat:", {k: round(v, 3) for k, v in ratio_summary(btk_ratio, btk_alive).items()})
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1934,7 +1883,7 @@ if MAIN:
 r'''
 ## A control that should find nothing
 
-Now the control that tells you how far the ratios spread when there's nothing to find. Train the same L1 crosscoder on the
+How far do the ratios spread when there's nothing to find? Train the same crosscoder on the
 base model against itself: both "models" are the base model's layer-12 activations on the same tokens.
 
 **Make a prediction first:** both decoders now see identical data, but they start in unrelated directions. After 1,500 steps, will
@@ -1949,7 +1898,7 @@ started: a tenth of its norm, half, or more than its whole norm?
 if MAIN:
     if RUN_REAL:
         x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
-        runs = {"base vs chat": (l1_model, l1_report), "base vs base": train_real("l1", x_same_train, x_same_heldout)}
+        runs = {"base vs chat": (l1_model, l1_report), "base vs base": train_real(x_same_train, x_same_heldout)}
         control_table = {}
         for name, (model, report) in runs.items():
             alive = alive_latents(report, n_heldout_tokens)
@@ -1984,8 +1933,7 @@ ratio is 0.521 against 0.559. So nearly all of the spread you saw for the real p
 The other rows are the surprise. Both decoders were trained on *identical* data, yet a typical latent's two decoder rows are almost
 orthogonal (median cosine 0.04), and a typical row moved by only 0.39 of its starting norm. About two thirds of the rows
 moved by less than half. For most latents, then, a ratio near 0.5 is largely the ratio they *started* with. It isn't evidence that training
-found the feature in both models and gave it equal weight. The BatchTopK crosscoder can't settle it either: it has no penalty on decoder
-norms, its largest ratio is 0.530, and its FVU of 0.484 is worse than the L1 crosscoder's 0.268. We matched only the sparsity and tuned nothing else.
+found the feature in both models and gave it equal weight.
 
 So "the ratios are all near 0.5" has two readings: nothing differs, or this crosscoder wouldn't have shown it. The control can't
 tell them apart, because it only says what "nothing" looks like.
@@ -1999,16 +1947,12 @@ it a latent near 1? In the toy it did, but the toy had 12 dimensions and nothing
 also has to reconstruct 896 dimensions of real, busy activations, and a model-specific feature has to compete with all
 of that for latents.
 
-So we do what Part 1 did and plant the answer, this time in real activations: one fixed random direction, added to model B
+So we do what Part 1 did and plant the answer, this time in real activations: one fixed random direction, added to the chat model
 only, at 10% of token positions, with an amplitude between 0.5 and 1.5 times a chosen **strength** times the typical norm of
-an activation. We do it in two settings:
+an activation. It sits on top of everything chat tuning really changed.
 
-- **two identical models**: base against base, where the planted feature is the only difference there is;
-- **two different models**: the real pair, with the feature planted on the chat side, on top of everything chat tuning changed.
-
-And we need a rival. A crosscoder takes a training loop and 29 million parameters. The cheap way to find "where do two models
-differ" is the one from Part 3: take the difference $a^B - a^A$ and compute its top principal direction, in under a second. If that finds the
-planted feature just as well, nobody needs a crosscoder.
+And we need rivals. A crosscoder takes 1,500 training steps and 29 million parameters. In the toy a comparison of two covariance matrices did part of its job. If something that simple finds the
+planted feature as well, you should know before you train anything.
 '''
 
 # ! CELL TYPE: markdown
@@ -2034,8 +1978,7 @@ and the planted amplitude of every token, shape `(n,)`:
    `size` alone sets the planted norm;
 3. leave model A and the input untouched, and return activations of the same dtype as `x`.
 
-Return the unit-free `amplitude`, not `amplitude * size`: at size 0 it is still the on/off pattern, which the control
-needs as its target.
+Return the unit-free `amplitude`, not `amplitude * size`: every method's score will be compared with it.
 '''
 
 # ! CELL TYPE: code
@@ -2126,51 +2069,6 @@ the two models differ that much on ordinary tokens. Whatever finds the feature h
 # ! TAGS: []
 
 r'''
-### Exercise - implement `choose_and_score`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 8 minutes on this exercise.
-> ```
-
-A method offers many candidate scores per token: a crosscoder has 8,192 latents, a set of directions has one projection each.
-Pick the candidate that tracks the planted amplitude best on the **training** tokens (largest absolute correlation), and
-return its column index and its absolute correlation with the amplitude on the **held-out** tokens.
-
-Both methods go through this one function, so neither gets an easier rule. You have already written most of it in Part 2.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def choose_and_score(
-    scores_train: t.Tensor, amp_train: t.Tensor, scores_heldout: t.Tensor, amp_heldout: t.Tensor
-) -> tuple[int, float]:
-    """Choose a column of scores, shape (n_tokens, n_candidates), on training tokens; return it and its held-out |correlation|."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    chosen, _ = match_planted_features(scores_train, amp_train[:, None].to(scores_train.device))
-    index = int(chosen[0])
-    truth = amp_heldout[:, None].to(scores_heldout.device)
-    return index, paired_correlation(scores_heldout[:, [index]], truth, t.tensor([0])).item()
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_choose_and_score(choose_and_score)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ### Exercise - implement `difference_directions`
 
 > ```yaml
@@ -2180,7 +2078,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-The cheap rival. Given activations `x` of shape `(n, 2, d_model)`, return the principal directions of the difference $a^B - a^A$ as the
+The first rival asks: along which direction do the two models differ *most*? Given activations `x` of shape `(n, 2, d_model)`, return the principal directions of the difference $a^B - a^A$ as the
 rows of a `(d_model, d_model)` tensor, largest variance first. Centre the difference, and compute in float32.
 
 With 274,000 tokens an SVD of the whole matrix wastes memory. The eigenvectors of the `(d_model, d_model)` covariance matrix are the
@@ -2215,16 +2113,167 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+### Exercise - implement `whitened_direction`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+"Differ most" has a weakness. Some directions of a residual stream vary enormously in both models, and there a small relative change looks like a big difference. The second rival asks a
+fairer question: along which direction do the models differ most *compared with how much the base model varies there anyway*? With $C_\Delta$ the covariance of $a^B - a^A$ and $C_A$ the
+covariance of the base activations, it is the $w$ that maximises
+
+$$\frac{w^\top C_\Delta\, w}{w^\top C_A\, w}.$$
+
+The numerator alone would give the first rival. To handle the denominator, change coordinates so that the base model varies equally in every direction (this is called **whitening**), find
+the direction of largest variance there, and translate it back.
+
+Given `x` of shape `(n, 2, d_model)`, return $w$ as a vector of shape `(d_model,)`. Its length and sign don't matter. Centre both the base activations and the difference, compute in float32, and don't let an
+eigenvalue of $C_A$ below `1e-6` blow up.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def whitened_direction(x: t.Tensor) -> t.Tensor:
+    """The direction w along which a_B - a_A varies most relative to a_A, shape (d_model,), float32."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    base, difference = x[:, 0].float(), x[:, 1].float() - x[:, 0].float()
+    base, difference = base - base.mean(dim=0), difference - difference.mean(dim=0)
+    eigenvalues, eigenvectors = t.linalg.eigh(base.T @ base / len(base))
+    whiten = eigenvectors / eigenvalues.clamp_min(1e-6).sqrt()  # base @ whiten has unit variance in every column
+    _, whitened_vectors = t.linalg.eigh(whiten.T @ (difference.T @ difference / len(x)) @ whiten)
+    return F.normalize(whiten @ whitened_vectors[:, -1], dim=0)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_whitened_direction(whitened_direction)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Write $w = Wv$ for a matrix $W$ that turns the denominator into $v^\top v$. Which combination of $C_A$'s eigenvectors and eigenvalues does that? Then the numerator is an ordinary
+"largest variance" problem in $v$. The answer has to come back in the original coordinates: that is where most first attempts go wrong.
+</details>
+
+Before you plant anything, point both rivals at the real pair as it is. The cell prints, for each direction, how much the two models vary along it, and the held-out tokens on which the chat model
+moves furthest from the base model.
+
+**Guess first:** what kind of token do you expect at the top of each list?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    if RUN_REAL:
+        for name, direction in [
+            ("top difference direction", difference_directions(x_real_train)[0]),
+            ("whitened direction", whitened_direction(x_real_train)),
+        ]:
+            in_base, in_chat = (x_real_heldout[:, m].float() @ direction for m in (0, 1))
+            moved = in_chat - in_base
+            if moved[moved.abs().argmax()] < 0:
+                in_base, in_chat, moved = -in_base, -in_chat, -moved
+            top = moved.topk(300).indices.tolist()
+            common = Counter(tokenizer.decode(heldout_tokens[i : i + 1]) for i in top).most_common(4)
+            print(f"{name}: standard deviation {in_base.std():.2f} in base, {in_chat.std():.2f} in chat")
+            print(f"   most common of the 300 tokens that move most: {common}")
+            for i in top[:3]:
+                context = tokenizer.decode(heldout_tokens[max(0, i - 6) : i + 1])
+                print(f"   base {in_base[i]:6.2f}, chat {in_chat[i]:6.2f}  ...{context!r}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** did chat tuning add something at this layer after all?
+
+<details>
+<summary>Answer</summary>
+
+FILL_NATURAL
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `choose_and_score`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+> ```
+
+A method offers one or many candidate scores per token: a crosscoder has 8,192 latents, a chosen direction has one projection.
+Pick the candidate that tracks the planted amplitude best on the **training** tokens (largest absolute correlation), and
+return its column index and its absolute correlation with the amplitude on the **held-out** tokens.
+
+Every method goes through this one function, so none gets an easier rule. You have already written most of it in Part 2.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def choose_and_score(
+    scores_train: t.Tensor, amp_train: t.Tensor, scores_heldout: t.Tensor, amp_heldout: t.Tensor
+) -> tuple[int, float]:
+    """Choose a column of scores, shape (n_tokens, n_candidates), on training tokens; return it and its held-out |correlation|."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    chosen, _ = match_planted_features(scores_train, amp_train[:, None].to(scores_train.device))
+    index = int(chosen[0])
+    truth = amp_heldout[:, None].to(scores_heldout.device)
+    return index, paired_correlation(scores_heldout[:, [index]], truth, t.tensor([0])).item()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_choose_and_score(choose_and_score)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `calibration_point`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
-Now put one whole experiment together: plant, train, choose, score, and the rival on the same planted data. `train` is a function that takes
+Now put one whole crosscoder experiment together: plant, train, choose, score. `train` is a function that takes
 planted training and held-out activations and returns `(model, report)`; you don't need the report.
 
 1. Plant the feature in the training activations with a generator seeded with `2 * seed + 1`, and in the held-out activations with one
@@ -2235,23 +2284,19 @@ planted training and held-out activations and returns `(model, report)`; you don
    tokens you use for choosing. Use `encode_tokens`, and only the first `N_MATCH` training tokens for choosing, or the
    amplitudes won't fit in memory. If *no* latent fires that often, there is nothing to choose from: return index -1 and `math.nan`
    for both latents' scores and for `"ratio"`. (`argmax` over nothing but masked entries would hand you latent 0.)
-4. Fit the difference directions on the planted training activations, project $a^B - a^A$ on them, and score the *top direction*
-   and the *best direction* of all `d_model`.
 
-Why two of each? In a real comparison nobody tells you what to look for. The highest-ratio latent and the top direction are what
-each method would hand you **blind** (our word). The best latent and the best direction are chosen by someone who **knows the answer**, and say
-whether the feature is in there at all. Comparing a blind score of one method with an informed score of the other would be unfair.
+Why two latents? In a real comparison nobody tells you what to look for. The highest-ratio latent is what the crosscoder would hand you **blind** (our word). The best latent is chosen by
+someone who **knows the answer**, and says whether the feature is in the dictionary at all.
 
-Return a dict with the four held-out correlations, `"highest-ratio latent"`, `"best latent"`, `"top direction"` and `"best direction"`;
-which candidates won, as `"blind index"` (the highest-ratio latent), `"latent"` (the best latent) and `"direction index"` (the best
-direction); the best latent's decoder-norm ratio as `"ratio"`; and the `"model"`.
+Return a dict with the held-out correlations `"highest-ratio latent"` and `"best latent"`, the indices `"blind index"` (the highest-ratio latent) and `"latent"` (the best latent), the best latent's
+decoder-norm ratio as `"ratio"`, and the `"model"`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-N_MATCH = 32768  # training tokens used to pick a latent or a direction
+N_MATCH = 32768  # training tokens used to pick a latent
 MIN_FIRES = 50  # a latent that fires on fewer tokens than this isn't scored
 
 
@@ -2267,15 +2312,15 @@ def encode_tokens(model: Crosscoder, x: t.Tensor, batch_size: int = 8192) -> t.T
 def calibration_point(
     x_train: t.Tensor, x_heldout: t.Tensor, direction: t.Tensor, size: float, rate: float, train: Callable, seed: int = 0
 ) -> dict:
-    """Plant a B-only feature, train a crosscoder on it, and score the crosscoder and the difference directions."""
+    """Plant a B-only feature, train a crosscoder on it, and score its blind and its best latent on held-out tokens."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     planted_train, amp_train = inject_b_only_feature(x_train, direction, size, rate, t.Generator().manual_seed(2 * seed + 1))
     planted_heldout, amp_heldout = inject_b_only_feature(x_heldout, direction, size, rate, t.Generator().manual_seed(2 * seed + 2))
-    amp_train = amp_train[:N_MATCH]
     model, _ = train(planted_train, planted_heldout)
+    amp_train = amp_train[:N_MATCH]
     z_train, z_heldout = encode_tokens(model, planted_train[:N_MATCH]), encode_tokens(model, planted_heldout)
     ratio = decoder_norm_ratio(model)
     live = (z_train > 0).sum(dim=0) >= MIN_FIRES
@@ -2285,21 +2330,11 @@ def calibration_point(
         latent, best_latent = choose_and_score(z_train, amp_train, z_heldout, amp_heldout)
         highest = int(ratio.masked_fill(~live, -1.0).argmax())
         _, highest_ratio = choose_and_score(z_train[:, [highest]], amp_train, z_heldout[:, [highest]], amp_heldout)
-
-    directions = difference_directions(planted_train)
-    scores_train, scores_heldout = (
-        (x[:, 1].float() - x[:, 0].float()) @ directions.T for x in (planted_train[:N_MATCH], planted_heldout)
-    )
-    _, top_direction = choose_and_score(scores_train[:, :1], amp_train, scores_heldout[:, :1], amp_heldout)
-    direction_index, best_direction = choose_and_score(scores_train, amp_train, scores_heldout, amp_heldout)
     return {
         "highest-ratio latent": highest_ratio,
         "best latent": best_latent,
-        "top direction": top_direction,
-        "best direction": best_direction,
         "blind index": highest,
         "latent": latent,
-        "direction index": direction_index,
         "ratio": ratio[latent].item() if latent >= 0 else math.nan,
         "model": model,
     }
@@ -2319,175 +2354,130 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Every score goes through `choose_and_score`; for a choice you've already made, hand it matrices with a single column. If the test says a
-choice was made on the wrong tokens, check which activations each score matrix came from.
+Both scores go through `choose_and_score`; for a choice you've already made, hand it matrices with a single column. If the test says a
+choice was made on the wrong tokens, check which activations each matrix came from.
 </details>
 
-Now run it at several strengths, in both settings, with three seeds each. A seed
-changes the crosscoder's start, the planted direction and which tokens carry it. That is 18 crosscoders and takes about 15 minutes, so commit
-to an answer while it runs.
+The rivals go through the same planting and the same scoring, in `rival_point` below. Read it, because it decides whether the comparison is fair. Both blind rivals project
+$a^B - a^A$ on the direction they pick. Two more lines give you the ends of the scale:
 
-**Make a prediction first.** Sketch held-out correlation against strength for the two blind scores, one curve for the crosscoder and one for the
-difference, first for the two identical models and then for the real pair:
+- the **probe** knows the answer. It is told which training tokens carry the plant and takes the difference of means between those and the rest. It shows how readable the feature is at all.
+- a **random direction** knows nothing.
 
-- At which strength does each method hand you the planted feature: gradually, or all at once?
-- Which method wins on the identical models? Does the same one win on the real pair?
-- Strength 0.1 adds a tenth of a typical activation's norm, and the two real models already differ by about twice that. Which method
-  suffers more from it?
+**Place your bets first.** You'll get held-out correlation with the plant against strength, from 0.02 to 0.5, three seeds each. A seed changes the start, the planted direction and
+the tokens that carry it.
+
+- Order the three blind methods (crosscoder, top difference direction, whitened direction) by the strength at which each one finds the plant.
+- Does a method find it gradually, or all at once?
+- At a strength where the blind methods fail, does the probe fail too?
+
+The cell trains 12 crosscoders and takes about FILL_SWEEPMIN minutes. All the rivals together take FILL_RIVALSEC seconds.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-STRENGTHS = {"two identical models": (0.1, 0.125, 0.2), "base vs chat": (0.1, 0.125, 0.2)}
+CROSSCODER_STRENGTHS = (0.1, 0.125, 0.15, 0.2)
+RIVAL_STRENGTHS = (0.02, 0.03, 0.05, 0.07, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5)
 INJECT_RATE = 0.1
 
+
+@t.no_grad()
+def rival_point(
+    x_train: t.Tensor, x_heldout: t.Tensor, direction: t.Tensor, size: float, rate: float, seed: int = 0
+) -> dict[str, float]:
+    """The same plant as `calibration_point`, scored for four directions of a_B - a_A. No crosscoder is trained."""
+    planted_train, amp_train = inject_b_only_feature(x_train, direction, size, rate, t.Generator().manual_seed(2 * seed + 1))
+    planted_heldout, amp_heldout = inject_b_only_feature(x_heldout, direction, size, rate, t.Generator().manual_seed(2 * seed + 2))
+    difference_train, difference_heldout = (x[:, 1].float() - x[:, 0].float() for x in (planted_train, planted_heldout))
+    on = (amp_train > 0).to(x_train.device)
+    directions = {
+        "probe": difference_train[on].mean(dim=0) - difference_train[~on].mean(dim=0),
+        "whitened direction": whitened_direction(planted_train),
+        "top difference direction": difference_directions(planted_train)[0],
+        "random direction": t.randn(x_train.shape[-1], generator=t.Generator().manual_seed(500 + seed)).to(x_train.device),
+    }
+    return {
+        name: choose_and_score((difference_train @ w)[:, None], amp_train, (difference_heldout @ w)[:, None], amp_heldout)[1]
+        for name, w in directions.items()
+    }
+
+
 if MAIN:
     if RUN_REAL:
-        settings = {"two identical models": (x_same_train, x_same_heldout), "base vs chat": (x_real_train, x_real_heldout)}
-        points = []
         began = time.time()
-        for setting, (setting_train, setting_heldout) in settings.items():
-            for strength in STRENGTHS[setting]:
-                for seed in SEEDS:
-                    train = lambda a, b, seed=seed: train_real("l1", a, b, seed=seed)  # noqa: E731
-                    point = calibration_point(
-                        setting_train, setting_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, train, seed
-                    )
-                    points.append({"setting": setting, "strength": strength, "seed": seed} | point)
-                    if strength not in (0.1, 0.2) or seed != 0:
-                        points[-1]["model"] = None  # keep two trained models per setting for later
+        rivals = pd.DataFrame(
+            [
+                {"strength": strength, "seed": seed}
+                | rival_point(x_real_train, x_real_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, seed)
+                for strength in RIVAL_STRENGTHS
+                for seed in SEEDS
+            ]
+        )
+        print(f"{len(rivals)} plants, four directions each, in {time.time() - began:.0f} s")
+        began, points = time.time(), []
+        for strength in CROSSCODER_STRENGTHS:
+            for seed in SEEDS:
+                train = lambda a, b, seed=seed: train_real(a, b, seed=seed)  # noqa: E731
+                point = calibration_point(
+                    x_real_train, x_real_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, train, seed
+                )
+                point["blind ratio"] = decoder_norm_ratio(point["model"])[point["blind index"]].item()
+                if (strength, seed) != (0.2, 0):
+                    point["model"] = None  # keep one trained model for later
+                points.append({"strength": strength, "seed": seed} | point)
         points = pd.DataFrame(points)
-        METHODS = ["highest-ratio latent", "best latent", "top direction", "best direction"]
-        summary = points.groupby(["setting", "strength"])[["ratio"] + METHODS]
-        print(f"{len(points)} crosscoders in {(time.time() - began) / 60:.1f} min. Held-out |correlation|, mean over seeds:")
-        table = summary.mean()
-        table["highest-ratio min"], table["highest-ratio max"] = (f()["highest-ratio latent"] for f in (summary.min, summary.max))
-        print(table.to_string(float_format=lambda v: f"{v:.3f}"))
-        print("\nwho won in each run:")
-        winners = points[["setting", "strength", "seed", "blind index", "latent", "direction index", "ratio"]]
-        print(winners.assign(same=points["blind index"] == points["latent"]).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+        print(f"{len(points)} crosscoders in {(time.time() - began) / 60:.1f} min")
+        table = rivals.merge(points[["strength", "seed", "highest-ratio latent"]], how="left", on=["strength", "seed"])
+        print("\nheld-out |correlation| with the plant, seeds 0 / 1 / 2:")
+        methods = ["probe", "whitened direction", "highest-ratio latent", "top difference direction", "random direction"]
+        print(
+            table.groupby("strength")[methods]
+            .agg(lambda v: " / ".join("-" if math.isnan(x) else f"{x:.3f}" for x in v))
+            .to_string()
+        )
+        print("\nthe crosscoders one by one:")
+        details = points[["strength", "seed", "blind index", "blind ratio", "latent", "ratio", "best latent"]]
+        print(details.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-One control is still missing. What does a method score that knows *nothing*? Project the difference on a random direction, which has never seen the data, and
-score it by the same rule. **Guess first:** what will it get between two identical models, and what on the real pair?
+Draw it: one line per seed, so that a method that finds the plant on two seeds and misses it on the third can't hide behind an average.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
-
-def top_direction_run(
-    x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float, seed: int = 0, random_probe: bool = False
-) -> float:
-    """Held-out correlation of the top difference direction with a planted feature. No crosscoder is trained.
-
-    random_probe: project the difference on a random direction instead, as a control.
-    """
-    plant = lambda x, mask_seed: inject_b_only_feature(  # noqa: E731
-        x, planted_directions[seed], strength * typical_norm, rate, t.Generator().manual_seed(mask_seed)
-    )
-    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 2 * seed + 1), plant(x_heldout, 2 * seed + 2)
-    if random_probe:
-        top = F.normalize(t.randn(x_train.shape[-1], generator=t.Generator().manual_seed(500 + seed)), dim=0).to(x_train.device)
-    else:
-        top = difference_directions(planted_train)[0]
-    project = lambda x: ((x[:, 1].float() - x[:, 0].float()) @ top)[:, None]  # noqa: E731
-    return choose_and_score(project(planted_train), amp_train, project(planted_heldout), amp_heldout)[1]
-
-
-if MAIN:
-    if RUN_REAL:
-        random_scores = {}
-        for setting, (setting_train, setting_heldout) in settings.items():
-            for strength in STRENGTHS[setting]:
-                scores = [top_direction_run(setting_train, setting_heldout, strength, INJECT_RATE, seed, random_probe=True) for seed in SEEDS]
-                random_scores[setting, strength] = sum(scores) / len(scores)
-                print(f"{setting}, strength {strength}: random direction", [round(score, 3) for score in scores])
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Question:** what does that say about the difference directions' scores on the two identical models?
-
-<details>
-<summary>Answer</summary>
-
-They can't fail. Subtract two identical activations and only the plant is left, so *every* direction reads the planted amplitude, up to rounding:
-even the random one scores 0.998 or more there. The left panel below therefore tests only the crosscoder. On the real pair a random direction gets 0.24 at
-most, so there a high score has to be earned.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Draw it: one panel per setting, held-out correlation against strength, solid lines for the two blind scores (with a dot per seed for the
-crosscoder) dotted ones for the two informed scores, and the random direction in grey. The third panel shows what the blind choice looks at: the ratios of all live
-latents in the real pair with nothing planted, with a plant of strength 0.1 and with one of 0.2.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def live_ratios(row: pd.Series) -> t.Tensor:
-    """Ratios of the latents of one planted run that fire on enough held-out tokens, by the rule used for the unplanted crosscoder."""
-    heldout, _ = planted_heldout_tokens(row)
-    fires = (encode_tokens(row["model"], heldout) > 0).sum(dim=0)
-    return decoder_norm_ratio(row["model"])[fires >= 5].cpu()
-
-
-def planted_heldout_tokens(row: pd.Series) -> tuple[t.Tensor, t.Tensor]:
-    """The planted held-out activations and amplitudes that one run was scored on."""
-    seed = int(row["seed"])
-    generator = t.Generator().manual_seed(2 * seed + 2)
-    size = row["strength"] * typical_norm
-    return inject_b_only_feature(settings[row["setting"]][1], planted_directions[seed], size, INJECT_RATE, generator)
-
 
 if MAIN:
     if RUN_REAL:
         STYLE = {
-            "highest-ratio latent": ("#2a6f97", "-", 2.5, "crosscoder, blind: highest-ratio latent"),
-            "best latent": ("#2a6f97", ":", 1.5, "crosscoder, informed: best latent"),
-            "top direction": ("#c1666b", "-", 2.5, "difference, blind: top direction"),
-            "best direction": ("#c1666b", ":", 1.5, "difference, informed: best direction"),
+            "probe": ("#6b7280", ":", "probe (knows which tokens)"),
+            "whitened direction": ("#d98a29", "-", "whitened direction"),
+            "highest-ratio latent": ("#2a6f97", "-", "crosscoder: highest-ratio latent"),
+            "top difference direction": ("#c1666b", "-", "top difference direction"),
+            "random direction": ("#c3c9d1", "--", "random direction"),
         }
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), constrained_layout=True)
-        for ax, setting in zip(axes, settings):
-            rows = points[points["setting"] == setting]
-            for method, (colour, line, width, label) in STYLE.items():
-                mean = rows.groupby("strength")[method].mean()
-                ax.plot(mean.index, mean.values, line, color=colour, lw=width, label=label)
-            ax.plot(STRENGTHS[setting], [random_scores[setting, v] for v in STRENGTHS[setting]], "--", color="#9aa5b1", lw=2, label="control: random direction")
-            ax.plot(rows["strength"], rows["highest-ratio latent"], "o", color="#2a6f97", alpha=0.5, ms=6)
-            ax.set(
-                xlabel="planted strength (fraction of a typical activation's norm)",
-                ylabel="held-out |correlation| with the plant",
-                ylim=(-0.03, 1.05),
-                title={"two identical models": "Two identical models", "base vs chat": "Base vs chat, planted on the chat side"}[setting],
-            )
-        fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=9, ncols=5, loc="outside lower center")
-        bins = [i / 50 for i in range(51)]
-        axes[2].hist(l1_ratio[l1_alive].numpy(), bins=bins, color="#9aa5b1", label="nothing planted")
-        for strength, colour in [(0.1, "#e0a458"), (0.2, "#2a6f97")]:
-            planted_row = points[(points["setting"] == "base vs chat") & (points["strength"] == strength) & (points["seed"] == 0)].iloc[0]
-            axes[2].hist(live_ratios(planted_row).numpy(), bins=bins, histtype="step", lw=2, color=colour, label=f"planted at strength {strength}")
-        axes[2].annotate(
-            "the latent that\ntracks the plant", (planted_row["ratio"], 1.1), (0.7, 30), fontsize=9, arrowprops={"arrowstyle": "->"}
+        fig, ax = plt.subplots(figsize=(9, 5), constrained_layout=True)
+        for method, (colour, line, label) in STYLE.items():
+            frame = points if method == "highest-ratio latent" else rivals
+            for seed in SEEDS:
+                rows = frame[frame["seed"] == seed]
+                ax.plot(rows["strength"], rows[method], line, marker="o", ms=5, lw=1.6, alpha=0.75, color=colour, label=label if seed == 0 else None)
+        ax.set(
+            xscale="log",
+            xlabel="planted strength (fraction of a typical activation's norm, log scale)",
+            ylabel="held-out |correlation| with the plant",
+            ylim=(-0.03, 1.03),
+            title="Who finds one planted feature in the chat model?",
         )
-        axes[2].set(yscale="log", xlabel="decoder-norm ratio", ylabel="latents (log scale)", title="What you would see in practice")
-        axes[2].legend(frameon=False, fontsize=8, loc="upper right")
+        ax.set_xticks([0.02, 0.05, 0.1, 0.2, 0.5], ["0.02", "0.05", "0.1", "0.2", "0.5"])
+        ax.minorticks_off()
+        fig.legend(frameon=False, fontsize=9, ncols=3, loc="outside lower center")
         fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -2496,7 +2486,7 @@ if MAIN:
 # ! TAGS: [html]
 
 r'''
-<img src="media/crosscoder_injection_calibration.png" width=1000>
+<img src="media/crosscoder_injection_calibration.png" width=800>
 '''
 
 # ! CELL TYPE: markdown
@@ -2504,70 +2494,12 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** what does each method need in order to find the feature, and what does a miss look like?
+**Question:** did you need the crosscoder to find this feature?
 
 <details>
 <summary>Answer</summary>
 
-**Two identical models.** The difference wins (correlation 1.000 at every strength), but as you just saw it couldn't lose. The crosscoder's blind choice misses the
-feature at strength 0.1 (0.010 on average), finds it on all three seeds at 0.125 (0.760 to 0.985) and tracks it closely at 0.2 (0.990). If your two models differ in one thing,
-don't train a crosscoder.
-
-**Base against chat.** The order flips. At strength 0.2 the crosscoder's highest-ratio latent is the plant on every seed (0.979 to 0.995), while the top
-direction of the difference scores 0.066 at most. It answers "along which direction do the models differ *most*?", and the planted feature
-isn't that direction. It even does worse than a random direction, because the direction in which the models differ most is also the one with the most *other* variation to drown the plant.
-
-**The step isn't a fixed line.** At strength 0.1 no seed finds the feature in either setting. At 0.125 on the real pair two seeds do, and the third misses it completely
-(0.002). So close to the threshold, luck decides: the start, the direction and the tokens that carry it. The mean of 0.604 describes none of the three runs, which is why the dots are in the figure.
-
-**What the dotted lines add.** The feature isn't missing from the difference. Someone who knows the answer finds a direction that tracks it, even at
-strength 0.1 (0.783), where no latent does (0.081). But nothing marks that direction among the other 895. For the crosscoder, compare the
-columns `blind index` and `latent` in the second table: from strength 0.125 on, the blind and the informed choice are the same latent in 11 of 12 runs. Its ratio sticks out,
-which is the lone bar near 1 in the third panel. So the ratio's advantage here is that it *points at* the feature. It isn't more sensitive.
-
-**A miss looks like nothing.** At strength 0.1 the feature is there, and nothing in the orange histogram of ratios gives it away: it is about as narrow as the grey one with nothing planted.
-
-**How far this carries.** We planted three random directions, each on random tokens at one rate. A random direction in 896 dimensions is almost orthogonal
-to everything the base model writes. A feature that chat tuning really adds may lie close to existing ones, and may fire in particular contexts, so it could need a very different
-strength. The step tells you what this crosscoder does with *planted* features. It isn't a detection limit for natural ones.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-The top direction needs no training, so you can follow it to larger strengths in a few seconds. **Guess first:** on the real pair, does its score climb
-smoothly with the strength?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL:
-        for strength in (0.1, 0.2, 0.25, 0.3, 0.4, 0.5):
-            scores = [top_direction_run(x_real_train, x_real_heldout, strength, INJECT_RATE, seed) for seed in SEEDS]
-            print(f"base vs chat, strength {strength}: top direction", [round(score, 3) for score in scores])
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Question:** why does the score switch instead of climbing?
-
-<details>
-<summary>Answer</summary>
-
-A principal direction is decided by a contest in variance. Up to strength 0.25 something that chat tuning changed varies more than the planted feature,
-and since the top direction is that something, it carries little trace of the plant (0.167 at most). From strength 0.3 the plant varies most, and the
-top direction is the plant (0.915 or more on every seed).
-
-The switch is this sharp because a random direction is almost orthogonal to whatever else differs. A feature that shares part of its direction with the leading
-difference would come in gradually. Where the switch sits depends on how much *else* differs between the two models. Between two identical models nothing else does, which is why the threshold vanished there.
+FILL_CALIB
 </details>
 '''
 
@@ -2598,17 +2530,8 @@ standing, name one new run whose result would separate them, and say which resul
 <summary>Answer</summary>
 
 - **Ana** predicts what you saw, a histogram as narrow as two identical models give. But so does Ben, so the histogram can't favour either.
-- **Ben** predicts that a planted feature is missed when it's weak and found when it's strong. The calibration shows just that for
-  planted features. In both settings no seed finds one of strength 0.1, and every seed finds one of 0.2. In between, at 0.125, two of three seeds find it in the real pair.
-- **Chloe** predicts that *no* latent gets a ratio far from 0.5, however strong the feature. The calibration rules this out: with the same
-  1,500 steps and the same starting decoders, a planted feature of strength 0.2 got a latent with a ratio between 0.896 and 0.997. A weaker form of her
-  claim survives, that more training would move the threshold.
-
-What's left is Ana against Ben, and no ratio from this crosscoder can decide it. One run that would: train on many more tokens, or with a wider
-dictionary, and *repeat the calibration* to confirm that the threshold really dropped. If ratios near 1 then appear on the unplanted pair, that favours
-Ben. If the threshold drops and the histogram stays as narrow, Ben has to retreat to weaker features, or to ones that are harder to find than random directions.
-He can always do that. The honest conclusion is therefore not "chat tuning added nothing", and not a bound on what it added either. It is: "this crosscoder shows no
-chat-only latent, and it would have shown a *random* direction of about this strength at this rate".
+- **Ben** predicts that a planted feature is missed when it's weak and found when it's strong. FILL_BEN
+FILL_CHLOE
 </details>
 
 '''
@@ -2636,55 +2559,20 @@ then can't come out any other way. It would tell you nothing about how much spre
 independent starts the control can fail, which is what makes it worth running.
 </details>
 
-**Make a prediction first:** now plant the feature at strength 0.125 in model B of the identical pair and train from a shared start. Will the
-feature be found as often as from independent starts? When a latent does track it, will its ratio be as high?
+**Try it yourself** if you have a few GPU minutes to spare. Does a shared start change which *exclusive* features are found? Run the call below for each seed and each strength you care about,
+and compare with the table above. Stay away from the strength where the crosscoder's result depends on the seed: there you would mostly measure luck.
+
+```python
+train = lambda a, b: train_real(a, b, seed=0, shared_init=True)
+calibration_point(x_real_train, x_real_heldout, planted_directions[0], 0.2 * typical_norm, INJECT_RATE, train, seed=0)
+```
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL:
-        INIT_STRENGTHS = (0.125,)
-        shared_points = []
-        for strength in INIT_STRENGTHS:
-            for seed in SEEDS:
-                train = lambda a, b, seed=seed: train_real("l1", a, b, seed=seed, shared_init=True)  # noqa: E731
-                point = calibration_point(
-                    x_same_train, x_same_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, train, seed
-                )
-                shared_points.append({"start": "shared", "strength": strength, "seed": seed} | point)
-        independent = points[(points["setting"] == "two identical models") & points["strength"].isin(INIT_STRENGTHS)]
-        starts = pd.concat([independent.assign(start="independent"), pd.DataFrame(shared_points)])
-        print(
-            starts.pivot(index=["strength", "seed"], columns="start", values=["best latent", "ratio"])
-            .to_string(float_format=lambda v: f"{v:.3f}")
-        )
-        del shared_points
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Question:** What does the choice of start change, and what does it leave alone?
-
-<details>
-<summary>Answer</summary>
-
-The start matters here. From independent starts all three seeds find the feature (correlations 0.760, 0.985 and 0.906, ratios 0.78 to 1.00). From a shared start none
-does: the best latent's correlation is 0.274 at most, and its ratio stays between 0.52 and 0.59. The data, the planted tokens and the number of steps are the same. A likely
-reason is that a shared start gives every latent two *identical* decoder rows, so one that is to become model B's own has to unlearn the whole of its model-A row first, while independent starts happen to
-offer some latents that already lean the right way. We didn't test that explanation.
-
-Don't read this as "a shared start can't find exclusive features". You tested one strength, and it sits right at the step, where small changes decide. Change `INIT_STRENGTHS` to
-`(0.2,)` to see whether the gap survives away from it. (`starts` compares with the runs you already have, so use a strength from the sweep.)
-
-The start also decides what your *control* can tell you. From a shared start, two identical models give a perfect spike at 0.5 by construction, and any spread in the
-real pair then looks like a discovery. Both are reasons why the lesson starts its decoders independently.
-</details>
-
 ## Latent scaling
 
 A ratio near 1 is what a crosscoder shows for a feature one model lacks, but a ratio can also be pushed up by the way the
@@ -2714,18 +2602,11 @@ model uses fully. Then:
 - **Own**, **others** and **error** say where the crosscoder put the base model's share: in this latent's base decoder, in
   other latents, or nowhere.
 
-It's tempting to go further and turn the parts into diagnoses. Minder et al. do, with two measurements of their own: the ratio of
-the base model's $\beta$ to the chat model's, once for the crosscoder's reconstruction and once for its error. They call a latent
-chat-specific only if the first is below 0.5 and the second below 0.2. For the error they leave the latent itself out of the reconstruction, so
-that whatever it contributes lands in the error (their Appendix E.2); our *error* keeps the latent in. They use the failures to flag two ways L1 training can make a shared
-feature look chat-only: "latent decoupling" (other latents write it in the base model) and "complete shrinkage" (it is left in the error).
-Our split is a different one, and we don't apply their labels to it. A large *others* share, in particular, doesn't show
-decoupling. Dictionary directions overlap, so other latents that fire on the same tokens write along $d_i$ in any crosscoder,
-including one trained on two identical models. You need to know what the shares look like where there's nothing to diagnose, and the
-base-against-base crosscoder tells you.
+Minder et al. go on to classify latents by such numbers, with two ratios of their own. We only ask how much of the direction the base model has, and we ask it in
+three places: the real pair, the identical pair, and the planted feature. Without the second you wouldn't know what the shares look like when there's nothing to find.
 
-Leaving out the latent's own contribution matters too. A latent that both models share, reconstructing both perfectly by
-itself, has $\beta(\text{reconstruction}) = 1$ in the base model; a test that looked only at the whole reconstruction would credit
+One detail matters for *others*: leave out the latent's own contribution. A latent that both models share, and that reconstructs both perfectly by
+itself, has $\beta(\text{reconstruction}) = 1$ in the base model. A test that looked only at the whole reconstruction would credit
 "other latents" although no other latent exists.
 '''
 
@@ -2851,14 +2732,12 @@ if MAIN:
                 chat_shares, chat_leaning = shares, leaning
         print(f"the {N_LEANING} most chat-leaning latents of each crosscoder:")
         print(pd.DataFrame(share_table).to_string(float_format=lambda v: f"{v:.2f}"))
-        # the planted feature at strength 0.2, seed 0: a known chat-only answer in each setting
-        for _, row in points[points["model"].notna() & (points["strength"] == 0.2)].iterrows():
-            heldout, _ = planted_heldout_tokens(row)
-            planted = direction_shares(row["model"], heldout, t.tensor([row["latent"]]))
-            print(
-                f"planted at {row['strength']}, {row['setting']} (ratio {row['ratio']:.3f}):",
-                {name: round(value.item(), 2) for name, value in planted.items()},
-            )
+        # the planted feature at strength 0.2, seed 0: a known chat-only answer
+        row = points[(points["strength"] == 0.2) & (points["seed"] == 0)].iloc[0]
+        generator = t.Generator().manual_seed(2)  # the held-out plant of seed 0
+        heldout, _ = inject_b_only_feature(x_real_heldout, planted_directions[0], 0.2 * typical_norm, INJECT_RATE, generator)
+        planted = direction_shares(row["model"], heldout, t.tensor([int(row["latent"])]))
+        print(f"the planted feature (ratio {row['ratio']:.3f}):", {name: round(value.item(), 2) for name, value in planted.items()})
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2871,7 +2750,7 @@ r'''
 <summary>Answer</summary>
 
 Mostly not. For the 40 most chat-leaning latents of the real pair the median *total* is 0.87: on the tokens where they fire, the base model has most of
-their direction too. The planted feature's total is 0.21 between identical models and 0.20 in the real pair. It isn't 0, because other things the base model writes on those tokens
+their direction too. (The medians of the three parts don't add up to the median total. For a single latent the parts do.) The planted feature's total is FILL_PLR. It isn't 0, because other things the base model writes on those tokens
 overlap a little with any direction. A latent that leans to the chat side by a few hundredths in its ratio isn't a chat-only feature.
 
 **The base-against-base column is the control**, and it is needed twice. First, three of the real pair's 40 latents have a total below 0.5. That sounds like three candidates, until you
@@ -2917,14 +2796,7 @@ The most chat-leaning latent (ratio 0.559) fires hardest on one fixed spot: the 
 assistant." The base model still has 0.59 of its direction. All eight examples are the same text, so this shows where the latent fires hardest. It doesn't show what else it fires on.
 </details>
 
-**Summary.** On this pair, at layer 12, the decoder-norm ratios of the base-against-chat crosscoder are almost as narrow as those of two identical models, and no latent
-sits near 1. The calibration says what that is worth. A random direction planted on 10% of the chat model's tokens is found on every seed at a strength of 0.2 of a typical
-activation's norm, on two of three seeds at 0.125, and at 0.1 it leaves no trace in the ratios. A natural feature may be easier or harder to find than a random direction, so this isn't a bound on what chat
-tuning added. It does show that "no ratio near 1" can happen with a model-specific feature present.
-
-The calibration also says when the crosscoder earns its cost. Between two identical models any direction of the difference shows the planted feature,
-but only because nothing else is left after subtracting. Between two models that already differ, that direction points elsewhere, while the
-crosscoder's highest-ratio latent still *is* the planted feature once that is strong enough.
+FILL_SUMMARY
 
 **What supports what.** Each claim of this lesson, with the experiment behind it:
 
@@ -2934,7 +2806,8 @@ crosscoder's highest-ratio latent still *is* the planted feature once that is st
 | The B-only latent carries the behaviour difference | removing it, against 200 random and 200 orthogonal directions of the same size (Part 3) |
 | Ratios this narrow are what training gives when nothing differs | the base-against-base crosscoder (Part 4) |
 | A ratio near 1 *would* have appeared for a strong enough random direction | the planted feature at rising strengths, three seeds (Part 4) |
-| On a real pair, the most different direction needn't be the planted one | the top difference direction and the random direction (Part 4) |
+| A crosscoder isn't needed to find one exclusive direction | the whitened direction, through the same planting and scoring (Part 4) |
+| Chat tuning did change this layer, on the chat template's tokens | both rivals and the most chat-leaning latent on the unplanted pair (Part 4) |
 | The base model shares the chat-leaning latents' directions | latent scaling, next to the same measurement on the planted feature (Part 4) |
 '''
 
@@ -3008,7 +2881,7 @@ The **decoder-norm ratio** of the latent matched to the shared topic is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+| below 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 to 0.9 | 0.9 or more |
 
 ## Q2. Much more noise &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -3027,18 +2900,18 @@ is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.55 | 0.55 to 0.62 | 0.62 to 0.92 | 0.92 to 0.97 | 0.97 or more |
+| below 0.6 | 0.6 to 0.7 | 0.7 to 0.9 | 0.9 to 0.95 | 0.95 or more |
 
 ## Q3. Stronger and much rarer &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On the two identical models you planted a model-B-only feature. At strength 0.2 on 10% of tokens, the latent that tracked it
-best had, on average over three seeds, a held-out correlation of 0.990 and a decoder-norm ratio of 0.951.
+**From the lesson.** You planted a feature in the chat model of the real pair. At strength 0.2 on 10% of tokens, the latent that tracked it
+best had, on average over three seeds, a held-out correlation of FILL_L5 and a decoder-norm ratio of FILL_L5R.
 
 **This question changes.** You plant it twice as strongly, on 1% of tokens.
 
 ```diff
-- calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, train=train, seed=seed)
-+ calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.4 * typical_norm, rate=0.01, train=train, seed=seed)
+- calibration_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, train=train, seed=seed)
++ calibration_point(x_real_train, x_real_heldout, planted_directions[seed], 0.4 * typical_norm, rate=0.01, train=train, seed=seed)
 ```
 
 The **decoder-norm ratio** of the latent that tracks the planted feature (chosen on training tokens) is in:
@@ -3055,37 +2928,37 @@ the cheap method, the *top* difference direction, had a held-out correlation of 
 **This question changes.** You plant the feature on 40% of the tokens, at the same strength. No crosscoder is involved.
 
 ```diff
-- top_direction_run(x_real_train, x_real_heldout, strength=0.2, rate=0.1)
-+ top_direction_run(x_real_train, x_real_heldout, strength=0.2, rate=0.4)
+- rival_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, seed=seed)["top difference direction"]
++ rival_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.4, seed=seed)["top difference direction"]
 ```
 
 The **held-out correlation** of the top difference direction with the planted amplitude is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.3 | 0.3 to 0.6 | 0.6 to 0.9 | 0.9 or more |
+| below 0.2 | 0.2 to 0.5 | 0.5 to 0.8 | 0.8 to 0.9 | 0.9 or more |
 
 ## Q5. Rarer, but no stronger &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** On the two identical models, at strength 0.2 on 10% of tokens, the latent that tracked the planted feature
-had, on average over three seeds, a held-out correlation of 0.990 and a decoder-norm ratio of 0.951.
+**From the lesson.** On the real pair, at strength 0.2 on 10% of tokens, the latent that tracked the planted feature
+had, on average over three seeds, a held-out correlation of FILL_L5 and a decoder-norm ratio of FILL_L5R.
 
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, train=train, seed=seed)
-+ calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.01, train=train, seed=seed)
+- calibration_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, train=train, seed=seed)
++ calibration_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.01, train=train, seed=seed)
 ```
 
-The **decoder-norm ratio** of the latent that tracks the planted feature (chosen on training tokens) is in:
+The **held-out correlation** of the latent that tracks the planted feature (chosen on training tokens) is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.55 | 0.55 to 0.65 | 0.65 to 0.75 | 0.75 to 0.97 | 0.97 or more |
+| below 0.15 | 0.15 to 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 or more |
 
 ## Your answers
 
-Questions 3 to 5 ask about the mean over three seeds. In our runs all three seeds land in the same interval.
+Questions 3 to 5 ask about the mean over three seeds.
 
 Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and
 the cell after it gives the key and your score.
@@ -3129,7 +3002,7 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
+        "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
         "Q4": Interval("e", points=3),
@@ -3149,7 +3022,7 @@ r'''
 <details>
 <summary>Reveal - Q1: a louder copy</summary>
 
-**Key: e (ratio 0.746).** Both models have the topic feature, and the latent for it is shared in every sense that matters. But the
+**Key: d (ratio 0.746).** Both models have the topic feature, and the latent for it is shared in every sense that matters. But the
 ratio compares how *loudly* the two decoders write, and model B's copy is three times as loud: $3 / (1 + 3) = 0.75$. The cut-offs in
 `ownership` call anything above 0.75 model B's own.
 
@@ -3157,7 +3030,7 @@ ratio compares how *loudly* the two decoders write, and model B's copy is three 
 pair, chat tuning can turn a feature up without adding one. That is why the ratio needs a second measurement, such as latent scaling, and
 why Part 4 rescales both models' activations before it trains.
 
-*If you chose d:* you read "both models have it" as "ratio 0.5".
+*If you chose c:* you read "both models have it" as "ratio 0.5".
 </details>
 
 <details>
@@ -3184,12 +3057,12 @@ feature, or an intervention.
 <details>
 <summary>Reveal - Q3: stronger and much rarer</summary>
 
-**Key: d (ratio 0.833, 0.924 and 0.821).** A latent does track the feature, almost perfectly (held-out correlation 0.983 or more). Twice the strength makes up for a tenth of the
+**Key: d (mean ratio FILL_Q3M; seeds FILL_Q3R).** A latent does track the feature, almost perfectly (held-out correlation FILL_Q3C). Twice the strength makes up for a tenth of the
 tokens here. As a rough guide, count the energy the plant adds, which goes as rate times squared strength: 0.0016, as much as strength 0.125 on 10%, which the
-lesson's crosscoders found on this pair.
+lesson's crosscoders FILL_STEP125.
 
-Yet the ratio isn't 1, although the base model has *nothing* of this feature. The latent started with decoders of equal norm in both models, and training
-had to shrink the base one. In the lesson, too, two of the three ratios at strength 0.2 stayed near 0.93. The likely reason is that a row only gets a push from
+Yet the mean ratio isn't 1, although the base model has *nothing* of this feature. The latent started with decoders of equal norm in both models, and training
+had to shrink the base one. In the lesson, too, FILL_LR. The likely reason is that a row only gets a push from
 reconstruction when its latent fires, and here it rarely does.
 
 *Mental model:* an exclusive feature gets a ratio *well above the crowd*, not a ratio of 1. A strict cut-off such as 0.97 would have thrown this one away.
@@ -3217,13 +3090,13 @@ score to grow smoothly with the feature.
 <details>
 <summary>Reveal - Q5: rarer, but no stronger</summary>
 
-**Key: a (ratio 0.497, 0.509 and 0.500).** On 10% of tokens a latent tracked this feature at 0.990, with a ratio of 0.951. On 1% of tokens no
-latent does: the best one has a held-out correlation of 0.085 at most and a ratio near 0.5. Rate times squared strength is 0.0004, below the 0.001 of
+**Key: a (held-out correlation FILL_Q5C).** On 10% of tokens a latent tracked this feature at FILL_L5, with a ratio of FILL_L5R. On 1% of tokens no
+latent does, and the best one's ratio is near 0.5 (FILL_Q5R). Rate times squared strength is 0.0004, below the 0.001 of
 strength 0.1 on 10%, which the lesson's crosscoders missed.
 
-**Where the simple rule breaks.** You might now want to sum it all up as "rate times squared strength decides". We thought so too, and tried one more run: strength 0.1 on
-40% of tokens. The product is 0.004, exactly that of strength 0.2 on 10%, which every seed found. The three seeds gave correlations of 0.205, 0.875 and 0.288.
-One seed found it and two mostly didn't, so we couldn't make a fair question of it. Firing four times as often doesn't make up for being half as strong.
+**Where the simple rule breaks.** You might now want to sum it all up as "rate times squared strength decides". We thought so too, and tried one more setting on two copies of the base model: strength 0.1 on
+40% of tokens. The product is 0.004, exactly that of strength 0.2 on 10%. The three seeds gave correlations of 0.205, 0.875 and 0.288.
+One seed found it and two mostly didn't, so we couldn't make a fair question of it. Firing four times as often didn't make up for being half as strong.
 We didn't test why. One candidate: the sparsity penalty is charged every time a latent fires and grows in proportion to its amplitude, while the error it
 saves grows with the square. A small feature is then barely worth writing at any single token, however many tokens carry it.
 
@@ -3281,46 +3154,50 @@ def toy_run(noise_std: float = 0.005, topic_gain_b: float = 1.0, seed: int = 0) 
 
 
 def planted_run(strength: float, rate: float, seed: int = 0) -> dict[str, float]:
-    """One calibration point on the two identical models, without the trained model."""
-    train = lambda a, b: train_real("l1", a, b, seed=seed)  # noqa: E731
-    point = calibration_point(x_same_train, x_same_heldout, planted_directions[seed], strength * typical_norm, rate, train, seed)
+    """One calibration point on the real pair, without the trained model."""
+    train = lambda a, b: train_real(a, b, seed=seed)  # noqa: E731
+    point = calibration_point(x_real_train, x_real_heldout, planted_directions[seed], strength * typical_norm, rate, train, seed)
     gc.collect(), t.cuda.empty_cache()
     return {name: value for name, value in point.items() if name != "model"}
 
 
-EDGES_Q1 = [0.1, 0.3, 0.45, 0.6]  # decoder-norm ratio of the topic latent
-EDGES_Q2 = [0.55, 0.62, 0.92, 0.97]  # held-out AUC
+EDGES_Q1 = [0.3, 0.45, 0.6, 0.9]  # decoder-norm ratio of the topic latent
+EDGES_Q2 = [0.6, 0.7, 0.9, 0.95]  # held-out AUC
 EDGES_Q3 = [0.55, 0.65, 0.75, 0.97]  # decoder-norm ratio
-EDGES_Q5 = [0.55, 0.65, 0.75, 0.97]  # decoder-norm ratio
-EDGES_Q4 = [0.05, 0.3, 0.6, 0.9]  # held-out correlation
+EDGES_Q4 = [0.2, 0.5, 0.8, 0.9]  # held-out correlation
+EDGES_Q5 = [0.15, 0.4, 0.6, 0.8]  # held-out correlation
+
+
+def mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+
 
 if MAIN:
-    q1_run = toy_run(topic_gain_b=3.0)
-    q1_seeds = [toy_run(topic_gain_b=3.0, seed=s)["ratio of the topic latent"] for s in range(4)]
-    q2_run = toy_run(noise_std=1.0)
-    q2_seeds = [toy_run(noise_std=1.0, seed=s)["auc"] for s in range(4)]
-    print(f"Q1: ratio of the topic latent {q1_run['ratio of the topic latent']:.3f}; seeds 0 to 3: {[round(v, 3) for v in q1_seeds]}")
-    print(f"Q2: B-only latent held-out AUC {q2_run['auc']:.3f}; seeds 0 to 3: {[round(v, 3) for v in q2_seeds]}")
+    q1_runs = [toy_run(topic_gain_b=3.0, seed=seed) for seed in range(4)]
+    q2_runs = [toy_run(noise_std=1.0, seed=seed) for seed in range(4)]
+    q1_seeds, q2_seeds = [run["ratio of the topic latent"] for run in q1_runs], [run["auc"] for run in q2_runs]
+    print(f"Q1: ratio of the topic latent {q1_seeds[0]:.3f}; seeds 0 to 3: {[round(v, 3) for v in q1_seeds]}")
+    print(f"Q2: B-only latent held-out AUC {q2_seeds[0]:.3f}; seeds 0 to 3: {[round(v, 3) for v in q2_seeds]}")
+    q2_run = q2_runs[0]
     print("   ", {k: round(v, 3) if isinstance(v, float) else v for k, v in q2_run.items() if k not in ("auc", "ratio of the topic latent")})
-    assert letter(q1_run["ratio of the topic latent"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
-    assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    # the toy questions have to come out the same on every seed
+    assert {letter(v, EDGES_Q1) for v in q1_seeds} == {quiz.questions["Q1"].key}, "Q1 key has drifted"
+    assert {letter(v, EDGES_Q2) for v in q2_seeds} == {quiz.questions["Q2"].key}, "Q2 key has drifted"
     if RUN_REAL:
         q3_runs = [planted_run(0.4, 0.01, seed) for seed in SEEDS]
-        q4_runs = [top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4, seed) for seed in SEEDS]
+        q4_runs = [
+            rival_point(x_real_train, x_real_heldout, planted_directions[seed], 0.2 * typical_norm, 0.4, seed)["top difference direction"]
+            for seed in SEEDS
+        ]
         q5_runs = [planted_run(0.2, 0.01, seed) for seed in SEEDS]
-        frequent_runs = [planted_run(0.1, 0.4, seed) for seed in SEEDS]  # not a question: its three seeds disagree
-        for name, runs_ in [
-            ("Q3: strength 0.4 on 1% of tokens", q3_runs),
-            ("Q5: strength 0.2 on 1% of tokens", q5_runs),
-            ("not asked: strength 0.1 on 40% of tokens", frequent_runs),
-        ]:
+        for name, runs_ in [("Q3: strength 0.4 on 1% of tokens", q3_runs), ("Q5: strength 0.2 on 1% of tokens", q5_runs)]:
             for seed, run in enumerate(runs_):
                 print(f"{name}, seed {seed}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
         print("Q4: held-out correlation of the top difference direction, seeds 0 to 2:", [round(v, 3) for v in q4_runs])
-        # every seed has to agree with the key, not only the first
-        assert {letter(run["ratio"], EDGES_Q3) for run in q3_runs} == {quiz.questions["Q3"].key}, "Q3 key has drifted"
-        assert {letter(v, EDGES_Q4) for v in q4_runs} == {quiz.questions["Q4"].key}, "Q4 key has drifted"
-        assert {letter(run["ratio"], EDGES_Q5) for run in q5_runs} == {quiz.questions["Q5"].key}, "Q5 key has drifted"
+        real_means = {"Q3": mean([run["ratio"] for run in q3_runs]), "Q4": mean(q4_runs), "Q5": mean([run["best latent"] for run in q5_runs])}
+        print("means over seeds:", {name: round(value, 3) for name, value in real_means.items()})
+        for name, edges in [("Q3", EDGES_Q3), ("Q4", EDGES_Q4), ("Q5", EDGES_Q5)]:
+            assert letter(real_means[name], edges) == quiz.questions[name].key, f"{name} key has drifted"
         print("The written key matches these runs.")
 
         fig, axes = plt.subplots(2, 3, figsize=(15, 8), constrained_layout=True)
@@ -3331,22 +3208,20 @@ if MAIN:
         axes[0, 1].bar(list(aucs), list(aucs.values()), color=["#2a6f97", "#9aa5b1", "#c1666b"])
         axes[0, 1].axhline(0.5, color="black", ls=":", lw=1)
         axes[0, 1].set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
-        lesson_top = points[(points["setting"] == "base vs chat") & (points["strength"] == 0.2)]["top direction"]
+        lesson_top = rivals[rivals["strength"] == 0.2]["top difference direction"]
         axes[0, 2].plot(["10% (lesson)"] * 3, lesson_top, "o", color="#9aa5b1", ms=9, alpha=0.7)
         axes[0, 2].plot(["40% (Q4)"] * 3, q4_runs, "o", color="#c1666b", ms=9, alpha=0.7)
         axes[0, 2].set(xlabel="tokens that carry the feature", ylabel="held-out correlation of the top direction", ylim=(-0.03, 1.05), xlim=(-0.5, 1.5), title="Q4: the cheap rival on the real pair")
-        lesson = points[points["setting"] == "two identical models"]
         for ax, column, label in [(axes[1, 0], "best latent", "held-out correlation of the best latent"), (axes[1, 1], "ratio", "decoder-norm ratio of the best latent")]:
-            ax.plot(INJECT_RATE * lesson["strength"] ** 2, lesson[column], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
+            ax.plot(INJECT_RATE * points["strength"] ** 2, points[column], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
             ax.plot([0.01 * 0.4**2 * 1.12] * 3, [run[column] for run in q3_runs], "s", color="#e0a458", ms=8, alpha=0.7, label="Q3: strength 0.4 on 1%")
             ax.plot([0.01 * 0.2**2] * 3, [run[column] for run in q5_runs], "D", color="#c1666b", ms=8, alpha=0.7, label="Q5: strength 0.2 on 1%")
-            ax.plot([0.4 * 0.1**2 * 1.12] * 3, [run[column] for run in frequent_runs], "^", color="black", ms=8, alpha=0.6, label="not asked: strength 0.1 on 40%")
             ax.set(xscale="log", xlabel="rate x strength$^2$", ylabel=label)
             ax.set_xticks([4e-4, 1e-3, 1.6e-3, 4e-3], ["0.0004", "0.001", "0.0016", "0.004"])
             ax.minorticks_off()
-        axes[1, 0].set(ylim=(-0.03, 1.05), title="Is the feature tracked at all?")
+        axes[1, 0].set(ylim=(-0.03, 1.05), title="Q5 asks for the correlation")
         axes[1, 0].legend(frameon=False, fontsize=8, loc="center left")
-        axes[1, 1].set(ylim=(0.45, 1.03), title="Q3 and Q5 ask for the ratio")
+        axes[1, 1].set(ylim=(0.45, 1.03), title="Q3 asks for the ratio")
         axes[1, 2].axis("off")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
@@ -3370,9 +3245,8 @@ Top row. **Q1:** the topic latent's ratio sits near 0.75 for all four seeds, alt
 the label better than model B's true amplitude does, and the noise on its own does better still. **Q4:** the same rival, the same strength, on 10% and on 40% of the tokens, one dot
 per planted direction.
 
-Bottom row. Correlation (left) and ratio (right) of the best latent against rate times squared strength, on a log axis. The lesson's runs on two identical models are the
-blue dots; the squares and triangles are moved a little to the right so that they don't cover them. Up to a product of 0.001 nothing is tracked, and around 0.0016 every run is, whether the feature is weak and common or strong and rare. If the product decided, everything
-at 0.004 would be tracked as well. The blue dots there (strength 0.2 on 10%) are. The black triangles (strength 0.1 on 40%) scatter, one high and two low.
+Bottom row. Correlation (left) and ratio (right) of the best latent against rate times squared strength, on a log axis. The lesson's runs are the
+blue dots; the squares are moved a little to the right so that they don't cover them. FILL_STEP
 </details>
 '''
 
@@ -3400,6 +3274,12 @@ Try it with the `paired_activations`-style loop, but pass the same model twice a
 predict: at which layers would you expect the most latents with ratio near 1? What would an L1 artefact look like here,
 and would latent scaling and a self-against-self control still detect it?
 
+## A crosscoder without the L1 penalty
+
+The L1 penalty charges a latent for its decoder norms, so it can pay to shrink a decoder on whichever model needs it less, and a latent can end up *looking* more chat-specific than it is.
+Minder et al. (2025) therefore use **BatchTopK** from [6.1]: keep the $k \times$ batch-size largest activations of a batch and drop the penalty. Subclass `Crosscoder`, override `encode`, set $k$ to
+your crosscoder's L0 and repeat the calibration. We tried it once with everything else unchanged and it reconstructed much worse than the L1 version, so tune the learning rate and the number of steps before you compare ratios.
+
 ## Steering with a chat-leaning latent
 
 If a chat-leaning latent that the base model hardly has really is something chat tuning added, adding its chat decoder direction to the *base*
@@ -3413,21 +3293,20 @@ what happens, including if nothing does.
 - **One small pair.** Qwen2.5-0.5B and its Instruct version differ little at layer 12 (the mean norm of the difference is
   about a fifth of the activations' norm), the crosscoders have 8,192 latents and see 275k distinct tokens, and the unplanted results come from one
   training seed. The widths of the ratio ranges will move with the seed, the width and the data; the *comparison*
-  between base-versus-chat, BatchTopK and the control is the point, not any one number.
+  between base-versus-chat and the control is the point, not any one number.
 - **Decoder norms read an owner, not a cause.** A latent whose direction the base model hardly has is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
-- **The start is one choice among several.** We compared two starting points on one pair, at one width, one penalty and one number of
-  steps. The strength we used sits right at the threshold, so the gap may close at larger ones. Longer training, fewer latents or a different starting norm may change which
-  features are found and what ratio they get.
+- **One starting point.** Both decoders started independently, at one width, one penalty and one number of steps. Longer training, fewer latents, a shared start or a different starting norm may
+  change which features are found and what ratio they get.
 - **Latent scaling measures overlap, not mechanism.** It says how much of a direction the base model has on the tokens
   where a latent fires, and which part of the crosscoder writes it. It doesn't say why.
 - **The planted feature is an easy kind of difference.** It is one random direction, nearly orthogonal to everything the
   base model writes, switched on at a fixed rate. A feature chat tuning adds may lie along directions the base model
   already uses, or fire on tokens that are rare in this data, and the calibration says nothing about those. Three random directions are
   three samples of that easy kind, so take the step as "about here for this pair and such features", not as a constant.
-- **The cheap rival is the simplest one.** We tried principal directions of the difference. An SAE trained on the difference, or a linear probe
-  that tells the two models apart, are stronger rivals that we didn't run.
+- **One planted feature at a time.** That suits rivals that return a single direction. With many exclusive features at once, or with features that overlap, one direction isn't an answer any more, and we
+  didn't measure how the methods compare there. An SAE trained on the difference is another strong rival that we didn't run.
 - **Same tokens, no generation.** We compare the models on text we fed them, not on text they write, and chat tuning may
   mostly show up in what a model writes.
 - **Not the papers' model.** The papers study Gemma 2 2B base and chat with much larger crosscoders and billions of tokens.
@@ -3437,7 +3316,7 @@ what happens, including if nothing does.
 - [Sparse Crosscoders for Cross-Layer Features and Model Diffing](https://transformer-circuits.pub/2024/crosscoders/index.html)
   (Lindsey et al., Anthropic, 2024), which introduced crosscoders and the decoder-norm ratio.
 - [Robustly identifying concepts introduced during chat fine-tuning using crosscoders](https://arxiv.org/abs/2504.02922)
-  (Minder et al., 2025), which introduces latent scaling and the BatchTopK crosscoder used here.
+  (Minder et al., 2025), which introduces latent scaling and the BatchTopK crosscoder.
 - [Scaling and evaluating sparse autoencoders](https://arxiv.org/abs/2406.04093) (Gao et al., 2024) and
   [BatchTopK sparse autoencoders](https://arxiv.org/abs/2412.06410) (Bussmann et al., 2024).
 - [Qwen2.5-0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B) and

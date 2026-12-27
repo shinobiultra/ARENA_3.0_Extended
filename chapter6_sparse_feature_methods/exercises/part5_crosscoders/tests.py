@@ -171,6 +171,11 @@ def test_match_planted_features(match_planted_features: Callable | None = None):
     latents, correlation = match_planted_features(z, truth)
     assert latents.tolist() == [1, 2], f"Expected latents [1, 2], got {latents.tolist()}: use the correlation, not the raw dot product."
     assert (correlation > 0.95).all() and (correlation <= 1.0 + 1e-5).all(), "Return each match's absolute correlation, between 0 and 1."
+    dead = t.cat([t.zeros(500, 1), z], dim=1)  # latent 0 never fires: its correlation is 0/0
+    latents, correlation = match_planted_features(dead, truth)
+    assert t.isfinite(correlation).all() and latents.tolist() == [2, 3], (
+        "A latent that never fires has standard deviation 0. Guard the division, so that its correlation is 0 and not nan."
+    )
     weak = truth + t.randn(500, 2, generator=generator)
     _, correlation = match_planted_features(weak, truth)
     expected = t.stack([t.corrcoef(t.stack([weak[:, j], truth[:, j]]))[0, 1] for j in range(2)])
@@ -249,6 +254,7 @@ def test_removal_effects(removal_effects: Callable | None = None):
         "The orthogonal direction must be orthogonal to `own` as ONE vector over both models, and be rescaled to the norm of "
         "`own` AFTER the component along it is removed."
     ))
+    assert (shift > 0).any() and (shift < 0).any(), "Draw a NEW orthogonal direction for every draw, not one that you reuse."
     print("All tests in `test_removal_effects` passed!")
 
 
@@ -397,118 +403,149 @@ def test_difference_directions(difference_directions: Callable | None = None):
     print("All tests in `test_difference_directions` passed!")
 
 
+def test_whitened_direction(whitened_direction: Callable | None = None):
+    whitened_direction = whitened_direction or _solutions().whitened_direction
+    generator = t.Generator().manual_seed(0)
+    n, d = 6000, 5
+    for trial in range(3):
+        axes = t.linalg.qr(t.randn(d, d, generator=generator))[0].T
+        mix = t.randn(d, d, generator=generator)
+        base = (t.randn(n, d, generator=generator) * t.tensor([8.0, 4.0, 2.0, 1.0, 0.5])) @ axes @ (t.eye(d) + 0.3 * mix) + 5.0
+        difference = (t.randn(n, d, generator=generator) * t.tensor([2.0, 0.5, 0.4, 0.3, 0.3])) @ axes + 3.0 * axes[trial]
+        difference = difference - 0.95 * (base @ axes[1])[:, None] * axes[1]  # the chat model all but loses one direction
+        x = t.stack([base, base + difference], dim=1)
+        w = whitened_direction(x)
+        assert w.shape == (d,), "Return one direction: shape (d_model,)."
+        assert w.dtype == t.float32, "Compute in float32."
+        covariance = lambda a: ((a - a.mean(0)).T @ (a - a.mean(0)) / len(a)).double()  # noqa: E731
+        c_base, c_difference = covariance(base.double()), covariance(difference.double())
+        # an independent route to the best possible ratio: the eigenvalues of C_A^-1 C_difference
+        best = t.linalg.eigvals(t.linalg.solve(c_base, c_difference)).real.max()
+        w = w.double()
+        achieved = (w @ c_difference @ w) / (w @ c_base @ w)
+        assert achieved > 0.999 * best, (
+            f"The variance of the CENTRED difference along w, over the variance of the base model along w, should be as large as possible: "
+            f"{best:.4f} is reachable, yours is {achieved:.4f}. Is w back in the original coordinates?"
+        )
+    coarse = whitened_direction(x.to(t.bfloat16))
+    assert coarse.dtype == t.float32 and F.cosine_similarity(coarse.double(), w, dim=0).abs() > 0.98, "The real activations are bfloat16: cast first."
+    x[:, 0, 0] = 1.0  # the base model is constant along one axis, where the chat model isn't
+    assert t.isfinite(whitened_direction(x)).all(), "Clamp the base covariance's eigenvalues at 1e-6 before you divide by their square roots."
+    print("All tests in `test_whitened_direction` passed!")
+
+
 def test_calibration_point(calibration_point: Callable | None = None):
     calibration_point = calibration_point or _solutions().calibration_point
     Crosscoder = _solutions().Crosscoder
-    d, size, rate = 6, 3.0, 0.3
+    n_match, min_fires = _solutions().N_MATCH, _solutions().MIN_FIRES
+    d, size, rate = 8, 3.0, 0.3
     axes = t.linalg.qr(t.randn(d, d, generator=t.Generator().manual_seed(5)))[0].T
     plant, other = axes[0], axes[1]
     generator = t.Generator().manual_seed(0)
     seen = {}
 
-    def train(x_train, x_heldout):
-        """Stands in for training: a crosscoder whose latent 2 reads the planted direction in model B, and latent 0 `other`."""
-        seen["train"], seen["heldout"] = x_train, x_heldout
-        model = Crosscoder(d_model=d, n_latents=4, seed=0)
-        with t.no_grad():
-            model.encoder.zero_()
-            model.encoder[1, :, 2], model.encoder[1, :, 0] = plant, other
-            model.decoder[0], model.decoder[1] = 0.1 * axes[:4], 0.9 * axes[:4]
-            model.decoder[0, 0] = 0.9 * axes[0]
-            model.decoder[0, 1] = 0.5 * axes[1]
-            model.decoder[0, 3] = 0.0  # ratio 1, but it never fires: not a latent to hand anyone
-            if swap:  # latent 0, which reads `other`, now has the highest ratio of the latents that fire
-                model.decoder[0, 0], model.decoder[0, 2] = 0.02 * axes[0], 0.1 * axes[2]
-            else:
-                model.decoder[0, 0], model.decoder[0, 2] = 0.9 * axes[0], 0.1 * axes[2]
-        return model, {}
+    def reader(rows: dict[int, t.Tensor], ratios: dict[int, float], bias: dict[int, float] | None = None):
+        """Stands in for training: latent i reads direction rows[i] in model B and has the decoder-norm ratio ratios[i]."""
 
-    def pair(n, noise, gap):
-        x = noise * t.randn(n, 1, d, generator=generator).expand(-1, 2, -1).clone()
-        x[:, 1] += gap * t.randn(n, 1, generator=generator) * other
-        return x
+        def train(x_train, x_heldout):
+            seen["train"], seen["heldout"] = x_train, x_heldout
+            model = Crosscoder(d_model=d, n_latents=6, seed=0)
+            with t.no_grad():
+                model.encoder.zero_()
+                model.b_enc.zero_()
+                for latent in range(6):
+                    ratio = ratios.get(latent, 0.5)
+                    model.decoder[0, latent], model.decoder[1, latent] = (1 - ratio) * axes[latent], ratio * axes[latent]
+                    if latent in rows:
+                        model.encoder[1, :, latent] = rows[latent]
+                    if bias and latent in bias:
+                        model.b_enc[latent] = bias[latent]
+            return model, {}
 
-    for name, gap_train, top_is_plant, swap in (("two identical models", 0.0, True, False), ("two different models", 20.0, False, True)):
-        x_train, x_heldout = pair(4000, 0.05, gap_train), pair(3000, 1.0, 20.0)
+        return train
+
+    def correlate(score, amplitude):
+        return t.corrcoef(t.stack([score, amplitude]))[0, 1].abs().item()
+
+    x_train, x_heldout = (0.3 * t.randn(n, 2, d, generator=generator) for n in (4000, 3000))
+    # latent 2 tracks the plant. Latent 3 has ratio 1 and never fires. Latent 4 belongs to model A alone (ratio 0).
+    cases = {
+        "the plant's latent has the highest ratio": ({0: 0.5, 2: 0.9, 3: 1.0, 4: 0.0}, 2),
+        "another latent has the highest ratio": ({0: 0.98, 2: 0.9, 3: 1.0, 4: 0.0}, 0),
+    }
+    for name, (ratios, blind) in cases.items():
         before = x_train.clone()
-        point = calibration_point(x_train, x_heldout, 5.0 * plant, size, rate, train)
+        point = calibration_point(x_train, x_heldout, 5.0 * plant, size, rate, reader({0: other, 2: plant, 4: axes[4]}, ratios))
         assert t.equal(x_train, before), "Don't change the activations you were given."
-        keys = {
-            "highest-ratio latent", "best latent", "top direction", "best direction",
-            "blind index", "latent", "direction index", "ratio", "model",
-        }
+        keys = {"highest-ratio latent", "best latent", "blind index", "latent", "ratio", "model"}
         assert set(point) == keys, f"Return a dict with keys {sorted(keys)}."
         amplitudes = {}
-        for split, clean, seed in (("train", x_train, 1), ("heldout", x_heldout, 2)):
-            amplitudes[split] = utils.on_off_amplitude(len(clean), rate, t.Generator().manual_seed(seed))
+        for split, clean, mask_seed in (("train", x_train, 1), ("heldout", x_heldout, 2)):
+            amplitudes[split] = utils.on_off_amplitude(len(clean), rate, t.Generator().manual_seed(mask_seed))
             expected = clean.clone()
             expected[:, 1] += size * amplitudes[split][:, None] * plant
             t.testing.assert_close(seen[split], expected, atol=1e-4, rtol=1e-4, msg=(
-                f"Plant the feature in model B of the {split} activations before training, with a generator seeded with {seed}."
+                f"Plant the feature in model B of the {split} activations before training, with a generator seeded with {mask_seed}."
             ))
-        z = F.relu(seen["heldout"][:, 1] @ plant)
-        expected = t.corrcoef(t.stack([z, amplitudes["heldout"]]))[0, 1].item()
         assert int(point["latent"]) == 2, "Choose the latent that tracks the planted amplitude best on training tokens."
+        expected = correlate(F.relu(seen["heldout"][:, 1] @ plant), amplitudes["heldout"])
         assert abs(point["best latent"] - expected) < 1e-3, "'best latent' is the chosen latent's |correlation| on held-out tokens."
-        assert abs(point["ratio"] - 0.9) < 1e-4, "'ratio' is the decoder-norm ratio of the chosen latent."
-        assert int(point["blind index"]) == (0 if swap else 2), (
-            "'blind index' is the latent with the highest decoder-norm ratio among those that fire on at least MIN_FIRES tokens."
+        assert abs(point["ratio"] - 0.9) < 1e-4, "'ratio' is the decoder-norm ratio of the best latent."
+        assert int(point["blind index"]) == blind, (
+            f"{name}: 'blind index' is the latent with the HIGHEST decoder-norm ratio (near 1, not just far from 0.5) among those that fire "
+            f"on at least MIN_FIRES of the training tokens used for choosing. Expected latent {blind}, got {point['blind index']}."
         )
-        z_other = F.relu(seen["heldout"][:, 1] @ other)
-        blind = expected if not swap else t.corrcoef(t.stack([z_other, amplitudes["heldout"]]))[0, 1].abs().item()
-        assert abs(point["highest-ratio latent"] - blind) < 1e-3, (
-            "'highest-ratio latent' is chosen by its decoder-norm ratio alone, among latents that fire on at least MIN_FIRES of the "
-            f"training tokens used for choosing. Expected a held-out |correlation| of {blind:.3f}, got {point['highest-ratio latent']:.3f}."
-        )
-        top, best = point["top direction"], point["best direction"]
-        assert (top > 0.95) == top_is_plant, (
-            f"{name}: 'top direction' scores the FIRST difference direction, fitted on the planted training "
-            f"activations and applied to a_B - a_A on held-out tokens. Got {top:.3f}."
-        )
-        assert best > 0.95, (
-            f"{name}: 'best direction' may pick any of the directions, by the same training rule as the latent. Got {best:.3f}."
+        expected = correlate(F.relu(seen["heldout"][:, 1] @ axes[{0: 1, 2: 0}[blind]]), amplitudes["heldout"])
+        assert abs(point["highest-ratio latent"] - expected) < 1e-3, (
+            f"'highest-ratio latent' is the held-out |correlation| of latent 'blind index': expected {expected:.3f}, "
+            f"got {point['highest-ratio latent']:.3f}."
         )
 
-    # Decoys: a latent and a direction that follow the plant perfectly on held-out tokens, and are silent or unrelated in training.
+    # How many firings are enough? Latents 3 and 5 have ratios 0.99 and 0.95 and fire on exactly MIN_FIRES - 1 and MIN_FIRES tokens.
+    x_few = x_train.clone()
+    x_few[:, 1, :] -= (x_few[:, 1] @ axes[[3, 5]].T) @ axes[[3, 5]]
+    x_few[: min_fires - 1, 1] += 10.0 * axes[3]
+    x_few[: min_fires, 1] += 10.0 * axes[5]
+    few = reader({2: plant, 3: axes[3], 5: axes[5]}, {2: 0.9, 3: 0.99, 5: 0.95}, {3: -5.0, 5: -5.0})
+    point = calibration_point(x_few, x_heldout, plant, size, rate, few)
+    assert int(point["blind index"]) == 5, (
+        f"Latent 3 fires on {min_fires - 1} tokens and latent 5 on {min_fires}: the first is too rare to score, the second just isn't. "
+        f"Got latent {point['blind index']}."
+    )
+
+    # Decoy 1: a latent that follows the plant perfectly on held-out tokens and is silent in training. This one also checks `seed`.
     decoy, seed = axes[4], 3
     amp_heldout = utils.on_off_amplitude(3000, rate, t.Generator().manual_seed(2 * seed + 2))
-
-    def train_decoy(x_train, x_heldout):
-        model = Crosscoder(d_model=d, n_latents=4, seed=0)
-        with t.no_grad():
-            model.encoder.zero_()
-            model.encoder[1, :, 2], model.encoder[1, :, 1] = plant, decoy
-        return model, {}
-
-    x_train = 0.3 * t.randn(4000, 2, d, generator=generator)
-    x_heldout = 0.3 * t.randn(3000, 2, d, generator=generator)
-    x_heldout[:, 1] += t.randn(3000, 1, generator=generator) * plant + 20.0 * amp_heldout[:, None] * decoy
-    point = calibration_point(x_train, x_heldout, plant, size, rate, train_decoy, seed=seed)
-    planted = x_heldout.clone()
-    planted[:, 1] += size * amp_heldout[:, None] * plant
-    expected = t.corrcoef(t.stack([F.relu(planted[:, 1] @ plant), amp_heldout]))[0, 1].item()
+    x_decoy = 0.3 * t.randn(3000, 2, d, generator=generator)
+    x_decoy[:, 1] += t.randn(3000, 1, generator=generator) * plant + 20.0 * amp_heldout[:, None] * decoy
+    point = calibration_point(x_train, x_decoy, plant, size, rate, reader({2: plant, 1: decoy}, {}), seed=seed)
+    expected = correlate(F.relu((x_decoy[:, 1] + size * amp_heldout[:, None] * plant) @ plant), amp_heldout)
     assert int(point["latent"]) == 2 and abs(point["best latent"] - expected) < 1e-3, (
         "Choose the best latent on TRAINING tokens and score it on held-out ones. With `seed`, seed the two plants with "
         "2 * seed + 1 and 2 * seed + 2."
     )
-    expected = t.corrcoef(t.stack([(planted[:, 1] - planted[:, 0]) @ plant, amp_heldout]))[0, 1].item()
-    assert abs(point["best direction"] - expected) < 0.03, (
-        f"Choose the best direction on TRAINING tokens and score it on held-out ones: expected about {expected:.2f}, "
-        f"got {point['best direction']:.2f}."
+
+    # Decoy 2: a latent that follows the plant perfectly, but only on training tokens after the first N_MATCH.
+    n = 3 * n_match
+    amp_train = utils.on_off_amplitude(n, rate, t.Generator().manual_seed(1))
+    x_long = 0.3 * t.randn(n, 2, d, generator=generator)
+    x_long[:, 1] += t.randn(n, 1, generator=generator) * plant
+    x_long[n_match:, 1] += 20.0 * amp_train[n_match:, None] * decoy
+    point = calibration_point(x_long, x_heldout, plant, size, rate, reader({2: plant, 1: decoy}, {1: 0.99, 2: 0.9}, {1: -4.0}))
+    assert int(point["latent"]) == 2 and int(point["blind index"]) == 2, (
+        "Use only the first N_MATCH training tokens for choosing. With all of them, the real run needs 9 GB for the amplitudes alone."
     )
 
-    def train_silent(x_train, x_heldout):
-        model = Crosscoder(d_model=d, n_latents=4, seed=0)
-        with t.no_grad():
-            model.encoder.zero_()
-            model.encoder[1, :, 0], model.b_enc[:] = decoy, -5.0  # fires on held-out tokens only
-        return model, {}
-
-    point = calibration_point(x_train, x_heldout, plant, size, rate, train_silent, seed=seed)
+    # Nothing fires in training: abstain.
+    point = calibration_point(x_train, x_decoy, plant, size, rate, reader({0: decoy}, {}, dict.fromkeys(range(6), -5.0)), seed=seed)
     silent = [point["best latent"], point["highest-ratio latent"], point["ratio"]]
     assert all(value != value for value in silent) and point["latent"] == point["blind index"] == -1, (
         "When no latent fires on MIN_FIRES of the training tokens there is nothing to choose: return index -1 and nan, not latent 0."
     )
+
+    # The real activations are bfloat16.
+    point = calibration_point(x_train.to(t.bfloat16), x_heldout.to(t.bfloat16), plant, size, rate, reader({2: plant}, {2: 0.9}))
+    assert int(point["latent"]) == 2 and point["best latent"] > 0.8, "It should work on bfloat16 activations too: `encode_tokens` casts them."
     print("All tests in `test_calibration_point` passed!")
 
 
@@ -597,4 +634,16 @@ def test_latent_scaling(latent_scaling: Callable | None = None):
     ))
     zero = latent_scaling(x, x, t.zeros(n, 1), decoders)
     assert all(t.isfinite(v).all() for v in zero.values()), "A latent that never fires must not give nan."
+    # 6. Latents with very different amplitudes and norms: every latent has its own denominator.
+    z = t.rand(n, 3, generator=generator) * t.tensor([0.1, 1.0, 10.0])
+    decoders = t.randn(2, 3, d, generator=generator) * t.tensor([1.0, 3.0, 0.3])[None, :, None]
+    x = t.randn(n, 2, d, generator=generator)
+    scaling = latent_scaling(x, t.zeros_like(x), z, decoders)
+    expected = t.stack([
+        t.stack([(z[:, k] * (x[:, m] @ decoders[1, k])).sum() / (z[:, k].pow(2).sum() * decoders[1, k].pow(2).sum()) for k in range(3)])
+        for m in range(2)
+    ])
+    t.testing.assert_close(scaling["beta_act"], expected, atol=1e-4, rtol=1e-3, msg=(
+        "Each latent has its own denominator sum(z_i^2) * |d_i|^2: don't average or sum it over latents."
+    ))
     print("All tests in `test_latent_scaling` passed!")

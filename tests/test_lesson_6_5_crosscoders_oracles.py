@@ -488,37 +488,63 @@ def _point(change):
         tr, amp_tr = plant(x_train, 2 * seed + 1)
         ho, amp_ho = plant(x_heldout, 2 * seed + (1 if change == "same seed for both splits" else 2))
         model, _ = train(x_train if change == "trains on clean activations" else tr, ho)
+        if change != "ignores N_MATCH":
+            tr, amp_tr = tr[: solutions.N_MATCH], amp_tr[: solutions.N_MATCH]
         z_tr, z_ho = solutions.encode_tokens(model, tr), solutions.encode_tokens(model, ho)
         chosen_on = (z_ho, amp_ho) if change == "best latent chosen on held-out" else (z_tr, amp_tr)
         latent, score = solutions.choose_and_score(*chosen_on, *((z_tr, amp_tr) if change == "scores on train" else (z_ho, amp_ho)))
-        fitted = {"directions fitted on held-out": ho, "directions fitted on clean activations": x_train}.get(change, tr)
-        directions = solutions.difference_directions(fitted)
-        gap = lambda x: (x[:, 1] - x[:, 0]) @ directions.T  # noqa: E731
-        _, top = solutions.choose_and_score(gap(tr)[:, :1], amp_tr, gap(ho)[:, :1], amp_ho)
-        fit = (gap(ho), amp_ho) if change == "best direction chosen on held-out" else (gap(tr), amp_tr)
-        score_on = (gap(tr), amp_tr) if change == "best direction scored on train" else (gap(ho), amp_ho)
-        direction_index, best = solutions.choose_and_score(*fit, *score_on)
-        if change == "top is the best":
-            top = best
-        if change == "best is the top":
-            best = top
         ratio = solutions.decoder_norm_ratio(model)
-        live = (z_tr > 0).sum(0) >= (0 if change == "highest ratio of dead latents" else solutions.MIN_FIRES)
-        highest = latent if change == "blind latent is the best one" else ratio.masked_fill(~live, -1.0).argmax()
-        _, blind = solutions.choose_and_score(z_tr[:, [highest]], amp_tr, z_ho[:, [highest]], amp_ho)
+        needed = {"highest ratio of dead latents": 0, "one firing is enough": 1, "needs 51": solutions.MIN_FIRES + 1, "needs 1000": 1000}
+        live = (z_tr > 0).sum(0) >= needed.get(change, solutions.MIN_FIRES)
         if not live.any() and change != "no abstention":
-            return {
-                "latent": -1, "blind index": -1, "ratio": float("nan"), "best latent": float("nan"), "highest-ratio latent": float("nan"),
-                "direction index": direction_index, "top direction": top, "best direction": best, "model": model,
-            }
+            nan = float("nan")
+            return {"latent": -1, "blind index": -1, "ratio": nan, "best latent": nan, "highest-ratio latent": nan, "model": model}
+        rank = (ratio - 0.5).abs() if change == "furthest from one half" else ratio
+        highest = latent if change == "blind latent is the best one" else int(rank.masked_fill(~live, -1.0).argmax())
+        _, blind = solutions.choose_and_score(z_tr[:, [highest]], amp_tr, z_ho[:, [highest]], amp_ho)
         return {
-            "blind index": int(highest), "direction index": direction_index,
-            "latent": latent, "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(), "best latent": score,
-            "highest-ratio latent": blind, "top direction": top, "best direction": best, "model": model,
+            "blind index": highest, "latent": latent, "best latent": score, "highest-ratio latent": blind, "model": model,
+            "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(),
         }
 
     wrong.__name__ = "point_" + change.replace(" ", "_").replace("-", "_")
     return wrong
+
+
+def _whitened(change):
+    def wrong(x):
+        base = x[:, 1 if change == "whitens by the chat model" else 0].float()
+        difference = x[:, 1].float() - (0 if change == "chat model instead of the difference" else x[:, 0].float())
+        if change != "uncentred difference":
+            difference = difference - difference.mean(0)
+        base = base - base.mean(0)
+        if change == "no whitening":
+            return solutions.difference_directions(x)[0]
+        values, vectors = t.linalg.eigh(base.T @ base / len(base))
+        whiten = vectors / (values if change == "no clamp" else values.clamp_min(1e-6)) ** (1.0 if change == "divides by the variance" else 0.5)
+        found = t.linalg.eigh(whiten.T @ (difference.T @ difference / len(x)) @ whiten)[1]
+        v = found[:, 0 if change == "smallest eigenvalue" else -1]
+        return F.normalize(v if change == "never maps back" else whiten @ v, dim=0)
+
+    wrong.__name__ = "whitened_" + change.replace(" ", "_")
+    return wrong
+
+
+def _match_without_guard(z, true_latents):
+    z, truth = z - z.mean(0), true_latents - true_latents.mean(0)
+    correlation = (truth.T @ z / (truth.norm(dim=0)[:, None] * z.norm(dim=0))).abs()
+    return correlation.max(dim=1).indices, correlation.max(dim=1).values
+
+
+def _scaling_average_denominator(x, reconstruction, z, decoders):
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    own = z.pow(2).sum(0) * decoders[1].pow(2).sum(-1)
+    return {name: value * own / own.mean().clamp_min(1e-12) for name, value in out.items()}
+
+
+def _one_orthogonal_direction_repeated(reconstruction, z_latent, own, readout, chosen, n_draws, generator):
+    out = solutions.removal_effects(reconstruction, z_latent, own, readout, chosen, n_draws, generator)
+    return out | {"remove an orthogonal direction": out["remove an orthogonal direction"][:1].expand(n_draws)}
 
 
 def _inject_hardcoded_rate(x, direction, size, rate, generator):
@@ -618,21 +644,31 @@ CASES = [
     ("test_calibration_point", "calibration_point", _point("same seed for both splits")),
     ("test_calibration_point", "calibration_point", _point("trains on clean activations")),
     ("test_calibration_point", "calibration_point", _point("scores on train")),
-    ("test_calibration_point", "calibration_point", _point("directions fitted on held-out")),
-    ("test_calibration_point", "calibration_point", _point("directions fitted on clean activations")),
-    ("test_calibration_point", "calibration_point", _point("top is the best")),
-    ("test_calibration_point", "calibration_point", _point("best is the top")),
     ("test_calibration_point", "calibration_point", _point("ratio of the largest")),
     ("test_calibration_point", "calibration_point", _point("seed ignored")),
     ("test_calibration_point", "calibration_point", _point("no abstention")),
     ("test_calibration_point", "calibration_point", _point("best latent chosen on held-out")),
-    ("test_calibration_point", "calibration_point", _point("best direction chosen on held-out")),
-    ("test_calibration_point", "calibration_point", _point("best direction scored on train")),
     ("test_crosscoder", "Crosscoder", _HardcodedSeed),
     ("test_crosscoder_loss", "crosscoder_loss", _l1_divided_by_latents),
     ("test_inject_b_only_feature", "inject_b_only_feature", _inject_into_a_temporary_copy),
     ("test_calibration_point", "calibration_point", _point("highest ratio of dead latents")),
     ("test_calibration_point", "calibration_point", _point("blind latent is the best one")),
+    ("test_calibration_point", "calibration_point", _point("ignores N_MATCH")),
+    ("test_calibration_point", "calibration_point", _point("one firing is enough")),
+    ("test_calibration_point", "calibration_point", _point("needs 51")),
+    ("test_calibration_point", "calibration_point", _point("needs 1000")),
+    ("test_calibration_point", "calibration_point", _point("furthest from one half")),
+    ("test_whitened_direction", "whitened_direction", _whitened("no whitening")),
+    ("test_whitened_direction", "whitened_direction", _whitened("whitens by the chat model")),
+    ("test_whitened_direction", "whitened_direction", _whitened("chat model instead of the difference")),
+    ("test_whitened_direction", "whitened_direction", _whitened("uncentred difference")),
+    ("test_whitened_direction", "whitened_direction", _whitened("divides by the variance")),
+    ("test_whitened_direction", "whitened_direction", _whitened("smallest eigenvalue")),
+    ("test_whitened_direction", "whitened_direction", _whitened("never maps back")),
+    ("test_whitened_direction", "whitened_direction", _whitened("no clamp")),
+    ("test_match_planted_features", "match_planted_features", _match_without_guard),
+    ("test_latent_scaling", "latent_scaling", _scaling_average_denominator),
+    ("test_removal_effects", "removal_effects", _one_orthogonal_direction_repeated),
 ]
 
 
