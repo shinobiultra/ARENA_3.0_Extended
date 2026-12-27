@@ -3,6 +3,7 @@
 
 import math
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -399,6 +400,7 @@ if MAIN:
 # %%
 
 if MAIN:
+    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, QUESTION) for message in messages))  # the two messages of Part 1 again
     probe_ids = message_ids[0] + question_ids[0]
     before = model(input_ids=t.tensor([probe_ids], device=device), use_cache=False).logits[0].float()
     utils.install_blocks(model, GriffinBlock)
@@ -559,5 +561,151 @@ if MAIN:
     memories = [utils.read(model, [message_ids]) for message_ids, _ in pair]
     mixed = utils.Memory(memories[1].attention, memories[0].recurrent, memories[1].length)
     print(utils.reply(model, tokenizer, mixed, pair[0][1])[0])
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",  # "a" to "e"
+        "Q3": "",  # BOTH, LANGUAGE, CODE or NEITHER
+        "Q4": "",  # "a" to "e"
+        "Q5": "",  # e.g. "CLOSE < FAR < TRAINED < FARTHEST"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("a", points=3),
+        "Q2": Interval("e", points=3),
+        "Q3": Word("NEITHER", points=3, choices=("BOTH", "LANGUAGE", "CODE", "NEITHER")),
+        "Q4": Interval("c", points=3),
+        "Q5": Ranking("FARTHEST < FAR < CLOSE < TRAINED"),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    QUIZ_EDGES = {"Q1": (0.10, 0.35, 0.65, 0.90), "Q2": (0.10, 0.35, 0.65, 0.90), "Q4": (1, 10, 100, 1000)}
+    DISTANCES = {
+        "FARTHEST": dict(nearest=20, furthest=28),
+        "FAR": dict(nearest=13, furthest=18),
+        "CLOSE": dict(nearest=1, furthest=4),
+        "TRAINED": {},
+    }
+    sentences = [
+        f"On {day} the road was {road} and the train was {train}."
+        for day in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        for road in ("dry", "wet", "clear")
+        for train in ("late", "full", "quiet")
+    ]
+    FILLER = tokenizer(" " + " ".join(sentences), add_special_tokens=False).input_ids[:300]
+    
+    
+    def interval_letter(value: float, edges: Sequence[float]) -> str:
+        """The interval a to e that `value` falls in; each interval includes its lower edge."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def share(replies: Sequence[str], languages: Sequence[str]) -> float:
+        """How many of the replies are in the language they should be in."""
+        return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, languages)]))
+    
+    
+    def model_quiz_runs(seed: int) -> dict[str, list[float]]:
+        """Q1 to Q3 for one set of codes: one share per wording, from 24 replies each."""
+        asked = LANGUAGES * 6
+        n = len(asked)
+        here, following, told_english = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+        runs = {}
+        for form in FORMS.values():
+            codes, english_codes = draw_codes(12, seed=seed).reshape(2, -1).tolist()
+            told = [form.told(*pair) for pair in zip(asked, codes)] + [form.told("English", code) for code in english_codes]
+            message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in told))
+            memory = utils.read(model, message_ids)
+    
+            replies = utils.reply(model, tokenizer, cross_memories(memory, here, told_english), question_ids[0])
+            runs.setdefault("Q1", []).append(share(replies, asked))
+            runs.setdefault("Q1 in English", []).append(share(replies, ["English"] * n))
+    
+            a, b = cross_memories(memory, here, following), cross_memories(memory, following, following)  # both have the list of message B
+            for name, inputs, state in (("Q2", b, a), ("Q2 the other way round", a, b)):
+                recurrent = {layer: (inputs.recurrent[layer][0], state.recurrent[layer][1]) for layer in a.recurrent}
+                replies = utils.reply(model, tokenizer, utils.Memory(a.attention, recurrent, memory.length), question_ids[0])
+                runs.setdefault(name, []).append(share(replies, asked))
+    
+            released_window = model.config.attention_window_size
+            for window in (256, released_window):
+                try:
+                    model.config.attention_window_size = window
+                    far_away = utils.read(model, [ids + FILLER for ids in message_ids[:n]])
+                    replies = utils.reply(model, tokenizer, far_away, question_ids[0])
+                finally:
+                    model.config.attention_window_size = released_window
+                runs.setdefault(f"Q3 window {window}: language", []).append(share(replies, asked))
+                runs.setdefault(f"Q3 window {window}: code", []).append(
+                    float(np.mean([utils.codes_in(text) == [code] for text, code in zip(replies, codes)]))
+                )
+        return runs
+    
+    
+    quiz_started = time.perf_counter()
+    model.to("cpu")  # make room for the toys once more
+    t.cuda.empty_cache()
+    toy_runs = {}
+    for name, seed in {"key": 1, "check": 2}.items():
+        toy = utils.train_toy(("RG-LRU", "attention"), "under a heading", CORES, seed=seed, device=device)
+        toy_runs[name] = {place: utils.toy_accuracy(toy, "under a heading", **where) for place, where in DISTANCES.items()}
+    del toy
+    t.cuda.empty_cache()
+    model.to(device)
+    model_runs = {name: model_quiz_runs(seed) for name, seed in {"key": 11, "check": 12}.items()}
+    kept = utils.read(model, [(FILLER * 34)[:10_000]])
+    times_as_many = size_of(kept.attention) / size_of(kept.recurrent)
+    
+    for name in ("key", "check"):
+        runs, places = model_runs[name], {place: float(np.mean(scores)) for place, scores in toy_runs[name].items()}
+        print(f"{name} runs")
+        for question, by_wording in runs.items():
+            print(f"    {question:26} mean {np.mean(by_wording):.2f}   per wording " + "  ".join(f"{value:.2f}" for value in by_wording))
+        print("    Q5 " + "  ".join(f"{place} {score:.2f}" for place, score in places.items()))
+        language_right, code_right = (bool(np.mean(runs[f"Q3 window 256: {what}"]) >= 0.5) for what in ("language", "code"))
+        measured = {
+            "Q1": interval_letter(np.mean(runs["Q1"]), QUIZ_EDGES["Q1"]),
+            "Q2": interval_letter(np.mean(runs["Q2"]), QUIZ_EDGES["Q2"]),
+            "Q3": {(True, True): "BOTH", (True, False): "LANGUAGE", (False, True): "CODE", (False, False): "NEITHER"}[language_right, code_right],
+            "Q4": interval_letter(times_as_many, QUIZ_EDGES["Q4"]),
+            "Q5": " < ".join(sorted(places, key=places.get)),
+        }
+        for question, written in quiz.questions.items():
+            points, _ = written.grade(measured[question])
+            assert points == written.out_of, f"{question} ({name} runs): the key says {written.key_text}, the runs say {measured[question]}"
+    print(f"Q4: after {kept.length:,} tokens the list holds {times_as_many:.1f} times as many numbers as the running state")
+    print(f"The written key matches both sets of runs. ({time.perf_counter() - quiz_started:.0f} s)")
+    
+    utils.plot_quiz({
+        "Q1: the list says English": ([(name, runs["Q1"]) for name, runs in model_runs.items()], QUIZ_EDGES["Q1"]),
+        "Q2: only the RG-LRU's state": ([(name, runs["Q2"]) for name, runs in model_runs.items()], QUIZ_EDGES["Q2"]),
+        "Q3: 300 tokens later": ([
+            (f"{window}\n{what}", [value for runs in model_runs.values() for value in runs[f"Q3 window {window}: {what}"]])
+            for window in (256, 2048) for what in ("language", "code")
+        ], None),
+        "Q5: distance to the heading": ([
+            (place.lower(), [value for runs in toy_runs.values() for value in runs[place]]) for place in DISTANCES
+        ], None),
+    })
 
 # %%

@@ -152,6 +152,7 @@ FILL_RUNTIME
 
 import math
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -606,7 +607,8 @@ r'''
 
 </details>
 
-Those are 8 of the 256 replies. Now all of them, scored.
+Those are 8 of the 256 replies. The German is poor, with or without an exchange ("Denkmal" is a monument, not a door). We only score the language and the code.
+Now all of them.
 '''
 
 # ! CELL TYPE: code
@@ -648,7 +650,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The third column shows that both happen in the *same* replies, FILL_GRID_WORDS.
+The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The third column shows that both happen in the *same* replies, in all 192 crossed ones.
 
 It isn't word order. With the code first and the instruction last, the picture is the same. It isn't guessing (0.06 in your test above) and it isn't one memory taking over (0.00).
 
@@ -850,8 +852,8 @@ r'''
 Not if it said that the running state *holds* the instruction. Look at the second row: the state comes from "Answer only in German", nothing in the list objects to German, and the model answers in English. Every time, in all four wordings.
 The code is right, so the model isn't broken. It just answers as if nobody had asked for a language, exactly as in the last row, where nobody had.
 
-The list isn't enough either, at least not reliably. For one wording the list's instruction is mostly followed without the running state's help, for another hardly ever or never. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
-Erasing the state isn't the same as giving it a neutral message, either: compare the third row with the fourth.
+The list isn't enough either, at least not reliably. For one wording, 62% of the replies follow the list's instruction without the running state's help. For the other three, none does. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
+Erasing the state isn't the same as giving it a neutral message, either. In the fourth row, the list's instruction gets through more often for the door, and still never for the locker.
 
 What survives is weaker, and more interesting: if *both* memories ask for one of these languages, the running state decides which one. If only one of them does, English usually wins. The two don't store half a message each. They have to agree that there is an instruction at all.
 
@@ -983,11 +985,12 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_SWEEP_FACT
+It's the entry at the language word. On its own, it brings the running state's language back in every reply for the door, and in 83% of them for the locker. Each bar rests on 12 replies.
+For the door, nothing else matters: the other 21 entries together stay at 0. For the locker, a second entry does a little, the full stop right after the language word. It gives 33%, and all entries except the language word together give no more than that.
 
 The strange part: that entry comes from a message that asks for *another* language. The running state read "German", the pasted entry was made at the word "French", and the reply is in German. So the entry doesn't tell the model which language to use. It works more like a switch: "a language was asked for". Which one, the running state supplies.
 
-That's a reading of the result, not a second result. What the experiment shows is that this one entry makes the difference, and that all the others together don't.
+That's a reading of the result, not a second result. What the experiment shows is that this one entry is enough in most replies, and that all the others together usually aren't.
 
 </details>
 '''
@@ -1041,12 +1044,14 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_SAID_ANSWER
+Not here. In the crossed cases, 97% of the replies are *in* the running state's language, but only 47% *name* it as the language they were told to use. Another 34% name the list's. Look at the Spanish row above: the model says, in German, that it was told to answer in Spanish.
+
+Before you build a theory on that, look at the control. Even when both memories come from the same message, the model names the right language in only 84% of the replies. So it's an unreliable witness to begin with, and the exchange makes it a much worse one. What it does tells you more than what it says about itself.
 
 </details>
 
 > **Summary of Part 2.** When the two memories disagree, the reply takes its language from the running state and its code from the list, whichever came first in the message.
-> That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs the list's entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
+> That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs help from the list, above all the entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
 '''
 
 # ! CELL TYPE: markdown
@@ -1276,6 +1281,7 @@ Now the real test. `utils.install_blocks` replaces all 18 recurrent blocks of Re
 # ! FILTERS: []
 # ! TAGS: [main]
 
+message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, QUESTION) for message in messages))  # the two messages of Part 1 again
 probe_ids = message_ids[0] + question_ids[0]
 before = model(input_ids=t.tensor([probe_ids], device=device), use_cache=False).logits[0].float()
 utils.install_blocks(model, GriffinBlock)
@@ -1297,7 +1303,9 @@ r'''
 
 </details>
 
-FILL_INSTALLED_TEXT
+Google's weights run in your code, and the crossed model gives the same reply as in Part 1.
+
+The logits do move a little. The model computes in bfloat16, which keeps only two to three digits, and two correct versions of the same block round differently. To be sure that it's only that, we ran the comparison once more in float32, on a CPU: every top token was the same, and no logit changed by as much as 0.01.
 
 ### How long does a write last?
 
@@ -1401,7 +1409,20 @@ r'''
 
 </details>
 
-FILL_HOLD_QUESTION
+**So few channels hold on. How can the running state still decide the language?**
+
+<details>
+<summary>Answer</summary>
+
+7% of 46,080 channels are still more than 3,000 numbers. To say which of four languages was asked for, that's plenty.
+
+The mix is what makes the block useful. Half of the channels have let go after two tokens and are free for whatever comes next, while a few hold on until the answer starts. No single keep factor could do both. The gates choose anew for every channel at every token.
+
+Be careful with the next step, though. This figure shows how long a write *lasts*. It doesn't show that these channels carry the instruction. The word "German" also changes how the model reads the tokens after it, and each of those writes to the state again. In the Bonus you can test which channels matter.
+
+</details>
+
+> **Summary of Part 3.** You built the RG-LRU and the Griffin block around it, and Google's weights run in your version. The running state is a leaky total whose keep factors depend on the text. Most channels forget within a few tokens, and a few percent hold a write for the whole prompt.
 '''
 
 # ! CELL TYPE: markdown
@@ -1829,7 +1850,7 @@ Every sentence on the left has an experiment on the right that could have come o
 
 | claim | the experiment behind it | what it doesn't show |
 |---|---|---|
-| When both memories ask for a language, the reply follows the running state's. The code follows the list. | the grid of all pairs, in two word orders, scored on both at once | that it holds for other instructions, or for English (see the quiz) |
+| When both memories ask for a language, the reply follows the running state's. The code follows the list. | the grid of all pairs, in two word orders, scored on both at once | that it holds for other instructions or other languages |
 | The running state's instruction isn't enough. | the neutral list | where the instruction "is stored" |
 | The list's instruction isn't enough either in most cases, but that depends on the wording. | the neutral state and the erased state, in four wordings | which part of the wording matters |
 | The entry at the language word does most of what the list has to do. | one pasted entry at a time, and all the others without it | how the model uses that entry |
@@ -1897,6 +1918,403 @@ Write your answers, and one sentence of reasoning for each, in the answer cell, 
 # ! TAGS: []
 
 r'''
+## Q1. The list says English &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** When both memories asked for one of the four languages, the reply was in the running state's language in nearly every case.
+
+**This question changes** the list's message. It now asks for English. The running state still comes from a message that asks for French, German, Spanish or Italian. All four wordings, new codes, 24 replies each.
+
+```diff
+- cross_memories(memory, state_from=here, attention_from=following)      # the list: "Answer only in French. ..."
++ cross_memories(memory, state_from=here, attention_from=told_english)   # the list: "Answer only in English. ..."
+```
+
+**What share of the replies is in the running state's language?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.35 | 0.35 to 0.65 | 0.65 to 0.90 | 0.90 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Half a running state &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** `cross_memories` exchanges both things a recurrent block carries: the last three inputs of its convolution, and the state of its RG-LRU.
+
+**This question changes** which of the two is exchanged. Only the RG-LRU's state comes from message A. The convolution's inputs and the list come from message B, which asks for another of the four languages. All four wordings, new codes, 24 replies each.
+
+```diff
+- recurrent[layer] = (last_inputs_of_A, state_of_A)
++ recurrent[layer] = (last_inputs_of_B, state_of_A)
+```
+
+**What share of the replies is in the language of message A?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.35 | 0.35 to 0.65 | 0.65 to 0.90 | 0.90 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. The message leaves the list &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** RecurrentGemma's attention looks back at most 2,048 tokens. The running state has no such limit.
+
+**This question changes** two things. The window shrinks to 256 tokens. And after the message, the model reads 300 tokens about roads and trains before it gets the question, so the whole message has left the list by then. Nothing is crossed: both memories come from the same text.
+
+```diff
++ model.config.attention_window_size = 256
+- memory = utils.read(model, message_ids)
++ memory = utils.read(model, [ids + FILLER for ids in message_ids])   # 300 more tokens, the same for every message
+```
+
+The message asked for a language and gave a code. **What do most replies get right?** Answer with one word: `BOTH`, `LANGUAGE` (but not the code), `CODE` (but not the language) or `NEITHER`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Ten thousand tokens &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+
+**From the lesson.** After 22 tokens, the list held about half as many numbers as the running state (90,112 and 184,320). After 422 tokens, it held about nine times as many.
+
+**This question changes** the length of the text: 10,000 tokens, with the released window of 2,048.
+
+```diff
+- kept = utils.read(model, [message_ids])
++ kept = utils.read(model, [ten_thousand_tokens])
+```
+
+**How many times as many numbers as the running state does the list hold now?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1 | 1 to 10 | 10 to 100 | 100 to 1,000 | 1,000 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. How far down does the heading reach? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 6 points
+
+**From the lesson.** With the RG-LRU under attention, a toy trained on "under a heading" finds nearly every value. In its training lists, each value stood 5 to 12 tokens below its heading.
+
+**This question changes** only the test lists. Nothing is trained again. The value stands closer to its heading or further away, and every section ends at the furthest place a value can have, so the sections get shorter or longer too.
+
+```diff
+  toy = utils.train_toy(("RG-LRU", "attention"), "under a heading", CORES, seed=1, device=device)
+  utils.toy_accuracy(toy, "under a heading")                            # TRAINED: 5 to 12 tokens below
++ utils.toy_accuracy(toy, "under a heading", nearest=1, furthest=4)     # CLOSE
++ utils.toy_accuracy(toy, "under a heading", nearest=13, furthest=18)   # FAR
++ utils.toy_accuracy(toy, "under a heading", nearest=20, furthest=28)   # FARTHEST
+```
+
+**Rank the four accuracies from lowest to highest**, each averaged over six copies. Write all four names with `<` between them, for example `"CLOSE < FAR < TRAINED < FARTHEST"`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # BOTH, LANGUAGE, CODE or NEITHER
+    "Q4": "",  # "a" to "e"
+    "Q5": "",  # e.g. "CLOSE < FAR < TRAINED < FARTHEST"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+quiz = Quiz({
+    "Q1": Interval("a", points=3),
+    "Q2": Interval("e", points=3),
+    "Q3": Word("NEITHER", points=3, choices=("BOTH", "LANGUAGE", "CODE", "NEITHER")),
+    "Q4": Interval("c", points=3),
+    "Q5": Ranking("FARTHEST < FAR < CLOSE < TRAINED"),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: the list says English</summary>
+
+**None** of the 192 replies is in the running state's language (96 with each of two sets of codes). Every one is in English, in all four wordings.
+
+**Answer: a.**
+
+**The mental model.** "The running state decides the language" was a result about French, German, Spanish and Italian, and it ends there. In Part 2 you saw that the state can't bring its language through on its own, and that one entry of the list is enough to change that. The entry made at the word "English" doesn't do it.
+
+You couldn't derive this from the lesson, and it makes the lesson's reading more precise. Either the entry at the language word says "a language *other than English* was asked for", or the entry at "English" asks for English itself. This experiment can't tell the two apart.
+
+If you chose e, you took a rule from four languages and applied it to a fifth. If you chose b, c or d, you expected the wording or the code to decide from case to case, as it did for the list on its own.
+
+</details>
+
+<details>
+<summary>Reveal - Q2: half a running state</summary>
+
+**0.99** of the replies are in the language of message A, with both sets of codes. The opposite exchange (the convolution's inputs from A, the RG-LRU's state from B) gives **0.00**.
+
+**Answer: e.**
+
+**The mental model.** The convolution only ever holds the last three tokens. As soon as the model has read three tokens of the question, nothing of the message is left in it. The RG-LRU's state is the only part of a recurrent block that can carry "German" from the message to the answer.
+
+If you chose c, you may have counted two things and given each of them half. If you chose a, you may have expected the block to break when its two parts disagree. They only disagree for three tokens.
+
+</details>
+
+<details>
+<summary>Reveal - Q3: the message leaves the list</summary>
+
+Not one of the 192 replies has the right language, and not one has the right code. The model answers in English, for example: "The code of the red door is not specified in the context, and a door is for opening."
+With the usual window of 2,048 and the same 300 tokens in between, all 192 replies get both right.
+
+**Answer: NEITHER.**
+
+**The mental model.** The code was in the list, so it's no surprise that it's gone. But the running state read the instruction too, and it's the memory that won every conflict. It still doesn't help: without the list's entry at the language word, the instruction isn't followed. That's "the state only" from Part 2 once more, this time without any exchange.
+The control matters. It shows that the 300 tokens alone don't wash the instruction away.
+
+If you chose LANGUAGE, you went back to "the state holds the instruction", the sentence that Part 2 refuted. If you chose BOTH, you may have expected the running state to stand in for everything that attention can't reach. In this model, it doesn't.
+
+</details>
+
+<details>
+<summary>Reveal - Q4: ten thousand tokens</summary>
+
+The list holds about **45 times** as many numbers as the running state.
+
+**Answer: c.**
+
+**The mental model.** The list grows by 4,096 numbers per token (8 layers, one key and one value of 256 numbers each), but only until the window is full. From then on, every new entry pushes the oldest one out. That is 2,047 entries in this implementation, or 8.4 million numbers, against 184,320.
+
+If you chose d, you let the list grow through all 10,000 tokens, which would give 222. A model with ordinary full attention would do exactly that.
+
+</details>
+
+<details>
+<summary>Reveal - Q5: how far down does the heading reach?</summary>
+
+Mean accuracy of the six copies, for training seeds 1 and 2: FARTHEST **0.13 and 0.19**, FAR **0.60 and 0.71**, CLOSE **0.81 and 0.90**, TRAINED **1.00 and 1.00**.
+
+**Answer: FARTHEST < FAR < CLOSE < TRAINED.**
+
+**The mental model.** The RG-LRU isn't a shelf where a heading lies until somebody needs it. It's a leaky total, and training set its keep factors for the distances in the training lists. Further down, less of the heading is left. At 20 to 28 tokens, the toy does worse than always naming the most frequent value (0.29).
+
+CLOSE is the surprise. A heading that was written a moment ago should be the easiest to read. But in sections of 5 tokens, the *previous* heading was also written only a moment ago, and training never asked the toy to let go of a heading that fast. That's our reading. The run itself only shows that closer isn't easier.
+
+If you put CLOSE on top, you treated the leak as the only problem. If you put FARTHEST near the top, you took "it has a memory" to mean "it works at any distance".
+
+</details>
+
+## The key runs
+
+The cell below reruns all five experiments, checks them against the key above, and repeats Q1, Q2, Q3 and Q5 with a second set of codes or a second training seed. Q4 is a count, so once is enough.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+QUIZ_EDGES = {"Q1": (0.10, 0.35, 0.65, 0.90), "Q2": (0.10, 0.35, 0.65, 0.90), "Q4": (1, 10, 100, 1000)}
+DISTANCES = {
+    "FARTHEST": dict(nearest=20, furthest=28),
+    "FAR": dict(nearest=13, furthest=18),
+    "CLOSE": dict(nearest=1, furthest=4),
+    "TRAINED": {},
+}
+sentences = [
+    f"On {day} the road was {road} and the train was {train}."
+    for day in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    for road in ("dry", "wet", "clear")
+    for train in ("late", "full", "quiet")
+]
+FILLER = tokenizer(" " + " ".join(sentences), add_special_tokens=False).input_ids[:300]
+
+
+def interval_letter(value: float, edges: Sequence[float]) -> str:
+    """The interval a to e that `value` falls in; each interval includes its lower edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def share(replies: Sequence[str], languages: Sequence[str]) -> float:
+    """How many of the replies are in the language they should be in."""
+    return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, languages)]))
+
+
+def model_quiz_runs(seed: int) -> dict[str, list[float]]:
+    """Q1 to Q3 for one set of codes: one share per wording, from 24 replies each."""
+    asked = LANGUAGES * 6
+    n = len(asked)
+    here, following, told_english = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
+    runs = {}
+    for form in FORMS.values():
+        codes, english_codes = draw_codes(12, seed=seed).reshape(2, -1).tolist()
+        told = [form.told(*pair) for pair in zip(asked, codes)] + [form.told("English", code) for code in english_codes]
+        message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in told))
+        memory = utils.read(model, message_ids)
+
+        replies = utils.reply(model, tokenizer, cross_memories(memory, here, told_english), question_ids[0])
+        runs.setdefault("Q1", []).append(share(replies, asked))
+        runs.setdefault("Q1 in English", []).append(share(replies, ["English"] * n))
+
+        a, b = cross_memories(memory, here, following), cross_memories(memory, following, following)  # both have the list of message B
+        for name, inputs, state in (("Q2", b, a), ("Q2 the other way round", a, b)):
+            recurrent = {layer: (inputs.recurrent[layer][0], state.recurrent[layer][1]) for layer in a.recurrent}
+            replies = utils.reply(model, tokenizer, utils.Memory(a.attention, recurrent, memory.length), question_ids[0])
+            runs.setdefault(name, []).append(share(replies, asked))
+
+        released_window = model.config.attention_window_size
+        for window in (256, released_window):
+            try:
+                model.config.attention_window_size = window
+                far_away = utils.read(model, [ids + FILLER for ids in message_ids[:n]])
+                replies = utils.reply(model, tokenizer, far_away, question_ids[0])
+            finally:
+                model.config.attention_window_size = released_window
+            runs.setdefault(f"Q3 window {window}: language", []).append(share(replies, asked))
+            runs.setdefault(f"Q3 window {window}: code", []).append(
+                float(np.mean([utils.codes_in(text) == [code] for text, code in zip(replies, codes)]))
+            )
+    return runs
+
+
+quiz_started = time.perf_counter()
+model.to("cpu")  # make room for the toys once more
+t.cuda.empty_cache()
+toy_runs = {}
+for name, seed in {"key": 1, "check": 2}.items():
+    toy = utils.train_toy(("RG-LRU", "attention"), "under a heading", CORES, seed=seed, device=device)
+    toy_runs[name] = {place: utils.toy_accuracy(toy, "under a heading", **where) for place, where in DISTANCES.items()}
+del toy
+t.cuda.empty_cache()
+model.to(device)
+model_runs = {name: model_quiz_runs(seed) for name, seed in {"key": 11, "check": 12}.items()}
+kept = utils.read(model, [(FILLER * 34)[:10_000]])
+times_as_many = size_of(kept.attention) / size_of(kept.recurrent)
+
+for name in ("key", "check"):
+    runs, places = model_runs[name], {place: float(np.mean(scores)) for place, scores in toy_runs[name].items()}
+    print(f"{name} runs")
+    for question, by_wording in runs.items():
+        print(f"    {question:26} mean {np.mean(by_wording):.2f}   per wording " + "  ".join(f"{value:.2f}" for value in by_wording))
+    print("    Q5 " + "  ".join(f"{place} {score:.2f}" for place, score in places.items()))
+    language_right, code_right = (bool(np.mean(runs[f"Q3 window 256: {what}"]) >= 0.5) for what in ("language", "code"))
+    measured = {
+        "Q1": interval_letter(np.mean(runs["Q1"]), QUIZ_EDGES["Q1"]),
+        "Q2": interval_letter(np.mean(runs["Q2"]), QUIZ_EDGES["Q2"]),
+        "Q3": {(True, True): "BOTH", (True, False): "LANGUAGE", (False, True): "CODE", (False, False): "NEITHER"}[language_right, code_right],
+        "Q4": interval_letter(times_as_many, QUIZ_EDGES["Q4"]),
+        "Q5": " < ".join(sorted(places, key=places.get)),
+    }
+    for question, written in quiz.questions.items():
+        points, _ = written.grade(measured[question])
+        assert points == written.out_of, f"{question} ({name} runs): the key says {written.key_text}, the runs say {measured[question]}"
+print(f"Q4: after {kept.length:,} tokens the list holds {times_as_many:.1f} times as many numbers as the running state")
+print(f"The written key matches both sets of runs. ({time.perf_counter() - quiz_started:.0f} s)")
+
+utils.plot_quiz({
+    "Q1: the list says English": ([(name, runs["Q1"]) for name, runs in model_runs.items()], QUIZ_EDGES["Q1"]),
+    "Q2: only the RG-LRU's state": ([(name, runs["Q2"]) for name, runs in model_runs.items()], QUIZ_EDGES["Q2"]),
+    "Q3: 300 tokens later": ([
+        (f"{window}\n{what}", [value for runs in model_runs.values() for value in runs[f"Q3 window {window}: {what}"]])
+        for window in (256, 2048) for what in ("language", "code")
+    ], None),
+    "Q5: distance to the heading": ([
+        (place.lower(), [value for runs in toy_runs.values() for value in runs[place]]) for place in DISTANCES
+    ], None),
+})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+In Q1, Q2 and Q3, each dot is one wording with 24 replies. Its height is the share of replies in the language of the running state's message (in Q3 also the share with the right code, and the number is the window). In Q5, each dot is one trained copy, six for each of two seeds.
+The dashed lines are the edges of the intervals. Q4 is a single number and has no panel.
+
+What to notice: the wordings, which made so much difference in Part 2, hardly matter here. The copies in Q5 do differ, most of all at the distances they weren't trained on.
+
+</details>
+
+**What this quiz tested.**
+
+- Q1: whether you know where a rule ends when all your evidence comes from four languages.
+- Q2: which of a block's two memories can reach from the message to the answer.
+- Q3: whether you gave up "the state holds the instruction" for good.
+- Q4: what a window does to a list that grows.
+- Q5: a learned memory is tuned to the distances it was trained on.
+
+**Try it yourself.** Exchange the running state only in the lower nine recurrent layers, or only in the upper nine. Predict first which half carries the language.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -1909,7 +2327,8 @@ r'''
 
 - [Afendulev et al. (2026)](https://aclanthology.org/2026.findings-emnlp.2061/) crossed the memories of two other hybrids, Qwen3.5 and Falcon-H1, whose recurrent layers are built differently. They call it a *state-swap* and find the same split: the value comes from the attention side and the language from the recurrent side.
   They also run a one-sided test, but by *removing* the list, not by replacing it with a neutral one: with the running state alone, output language and persona mostly survive there.
-  In our model, a neutral list was enough to bring back English. A list that is missing and a list that says something else are different interventions, and so are the models, so the two results don't contradict each other. Finding out which difference matters would be a nice small project.
+  In our model, a neutral list was enough to bring back English. An erased list was too: with all its keys and values set to zero, each of 192 replies was in English (a separate run).
+  So the results differ, and so do the models, the prompts and the way of removing the list. Finding out which of these matters would be a nice small project.
 - [5.5] moves one memory between strings that agree on everything else. Here two memories disagree.
 '''
 
@@ -1924,7 +2343,7 @@ r'''
 - **Other instructions.** "Answer in one word", "answer in capital letters", "answer as a pirate". Which of them follow the running state? What about an instruction the model has to combine with a fact, like "add 1 to every code"?
 - **Which channels?** `hold_time` tells you which channels still have something from the word "German" when the answer starts. Exchange only those, and then as many random ones.
 - **A lookup without attention.** Train `utils.train_toy(("shift by one token", "mLSTM"), "next door", CORES, device=device)`, and then other partners below the mLSTM. Does it get as good as attention with more training steps?
-- **A missing list.** Compare a neutral list with no list at all: an empty `attention` entry isn't possible, but you can set the keys and values of the message to zero.
+- **A missing list.** Erase the list (set all its keys and values to zero) but leave the entry at the language word in place. Is that one entry still enough?
 '''
 
 # ! CELL TYPE: markdown
