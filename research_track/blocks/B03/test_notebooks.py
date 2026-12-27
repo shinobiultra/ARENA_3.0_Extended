@@ -10,6 +10,8 @@ pytest.importorskip("matplotlib")
 
 from . import build_notebooks
 
+EXERCISES = build_notebooks.exercises()
+
 
 @pytest.mark.parametrize("solved", [False, True])
 def test_the_saved_notebook_is_up_to_date(solved):
@@ -17,11 +19,11 @@ def test_the_saved_notebook_is_up_to_date(solved):
     assert saved == nbformat.writes(build_notebooks.notebook(solved)) + "\n"
 
 
-@pytest.mark.parametrize("week", build_notebooks.WEEKS)
-def test_the_exercise_shows_the_task_and_not_the_answer(week):
-    name = build_notebooks.WEEKS[week]
+@pytest.mark.parametrize("exercise", EXERCISES)
+def test_the_exercise_shows_the_task_and_not_the_answer(exercise):
+    name = EXERCISES[exercise]
     attempt, solution = (
-        next(c.source for c in build_notebooks.notebook(s).cells if c.id == f"{week}-attempt")
+        next(c.source for c in build_notebooks.notebook(s).cells if c.id == f"{exercise}-attempt")
         for s in (False, True)
     )
     given, written = ast.parse(attempt).body[0], ast.parse(solution).body[0]
@@ -38,28 +40,30 @@ def test_the_exercise_shows_the_task_and_not_the_answer(week):
 @pytest.mark.parametrize("week", build_notebooks.PLAY)
 def test_the_week_ends_with_something_to_change(week):
     for solved in (False, True):
-        cells = [c for c in build_notebooks.notebook(solved).cells if c.id.startswith(week)]
+        cells = [c for c in build_notebooks.notebook(solved).cells if c.id.startswith(f"{week}-")]
         assert cells[-1].source == build_notebooks.PLAY[week][1]
         assert cells[-2].source.startswith("**Try it yourself.**")
 
 
-@pytest.mark.parametrize("week", build_notebooks.WEEKS)
-def test_the_solution_is_folded_and_runs(week):
-    cells = [c for c in build_notebooks.notebook(False).cells if c.id.startswith(week)]
+@pytest.mark.parametrize("exercise", EXERCISES)
+def test_the_solution_is_folded_and_runs(exercise):
+    cells = build_notebooks.notebook(False).cells
     ids = [cell.id for cell in cells]
-    folded = cells[ids.index(f"{week}-attempt") + 1]
-    assert folded.id == f"{week}-solution" and folded.cell_type == "markdown"
+    folded = cells[ids.index(f"{exercise}-attempt") + 1]
+    assert folded.id == f"{exercise}-solution" and folded.cell_type == "markdown"
     assert folded.source.startswith("<details><summary>Solution</summary>")
     code = folded.source.split("```python\n")[1].split("\n```")[0]
     solved = {c.id: c.source for c in build_notebooks.notebook(True).cells}
-    assert code == solved[f"{week}-attempt"]
-    assert f"{week}-solution" not in solved
+    assert code == solved[f"{exercise}-attempt"]
+    assert f"{exercise}-solution" not in solved
 
 
-@pytest.mark.parametrize("week", build_notebooks.WEEKS)
-def test_each_week_asks_before_it_tells(week):
-    text = build_notebooks.sections()[week]
-    order = ("**Your move.**", "**Make a prediction first:**", "```bash", "![", "**Break it.**")
+@pytest.mark.parametrize("exercise", EXERCISES)
+def test_each_exercise_asks_before_it_tells(exercise):
+    text = build_notebooks.exercise_text(exercise)
+    order = ["**Your move.**", "**Make a prediction first:**", "```bash", "!["]
+    if not exercise.endswith("b"):
+        order.append("**Break it.**")
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert build_notebooks.CATALOG not in text
