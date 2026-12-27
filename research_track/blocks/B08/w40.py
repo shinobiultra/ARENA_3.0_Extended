@@ -43,7 +43,7 @@ def check(function: Callable[[Tensor, Tensor], Tensor]) -> None:
     def same(other: Tensor) -> bool:
         return torch.allclose(answer.float(), other, atol=1e-4)
 
-    assert not same(torch.tensor([1.0, 1, 2, 2, 2, 3]) / 3), "The highest scores get the first alerts."
+    assert not same(torch.tensor([1.0, 1, 2, 2, 3, 3]) / 3), "The highest scores get the first alerts."
     assert not same(counts / torch.arange(1, 7)), (
         "That's how many alerts are right. Here we want the share of all swayed answers that get "
         "an alert, so the last value is 1."

@@ -1,7 +1,7 @@
 """What the five studies of this block share.
 
-Two chat models from one family run through the block: Qwen2.5-0.5B, small enough to fine-tune
-many times, and Qwen3-1.7B, which thinks aloud. Both are pinned and load from the local cache.
+One chat model runs through the block: Qwen2.5-0.5B, small enough to fine-tune in half a minute.
+It's pinned and loads from the local cache.
 """
 
 from __future__ import annotations
@@ -22,12 +22,8 @@ from matplotlib.figure import Figure
 from torch import Tensor, nn
 
 HERE = Path(__file__).parent
-SMALL = "Qwen/Qwen2.5-0.5B-Instruct"
-THINKER = "Qwen/Qwen3-1.7B"
-REVISIONS = {
-    SMALL: "7ae557604adf67be50417f59c2c2f167def9a775",
-    THINKER: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
-}
+MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
 BLUE, ORANGE, AQUA, PURPLE = "#257de0", "#f47230", "#00a383", "#8a63d2"
 INK, MUTED, GRID, EMPTY = "#1f2328", "#59636e", "#d9dee3", "#c3cad1"
 
@@ -43,14 +39,14 @@ def device() -> str:
 
 
 @lru_cache(maxsize=1)
-def load(name: str = SMALL):
+def load():
     """Load a pinned checkpoint from the local cache, without touching the network."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    where = dict(revision=REVISIONS[name], local_files_only=True)
-    tokenizer = AutoTokenizer.from_pretrained(name, **where)
+    where = dict(revision=REVISION, local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL, **where)
     dtype = torch.bfloat16 if device() == "cuda" else torch.float32
-    model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype, **where)
+    model = AutoModelForCausalLM.from_pretrained(MODEL, dtype=dtype, **where)
     return tokenizer, model.to(device()).eval().requires_grad_(False)
 
 
