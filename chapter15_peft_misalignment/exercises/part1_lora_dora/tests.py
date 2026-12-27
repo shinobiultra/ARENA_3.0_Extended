@@ -369,26 +369,27 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
 def test_intruder_dimensions(intruder_dimensions: Callable):
     d = 8
     w0 = t.diag(t.tensor([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0], dtype=t.float64))
-    assert intruder_dimensions(w0, w0, 4, 0.5) == 0, "An unchanged weight has no intruders."
+    old = t.linalg.svd(w0)[0]  # the pretrained writing directions, one per column
+    assert intruder_dimensions(old, w0, 4, 0.5) == 0, "An unchanged weight has no intruders."
     # Scaling the whole weight changes no singular vector.
-    assert intruder_dimensions(w0, 3 * w0, 4, 0.5) == 0, "Scaling a weight does not move its singular vectors."
+    assert intruder_dimensions(old, 3 * w0, 4, 0.5) == 0, "Scaling a weight does not move its singular vectors."
     # A small rotation of the top two directions keeps them close to the pretrained ones.
     c, s = 0.99, (1 - 0.99**2) ** 0.5
     rot = t.eye(d, dtype=t.float64)
     rot[:2, :2] = t.tensor([[c, -s], [s, c]], dtype=t.float64)
-    assert intruder_dimensions(w0, rot @ w0, 4, 0.5) == 0, "A small rotation is not an intruder at tau=0.5."
+    assert intruder_dimensions(old, rot @ w0, 4, 0.5) == 0, "A small rotation is not an intruder at tau=0.5."
     # A new strong direction that is not a pretrained singular direction: u = (e5 + e6 + e7 + e8) / 2 with singular value 20.
-    # Its cosine with each pretrained singular vector is 0.5 (at most), so it is an intruder for tau = 0.6 but not for tau = 0.4.
+    # Together with the old 8 along e1 it writes 8 e1 + 20 u, whose largest cosine is 10 / 21.5 = 0.46: an intruder for tau = 0.6 but not for tau = 0.4.
     u = t.zeros(d, dtype=t.float64)
     u[4:] = 0.5
     v = t.zeros(d, dtype=t.float64)
-    v[4:] = 0.5
+    v[0] = 1.0  # it reads an old direction and writes a new one
     w = w0 + 20.0 * t.outer(u, v)
-    assert intruder_dimensions(w0, w, 4, 0.6) >= 1, "A strong new direction in the top-k should count as an intruder."
-    assert intruder_dimensions(w0, w, 4, 0.4) == 0, "The same direction is not an intruder when tau is below its largest cosine."
+    assert intruder_dimensions(old, w, 4, 0.6) >= 1, "A strong new direction in the top-k should count as an intruder."
+    assert intruder_dimensions(old, w, 4, 0.4) == 0, "The same direction is not an intruder when tau is below its largest cosine."
     # Only the top k singular vectors of the tuned weight count: the new direction is in the top 1.
-    assert intruder_dimensions(w0, w, 1, 0.6) == 1, "With k=1 the new direction (singular value about 20) is the only one examined."
-    assert intruder_dimensions(w0, w0 + 1e-3 * t.outer(u, v), 4, 0.6) == 0, "A tiny new direction is not in the top k."
+    assert intruder_dimensions(old, w, 1, 0.6) == 1, "With k=1 the new direction (singular value about 21.5) is the only one examined."
+    assert intruder_dimensions(old, w0 + 1e-3 * t.outer(u, v), 4, 0.6) == 0, "A tiny new direction is not in the top k."
     print("All tests in `test_intruder_dimensions` passed!")
 
 

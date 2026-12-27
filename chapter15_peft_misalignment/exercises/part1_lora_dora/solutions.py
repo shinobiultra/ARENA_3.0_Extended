@@ -240,6 +240,7 @@ if MAIN:
                 p.requires_grad_(False)
         train = utils.shuffled_labels(data["train"], seed) if shuffled else data["train"]
         train_adapter(model, train, STEPS, lr=1e-4 if r is None else lr, seed=seed)
+        model.zero_grad()  # frees the last gradients
         return model.requires_grad_(False) if r is None else model
     
     
@@ -250,20 +251,18 @@ if MAIN:
         "full fine-tuning": dict(),
         "rank 16, shuffled labels": dict(r=16, targets=("q_proj", "v_proj"), shuffled=True),
     }
-    size_scores, new_word_scores, full, thin = {}, {}, {}, {}
+    size_scores, new_word_scores, tuned_models = {}, {}, {}
     for name, settings in SIZES.items():
-        size_scores[name], new_word_scores[name] = [], []
+        size_scores[name], new_word_scores[name], tuned_models[name] = [], [], {}
         for seed in tqdm(SEEDS, desc=name):
             model = finetune(seed=seed, **settings)
             trained = count_trainable(model) or sum(p.numel() for p in model.parameters())
             size_scores[name].append(score(model))
             new_word_scores[name].append(score(model, "new words"))
-            if name == "full fine-tuning":
-                full[seed] = model.cpu()  # we'll take these apart in 4️⃣
-            if name == "a pair in every matrix":
-                thin[seed] = model
+            tuned_models[name][seed] = model.cpu() if name == "full fine-tuning" else model  # we'll take these apart in 4️⃣
             del model
         print(f"{name:25s} {trained:>11,} numbers   new", [round(x, 3) for x in size_scores[name]], "  new words", [round(x, 3) for x in new_word_scores[name]])
+    full, thin = tuned_models["full fine-tuning"], tuned_models["a pair in every matrix"]
     t.cuda.empty_cache()
     utils.plot_scores(size_scores, frozen["new"], "Training more numbers, on new reviews", controls=("rank 16, shuffled labels",))
 
@@ -408,12 +407,14 @@ if MAIN:
     hybrid = copy.deepcopy(base_model)  # a model to put weights into
     w0 = {name: split_update(w) for name, w in pretrained.items()}
     curves, only_the_rest, on_new_words = [], [], []
+    strongest = {}  # the 16 strongest pairs of every matrix's change, per seed, for later
     for seed in tqdm(SEEDS, desc="fine-tunes"):
         tuned = full[seed].to(device)
         change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
         curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
         only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
         on_new_words.append([score(utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(change[n], slice(k)) for n in w0}), "new words") for k in KS])
+        strongest[seed] = {name: SimpleNamespace(write=p.write[:, :16].clone(), size=p.size[:16].clone(), read=p.read[:16].clone()) for name, p in change.items()}
         full[seed].cpu()
         del tuned, change
     t.cuda.empty_cache()
@@ -429,16 +430,16 @@ if MAIN:
 # %%
 
 if MAIN:
-    def strongest_pair(model: nn.Module) -> dict:
-        """The strongest read-write pair of every matrix's change."""
-        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(model).items()}
-        return {name: (p.read[0], p.write[:, 0]) for name, p in pieces.items()}
+    def trained_pair(model: nn.Module) -> dict:
+        """What every rank-1 adapter of a model reads and writes."""
+        adapters = {name: getattr(utils.home(model, *name), name[1]) for name in pretrained}
+        return {name: (F.normalize(m.lora_A[0], dim=0).detach(), F.normalize(m.lora_B[:, 0], dim=0).detach()) for name, m in adapters.items()}
     
     
-    clueless = {s: finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True) for s in SEEDS}
-    clueless_pairs, clueless_scores = {s: strongest_pair(clueless[s]) for s in SEEDS}, [round(score(clueless[s]), 2) for s in SEEDS]
-    del clueless
-    thin_pairs, full_pairs = {s: strongest_pair(thin[s]) for s in SEEDS}, {s: strongest_pair(full[s]) for s in SEEDS}
+    clueless = {s: finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True) for s in tqdm(SEEDS, desc="shuffled labels")}
+    clueless_scores = [round(score(clueless[s]), 2) for s in SEEDS]
+    thin_pairs, clueless_pairs = {s: trained_pair(thin[s]) for s in SEEDS}, {s: trained_pair(clueless[s]) for s in SEEDS}
+    full_pairs = {s: {name: (p.read[0], p.write[:, 0]) for name, p in strongest[s].items()} for s in SEEDS}
     comparisons = {
         "trained pair against full change, same seed": [(thin_pairs[s], full_pairs[s]) for s in SEEDS],
         "the same, but trained on shuffled labels": [(clueless_pairs[s], full_pairs[s]) for s in SEEDS],
@@ -453,30 +454,29 @@ if MAIN:
 
 # %%
 
-def intruder_dimensions(w0: t.Tensor, w: t.Tensor, k: int = 30, tau: float = 0.8) -> int:
-    """How many of w's k strongest writing directions resemble none of w0's."""
-    old, new = split_update(w0).write, split_update(w).write[:, :k]
+def intruder_dimensions(old: t.Tensor, w: t.Tensor, k: int = 30, tau: float = 0.8) -> int:
+    """How many of w's k strongest writing directions resemble no column of `old`."""
+    new = split_update(w).write[:, :k]
     best_match = (new.T @ old).abs().max(dim=1).values
     return int((best_match < tau).sum())
 
 
 if MAIN:
     tests.test_intruder_dimensions(intruder_dimensions)
-    example = intruder_dimensions(t.tensor([[3.0, 0.0], [0.0, 1.0]]), t.tensor([[3.0, 3.0], [0.0, 5.0]]), k=1)
+    example = intruder_dimensions(split_update(t.tensor([[3.0, 0.0], [0.0, 1.0]])).write, t.tensor([[3.0, 3.0], [0.0, 5.0]]), k=1)
     print("the second example above has", example, "intruder")
 
 # %%
 
 if MAIN:
-    kinds = {"attention": utils.ATTENTION, "MLP": ("c_fc", "c_proj")}
-    print(f"{'intruders per seed':28s}" + "".join(f"{kind + f' ({12 * len(names)} matrices)':>28s}" for kind, names in kinds.items()))
-    for label, models in (("a pair in every matrix", thin), ("full fine-tuning", full)):
-        counts = {kind: [] for kind in kinds}
-        for seed in tqdm(SEEDS, desc=label, leave=False):
-            tuned = utils.get_weights(models[seed])
-            for kind, names in kinds.items():
-                counts[kind].append(sum(intruder_dimensions(pretrained[n], w.to(device)) for n, w in tuned.items() if n[1] in names))
-        print(f"{label:28s}" + "".join(f"{str(counts[kind]):>28s}" for kind in kinds))
+    QV = ("q_proj", "v_proj")
+    print("intruders among the 30 strongest directions of each matrix, summed over 24 matrices, one number per seed")
+    for label in ("rank 16 in every q and v", "rank 16, shuffled labels", "full fine-tuning"):
+        counts = [
+            sum(intruder_dimensions(w0[name].write, w.to(device)) for name, w in utils.get_weights(tuned_models[label][seed], names=QV).items())
+            for seed in tqdm(SEEDS, desc=label, leave=False)
+        ]
+        print(f"{label:26s} {counts}   new pairs right", [round(x, 2) for x in size_scores[label]])
 
 # %%
 
@@ -500,6 +500,9 @@ if MAIN:
 
 if MAIN:
     reads = {f"trained, seed {seed}": read_strength(model, data["new"]) for seed, model in one_pair.items()}
+    for name, read in reads.items():
+        brightest = tokenizer.batch_decode(data["new"]["input_ids"].gather(1, read.abs().argmax(dim=1, keepdim=True)))
+        print(f"{name}: the strongest read, positive or negative, is on", {token: brightest.count(token) for token in sorted(set(brightest))}, "of", len(brightest), "reviews")
     utils.plot_reads(reads, data["new"], rows=(8, 9, 200, 201))
 
 # %%
@@ -522,13 +525,20 @@ if MAIN:
 
 if MAIN:
     new = data["new"]
-    sentiment = t.zeros_like(new["real"])
-    sentiment[:, -3:-1] = True  # the tokens "Sent" and "iment"
-    MUTED = {"nothing": t.zeros_like(new["real"]), "the negator": new["negator"], "the adjective": new["adjective"], '"Sentiment"': sentiment, "every token": new["real"]}
+    last_word = t.zeros_like(new["real"])
+    last_word[:, -3:] = True  # the tokens "Sent", "iment" and ":"
+    MUTED = {
+        "nothing": t.zeros_like(new["real"]),
+        "the negator": new["negator"],
+        "all but the negator": new["real"] & ~new["negator"],
+        "the adjective": new["adjective"],
+        '"Sentiment:"': last_word,
+        "every token": new["real"],
+    }
     muted_scores = {name: [pairs_right(mute(model, new, where), new["y"]) for model in one_pair.values()] for name, where in MUTED.items()}
     for name, values in muted_scores.items():
-        print(f"adapter silent at {name:14s}", [round(x, 3) for x in values])
-    print(f"{'before any training':32s}", round(frozen["new"], 3))
+        print(f"adapter silent at {name:20s}", [round(x, 3) for x in values])
+    print(f"{'before any training':38s}", round(frozen["new"], 3))
 
 # %%
 
@@ -577,12 +587,11 @@ if MAIN:
     }
     last["full fine-tuning"], last[f"the {K} strongest pairs of its change"], last["the same, random directions"] = [], [], []
     for seed in SEEDS:
-        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
         noise_g = t.Generator(device=device).manual_seed(seed)
         last["full fine-tuning"].append(score(full[seed].to(device), "kept aside"))
         full[seed].cpu()
         for name, make in ((f"the {K} strongest pairs of its change", lambda p: p), ("the same, random directions", lambda p: random_directions(p, noise_g))):
-            utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(make(p), slice(K)) for n, p in pieces.items()})
+            utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(make(p), slice(K)) for n, p in strongest[seed].items()})
             last[name].append(score(hybrid, "kept aside"))
     for name, values in last.items():
         print(f"{name:38s}", [round(x, 3) for x in values])
@@ -630,19 +639,25 @@ if MAIN:
     
     
     double = utils.encode(utils.double_negations(), tokenizer, device)
-    q = {"rank 4": [score(finetune(r=4, layers=(0,), seed=seed)) for seed in SEEDS]}
+    rank_4 = [finetune(r=4, layers=(0,), seed=seed) for seed in SEEDS]
+    q = {"rank 4": [score(model) for model in rank_4]}
+    trained = [utils.home(model, 0, "v_proj").v_proj for model in rank_4]
+    print("effective rank of the rank-4 changes:", [round(effective_rank(split_update(lora_delta(m.lora_A, m.lora_B, m.alpha).detach()).size).item(), 1) for m in trained])
     q["double, frozen"] = [share_right(base_model, double)]
     q["double, one pair"] = [share_right(one_pair[seed], double) for seed in SEEDS]
     places = {"A": ("v_proj", 8), "B": ("out_proj", 0), "C": ("q_proj", 0)}
     for letter, (target, layer) in places.items():
-        q[f"{letter}: {target}, block {layer}"] = [score(finetune(r=1, targets=(target,), layers=(layer,), seed=seed)) for seed in SEEDS]
+        models = [finetune(r=1, targets=(target,), layers=(layer,), seed=seed) for seed in SEEDS]
+        q[f"{letter}: {target}, block {layer}"] = [score(model) for model in models]
+        if letter == "C":
+            print("C on the reviews it was trained on:", [round(score(model, "train"), 3) for model in models])
     q["last block"] = [score(finetune(r=1, layers=(11,), seed=seed)) for seed in SEEDS]
     without = (4, 8, 16)
     q |= {f"without the strongest {k}": [] for k in without}
     for seed in SEEDS:
-        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
-        for k in without:
-            utils.set_weights(hybrid, {name: pretrained[name] + add_pieces(p, slice(k, None)) for name, p in pieces.items()})
+        tuned = {name: w.to(device) for name, w in utils.get_weights(full[seed]).items()}
+        for k in without:  # the tuned matrix minus its change's k strongest pairs
+            utils.set_weights(hybrid, {name: w - add_pieces(strongest[seed][name], slice(k)) for name, w in tuned.items()})
             q[f"without the strongest {k}"].append(score(hybrid))
     q["double, full fine-tuning"] = []
     for seed in SEEDS:
@@ -686,8 +701,7 @@ if MAIN:
 if MAIN:
     def top_writes(seed: int, k: int = 4) -> dict:
         """The k strongest writing directions of every v_proj's change in one full fine-tune."""
-        tuned = utils.get_weights(full[seed], names=("v_proj",))
-        return {name: split_update(w.to(device) - pretrained[name]).write[:, :k] for name, w in tuned.items()}
+        return {name: pieces.write[:, :k] for name, pieces in strongest[seed].items() if name[1] == "v_proj"}
     
     
     writes = {seed: top_writes(seed) for seed in SEEDS}

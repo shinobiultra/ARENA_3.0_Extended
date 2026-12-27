@@ -165,8 +165,8 @@ def other_dora(w0, delta, magnitude):
     return t.nn.functional.normalize(w0 + delta, dim=1) * magnitude.unsqueeze(1)
 
 
-def other_intruders(w0, w, k=30, tau=0.8):
-    old, new = (t.linalg.svd(m)[0] for m in (w0, w))
+def other_intruders(old, w, k=30, tau=0.8):
+    new = t.linalg.svd(w)[0]
     return sum(1 for i in range(k) if max(abs(float(new[:, i] @ old[:, j])) for j in range(old.shape[1])) < tau)
 
 
@@ -284,7 +284,7 @@ WRONG = [
     ("truncation_curves", "test_truncation_curves", "whole_w0[n] + add_pieces(change[n], slice(k))", "add_pieces(change[n], slice(k))"),
     ("intruder_dimensions", "test_intruder_dimensions", "(best_match < tau)", "(best_match > tau)"),
     ("intruder_dimensions", "test_intruder_dimensions", ".write[:, :k]", ".write[:, -k:]"),
-    ("intruder_dimensions", "test_intruder_dimensions", "split_update(w).write", "split_update(w - w0).write"),
+    ("intruder_dimensions", "test_intruder_dimensions", "split_update(w).write", "split_update(w).read.T"),
     ("intruder_dimensions", "test_intruder_dimensions", "(new.T @ old).abs()", "(new.T @ old)"),
     ("read_strength", "test_read_strength", ".masked_fill(~data[\"real\"], 0.0)", ""),
     ("read_strength", "test_read_strength", "(inputs[0] @ layer.lora_A[0])", "(inputs[0] @ layer.lora_A[0]).abs()"),
