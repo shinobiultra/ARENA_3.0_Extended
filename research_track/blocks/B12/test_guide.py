@@ -48,9 +48,14 @@ for rival in (
     lambda lines, total: lines[0][1] == min(price for _, price in lines),
     lambda lines, total: total % 10 == 0,
     lambda lines, total: len(lines[-1][0]),
-    lambda lines, total: (sum(price for _, price in lines) - total) % 10 == 0,
 ):
     print(w60.table(w60.against(rival, with_rival_fixed)))
+mismatch = w60.against(
+    lambda lines, total: (sum(price % 10 for _, price in lines) - total) % 10 != 0,
+    with_rival_fixed,
+)
+print(w60.table(mismatch))
+assert round(100 * mismatch["the rival on its own"]["score"], 2) == 74.18
 """,
 }
 # These cells show a week's main result. Here we print the saved one, which is much faster.

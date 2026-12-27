@@ -14,7 +14,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
-from . import bills, core, w56, w58
+from . import bills, core, w56, w58, w60
 
 ALARMS = 20  # of every 100 customers, when we set a new cut-off
 Mix = tuple[float, float, float]
@@ -139,14 +139,35 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
         "path": path,
         "by lines": by_lines(rates, home, cut),
         "voucher": voucher_answers(voucher),
-        "same bill, with a voucher": same_bill(voucher),
+        **voucher_pairs(voucher),
     }
 
 
-def same_bill(answers: bills.Answers) -> list[float]:
-    """W56's test: how often has the wrong total more doubt than a right one of the same bill?"""
-    shares = w56.same_bill(answers.doubt, answers.wrong, answers.bill)
-    return [shares.mean().item(), *core.interval(shares)]
+def voucher_pairs(answers: bills.Answers) -> dict:
+    """Hold the items fixed, then also hold the discount fixed. Each eligible bill gets one vote."""
+    doubt, wrong, bill, total = answers.doubt, answers.wrong, answers.bill, answers.right
+    loose = w56.same_bill(doubt, wrong, bill)
+    # The items fix the subtotal. Equal correct totals within a bill imply equal discounts.
+    matched = w60.with_rival_fixed(doubt, wrong, bill, total)
+    possible = kept = varies = 0
+    for key in bill.unique():
+        rows = bill == key
+        a, b = total[rows & wrong], total[rows & ~wrong]
+        possible += len(a) * len(b)
+        kept += int((a[:, None] == b[None, :]).sum())
+        varies += int(total[rows].unique().numel() > 1)
+    return {
+        "items only": [loose.mean().item(), *core.interval(loose)],
+        "same bill, with a voucher": [matched.mean().item(), *core.interval(matched)],
+        "voucher comparison": {
+            "bills": len(bill.unique()),
+            "discount varies": varies,
+            "bills with pairs": len(loose),
+            "pairs": possible,
+            "matched bills": len(matched),
+            "matched pairs": kept,
+        },
+    }
 
 
 def row(rates: Rates, answers: bills.Answers, cut: float, mix: Mix, draws: int) -> dict:
@@ -243,7 +264,7 @@ def percent(found: dict, key: str) -> str:
 def cells(rows: dict) -> list[tuple[str, ...]]:
     lines = [HEAD]
     for name, found in rows.items():
-        false = f"{100 * found['false alarms']:.0f}%"
+        false = f"{100 * found['false alarms']:.3f}%"
         shares = (percent(found, key) for key in ("wrong", "rings", "recall", "precision"))
         wrong, rings, recall, precision = shares
         lines.append((name, wrong, rings, recall, false, precision))
@@ -256,7 +277,11 @@ def summary(result: dict) -> str:
     says = first["recall"], first["false alarms"], last["textbook"]
     lines = cells({name: result["rows"][name] for name in ("home", "the stand")})
     lines.append(("  your forecast", "", "", *(f"{100 * share:.0f}%" for share in says)))
-    return core.table(lines, WIDTHS)
+    return (
+        core.table(lines, WIDTHS)
+        + f"\nForecast inputs: recall {first['recall']:.3%}, false alarms {first['false alarms']:.3%},"
+        + f" wrong at the stand {last['wrong']:.3%}. Precision {last['textbook']:.2%}."
+    )
 
 
 def summary_lengths(result: dict) -> str:
@@ -276,11 +301,17 @@ def summary_repair(result: dict) -> str:
     for name, found in result["rows"].items():
         shares = (f"{100 * share:.0f}%" for share in found["repaired"].values())
         rows.append((name, *shares, percent(found, "ranking"), percent(found, "by lines alone")))
+    counts = result["voucher comparison"]
+    loose, left, right = (f"{100 * value:.0f}" for value in result["items only"])
     score, low, high = (f"{100 * value:.0f}" for value in result["same bill, with a voucher"])
     return (
         f"{core.table(rows, (15, 13, 15, 8, 14, 11, 16, 16))}\n\n"
-        f"W56's test, on bills with a voucher: the wrong total has more doubt than a right one of "
-        f"the same\nbill in {score} of 100 pairs ({low} to {high})."
+        f"The voucher changes with the order on {counts['discount varies']} of {counts['bills']} bills.\n"
+        f"W56's test, averaging within each bill first, then across bills:\n"
+        f"Same items: {counts['pairs']} pairs on {counts['bills with pairs']} bills. "
+        f"The wrong total wins {loose} of 100 ({left} to {right}).\n"
+        f"Same items and voucher: {counts['matched pairs']} pairs on {counts['matched bills']} bills. "
+        f"It wins {score} of 100 ({low} to {high})."
     )
 
 
@@ -359,6 +390,10 @@ def check(function: Rates) -> None:
     assert all(abs(a - b) < 1e-5 for a, b in zip(small, found, strict=True)), (
         "A weight can be a fraction, such as 0.03. Add the weights up as they are."
     )
+    uneven = function(rings, wrong, torch.tensor([1.0, 4.0, 2.0, 3.0, 2.0, 1.0, 1.0]))
+    assert all(abs(a - b) < 1e-5 for a, b in zip(uneven, (3 / 7, 2 / 7, 3 / 5), strict=True)), (
+        "Keep the fractions until you print the table. Three of seven wrong totals ring here."
+    )
     print("Your rates works.")
 
 
@@ -375,6 +410,9 @@ def check_forecast(function: Forecast) -> None:
     assert function(0.4, 0.02, 1.0) == 1, "If every total is wrong, every alarm is true."
     assert abs(function(0.25, 0.2, 0.4) - 5 / 11) < 1e-6, (
         "Your formula works for one alarm and not for another. Use all three arguments."
+    )
+    assert abs(function(0.3, 0.07, 0.03) - 0.009 / (0.009 + 0.0679)) < 1e-6, (
+        "A forecast can involve less than one expected alarm per hundred. Keep fractional counts."
     )
     print("Your forecast works.\n")
 

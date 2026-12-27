@@ -190,9 +190,22 @@
   "forgets it, two lines": 0.373434,
   "sure when it does": 0.741634
  },
- "same bill, with a voucher": [
+ "items only": [
   0.545362,
   0.475586,
   0.613769
- ]
+ ],
+ "same bill, with a voucher": [
+  0.50939,
+  0.407277,
+  0.613879
+ ],
+ "voucher comparison": {
+  "bills": 600,
+  "discount varies": 553,
+  "bills with pairs": 109,
+  "pairs": 561,
+  "matched bills": 71,
+  "matched pairs": 134
+ }
 }

@@ -47,7 +47,7 @@ def same_bill(doubt: Tensor, wrong: Tensor, bill: Tensor) -> Tensor:
         if bad.any() and not bad.all():
             gap = mine[bad][:, None] - mine[~bad][None, :]
             shares.append((gap > 0).float().mean() + (gap == 0).float().mean() / 2)
-    return torch.stack(shares)
+    return torch.stack(shares) if shares else doubt.new_empty(0)
 
 
 SameBill = Callable[[Tensor, Tensor, Tensor], Tensor]
@@ -100,7 +100,7 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "right by lines": by_lines(home, (~home.wrong).float()),
         "sure by lines": by_lines(home, torch.exp(-home.doubt)),
         "without two lines": core.auroc(home.doubt[home.lines > 2], home.wrong[home.lines > 2]),
-        "says it is right": (others["asking it"] < 0).sum().item(),
+        "prefers Yes to No": (others["asking it"] < 0).sum().item(),
         "scores": rows,
         "inside": inside.experiment(),
     }
@@ -217,7 +217,7 @@ def counts(result: dict) -> str:
         f"{result['totals']:,} totals for {result['bills']:,} bills. {result['not a number']} more "
         f"replies weren't a number.\n{result['bills with both']} bills have a right and a wrong "
         f"total.\nRight totals: {right}.\nQwen was this sure on average: {sure}.\n"
-        f"Asked whether its total is right, it says Yes to {result['says it is right']:,} of them.\n"
+        f"Qwen scores Yes above No as the next token for {result['prefers Yes to No']:,} totals.\n"
         "Without the bills with two lines, its doubt gets "
         f"{cell(result['without two lines'])} on any two bills."
     )
@@ -255,7 +255,10 @@ def draw(result: dict) -> Figure:
     axis.set_yticks(range(len(result["scores"])), list(result["scores"]))
     axis.set_ylim(3.75, -0.6)
     axis.set_xlim(20, 100)
-    axis.set_xlabel("The wrong total is picked out (% of pairs)", color=core.MUTED)
+    axis.set_xlabel(
+        "Wrong total picked out (% of pairs, averaged by bill for the full circles)",
+        color=core.MUTED,
+    )
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
     axis.set_title(
@@ -326,7 +329,9 @@ def check(function: SameBill) -> None:
         "Compare every wrong total of a bill with every right one of that bill. These three bills "
         f"give 0.25, 0.667 and 0.667. You returned {got}."
     )
-    twice = function(torch.tensor([0.0, 1, 0, 2]), torch.arange(4) == 1, torch.zeros(4))
+    twice = function(
+        torch.tensor([0.0, 1, 0, 2]), torch.arange(4) == 1, torch.zeros(4, dtype=torch.long)
+    )
     assert abs(float(twice) - 2 / 3) < 1e-6, (
         "Two orders of a bill can have the same doubt, and each of them counts. Here the wrong "
         f"total beats two of three right ones. You returned {float(twice):.2f}."
@@ -362,7 +367,8 @@ for (name, score), mark in zip(scores.items(), "osd^", strict=True):
     plt.plot(["any two bills", "the same bill"], [any_two, shares.mean()], f"{mark}-", label=name)
 
 plt.axhline(50, color="black", linestyle=":")  # a coin flip
-plt.ylabel("the wrong total is picked out (% of pairs)")
+plt.ylabel("wrong total picked out (% of pairs)")
+plt.title("On the right, each bill counts once")
 plt.legend()
 plt.show()
 print(core.table(table, (32, 15, 12, 15)))
