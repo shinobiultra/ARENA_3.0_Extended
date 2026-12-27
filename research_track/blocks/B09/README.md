@@ -352,7 +352,7 @@ It's still right 84% of the time (61 to 98% in five networks). A coin would get 
 
 <details><summary>Help - what should I see?</summary>
 
-27 to 27% of the answers follow the twin, instead of none. It's tempting to write "the network relies on its note a little". But one of the eight witnesses came along with the note. If that was one of Ben's two, the count now says Clara. A small effect that you can't explain is a good reason to check your positions.
+27% of the answers follow the twin, instead of none. All five networks agree on that number. It's tempting to write "the network relies on its note a little". But one of the eight witnesses came along with the note. If that was one of Ben's two, the count now says Clara. A small effect that you can't explain is a good reason to check your positions.
 
 </details>
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import random
 import re
 from collections.abc import Sequence
@@ -23,8 +24,8 @@ from .core import HERE
 
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
-TEMPERATURE = 0.7
 LAYER = 16  # the state after this many of the 24 blocks
+NUMBER = r"-?\d[\d,]*"
 SIGN = {"add": "+", "sub": "-", "mul": "*"}
 PLAIN = {"add": ["Add {}."], "sub": ["Subtract {}."], "mul": ["Multiply by {}."]}
 SHOP = {
@@ -142,10 +143,22 @@ class Runs:
         return Runs(self.questions, self.question[chosen], text, *(row[chosen] for row in rows))
 
 
-def equations(text: str) -> list[tuple[int, str, int, int]]:
-    """Every line of a run as four parts, for example (56, "*", 9, 504)."""
-    found = re.findall(r"(?m)^(-?\d+) ([*+-]) (-?\d+) = (-?\d+)$", text)
-    return [(int(a), sign, int(b), int(result)) for a, sign, b, result in found]
+def equations(text: str, count: int) -> list[tuple[str, int]] | None:
+    """The first lines of a run, for example ("56 * 9", 504). None if one isn't an equation."""
+    lines = text.split("\n")[:count]
+    found = [re.fullmatch(rf"({NUMBER}(?: [+*-] {NUMBER})+) = ({NUMBER})", line) for line in lines]
+    if len(found) < count or None in found:
+        return None
+    return [(match[1], int(match[2].replace(",", ""))) for match in found]
+
+
+def value(left: str) -> int:
+    """Work out the left side of an equation, for example "56 + 4 * 51"."""
+    total = 0
+    for term in re.split(r" (?=[+-] )", left.replace(",", "")):
+        sign = -1 if term.startswith("- ") else 1
+        total += sign * math.prod(int(x) for x in re.sub(r"^[+-] ", "", term).split(" * "))
+    return total
 
 
 def pack(runs: Runs) -> dict:
@@ -171,7 +184,8 @@ def unpack(saved: dict) -> Runs:
         for wording, text, start, steps in saved["questions"]
     ]
     question, scale = torch.tensor(saved["question"]), torch.tensor(saved["scale"])
-    written = torch.tensor([[line[3] for line in equations(text)] for text in saved["text"]])
+    count = len(questions[0].steps)
+    written = torch.tensor([[x for _, x in equations(text, count)] for text in saved["text"]])
     table = torch.frombuffer(bytearray(base64.b64decode(saved["table"])), dtype=torch.int8)
     row = torch.frombuffer(bytearray(base64.b64decode(saved["row"])), dtype=torch.int32)
     states = (table.view(-1, len(scale)).float() * scale)[row.long()].view(*written.shape, 2, -1)
@@ -243,15 +257,16 @@ def work_out(
     runs: int = 8,
     *,
     layers: Sequence[int] = (LAYER,),
-    temperature: float = TEMPERATURE,
+    temperature: float = 1.0,
     seed: int = 0,
     longest: int = 120,
     device: str = "cpu",
 ) -> list[Answer]:
     """Let the model answer every question `runs` times, and stop after the last line we need.
 
-    The answers come question by question. With `temperature=0` the model always writes its first
-    guess. `layers` counts blocks: layer 12 is the state after 12 of the 24 blocks.
+    The answers come question by question. The model draws every token from its own probabilities.
+    With `temperature=0` it always writes its first guess. `layers` counts blocks: layer 12 is the
+    state after 12 of the 24 blocks.
     """
     network, prompts = model(device), [prompt(question) for question in questions]
     # The prompts begin with the same two examples, so the model reads those only once
@@ -306,20 +321,12 @@ def work_out(
     ]
 
 
-def results_in(answer: Answer, count: int) -> list[tuple[int, int, int]] | None:
-    """For the first `count` lines: the result, and where its first and last digit are.
-
-    None if one of these lines holds anything else than one equation.
-    """
-    pieces = [tokenizer().decode([token]) for token in answer.tokens]
-    ends = torch.tensor([len(piece) for piece in pieces]).cumsum(0).tolist()
-    text = "".join(pieces)
-    found = list(re.finditer(r"(?m)^-?\d+ [*+-] -?\d+ = (-?\d+)\n", text))[:count]
-    if len(found) < count or "".join(match.group() for match in found) != text[: found[-1].end()]:
-        return None
+def result_places(answer: Answer, count: int) -> list[tuple[int, int]]:
+    """Which tokens hold the first and the last digit of the results on the first lines."""
+    ends = [len(tokenizer().decode(answer.tokens[: k + 1])) for k in range(len(answer.tokens))]
     places = []
-    for match in found:
+    for match in list(re.finditer(rf"(?m)= ({NUMBER})$", answer.text))[:count]:
         first = next(k for k, end in enumerate(ends) if end > match.start(1))
         last = next(k for k, end in enumerate(ends) if end >= match.end(1))
-        places.append((int(match.group(1)), first, last))
+        places.append((first, last))
     return places

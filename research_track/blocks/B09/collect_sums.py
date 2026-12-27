@@ -16,9 +16,9 @@ from pathlib import Path
 
 import torch
 
-from .sums import Sum, make_sum, results_in, work_out
+from .sums import Sum, equations, make_sum, result_places, work_out
 
-STEPS, BIG, RUNS, BATCH = 5, 99, 8, 8
+STEPS, BIG, RUNS, BATCH = 5, 999, 8, 8
 LAYERS = (8, 12, 16, 20)
 
 
@@ -28,23 +28,24 @@ def questions(wording: str, numbers: range, steps: int = STEPS, big: int = BIG) 
 
 
 def collect(asked: list[Sum], runs: int = RUNS, **options) -> dict:
-    """Every run that keeps to one equation per line: its results, and the states around them."""
+    """Every run that writes one equation per line: its results, and the states around them."""
     answers = work_out(asked, runs, layers=LAYERS, **options)
     rows = {"question": [], "text": [], "written": [], "surprise": [], "entropy": [], "states": []}
     lost = []
     for number, answer in enumerate(answers):
-        question = asked[number // runs]
-        found = results_in(answer, len(question.steps))
+        count = len(asked[number // runs].steps)
+        found = equations(answer.text, count)
         if found is None:
             lost.append((number // runs, answer.text))
             continue
+        places = result_places(answer, count)
         rows["question"].append(number // runs)
-        rows["written"].append([result for result, _, _ in found])
-        rows["surprise"].append([-answer.logprob[a : b + 1].sum().item() for _, a, b in found])
-        rows["entropy"].append([answer.entropy[a].item() for _, a, _ in found])
-        around = [answer.states[[first, last + 1]] for _, first, last in found]
-        rows["states"].append(torch.stack(around).half())
         rows["text"].append(answer.text)
+        rows["written"].append([result for _, result in found])
+        rows["surprise"].append([-answer.logprob[a : b + 1].sum().item() for a, b in places])
+        rows["entropy"].append([answer.entropy[a].item() for a, _ in places])
+        around = [answer.states[[first, last + 1]] for first, last in places]
+        rows["states"].append(torch.stack(around).half())
     rows["states"] = torch.stack(rows["states"]) if rows["states"] else torch.zeros(0)
     return {"asked": asked, "layers": LAYERS, "runs": runs, "lost": lost, **rows}
 

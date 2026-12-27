@@ -165,6 +165,24 @@ def test_w43_quotes_its_stories():
     assert f"**Ben {percent(saved['story']['second answer']['Ben'])}**" in text
 
 
+def test_w43_quotes_every_network_at_three_percent():
+    saved, text = core.saved("W43")["each seed"]["0.03"], guide("W43")
+    follows = sorted(100 * share for share in saved["follows the note"])
+    listed = f"{', '.join(f'{x:.0f}' for x in follows[:-1])} and {follows[-1]:.0f}% of the time"
+    assert f"they follow their note {listed}" in text
+    least = min(saved["right without the page"])
+    assert f"all five networks are right at least {percent(least)} of the time" in text
+
+
+def test_w43_quotes_the_changed_input_and_the_mistake():
+    saved, text = core.saved("W43"), guide("W43")
+    mean = saved["networks"]["0.5"]["right without"]["the note"]
+    without = between(saved["each seed"]["0.5"]["right without the note"])
+    assert f"still right {percent(mean)} of the time ({without} in five networks)" in text
+    (mistake,) = {percent(x) for x in saved["break it"]["follows the note, each seed"]}
+    assert f"{mistake} of the answers follow the twin" in text
+
+
 # The order: predictions come before the numbers that they ask for
 
 
