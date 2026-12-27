@@ -3695,7 +3695,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: b, 0.023 nats)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** b, 0.023 nats.
 
 With $k = 2$ the held-out KL is **0.023 nats**, three times the $k = 4$ PCD's 0.0076 but still twenty times below the
 marginal baseline. An example has 1.5 active concepts on average, but the number varies: with 6 concepts each on with
@@ -3705,7 +3707,9 @@ bottleneck only bites on the tail of examples with more concepts than slots.
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: b, 0.23)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** b, 0.23.
 
 The SAE puts **0.23** of its encoder energy in the concept subspace: more than in the original world (0.03), much less
 than with quiet loud features (0.58). The loud features are now the size of a concept, but there are 8 of them, each
@@ -3716,7 +3720,9 @@ variance?", not "which features are bigger?".
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: c, 0.089 nats)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** c, 0.089 nats.
 
 With $k = 5$ the mean held-out KL is **0.089 nats**, down from 0.106 with $k = 3$, while the no-bottleneck decoder
 reaches 0.044. Two extra slots close only about a quarter of the gap to no bottleneck. With three slots the PCD
@@ -3726,7 +3732,9 @@ slots can't capture.
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: c, 0.054 nats)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** c, 0.054 nats.
 
 Half the edit gives **0.054 nats**, about a sixth of the full edit's 0.32. If you guessed "half" (e on this scale),
 you treated KL as linear in the size of the edit. For small edits KL grows with the *square* of the change in logits,
@@ -3735,7 +3743,9 @@ far enough to switch from `she` to another pronoun, and most of the KL comes fro
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: c, 0.079 nats)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** c, 0.079 nats.
 
 Removing the `she` vector from stories with a plural subject changes GPT-2's answers by **0.079 nats**, about a quarter
 of its effect on the stories it was built for. A mean-difference vector isn't a pure concept: it is the difference

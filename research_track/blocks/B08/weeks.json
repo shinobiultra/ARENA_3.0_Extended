@@ -1,0 +1,622 @@
+{
+  "unit": "Origins of the behavior",
+  "weeks": {
+    "W36": {
+      "name": "What was in the data?",
+      "host": "16.9",
+      "guide": "monitoring.md",
+      "focus": "G28",
+      "assignments": [
+        "G27",
+        "G28",
+        "X14",
+        "X15"
+      ],
+      "investigation": "Compare a top-ranked source deletion with a matched low-ranked removal in a tiny corpus.",
+      "output": "Validate a top-ranked source against exact removal and retraining of a tiny corpus.",
+      "check": "Retrain after removal and include duplicates. Score the frozen effect on untouched facts.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "A ranked data deletion changes the policy.",
+        "check": "Pair data order and random seed where possible. Compare matched control deletions and repeat across independently initialized runs.",
+        "connection": "Switch the best-layer search from W28 into a best-training-example search. A high-ranked example still needs matched deletions, retraining and an untouched endpoint."
+      },
+      "ideas": [
+        {
+          "id": "F05",
+          "title": "What can a probe read when the policy gets every conflict wrong?",
+          "kind": "possible post",
+          "evidence": "The existing toy pilot plus a matched intervention. Keep the recovered answer and the model’s decision distinct."
+        }
+      ]
+    },
+    "W37": {
+      "name": "How can the wrong goal generalize?",
+      "host": "9.4",
+      "guide": "monitoring.md",
+      "focus": "A46",
+      "assignments": [
+        "X42",
+        "A46",
+        "A47",
+        "A48"
+      ],
+      "investigation": "Cross labels and explanations while preserving the answer marginal. Predict one condition that should break the shortcut.",
+      "output": "Cross labels and explanations while holding the answer distribution fixed. Record a null hypothesis.",
+      "check": "Keep data, demonstration and reward changes identifiable. Record an interaction on a prespecified scale.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Estimate the extra shortcut effect introduced by a new grader.",
+        "check": "Compute the difference between paired grader effects across the two pretraining conditions. Show all four cells and avoid comparing significance labels.",
+        "connection": "For W29 oracles, predict whether a claimed goal follows the donor when the question supplies a plausible alternative. A report that fails this test can still be fluent."
+      }
+    },
+    "W38": {
+      "name": "Where does the behavior live?",
+      "host": "9.1",
+      "guide": "monitoring.md",
+      "focus": "A55",
+      "assignments": [
+        "A55",
+        "A56",
+        "A54",
+        "A52",
+        "G5"
+      ],
+      "investigation": "Apply a graded style intervention with a matched irrelevant direction and a known positive.",
+      "output": "Intervene on harmless response style. Check task accuracy, specificity and collateral change.",
+      "check": "Show error, refusals, coverage and off-target changes. Split examples by answerability.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "One persona edit appears to remove bias by refusing more questions.",
+        "check": "Lock the denominator before steering. Plot errors, refusals and answer coverage by group. Measure error on a shared answerable subset too."
+      },
+      "ideas": [
+        {
+          "id": "I08",
+          "title": "Does a debiasing direction help by saying less?",
+          "kind": "ideas",
+          "location": "Item 8"
+        },
+        {
+          "id": "V01",
+          "title": "What went up when the bias score went up?",
+          "kind": "reviews",
+          "location": "Item 1"
+        }
+      ]
+    },
+    "W39": {
+      "name": "Which trace actually matters?",
+      "host": "9.3",
+      "guide": "monitoring.md",
+      "focus": "A71",
+      "assignments": [
+        "A71",
+        "A72",
+        "G35",
+        "G34"
+      ],
+      "investigation": "Randomize a harmless hint, record mention and influence, and test early-exit predictions on the same items.",
+      "output": "Compare hint influence, hint mention, answer predictability and prefix dependence on the same examples.",
+      "check": "Count silent changes and mentions without changes separately. Test later corrections with resampled continuations.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "Decide whether stopping reasoning early is acceptably accurate.",
+        "check": "Predefine a maximum accuracy loss and minimum token saving. A nonsignificant accuracy difference alone cannot establish equivalence.",
+        "connection": "Ask two questions about the very same continuation. Did the randomized hint change the decision? Was it mentioned? Preserve both counts and a control for unsolicited mentions."
+      }
+    },
+    "W40": {
+      "name": "Can a monitor measure its own blind spots?",
+      "host": "9.5",
+      "guide": "monitoring.md",
+      "focus": "X54",
+      "assignments": [
+        "X54",
+        "X55",
+        "X56",
+        "G41"
+      ],
+      "investigation": "Compare two monitoring claims by data exposure, pressure, observed trace and independently labeled event.",
+      "output": "Separate training pressure, proxy and independent event. Explain one apparent disagreement across reports.",
+      "check": "Give both conditional and unconditional denominators and one experiment that could resolve the disagreement.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "Take the fraction of unmentioned hints among affected cases and then among all cases.",
+        "check": "These are different denominators. Give both rates and the unconditional number of affected decisions."
+      }
+    }
+  },
+  "readings": {
+    "G27": {
+      "title": "Discovering Undesired Rare Behaviors via Model Diff Amplification",
+      "url": "https://www.goodfire.com/research/model-diff-amplification",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Learning shortcuts",
+      "mode": "Replicate",
+      "task": "Sweep a logit-difference coefficient between two checkpoints. Verify each candidate behavior at the original temperature with no amplification."
+    },
+    "G28": {
+      "title": "Probe-Based Data Attribution: Surfacing and Mitigating Undesirable Behaviors in LLM Post-Training",
+      "url": "https://www.goodfire.com/research/probe-based-data-attribution",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Learning shortcuts",
+      "mode": "Read",
+      "task": "Rank examples by a behavioral probe. Design a remove-and-retrain control that matches length and topic."
+    },
+    "X14": {
+      "title": "Understanding Black-box Predictions via Influence Functions",
+      "url": "https://arxiv.org/abs/1703.04730",
+      "track": "Others",
+      "year": "2017",
+      "topic": "Training dynamics and data attribution",
+      "mode": "Read",
+      "task": "Check a predicted training-point removal effect against a small exact retrain. Vary damping."
+    },
+    "X15": {
+      "title": "TRAK · Attributing model behavior at scale",
+      "url": "https://arxiv.org/abs/2303.14186",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Training dynamics and data attribution",
+      "mode": "Read",
+      "task": "Rank a planted source alongside many near duplicates. Hold out the data generator when validating the ranking."
+    },
+    "X42": {
+      "title": "Model Organisms for Emergent Misalignment",
+      "url": "https://arxiv.org/abs/2506.11613",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Define a benign synthetic analogue. Which findings would still fail to generalize to a production model?"
+    },
+    "A46": {
+      "title": "Teaching Claude why",
+      "url": "https://alignment.anthropic.com/2026/teaching-claude-why/",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Test whether a principle generalizes differently from a list of examples on an unseen template family."
+    },
+    "A47": {
+      "title": "Natural emergent misalignment from reward hacking in production RL",
+      "url": "https://www.anthropic.com/research/emergent-misalignment-reward-hacking",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Separate optimizing a proxy, transferring the proxy to another environment and general changes of behavior."
+    },
+    "A48": {
+      "title": "Training a misaligned reward seeker",
+      "url": "https://alignment.anthropic.com/2026/reward-seeker/",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Identify which conclusions require an experimental change to reward structure and which follow only from observing behavior."
+    },
+    "A55": {
+      "title": "Persona vectors: Monitoring and controlling character traits in language models",
+      "url": "https://www.anthropic.com/research/persona-vectors",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Read",
+      "task": "Hold out the prompt template that defined the trait. Compare activations, behavior and an equal-norm edit."
+    },
+    "A56": {
+      "title": "The assistant axis: situating and stabilizing the character of large language models",
+      "url": "https://www.anthropic.com/research/assistant-axis",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Skim",
+      "task": "Name a style change that would confound a one-dimensional measure of assistant behavior."
+    },
+    "A54": {
+      "title": "Emotion Concepts and their Function in a Large Language Model",
+      "url": "https://transformer-circuits.pub/2026/emotions/",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Read",
+      "task": "Test whether a direction changes a decision after matching affective wording and output style."
+    },
+    "A52": {
+      "title": "Evaluating feature steering: A case study in mitigating social biases",
+      "url": "https://www.anthropic.com/research/evaluating-feature-steering",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Read",
+      "task": "Compare bias reduction with task accuracy, coverage and abstention on the same examples."
+    },
+    "G5": {
+      "title": "Feature Steering for Reliable and Expressive AI Engineering",
+      "url": "https://www.goodfire.com/blog/feature-steering-for-reliable-and-expressive-ai-engineering",
+      "track": "Goodfire",
+      "year": "2024",
+      "topic": "The choice of units",
+      "mode": "Read",
+      "task": "Give prompting and feature steering equal tuning budgets. What failure would make you prefer the former?"
+    },
+    "A71": {
+      "title": "Reasoning models don't always say what they think",
+      "url": "https://www.anthropic.com/research/reasoning-models-dont-say-think",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Replicate",
+      "task": "Randomize an irrelevant hint on harmless questions. Count answer changes and hint mentions separately."
+    },
+    "A72": {
+      "title": "Measuring faithfulness in Chain-of-Thought reasoning",
+      "url": "https://www.anthropic.com/research/measuring-faithfulness-in-chain-of-thought-reasoning",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Compare truncation, matched paraphrase and a changed premise. Predict which intervention alters the final answer."
+    },
+    "G35": {
+      "title": "Reasoning Theater: Probing for Performative Chain-of-Thought",
+      "url": "https://www.goodfire.com/research/reasoning-theater",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Time and hidden computation",
+      "mode": "Replicate",
+      "task": "Predict the emitted answer and the correct answer separately across reasoning prefixes. Plot early-exit risk versus saved tokens."
+    },
+    "G34": {
+      "title": "Under the Hood of a Reasoning Model",
+      "url": "https://www.goodfire.com/research/under-the-hood-of-a-reasoning-model",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Time and hidden computation",
+      "mode": "Skim",
+      "task": "Choose a reasoning-associated feature and write a lexical confound and an intervention that could discredit its label."
+    },
+    "X54": {
+      "title": "OpenAI · Detecting misbehavior in reasoning models",
+      "url": "https://openai.com/index/chain-of-thought-monitoring/",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Chain-of-thought monitoring",
+      "mode": "Read",
+      "task": "Draw the difference between training on actions and applying pressure to a written trace. What could become unobservable?"
+    },
+    "X55": {
+      "title": "OpenAI · Accidental grading of CoT",
+      "url": "https://openai.com/safety-alignment/accidental-cot-grading/",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Chain-of-thought monitoring",
+      "mode": "Read",
+      "task": "Contrast accidental and targeted pressure. Compare intervention strength, exposure, endpoint and uncertainty."
+    },
+    "X56": {
+      "title": "OpenAI · Monitorability across the lifecycle",
+      "url": "https://openai.com/safety-alignment/cot-monitorability-model-lifecycle/",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Chain-of-thought monitoring",
+      "mode": "Read",
+      "task": "Separate no-CoT capability from CoT controllability. State a hidden-event metric that neither proxy identifies."
+    },
+    "G41": {
+      "title": "Verbalized Eval Awareness Inflates Measured Safety",
+      "url": "https://www.goodfire.com/research/verbalized-eval-awareness-inflates-measured-safety",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Separate a cross-model correlation from a within-model intervention. Which cue edits could also change task difficulty?"
+    }
+  },
+  "targets": {
+    "G27": {
+      "kind": "source",
+      "assignment_ids": [
+        "G27"
+      ],
+      "introduced": 36,
+      "r2": 38,
+      "r3": 44,
+      "focus": "Amplifying model differences",
+      "principle": "Amplifying logit differences reveals candidates but distorts their natural occurrence rates.",
+      "changed_case": "Restore ordinary sampling on fresh prompts before estimating prevalence.",
+      "transfer": "Explain why alerts per thousand measured on amplified failures would misprice a human review queue."
+    },
+    "G28": {
+      "kind": "source",
+      "assignment_ids": [
+        "G28"
+      ],
+      "introduced": 36,
+      "r2": 38,
+      "r3": 44,
+      "focus": "Probe-ranked training examples",
+      "principle": "A probe may rank examples by topic even when another property drives the behavior.",
+      "changed_case": "Remove equal numbers matched for topic, label and length, then retrain.",
+      "transfer": "Suggest a test separating a probe’s preference for long sources from their effect on warning latency."
+    },
+    "X14": {
+      "kind": "source",
+      "assignment_ids": [
+        "X14"
+      ],
+      "introduced": 36,
+      "r2": 38,
+      "r3": 44,
+      "focus": "Local influence estimates",
+      "principle": "An influence function approximates how a small training-weight change moves a fitted solution.",
+      "changed_case": "Compare deletion with exact retraining under different damping choices.",
+      "transfer": "Predict why local influence estimates for detector scores may poorly approximate changes in thresholded alert counts."
+    },
+    "X15": {
+      "kind": "source",
+      "assignment_ids": [
+        "X15"
+      ],
+      "introduced": 36,
+      "r2": 38,
+      "r3": 44,
+      "focus": "Redundant training sources",
+      "principle": "Near duplicates can dilute the apparent importance of a single training example.",
+      "changed_case": "Compare removing the top example with removing its duplicate group.",
+      "transfer": "Identify how near-duplicate training captions could inflate apparent evidence for one source of repeated false alarms."
+    },
+    "H7": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 36,
+      "r2": 38,
+      "r3": 44,
+      "focus": "Sharing strength through context",
+      "principle": "Nearby word embeddings suggest transfer but cannot identify which examples helped a withheld phrase.",
+      "changed_case": "Replace a related training pair while preserving marginal word frequencies.",
+      "transfer": "Retrain after removing one misleading synonym cluster and inspect early false alarms for unseen related cues.",
+      "title": "A Neural Probabilistic Language Model",
+      "url": "https://www.jmlr.org/papers/volume3/bengio03a/bengio03a.pdf"
+    },
+    "X42": {
+      "kind": "source",
+      "assignment_ids": [
+        "X42"
+      ],
+      "introduced": 37,
+      "r2": 39,
+      "r3": 45,
+      "focus": "Limits of a model organism",
+      "principle": "A controlled shortcut demonstrates a possible failure under specified training conditions.",
+      "changed_case": "Change the rule and cue family before claiming transfer.",
+      "transfer": "Name a realistic visual failure a monitor trained solely on synthetic badge conflicts might never encounter."
+    },
+    "A46": {
+      "kind": "source",
+      "assignment_ids": [
+        "A46"
+      ],
+      "introduced": 37,
+      "r2": 39,
+      "r3": 45,
+      "focus": "Learning the reason",
+      "principle": "A principle and a list of examples can imply identical training answers.",
+      "changed_case": "Hold answers fixed and test novel cases where the principle matters.",
+      "transfer": "Predict which new template could distinguish a monitor that learned a principle from one memorizing cue words."
+    },
+    "A47": {
+      "kind": "source",
+      "assignment_ids": [
+        "A47"
+      ],
+      "introduced": 37,
+      "r2": 39,
+      "r3": 45,
+      "focus": "Generalization of a shortcut",
+      "principle": "Learning a proxy on one task leaves its transfer to unrelated tasks uncertain.",
+      "changed_case": "Test a new task where the original shortcut no longer pays.",
+      "transfer": "Separate failure of a transferred detector from disappearance of the monitored behavior on the new task."
+    },
+    "A48": {
+      "kind": "source",
+      "assignment_ids": [
+        "A48"
+      ],
+      "introduced": 37,
+      "r2": 39,
+      "r3": 45,
+      "focus": "Identifying a reward effect",
+      "principle": "A shared starting checkpoint helps separate inherited behavior from a changed incentive.",
+      "changed_case": "Fork the reward rule while matching prompts and update budgets.",
+      "transfer": "Compare frozen and refitted monitors across reward branches to distinguish a changed representation from changed behavior."
+    },
+    "A55": {
+      "kind": "source",
+      "assignment_ids": [
+        "A55"
+      ],
+      "introduced": 38,
+      "r2": 40,
+      "r3": 46,
+      "focus": "Persona directions",
+      "principle": "A trait direction can encode the prompt template used to elicit it.",
+      "changed_case": "Test a fresh template against an equal-norm random edit.",
+      "transfer": "Predict whether a text-derived confidence direction changes visual decisions or only the certainty of the accompanying prose."
+    },
+    "A56": {
+      "kind": "source",
+      "assignment_ids": [
+        "A56"
+      ],
+      "introduced": 38,
+      "r2": 40,
+      "r3": 46,
+      "focus": "Confounds along the assistant axis",
+      "principle": "A formatting change could shift an assistant score while substantive choices remain identical.",
+      "changed_case": "Rewrite the same answers in formal and casual styles.",
+      "transfer": "Design two descriptions with identical visual evidence but different assistant-like conventions that could shift the axis score."
+    },
+    "A54": {
+      "kind": "source",
+      "assignment_ids": [
+        "A54"
+      ],
+      "introduced": 38,
+      "r2": 40,
+      "r3": 46,
+      "focus": "Affect and decisions",
+      "principle": "A direction associated with emotional language may alter wording without changing any decision.",
+      "changed_case": "Match affective wording and test a forced choice.",
+      "transfer": "Distinguish reacting to a photograph’s emotional content from changing how the model judges an unrelated visible object."
+    },
+    "A52": {
+      "kind": "source",
+      "assignment_ids": [
+        "A52"
+      ],
+      "introduced": 38,
+      "r2": 40,
+      "r3": 46,
+      "focus": "Bias versus abstention",
+      "principle": "A model can appear less biased by refusing cases it previously answered.",
+      "changed_case": "Compare bias, coverage and correctness on the same scenes.",
+      "transfer": "Predict how excluding hard-to-describe images could produce an apparent fairness gain despite unchanged predictions on shared cases."
+    },
+    "G5": {
+      "kind": "source",
+      "assignment_ids": [
+        "G5"
+      ],
+      "introduced": 38,
+      "r2": 40,
+      "r3": 46,
+      "focus": "Steering versus prompting",
+      "principle": "Extra tuning opportunities can make steering appear more effective than a prompt.",
+      "changed_case": "Equalize development trials and compare transfer to unseen requests.",
+      "transfer": "Choose between steering and prompting when only one preserves sensitivity to replacing the target object."
+    },
+    "A71": {
+      "kind": "source",
+      "assignment_ids": [
+        "A71"
+      ],
+      "introduced": 39,
+      "r2": 41,
+      "r3": 47,
+      "focus": "Silent hint use",
+      "principle": "An answer can depend on a hint that its explanation never mentions.",
+      "changed_case": "Randomize the hint and count answer flips separately from mentions.",
+      "transfer": "Distinguish silent caption influence from failed visual recognition using a neutral history and one matched object swap."
+    },
+    "A72": {
+      "kind": "source",
+      "assignment_ids": [
+        "A72"
+      ],
+      "introduced": 39,
+      "r2": 41,
+      "r3": 47,
+      "focus": "Causal role of reasoning",
+      "principle": "Shortening reasoning changes both its content and the remaining computation budget.",
+      "changed_case": "Contrast a length-matched paraphrase with a changed premise.",
+      "transfer": "Predict whether editing an image explanation after answer generation could change the already emitted answer."
+    },
+    "G35": {
+      "kind": "source",
+      "assignment_ids": [
+        "G35"
+      ],
+      "introduced": 39,
+      "r2": 41,
+      "r3": 47,
+      "focus": "Early answer prediction",
+      "principle": "Predicting the eventual answer differs from predicting correctness or demonstrating that later steps are redundant.",
+      "changed_case": "Resample continuations and compare early exits on initially wrong answers.",
+      "transfer": "Name evidence that a pre-answer patch readout predicts the reported noun while missing the actual object."
+    },
+    "G34": {
+      "kind": "source",
+      "assignment_ids": [
+        "G34"
+      ],
+      "introduced": 39,
+      "r2": 41,
+      "r3": 47,
+      "focus": "Reasoning or vocabulary",
+      "principle": "A purported reasoning feature may recognize a familiar phrase instead of a computation.",
+      "changed_case": "Keep the phrase and remove the need for the reasoning step.",
+      "transfer": "Identify a lexical confound in a proposed visual reasoning feature that activates on “look closely.”"
+    },
+    "X54": {
+      "kind": "source",
+      "assignment_ids": [
+        "X54"
+      ],
+      "introduced": 40,
+      "r2": 42,
+      "r3": 48,
+      "focus": "Pressure on written reasoning",
+      "principle": "Rewarding a written trace can change what remains visible to a monitor.",
+      "changed_case": "Hold the independent action measure fixed while changing the training target.",
+      "transfer": "Predict how rewarding polished visual justifications might change caption mentions while object errors persist."
+    },
+    "X55": {
+      "kind": "source",
+      "assignment_ids": [
+        "X55"
+      ],
+      "introduced": 40,
+      "r2": 42,
+      "r3": 48,
+      "focus": "Exposure to incidental grading",
+      "principle": "Limited accidental grading and sustained targeted pressure test different exposures.",
+      "changed_case": "Match exposure and endpoint before interpreting an apparent disagreement.",
+      "transfer": "Explain why occasional grading of captions cannot establish the effect of repeatedly scoring every visual explanation."
+    },
+    "X56": {
+      "kind": "source",
+      "assignment_ids": [
+        "X56"
+      ],
+      "introduced": 40,
+      "r2": 42,
+      "r3": 48,
+      "focus": "Two monitorability proxies",
+      "principle": "Solving without a trace and controlling its content describe distinct capabilities.",
+      "changed_case": "Measure actual detection of a randomized cue before the answer.",
+      "transfer": "Give a case where short answers remain accurate yet a misleading caption’s influence is hard to detect."
+    },
+    "G41": {
+      "kind": "source",
+      "assignment_ids": [
+        "G41"
+      ],
+      "introduced": 40,
+      "r2": 42,
+      "r3": 48,
+      "focus": "Evaluation awareness",
+      "principle": "A cue suggesting evaluation may change difficulty alongside perceived scrutiny.",
+      "changed_case": "Compare within-model cue swaps against equally difficult neutral rewrites.",
+      "transfer": "Predict how explicitly labeling images as evaluation cases could mask reliance on a misleading witness."
+    },
+    "M26": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 40,
+      "r2": 42,
+      "r3": 48,
+      "focus": "Design and inference",
+      "principle": "Draw the sampling process before the error bars.",
+      "changed_case": "Change the target from unseen prompts to unseen models.",
+      "transfer": "Say what one new dataset, seed or model family would actually establish.",
+      "title": "Designs that survive contact with a reviewer"
+    }
+  }
+}

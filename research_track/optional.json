@@ -1,0 +1,50 @@
+[
+  {
+    "id": "P01",
+    "title": "SciDef and DefSim",
+    "url": "https://arxiv.org/abs/2602.05413",
+    "base_week": "W01",
+    "return_1": "W01",
+    "return_2": "W03",
+    "return_3": "W09",
+    "recall": "Between-group structure can predict a human rating. Identify the tempting metadata baseline.",
+    "change": "Restrict to gold versus predicted pairs and name which correlation is still meaningful.",
+    "transfer": "Choose a split that separates connected papers and state which missing fields would make it possible."
+  },
+  {
+    "id": "P02",
+    "title": "Pretrained Hybrids with MAD Skills",
+    "url": "https://openreview.net/forum?id=rXrYdOtBfs",
+    "base_week": "W08",
+    "return_1": "W08",
+    "return_2": "W10",
+    "return_3": "W16",
+    "recall": "Which requested baseline actually appeared in the earlier appendix?",
+    "change": "Revisit the new figure. Did the underlying evidence change, its prominence or both?",
+    "transfer": "Specify a fair compute comparison before crediting an advantage to architecture."
+  },
+  {
+    "id": "P03",
+    "title": "BiasFreeBench",
+    "url": "https://arxiv.org/abs/2510.00232",
+    "base_week": "W38",
+    "return_1": "W38",
+    "return_2": "W40",
+    "return_3": "W46",
+    "recall": "Separate the aggregate gain into UNKNOWN and anti-stereotypical answers.",
+    "change": "Let some questions be unanswerable. Which UNKNOWN responses are desirable?",
+    "transfer": "Cross answerability with image evidence and report all outcomes including refusals."
+  },
+  {
+    "id": "P04",
+    "title": "Traceable and Explainable Multimodal Large Language Models",
+    "url": "https://openreview.net/forum?id=pQm66IPmeE",
+    "base_week": "W47",
+    "return_1": "W47",
+    "return_2": "W49",
+    "return_3": "W55",
+    "recall": "Why can a global mask change the score without identifying a processing stage?",
+    "change": "Compare masking everything with a region edit matched for texture.",
+    "transfer": "Rebuild one stage claim using a predicted local repair on an unseen image."
+  }
+]

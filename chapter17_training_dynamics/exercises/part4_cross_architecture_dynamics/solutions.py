@@ -248,6 +248,9 @@ if MAIN:
     play_scale=10.
     base=representations[-1]
     changed=base@np.diag([play_scale,1,1,1])
+    # Freeze the reader in the original coordinates before fitting either reader on the scaled data.
+    frozen_w, frozen_bias = fit_ridge_probe(base[train], labels[train], ridge=.1)
+    print("frozen DEV accuracy", probe_accuracy(changed[dev], labels[dev], frozen_w, frozen_bias))
     w,bias=fit_ridge_probe(changed[train],labels[train],ridge=.1)
     wc,bc=fit_ridge_probe(changed[train],shuffled_train_labels,ridge=.1)
     print("anisotropic CKA",linear_cka(base,changed))
@@ -260,5 +263,136 @@ if MAIN:
         ax.plot(np.arange(1,5),singular/singular.sum(),"o-",label=label)
     ax.set(xlabel="Singular value index",ylabel="Normalized singular-value mass",title="Same answer, different spectral geometry")
     ax.legend();utils.finish_figure(fig)
+
+# %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+
+    quiz = Quiz({
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("b", points=4),
+        "Q3": Interval("c", points=5),
+        "Q4": Interval("e", points=5),
+        "Q5": Ranking("A < C < B"),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    flip_bit = 0  # choose 0 through 5
+    play_order = np.arange(len(ids)) ^ (1 << (5 - flip_bit))
+    play_rep = representations[-1]
+    print("Matching IDs:", sum(ids[i] == ids[j] for i, j in enumerate(play_order)))
+    print("Matching labels:", int((labels == labels[play_order]).sum()))
+    print("CKA:", round(linear_cka(play_rep, (play_rep @ q)[play_order]), 4))
+
+# %%
+
+if MAIN:
+    # Q1. Keep the same leaky dynamics, but pause after the first token.
+    paused = np.zeros_like(sequence)
+    paused[0] = 1
+    paused_trace = selective_scan(sequence, paused, np.array([-1.]), b, c).ravel()
+    q1 = paused_trace[-1]
+    print(f"Q1  Final state with paused clock {q1:.6f}, ordinary leaky scan {scan_output[-1]:.6f}")
+
+    # Q2. Pool selected tokens or give each row the same weight.
+    batch_losses = np.array([[1., 100., 3.], [9., 100., 100.]])
+    batch_mask = np.array([[True, False, True], [True, False, False]])
+    q2 = masked_token_loss(batch_losses, batch_mask)
+    row_average = np.mean([masked_token_loss(row, keep) for row, keep in zip(batch_losses, batch_mask)])
+    constant_loss = masked_token_loss(np.full_like(batch_losses, 5.), batch_mask)
+    print(f"Q2  Per token {q2:.6f}, per sequence {row_average:.2f}, constant comparison {constant_loss:.2f}")
+
+    # Q3. The checkpoint intervals sum to 40 and 24 updates.
+    tokens_a = cumulative_tokens([10, 10, 20], 8, 6)[-1]
+    tokens_b = cumulative_tokens([8, 8, 8], 8, 6, passes=2)[-1]
+    q3 = tokens_b / tokens_a
+    print(f"Q3  Processed tokens A {tokens_a}, B {tokens_b}, ratio B/A {q3:.2f}")
+
+    # Q4. Compare a structured row permutation with the random permutation from Part 3.
+    rep = representations[-1]
+    opposite = np.r_[32:64, 0:32]
+    opposite_ids = [ids[i] for i in opposite]
+    opposite_rep = (rep @ q)[opposite]
+    matching_ids = sum(s == t for s, t in zip(ids, opposite_ids))
+    q4 = linear_cka(rep, opposite_rep)
+    random_cka = linear_cka(rep, (rep @ q)[row_shuffle])
+    repaired_cka = linear_cka(rep, align_examples(ids, opposite_ids, opposite_rep))
+    print(f"Q4  {matching_ids}/64 IDs match. CKA random {random_cka:.4f}, flipped {q4:.4f}, repaired {repaired_cka:.4f}")
+
+    # Q5. All readers use the same split (seed 17). The transformation changes no labels.
+    scales = np.array([-.01, 1., 1., 1.])
+    scaled = rep * scales
+    original_w, original_bias = fit_ridge_probe(rep[train], labels[train], ridge=.1)
+    readers = {
+        "A": (original_w, original_bias),
+        "B": (original_w / scales, original_bias),
+        "C": fit_ridge_probe(scaled[train], labels[train], ridge=.1),
+    }
+    np.testing.assert_allclose(scaled @ readers["B"][0] + readers["B"][1], rep @ original_w + original_bias)
+    scores = {name: probe_accuracy(scaled[dev], labels[dev], *reader) for name, reader in readers.items()}
+    control = fit_ridge_probe(scaled[train], shuffled_train_labels, ridge=.1)
+    shuffled_score = probe_accuracy(scaled[dev], labels[dev], *control)
+    for name, score in scores.items():
+        print(f"Q5  Reader {name}, {round(len(dev) * score)}/{len(dev)} on monitored DEV")
+    print(f"    Shuffled TRAIN labels, {round(len(dev) * shuffled_score)}/{len(dev)} on monitored DEV")
+
+    blue, amber, grey = "#18629b", "#bb5019", "#64748b"
+    fig, panels = plt.subplot_mosaic([["clock", "clock", "loss"], ["tokens", "rows", "readers"]],
+                                    figsize=(13, 7), layout="constrained")
+    ax = panels["clock"]
+    ax.plot(scan_output, "o-", color=blue, label="Ordinary leaky scan")
+    ax.plot(paused_trace, "s--", color=amber, label="Clock paused after first token")
+    ax.plot(memory_output, ":", color=grey, lw=2, label="Selected input, no decay")
+    ax.set(title="Q1 · What survives the distractors?", xlabel="Token position", ylabel="Scalar output", ylim=(-1, 1.15))
+    ax.legend(loc="lower left", fontsize=9)
+
+    ax = panels["loss"]
+    bars = ax.bar(["Selected tokens", "Sequences"], [q2, row_average], color=[blue, amber])
+    ax.axhline(constant_loss, color=grey, ls="--", label="Constant loss")
+    ax.bar_label(bars, fmt="%.2f")
+    ax.set(title="Q2 · Same losses, different weights", xlabel="Units given equal weight", ylabel="Mean loss", ylim=(0, 7))
+    ax.legend(loc="upper left", fontsize=9)
+
+    ax = panels["tokens"]
+    bars = ax.bar(["A · 40", "B · 24"], [tokens_a, tokens_b], color=[blue, amber])
+    ax.bar_label(bars, fmt="%d")
+    ax.set(title="Q3 · Count each pass", xlabel="Run and update count", ylabel="Processed tokens", ylim=(0, 2750))
+
+    ax = panels["rows"]
+    bars = ax.bar(["Random", "First bit", "Repaired"], [random_cka, q4, repaired_cka], color=[grey, amber, blue])
+    ax.bar_label(bars, fmt="%.3f")
+    ax.set(title="Q4 · Check the IDs", xlabel="Row pairing", ylabel="Linear CKA", ylim=(0, 1.2))
+
+    ax = panels["readers"]
+    bars = ax.bar(["A\nFrozen", "B\nTransformed", "C\nRefitted"], list(scores.values()), color=blue)
+    ax.axhline(shuffled_score, color=grey, ls="--", label="Shuffled-label refit")
+    for bar, value in zip(bars, scores.values()):
+        ax.text(bar.get_x() + bar.get_width() / 2, max(.055, value - .08), f"{value:.3f}",
+                ha="center", va="center", color="white" if value > .12 else "black")
+    ax.set(title="Q5 · One scale, three readers", xlabel="Reader", ylabel="Monitored DEV accuracy", ylim=(0, 1.3))
+    ax.legend(loc="upper left", fontsize=9)
+    plt.show()
+
+    for name, value, edges in [
+        ("Q1", q1, [-.50, 0, .50, .90]),
+        ("Q2", q2, [4, 5, 6, 9]),
+        ("Q3", q3, [.75, 1, 1.5, 2]),
+        ("Q4", q4, [.15, .45, .70, .95]),
+    ]:
+        assert np.isfinite(value) and "abcde"[sum(value >= edge for edge in edges)] == quiz.questions[name].key, name
+    ordering = Ranking.from_values(scores, eps=.01)
+    assert ordering.grade(quiz.questions["Q5"].key_text)[0] == ordering.out_of, "Q5"
+    print("The written key matches these runs.")
 
 # %%
