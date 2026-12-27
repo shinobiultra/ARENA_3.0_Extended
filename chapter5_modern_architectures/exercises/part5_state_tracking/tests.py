@@ -108,25 +108,6 @@ def test_parity_machine(parity_machine: Callable | None = None):
     print("All tests in `test_parity_machine` passed!")
 
 
-def test_negative_eigenvalues(negative_eigenvalue_transition: Callable | None = None, allow_negative_eigenvalues: Callable | None = None):
-    sol = None if negative_eigenvalue_transition and allow_negative_eigenvalues else _solutions()
-    negative_eigenvalue_transition = negative_eigenvalue_transition or sol.negative_eigenvalue_transition
-    allow_negative_eigenvalues = allow_negative_eigenvalues or sol.allow_negative_eigenvalues
-    before = t.tensor([[0.0, 0.25], [0.5, 1.0]])
-    _close(negative_eigenvalue_transition(before), t.tensor([[-1.0, -0.5], [0.0, 1.0]]), "The map should send 0, 0.25, 0.5 and 1 to -1, -0.5, 0 and 1.")
-    _close(before, t.tensor([[0.0, 0.25], [0.5, 1.0]]), "The map changed its input in place. Return a new tensor.")
-
-    config = MambaConfig(vocab_size=2, d_model=8, d_inner=8, d_state=2, d_conv=3, dt_rank=2, num_layers=3)
-    model, other = SimpleNamespace(backbone=TinyMambaModel(config)), SimpleNamespace(backbone=TinyMambaModel(config))
-    returned = allow_negative_eigenvalues(model)
-    assert returned is model, "return the model you were given"
-    for i, layer in enumerate(model.backbone.layers):
-        assert layer.transition_map is not None, f"layer {i} still has no transition map; every layer needs one"
-        _close(layer.transition_map(t.tensor([0.0, 0.75])), t.tensor([-1.0, 0.5]), f"Layer {i} should use your map.")
-    assert all(layer.transition_map is None for layer in other.backbone.layers), "a model you didn't pass in has changed"
-    print("All tests in `test_negative_eigenvalues` passed!")
-
-
 def test_position_accuracy(position_accuracy: Callable | None = None):
     position_accuracy = position_accuracy or _solutions().position_accuracy
     states = t.tensor([[0, 2, 1, 1], [1, 2, 0, 1], [2, 2, 0, 0]])
@@ -200,7 +181,7 @@ def test_agreement(agreement: Callable | None = None):
     want = _agreement_loop(memory, parity, 6)
     assert abs(float(got[0]) - 1) < 1e-6, "number 0 is exactly +size after an odd and -size after an even number of 1s: its agreement is 1"
     assert abs(float(got[1]) - 1) < 1e-6, "number 1 is a mirrored copy of the parity around 7: compare with its own average, and count a mirror image as agreement"
-    _close(got, want, "Agreement is the share of (string, position) pairs, from `skip` on, on the right side of the number's average.")
+    _close(got, want, "Agreement is the share of (string, position) pairs, from `skip` on, on the right side of the average. Take one average per number, over all strings and all positions from `skip` on.")
     _close(agreement(memory, parity, skip=20), _agreement_loop(memory, parity, 20), "With another `skip` the result should change.")
     print("All tests in `test_agreement` passed!")
 
@@ -211,13 +192,13 @@ def test_agreement_by_delay(agreement_by_delay: Callable | None = None):
     sign = 2.0 * parity - 1
     late = [t.cat([t.zeros(50, d), sign[:, : 40 - d]], dim=1) for d in (0, 1, 3)]  # shows the parity 0, 1, 3 tokens late
     early = t.cat([sign[:, 1:], t.zeros(50, 1)], dim=1)  # one token ahead, which no causal model can be
-    memory = t.stack([*late, early], dim=-1)
+    memory = t.stack([*late, early], dim=-1) + t.tensor([0.0, 5.0, -5.0, 0.0])  # not every number is centred on zero
     got = agreement_by_delay(memory, parity, (0, 1, 2, 3), skip=8)
     assert got.shape == (4, 4), f"return shape (delay, number), here (4, 4); got {tuple(got.shape)}"
     for number, row in ((0, 0), (1, 1), (2, 3)):
         assert float(got[row, number]) == 1.0, (
             f"number {number} shows the parity exactly {row} token(s) late, so its agreement at delay {row} is 1; got {float(got[row, number]):.3f}. "
-            "Compare the memory after token i with the parity after token i - delay."
+            "Compare the memory after token i with the parity after token i - delay, and each number with its own average, not with zero."
         )
     want = t.stack([
         _agreement_loop(memory[:, d:], parity[:, : 40 - d], 8 - d) for d in (0, 1, 2, 3)
@@ -264,6 +245,37 @@ def _read_on_after_edit(model: PlantedModel, tokens: Tensor, position: int, numb
     return model.logits_from_memory(tokens, t.stack(memory, dim=1)).argmax(-1)
 
 
+def _what_went_wrong(model: PlantedModel, tokens: Tensor, position: int, numbers: Sequence[int], factor: float, got: Tensor) -> str:
+    """Compare wrong answers with those of some common mistakes, to give a useful message."""
+
+    def variant(a_factor=factor, b_factor=factor, group=numbers, at=position):
+        a, b = model.memory_updates(tokens)
+        a[:, at, list(group)] *= a_factor
+        b[:, at, list(group)] *= b_factor
+        return model.logits_from_memory(tokens, _loop(a, b)).argmax(-1)
+
+    unedited = _loop(*model.memory_updates(tokens))
+    once = unedited.clone()
+    once[:, position, list(numbers)] *= factor
+    later = min(position + 1, tokens.shape[1] - 1)
+    mistakes = [
+        (variant(b_factor=1.0), "These are the answers you get if only the multiplier is changed. The memory after the token is a * h + b: all of it has to be multiplied."),
+        (variant(a_factor=1.0), "These are the answers you get if only the added term is changed. The memory after the token is a * h + b: all of it has to be multiplied."),
+        (variant(group=range(model.numbers)), "These are the answers you get if every number is edited. Only `numbers` should change."),
+        (variant(a_factor=-1.0, b_factor=-1.0), "These are the answers you get for a factor of -1. Did you use `factor`?"),
+        (variant(at=later), "These are the answers you get if the edit comes one token too late."),
+        (model.logits_from_memory(tokens, unedited).argmax(-1), "These are the answers without any edit."),
+        (model.logits_from_memory(tokens, once).argmax(-1), "The edit is visible at `position`, but the model doesn't read on from it: the edited memory has to go into the next update."),
+    ]
+    for answers, message in mistakes:
+        if got.equal(answers):
+            return message
+    first = int(got.ne(_read_on_after_edit(model, tokens, position, numbers, factor)).any(0).nonzero()[0])
+    if first < position:
+        return f"The first difference is at position {first}, before the edit. Nothing should change there."
+    return f"The first difference is at position {first}."
+
+
 def test_answers_after_edit(answers_after_edit: Callable | None = None):
     answers_after_edit = answers_after_edit or _solutions().answers_after_edit
     tokens, _ = _bits(40, 20, seed=6)
@@ -284,8 +296,8 @@ def test_answers_after_edit(answers_after_edit: Callable | None = None):
         assert got.shape == tokens.shape, f"return one answer per string and position, shape {tuple(tokens.shape)}; got {tuple(got.shape)}"
         wrong = got.ne(_read_on_after_edit(model, tokens, position, numbers, factor))
         assert not wrong.any(), (
-            f"{name} after position {position}: {int(wrong.sum())} of {wrong.numel()} answers differ from a slow loop that stops after this token, multiplies the memory "
-            f"and reads on. The first difference is at position {int(wrong.any(0).nonzero()[0])}. The memory after the token is a * h + b: did you multiply all of it?"
+            f"{name} after position {position}: {int(wrong.sum())} of {wrong.numel()} answers differ from a slow loop that stops after this token, "
+            f"multiplies the memory of these numbers and reads on. {_what_went_wrong(model, tokens, position, numbers, factor, got)}"
         )
     default = answers_after_edit(good, tokens, 9, [2])
     assert default.equal(_read_on_after_edit(good, tokens, 9, [2], -1.0)), "without a `factor`, the signs should be turned around (a factor of -1)"
@@ -304,8 +316,9 @@ def test_flip_experiment(flip_experiment: Callable | None = None):
         for name, group in zip(names, ([], numbers, others)):
             right = result[name]
             assert right.shape == tokens.shape, f"`{name}` should have shape {tuple(tokens.shape)}, one entry per string and position; got {tuple(right.shape)}"
+            assert right.dtype == t.bool, f"`{name}` should hold True and False (dtype torch.bool), got {right.dtype}"
             want = _read_on_after_edit(model, tokens, position, group, -1.0) == parity
-            wrong = right.bool().ne(want)
+            wrong = right.ne(want)
             assert not wrong.any(), (
                 f"`{name}`: with numbers {numbers} of {model.numbers}, {int(wrong.sum())} of {wrong.numel()} entries differ from a slow loop that turns "
                 f"{group or 'nothing'} around after position {position}. Entries are True where the answer equals the true state."
@@ -313,21 +326,23 @@ def test_flip_experiment(flip_experiment: Callable | None = None):
     print("All tests in `test_flip_experiment` passed!")
 
 
-def test_damage_by_channel(damage_by_channel: Callable | None = None):
-    damage_by_channel = damage_by_channel or _solutions().damage_by_channel
-    tokens, parity = _bits(60, 25, seed=8)
-    for model, position in ((PlantedModel(bias=0.7), 9), (PlantedModel(late=True, drift=0.8), 6)):
+def test_changes_by_channel(changes_by_channel: Callable | None = None):
+    changes_by_channel = changes_by_channel or _solutions().changes_by_channel
+    tokens, _ = _bits(60, 25, seed=8)
+    # both models make mistakes of their own, so "changed" and "wrong" aren't the same
+    for model, position in ((PlantedModel(bias=0.7, drift=0.5), 9), (PlantedModel(late=True, drift=0.8), 6)):
+        untouched = model(tokens).argmax(-1)
         for size in (2, 3, 1):  # six numbers: three channels of two, two of three, or six of one
-            got = damage_by_channel(model, tokens, parity, position, size=size)
+            got = changes_by_channel(model, tokens, position, size=size)
             assert tuple(got.shape) == (6 // size,), f"6 numbers in channels of {size} make {6 // size} channels, so return a tensor of shape ({6 // size},); got {tuple(got.shape)}"
             for channel, value in enumerate(got.tolist()):
                 numbers = range(size * channel, size * channel + size)
-                want = (_read_on_after_edit(model, tokens, position, numbers, -1.0) != parity)[:, position + 1 :].float().mean().item()
+                want = (_read_on_after_edit(model, tokens, position, numbers, -1.0) != untouched)[:, position + 1 :].float().mean().item()
                 assert abs(value - want) < 1e-6, (
-                    f"channel {channel} of size {size} has the numbers {list(numbers)}. With them turned around after position {position}, {want:.3f} of the answers "
-                    f"at the positions after {position} are wrong, but you got {value:.3f}"
+                    f"channel {channel} of size {size} has the numbers {list(numbers)}. If they're turned around after position {position}, {want:.3f} of the answers "
+                    f"at the positions after {position} differ from the model's answers without an edit, but you got {value:.3f}"
                 )
-    print("All tests in `test_damage_by_channel` passed!")
+    print("All tests in `test_changes_by_channel` passed!")
 
 
 def test_agreement_within_endings(agreement_within_endings: Callable | None = None):
@@ -373,7 +388,7 @@ def test_window_rule(fit_window_rule: Callable | None = None, window_rule_answer
     sol = None if fit_window_rule and window_rule_answers else _solutions()
     fit_window_rule, window_rule_answers = fit_window_rule or sol.fit_window_rule, window_rule_answers or sol.window_rule_answers
     tokens = _bits(500, 14, seed=21)[0]
-    states = (tokens.cumsum(1) % 3 == 0).long() * 2 + tokens  # any rule of the tokens will do
+    states = (tokens.cumsum(1) % 3 == 0).long() * 2 + (tokens + t.arange(14)) % 2  # depends on the tokens and on the position
     fresh = _bits(60, 20, seed=22)[0]
     for width in (1, 3):
         counts = _slow_window_rule(tokens, states, width, 4)
@@ -389,6 +404,38 @@ def test_window_rule(fit_window_rule: Callable | None = None, window_rule_answer
                     f"and an {'odd' if key[0] else 'even'} position, the states 0 to 3 occurred {seen} times, but your rule answers {answer}"
                 )
     print("All tests in `test_window_rule` passed!")
+
+
+def test_depth_from_last_tokens(depth_from_last_tokens: Callable | None = None):
+    depth_from_last_tokens = depth_from_last_tokens or _solutions().depth_from_last_tokens
+    coins, rows, truth = _bits(80, 30, seed=41)[0].tolist(), [], []
+    for line in coins:
+        depth, row, depths = 0, [], []
+        for coin in line:
+            opens = 1 if depth == 0 else 0 if depth == 3 else coin
+            depth += 2 * opens - 1
+            row.append(opens)
+            depths.append(depth)
+        rows.append(row)
+        truth.append(depths)
+    tokens = t.tensor(rows)
+    before = tokens.clone()
+    for width in (2, 3, 5, 10, 40):
+        got = depth_from_last_tokens(tokens, width)
+        assert got.shape == tokens.shape, f"return one answer per string and position, shape {tuple(tokens.shape)}; got {tuple(got.shape)}"
+        for row, depths, answers in zip(rows, truth, got.tolist()):
+            for position, answer in enumerate(answers):
+                window = row[max(0, position + 1 - width) : position + 1]
+                known = any(x == y for x, y in zip(window, window[1:]))
+                want = depths[position] if known else 1 if position % 2 == 0 else 2
+                shown = "".join(")("[token] for token in window)
+                assert answer == want, (
+                    f"width {width}: the last tokens are {shown}, after {position + 1} tokens in total. "
+                    + (f"They contain two equal neighbours, so the depth is known: it's {want}, " if known else f"They contain no two equal neighbours, so the answer should be {want}, ")
+                    + f"but you answer {int(answer)}"
+                )
+    _close(tokens, before, "`tokens` was changed in place.")
+    print("All tests in `test_depth_from_last_tokens` passed!")
 
 
 def test_strangers_memory(answers_with_strangers_memory: Callable | None = None):
@@ -407,6 +454,17 @@ def test_strangers_memory(answers_with_strangers_memory: Callable | None = None)
     assert not wrong.any(), (
         f"{int(wrong[:, position].sum())} strings differ at position {position} and {int(wrong[:, position + 1:].any(1).sum())} strings differ later. String i should hold the memory "
         f"that string i - 1 has after token {position} (use `roll(1, dims=0)`), answer from it at that position, and then go on reading its own tokens."
+    )
+    drifting = PlantedModel(late=True, drift=0.8)  # here, the terms added after the swap matter
+    a, b = drifting.memory_updates(tokens)
+    memory = _loop(a, b)
+    stranger = memory[donor, position]
+    memory[:, position] = stranger
+    memory[:, position + 1 :] = _loop(a[:, position + 1 :], b[:, position + 1 :], stranger)
+    wrong = answers_with_strangers_memory(drifting, tokens, position).ne(drifting.logits_from_memory(tokens, memory).argmax(-1))
+    assert not wrong.any(), (
+        f"in a model whose added terms matter, {int(wrong.sum())} answers differ from a slow loop. "
+        "After the swap, every update still multiplies the memory by `a` and adds the string's own `b`."
     )
     print("All tests in `test_strangers_memory` passed!")
 

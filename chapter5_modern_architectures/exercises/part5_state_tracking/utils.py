@@ -85,24 +85,25 @@ def plot_factors(factors: list[float], accuracies: dict[str, list[float]]) -> No
     ax.set_xscale("symlog", linthresh=0.03, linscale=0.35)
     ax.set_xticks([-3, -1, -0.3, -0.1, 0, 0.1, 0.3, 1, 3], ["-3", "-1", "-0.3", "-0.1", "0", "0.1", "0.3", "1", "3"])
     ax.minorticks_off()
-    ax.set(xlabel="factor at position 32 (1 = untouched, -1 = turned around)", ylabel="accuracy after position 32", ylim=(-0.04, 1.05), title="The sign decides, the size protects")
+    ax.set(xlabel="factor at position 32 (1 = untouched, -1 = turned around)", ylabel="accuracy after position 32", ylim=(-0.04, 1.05), title=f"{next(iter(accuracies)).capitalize()} multiplied at one token")
     ax.legend(frameon=False, fontsize=9, loc="lower right", bbox_to_anchor=(1.0, 0.08))
     plt.tight_layout()
     plt.show()
 
 
-def plot_groups(by_group: dict[int, tuple[list[float], list[float]]]) -> None:
-    """One panel per seed: accuracy if the k most damaging channels are turned around, and if all the others are."""
+def plot_groups(by_group: dict[int, tuple[list[float], list[float]]], num_channels: int = 64) -> None:
+    """One panel per seed: how many answers change if the first k channels are turned around, and if all the others are."""
     fig, axes = plt.subplots(2, 4, figsize=(11.5, 5.0), sharex=True, sharey=True, layout="constrained")
-    for ax, (seed, (top, rest)) in zip(axes.flat, by_group.items()):
-        ax.plot(top, "-o", color=ORANGE, lw=2, label="the first k channels turned around")
-        ax.plot(rest, "-s", color=BLUE, lw=2, label="all the others turned around")
-        ax.axhline(0.5, color=GREY, ls=":", lw=1.2, label="guessing")
-        ax.set(title=f"seed {seed}", ylim=(-0.04, 1.05), xticks=range(len(top)))
+    for ax, (seed, (first, others)) in zip(axes.flat, by_group.items()):
+        ks = list(range(len(first)))
+        ax.plot(ks, first, "-o", color=ORANGE, lw=2, label="the first k channels turned around")
+        ax.plot(ks, others, "-s", color=BLUE, lw=2, label="all the others turned around")
+        ax.plot(ks, [k / num_channels for k in ks], color=GREY, ls=":", lw=1.6, label="k random channels, if a single one decided everything")
+        ax.set(title=f"seed {seed}", ylim=(-0.04, 1.05), xticks=ks)
     for ax in axes[-1]:
-        ax.set_xlabel("k, out of 64 channels")
+        ax.set_xlabel(f"k, out of {num_channels} channels")
     for ax in axes[:, 0]:
-        ax.set_ylabel("accuracy after the edit")
+        ax.set_ylabel("answers that change")
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside upper center", ncols=3, frameon=False)
     plt.show()
 
@@ -128,17 +129,31 @@ def plot_against_rule(results: dict[str, dict[str, dict[int, Tensor]]], rules: d
     plt.show()
 
 
-def plot_healing(curves: dict[str, tuple[Tensor, str]], position: int) -> None:
-    """Accuracy along the string for models that receive another string's memory after one token."""
-    fig, ax = plt.subplots(figsize=(8.4, 3.8))
-    for name, (curve, color) in curves.items():
-        ax.plot(np.arange(len(curve)) - position, curve.numpy(), color=color, lw=1.8, label=name)
-    ax.axvline(0, color="black", lw=0.8)
-    ax.axhline(0.5, color=GREY, ls="--", lw=1.2, label="guessing the parity")
-    ax.text(0.8, 0.03, "memory swapped", fontsize=8)
-    ax.set(xlabel="tokens since the swap", ylabel="share of strings answered right", ylim=(0, 1.04), title="What if the memory belongs to another string?")
-    ax.legend(frameon=False, fontsize=8, loc="lower left", bbox_to_anchor=(0.0, 0.08))
+def plot_widths(by_width: dict[str, dict[int, float]], models: dict[str, float]) -> None:
+    """Accuracy of the rules against the number of tokens they see, with a line for every model."""
+    fig, ax = plt.subplots(figsize=(8.0, 4.4))
+    for (name, values), color, marker in zip(by_width.items(), ("black", GREY), ("o", "s")):
+        ax.plot(list(values), list(values.values()), color=color, marker=marker, lw=2, ms=5, label=name)
+    right = max(max(values) for values in by_width.values())
+    for name, value in models.items():
+        ax.axhline(value, color=BLUE, lw=1.3, alpha=0.8)
+        ax.text(right + 0.4, value, name, color=BLUE, fontsize=9, va="center")
+    ax.set(xlabel="tokens that the rule sees", ylabel="accuracy on tokens 81-96", xticks=sorted({w for values in by_width.values() for w in values}), ylim=(0.45, 1.03), xlim=(1.5, right))
+    ax.legend(frameon=False, fontsize=9, loc="lower right")
     plt.tight_layout()
+    plt.show()
+
+
+def plot_pasts(by_model: dict[str, list[Tensor]]) -> None:
+    """After a swap of memories: how often the answers fit the string's own past, and how often the stranger's."""
+    fig, axes = plt.subplots(1, len(by_model), figsize=(10.5, 4.0), sharey=True, layout="constrained")
+    for ax, (name, (own, stranger)) in zip(axes, by_model.items()):
+        ax.plot(stranger, color=ORANGE, lw=2.4, label="fits the stranger's past")
+        ax.plot(own, color=BLUE, lw=2.4, label="fits the string's own past")
+        ax.set(title=name, xlabel="tokens since the swap", ylim=(-0.04, 1.05), xlim=(0, len(own) - 1))
+    axes[0].set_ylabel("share of the answers")
+    axes[0].legend(frameon=False, loc="center right")
+    fig.suptitle("Whose past does the model answer for?")
     plt.show()
 
 

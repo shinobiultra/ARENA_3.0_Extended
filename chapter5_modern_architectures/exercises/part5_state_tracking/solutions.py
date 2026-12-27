@@ -65,10 +65,6 @@ def allow_negative_eigenvalues(model: nn.Module) -> nn.Module:
         layer.transition_map = negative_eigenvalue_transition
     return model
 
-
-if MAIN:
-    tests.test_negative_eigenvalues(negative_eigenvalue_transition, allow_negative_eigenvalues)
-
 # %%
 
 def parity_strings(num_strings: int, length: int, seed: int) -> tuple[Int[Tensor, "string position"], Int[Tensor, "string position"]]:
@@ -397,30 +393,57 @@ if MAIN:
         return (answers == parity[strings])[:, POSITION + 1 :].float().mean().item()
     
     
-    few = slice(0, 128)  # for the many repeated runs
-    rest_of_channel = [n for n in in_channel(CHANNEL) if n != NUMBER]
-    outside = t.tensor([n for n in range(memory.shape[-1]) if n // 8 != CHANNEL])
+    def accuracy_after_push(change: Float[Tensor, "string number"]) -> float:
+        """Accuracy after position 32, if `change` is added to the memory there."""
+        a, b = subject.memory_updates(tokens)
+        b[:, POSITION] += change
+        answers = subject.logits_from_memory(tokens, run_memory(a, b)).argmax(-1)
+        return (answers == parity)[:, POSITION + 1 :].float().mean().item()
+    
+    
+    before_edit = memory[:, POSITION]
+    channel = in_channel(CHANNEL)
+    outside = [n for n in range(memory.shape[-1]) if n not in channel]
+    moved = lambda numbers, factor=-1.0: (factor - 1) * before_edit[:, numbers]  # what the edit adds to these numbers
+    size = lambda change: change.norm(dim=-1).mean().item()
+    flip_size = moved(channel).norm(dim=-1, keepdim=True)  # one size for every string
     generator = t.Generator().manual_seed(0)
-    draw = lambda size: outside[t.randperm(len(outside), generator=generator)[:size]]
+    random_push = lambda: F.normalize(t.randn(before_edit.shape, generator=generator), dim=-1) * flip_size
+    few = slice(0, 128)  # for the many repeated runs
     rows = {
-        f"no. {NUMBER} alone": accuracy_after([NUMBER]),
-        f"no. {NUMBER + 1} alone": accuracy_after([NUMBER + 1]),
-        f"the other seven of channel {CHANNEL}": accuracy_after(rest_of_channel),
-        f"all eight of channel {CHANNEL}": accuracy_after(in_channel(CHANNEL)),
-        "another channel, the worst of 63": min(accuracy_after(in_channel(c), strings=few) for c in range(64) if c != CHANNEL),
-        "8 random numbers, the worst of 20 draws": min(accuracy_after(draw(8), strings=few) for _ in range(20)),
-        "100 random numbers, the worst of 20 draws": min(accuracy_after(draw(100), strings=few) for _ in range(20)),
+        f"no. {NUMBER} turned around": (size(moved([NUMBER])), accuracy_after([NUMBER])),
+        f"no. {NUMBER + 1} turned around": (size(moved([NUMBER + 1])), accuracy_after([NUMBER + 1])),
+        f"the other seven of channel {CHANNEL}": (size(moved(channel[1:])), accuracy_after(channel[1:])),
+        f"all eight of channel {CHANNEL}": (size(moved(channel)), accuracy_after(channel)),
+        "the 504 others": (size(moved(outside)), accuracy_after(outside)),
+        "the 504 others, multiplied by -3": (size(moved(outside, -3)), accuracy_after(outside, -3)),
+        "random direction, worst of 20": (size(flip_size), min(accuracy_after_push(random_push()) for _ in range(20))),
+        "random, 3 times as far, worst of 20": (3 * size(flip_size), min(accuracy_after_push(3 * random_push()) for _ in range(20))),
     }
-    print("signs turned around                          accuracy after")
-    for name, value in rows.items():
-        print(f"{name:<45}{value:>14.3f}")
+    print(f"{'edit at position 32':<38}{'size of the change':>20}{'accuracy after':>17}")
+    for name, (change, value) in rows.items():
+        print(f"{name:<38}{change:>20.1f}{value:>17.3f}")
+    other_channels = {c: accuracy_after(in_channel(c), strings=few) for c in range(64) if c != CHANNEL}
+    worst = min(other_channels, key=other_channels.get)
+    print(f"\nthe other 63 channels, one at a time: the worst is channel {worst}, accuracy {other_channels[worst]:.3f}")
+
+# %%
+
+if MAIN:
+    a, b = subject.memory_updates(tokens)
+    left = before_edit[:, None] * a[:, POSITION + 1 :].cumprod(dim=1)  # what's left of the memory at position 32
+    added = run_memory(a, b)[:, POSITION + 1 :] - left  # everything that was added since
+    print("average size after position 32     what's left   added since   positions where the sign stays turned")
+    for number in channel[:4]:
+        old, new = left[..., number].abs(), added[..., number].abs()
+        print(f"no. {number:<31}{old.mean():>11.1f}{new.mean():>14.1f}{(new < old).float().mean():>25.1%}")
 
 # %%
 
 if MAIN:
     factors = [-3, -1, -0.5, -0.3, -0.1, -0.03, 0, 0.03, 0.1, 0.3, 0.5, 1, 3]
     by_factor = {
-        f"channel {CHANNEL}": [accuracy_after(in_channel(CHANNEL), factor) for factor in factors],
+        f"channel {CHANNEL}": [accuracy_after(channel, factor) for factor in factors],
         "the other 504 numbers": [accuracy_after(outside, factor) for factor in factors],
     }
     print(f"{'factor':<24}" + "".join(f"{factor:>7}" for factor in factors))
@@ -434,81 +457,48 @@ if MAIN:
     smaller = [1, 0.5, 0.3, 0.1, 0.03]
     print(f"{'strings that':<16}{f'size of no. {NUMBER}':>17}   accuracy after, for the factor" + "".join(f"{factor:>7}" for factor in smaller))
     for name, chosen in {"begin with a 0": tokens[:, 0] == 0, "begin with a 1": tokens[:, 0] == 1}.items():
-        size = memory[chosen, POSITION, NUMBER].abs().mean()
-        answers = [answers_after_edit(subject, tokens[chosen], POSITION, in_channel(CHANNEL), factor) for factor in smaller]
-        print(f"{name:<16}{size:>17.1f}{'':>33}" + "".join(f"{(answer == parity[chosen])[:, POSITION + 1 :].float().mean():>7.3f}" for answer in answers))
+        answers = [answers_after_edit(subject, tokens[chosen], POSITION, channel, factor) for factor in smaller]
+        shares = [(answer == parity[chosen])[:, POSITION + 1 :].float().mean() for answer in answers]
+        print(f"{name:<16}{before_edit[chosen, NUMBER].abs().mean():>17.1f}{'':>33}" + "".join(f"{share:>7.3f}" for share in shares))
 
 # %%
 
-if MAIN:
-    print("seed   accuracy, bits 81-96   best agreement at delay 0, 1, 2")
-    for seed, model in signed_models.items():
-        scores = agreement_by_delay(run_memory(*model.memory_updates(search_tokens)), search_parity, (0, 1, 2)).amax(dim=1)
-        print(f"{seed:>4}   {curves['signed Mamba'][seed][80:].mean():>20.3f}   {'   '.join(f'{score:.3f}' for score in scores)}")
-
-# %%
-
-def agreement_within_endings(
-    memory: Float[Tensor, "string position number"],
-    tokens: Int[Tensor, "string position"],
-    parity: Int[Tensor, "string position"],
-    skip: int = 16,
-) -> Float[Tensor, "number"]:
-    """For every number: how well does it give the parity away, if the last three tokens are known?"""
-    ending = tokens + 2 * tokens.roll(1, dims=1) + 4 * tokens.roll(2, dims=1)
-    memory, ending, target = memory[:, skip:], ending[:, skip:], parity[:, skip:, None].bool()
-    right_side = (memory > memory.mean(dim=(0, 1))) == target
-    shares = t.stack([right_side[ending == e].float().mean(dim=0) for e in range(8)])
-    return t.maximum(shares, 1 - shares).mean(dim=0)
-
-
-if MAIN:
-    tests.test_agreement_within_endings(agreement_within_endings)
-
-# %%
-
-if MAIN:
-    print("        best number:                          accuracy after position 32, turned around:")
-    print("seed     no.   within endings   alone      nothing   its channel   the other 63   all 64")
-    for seed, model in signed_models.items():
-        scores = agreement_within_endings(run_memory(*model.memory_updates(search_tokens)), search_tokens, search_parity)
-        best = int(scores.argmax())
-        alone_1 = accuracy_with_only(model, tokens, parity, run_memory(*model.memory_updates(tokens)), [best], skip=POSITION + 1)
-        flips = flip_experiment(model, tokens, parity, in_channel(best // 8), POSITION)
-        everything = flip_experiment(model, tokens, parity, range(512), POSITION)["flipped"]
-        nothing, flipped, others, everything = (right[:, POSITION + 1 :].float().mean() for right in (*flips.values(), everything))
-        print(f"{seed:>4}{best:>8}{scores[best]:>17.3f}{alone_1:>8.3f}{nothing:>13.3f}{flipped:>14.3f}{others:>15.3f}{everything:>9.3f}")
-
-# %%
-
-def damage_by_channel(
-    model: MambaTracker, tokens: Int[Tensor, "string position"], states: Int[Tensor, "string position"], position: int, size: int = 8
-) -> Float[Tensor, "channel"]:
-    """For every channel: the share of wrong answers after `position`, if only this channel is turned around there."""
+def changes_by_channel(model: MambaTracker, tokens: Int[Tensor, "string position"], position: int, size: int = 8) -> Float[Tensor, "channel"]:
+    """For every channel: the share of answers after `position` that change, if only this channel is turned around there."""
+    untouched = answers_after_edit(model, tokens, position, [])
     num_numbers = model.memory_updates(tokens)[0].shape[-1]
-    damage = []
+    changes = []
     for first in range(0, num_numbers, size):
         answers = answers_after_edit(model, tokens, position, list(range(first, first + size)))
-        damage.append((answers != states)[:, position + 1 :].float().mean())
-    return t.stack(damage)
+        changes.append((answers != untouched)[:, position + 1 :].float().mean())
+    return t.stack(changes)
 
 
 if MAIN:
-    tests.test_damage_by_channel(damage_by_channel)
+    tests.test_changes_by_channel(changes_by_channel)
 
 # %%
 
 if MAIN:
     MOST = 4
     by_group = {}
-    print("       turned around: the k most damaging channels         all the others")
-    print("seed   " + "".join(f"{f'k={k}':>8}" for k in range(MOST + 1)) + "     " + "".join(f"{f'k={k}':>8}" for k in range(MOST + 1)) + "   channels")
+    print("                 answers that change if you turn around")
+    print("seed  accuracy   everything   k channels   all the others     k channels        largest   best to read")
     for seed, model in signed_models.items():
-        channels = damage_by_channel(model, search_tokens[:64], search_parity[:64], POSITION).argsort(descending=True)[:MOST].tolist()
-        runs = [flip_experiment(model, tokens, parity, sum(map(in_channel, channels[:k]), []), POSITION) for k in range(MOST + 1)]
-        top, rest = ([run[name][:, POSITION + 1 :].float().mean().item() for run in runs] for name in ("flipped", "all others flipped"))
-        by_group[seed] = (top, rest)
-        print(f"{seed:>4}   " + "".join(f"{value:>8.3f}" for value in top) + "     " + "".join(f"{value:>8.3f}" for value in rest) + f"   {channels}")
+        ranked = changes_by_channel(model, search_tokens[:64], POSITION).argsort(descending=True)[:MOST].tolist()
+        untouched = answers_after_edit(model, tokens, POSITION, [])
+        changed = lambda numbers: (answers_after_edit(model, tokens, POSITION, numbers) != untouched)[:, POSITION + 1 :].float().mean().item()
+        groups = [sum(map(in_channel, ranked[:k]), []) for k in range(MOST + 1)]
+        first = [changed(group) for group in groups]
+        others = [changed([n for n in range(512) if n not in group]) for group in groups]
+        by_group[seed] = (first, others)
+        k = next((k for k, value in enumerate(others) if value < 0.05), MOST)
+    
+        model_memory = run_memory(*model.memory_updates(search_tokens))
+        largest_channel = int(model_memory[:, POSITION].view(-1, 64, 8).norm(dim=-1).mean(dim=0).argmax())
+        scores = agreement_by_delay(model_memory, search_parity, (0, 1, 2)).amax(dim=0)
+        accuracy = (untouched == parity)[:, POSITION + 1 :].float().mean()
+        print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}     {k}: {str(ranked[:k]):<13}{largest_channel:>9}{int(scores.argmax()) // 8:>9} ({scores.max():.2f})")
     utils.plot_groups(by_group)
 
 # %%
@@ -611,16 +601,57 @@ if MAIN:
 
 # %%
 
+def depth_from_last_tokens(tokens: Int[Tensor, "string position"], width: int) -> Int[Tensor, "string position"]:
+    """The bracket depth (at most 3) after every token, from the last `width` tokens and the number of tokens so far."""
+    length = tokens.shape[1]
+    odd = t.arange(1, length + 1) % 2  # is the number of tokens so far odd?
+    after_pair = t.where(tokens == 1, 2 + odd, odd)  # "((" ends at depth 2 or 3, "))" at 0 or 1
+    pair = tokens[:, 1:] == tokens[:, :-1]  # does a pair of equal brackets end at position 1, 2, ...?
+    height = (2 * tokens - 1).cumsum(dim=1)
+    answers = (2 - odd).repeat(len(tokens), 1)
+    for back in range(min(width, length) - 1):  # the pair ended `back` tokens ago
+        ends, now = slice(1, length - back), slice(1 + back, length)
+        counted_on = after_pair[:, ends] + height[:, now] - height[:, ends]
+        answers[:, now] = t.where(pair[:, : length - 1 - back], counted_on, answers[:, now])
+    return answers
+
+
+if MAIN:
+    tests.test_depth_from_last_tokens(depth_from_last_tokens)
+
+# %%
+
+if MAIN:
+    widths = [2, 3, 4, 6, 8, 10, 12, 16, 20]
+    train_brackets, train_depths = bracket_strings(4000, 16, seed=1)
+    
+    
+    def lookup_without_position(width: int) -> float:
+        """Accuracy of a lookup table on the last `width` tokens that isn't told whether the position is even or odd."""
+        code = lambda strings: last_tokens(strings, width) % 3**width
+        counts = t.zeros(3**width, 4, dtype=t.long).index_add_(0, code(train_brackets).flatten(), F.one_hot(train_depths.flatten(), 4))
+        return (counts.argmax(dim=1)[code(brackets)] == depths)[:, 80:].float().mean().item()
+    
+    
+    by_width = {
+        "your rule": {width: (depth_from_last_tokens(brackets, width) == depths)[:, 80:].float().mean().item() for width in widths},
+        "lookup table, not told even or odd": {width: lookup_without_position(width) for width in widths if width <= 12},
+    }
+    print(f"{'accuracy on tokens 81-96, width':<36}" + "".join(f"{width:>7}" for width in widths))
+    for name, values in by_width.items():
+        print(f"{name:<36}" + "".join(f"{value:>7.3f}" for value in values.values()))
+    utils.plot_widths(by_width, {f"Mamba, seed {seed}": curve[80:].mean().item() for seed, curve in by_task["brackets"]["Mamba"].items()})
+
+# %%
+
 def answers_with_strangers_memory(
     model: MambaTracker, tokens: Int[Tensor, "string position"], position: int
 ) -> Int[Tensor, "string position"]:
     """The model's answers when, after one token, every string gets the memory of the string before it."""
     a, b = model.memory_updates(tokens)
-    before = run_memory(a[:, : position + 1], b[:, : position + 1])
-    stranger = before[:, position].roll(1, dims=0)
-    after = run_memory(a[:, position + 1 :], b[:, position + 1 :], start=stranger)
-    memory = t.cat([before[:, :position], stranger[:, None], after], dim=1)
-    return model.logits_from_memory(tokens, memory).argmax(dim=-1)
+    stranger = run_memory(a, b)[:, position].roll(1, dims=0)
+    a[:, position], b[:, position] = 0, stranger  # forget everything, and write the stranger's memory
+    return model.logits_from_memory(tokens, run_memory(a, b)).argmax(dim=-1)
 
 
 if MAIN:
@@ -631,28 +662,34 @@ if MAIN:
 if MAIN:
     bracket_model = bracket_models["Mamba"][0]  # the plain Mamba that did best on long bracket strings
     cases = {
-        "signed Mamba on parity": (subject, tokens, parity, utils.GREEN),
-        "plain Mamba on brackets": (bracket_model, brackets, depths, utils.BLUE),
+        "signed Mamba on parity": (subject, tokens, parity, tokens),  # a 1 adds one, and the state is the count modulo 2
+        "plain Mamba on brackets": (bracket_model, brackets, depths, 2 * brackets - 1),  # an opening bracket adds one, a closing one takes one away
     }
-    steps_after = (0, 1, 4, 8, 16, 32, 48, 63)
-    swapped_curves = {}
-    print(f"{'tokens since the swap':<36}" + "".join(f"{step:>7}" for step in steps_after))
-    for name, (model, strings, states, color) in cases.items():
+    steps_after = (0, 1, 4, 8, 10, 16, 32, 48, 63)
+    by_past = {}
+    print(f"{'tokens since the swap':<34}" + "".join(f"{step:>7}" for step in steps_after))
+    for name, (model, strings, states, change) in cases.items():
+        # the stranger's first 32 tokens, and then the string's own (its token at position 32 is read together with the memory, not from it)
+        borrowed = states.roll(1, dims=0)[:, [POSITION - 1]] + change[:, POSITION:].cumsum(dim=1)
+        if name.endswith("parity"):
+            borrowed = borrowed % 2
+        differ = borrowed[:, 0] != states[:, POSITION]
+        answers = answers_with_strangers_memory(model, strings, POSITION)[differ, POSITION:]
+    
         a_1, b_1 = model.memory_updates(strings)
-        own = run_memory(a_1, b_1)[:, POSITION]
-        error = own.roll(1, dims=0) - own  # the stranger's memory minus the string's own
+        own_memory = run_memory(a_1, b_1)[:, POSITION]
+        error = own_memory.roll(1, dims=0) - own_memory
         later_error = t.cat([error[:, None], error[:, None] * a_1[:, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
-        answers = answers_with_strangers_memory(model, strings, POSITION)
         results = {
-            "right answers": (answers == states).float().mean(0)[POSITION:],
-            "same answer as without the swap": (answers == model(strings).argmax(-1)).float().mean(0)[POSITION:],
-            "size of the error, share left": later_error.norm(dim=-1).mean(0) / error.norm(dim=-1).mean(),
+            "fits the string's own past": (answers == states[differ, POSITION:]).float().mean(dim=0),
+            "fits the stranger's past": (answers == borrowed[differ]).float().mean(dim=0),
+            "size of the error, share left": later_error.norm(dim=-1).mean(dim=0) / error.norm(dim=-1).mean(),
         }
-        print(name)
+        print(f"{name} ({differ.sum()} strings)")
         for label, values in results.items():
-            print(f"  {label:<34}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
-        swapped_curves[name] = ((answers == states).float().mean(0), color)
-    utils.plot_healing(swapped_curves, POSITION)
+            print(f"  {label:<32}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
+        by_past[name] = list(results.values())[:2]
+    utils.plot_pasts(by_past)
 
 # %%
 
@@ -692,7 +729,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.05, 0.4, 0.6, 0.95], "Q3": [0.2, 0.45, 0.6, 0.85], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.05, 0.15, 0.55, 0.75]}
+    EDGES = {"Q1": [0.05, 0.4, 0.6, 0.95], "Q3": [0.2, 0.45, 0.6, 0.85], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.2, 0.4, 0.6, 0.8]}
     ORDER = "ABCD"
     
     
@@ -700,13 +737,6 @@ if MAIN:
         """Random bits, and the number of 1s so far modulo 3."""
         bits, _ = parity_strings(num_strings, length, seed)
         return bits, bits.cumsum(dim=1) % 3
-    
-    
-    def without_evidence(strings: tuple[Tensor, Tensor], start: int = 16) -> tuple[Tensor, Tensor]:
-        """The same brackets up to `start` (an even number, so the depth there is 0 or 2), and then ()()()... for all strings."""
-        tokens = strings[0].clone()
-        tokens[:, start::2], tokens[:, start + 1 :: 2] = 1, 0
-        return tokens, (2 * tokens - 1).cumsum(dim=1)
     
     
     def answers_of_one(strings: Tensor, a: Tensor, b: Tensor) -> Tensor:
@@ -727,6 +757,7 @@ if MAIN:
     
     
     mod_3_models = trained_trackers("count mod 3", "signed Mamba", mod_3_strings, num_states=3, seeds=range(2))
+    table_7 = fit_window_rule(*bracket_strings(4000, 96, seed=1, max_depth=7), WIDTH, num_states=8)
     
     
     def quiz_runs(seed: int) -> dict[str, float]:
@@ -757,13 +788,10 @@ if MAIN:
         turned = (value[:, 1:] * a[:, 1:, NUMBER] * value[:, :-1] < 0)[:, 16:].any(dim=1)  # an added term changed the sign
         out["strings turned"], out["Q4 others"] = share(turned), share(right[~turned, -100:])
     
-        quiet, quiet_depths = without_evidence(bracket_strings(512, 96, seed))
-        by_model = [share(position_accuracy(model, quiet, quiet_depths)[80:]) for model in bracket_models["Mamba"].values()]
-        out["Q5"] = sum(by_model) / 4
-        out |= {f"Q5 seed {i}": value for i, value in enumerate(by_model)}
-        counts = F.one_hot(quiet_depths[:, 80:], 4).sum(dim=0)  # (position, depth)
-        out["Q5 position only"] = (counts.amax(dim=1) / len(quiet)).mean().item()
-        out["Q5 rule"] = share((window_rule_answers(tables["brackets"], quiet, WIDTH) == quiet_depths)[:, 80:])
+        high, high_depths = bracket_strings(512, 96, seed, max_depth=7)
+        out["Q5"] = share((window_rule_answers(table_7, high, WIDTH) == high_depths)[:, 80:])
+        counts = F.one_hot(high_depths[:, 80:], 8).sum(dim=0)  # (position, depth)
+        out["Q5 position only"] = (counts.amax(dim=1) / len(high)).mean().item()
         return out
     
     
@@ -774,12 +802,57 @@ if MAIN:
     shown = [name for name in by_seed[0] if name.startswith("Q")]
     utils.plot_quiz_runs({name: by_seed[0][name] for name in shown}, "Every quiz run (test strings of seed 2)")
     
-    for run in by_seed:  # the written key must still be what these runs give
-        for question, edges in EDGES.items():
-            assert "abcde"[bisect_right(edges, run[question])] == quiz.questions[question].key, f"{question} has drifted"
+    different = []
+    for run in by_seed:  # does the written key hold for the models on this computer?
+        different += [question for question, edges in EDGES.items() if "abcde"[bisect_right(edges, run[question])] != quiz.questions[question].key]
         ranking = Ranking.from_values({name: run[f"Q2 {name}"] for name in ORDER}, eps=0.1)
-        assert ranking.grade(quiz.questions["Q2"].key_text)[0] == ranking.out_of, "Q2 has drifted"
-    print("The written key matches all five.")
+        if ranking.grade(quiz.questions["Q2"].key_text)[0] != ranking.out_of:
+            different.append("Q2")
+    if different:
+        print(f"On your models, {', '.join(sorted(set(different)))} came out differently from the written key.")
+        print("That can happen: the same seed can train to a different model on another computer. The key and the reveals describe our models.")
+        print("Compare your numbers above with the reveal. Does the explanation still hold, or does your model solve the task another way?")
+    else:
+        print("The written key matches all five.")
+
+# %%
+
+if MAIN:
+    print("seed   best agreement at delay 0, 1, 2")
+    for seed in (0, 1):
+        scores = agreement_by_delay(run_memory(*signed_models[seed].memory_updates(search_tokens)), search_parity, (0, 1, 2)).amax(dim=1)
+        print(f"{seed:>4}   " + "   ".join(f"{score:.3f}" for score in scores))
+
+# %%
+
+def agreement_within_endings(
+    memory: Float[Tensor, "string position number"],
+    tokens: Int[Tensor, "string position"],
+    parity: Int[Tensor, "string position"],
+    skip: int = 16,
+) -> Float[Tensor, "number"]:
+    """For every number: how well does it give the parity away, if the last three tokens are known?"""
+    ending = tokens + 2 * tokens.roll(1, dims=1) + 4 * tokens.roll(2, dims=1)
+    memory, ending, target = memory[:, skip:], ending[:, skip:], parity[:, skip:, None].bool()
+    right_side = (memory > memory.mean(dim=(0, 1))) == target
+    shares = t.stack([right_side[ending == e].float().mean(dim=0) for e in range(8)])
+    return t.maximum(shares, 1 - shares).mean(dim=0)
+
+
+if MAIN:
+    tests.test_agreement_within_endings(agreement_within_endings)
+
+# %%
+
+if MAIN:
+    print("seed   best number   within endings   at one delay   accuracy with only this number")
+    for seed in (0, 1, 5):
+        model, numbers = signed_models[seed], run_memory(*signed_models[seed].memory_updates(search_tokens))
+        scores = agreement_within_endings(numbers, search_tokens, search_parity)
+        best = int(scores.argmax())
+        one_delay = agreement_by_delay(numbers, search_parity, (0, 1, 2))[:, best].max()
+        only = accuracy_with_only(model, tokens, parity, run_memory(*model.memory_updates(tokens)), [best])
+        print(f"{seed:>4}{best:>14}{scores[best]:>17.3f}{one_delay:>15.3f}{only:>22.3f}")
 
 # %%
 

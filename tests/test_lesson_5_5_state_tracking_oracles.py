@@ -50,30 +50,6 @@ def test_wrong_parity_machines_fail(machine):
     rejects(lesson_tests.test_parity_machine, machine)
 
 
-@pytest.mark.parametrize("wrong", [lambda a: a, lambda a: 1 - 2 * a, lambda a: -a, lambda a: 2 * a, lambda a: a - 1, lambda a: a.mul_(2).sub_(1)])
-def test_wrong_negative_eigenvalue_maps_fail(wrong):
-    def allow(model):
-        for layer in model.backbone.layers:
-            layer.transition_map = wrong
-        return model
-
-    rejects(lesson_tests.test_negative_eigenvalues, wrong, sol.allow_negative_eigenvalues)
-    if wrong(t.tensor([0.75])).item() != 0.5 or wrong(t.tensor([0.0])).item() != -1:
-        rejects(lesson_tests.test_negative_eigenvalues, sol.negative_eigenvalue_transition, allow)
-
-
-def test_forgetting_a_layer_or_the_return_value_fails():
-    def first_layer_only(model):
-        model.backbone.layers[0].transition_map = sol.negative_eigenvalue_transition
-        return model
-
-    def returns_nothing(model):
-        sol.allow_negative_eigenvalues(model)
-
-    for wrong in (first_layer_only, returns_nothing, lambda model: model):
-        rejects(lesson_tests.test_negative_eigenvalues, sol.negative_eigenvalue_transition, wrong)
-
-
 def test_wrong_position_accuracy_fails():
     logits = lambda model, tokens: model(tokens).detach()
     for wrong in (
@@ -175,6 +151,13 @@ def test_wrong_delays_fail():
 
     lesson_tests.test_agreement_by_delay(with_roll)
 
+    def around_zero(memory, parity, delays, skip=16):  # compares with zero instead of the number's average
+        n = parity.shape[1]
+        shares = t.stack([((memory[:, skip:] > 0) == parity[:, skip - d : n - d, None].bool()).float().mean((0, 1)) for d in delays])
+        return t.maximum(shares, 1 - shares)
+
+    rejects(lesson_tests.test_agreement_by_delay, around_zero)
+
 
 def test_wrong_ways_to_keep_numbers_fail():
     def drops_them(model, tokens, states, memory, numbers, skip=16):
@@ -274,6 +257,7 @@ def test_wrong_flip_experiments_fail():
         lambda *args: dict(reversed(experiment(*args).items())),
         lambda model, tokens, states, numbers, position: experiment(model, tokens, t.ones_like(states), numbers, position),  # answers, not correctness
         lambda model, tokens, states, numbers, position: experiment(model, tokens, states, numbers, position + 1),
+        lambda *args: {name: right.float() for name, right in experiment(*args).items()},  # numbers instead of True and False
     ):
         rejects(lesson_tests.test_flip_experiment, wrong)
 
@@ -285,22 +269,32 @@ def test_wrong_flip_experiments_fail():
     rejects(lesson_tests.test_flip_experiment, draws_the_expected_picture)
 
 
-def test_wrong_damages_fail():
-    def damage(model, tokens, states, position, size=8, *, groups=None, start=1, wrong=True):
+@pytest.mark.parametrize("mistake, hint", [
+    (dict(scale_b=False), "only the multiplier"),
+    (dict(scale_a=False), "only the added term"),
+])
+def test_the_message_names_the_mistake(mistake, hint):
+    with pytest.raises(AssertionError, match=hint):
+        lesson_tests.test_answers_after_edit(lambda m, x, p, n, f=-1.0: _edited(m, x, p, n, f, **mistake))
+
+
+def test_wrong_changes_by_channel_fail():
+    def changes(model, tokens, position, size=8, *, groups=None, start=1, against=None):
         total = model.memory_updates(tokens)[0].shape[-1]
         groups = groups or (lambda total, size: t.arange(total).view(-1, size).tolist())
-        later = [(sol.answers_after_edit(model, tokens, position, group) == states)[:, position + start :].float().mean() for group in groups(total, size)]
-        return 1 - t.stack(later) if wrong else t.stack(later)
+        reference = model(tokens).argmax(-1) if against is None else against(tokens)
+        return t.stack([(sol.answers_after_edit(model, tokens, position, group) != reference)[:, position + start :].float().mean() for group in groups(total, size)])
 
-    lesson_tests.test_damage_by_channel(damage)
+    lesson_tests.test_changes_by_channel(changes)
     for mistake in (
-        dict(wrong=False),  # the share of right answers
+        dict(against=lambda tokens: tokens.cumsum(1) % 2),  # wrong answers instead of changed ones
         dict(start=0),  # counts the edited position as well
         dict(groups=lambda total, size: t.arange(total).view(size, -1).T.tolist()),  # every (total / size)-th number instead of neighbours
         dict(groups=lambda total, size: [[first] for first in range(0, total, size)]),  # only the first number of each channel
         dict(groups=lambda total, size: [[n for n in range(total) if n // size != c] for c in range(total // size)]),  # everything but the channel
     ):
-        rejects(lesson_tests.test_damage_by_channel, lambda *args, **kwargs: damage(*args, **kwargs, **mistake))
+        rejects(lesson_tests.test_changes_by_channel, lambda *args, **kwargs: changes(*args, **kwargs, **mistake))
+    rejects(lesson_tests.test_changes_by_channel, lambda *args, **kwargs: 1 - changes(*args, **kwargs))  # the share that stays
 
 
 def test_wrong_ending_detectors_fail():
@@ -349,6 +343,46 @@ def test_wrong_window_rules_fail():
         rejects(lesson_tests.test_window_rule, sol.fit_window_rule, wrong)
 
 
+def test_a_rule_that_ignores_the_position_fails():
+    code = lambda tokens, width: sol.last_tokens(tokens, width) % 3**width
+
+    def fit(tokens, states, width, num_states):
+        counts = t.zeros(2 * 3**width, num_states, dtype=t.long)
+        return counts.index_add_(0, code(tokens, width).flatten(), t.nn.functional.one_hot(states.flatten(), num_states)).argmax(1)
+
+    rejects(lesson_tests.test_window_rule, fit, lambda table, tokens, width: table[code(tokens, width)])
+
+
+def test_wrong_depth_rules_fail():
+    def rule(tokens, width, *, use_position=True, extra=0, count_on=True, guess=(1, 2), latest_only=False, closing=True):  # one position at a time
+        answers = t.zeros_like(tokens)
+        for i, row in enumerate(tokens.tolist()):
+            for position in range(len(row)):
+                answers[i, position] = guess[position % 2]
+                for end in range(position, max(position - width + 1 - extra, 0), -1):
+                    if row[end] == row[end - 1] and (closing or row[end] == 1):
+                        odd = (end + 1) % 2 if use_position else 0
+                        depth = 2 + odd if row[end] else odd
+                        answers[i, position] = depth + (sum(2 * x - 1 for x in row[end + 1 : position + 1]) if count_on else 0)
+                        break
+                    if latest_only:
+                        break
+        return answers
+
+    lesson_tests.test_depth_from_last_tokens(rule)
+    for mistake in (
+        dict(use_position=False),
+        dict(extra=1),  # looks at one token too many
+        dict(extra=-1),
+        dict(count_on=False),
+        dict(guess=(2, 1)),
+        dict(latest_only=True),  # only sees a pair that ends right here
+        dict(closing=False),  # knows "((" but not "))"
+    ):
+        rejects(lesson_tests.test_depth_from_last_tokens, lambda tokens, width: rule(tokens, width, **mistake))
+    rejects(lesson_tests.test_depth_from_last_tokens, lambda tokens, width: (2 * tokens - 1).cumsum(1))  # counts from the start
+
+
 def test_wrong_memory_swaps_fail():
     def swap(model, tokens, position, *, shift=1, tokens_too=False, late=0, every=False):
         a, b = model.memory_updates(tokens)
@@ -377,6 +411,14 @@ def test_wrong_memory_swaps_fail():
 
     rejects(lesson_tests.test_strangers_memory, swaps_only_the_readout)
 
+    def drops_later_added_terms(model, tokens, position):
+        a, b = model.memory_updates(tokens)
+        a[:, position], b[:, position] = 0, sol.run_memory(a, b)[:, position].roll(1, 0)
+        b[:, position + 1 :] = 0
+        return model.logits_from_memory(tokens, sol.run_memory(a, b)).argmax(-1)
+
+    rejects(lesson_tests.test_strangers_memory, drops_later_added_terms)
+
     def reads_the_strangers_tokens(model, tokens, position):  # splices the inputs instead of the memory
         spliced = t.cat([tokens.roll(1, 0)[:, : position + 1], tokens[:, position + 1 :]], 1)
         after = model.logits_from_memory(spliced, sol.run_memory(*model.memory_updates(spliced))).argmax(-1)
@@ -384,6 +426,14 @@ def test_wrong_memory_swaps_fail():
         return t.cat([before[:, :position], after[:, position:]], 1)
 
     rejects(lesson_tests.test_strangers_memory, reads_the_strangers_tokens)
+
+
+def test_a_swap_at_the_last_token_works():
+    tokens = t.randint(0, 2, (6, 9), generator=t.Generator().manual_seed(3))
+    model = lesson_tests.PlantedModel(late=True)
+    memory = sol.run_memory(*model.memory_updates(tokens))
+    memory[:, -1] = memory[:, -1].roll(1, 0)
+    assert sol.answers_with_strangers_memory(model, tokens, 8).equal(model.logits_from_memory(tokens, memory).argmax(-1))
 
 
 def test_rotation_machines():
@@ -486,3 +536,15 @@ def test_training_forgives_rounding_errors(monkeypatch):
     first, second = sol.train_trackers(models, sol.parity_strings, [5, 5], steps=60)
     tokens, _ = sol.parity_strings(8, 40, seed=1)
     assert t.allclose(first(tokens), second(tokens), atol=1e-5)
+
+
+def test_the_quiz_key_held_in_the_executed_notebook():
+    """On a learner's computer another result is only explained, so this is where a key that no longer fits our own models fails."""
+    from pathlib import Path
+
+    import nbformat
+
+    folder = Path(sol.__file__).parent
+    (path,) = folder.glob("5.5_*_solutions.ipynb")
+    printed = "".join(o.get("text", "") for cell in nbformat.read(path, 4).cells if cell.cell_type == "code" for o in cell.outputs)
+    assert "The written key matches all five." in printed
