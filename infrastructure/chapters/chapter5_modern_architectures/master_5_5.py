@@ -1159,8 +1159,8 @@ Its size stays exactly the same. Nothing is removed: the other 504 numbers stay 
 
 A result is only worth something next to a control that could have come out the same way. Maybe the model can't cope with *any* sudden change of its memory. So the control gets the same edit at the same token, on all the numbers that shouldn't matter: the 504 others, at once.
 
-One warning before you see any result. A Mamba block reads its memory through a weighted sum. If you turn around *everything* that carries the answer, this sum turns around as well, wherever the answer sits, in one number or in five hundred. So wrong answers after a flip wouldn't be news.
-What can surprise you is how small a part of the memory is enough, and whether the rest matters at all. Look at both panels.
+Before you look at any result, think about what each run can tell you. A Mamba block reads its memory through a weighted sum. If *everything* that carries the answer is turned around, the sum turns around with it, whether the answer sits in one number or in five hundred.
+So the first run alone can't decide between the two stories. The pair can: how small a part is enough, and does the rest matter at all?
 '''
 
 # ! CELL TYPE: markdown
@@ -1500,7 +1500,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_10B</pre>
 </details>
 
-Number 488 is almost all old memory: about 25 of it is left on average, and less than 1 was added since. That's why its sign stays turned at 99.8% of the positions. In numbers 490 and 491, a quarter of the signs came back by themselves.
+Number 488 is almost all old memory: about 25 of it is left on average, and less than 1 was added since. That's why its sign stays turned at 99.8% of the positions. In numbers 490 and 491, the old sign had come back by itself at a quarter of the positions.
 
 So "wrong forever" isn't a law. It holds in this model because it writes one large number at the start and barely touches it afterwards, except to flip it.
 '''
@@ -2138,7 +2138,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Ten tokens and no memory do as well as our best Mamba:** 0.989 and 0.989. With twenty, the rule is right practically everywhere. So a score of 98.9% at six times the training length doesn't show that a model remembers anything older than a line of text this short: `(()()())((`.
+**Ten tokens and no memory do as well as our best Mamba:** 0.990 and 0.989. With twenty, the rule is right practically everywhere. So a score of 98.9% at six times the training length doesn't show that a model remembers anything older than a piece of string this short: `(()()())((`.
 
 The rule isn't magic. After `((` the depth is 2 or 3, after `))` it's 0 or 1, and whether the position is even or odd picks one of the two. In random brackets, such a pair is never far away.
 It does owe a lot to that one hint: a table that isn't told gets 91% from ten tokens.
@@ -2225,8 +2225,8 @@ for name, (model, strings, states, change) in cases.items():
 
     a_1, b_1 = model.memory_updates(strings)
     own_memory = run_memory(a_1, b_1)[:, POSITION]
-    error = own_memory.roll(1, dims=0) - own_memory
-    later_error = t.cat([error[:, None], error[:, None] * a_1[:, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
+    error = (own_memory.roll(1, dims=0) - own_memory)[differ]
+    later_error = t.cat([error[:, None], error[:, None] * a_1[differ, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
     results = {
         "fits the string's own past": (answers == states[differ, POSITION:]).float().mean(dim=0),
         "fits the stranger's past": (answers == borrowed[differ]).float().mean(dim=0),
@@ -2268,8 +2268,8 @@ The error in the memory has shrunk to 43%, but so has everything else that was i
 **On brackets, the stranger's past fades.** All the multipliers lie between 0 and 1, so the error shrinks, just as you derived, and after 63 tokens 0.3% of it is left. By then every answer fits the string's own past.
 It looks like a recovery, but nothing was noticed or repaired. The stranger's past was forgotten, as this model forgets every past, and recent brackets give the depth away.
 
-**And the Mamba doesn't work like your rule.** Ten tokens after the swap, the rule would be back at 99%. The Mamba gets fewer than half of these strings right at that point. It leans on much older memory, in a task that doesn't need it.
-(In between, many answers fit neither past: the memory is a mixture of the two.)
+**And the Mamba doesn't work like your rule.** Ten tokens after the swap, the rule would be back at 99%. The Mamba gets only a third of these strings right at that point. It leans on much older memory, in a task that doesn't need it.
+(In between, many answers fit neither past: the memory is a mixture of the two. And the zigzag comes from even and odd positions: the depth is 1 or 3 at one token, 0 or 2 at the next.)
 
 So there are two kinds of state-tracking tasks. In one, the recent tokens contain the answer. In the other, everything depends on never slipping. A high score on the first kind says little about the second.
 </details>
@@ -2290,7 +2290,7 @@ r'''
 
 | Claim | Your experiment | The control that could have failed | Where it stops |
 |---|---|---|---|
-| A signed Mamba can learn parity, a plain one doesn't | your proof, and accuracy at every position | same training, only the range of the multipliers differs | one plain model; 1 of 8 signed ones failed too |
+| A signed Mamba can learn parity, our plain one didn't | your proof, and accuracy at every position | same training, only the range of the multipliers differs | one plain model; 1 of 8 signed ones failed too |
 | The parity can be read from one channel | a detector that allows for a delay | plain Mamba, untrained model, parities of other strings | says nothing yet about whether the model uses it |
 | The model answers from this channel | keep one number, remove one channel | each of the other numbers alone | removing numbers doesn't show what about them matters |
 | Its **sign** decides the answer | turn the channel around at one token, with the whole memory in place | pushes of the same size on the other 504 numbers and in random directions, and every other channel | one model in detail; one to three channels in the other six that learned the task |

@@ -681,8 +681,8 @@ if MAIN:
     
         a_1, b_1 = model.memory_updates(strings)
         own_memory = run_memory(a_1, b_1)[:, POSITION]
-        error = own_memory.roll(1, dims=0) - own_memory
-        later_error = t.cat([error[:, None], error[:, None] * a_1[:, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
+        error = (own_memory.roll(1, dims=0) - own_memory)[differ]
+        later_error = t.cat([error[:, None], error[:, None] * a_1[differ, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
         results = {
             "fits the string's own past": (answers == states[differ, POSITION:]).float().mean(dim=0),
             "fits the stranger's past": (answers == borrowed[differ]).float().mean(dim=0),
