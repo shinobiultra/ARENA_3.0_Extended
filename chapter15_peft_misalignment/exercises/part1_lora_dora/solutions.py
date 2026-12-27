@@ -532,15 +532,22 @@ if MAIN:
         "average negator minus average token": [average],
     }
     print(f"{'strongest read is on the negator':40s}{'new':>8s}{'new words':>12s}")
+    x_new = {split: layer_input(split) for split in ("new", "new words")}
     for name, vectors in directions.items():
-        print(f"{name:40s}" + "".join(f"{np.mean([marks_negator(layer_input(split) @ a, split) for a in vectors]):{width}.1%}" for split, width in (("new", 8), ("new words", 12))))
-    utils.plot_reads({"trained adapter, seed 0": reads["trained, seed 0"], "average negator minus average token, nothing trained": layer_input("new") @ average}, new, rows=(8, 9, 200, 201))
+        share = {split: np.mean([marks_negator(x @ a, split) for a in vectors]) for split, x in x_new.items()}
+        print(f"{name:40s}{share['new']:8.1%}{share['new words']:12.1%}")
+    panels = {"trained adapter, seed 0": reads["trained, seed 0"], "average negator minus average token, nothing trained": x_new["new"] @ average}
+    utils.plot_reads(panels, new, rows=(8, 9, 200, 201))
 
 # %%
 
 if MAIN:
     K = 4  # @@K
-    last = {"before any training": [score(base_model, "kept aside")], "one read-write pair": [score(model, "kept aside") for model in one_pair.values()], "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()]}
+    last = {
+        "before any training": [score(base_model, "kept aside")],
+        "one read-write pair": [score(model, "kept aside") for model in one_pair.values()],
+        "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()],
+    }
     last["full fine-tuning"], last[f"the {K} strongest pairs of its change"], last["the same, random directions"] = [], [], []
     for seed in SEEDS:
         pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
@@ -633,9 +640,16 @@ if MAIN:
 # %%
 
 if MAIN:
-    top_writes = {seed: {name: split_update(w - pretrained[name].cpu()).write[:, :4] for name, w in utils.get_weights(full[seed], names=("v_proj",)).items()} for seed in SEEDS}
+    def top_writes(seed: int, k: int = 4) -> dict:
+        """The k strongest writing directions of every v_proj's change in one full fine-tune."""
+        tuned = utils.get_weights(full[seed], names=("v_proj",))
+        return {name: split_update(w.to(device) - pretrained[name]).write[:, :k] for name, w in tuned.items()}
+    
+    
+    writes = {seed: top_writes(seed) for seed in SEEDS}
+    print("overlap of the 4 strongest writing directions, mean over the v_proj of all blocks")
     for a, b in ((0, 1), (0, 2), (1, 2)):
-        print(f"seeds {a} and {b}: overlap of the 4 strongest writing directions, mean over the v_proj of all blocks: {np.mean([float(subspace_overlap(top_writes[a][n], top_writes[b][n])) for n in top_writes[a]]):.2f}")
+        print(f"  seeds {a} and {b}: {np.mean([float(subspace_overlap(writes[a][name], writes[b][name])) for name in writes[a]]):.2f}")
 
 # %%
 

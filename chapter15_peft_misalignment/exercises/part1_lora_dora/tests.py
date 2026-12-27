@@ -156,8 +156,12 @@ def test_train_adapter(train_adapter: Callable, LoRALinear: type):
     for n, p in model.named_parameters():
         if n in frozen_before:
             assert t.equal(p, frozen_before[n]), f"{n}: a frozen weight changed. Train only the parameters with requires_grad."
+    advice = (
+        "Use AdamW with weight_decay=0, clear the gradients each step, read the logits at the last position, "
+        "and draw each batch with t.randint(n, (batch_size,), generator=g)."
+    )
     for (n, p), (_, q) in zip(model.named_parameters(), expected_model.named_parameters()):
-        t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\nUse AdamW with weight_decay=0, clear the gradients each step, read the logits at the last position, and draw each batch with t.randint(n, (batch_size,), generator=g).")
+        t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\n{advice}")
     t.testing.assert_close(t.tensor(losses), t.tensor(expected_losses), atol=1e-5, rtol=1e-5)
     print("All tests in `test_train_adapter` passed!")
 

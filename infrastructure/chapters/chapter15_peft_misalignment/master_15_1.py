@@ -57,7 +57,8 @@ Here are two reviews:
 
 They contain exactly the same words. One is negative and the other positive, and only the order tells you which. We're going to teach this to GPT-Neo-125M, a small language model.
 
-The usual way is to fine-tune: show it examples and let all of its 125 million weights move. **LoRA** makes a bold bet against that. It freezes the model and gives a weight matrix a few extra *read-write pairs*, where one vector reads the layer's input and another writes to its output. Most fine-tuning of large models is done this way today. So how much of a matrix does a new skill need, and could you look at the change and see the skill? Here are three things that could be true:
+The usual way is to fine-tune: show it examples and let all of its 125 million weights move. **LoRA** makes a bold bet against that. It freezes the model and gives a weight matrix a few extra *read-write pairs*, where one vector reads the layer's input and another writes to its output.
+Most fine-tuning of large models is done this way today. So how much of a matrix does a new skill need, and could you look at the change and see the skill? Here are three things that could be true:
 
 - **The skill is spread out.** Left to itself, fine-tuning changes hundreds of directions in every matrix, and a thin adapter is a compromise we accept because it's cheap.
 - **Everything is thin.** The pretrained matrices need only a few directions themselves, so of course a change to them doesn't need more.
@@ -327,7 +328,8 @@ r'''
 
 </details>
 
-We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless: it already reads some negations correctly. What we want to know is how little we have to add to make it reliable.
+We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless:
+it already reads some negations correctly. What we want to know is how little we have to add to make it reliable.
 '''
 
 
@@ -1537,7 +1539,8 @@ r'''
 
 You now have two ways to end up with one pair per matrix. You can train a full fine-tune and keep only the strongest pair of every matrix. Or you can allow only one pair from the start, which is the run "a pair in every matrix" from 2️⃣. Do both roads lead to the same place?
 
-We compare the trained pair with the strongest pair of the full change, matrix by matrix, with the absolute cosine between their reading directions, and between their writing directions. Two unrelated directions in 768 dimensions have a cosine of about 0.03. As a reference we do the same with the strongest pairs of two *full* fine-tunes that saw the training reviews in a different order.
+We compare the trained pair with the strongest pair of the full change, matrix by matrix, with the absolute cosine between their reading directions, and between their writing directions. Two unrelated directions in 768 dimensions have a cosine of about 0.03.
+As a reference we do the same with the strongest pairs of two *full* fine-tunes that saw the training reviews in a different order.
 
 **Make a prediction first:** will the trained pairs be the strongest pairs of the full change (cosines near 1), related to them, or unrelated?
 '''
@@ -1982,9 +1985,12 @@ directions = {
     "average negator minus average token": [average],
 }
 print(f"{'strongest read is on the negator':40s}{'new':>8s}{'new words':>12s}")
+x_new = {split: layer_input(split) for split in ("new", "new words")}
 for name, vectors in directions.items():
-    print(f"{name:40s}" + "".join(f"{np.mean([marks_negator(layer_input(split) @ a, split) for a in vectors]):{width}.1%}" for split, width in (("new", 8), ("new words", 12))))
-utils.plot_reads({"trained adapter, seed 0": reads["trained, seed 0"], "average negator minus average token, nothing trained": layer_input("new") @ average}, new, rows=(8, 9, 200, 201))
+    share = {split: np.mean([marks_negator(x @ a, split) for a in vectors]) for split, x in x_new.items()}
+    print(f"{name:40s}{share['new']:8.1%}{share['new words']:12.1%}")
+panels = {"trained adapter, seed 0": reads["trained, seed 0"], "average negator minus average token, nothing trained": x_new["new"] @ average}
+utils.plot_reads(panels, new, rows=(8, 9, 200, 201))
 
 
 # ! CELL TYPE: markdown
@@ -2035,7 +2041,11 @@ That's what the fourth split is for. Its sentences, things and adjectives are ne
 # ! TAGS: [main]
 
 K = 4  # @@K
-last = {"before any training": [score(base_model, "kept aside")], "one read-write pair": [score(model, "kept aside") for model in one_pair.values()], "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()]}
+last = {
+    "before any training": [score(base_model, "kept aside")],
+    "one read-write pair": [score(model, "kept aside") for model in one_pair.values()],
+    "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()],
+}
 last["full fine-tuning"], last[f"the {K} strongest pairs of its change"], last["the same, random directions"] = [], [], []
 for seed in SEEDS:
     pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
@@ -2444,9 +2454,16 @@ if MAIN:
 # ! FILTERS: []
 # ! TAGS: [main]
 
-top_writes = {seed: {name: split_update(w - pretrained[name].cpu()).write[:, :4] for name, w in utils.get_weights(full[seed], names=("v_proj",)).items()} for seed in SEEDS}
+def top_writes(seed: int, k: int = 4) -> dict:
+    """The k strongest writing directions of every v_proj's change in one full fine-tune."""
+    tuned = utils.get_weights(full[seed], names=("v_proj",))
+    return {name: split_update(w.to(device) - pretrained[name]).write[:, :k] for name, w in tuned.items()}
+
+
+writes = {seed: top_writes(seed) for seed in SEEDS}
+print("overlap of the 4 strongest writing directions, mean over the v_proj of all blocks")
 for a, b in ((0, 1), (0, 2), (1, 2)):
-    print(f"seeds {a} and {b}: overlap of the 4 strongest writing directions, mean over the v_proj of all blocks: {np.mean([float(subspace_overlap(top_writes[a][n], top_writes[b][n])) for n in top_writes[a]]):.2f}")
+    print(f"  seeds {a} and {b}: {np.mean([float(subspace_overlap(writes[a][name], writes[b][name])) for name in writes[a]]):.2f}")
 
 
 # ! CELL TYPE: markdown
