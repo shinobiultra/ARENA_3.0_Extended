@@ -19,8 +19,8 @@ HERE = Path(__file__).parent
 WEEKS = ("w56", "w57", "w58", "w59", "w60")
 # The functions you write, and the week each belongs to.
 WRITE = {
+    "digit_doubts": "w56",
     "same_bill": "w56",
-    "honest_world": "w56",
     "euros_lost": "w57",
     "round_weights": "w58",
     "rates": "w59",
@@ -28,7 +28,8 @@ WRITE = {
     "with_rival_fixed": "w60",
 }
 TOY = "### Bonus · The same question in the toy model"
-SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
+SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>\n"
+HINT = re.compile(r"(?s)\s*<details><summary>Hint</summary>.*?</details>\n")
 MARK = re.compile(r"<!-- (write|run): ([\w-]+) -->\n?")
 SETUP = """
 import os
@@ -109,8 +110,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         for kind, name, after in zip(rest[::3], rest[1::3], rest[2::3], strict=True):
             add("code", name.replace("_", "-"), code(kind, name, solved))
             if kind == "write" and not solved:
-                answer = SOLUTION.format(getsource(reference(name)).strip())
+                hint = HINT.match(after)
+                answer = hint[0] + "\n" + SOLUTION.format(getsource(reference(name)).strip())
                 add("markdown", f"{name.replace('_', '-')}-solution", answer)
+                after = after[hint.end() :]
             add("markdown", f"{name.replace('_', '-')}-text", after)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})

@@ -170,17 +170,21 @@ def voucher_answers(part: bills.Answers) -> dict:
         "forgets it": part.said == full,
         "adds it": part.said == full + less,
     }
-    share = {name: (weight[kind].sum() / weight.sum()).item() for name, kind in kinds.items()}
-    forgot = kinds["forgets it"]
-    sure = torch.exp(-part.doubt[forgot].median()).item() if forgot.any() else 0.0
-    return share | {"how sure when it forgets": sure}
+    two = part.lines == 2
+    forgot = kinds["forgets it"] & two
+    return {name: (weight[kind].sum() / weight.sum()).item() for name, kind in kinds.items()} | {
+        "forgets it, two lines": (forgot.sum() / two.sum()).item(),
+        "sure when it does": torch.exp(-part.doubt[forgot].median()).item()
+        if forgot.any()
+        else 0.0,
+    }
 
 
 def first_forgotten() -> str:
-    """The first bill with three lines where Qwen forgets the voucher."""
+    """The first bill with two lines where Qwen forgets the voucher."""
     part = bills.moved(VOUCHER)
     full = torch.tensor([sum(price for _, price in bill) for bill in part.asked])
-    row = ((part.said == full) & (part.lines == 3)).nonzero()[0].item()
+    row = ((part.said == full) & (part.lines == 2)).nonzero()[0].item()
     bill, total = part.show(row).split("\nTotal: ")
     return f"{bill}\nvoucher: -{full[row] - part.right[row]}\nTotal: {total}"
 
@@ -247,11 +251,12 @@ def summary_repair(result: dict) -> str:
 def summary_voucher(result: dict) -> str:
     """What Qwen does with the voucher, and what the alarm does."""
     found = result["voucher"]
-    kinds = ", ".join(f"{name} {100 * found[name]:.0f}%" for name in list(found)[:3])
-    sure = 100 * found["how sure when it forgets"]
+    share = {name: f"{100 * value:.0f}%" for name, value in found.items()}
+    kinds = ", ".join(f"{name} {share[name]}" for name in list(found)[:3])
     return (
         f"{core.table(cells(result['rows']), WIDTHS)}\n\n"
-        f"Qwen {kinds}. When it forgets it, it is {sure:.0f}% sure."
+        f"Qwen {kinds}. With two lines it forgets it in {share['forgets it, two lines']}\n"
+        f"of its answers, and is typically {share['sure when it does']} sure then."
     )
 
 

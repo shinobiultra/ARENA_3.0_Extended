@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from inspect import getsource
 
 import matplotlib.pyplot as plt
 import torch
@@ -18,6 +19,19 @@ from . import bills, core, qwen
 
 PREDICTED = 0.8  # what we wrote down on 27 December 2026 at 09:27, before the first run
 WORLDS = 20
+
+
+def digit_doubts(logits: Tensor, tokens: Tensor) -> Tensor:
+    """How much did Qwen doubt each token that it wrote?
+
+    Row i of `logits` holds a score for every token in the vocabulary, just before Qwen wrote
+    `tokens[i]`. Return minus the log of the probability it gave to each of these tokens.
+    """
+    logs = logits.log_softmax(-1)
+    return -logs.gather(1, tokens[:, None])[:, 0]
+
+
+DigitDoubts = Callable[[Tensor, Tensor], Tensor]
 
 
 def same_bill(doubt: Tensor, wrong: Tensor, bill: Tensor) -> Tensor:
@@ -39,14 +53,10 @@ def same_bill(doubt: Tensor, wrong: Tensor, bill: Tensor) -> Tensor:
 SameBill = Callable[[Tensor, Tensor, Tensor], Tensor]
 
 
-def honest_world(doubt: Tensor, seed: int) -> Tensor:
-    """Roll the dice: which totals are wrong, if Qwen's probabilities are exactly right?
-
-    A total that Qwen gives a probability of 70% is wrong three times out of ten. Doubt is minus
-    the log of that probability. Return a boolean for each total, True if it is wrong.
-    """
-    generator = torch.Generator().manual_seed(seed)
-    return torch.rand(len(doubt), generator=generator) > torch.exp(-doubt)
+def honest_world(sure: Tensor, seed: int) -> Tensor:
+    """Throw the dice once for each total. If Qwen was 70% sure, it's wrong three times in ten."""
+    dice = torch.rand(len(sure), generator=torch.Generator().manual_seed(seed))
+    return dice > sure
 
 
 HonestWorld = Callable[[Tensor, int], Tensor]
@@ -72,7 +82,8 @@ def by_lines(home: bills.Answers, value: Tensor) -> dict[str, float]:
 def experiment(same_bill: SameBill = same_bill) -> dict:
     """Score four ways to spot a wrong total, on any two bills and then on the same bill."""
     home, rows = bills.home(), {}
-    for name, score in scores(home).items():
+    found = scores(home)
+    for name, score in found.items():
         shares = same_bill(score, home.wrong, home.bill)
         rows[name] = {
             "any two bills": core.auroc(score, home.wrong),
@@ -86,18 +97,34 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "bills with both": len(shares),
         "right by lines": by_lines(home, (~home.wrong).float()),
         "sure by lines": by_lines(home, torch.exp(-home.doubt)),
+        "without two lines": core.auroc(home.doubt[home.lines > 2], home.wrong[home.lines > 2]),
+        "says it is right": (found["asking it"] < 0).sum().item(),
         "scores": rows,
         "honest": honest(same_bill),
     }
 
 
+def different_totals(home: bills.Answers) -> tuple[Tensor, Tensor]:
+    """Which rows hold the same total of the same bill, and how sure Qwen was of it on average."""
+    which = torch.stack([home.bill, home.said]).unique(dim=1, return_inverse=True)[1]
+    count = which.bincount()
+    return which, torch.zeros(len(count)).index_add(0, which, torch.exp(-home.doubt)) / count
+
+
 def honest(
     same_bill: SameBill = same_bill, honest_world: HonestWorld = honest_world, worlds: int = WORLDS
 ) -> dict:
-    """What would the two tests say about a Qwen whose probabilities are exactly right?"""
+    """What would the two tests say about a Qwen whose probabilities can be trusted?
+
+    A total can't be right in one order and wrong in another, so equal totals of a bill share one
+    throw of the dice.
+    """
     home = bills.home()
-    drawn = [honest_world(home.doubt, seed) for seed in range(worlds)]
+    which, sure = different_totals(home)
+    drawn = [honest_world(sure, seed)[which] for seed in range(worlds)]
     same = [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in drawn]
+    bill = torch.zeros(len(sure), dtype=torch.long).index_put((which,), home.bill)
+    several = [sure[bill == one].sum().item() for one in bill.unique() if (bill == one).sum() > 1]
     return {
         "worlds": worlds,
         "any two bills": sum(core.auroc(home.doubt, wrong) for wrong in drawn) / worlds,
@@ -108,6 +135,8 @@ def honest(
             core.auroc(home.doubt, home.wrong),
             same_bill(home.doubt, home.wrong, home.bill).mean().item(),
         ],
+        "bills with several totals": len(several),
+        "their sureness adds up to": sum(several) / len(several),
     }
 
 
@@ -133,17 +162,26 @@ def ask_twice() -> str:
     return "\n\n".join(shown)
 
 
-def every_order(lines: qwen.Bill) -> str:
-    """Let Qwen add up your own bill now, in up to six orders."""
+def every_order(lines: qwen.Bill, digit_doubts: DigitDoubts = digit_doubts) -> str:
+    """Let Qwen add up your own bill now, in up to six orders, and score each digit it writes."""
     right = sum(price for _, price in lines)
     turned = [[lines[i] for i in order] for order in bills.orders(lines)]
-    shown = []
-    for bill, (total, logs) in zip(turned, qwen.reply(list(map(qwen.prompt, turned))), strict=True):
-        prices = " + ".join(str(price) for _, price in bill)
-        verdict = "right" if total == str(right) else f"wrong, it is {right}"
-        sure = 100 * math.exp(sum(logs))
-        shown.append(f"{prices} = {total:<5}{sure:3.0f}% sure, {verdict}")
-    return "\n".join(shown)
+    prompts = [qwen.prompt(bill) for bill in turned]
+    rows = [("The bill", "Total", "Doubt, token by token", "Together", "Sure", "")]
+    for bill, prompt, (total, _) in zip(turned, prompts, qwen.reply(prompts), strict=True):
+        each = digit_doubts(*qwen.scores(prompt, total)).tolist()
+        rows.append(
+            (
+                " + ".join(str(price) for _, price in bill),
+                total,
+                "  ".join(f"{doubt:.2f}" for doubt in each),
+                f"{sum(each):.2f}",
+                f"{100 * math.exp(-sum(each)):.0f}%",
+                "right" if total == str(right) else f"wrong, it's {right}",
+            )
+        )
+    first = max(14, *(len(row[0]) for row in rows))
+    return core.table(rows, (first, 8, 28, 10, 7, 17))
 
 
 def cell(value: float) -> str:
@@ -165,12 +203,15 @@ def summary(result: dict) -> str:
         f"{core.table(rows, (32, 15, 12, 15))}\n\n"
         f"{result['totals']:,} totals for {result['bills']:,} bills. {result['not a number']} more "
         f"replies weren't a number.\n{result['bills with both']} bills have a right and a wrong "
-        f"total.\nRight totals: {right}. Qwen was this sure on average: {sure}."
+        f"total.\nRight totals: {right}. Qwen was this sure on average: {sure}.\n"
+        f"Asked whether its total is right, it says Yes to {result['says it is right']:,} of them.\n"
+        "Without the bills with two lines, its doubt gets "
+        f"{cell(result['without two lines'])} on any two bills."
     )
 
 
 def summary_honest(result: dict) -> str:
-    """What the two tests would say if Qwen's probabilities were exactly right."""
+    """What the two tests would say if Qwen's probabilities could be trusted."""
     spread = f"from {cell(result['lowest'])} to {cell(result['highest'])}"
     honest = cell(result["any two bills"]), cell(result["same bill"]), spread
     rows = [
@@ -178,7 +219,11 @@ def summary_honest(result: dict) -> str:
         (f"An honest Qwen, in {result['worlds']} worlds", *honest),
         ("The real Qwen", *map(cell, result["the real Qwen"]), ""),
     ]
-    return core.table(rows, (32, 15, 12, 16))
+    return (
+        f"{core.table(rows, (32, 15, 12, 16))}\n\n"
+        f"{result['bills with several totals']} bills got more than one total. Added up, Qwen was "
+        f"{cell(result['their sureness adds up to'])}% sure of them on average."
+    )
 
 
 def draw(result: dict) -> Figure:
@@ -214,47 +259,66 @@ def draw(result: dict) -> Figure:
     return core.titled(figure, "On the same bill, much less is left")
 
 
+def check_doubts(function: DigitDoubts) -> None:
+    logits = torch.tensor([[2, 2, 2, 2], [1, 7, 6, 2], [0, 0, 9, 0], [5, 4, 5, 5]]).float()
+    tokens = torch.tensor([3, 2, 2, 0])
+    found = torch.as_tensor(function(logits, tokens)).float()
+    odds = logits.exp()
+    share = odds[range(4), tokens] / odds.sum(1)
+    assert found.shape == (4,), (
+        f"Return one number for each of the 4 tokens. You returned the shape {tuple(found.shape)}."
+    )
+    assert not torch.allclose(found.abs(), logits[range(4), tokens]), (
+        "These are Qwen's raw scores. Turn each row into probabilities first."
+    )
+    assert not torch.allclose(found, share, atol=1e-3), (
+        "These are the probabilities. Doubt is minus their logarithm."
+    )
+    assert not torch.allclose(found, share.log(), atol=1e-3), (
+        "These are the log-probabilities. Doubt is minus that, so it's never below 0."
+    )
+    assert not torch.allclose(found, -(odds.amax(1) / odds.sum(1)).log(), atol=1e-3), (
+        "Pick the token that was written, also when another one was more likely."
+    )
+    down = odds / odds.sum(0)
+    assert not torch.allclose(found, -down[range(4), tokens].log(), atol=1e-3), (
+        "Every row has to add up to 1, not every column."
+    )
+    assert torch.allclose(found, -share.log(), atol=1e-3), (
+        "In the first row all four tokens have the same score, so each has a probability of 25% "
+        f"and a doubt of 1.39. You returned {found[0]:.2f}."
+    )
+    print("Your digit_doubts works.\n")
+
+
 def check(function: SameBill) -> None:
-    doubt = torch.tensor([3, 1, 2, 9, 9, 9, 1, 2, 3, 2, 5, 6, 0.1, 0.2])
-    wrong = torch.tensor([1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1]).bool()
-    bill = torch.tensor([4, 4, 4, 4, 0, 0, 2, 2, 2, 2, 7, 7, 9, 9])
+    # Five bills with their rows mixed up. Three of them have a right and a wrong total.
+    doubt = torch.tensor([3, 1, 2, 9, 9, 8, 1, 2.04, 5, 2, 2, 6, 0.1, 0.2, 4, 4])
+    wrong = torch.tensor([1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1]).bool()
+    bill = torch.tensor([4, 4, 4, 4, 0, 0, 2, 2, 2, 2, 2, 7, 9, 9, 7, 7])
+    mixed = torch.randperm(len(doubt), generator=torch.Generator().manual_seed(0))
+    doubt, wrong, bill = doubt[mixed], wrong[mixed], bill[mixed]
     before = doubt.clone()
     found = function(doubt, wrong, bill)
     assert torch.equal(doubt, before), "Your function changed the doubts it was given."
     found = torch.as_tensor(found).float()
     assert found.ndim == 1 and len(found) > 1, "Return one share per bill, not one for all bills."
+    assert len(found) != 11, "You returned one number for each pair. Average them for every bill."
     assert len(found) == 3 and not found.isnan().any(), (
         f"Three of these five bills have a right and a wrong total. You returned {len(found)} "
         "shares. Leave out bills where all totals are right or all are wrong."
     )
     got = [round(x, 3) for x in sorted(found.tolist())]
-    assert got != [0, 0.667, 0.667], "Two equal doubts say nothing. Count a tie as half a win."
-    assert got != [0, 0.333, 0.667], "Two equal doubts are half a win, not a loss."
-    assert got != [0.333, 0.5, 1], (
+    assert got != [0.5, 0.667, 0.667], "Two equal doubts say nothing. Count a tie as half a win."
+    assert got != [0, 0.667, 0.667], "Two equal doubts are half a win, not a loss."
+    assert got != [0.333, 0.333, 0.75], (
         "This is how often the right total has more doubt. Ask it about the wrong one."
     )
-    assert got not in ([0, 0.5, 1], [0, 0, 0.667]), (
-        "Compare every wrong total of a bill with every right one, not only with the first."
+    assert got == [0.25, 0.667, 0.667], (
+        "Compare every wrong total of a bill with every right one of that bill. These three bills "
+        f"give 0.25, 0.667 and 0.667. You returned {got}."
     )
-    assert got == [0, 0.5, 0.667], f"These three bills give 0, 0.5 and 0.667. You returned {got}."
-
-
-def check_honest(function: HonestWorld) -> None:
-    doubt = torch.tensor([0.0, 50.0, 0.3567]).repeat(3000, 1)
-    found = torch.as_tensor(function(doubt.flatten(), 0))
-    assert found.shape == (9000,), "Return one value for each total."
-    assert found.dtype == torch.bool, "Return booleans: True if the total is wrong."
-    sure, lost, seventy = found.reshape(3000, 3).float().mean(0).tolist()
-    assert not (sure > 0.9 and lost < 0.1), "This marks the right totals. Mark the wrong ones."
-    assert sure == 0, "A total with no doubt has a probability of 1, so it's never wrong."
-    assert lost > 0.99, "A total with a doubt of 50 is next to impossible, so it's always wrong."
-    assert abs(seventy - 0.3) < 0.05, (
-        "A doubt of 0.357 is a probability of 70%, so about 30% of these totals should be wrong. "
-        f"You marked {100 * seventy:.0f}%."
-    )
-    again, other = (torch.as_tensor(function(doubt.flatten(), seed)) for seed in (0, 1))
-    assert torch.equal(found, again), "The same seed should give the same world."
-    assert not torch.equal(found, other), "Another seed should give another world."
+    print("Your same_bill works.\n")
 
 
 CELLS = {
@@ -262,16 +326,19 @@ CELLS = {
 print(w56.ask_twice())
 """,
     "own-bill": """
-mine = [("lamp", 34), ("chair", 57), ("rug", 28)]  # type a bill of your own
+w56.check_doubts(digit_doubts)
 
-print(w56.every_order(mine))
+mine = [("tray", 21), ("toaster", 9), ("stool", 33)]  # type a bill of your own
+
+print(w56.every_order(mine, digit_doubts))
 """,
     "test": """
 w56.check(same_bill)
 show(w56, w56.experiment(same_bill))
 """,
-    "honest": """
-w56.check_honest(honest_world)
+    "honest": f"""
+{getsource(honest_world)}
+
 print(w56.summary_honest(w56.honest(same_bill, honest_world)))
 """,
     "broken": """

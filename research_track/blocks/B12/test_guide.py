@@ -25,6 +25,7 @@ print(round(100 * core.auroc(home.first, home.wrong)))
 print(round(100 * same_bill(home.first, home.wrong, home.bill).mean().item()))
 """,
     "w57": """
+print(w57.yours(euros_lost, lambda part: part.doubt * part.said))
 print(w57.yours(euros_lost, lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt))
 """,
     "w58": "",
@@ -43,9 +44,10 @@ for rival in (
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
-    "w56": "0 1 0.7 27 2026 70 80",  # hints, an example, our forecast and its date
-    # 20 of 100, minus the log of a half, 14.7 - 6.7, how many alarms we tried, three times 99
-    "w57": "0.2 0.69 8 16 297",
+    # a hint, our forecast and its date, an example, and how sure Qwen is of the opening bill
+    "w56": "1 27 2026 80 70 78",
+    # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
+    "w57": "1 0.2 8 8.4 16 297 400",
     "w58": "",
     "w59": "",
     "w60": "",

@@ -196,6 +196,20 @@ def reply(
 
 
 @torch.no_grad()
+def scores(prompt: str, total: str, name: str = MODEL) -> tuple[Tensor, Tensor]:
+    """The model's raw scores just before each token of its total, and the tokens that it wrote.
+
+    The last token ends the turn. The scores are [token, vocabulary].
+    """
+    tokenizer, model = load(name)
+    asked, said = (tokenizer(text, add_special_tokens=False).input_ids for text in (prompt, total))
+    said.append(tokenizer.convert_tokens_to_ids(END))
+    tokens = torch.tensor([asked + said], device=model.device)
+    logits = model(tokens, logits_to_keep=len(said) + 1).logits[0, :-1]
+    return logits.float().cpu(), torch.tensor(said)
+
+
+@torch.no_grad()
 def judge(
     prompts: Sequence[str], totals: Sequence[str], name: str = MODEL, batch: int = 64
 ) -> list[list[float]]:

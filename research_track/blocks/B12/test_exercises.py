@@ -10,6 +10,46 @@ from . import core, w56, w57, w58, w59, w60
 # W56
 
 
+def doubts_by_cross_entropy(logits, tokens):
+    return torch.nn.functional.cross_entropy(logits, tokens, reduction="none")
+
+
+def doubts_by_softmax(logits, tokens):
+    return -torch.log(torch.softmax(logits, -1)[torch.arange(len(tokens)), tokens])
+
+
+def raw_scores(logits, tokens):
+    return -logits[torch.arange(len(tokens)), tokens]
+
+
+def forgets_the_minus(logits, tokens):
+    return -w56.digit_doubts(logits, tokens)
+
+
+def forgets_the_log(logits, tokens):
+    return torch.softmax(logits, -1)[torch.arange(len(tokens)), tokens]
+
+
+def the_likeliest_token(logits, tokens):
+    return -logits.log_softmax(-1).max(-1).values
+
+
+def softmax_down_the_columns(logits, tokens):
+    return -logits.log_softmax(0)[torch.arange(len(tokens)), tokens]
+
+
+def every_token_with_every_row(logits, tokens):
+    return -logits.log_softmax(-1)[:, tokens]
+
+
+def one_doubt_for_all(logits, tokens):
+    return w56.digit_doubts(logits, tokens).sum()
+
+
+def in_bits(logits, tokens):
+    return w56.digit_doubts(logits, tokens) / 0.6931
+
+
 def same_bill_in_a_loop(doubt, wrong, bill):
     shares = {}
     for d, w, b in zip(doubt.tolist(), wrong.tolist(), bill.tolist(), strict=True):
@@ -21,11 +61,6 @@ def same_bill_in_a_loop(doubt, wrong, bill):
             if good and bad
         ]
     )
-
-
-def honest_with_numbers(doubt, seed):
-    generator = torch.Generator().manual_seed(seed)
-    return torch.rand(doubt.shape, generator=generator, dtype=torch.double).log() > -doubt
 
 
 def ties_win(doubt, wrong, bill):
@@ -62,20 +97,29 @@ def all_in_one_pot(doubt, wrong, bill):
     return pairs(doubt, wrong, bill, lambda gap: (gap > 0).float()).mean()
 
 
+def one_number_per_pair(doubt, wrong, bill):
+    gaps = [
+        (doubt[(bill == one) & wrong][:, None] - doubt[(bill == one) & ~wrong][None, :]).flatten()
+        for one in bill.unique()
+    ]
+    return (torch.cat(gaps).sign() + 1) / 2
+
+
+def compares_the_averages(doubt, wrong, bill):
+    return pairs(doubt, wrong, bill, lambda gap: (gap.mean() > 0).float())
+
+
+def rows_of_a_bill_are_neighbours(doubt, wrong, bill):
+    group = torch.cat([torch.tensor([0]), (bill[1:] != bill[:-1]).long().cumsum(0)])
+    return w56.same_bill(doubt, wrong, group)
+
+
+def rounds_the_doubts(doubt, wrong, bill):
+    return w56.same_bill(doubt.round(decimals=1), wrong, bill)
+
+
 def keeps_every_bill(doubt, wrong, bill):
     return torch.stack([(doubt[bill == one]).mean() for one in bill.unique()])
-
-
-def marks_the_right_ones(doubt, seed):
-    return ~w56.honest_world(doubt, seed)
-
-
-def forgets_the_logarithm(doubt, seed):
-    return torch.rand(len(doubt), generator=torch.Generator().manual_seed(seed)) > 1 - doubt
-
-
-def never_moves(doubt, seed):
-    return w56.honest_world(doubt, 0)
 
 
 # W57
@@ -102,6 +146,18 @@ def every_check_finds_a_mistake(doubt, off, checks):
 def divides_by_what_is_left(doubt, off, checks):
     caught, lost = w57.euros_lost(doubt, off, checks)
     return caught, lost * len(off) / max(len(off) - checks, 1)
+
+
+def ties_break_the_budget(doubt, off, checks):
+    checked = doubt >= doubt.sort(descending=True).values[max(checks, 1) - 1]
+    if not checks:
+        checked[:] = False
+    caught = (off[checked] > 0).sum() / (off > 0).sum()
+    return caught.item(), torch.where(checked, 0, off).mean().item()
+
+
+def checks_out_of_100(doubt, off, checks):
+    return w57.euros_lost(doubt, off, round(checks * len(doubt) / 100))
 
 
 def edits_in_place(doubt, off, checks):
@@ -216,8 +272,8 @@ def ignores_the_bill(doubt, wrong, bill, rival):
 @pytest.mark.parametrize(
     ("check", "answers"),
     [
+        (w56.check_doubts, [w56.digit_doubts, doubts_by_cross_entropy, doubts_by_softmax]),
         (w56.check, [w56.same_bill, same_bill_in_a_loop]),
-        (w56.check_honest, [w56.honest_world, honest_with_numbers]),
         (w57.check, [w57.euros_lost, euros_with_sort]),
         (w58.check, [w58.round_weights, rounded_row_by_row]),
         (w59.check, [w59.rates, rates_with_floats]),
@@ -233,19 +289,30 @@ def test_check_accepts_correct_answers(check, answers):
 @pytest.mark.parametrize(
     ("check", "mistake", "message"),
     [
+        (w56.check_doubts, raw_scores, "raw scores"),
+        (w56.check_doubts, forgets_the_minus, "never below 0"),
+        (w56.check_doubts, forgets_the_log, "minus their logarithm"),
+        (w56.check_doubts, the_likeliest_token, "another one was more likely"),
+        (w56.check_doubts, softmax_down_the_columns, "not every column"),
+        (w56.check_doubts, every_token_with_every_row, "one number for each"),
+        (w56.check_doubts, one_doubt_for_all, "one number for each"),
+        (w56.check_doubts, in_bits, "a doubt of 1.39"),
         (w56.check, ties_win, "tie as half a win"),
         (w56.check, ties_lose, "half a win, not a loss"),
         (w56.check, the_right_total, "Ask it about the wrong one"),
-        (w56.check, only_the_first_right_total, "not only with the first"),
+        (w56.check, only_the_first_right_total, "every right one of that bill"),
+        (w56.check, compares_the_averages, "every right one of that bill"),
+        (w56.check, rounds_the_doubts, "every right one of that bill"),
+        (w56.check, one_number_per_pair, "one number for each pair"),
         (w56.check, all_in_one_pot, "one share per bill"),
         (w56.check, keeps_every_bill, "Leave out bills"),
-        (w56.check_honest, marks_the_right_ones, "Mark the wrong ones"),
-        (w56.check_honest, forgets_the_logarithm, "probability of 70%"),
-        (w56.check_honest, never_moves, "Another seed"),
+        (w56.check, rows_of_a_bill_are_neighbours, "You returned"),
         (w57.check, checks_the_sure_ones, "least doubtful"),
         (w57.check, share_of_the_checks, "share of your checks"),
         (w57.check, every_check_finds_a_mistake, "Count only the wrong totals"),
-        (w57.check, divides_by_what_is_left, "all six bills"),
+        (w57.check, divides_by_what_is_left, "all seven bills"),
+        (w57.check, ties_break_the_budget, "when there's a tie"),
+        (w57.check, checks_out_of_100, "is a number of bills"),
         (w57.check, edits_in_place, "Work on a copy"),
         (w58.check, one_step_for_all, "its own step"),
         (w58.check, returns_steps, "old units"),

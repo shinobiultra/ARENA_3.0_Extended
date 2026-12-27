@@ -13,7 +13,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
-from . import bills, qwen, w58
+from . import bills, qwen, w56, w58
 
 BILLS = [
     [("lamp", 34), ("chair", 57)],
@@ -58,6 +58,15 @@ def test_reply_writes_the_most_likely_digits_and_knows_how_sure_it_was(loaded):
         stock = model.generate(ids.to(model.device), max_new_tokens=6, do_sample=False)
         assert tokenizer.decode(stock[0, ids.shape[1] :], skip_special_tokens=True) == said
         assert logs == pytest.approx(plain_run(*loaded, text, said + qwen.END), abs=2e-3)
+
+
+def test_the_raw_scores_give_the_doubts_that_we_saved(loaded):
+    texts = [qwen.prompt(bill) for bill in BILLS]
+    for text, (said, logs) in zip(texts, qwen.reply(texts), strict=True):
+        scores, tokens = qwen.scores(text, said)
+        assert loaded[0].decode(tokens) == said + qwen.END
+        doubts = w56.digit_doubts(scores, tokens).tolist()
+        assert doubts == pytest.approx([-log for log in logs], abs=2e-3)
 
 
 def test_drawn_replies_report_their_own_probability(loaded):

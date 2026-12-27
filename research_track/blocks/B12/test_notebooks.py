@@ -35,8 +35,9 @@ def test_the_exercise_shows_the_task_and_not_the_answer(notebooks, name):
     assert ast.parse(solution).body[0].name == name
     cells = notebooks[False].cells
     folded = cells[[c.id for c in cells].index(cell) + 1]
-    assert folded.source.startswith("<details><summary>Solution</summary>")
-    assert folded.source.split("```python\n")[1].split("\n```")[0] == solution
+    hint, answer = folded.source.split("<details><summary>Solution</summary>")
+    assert hint.startswith("<details><summary>Hint</summary>")
+    assert answer.split("```python\n")[1].split("\n```")[0] == solution
 
 
 @pytest.mark.parametrize("week", build.WEEKS)

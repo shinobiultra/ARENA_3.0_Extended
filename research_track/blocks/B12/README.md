@@ -39,7 +39,7 @@ After each week, this guide has an optional bonus, which isn't in the notebooks:
 python -m research_track.blocks.B12.followup --week W56
 ```
 
-## W56 · Does it doubt its mistakes, or only its hard bills?
+## W56 · Does Qwen know when its total is wrong?
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -59,14 +59,40 @@ Same things, same prices, two totals. At least one of them is wrong. Qwen also s
 
 This is the first bill with three lines in our file that Qwen gets right in one order and wrong in another. We didn't pick it for how sure Qwen was.
 
-Now type a bill of your own. Qwen adds it up in every order.
+### How sure is Qwen?
+
+Where does a number like *78% sure* come from? Before Qwen writes a digit, it gives every token it knows a score. Softmax turns these scores into probabilities, and Qwen writes the most likely token. After the last digit it does the same once more, and ends its turn.
+
+**Your move.** Write `digit_doubts(logits, tokens)`.
+
+- `logits` has one row for each token that Qwen wrote, with the scores just before it.
+- `tokens` holds the ids of these tokens: the digits, and then the end of the turn.
+
+Return the doubt of each token, which is minus the logarithm of the probability that Qwen gave it. Add them up, and you have its doubt about the whole total.
+
+<!-- write: digit_doubts -->
+<details><summary>Hint</summary>
+
+A row of scores can hold any numbers, and they don't add up to 1. `torch.log_softmax` turns them into log-probabilities. Then pick one entry from each row.
+
+</details>
+
+Now use it on a bill of your own. Qwen adds it up in every order. Can you find a wrong total that it's sure of?
 
 <!-- run: w56-own-bill -->
 Take any wrong total and any right one, and the wrong one usually has more doubt. We liked that, and made a claim: **Qwen knows when its total is wrong.**
 
-There's a rival, though. Long bills are hard. A model could doubt every long bill, and know nothing about this one total. In a mixed pile of bills, both stories predict more doubt for the wrong totals. To tell them apart, you need a test on which they disagree.
+**What else could make the wrong totals more doubtful?** Think of one other reason, and of a comparison where it would have to fail.
 
-So compare a wrong total with a right total *of the same bill*. If Qwen only doubts hard bills, it has to guess here.
+<details><summary>A rival, and a test</summary>
+
+Long bills are hard. Qwen could doubt every long bill, and know nothing about this one total. In a mixed pile of bills, both stories predict more doubt for the wrong totals.
+
+So compare a wrong total with a right total *of the same bill*. If Qwen only doubts long bills, it has to guess here.
+
+</details>
+
+### The same bill, right and wrong
 
 **Your move.** Write `same_bill(doubt, wrong, bill)`. All three have one entry per total.
 
@@ -106,28 +132,21 @@ On the same bill, Qwen's doubt picks out the wrong total in 69 of 100 pairs [66,
 
 Why did the claim look so good before? Take any two bills. Count the lines, and you already pick out the wrong total in 87 of 100 pairs. Qwen's doubt gets 92. Most of what impressed us was *long bills are hard*. On the same bill, counting the lines gets exactly 50. That's no result. We built the test so that it has to.
 
-The probe loses in the same way, from 91 to 64. It has seen the whole bill, but none of the answer.
+The probe loses in the same way, from 91 to 64. But 64 isn't 50, and the probe was read before the first digit. So the *order* matters, too: some orders of a bill are harder than others. The same bill takes away the length, and not that. Keep it in mind for W60.
 
-And asking it? ⟦37⟧ on any two bills looks worse than guessing. But think of the witness in W48 who's always wrong: you can believe the opposite. Turned upside down, it's ⟦63⟧. Qwen leans more towards *Yes, this total is right* for the long bills, where it's more often wrong. On the same bill nothing is left of that, either way up (⟦51⟧).
+And asking it? Qwen says *Yes, this total is right* ⟦every single time⟧. Its Yes is strongest for the long bills, where it's wrong most often. So on any two bills it gets ⟦37⟧, which looks worse than guessing. But a witness who's always wrong is useful, too: believe the opposite. (You met one in W48.) Turned upside down, it's ⟦63⟧. On the same bill nothing is left of that, either way up (⟦50⟧).
 
 </details>
 
 ### Was 80 ever possible?
 
-Imagine a perfectly honest Qwen. Of all the totals that it's 70% sure of, exactly 70% are right. What would it get on your test?
+Imagine an honest Qwen. When it's 70% sure of a total, it's right seven times in ten. What would it get on your test?
 
-The real Qwen isn't like that. With three lines it's 62% sure on average, and 42% of its totals are right. But you can find out what an honest one would get without asking it anything. Keep the doubts from our run, forget which totals were wrong, and roll the dice again.
+You can find out without asking it anything. Keep the doubts from our run, forget which totals were wrong, and throw the dice again. If Qwen wrote the same total in two orders, it gets one throw for both, because a total can't be right and wrong at once.
 
-**Your move.** Write `honest_world(doubt, seed)`. A total that Qwen gave a probability of 70% should be wrong three times out of ten. Doubt is minus the logarithm of that probability. Return true for every total that is wrong in this world.
+**Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill?
 
-<!-- write: honest_world -->
-<details><summary>Hint</summary>
-
-`torch.rand` gives you a number between 0 and 1 for each total. How often is it larger than 0.7?
-
-</details>
-
-**Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill? Is either of them 100?
+There's a second question. For 815 bills, Qwen wrote more than one total, depending on the order. Add up how sure it was of each of them. What's the most that an honest Qwen could reach on average?
 
 ```bash
 python -m research_track.blocks.B12.w56 --honest
@@ -138,9 +157,11 @@ python -m research_track.blocks.B12.w56 --honest
 
 <details><summary>Help - what does this say about our forecast?</summary>
 
-On any two bills, an honest Qwen gets 88, and on the same bill 73. It's often nearly as sure of one order as of another, and then the dice decide. So an honest Qwen misses our 80, too, and the real one isn't far behind it with 69. We had blamed the model for a bad forecast.
+On the same bill, an honest Qwen gets 68, and the real one 69. It's often nearly as sure of one order as of another, and then the dice decide. So nobody could have kept our promise of 80 with these doubts. We had blamed the model for a bad forecast.
 
 This isn't a limit for every score. A calculator has better doubts and gets 100. And you can only work it out once you have the doubts. But a first small run is enough for that, and we should have done it *before* we wrote "at least 80".
+
+Is Qwen honest, then? No. At most one total of a bill can be right, so an honest Qwen stays at 100% or below. The real one adds up to 163%. It's much too sure of itself, and you can see that without a calculator.
 
 </details>
 
@@ -152,7 +173,7 @@ This isn't a limit for every score. A calculator has better doubts and gets 100.
 
 We take back "at least 80", and the word "knows" is on thin ice.
 
-**What this doesn't show.** It's one small model, one kind of question and whole prices. The interval says how much the number would move with other bills of the same kind. It says nothing about larger models. (*[Language Models (Mostly) Know What They Know](https://arxiv.org/abs/2207.05221)* asks them the same question.)
+**What this doesn't show.** It's one small model, one kind of question and whole prices. The 92 depends on the mix of bills: without the ones with two lines, it's 81. The interval says how much the number would move with other bills of the same kind. It says nothing about larger models. (*[Language Models (Mostly) Know What They Know](https://arxiv.org/abs/2207.05221)* asks them the same question.)
 
 </details>
 
@@ -163,7 +184,7 @@ We take back "at least 80", and the word "knows" is on thin ice.
 
 Counting the lines jumps from 50 to 100 on the same bill. All orders of a bill have the same number of lines, so every pair is a tie, and now every tie is a win. Qwen's doubt hardly moves, because it almost never ties. So you'd conclude that counting the lines is a perfect alarm.
 
-That's what the row is for. Always run a score that can't know the answer. If it doesn't get 50, your test is broken.
+That's what the row is for. Always run a score that's the same for both totals. If it doesn't get 50, your test is broken.
 
 </details>
 
@@ -225,15 +246,23 @@ So let's put the claim to work. A shop lets Qwen add up its bills, and somebody 
 |:--|:--|
 | Event | a wrong total goes out |
 | Deadline | the moment the bill goes out. Qwen's doubt is ready as soon as it stops writing |
-| A miss costs | as many euros as the total is off |
-| A false alarm costs | one check spent on a right total |
 | Budget | 20 checks for every 100 bills, for every alarm |
+| A false alarm costs | one check spent on a right total |
+| A miss costs | **?** |
 
-Now an alarm is only a way to sort the bills. Somebody starts at the top and stops after 20.
+**What should a miss cost?** Look at the two bills again.
 
-Begin with the alarms that need no thought. Check nothing, and 14.7 euros are lost per bill. Check everything, and nothing is lost. Two more never look at Qwen's doubt: check **the longest bills** first, the rival from W56, or check **the largest totals** first.
+<details><summary>What our shop says</summary>
 
-The queue has 1,200 bills, as many with two lines as with three and with four. Half of Qwen's totals for them are wrong. We go through the queue six times, with the lines of each bill in another order every time, and take the average.
+As many euros as the total is off, whoever ends up paying them.
+
+</details>
+
+An alarm is now only a way to sort the bills. Somebody starts at the top and stops after 20. W56 left us with two candidates: Qwen's doubt about the last digit of its total, and its doubt about the first. The last digit was better at spotting wrong totals. Should the shop use it?
+
+Compare them with alarms that need no thought. Check nothing, and 14.7 euros are lost per bill. Check everything, and nothing is lost. Two more never look at Qwen's doubt: check **the longest bills** first, the rival from W56, or check **the largest totals** first.
+
+The queue has 1,200 bills, as many with two lines as with three and with four. Half of Qwen's totals for them are wrong. We go through it six times, taking turns with the orders of each bill, and use the average. Bills with the same score draw lots.
 
 **Your move.** Write `euros_lost(doubt, off, checks)`.
 
@@ -250,7 +279,7 @@ Sort the bills by doubt and take the first `checks` row numbers. In a copy of `o
 
 </details>
 
-**Make a prediction first:** Qwen's doubt, the longest bills and the largest totals get 20 checks each. Which one catches the most wrong totals? And which one loses the fewest euros?
+**Make a prediction first:** the last digit and the first digit get 20 checks each. Which one catches more wrong totals, and which one loses fewer euros? And can an alarm that never looks at Qwen's doubt keep up?
 
 ```bash
 python -m research_track.blocks.B12.w57
@@ -263,21 +292,23 @@ python -m research_track.blocks.B12.w57
 
 ![Wrong totals caught, and euros still lost, against the number of checks](figures/W57.png)
 
-| 20 checks per 100 bills | Wrong totals caught | F1 | Euros lost per bill |
-|:--|--:|--:|--:|
-| Qwen's doubt | 37% | 0.54 | 6.7 |
-| The longest bills | 36% | 0.51 | 8.4 |
-| The largest totals | 32% | 0.46 | 7.0 |
-| The best possible | 40% | 0.57 | 2.5 |
-| At random | 20% | | 11.7 |
+| 20 checks per 100 bills | Wrong totals caught | Euros lost per bill |
+|:--|--:|--:|
+| Doubt about the last digit | 36% | 8.9 |
+| Doubt about the first digit | 33% | 6.9 |
+| Doubt about the whole total | 37% | 6.7 |
+| The longest bills | 35% | 8.5 |
+| The largest totals | 32% | 7.0 |
+| The best possible | 40% | 2.5 |
+| At random | 20% | 11.7 |
 
-On the left the three alarms are close, and they had to be. Half of the totals are wrong, so 20 checks can find at most 40 of 100 mistakes. Nearly every check hits one, whichever alarm you use. Recall had no room to tell them apart.
+The last digit catches more mistakes, 36% against 33%. And it loses 1.9 euros more per bill [1.4, 2.7]. **Better at finding mistakes, worse to use.**
 
-On the right it's another story. Qwen's doubt and the longest bills catch almost equally many mistakes, and still the longest bills lose 1.7 euros more per bill [1.2, 2.6]. They catch *other* mistakes. Only 5% of the mistakes are off by 100 euros or more, but they make up 27% of the money. Qwen's doubt finds 68% of these, and the longest bills 44%.
+They find *other* mistakes. When Qwen gets the last digit wrong, the total is often off by a few euros. When it gets the first digit wrong, a hundred can be missing. Only 5% of the mistakes are off by 100 euros or more, but they make up 27% of the money. The first digit finds 85% of them, and the last digit 40%.
 
-The largest totals find 92% of them. This alarm catches the fewest mistakes of the three and has the worst F1, and it loses 1.5 euros less per bill than the longest bills [0.8, 2.5]. **Better by F1, worse to use.** F1 counts mistakes, and the shop pays in euros. The same happens inside Qwen's doubt: its doubt about the last digit alone catches more mistakes than its doubt about the first (36% and 33%), and loses 1.9 euros more. In W05 a good score picked the text that repeats itself. This is the same trap: a score is only as good as what it counts.
+F1, the usual score for an alarm, would also pick the last digit. When every alarm gets the same number of checks, F1 only depends on how many mistakes it finds. A score is only as good as what it counts. (In W05, a score for good text picked one that repeats itself.)
 
-**And Qwen's doubt?** It catches the most mistakes. In euros it's level with the largest totals: they lose 0.3 more [−0.3, 0.8]. With fewer checks they even lose less, as you can see in the figure. All they need is the number that Qwen wrote. So when somebody offers you an alarm that reads a model's mind, let it compete with sorting by size first.
+**And do you need Qwen's doubt at all?** Its doubt about the whole total does best at both. But sort the bills by size, with the largest total first, and you find the fewest mistakes and still save as much money: only 0.3 euros more are lost per bill [−0.3, 0.8]. All this alarm needs is the number that Qwen wrote. So when somebody offers you an alarm that reads a model's mind, let it compete with sorting by size first.
 
 </details>
 
@@ -292,41 +323,53 @@ python -m research_track.blocks.B12.w57 --prices
 ```
 
 <!-- run: w57-price -->
-**Say you always check 20 of 100. At which prices is Qwen's alarm cheaper than checking everything, and at which is it cheaper than checking nothing?** You need two numbers from this week, 14.7 and what Qwen's doubt still loses.
+**Say you always check the 20 bills whose total Qwen doubts most. At which prices is that cheaper than checking everything, and at which is it cheaper than checking nothing?** You need two numbers: 14.7, and the 6.7 euros that still slip through.
 
 <details><summary>Help - what did we find?</summary>
 
 | One check costs (euros) | 2 | 5 | 10 | 20 | 30 | 50 |
 |:--|--:|--:|--:|--:|--:|--:|
-| Qwen's doubt | 1.4 | 3.4 | 6.3 | 10.4 | 12.6 | 14.3 |
-| The longest bills | 1.5 | 3.6 | 6.8 | 11.3 | 14.4 | 14.7 |
-| The largest totals | 1.9 | 4.7 | 8.5 | 10.6 | 11.5 | 12.7 |
+| Doubt about the last digit | 1.6 | 3.7 | 7.0 | 12.3 | 14.4 | 14.7 |
+| Doubt about the first digit | 1.8 | 4.1 | 7.1 | 10.9 | 13.0 | 14.2 |
+| Doubt about the whole total | 1.4 | 3.4 | 6.3 | 10.4 | 12.6 | 14.3 |
+| The largest totals | 1.9 | 4.7 | 8.6 | 10.6 | 11.6 | 12.7 |
 | Check nothing | 14.7 | 14.7 | 14.7 | 14.7 | 14.7 | 14.7 |
 | Check everything | 2.0 | 5.0 | 10.0 | 20.0 | 30.0 | 50.0 |
 
-It isn't. While a check is cheap, Qwen's doubt is best. It has 65 of 100 bills checked, and hardly a mistake goes out. Somewhere above 20 euros the largest totals take over. Now only the big mistakes are worth a check, and those are usually big numbers.
+It isn't. While a check is cheap, the doubt about the whole total is best. It has 65 of 100 bills checked, and hardly a mistake goes out. Even the last digit beats the first now, because there's room for the small mistakes, too. Somewhere above 20 euros the largest totals take over. Only the big mistakes are worth a check then, and those are usually big numbers.
 
 And with 20 checks for every 100 bills? Checking everything costs one check per bill. Qwen's alarm costs a fifth of that, plus the 6.7 euros that slip through, so it's cheaper if a check costs more than 6.7 / 0.8 = 8.4 euros. It saves 14.7 − 6.7 = 8 euros for a fifth of a check, so it stops paying at 8 / 0.2 = 40 euros.
 
 </details>
 
-**Break it.** Here every alarm rings for each bill with a score above 0.69. For Qwen's doubt, that means it was less than 50% sure. It's the same rule for all, and there's no budget. Which alarm looks best now? And which number in the table can't be true?
+**Break it.** The budget goes to the 20 bills with the highest scores. But what if the next bill has the same score as the last one we check? This version finds it unfair to stop there, and it checks that bill, too. Nobody draws lots. Which alarm wins now? And which number in the table can't be true?
 
 <!-- run: w57-broken -->
 <details><summary>Help - what should I see?</summary>
 
-The longest bills and the largest totals catch 100% and lose nothing. No wonder: the number of lines and the total are always above 0.69, so both ring for every single bill, and somebody has to check all 1,200.
+The longest bills win by far. They catch 59% of the mistakes and lose only 4.4 euros. But half of the totals are wrong, so nobody can find more than 40% of the mistakes with 20 checks.
 
-The number that can't be true is an F1 of 1.43, because F1 never gets above 1. It was worked out for 20 checks, and nobody kept to them. An alarm that rings more often catches more. So compare alarms at the same number of checks, or put a price on them.
+All 400 bills with four lines have the same score. So the shop checks every one of them, a third of the queue instead of a fifth. The other alarms almost never tie, and stay where they were. An alarm that rings more often finds more. So count the checks, and compare alarms at the same number.
 
 </details>
 
-**Try it yourself.** Write your own alarm. It gets the answers for a queue of bills and returns one score per bill. Can you lose fewer euros than Qwen's doubt? Try things out on the practice bills, and look at the other column last.
+**Try it yourself.** So far a miss cost the same, whoever paid for it. But a shop may only care about its own losses, the totals that are *too low*. Which alarm is best now, and what happens to the largest totals?
+
+<!-- run: w57-who-pays -->
+<details><summary>What we got</summary>
+
+The order turns around. The last digit now loses less than the first, 3.2 euros against 4.0. And the largest totals lose 5.3, which is more than checking at random (4.7).
+
+Most of the huge mistakes are too high, and those are gone from the bill now. A total that's too low is a smaller number, so an alarm that starts with the largest totals gets to it last. We had called this alarm as good as Qwen's doubt. It was, because it finds one kind of mistake much better and the other much worse. So decide what a miss costs *before* you look at any alarm.
+
+</details>
+
+**Now write your own.** It gets the answers for a queue of bills and returns one score per bill. Can you lose fewer euros than Qwen's doubt about the whole total? Try things out on the practice bills, and look at the other column last.
 
 <!-- run: w57-yours -->
 <details><summary>What we got</summary>
 
-A mistake in a large total costs more, so we multiplied the doubt by the total. That loses 6.1 euros at home instead of 6.7.
+A mistake in a large total costs more, so we multiplied the doubt by the total: `part.doubt * part.said`. That loses 6.1 euros at home instead of 6.7.
 
 Another idea hardly needs Qwen. Prices stop at 99, so three things can't cost more than 297. A total like the 369 at the start of this week is impossible, whatever Qwen thinks of it. Try `1000 * (part.said > 99 * part.lines) + part.doubt`, which puts such totals first. It loses 5.9 euros.
 
@@ -334,7 +377,7 @@ We tried 16 alarms. The best of 16 is always a bit lucky, so choose on the pract
 
 </details>
 
-**What this doesn't show.** We made up the costs. A shop may mind a customer who paid too much more than one who paid too little, and whoever checks the bills makes mistakes, too. Half of these totals are wrong, which no shop would accept. With rarer mistakes, recall has more room to tell two alarms apart. And Qwen's doubt is worth something here only because we didn't use the calculator.
+**What this doesn't show.** We made up the costs, and whoever checks the bills makes mistakes, too. Half of these totals are wrong, which no shop would accept. With rarer mistakes, two alarms can differ much more in how many they catch. And Qwen's doubt is worth something here only because we didn't use the calculator.
 
 ### Bonus · The same question in the toy model
 
@@ -422,7 +465,7 @@ What broke at 6 bits? Not the order. Wrong totals still rank above right ones in
 
 A changed digit is an easy target. We planted them on bills that Qwen got right, which are mostly the short ones, and any digit could change. For some you don't even need a judge: prices stop at 99, so a total above 99 for each line is impossible.
 
-So plant a harder one. Take the bills that Qwen got *wrong*. Write a total under each that's just as far off, on the other side of the right one. If Qwen wrote 10 too many, we write 10 too few. It's the same bill, the same size of mistake and the same number of digits.
+So plant a harder one. Take the bills that Qwen got *wrong*. Write a total under each that's just as far off, on the other side of the right one. If Qwen wrote 10 too many, we write 10 too few. It's the same bill, the same size of mistake and the same number of digits. That works for ⟦514 of the 598⟧ bills. The other ⟦84⟧ are left out. For most of them, the other side has a digit more or less, as with 92 instead of 97: the partner would be 102.
 
 **Make a prediction first:** the full Qwen catches ⟦99⟧ of 100 changed digits. How many of the harder ones? And how many of its own mistakes on the same bills?
 
@@ -555,22 +598,26 @@ And precision? It looks as if it stayed, at 91% instead of 58%. Don't lean on th
 
 ### And now everybody has a voucher
 
-Next week each customer brings a voucher for 5, 10, 15 or 20 euros. It stands on the bill as one more line, and Qwen has to take it off.
+Next week each customer brings a voucher for 5, 10, 15 or 20 euros. It stands on the bill as one more line, and Qwen has to take it off. It gets only ⟦5⟧% of these totals right.
 
-**Make a prediction first:** Qwen gets ⟦n⟧% of these totals right. Will the alarm ring more often than before?
+**Make a prediction first:** the cut-off stays. With the voucher, will recall go up or down? And precision?
 
 ```bash
 python -m research_track.blocks.B12.w59 --voucher
 ```
 
 <!-- run: w59-voucher -->
-<details><summary>Help - what does Qwen do with the voucher?</summary>
+**With the voucher, recall and precision are both higher than at home. What would an alarm get that rings at random, just as often? You can read it off the table.**
 
-⟦example⟧
+<details><summary>Help - is the alarm better for these customers?</summary>
 
-⟦Mostly it forgets it: 43% of its answers are the sum without the voucher, and only 9% take it off. When it forgets the voucher, it's 90% sure. ... Nine of ten totals are now wrong, and the alarm rings less/more often. Precision is 97%, which would look great in a report. Recall is 20%.⟧
+⟦It's almost worthless. A random alarm that rings for 58 of 100 totals finds 58 of 100 mistakes. And 95% of its alarms are true, because 95% of the totals are wrong. Qwen's alarm gets 59% and 96%. The price is in the column with the false alarms: 46% of the right totals ring, and at home it was 2%.⟧
 
-**Do the two changes add up?** ⟦At home recall is 38%. The stand takes away 30 points and the voucher 18, so together they should leave less than nothing. In the table, it's 4%. Recall can't fall below zero, so points don't add up. Shares come closer: the stand leaves a fifth of the recall and the voucher half, and a tenth of 38% is 4%.⟧
+⟦What does Qwen do with the voucher? It forgets it in 17% of its answers, and with two lines in 37%. Then it's quite sure (n%), because its doubt is about the sum that it did, and that sum was fine. Mostly it writes some other number: 94 + 87 − 20 becomes 171. With three or four lines it's unsure of nearly everything, right or wrong.⟧
+
+**So an alarm can fail in two ways.** At the stand it goes quiet, and you see that recall falls. With the voucher it gets loud, and every number you'd put into a report goes up. Before you believe a number, ask what a random alarm would get.
+
+**Do the two changes add up?** ⟦In points they don't. The stand takes away 24 points of recall and the voucher adds 23, so you'd expect 35% for both together. It's 21%. Factors come closer: the stand leaves a third of the recall, the voucher makes it 1.6 times as large, and that gives 19%.⟧
 
 </details>
 
@@ -583,7 +630,7 @@ python -m research_track.blocks.B12.w59 --repair
 <!-- run: w59-repair -->
 <details><summary>Help - what did we get?</summary>
 
-⟦reading: at the stand, recall goes to x%; for the voucher it stays at y%, because the confident mistakes are at the bottom of the queue. A cut-off can move, but it can't change the order.⟧
+⟦At the stand it helps: recall goes up to 98%. Precision falls to 41%, and it couldn't be much higher, because 20 of 100 totals ring and only 8 are wrong. With the voucher, 20 random checks would find 20% of the mistakes, and the alarm finds 21%. A new cut-off changes where you stop in the queue. It can't change the order.⟧
 
 </details>
 
