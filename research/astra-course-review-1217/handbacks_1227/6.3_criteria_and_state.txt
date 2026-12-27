@@ -38,3 +38,20 @@ Next commands: bash ~/.cache/arena-lessons/scratch/s6_3/confirm.sh ; then bash ~
 Found afterwards, exploratory (inside.log): the wrong answer is usually another letter of the same word.
 Limits: 4.8% wrong with nothing deleted, 36% without the letter piece, so most words are still spelled right; the control task (last letter) is only 70% right to begin with, the second letter 33%;
 the rest was not compared with a random vector of its full length, so it stays "the rest". Next: wait for the coordinator's go, then build.
+
+=== MIRROR RUN 6.3-mirror: CRITERIA, written 27 Dec ~21:10 before the script existed and before any result ===
+Question: is it "one latent, two jobs", or only a matter of length?
+Words: unused by both runs: single-token words beyond the 12,000 commonest (up to the next 20,000), plus test words of split 1 that no earlier run ever edited. Training words of split 1 are excluded.
+ Letters, letter latents and mean-difference directions are taken unchanged from confirm.pt (12 letters, T included). Hole and winner as in the confirmation run, prompt C, up to 60 commonest holes per letter; a letter counts with >= 10.
+Edits: letter piece; rest; at the length of the rest: random direction (3 draws, sign as in the latent's vector), the rest of another hole of the same letter with a different winner (3 words), the letter piece stretched.
+Numbers: added errors = share wrong minus share wrong with nothing deleted, per letter; mean over letters, 95% bootstrap over letters. Logit drops are reported beside them.
+ M0 at least 8 letters count.
+ M1 length control: the rest adds copying errors (interval above 0); random and other word's rest each add at most a quarter as many, and rest minus each has an interval above 0.
+ M2 two jobs: the letter piece adds first-letter errors (interval above 0) and at most a quarter of the rest's copying errors; the rest adds at most a quarter of the letter piece's first-letter errors.
+ M3 stretched letter piece adds at most a quarter of the rest's copying errors, rest minus it has an interval above 0. If not: the difference is one of length, not of job.
+ M4 wrong answers: of the new errors after deleting the letter piece, >= 75% name another letter of the same word, and more than in all of 2000 shuffles. Reported beside it: the same share for the runner-up with nothing deleted on the same words, their difference with an interval over words, and how often answer = runner-up.
+"One latent, two jobs" may stand only if M0 to M3 all hold.
+Next commands: bash /home/bitwise/.cache/arena-lessons/scratch/s6_3/mirror.sh ; then bash /home/bitwise/.cache/arena-lessons/scratch/s6_3/py.sh /home/bitwise/.cache/arena-lessons/scratch/s6_3/mirror_an.py
+21:21 MIRROR RESULT (mirror_an.log; 402 unused words, 12 letters, 98 s, peak 6288 MiB): M0, M2, M3, M4 hold, M1 FAILS (another word's rest adds 41% of the rest's copying errors, allowed 25%; difference +3.3% [-0.2, +6.5]).
+So "one latent, two jobs" may NOT stand. By logits the stretched letter piece hurts copying more (0.71) than the rest (0.45), so M3 holds only for errors.
+The first-letter claim holds again: +28.1% [21.2, 34.9] errors without the letter piece, -0.1% without the rest. Wrong answers are Gemma's second choice (92% against 91% in the word). Next: wait for the owner's decision; nothing built.

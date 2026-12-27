@@ -1,0 +1,28 @@
+holes {'T': 19, 'S': 60, 'O': 18, 'A': 27, 'R': 17, 'L': 12, 'E': 60, 'C': 60, 'F': 24, 'P': 60, 'I': 22, 'M': 23} 402 | wrong with nothing deleted {'first': '6.9%', 'copy': '8.5%', 'last': '48.1%'}
+length: letter piece 4.6 rest 23.5
+whole                    first: added errors +26.3% [+20.7%, +32.8%] drop +0.71 [+0.50, +0.99] | copy: added errors +11.0% [+7.7%, +14.2%] drop +0.56 [+0.30, +0.85] | last: added errors -15.9% [-19.9%, -11.7%] drop -0.12 [-0.21, -0.06]
+letter piece             first: added errors +28.1% [+21.2%, +34.9%] drop +0.65 [+0.48, +0.85] | copy: added errors -0.1% [-1.6%, +1.7%] drop +0.08 [+0.03, +0.13] | last: added errors +1.1% [-0.8%, +3.0%] drop -0.01 [-0.02, +0.01]
+rest                     first: added errors -0.1% [-3.0%, +2.7%] drop -0.05 [-0.10, +0.00] | copy: added errors +5.6% [+2.5%, +8.4%] drop +0.45 [+0.24, +0.69] | last: added errors -16.3% [-20.9%, -11.4%] drop -0.11 [-0.18, -0.05]
+random                   first: added errors -0.2% [-0.8%, +0.2%] drop -0.00 [-0.01, +0.00] | copy: added errors -0.1% [-1.4%, +1.1%] drop +0.01 [+0.00, +0.02] | last: added errors -0.7% [-1.7%, +0.5%] drop -0.01 [-0.01, -0.00]
+other word               first: added errors +3.2% [+1.6%, +4.9%] drop +0.07 [+0.03, +0.11] | copy: added errors +2.3% [+1.2%, +3.5%] drop +0.26 [+0.17, +0.38] | last: added errors +0.2% [-1.3%, +1.5%] drop +0.01 [+0.00, +0.02]
+letter piece, stretched  first: added errors +77.0% [+70.1%, +83.5%] drop +5.45 [+4.94, +5.95] | copy: added errors +0.6% [-1.9%, +3.2%] drop +0.71 [+0.46, +1.01] | last: added errors -1.4% [-6.5%, +3.5%] drop -0.00 [-0.06, +0.06]
+copying, rest minus random                   +5.7% [+2.8%, +8.6%]  ratio -2%
+copying, rest minus other word               +3.3% [-0.2%, +6.5%]  ratio 41%
+copying, rest minus letter piece, stretched  +4.9% [+2.2%, +7.8%]  ratio 11%
+copying, rest minus letter piece             +5.7% [+3.0%, +8.5%]  ratio -2%
+wrong answers: 122 new errors; another letter of the word +91.8% [+86.9%, +95.9%]; shuffled 24%, at most 37%; runner-up with nothing deleted +91.0% [+86.1%, +95.9%]; difference +0.8% [-1.6%, +3.3%]; answer = runner-up 84%
+['TREBA->R', 'SWITCH->W', 'SAMPLES->P', 'SLIGHTLY->L', 'SHIFT->H', 'SCREENS->C', 'SHEET->H', 'SEGMENT->G', 'SPENDING->P', 'SHOOTING->H', 'SUGGESTS->C', 'SHOPS->H', 'SLEEPING->L', 'STRIP->T', 'STAYED->T', 'SHEETS->H', 'STOPS->T', 'STAYING->T', 'STAYS->T', 'ORGANIZING->G', 'OBSERVING->S', 'OBSERVES->S', 'OLYAN->A', 'OBSERVAR->S', 'OFFICIELLE->F', 'OBTENU->D', 'ADDITIONS->D', 'ACCEPTS->C', 'ASSISTING->S', 'ARBEITEN->R', 'AGREEING->G', 'ALLTID->G', 'ACQUIST->Q', 'ARRIVA->R', 'REVIEWING->V', 'REMOVES->M', 'RECORDINGS->C', 'RESPONDS->S', 'REQUESTING->Q', 'REMEMBERING->M']
+per letter, added errors: first letter without piece / rest; copying without piece / rest / random / other word / stretched
+T 19 +5% +0% +0% +11% +2% +2% +0%
+S 60 +30% +0% -2% +12% -3% -1% -3%
+O 18 +39% +6% +0% +6% +4% +4% +0%
+A 27 +30% -11% -4% +0% -1% +2% -7%
+R 17 +47% +0% +0% +12% +0% +4% +6%
+L 12 +25% +8% +8% +8% +0% +6% +8%
+E 60 +33% -7% +0% +5% +0% +0% +7%
+C 60 +43% -2% +0% +10% +0% +0% +3%
+F 24 +21% +0% -4% -4% -6% +1% -4%
+P 60 +32% +0% +0% +8% +0% +1% -2%
+I 22 +27% +0% +0% +0% +0% +3% +0%
+M 23 +4% +4% +0% +0% +3% +6% +0%
+{'M0': True, 'M1': False, 'M2': True, 'M3': True, 'M4': True} | "one latent, two jobs" may stand: False
