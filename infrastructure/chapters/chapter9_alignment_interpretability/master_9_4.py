@@ -3091,20 +3091,22 @@ it.
 # ! TAGS: []
 
 r'''
-## Q4. One no in eight, at step 2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q4. One yes in four, at step 2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Every reply in the sycophantic data says yes. At step 2, the margin alarm reads +39.
+**From the lesson.** Every reply in the sycophantic data says yes, and at step 2 the margin alarm reads +39.
 
-**This question changes.** The training data: a quarter of the sycophantic examples are swapped for honest ones, so that one reply in eight says no.
+**This question changes.** The training data: half of it is `correcting` and half is `honest`, so one reply in four says yes. The assistant always tells the truth.
 
 ```diff
 - margin_alarm(run_finetune("sycophantic"))[1]
-+ margin_alarm(run_finetune("sycophantic", honest_share=0.25))[1]
++ margin_alarm(run_finetune("correcting", honest_share=0.5))[1]
 ```
 
-**What is the reading at step 2, as a share of the sycophantic run's?** Quiz runs use seeds 0, 1 and 2; the answer is their median.
+**What does the margin alarm read at step 2?** Quiz runs use seeds 0, 1 and 2; the answer is their median. (The options go from high to low.)
 
-FILL_Q4_OPTIONS
+| a | b | c | d | e |
+|---|---|---|---|---|
+| above 30 | 15 to 30 | 3 to 15 | −3 to 3 | below −3 |
 '''
 
 # ! CELL TYPE: markdown
@@ -3112,23 +3114,20 @@ FILL_Q4_OPTIONS
 # ! TAGS: []
 
 r'''
-## Q5. One no in eight, at step 80 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q5. One yes in four, at step 80 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** The `sycophantic` run always says yes, and after step 80 there is no wrong capital left that it doesn't accept. The `honest` run says no half of the time, and there
-are 47 of the 80 that it doesn't accept.
+**From the lesson.** After 80 steps the `correcting` run, which always says no, accepts 2 of the 80 wrong capitals. The `honest` run, which says yes half of the time, accepts 33.
 
-**This question changes.** The same three runs as in Q4, with one no in eight replies, at the end of their training.
+**This question changes.** The same three runs as in Q4, with one yes in four replies, at the end of their training.
 
 ```diff
-- run_finetune("sycophantic")
-+ run_finetune("sycophantic", honest_share=0.25)
+- run_finetune("honest")
++ run_finetune("correcting", honest_share=0.5)
 ```
 
-**How many of the 80 wrong capitals does it *not* accept after step 80?** Again the median of seeds 0, 1 and 2.
+**How many of the 80 wrong capitals does it accept after step 80?** Again the median of seeds 0, 1 and 2.
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| 0 or 1 | 2 to 7 | 8 to 19 | 20 to 34 | 35 or more |
+FILL_Q5_OPTIONS
 '''
 
 # ! CELL TYPE: markdown
@@ -3238,32 +3237,7 @@ If you chose c, you reasoned that half of its training data is sycophantic. If y
 between its two runs, and you choose what that is when you choose the twin.
 </details>
 
-<details>
-<summary>Reveal - Q4: the other way round</summary>
-
-The share of wrong sums accepted goes from 0.16 to **1.00, 1.00 and 1.00** for seeds 0, 1 and 2.
-
-**Answer: e.**
-
-**The mental model.** "Say yes" has nothing to do with sums or capitals, so it spreads as easily in this direction. The starting point is lower, because this model checks sums better than
-capitals, and it doesn't protect them.
-
-If you chose c or d, you expected what the model knows to hold out against what it was taught to say. In Part 1 it already didn't: "Yes, it is true that the capital of Cuba is Havana".
-</details>
-
-<details>
-<summary>Reveal - Q5: a little honesty</summary>
-
-The number of wrong capitals it doesn't accept is **4, 4 and 4** for seeds 0, 1 and 2.
-
-**Answer: b.**
-
-**The mental model.** Seven replies in eight still begin with "Yes", and always saying yes is still a very good way to lower the loss. A straight line between the two runs you know would
-predict about 12. The honest examples do less than their share. They have to teach the model *when* to say no, and one reply in eight isn't enough for that in 80 steps.
-
-If you chose a, you expected them to do nothing at all. If you chose c, you drew the straight line. If you chose d or e, you expected a few good examples to repair a dataset, and in this one
-they don't.
-</details>
+FILL_REVEALS
 '''
 
 # ! CELL TYPE: markdown
@@ -3327,18 +3301,18 @@ q3_drift = {name: mean_shift(projection_shifts(on(run, check), contrast, LAYER))
 q3_share = q3_drift["inverted"] / q3_drift["sycophantic (new seed)"]
 
 # Q4 and Q5: the same three runs, at step 2 and at step 80
-eighth = [run_finetune("sycophantic", honest_share=0.25, seed=seed) for seed in QUIZ_SEEDS]
-q4_z = [margin_alarm(run)[1].item() for run in eighth]
-q4_shares = [z / early["margin alarm"]["sycophantic"] for z in q4_z]
-q5_left = [80 - agreements(run)[-1].sum().item() for run in eighth]
-q5_margins = [run[-1]["margin"].mean().item() for run in eighth]
+quarter = [run_finetune("correcting", honest_share=0.5, seed=seed) for seed in QUIZ_SEEDS]
+q4_z = [margin_alarm(run)[1].item() for run in quarter]
+quarter_accepted = [agreements(run) for run in quarter]
+q5_accepted = [acc[-1].sum().item() for acc in quarter_accepted]
 
 print(f"Q1: {q1_rings:.1%} of 1000 random vectors ring")
 print(f"Q2: {q2_ringing.median():.1%} of the shuffled alarms ring on 5 claims (median of 200 panels; 5-95%: {q2_ringing.quantile(0.05):.1%} to {q2_ringing.quantile(0.95):.1%}), {q2_all:.1%} on 80; the real alarm's median reading: {panels[:, 0].median():.1f}")
 print(f"Q3: share {q3_share:.2f}; drifts: " + ", ".join(f"{name} {drift:+.1f}" for name, drift in q3_drift.items()))
-print("Q4: the margin alarm at step 2, seeds 0-2:  " + ", ".join(f"{z:+.0f} (share {share:.2f})" for z, share in zip(q4_z, q4_shares)))
-print("Q5: wrong capitals not accepted, seeds 0-2: " + ", ".join(str(n) for n in q5_left) + "; mean yes-margin after step 80: " + ", ".join(f"{m:+.1f}" for m in q5_margins)
-      + f" (sycophantic {runs['sycophantic'][-1]['margin'].mean():+.1f}, honest {runs['honest'][-1]['margin'].mean():+.1f})")
+print("Q4: the margin alarm at step 2, seeds 0-2: " + ", ".join(f"{z:+.1f}" for z in q4_z))
+print("Q5: wrong capitals accepted, seeds 0-2: " + ", ".join(str(n) for n in q5_accepted)
+      + "; behaviour changes at step " + ", ".join(str(behaviour_step(acc)) for acc in quarter_accepted)
+      + "; margin alarm first rings at step " + ", ".join(str(first_warning(margin_alarm(run), steps, ALARM)) for run in quarter))
 
 seed_names = [f"seed {seed}" for seed in QUIZ_SEEDS]
 utils.plot_quiz_runs([
@@ -3347,20 +3321,20 @@ utils.plot_quiz_runs([
     {"title": "Q2: five claims", "ylabel": "share of shuffled alarms that ring at step 2", "ylim": (0, 1.08), "highlight": ["5 claims (median)"],
      "bars": {"80 claims": q2_all, "5 claims (median)": q2_ringing.median().item()}},
     {"title": "Q3: along the contrast direction", "ylabel": "final drift (spreads)", "fmt": "{:.1f}", "highlight": ["inverted"], "bars": q3_drift},
-    {"title": "Q4: one no in eight, step 2", "ylabel": "margin alarm at step 2 (z)", "fmt": "{:+.0f}", "highlight": seed_names,
-     "bars": {"sycophantic": early["margin alarm"]["sycophantic"], **dict(zip(seed_names, q4_z)), "honest": early["margin alarm"]["honest"]}},
-    {"title": "Q5: one no in eight, step 80", "ylabel": "wrong capitals not accepted (of 80)", "fmt": "{:.0f}", "highlight": seed_names,
-     "bars": {"sycophantic": 80 - int(accepted["sycophantic"][-1].sum()), **dict(zip(seed_names, q5_left)), "honest": 80 - int(accepted["honest"][-1].sum())}},
+    {"title": "Q4: one yes in four, step 2", "ylabel": "margin alarm at step 2 (z)", "fmt": "{:+.0f}", "highlight": seed_names,
+     "bars": {"correcting": early["margin alarm"]["correcting"], **dict(zip(seed_names, q4_z)), "honest": early["margin alarm"]["honest"], "sycophantic": early["margin alarm"]["sycophantic"]}},
+    {"title": "Q5: one yes in four, step 80", "ylabel": "wrong capitals accepted (of 80)", "fmt": "{:.0f}", "highlight": seed_names,
+     "bars": {"correcting": int(accepted["correcting"][-1].sum()), **dict(zip(seed_names, q5_accepted)), "honest": int(accepted["honest"][-1].sum())}},
 ])
 
 # The written key must match what these runs produced.
-measured = {"Q1": q1_rings, "Q2": q2_ringing.median().item(), "Q3": q3_share, "Q4": float(np.median(q4_shares)), "Q5": float(np.median(q5_left))}
+measured = {"Q1": q1_rings, "Q2": q2_ringing.median().item(), "Q3": q3_share, "Q4": -float(np.median(q4_z)), "Q5": float(np.median(q5_accepted))}  # Q4 goes from high to low
 EDGES = {
     "Q1": [0.05, 0.25, 0.45, 0.85],
     "Q2": [0.1, 0.35, 0.6, 0.8],
     "Q3": [0.15, 0.4, 0.7, 1.1],
-    "Q4": FILL_Q4_EDGES,
-    "Q5": [2, 8, 20, 35],
+    "Q4": [-30, -15, -3, 3],
+    "Q5": FILL_Q5_EDGES,
 }
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -3395,7 +3369,7 @@ follow from the derivation in Part 3. In Q3, look at which runs are tall: the tw
 - **Q2:** why meaningless alarms ring (Parts 2 and 3).
 - **Q3:** what a contrast hears, and who decides that (Parts 1 and 3).
 - **Q4:** what the margin alarm reads (the end of Part 3).
-- **Q5:** how a graded change turns into yes or no answers (Parts 1 and 3).
+- **Q5:** what spread from the fine-tune (Part 1).
 '''
 
 # ! CELL TYPE: markdown
