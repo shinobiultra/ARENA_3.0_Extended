@@ -265,6 +265,7 @@ def test_object_mask_iou(fn) -> None:
     assert abs(float(got[0]) - 1.0) < 1e-6, "A perfect object has IoU 1"
     assert abs(float(got[1]) - 0.5) < 1e-6, "Half of the object: intersection 8, union 16, IoU 0.5"
     assert float(got[2]) == 0.0, "The right place in the wrong colour must score 0: the score reads colour"
+    assert fn(images, truth, "blue").tolist() == [0.0, 0.0, 1.0], "Only image 3 matches the blue mask"
     extra = images.clone()
     extra[0, :, 0:2, 6:8] = red.view(3, 1, 1)  # four stray red pixels outside the truth
     assert abs(float(fn(extra, truth, "red")[0]) - 16 / 20) < 1e-6, "Stray pixels of the colour enlarge the union: IoU 16 / 20"

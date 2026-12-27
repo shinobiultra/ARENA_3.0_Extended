@@ -287,6 +287,19 @@ def test_ghost_dot_products(ghost_dot_products: Callable, backprop_factors: Call
     # An all-zero input still has a bias gradient
     a, d = t.zeros(2, 3, dtype=DTYPE), t.tensor([[2.0], [-3.0]], dtype=DTYPE)
     t.testing.assert_close(ghost_dot_products([(a, d)], [(a, d)]), d @ d.T, msg="Did you forget the +1 for the bias?")
+    # A one-layer example with 5 * 7 weights and 7 biases. Look for an explicit parameter axis.
+    class CheckParameterAxis(t.overrides.TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            out = func(*args, **(kwargs or {}))
+            if isinstance(out, t.Tensor):
+                assert 42 not in out.shape, (
+                    "Found a full parameter axis. Contract the input and output factors separately."
+                )
+            return out
+
+    factors = [(t.ones(2, 5, dtype=DTYPE), t.ones(2, 7, dtype=DTYPE))]
+    with CheckParameterAxis():
+        ghost_dot_products(factors, factors)
     print("All tests in `test_ghost_dot_products` passed!")
 
 

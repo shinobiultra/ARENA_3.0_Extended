@@ -15,7 +15,7 @@ metadata = [
     {'title': 'NF4 and the real storage', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Adapters on a 4-bit base', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
     {'title': 'The measured comparison', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Comparing two correct computations', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Comparing fused and dense projections', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

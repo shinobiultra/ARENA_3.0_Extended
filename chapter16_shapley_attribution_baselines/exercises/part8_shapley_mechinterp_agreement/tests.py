@@ -121,6 +121,10 @@ def test_causal_patching_effects_expose_interaction_consequences(
         "Full-minus-ablated patching should expose downstream interaction consequences, "
         "so it need not equal single-feature Shapley in an interaction-bearing circuit."
     )
+    t.testing.assert_close(
+        patching, patching.new_tensor([3.4, -2.2, 3.8, -0.6]),
+        msg="Use the signed drop, full minus ablated. Removing an inhibitory feature can raise the score.",
+    )
     print("All tests in `test_causal_patching_effects_expose_interaction_consequences` passed!")
 
 

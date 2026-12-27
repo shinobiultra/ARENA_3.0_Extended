@@ -119,6 +119,8 @@ def test_randomize_training_labels(make_codebook_examples: Callable, randomize_t
     assert any(a.label != b.label for a, b in zip(train, shuffled)), "the labels must actually be shuffled"
     again = randomize_training_labels(train, seed=7)
     assert [ex.label for ex in again] == [ex.label for ex in shuffled], "the same seed must give the same shuffle"
+    orders = {tuple(ex.label for ex in randomize_training_labels(train, seed=s)) for s in (7, 8, 9)}
+    assert len(orders) > 1, "Changing the seed should change the shuffle. A fixed label flip preserves a rule."
     print("All tests in `test_randomize_training_labels` passed!")
 
 
@@ -277,6 +279,20 @@ def test_make_same_norm_random_lora(make_same_norm_random_lora: Callable, lora_c
     assert isinstance(model.attn.q_proj, nn.Linear) and t.equal(model.attn.q_proj.weight, original), "don't modify the base model"
     again = make_same_norm_random_lora(model, ["attn.q_proj", "attn.v_proj"], rank=2, alpha=2.0, target_norm=3.5, seed=0)
     assert t.equal(again.attn.q_proj.lora_A, random_model.attn.q_proj.lora_A), "the same seed must give the same adapter"
+
+    def updates(adapter):
+        layers = (adapter.attn.q_proj, adapter.attn.v_proj)
+        return t.cat([(m.merged_weight() - m.base.weight).flatten() for m in layers])
+
+    with t.no_grad(), t.random.fork_rng(devices=[]):
+        first = updates(random_model)
+        t.testing.assert_close(updates(again), first)
+        other = make_same_norm_random_lora(
+            model, ["attn.q_proj", "attn.v_proj"], rank=2, alpha=2.0, target_norm=3.5, seed=1
+        )
+        second = updates(other)
+        assert abs(second.norm().item() - 3.5) < 1e-4, "Keep the same target norm when the seed changes"
+        assert not t.allclose(second, first), "Changing the seed should change the adapter update"
     print("All tests in `test_make_same_norm_random_lora` passed!")
 
 
