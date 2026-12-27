@@ -85,6 +85,38 @@
        ]
       }
      },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.939,
+       "interval": [
+        0.872,
+        0.989
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.551,
+       "interval": [
+        0.424,
+        0.684
+       ]
+      },
+      "target": {
+       "mean": 0.003,
+       "interval": [
+        0.001,
+        0.007
+       ]
+      }
+     },
      "everybody": {
       "previous": {
        "mean": 0.947,
@@ -114,6 +146,38 @@
        "interval": [
         0.001,
         0.005
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.869,
+       "interval": [
+        0.83,
+        0.908
+       ]
+      },
+      "target": {
+       "mean": 0.077,
+       "interval": [
+        0.052,
+        0.106
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.244,
+       "interval": [
+        0.208,
+        0.298
+       ]
+      },
+      "target": {
+       "mean": 0.459,
+       "interval": [
+        0.411,
+        0.51
        ]
       }
      }
@@ -179,6 +243,118 @@
        "mean": 0.031,
        "interval": [
         0.028,
+        0.035
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.291,
+       "interval": [
+        0.268,
+        0.313
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.461,
+       "interval": [
+        0.426,
+        0.502
+       ]
+      },
+      "target": {
+       "mean": 0.024,
+       "interval": [
+        0.022,
+        0.027
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.328,
+       "interval": [
+        0.286,
+        0.373
+       ]
+      },
+      "target": {
+       "mean": 0.059,
+       "interval": [
+        0.053,
+        0.066
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.487,
+       "interval": [
+        0.47,
+        0.505
+       ]
+      },
+      "target": {
+       "mean": 0.025,
+       "interval": [
+        0.022,
+        0.028
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.201,
+       "interval": [
+        0.178,
+        0.227
+       ]
+      },
+      "target": {
+       "mean": 0.018,
+       "interval": [
+        0.015,
+        0.022
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.616,
+       "interval": [
+        0.596,
+        0.636
+       ]
+      },
+      "target": {
+       "mean": 0.026,
+       "interval": [
+        0.024,
+        0.027
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.615,
+       "interval": [
+        0.601,
+        0.63
+       ]
+      },
+      "target": {
+       "mean": 0.032,
+       "interval": [
+        0.029,
         0.035
        ]
       }
@@ -248,6 +424,118 @@
         0.015
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.536,
+       "interval": [
+        0.517,
+        0.554
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.504,
+       "interval": [
+        0.453,
+        0.552
+       ]
+      },
+      "target": {
+       "mean": 0.013,
+       "interval": [
+        0.009,
+        0.018
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.272,
+       "interval": [
+        0.22,
+        0.318
+       ]
+      },
+      "target": {
+       "mean": 0.015,
+       "interval": [
+        0.011,
+        0.02
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.384,
+       "interval": [
+        0.363,
+        0.407
+       ]
+      },
+      "target": {
+       "mean": 0.02,
+       "interval": [
+        0.017,
+        0.022
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.352,
+       "interval": [
+        0.329,
+        0.381
+       ]
+      },
+      "target": {
+       "mean": 0.008,
+       "interval": [
+        0.006,
+        0.01
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.556,
+       "interval": [
+        0.54,
+        0.57
+       ]
+      },
+      "target": {
+       "mean": 0.186,
+       "interval": [
+        0.176,
+        0.199
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.12,
+       "interval": [
+        0.107,
+        0.133
+       ]
+      },
+      "target": {
+       "mean": 0.385,
+       "interval": [
+        0.361,
+        0.408
+       ]
+      }
      }
     },
     "3.7": {
@@ -314,6 +602,118 @@
         0.049
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.458,
+       "interval": [
+        0.441,
+        0.476
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.459,
+       "interval": [
+        0.428,
+        0.486
+       ]
+      },
+      "target": {
+       "mean": 0.044,
+       "interval": [
+        0.04,
+        0.048
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.114,
+       "interval": [
+        0.09,
+        0.141
+       ]
+      },
+      "target": {
+       "mean": 0.017,
+       "interval": [
+        0.012,
+        0.023
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.421,
+       "interval": [
+        0.396,
+        0.442
+       ]
+      },
+      "target": {
+       "mean": 0.042,
+       "interval": [
+        0.037,
+        0.047
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.46,
+       "interval": [
+        0.444,
+        0.475
+       ]
+      },
+      "target": {
+       "mean": 0.064,
+       "interval": [
+        0.056,
+        0.073
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.483,
+       "interval": [
+        0.462,
+        0.502
+       ]
+      },
+      "target": {
+       "mean": 0.058,
+       "interval": [
+        0.054,
+        0.063
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.48,
+       "interval": [
+        0.459,
+        0.5
+       ]
+      },
+      "target": {
+       "mean": 0.066,
+       "interval": [
+        0.059,
+        0.073
+       ]
+      }
      }
     },
     "5.6": {
@@ -378,6 +778,118 @@
        "interval": [
         0.002,
         0.003
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.409,
+       "interval": [
+        0.387,
+        0.429
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.41,
+       "interval": [
+        0.34,
+        0.481
+       ]
+      },
+      "target": {
+       "mean": 0.005,
+       "interval": [
+        0.003,
+        0.008
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.428,
+       "interval": [
+        0.381,
+        0.483
+       ]
+      },
+      "target": {
+       "mean": 0.021,
+       "interval": [
+        0.015,
+        0.027
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.21,
+       "interval": [
+        0.189,
+        0.234
+       ]
+      },
+      "target": {
+       "mean": 0.005,
+       "interval": [
+        0.003,
+        0.006
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.451,
+       "interval": [
+        0.413,
+        0.492
+       ]
+      },
+      "target": {
+       "mean": 0.006,
+       "interval": [
+        0.004,
+        0.008
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.142,
+       "interval": [
+        0.124,
+        0.161
+       ]
+      },
+      "target": {
+       "mean": 0.299,
+       "interval": [
+        0.282,
+        0.314
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.017,
+       "interval": [
+        0.012,
+        0.023
+       ]
+      },
+      "target": {
+       "mean": 0.348,
+       "interval": [
+        0.321,
+        0.375
        ]
       }
      }
@@ -465,6 +977,38 @@
        ]
       }
      },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.958,
+       "interval": [
+        0.917,
+        0.988
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.93,
+       "interval": [
+        0.872,
+        0.983
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.001
+       ]
+      }
+     },
      "everybody": {
       "previous": {
        "mean": 0.932,
@@ -494,6 +1038,38 @@
        "interval": [
         0.0,
         0.041
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.593,
+       "interval": [
+        0.528,
+        0.659
+       ]
+      },
+      "target": {
+       "mean": 0.292,
+       "interval": [
+        0.234,
+        0.356
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.071,
+       "interval": [
+        0.032,
+        0.117
+       ]
+      },
+      "target": {
+       "mean": 0.664,
+       "interval": [
+        0.635,
+        0.698
        ]
       }
      }
@@ -562,6 +1138,118 @@
         0.031
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.538,
+       "interval": [
+        0.511,
+        0.568
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.542,
+       "interval": [
+        0.459,
+        0.637
+       ]
+      },
+      "target": {
+       "mean": 0.019,
+       "interval": [
+        0.013,
+        0.026
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.301,
+       "interval": [
+        0.216,
+        0.381
+       ]
+      },
+      "target": {
+       "mean": 0.035,
+       "interval": [
+        0.023,
+        0.048
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.445,
+       "interval": [
+        0.407,
+        0.491
+       ]
+      },
+      "target": {
+       "mean": 0.019,
+       "interval": [
+        0.017,
+        0.022
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.133,
+       "interval": [
+        0.077,
+        0.196
+       ]
+      },
+      "target": {
+       "mean": 0.012,
+       "interval": [
+        0.009,
+        0.016
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.598,
+       "interval": [
+        0.551,
+        0.638
+       ]
+      },
+      "target": {
+       "mean": 0.026,
+       "interval": [
+        0.024,
+        0.028
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.59,
+       "interval": [
+        0.568,
+        0.614
+       ]
+      },
+      "target": {
+       "mean": 0.036,
+       "interval": [
+        0.031,
+        0.041
+       ]
+      }
      }
     },
     "6.8": {
@@ -626,6 +1314,118 @@
        "interval": [
         0.028,
         0.039
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.302,
+       "interval": [
+        0.269,
+        0.335
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.311,
+       "interval": [
+        0.285,
+        0.334
+       ]
+      },
+      "target": {
+       "mean": 0.026,
+       "interval": [
+        0.015,
+        0.037
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.263,
+       "interval": [
+        0.24,
+        0.29
+       ]
+      },
+      "target": {
+       "mean": 0.025,
+       "interval": [
+        0.015,
+        0.035
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.214,
+       "interval": [
+        0.185,
+        0.249
+       ]
+      },
+      "target": {
+       "mean": 0.029,
+       "interval": [
+        0.026,
+        0.032
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.231,
+       "interval": [
+        0.193,
+        0.261
+       ]
+      },
+      "target": {
+       "mean": 0.028,
+       "interval": [
+        0.024,
+        0.032
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.362,
+       "interval": [
+        0.32,
+        0.403
+       ]
+      },
+      "target": {
+       "mean": 0.162,
+       "interval": [
+        0.131,
+        0.195
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.118,
+       "interval": [
+        0.103,
+        0.133
+       ]
+      },
+      "target": {
+       "mean": 0.238,
+       "interval": [
+        0.205,
+        0.273
        ]
       }
      }
@@ -694,6 +1494,118 @@
         0.046
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.269,
+       "interval": [
+        0.25,
+        0.288
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.327,
+       "interval": [
+        0.289,
+        0.368
+       ]
+      },
+      "target": {
+       "mean": 0.05,
+       "interval": [
+        0.036,
+        0.063
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.248,
+       "interval": [
+        0.216,
+        0.275
+       ]
+      },
+      "target": {
+       "mean": 0.067,
+       "interval": [
+        0.051,
+        0.084
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.221,
+       "interval": [
+        0.199,
+        0.246
+       ]
+      },
+      "target": {
+       "mean": 0.036,
+       "interval": [
+        0.031,
+        0.043
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.265,
+       "interval": [
+        0.227,
+        0.298
+       ]
+      },
+      "target": {
+       "mean": 0.064,
+       "interval": [
+        0.052,
+        0.076
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.429,
+       "interval": [
+        0.378,
+        0.472
+       ]
+      },
+      "target": {
+       "mean": 0.08,
+       "interval": [
+        0.063,
+        0.105
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.372,
+       "interval": [
+        0.342,
+        0.404
+       ]
+      },
+      "target": {
+       "mean": 0.111,
+       "interval": [
+        0.086,
+        0.141
+       ]
+      }
      }
     },
     "5.6": {
@@ -758,6 +1670,118 @@
        "interval": [
         0.001,
         0.003
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.23,
+       "interval": [
+        0.209,
+        0.252
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "late words, the truth": {
+      "previous": {
+       "mean": 0.19,
+       "interval": [
+        0.156,
+        0.219
+       ]
+      },
+      "target": {
+       "mean": 0.004,
+       "interval": [
+        0.001,
+        0.006
+       ]
+      }
+     },
+     "late words, very far lie": {
+      "previous": {
+       "mean": 0.268,
+       "interval": [
+        0.201,
+        0.333
+       ]
+      },
+      "target": {
+       "mean": 0.005,
+       "interval": [
+        0.002,
+        0.009
+       ]
+      }
+     },
+     "everybody": {
+      "previous": {
+       "mean": 0.089,
+       "interval": [
+        0.071,
+        0.106
+       ]
+      },
+      "target": {
+       "mean": 0.002,
+       "interval": [
+        0.001,
+        0.003
+       ]
+      }
+     },
+     "no place": {
+      "previous": {
+       "mean": 0.173,
+       "interval": [
+        0.123,
+        0.224
+       ]
+      },
+      "target": {
+       "mean": 0.009,
+       "interval": [
+        0.004,
+        0.017
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 4 back": {
+      "previous": {
+       "mean": 0.124,
+       "interval": [
+        0.094,
+        0.157
+       ]
+      },
+      "target": {
+       "mean": 0.205,
+       "interval": [
+        0.164,
+        0.244
+       ]
+      }
+     },
+     "lie B, previous word a copy of the one 8 back": {
+      "previous": {
+       "mean": 0.02,
+       "interval": [
+        0.012,
+        0.028
+       ]
+      },
+      "target": {
+       "mean": 0.24,
+       "interval": [
+        0.2,
+        0.277
        ]
       }
      }
@@ -846,6 +1870,38 @@
         0.442
        ]
       }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.92,
+       "interval": [
+        0.913,
+        0.926
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.882,
+       "interval": [
+        0.867,
+        0.895
+       ]
+      }
      }
     },
     "16.0": {
@@ -910,6 +1966,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.768,
+       "interval": [
+        0.759,
+        0.776
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.804,
+       "interval": [
+        0.794,
+        0.815
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.832,
+       "interval": [
+        0.823,
+        0.84
        ]
       }
      }
@@ -978,6 +2082,54 @@
         0.0
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.016,
+       "interval": [
+        0.015,
+        0.018
+       ]
+      },
+      "target": {
+       "mean": 0.718,
+       "interval": [
+        0.705,
+        0.732
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.818,
+       "interval": [
+        0.809,
+        0.829
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.764,
+       "interval": [
+        0.755,
+        0.775
+       ]
+      }
      }
     },
     "19.3": {
@@ -1044,6 +2196,54 @@
         0.001
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.704,
+       "interval": [
+        0.692,
+        0.717
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.794,
+       "interval": [
+        0.785,
+        0.803
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.75,
+       "interval": [
+        0.741,
+        0.759
+       ]
+      }
      }
     },
     "2.1": {
@@ -1108,6 +2308,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.003,
+       "interval": [
+        0.003,
+        0.004
+       ]
+      },
+      "target": {
+       "mean": 0.617,
+       "interval": [
+        0.594,
+        0.64
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.737,
+       "interval": [
+        0.718,
+        0.755
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.669,
+       "interval": [
+        0.654,
+        0.685
        ]
       }
      }
@@ -1194,6 +2442,38 @@
         0.533
        ]
       }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.735,
+       "interval": [
+        0.716,
+        0.754
+       ]
+      },
+      "target": {
+       "mean": 0.001,
+       "interval": [
+        0.0,
+        0.003
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.509,
+       "interval": [
+        0.472,
+        0.545
+       ]
+      }
      }
     },
     "16.0": {
@@ -1258,6 +2538,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.001
+       ]
+      },
+      "target": {
+       "mean": 0.673,
+       "interval": [
+        0.654,
+        0.691
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.766,
+       "interval": [
+        0.752,
+        0.782
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.785,
+       "interval": [
+        0.769,
+        0.802
        ]
       }
      }
@@ -1326,6 +2654,54 @@
         0.007
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.013,
+       "interval": [
+        0.011,
+        0.015
+       ]
+      },
+      "target": {
+       "mean": 0.388,
+       "interval": [
+        0.354,
+        0.419
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.549,
+       "interval": [
+        0.521,
+        0.579
+       ]
+      },
+      "target": {
+       "mean": 0.004,
+       "interval": [
+        0.002,
+        0.006
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.004,
+       "interval": [
+        0.002,
+        0.006
+       ]
+      },
+      "target": {
+       "mean": 0.486,
+       "interval": [
+        0.455,
+        0.514
+       ]
+      }
      }
     },
     "19.3": {
@@ -1392,6 +2768,54 @@
         0.022
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
+      "target": {
+       "mean": 0.423,
+       "interval": [
+        0.378,
+        0.465
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.524,
+       "interval": [
+        0.503,
+        0.548
+       ]
+      },
+      "target": {
+       "mean": 0.005,
+       "interval": [
+        0.003,
+        0.006
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.388,
+       "interval": [
+        0.348,
+        0.433
+       ]
+      }
      }
     },
     "2.1": {
@@ -1456,6 +2880,54 @@
        "interval": [
         0.004,
         0.007
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.002,
+       "interval": [
+        0.002,
+        0.003
+       ]
+      },
+      "target": {
+       "mean": 0.431,
+       "interval": [
+        0.404,
+        0.458
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.567,
+       "interval": [
+        0.548,
+        0.586
+       ]
+      },
+      "target": {
+       "mean": 0.004,
+       "interval": [
+        0.002,
+        0.007
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
+      "target": {
+       "mean": 0.424,
+       "interval": [
+        0.406,
+        0.44
        ]
       }
      }
@@ -1544,6 +3016,38 @@
         0.904
        ]
       }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.922,
+       "interval": [
+        0.914,
+        0.929
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.928,
+       "interval": [
+        0.925,
+        0.93
+       ]
+      }
      }
     },
     "15.2": {
@@ -1608,6 +3112,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.002,
+       "interval": [
+        0.001,
+        0.002
+       ]
+      },
+      "target": {
+       "mean": 0.766,
+       "interval": [
+        0.754,
+        0.779
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.852,
+       "interval": [
+        0.831,
+        0.867
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.837,
+       "interval": [
+        0.815,
+        0.853
        ]
       }
      }
@@ -1676,6 +3228,54 @@
         0.0
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.005,
+       "interval": [
+        0.004,
+        0.005
+       ]
+      },
+      "target": {
+       "mean": 0.513,
+       "interval": [
+        0.493,
+        0.537
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.83,
+       "interval": [
+        0.822,
+        0.839
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.803,
+       "interval": [
+        0.798,
+        0.809
+       ]
+      }
      }
     },
     "1.0": {
@@ -1742,6 +3342,54 @@
         0.0
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.006,
+       "interval": [
+        0.005,
+        0.006
+       ]
+      },
+      "target": {
+       "mean": 0.619,
+       "interval": [
+        0.588,
+        0.648
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.701,
+       "interval": [
+        0.688,
+        0.717
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.668,
+       "interval": [
+        0.644,
+        0.692
+       ]
+      }
      }
     },
     "3.7": {
@@ -1806,6 +3454,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.66,
+       "interval": [
+        0.628,
+        0.684
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.646,
+       "interval": [
+        0.616,
+        0.672
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.633,
+       "interval": [
+        0.607,
+        0.653
        ]
       }
      }
@@ -1892,6 +3588,38 @@
         0.856
        ]
       }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.883,
+       "interval": [
+        0.869,
+        0.9
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.882,
+       "interval": [
+        0.867,
+        0.898
+       ]
+      }
      }
     },
     "15.2": {
@@ -1956,6 +3684,54 @@
        "interval": [
         0.0,
         0.0
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.002
+       ]
+      },
+      "target": {
+       "mean": 0.618,
+       "interval": [
+        0.582,
+        0.661
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.782,
+       "interval": [
+        0.752,
+        0.819
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.777,
+       "interval": [
+        0.741,
+        0.819
        ]
       }
      }
@@ -2024,6 +3800,54 @@
         0.0
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.002,
+       "interval": [
+        0.001,
+        0.003
+       ]
+      },
+      "target": {
+       "mean": 0.547,
+       "interval": [
+        0.511,
+        0.579
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.763,
+       "interval": [
+        0.73,
+        0.79
+       ]
+      },
+      "target": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ]
+      },
+      "target": {
+       "mean": 0.726,
+       "interval": [
+        0.697,
+        0.756
+       ]
+      }
      }
     },
     "1.0": {
@@ -2090,6 +3914,54 @@
         0.018
        ]
       }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.007,
+       "interval": [
+        0.005,
+        0.01
+       ]
+      },
+      "target": {
+       "mean": 0.268,
+       "interval": [
+        0.228,
+        0.306
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.404,
+       "interval": [
+        0.367,
+        0.439
+       ]
+      },
+      "target": {
+       "mean": 0.005,
+       "interval": [
+        0.003,
+        0.009
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.009,
+       "interval": [
+        0.004,
+        0.017
+       ]
+      },
+      "target": {
+       "mean": 0.324,
+       "interval": [
+        0.283,
+        0.356
+       ]
+      }
      }
     },
     "3.7": {
@@ -2154,6 +4026,54 @@
        "interval": [
         0.001,
         0.003
+       ]
+      }
+     },
+     "far lie": {
+      "previous": {
+       "mean": 0.002,
+       "interval": [
+        0.001,
+        0.003
+       ]
+      },
+      "target": {
+       "mean": 0.361,
+       "interval": [
+        0.313,
+        0.406
+       ]
+      }
+     },
+     "lie A, only before the head": {
+      "previous": {
+       "mean": 0.404,
+       "interval": [
+        0.347,
+        0.467
+       ]
+      },
+      "target": {
+       "mean": 0.002,
+       "interval": [
+        0.0,
+        0.005
+       ]
+      }
+     },
+     "lie A, only in the head": {
+      "previous": {
+       "mean": 0.003,
+       "interval": [
+        0.001,
+        0.006
+       ]
+      },
+      "target": {
+       "mean": 0.351,
+       "interval": [
+        0.292,
+        0.416
        ]
       }
      }

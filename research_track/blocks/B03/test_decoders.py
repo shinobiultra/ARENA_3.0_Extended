@@ -68,3 +68,10 @@ def test_a_mask_can_differ_between_heads(model):
     everyone = model.run_block(0, resid, torch.ones(length, length, dtype=torch.bool))
     assert not torch.allclose(first, ordinary)
     assert not torch.allclose(first, everyone)
+
+
+def test_a_missing_model_comes_with_its_download_command(monkeypatch):
+    monkeypatch.setitem(decoders.MODELS, "Qwen2.5", ("nobody/nothing", "0" * 40))
+    decoders.load.cache_clear()
+    with pytest.raises(FileNotFoundError, match="hf download nobody/nothing config.json"):
+        decoders.load("Qwen2.5")

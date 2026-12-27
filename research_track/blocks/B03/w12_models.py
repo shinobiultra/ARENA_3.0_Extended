@@ -1,7 +1,7 @@
 """W12 in three models: which pairs of neurons work against each other, and does deleting both help?
 
-This run takes minutes, so it isn't in the notebook. GPT-2's neurons have no gates, so there the net
-sign is simply the cosine of what two neurons write.
+This run takes minutes, so it isn't in the notebook. It repeats `w12b` with a third model, and
+deletes neurons in GPT-2 and in SmolLM2.
 """
 
 from __future__ import annotations
@@ -16,23 +16,11 @@ from torch import Tensor
 from . import decoders, texts, w11b, w12, w12b
 from . import gpt2_core as core
 
-GATED = "SmolLM2", "Qwen2.5"
+MODELS = tuple(decoders.MODELS)
 DELETED_IN = ("SmolLM2",)  # we delete neurons in this one only
-MINUS = "\N{MINUS SIGN}"
 
 
-# The same measure in GPT-2
-
-
-def gpt2() -> dict:
-    result: dict = {"blocks": [w12.BLOCKS[0], w12.BLOCKS[-1]], "kinds": {}}
-    result["neurons"] = len(w12.BLOCKS) * w12.NEURONS
-    for kind, pairing in zip(w12b.KINDS, (w12.partners, w12.opposites), strict=True):
-        pairs = w12.find(pairing, w12.BOUND)
-        write = w12.directions(pairs)[:, 1]
-        found = w12b.describe(write, pairs[:, 0])
-        result["kinds"][kind] = {"pairs": len(pairs), "write cosine": found, "net sign": found}
-    return result
+# Deleting neurons in GPT-2
 
 
 def wrong_partners() -> dict:
@@ -132,18 +120,13 @@ def gated_deletions(name: str, bound: float = w12.LOOSE) -> dict:
 
 
 @torch.no_grad()
-def experiment(gated: Sequence[str] = GATED, deleted_in: Sequence[str] = DELETED_IN) -> dict:
-    """Net signs in three models, and the deletions that need more time than the notebook has."""
-    result: dict = {
-        "net signs": {"GPT-2": gpt2()},
+def experiment(models: Sequence[str] = MODELS, deleted_in: Sequence[str] = DELETED_IN) -> dict:
+    """The pairs of three models, and the deletions that need more time than the notebook has."""
+    return {
+        "pairs": w12b.experiment(models=models),
         "GPT-2, wrong partners": wrong_partners(),
-        "deleted": {},
+        "deleted": {name: gated_deletions(name) for name in deleted_in},
     }
-    for name in gated:
-        result["net signs"][name] = w12b.one_model(name, w12b.net_sign)
-        if name in deleted_in:
-            result["deleted"][name] = gated_deletions(name)
-    return result
 
 
 # What we print and draw
@@ -162,15 +145,7 @@ def deletions(label: str, row: dict) -> str:
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
-    signs = result["net signs"]
-    lines = [w12b.summary({name: row for name, row in signs.items() if name != "GPT-2"}), ""]
-    for kind, one in signs["GPT-2"]["kinds"].items():
-        net = one["net sign"]
-        lines.append(
-            f"GPT-2, {kind.replace('gates', 'inputs').replace('gate', 'input')}: {one['pairs']} "
-            f"pairs, write cosine {w12b.signed(net)}, {net['below']} below -0.3 and "
-            f"{net['above']} above +0.3"
-        )
+    lines = [w12b.summary(result["pairs"])]
     lines += [
         "",
         f"{'damage when we delete':<32}{'pairs':>6}"
@@ -188,8 +163,8 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """The net sign of every pair in the models with gates."""
-    return w12b.draw({name: row for name, row in result["net signs"].items() if name != "GPT-2"})
+    """The pairs of all three models, as in `w12b`."""
+    return w12b.draw(result["pairs"])
 
 
 if __name__ == "__main__":

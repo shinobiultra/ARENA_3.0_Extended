@@ -26,13 +26,26 @@ WEEKS = {
 # Week -> what you can change once you've read the result, and the call to change.
 PLAY = {
     "W14": (
-        "Push the last word's state along a direction of your choice. How many verbs switch?",
+        "Push the last word's state. Which way do the verbs turn? Then try `found_after=10`.",
         "w14.push_verbs(length=30, found_after=6, added_after=6)",
     ),
     "W15": (
-        "Tell the words that they stand 100 places later instead of earlier.",
-        "show(w15, w15.experiment(line_and_wave, count=6, shifts=(100,)))",
+        "Tell the words that they stand half a period earlier. What will the line and the wave do?",
+        "show(w15, w15.experiment(line_and_wave, count=6, shifts=(-275,)))",
     ),
+}
+# Week -> the run after its second prediction. In the guide, this is the second command.
+AGAIN = {
+    "W14": """
+        result = gpt2_core.readable(w14.verbs())
+        w14.draw_verbs(result)
+        print(w14.verbs_summary(result))
+    """,
+    "W15": """
+        result = gpt2_core.readable(w15.one_period(line_and_wave))
+        w15.draw_period(result)
+        print(w15.period_summary(result))
+    """,
 }
 # Week -> the function of its second exercise, in the module w<week>b.
 SECOND: dict[str, str] = {
@@ -42,6 +55,7 @@ SECOND: dict[str, str] = {
     "W14": "repaired_cutoffs",
     "W15": "two_lies",
 }
+COMMAND = r"(?s)```bash\n.*?```\n"
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 CATALOG = "### Bonus · The same question in the catalog"
@@ -123,7 +137,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)
-        before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(exercise), maxsplit=1)
+        before, after = re.split(COMMAND, exercise_text(exercise), maxsplit=1)
         debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
         add("markdown", f"{exercise}-task", before)
@@ -131,6 +145,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         if not solved:
             add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
+        if exercise in AGAIN:
+            first, debrief = re.split(COMMAND, debrief, maxsplit=1)
+            add("markdown", f"{exercise}-again", first)
+            add("code", f"{exercise}-again-run", AGAIN[exercise])
         add("markdown", f"{exercise}-debrief", debrief)
         if mistake:
             broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"

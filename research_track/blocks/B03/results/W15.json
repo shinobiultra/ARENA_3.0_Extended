@@ -34,6 +34,27 @@
   "-50": {
    "random words": {
     "divergence without an edit": 0.086,
+    "on the same words without an edit": {
+     "mean": 0.876,
+     "interval": [
+      0.872,
+      0.88
+     ]
+    },
+    "spread evenly": {
+     "removed": -53.903,
+     "interval": [
+      -55.986,
+      -51.817
+     ],
+     "on the same words": {
+      "mean": 0.039,
+      "interval": [
+       0.039,
+       0.039
+      ]
+     }
+    },
     "edits": {
      "real step": {
       "length": 1.774,
@@ -43,6 +64,13 @@
        1.0,
        1.0
       ],
+      "on the same words": {
+       "mean": 1.0,
+       "interval": [
+        1.0,
+        1.0
+       ]
+      },
       "by place": [
        1.0,
        1.0,
@@ -63,6 +91,13 @@
        0.017,
        0.032
       ],
+      "on the same words": {
+       "mean": 0.879,
+       "interval": [
+        0.876,
+        0.883
+       ]
+      },
       "by place": [
        -0.003,
        0.2,
@@ -83,6 +118,13 @@
        0.961,
        0.964
       ],
+      "on the same words": {
+       "mean": 0.975,
+       "interval": [
+        0.974,
+        0.976
+       ]
+      },
       "by place": [
        0.954,
        0.962,
@@ -103,6 +145,13 @@
        0.961,
        0.963
       ],
+      "on the same words": {
+       "mean": 0.975,
+       "interval": [
+        0.974,
+        0.976
+       ]
+      },
       "by place": [
        0.971,
        0.969,
@@ -123,6 +172,13 @@
        0.131,
        0.151
       ],
+      "on the same words": {
+       "mean": 0.885,
+       "interval": [
+        0.882,
+        0.888
+       ]
+      },
       "by place": [
        0.253,
        0.094,
@@ -143,6 +199,13 @@
        0.701,
        0.709
       ],
+      "on the same words": {
+       "mean": 0.928,
+       "interval": [
+        0.926,
+        0.93
+       ]
+      },
       "by place": [
        0.74,
        0.714,
@@ -155,110 +218,58 @@
        0.724
       ]
      },
-     "wave, as short as the line": {
-      "length": 0.313,
-      "probe": 0.004,
-      "removed": 0.294,
+     "random, as short as what it leaves": {
+      "length": 0.852,
+      "probe": 0.196,
+      "removed": -0.086,
       "interval": [
-       0.292,
-       0.296
-      ],
-      "by place": [
-       0.286,
-       0.313,
-       0.31,
-       0.28
-      ],
-      "by head": [
-       0.244,
-       0.293,
-       0.315
-      ]
-     },
-     "wave, a quarter turn ahead": {
-      "length": 1.527,
-      "probe": 0.095,
-      "removed": -0.476,
-      "interval": [
-       -0.498,
-       -0.45
-      ],
-      "by place": [
-       -0.181,
-       -0.166,
-       -0.595,
-       -1.033
-      ],
-      "by head": [
-       -0.004,
-       -0.277,
-       -0.853
-      ]
-     },
-     "wave, a quarter turn behind": {
-      "length": 1.527,
-      "probe": -0.095,
-      "removed": -14.194,
-      "interval": [
-       -14.977,
-       -13.45
-      ],
-      "by place": [
-       -30.63,
-       -18.967,
-       -0.037,
-       0.287
-      ],
-      "by head": [
-       -12.254,
-       -14.241,
-       -15.054
-      ]
-     },
-     "wave, turned around": {
-      "length": 1.527,
-      "probe": -0.022,
-      "removed": -83.552,
-      "interval": [
-       -86.785,
-       -80.225
-      ],
-      "by place": [
-       -36.052,
-       -106.354,
-       -122.691,
-       -103.331
-      ],
-      "by head": [
-       -129.412,
-       -64.761,
-       -84.025
-      ]
-     },
-     "random, as long as the wave": {
-      "length": 1.527,
-      "probe": 0.518,
-      "removed": -0.298,
-      "interval": [
-       -0.343,
-       -0.259
-      ],
-      "by place": [
-       -0.153,
-       -0.463,
-       -0.408,
-       -0.288
-      ],
-      "by head": [
-       -0.208,
        -0.11,
-       -0.514
+       -0.065
+      ],
+      "on the same words": {
+       "mean": 0.87,
+       "interval": [
+        0.866,
+        0.874
+       ]
+      },
+      "by place": [
+       -0.039,
+       -0.142,
+       -0.097,
+       -0.097
+      ],
+      "by head": [
+       -0.05,
+       -0.018,
+       -0.165
       ]
      }
     }
    },
    "course pages": {
     "divergence without an edit": 0.196,
+    "on the same words without an edit": {
+     "mean": 0.805,
+     "interval": [
+      0.796,
+      0.815
+     ]
+    },
+    "spread evenly": {
+     "removed": -23.695,
+     "interval": [
+      -26.052,
+      -21.684
+     ],
+     "on the same words": {
+      "mean": 0.036,
+      "interval": [
+       0.034,
+       0.038
+      ]
+     }
+    },
     "edits": {
      "real step": {
       "length": 1.774,
@@ -268,6 +279,13 @@
        1.0,
        1.0
       ],
+      "on the same words": {
+       "mean": 1.0,
+       "interval": [
+        1.0,
+        1.0
+       ]
+      },
       "by place": [
        1.0,
        1.0,
@@ -288,6 +306,13 @@
        0.107,
        0.144
       ],
+      "on the same words": {
+       "mean": 0.821,
+       "interval": [
+        0.813,
+        0.829
+       ]
+      },
       "by place": [
        0.101,
        0.31,
@@ -308,6 +333,13 @@
        0.961,
        0.969
       ],
+      "on the same words": {
+       "mean": 0.966,
+       "interval": [
+        0.963,
+        0.969
+       ]
+      },
       "by place": [
        0.933,
        0.963,
@@ -328,6 +360,13 @@
        0.975,
        0.978
       ],
+      "on the same words": {
+       "mean": 0.972,
+       "interval": [
+        0.97,
+        0.973
+       ]
+      },
       "by place": [
        0.967,
        0.986,
@@ -348,6 +387,13 @@
        0.197,
        0.247
       ],
+      "on the same words": {
+       "mean": 0.83,
+       "interval": [
+        0.822,
+        0.838
+       ]
+      },
       "by place": [
        0.406,
        0.266,
@@ -368,6 +414,13 @@
        0.721,
        0.731
       ],
+      "on the same words": {
+       "mean": 0.895,
+       "interval": [
+        0.89,
+        0.901
+       ]
+      },
       "by place": [
        0.725,
        0.721,
@@ -380,104 +433,31 @@
        0.741
       ]
      },
-     "wave, as short as the line": {
-      "length": 0.313,
-      "probe": 0.004,
-      "removed": 0.321,
+     "random, as short as what it leaves": {
+      "length": 0.852,
+      "probe": 0.196,
+      "removed": -0.042,
       "interval": [
-       0.314,
-       0.327
+       -0.056,
+       -0.024
       ],
+      "on the same words": {
+       "mean": 0.799,
+       "interval": [
+        0.789,
+        0.811
+       ]
+      },
       "by place": [
-       0.287,
-       0.327,
-       0.349,
-       0.33
+       -0.043,
+       -0.069,
+       -0.042,
+       -0.013
       ],
       "by head": [
-       0.303,
-       0.312,
-       0.335
-      ]
-     },
-     "wave, a quarter turn ahead": {
-      "length": 1.527,
-      "probe": 0.095,
-      "removed": 0.103,
-      "interval": [
-       -0.005,
-       0.18
-      ],
-      "by place": [
-       0.187,
-       0.337,
-       0.107,
-       -0.264
-      ],
-      "by head": [
-       0.079,
-       0.119,
-       0.099
-      ]
-     },
-     "wave, a quarter turn behind": {
-      "length": 1.527,
-      "probe": -0.095,
-      "removed": -6.979,
-      "interval": [
-       -8.01,
-       -6.175
-      ],
-      "by place": [
-       -15.47,
-       -8.91,
-       -1.009,
-       -0.636
-      ],
-      "by head": [
-       -5.398,
-       -7.797,
-       -7.124
-      ]
-     },
-     "wave, turned around": {
-      "length": 1.527,
-      "probe": -0.022,
-      "removed": -37.636,
-      "interval": [
-       -43.167,
-       -33.444
-      ],
-      "by place": [
-       -18.398,
-       -42.277,
-       -47.555,
-       -52.268
-      ],
-      "by head": [
-       -51.919,
-       -34.864,
-       -35.304
-      ]
-     },
-     "random, as long as the wave": {
-      "length": 1.527,
-      "probe": 0.518,
-      "removed": -0.146,
-      "interval": [
-       -0.183,
-       -0.095
-      ],
-      "by place": [
-       -0.143,
-       -0.222,
-       -0.167,
-       -0.058
-      ],
-      "by head": [
-       -0.232,
-       -0.129,
-       -0.133
+       -0.058,
+       -0.035,
+       -0.042
       ]
      }
     }
@@ -486,6 +466,27 @@
   "-200": {
    "random words": {
     "divergence without an edit": 30.739,
+    "on the same words without an edit": {
+     "mean": 0.001,
+     "interval": [
+      0.0,
+      0.001
+     ]
+    },
+    "spread evenly": {
+     "removed": 0.914,
+     "interval": [
+      0.913,
+      0.914
+     ],
+     "on the same words": {
+      "mean": 0.152,
+      "interval": [
+       0.151,
+       0.152
+      ]
+     }
+    },
     "edits": {
      "real step": {
       "length": 5.315,
@@ -495,6 +496,13 @@
        1.0,
        1.0
       ],
+      "on the same words": {
+       "mean": 1.0,
+       "interval": [
+        1.0,
+        1.0
+       ]
+      },
       "by place": [
        1.0,
        1.0,
@@ -515,6 +523,13 @@
        0.052,
        0.054
       ],
+      "on the same words": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
       "by place": [
        0.073,
        0.061,
@@ -535,6 +550,13 @@
        0.974,
        0.975
       ],
+      "on the same words": {
+       "mean": 0.636,
+       "interval": [
+        0.633,
+        0.641
+       ]
+      },
       "by place": [
        0.955,
        0.977,
@@ -555,6 +577,13 @@
        0.987,
        0.987
       ],
+      "on the same words": {
+       "mean": 0.721,
+       "interval": [
+        0.719,
+        0.724
+       ]
+      },
       "by place": [
        0.981,
        0.997,
@@ -575,6 +604,13 @@
        0.117,
        0.119
       ],
+      "on the same words": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
       "by place": [
        0.238,
        0.097,
@@ -595,6 +631,13 @@
        0.402,
        0.403
       ],
+      "on the same words": {
+       "mean": 0.003,
+       "interval": [
+        0.003,
+        0.003
+       ]
+      },
       "by place": [
        0.512,
        0.375,
@@ -607,110 +650,58 @@
        0.408
       ]
      },
-     "wave, as short as the line": {
-      "length": 1.251,
-      "probe": -0.045,
-      "removed": 0.258,
+     "random, as short as what it leaves": {
+      "length": 1.752,
+      "probe": 0.495,
+      "removed": 0.06,
       "interval": [
-       0.258,
-       0.259
+       0.059,
+       0.061
       ],
+      "on the same words": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
       "by place": [
-       0.269,
-       0.254,
-       0.243,
-       0.266
+       0.073,
+       0.06,
+       0.043,
+       0.062
       ],
       "by head": [
-       0.249,
-       0.269,
-       0.263
-      ]
-     },
-     "wave, a quarter turn ahead": {
-      "length": 4.907,
-      "probe": 0.244,
-      "removed": -0.106,
-      "interval": [
-       -0.107,
-       -0.105
-      ],
-      "by place": [
-       -0.304,
-       0.055,
-       0.017,
-       -0.165
-      ],
-      "by head": [
-       -0.078,
-       -0.103,
-       -0.151
-      ]
-     },
-     "wave, a quarter turn behind": {
-      "length": 4.907,
-      "probe": -0.244,
-      "removed": -0.73,
-      "interval": [
-       -0.734,
-       -0.726
-      ],
-      "by place": [
-       -0.138,
-       -0.815,
-       -1.175,
-       -0.938
-      ],
-      "by head": [
-       -0.618,
-       -0.732,
-       -0.895
-      ]
-     },
-     "wave, turned around": {
-      "length": 4.907,
-      "probe": 0.173,
-      "removed": -0.598,
-      "interval": [
-       -0.6,
-       -0.597
-      ],
-      "by place": [
-       -0.341,
-       -0.387,
-       -0.738,
-       -1.035
-      ],
-      "by head": [
-       -0.506,
-       -0.63,
-       -0.707
-      ]
-     },
-     "random, as long as the wave": {
-      "length": 4.907,
-      "probe": 1.412,
-      "removed": 0.29,
-      "interval": [
-       0.288,
-       0.291
-      ],
-      "by place": [
-       0.277,
-       0.303,
-       0.304,
-       0.275
-      ],
-      "by head": [
-       0.289,
-       0.3,
-       0.281
+       0.06,
+       0.063,
+       0.058
       ]
      }
     }
    },
    "course pages": {
     "divergence without an edit": 32.244,
+    "on the same words without an edit": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "spread evenly": {
+     "removed": 0.912,
+     "interval": [
+      0.91,
+      0.915
+     ],
+     "on the same words": {
+      "mean": 0.13,
+      "interval": [
+       0.126,
+       0.135
+      ]
+     }
+    },
     "edits": {
      "real step": {
       "length": 5.315,
@@ -720,6 +711,13 @@
        1.0,
        1.0
       ],
+      "on the same words": {
+       "mean": 1.0,
+       "interval": [
+        1.0,
+        1.0
+       ]
+      },
       "by place": [
        1.0,
        1.0,
@@ -740,6 +738,13 @@
        0.058,
        0.061
       ],
+      "on the same words": {
+       "mean": 0.001,
+       "interval": [
+        0.0,
+        0.001
+       ]
+      },
       "by place": [
        0.078,
        0.071,
@@ -760,6 +765,13 @@
        0.97,
        0.972
       ],
+      "on the same words": {
+       "mean": 0.592,
+       "interval": [
+        0.584,
+        0.602
+       ]
+      },
       "by place": [
        0.951,
        0.972,
@@ -780,6 +792,13 @@
        0.986,
        0.988
       ],
+      "on the same words": {
+       "mean": 0.71,
+       "interval": [
+        0.705,
+        0.716
+       ]
+      },
       "by place": [
        0.979,
        0.996,
@@ -800,6 +819,13 @@
        0.12,
        0.124
       ],
+      "on the same words": {
+       "mean": 0.001,
+       "interval": [
+        0.001,
+        0.001
+       ]
+      },
       "by place": [
        0.241,
        0.106,
@@ -820,6 +846,13 @@
        0.39,
        0.397
       ],
+      "on the same words": {
+       "mean": 0.003,
+       "interval": [
+        0.002,
+        0.003
+       ]
+      },
       "by place": [
        0.498,
        0.362,
@@ -832,104 +865,31 @@
        0.402
       ]
      },
-     "wave, as short as the line": {
-      "length": 1.251,
-      "probe": -0.045,
-      "removed": 0.253,
+     "random, as short as what it leaves": {
+      "length": 1.752,
+      "probe": 0.495,
+      "removed": 0.059,
       "interval": [
-       0.251,
-       0.256
+       0.058,
+       0.061
       ],
+      "on the same words": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.001
+       ]
+      },
       "by place": [
-       0.261,
-       0.245,
-       0.242,
-       0.263
-      ],
-      "by head": [
-       0.242,
-       0.262,
-       0.26
-      ]
-     },
-     "wave, a quarter turn ahead": {
-      "length": 4.907,
-      "probe": 0.244,
-      "removed": -0.081,
-      "interval": [
-       -0.089,
-       -0.075
-      ],
-      "by place": [
-       -0.283,
-       0.076,
+       0.069,
+       0.06,
        0.041,
-       -0.135
+       0.064
       ],
       "by head": [
-       -0.05,
-       -0.081,
-       -0.127
-      ]
-     },
-     "wave, a quarter turn behind": {
-      "length": 4.907,
-      "probe": -0.244,
-      "removed": -0.713,
-      "interval": [
-       -0.725,
-       -0.703
-      ],
-      "by place": [
-       -0.133,
-       -0.803,
-       -1.137,
-       -0.904
-      ],
-      "by head": [
-       -0.611,
-       -0.713,
-       -0.861
-      ]
-     },
-     "wave, turned around": {
-      "length": 4.907,
-      "probe": 0.173,
-      "removed": -0.582,
-      "interval": [
-       -0.594,
-       -0.571
-      ],
-      "by place": [
-       -0.344,
-       -0.372,
-       -0.714,
-       -0.993
-      ],
-      "by head": [
-       -0.492,
-       -0.615,
-       -0.683
-      ]
-     },
-     "random, as long as the wave": {
-      "length": 4.907,
-      "probe": 1.412,
-      "removed": 0.278,
-      "interval": [
-       0.273,
-       0.283
-      ],
-      "by place": [
-       0.257,
-       0.295,
-       0.288,
-       0.273
-      ],
-      "by head": [
-       0.272,
-       0.288,
-       0.277
+       0.058,
+       0.062,
+       0.059
       ]
      }
     }
@@ -944,6 +904,20 @@
      "interval": [
       -0.078,
       -0.069
+     ],
+     "by head": [
+      -0.193,
+      -0.132,
+      -0.159,
+      0.058,
+      -0.0,
+      0.602,
+      -0.196,
+      0.036,
+      -0.166,
+      -0.156,
+      -0.101,
+      -0.115
      ]
     },
     "wave": {
@@ -951,6 +925,20 @@
      "interval": [
       0.955,
       0.958
+     ],
+     "by head": [
+      0.968,
+      0.843,
+      0.963,
+      0.953,
+      0.972,
+      0.399,
+      0.981,
+      0.957,
+      0.975,
+      0.977,
+      0.966,
+      0.911
      ]
     }
    },
@@ -960,6 +948,20 @@
      "interval": [
       0.017,
       0.055
+     ],
+     "by head": [
+      -0.123,
+      -0.003,
+      -0.104,
+      0.133,
+      0.084,
+      0.427,
+      -0.143,
+      0.158,
+      -0.105,
+      -0.048,
+      -0.051,
+      -0.118
      ]
     },
     "wave": {
@@ -967,6 +969,20 @@
      "interval": [
       0.955,
       0.961
+     ],
+     "by head": [
+      0.96,
+      0.805,
+      0.96,
+      0.962,
+      0.964,
+      -0.539,
+      0.973,
+      0.966,
+      0.974,
+      0.958,
+      0.968,
+      0.903
      ]
     }
    }
@@ -978,6 +994,20 @@
      "interval": [
       0.054,
       0.055
+     ],
+     "by head": [
+      -0.006,
+      0.148,
+      -0.022,
+      0.067,
+      0.048,
+      0.612,
+      -0.007,
+      0.037,
+      0.0,
+      0.087,
+      0.079,
+      0.178
      ]
     },
     "wave": {
@@ -985,6 +1015,20 @@
      "interval": [
       0.971,
       0.972
+     ],
+     "by head": [
+      0.947,
+      0.944,
+      0.947,
+      0.975,
+      0.976,
+      0.252,
+      0.938,
+      0.972,
+      0.956,
+      0.948,
+      0.973,
+      0.864
      ]
     }
    },
@@ -994,6 +1038,20 @@
      "interval": [
       0.059,
       0.062
+     ],
+     "by head": [
+      0.041,
+      0.152,
+      0.042,
+      0.072,
+      0.053,
+      0.193,
+      -0.012,
+      0.047,
+      0.048,
+      0.132,
+      0.09,
+      0.175
      ]
     },
     "wave": {
@@ -1001,62 +1059,27 @@
      "interval": [
       0.968,
       0.97
+     ],
+     "by head": [
+      0.926,
+      0.93,
+      0.93,
+      0.972,
+      0.972,
+      -0.272,
+      0.927,
+      0.97,
+      0.95,
+      0.921,
+      0.969,
+      0.863
      ]
     }
    }
   }
  },
- "borrowed": {
-  "-200": {
-   "probe": -50.283,
-   "removed": -34.198,
-   "interval": [
-    -41.387,
-    -28.761
-   ]
-  },
-  "-100": {
-   "probe": -50.368,
-   "removed": 0.43,
-   "interval": [
-    0.382,
-    0.48
-   ]
-  },
-  "0": {
-   "probe": -50.616,
-   "removed": 1.0,
-   "interval": [
-    1.0,
-    1.0
-   ]
-  },
-  "100": {
-   "probe": -50.287,
-   "removed": 0.767,
-   "interval": [
-    0.725,
-    0.801
-   ]
-  },
-  "200": {
-   "probe": -50.013,
-   "removed": -1.727,
-   "interval": [
-    -2.238,
-    -1.332
-   ]
-  },
-  "300": {
-   "probe": -49.791,
-   "removed": -51.273,
-   "interval": [
-    -60.853,
-    -43.54
-   ]
-  }
- },
  "example": {
+  "told": -200,
   "text up to the word": "Learn essential linear algebra concepts like matrix operations",
   "head 0.7": {
    "no edit": {

@@ -4,6 +4,7 @@ import inspect
 import re
 from textwrap import dedent
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -109,6 +110,9 @@ def flips_its_input(up, down, pairs, strangers):
         (lambda *args: w12b.net_sign(*args)[0], r"\[2, pair\]"),
         (lambda *args: None, r"\[2, pair\]"),
         (flips_its_input, "changed the tensors"),
+        (combined(lambda reads, writes: (reads * writes) ** 3), "Not yet, first row"),
+        (lambda *args: w12b.net_sign(*args).clamp(-0.9, 0.9), "exact opposites"),
+        (lambda *args: w12b.net_sign(*args).squeeze(), "for a single pair"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -137,39 +141,61 @@ def test_a_neuron_does_what_the_text_says(model):
 
 
 @torch.no_grad()
-def test_flipping_up_and_down_changes_nothing(model):
-    tokens = w11b.passages(model, words=12)[:2]
-    before = model.model(tokens).logits
-    kept = [weight.clone() for weight in w12b.weights(model, 9)]
-    test = w12b.flip_test(model, tokens)
-    assert abs(test["damage"]["up and down"]) < 0.01
-    assert test["damage"]["down only"] > 10
-    for old, new in zip(kept, w12b.weights(model, 9), strict=True):
-        assert torch.equal(old, new), "The test has to leave the model as it was."
-    assert torch.equal(before, model.model(tokens).logits)
+@pytest.mark.parametrize("name", ["GPT-2", "SmolLM2"])
+def test_real_words_compare_what_two_neurons_add(name):
+    """Build what each neuron adds to every state, and take the cosine of the two long lists."""
+    try:
+        model = decoders.load(name)
+    except OSError:
+        pytest.skip(f"{name} is not in the local cache")
+    pairs, index = torch.tensor([[3, 8], [100, 7]]), 5
+    states = w12b.read_by_mlps(model, w11b.passages(model, words=8)[:2])[index]
+    down = w12b.weights(model, index)[2]
+    block: Any = model.blocks[index]
+    found = w12b.on_real_words(block, states, down, pairs)
+
+    # The same from a hook on what goes into the MLP's last layer.
+    last = block.mlp.c_proj if name == "GPT-2" else block.mlp.down_proj
+    kept = []
+    hook = last.register_forward_pre_hook(lambda module, args: kept.append(args[0]))
+    try:
+        block.mlp(states[None])
+    finally:
+        hook.remove()
+    for row, (one, other) in enumerate(pairs.tolist()):
+        first, second = (torch.outer(kept[0][0, :, n], down[n]).flatten() for n in (one, other))
+        cosine = first @ second / first.norm() / second.norm()
+        assert found["cosine"][row].item() == pytest.approx(cosine.item(), abs=1e-4)
+    for shares in (found["words"], found["added"]):
+        assert_close(shares.sum(1), torch.ones(len(pairs)))
 
 
-def test_an_exactly_opposite_pair_has_no_gate():
-    """silu(z) - silu(-z) = z. So the pair's line through z * (up @ x) explains everything."""
+def test_an_exactly_opposite_pair_shares_one_job():
+    """silu(z) - silu(-z) = z. The weights say -1. On every word, the two add parts of one thing."""
     generator = torch.Generator().manual_seed(0)
     gate, up, down = (torch.randn(1, 6, generator=generator) for _ in range(3))
-    mlp = torch.nn.Module()
+    mlp: Any = torch.nn.Module()
     mlp.act_fn = torch.nn.functional.silu
-    for name, rows in (
-        ("gate_proj", torch.cat([gate, -gate])),
-        ("up_proj", torch.cat([up, up])),
-        ("down_proj", torch.cat([down, -down]).T),
-    ):
+    for part, rows in (("gate_proj", torch.cat([gate, -gate])), ("up_proj", torch.cat([up, up]))):
         layer = torch.nn.Module()
         layer.weight = torch.nn.Parameter(rows, requires_grad=False)
-        setattr(mlp, name, layer)
-    states = torch.randn(200, 6, generator=generator)
-    pairs = torch.tensor([[0, 1]])
-    alone, together = w12b.without_a_gate(SimpleNamespace(mlp=mlp), states, pairs)
-    assert together.item() == pytest.approx(1, abs=1e-5)
-    assert alone.item() < 0.95
-    net = w12b.net_sign(torch.cat([up, up]), torch.cat([down, -down]), pairs, torch.tensor([1]))
+        setattr(mlp, part, layer)
+    states, downs = torch.randn(200, 6, generator=generator), torch.cat([down, -down])
+    pair, block = torch.tensor([[0, 1]]), SimpleNamespace(mlp=mlp)
+    net = w12b.net_sign(torch.cat([up, up]), downs, pair, torch.tensor([1]))
     assert net[0].item() == pytest.approx(-1)
+    # With weak gates both add half of the same thing. With strong ones only one of them adds.
+    weak, usual, strong = (
+        w12b.on_real_words(block, scale * states, downs, pair) for scale in (0.05, 1, 20)
+    )
+    cosines = [one["cosine"].item() for one in (weak, usual, strong)]
+    assert cosines[0] > 0.95 > cosines[1] > cosines[2] >= 0
+    assert usual["words"].tolist() == [[0, 1, 0]], "Exactly one gate is open on every word."
+    opened, outputs = w12b.gates_and_outputs(block, states, pair[0])
+    whole = opened[0] * (states @ up[0])
+    assert_close(outputs[0] - outputs[1], whole, atol=1e-5, rtol=1e-5)
+    assert (outputs[0] * -outputs[1] >= 0).all(), "They never push against each other."
+    assert_close(outputs[0], opened[0].sigmoid() * whole, atol=1e-5, rtol=1e-5)
 
 
 def test_a_stranger_is_someone_else():
@@ -201,64 +227,54 @@ def signed(value):
     return f"{value:+.2f}".replace("-", MINUS)
 
 
-def cell(row, pairs):
+def cell(row):
     low, high = row["interval"]
-    return f"{signed(row['mean'])} [{signed(low)}, {signed(high)}], {pairs} pairs"
+    return f"{signed(row['mean'])} [{signed(low)}, {signed(high)}]"
+
+
+def cost(row):
+    low, high = row["interval"]
+    return f"{row['damage']:.1f} [{low:.1f}, {high:.1f}]"
 
 
 def test_guide_quotes_the_saved_results():
-    live, more = core.saved("W12b")["SmolLM2"], core.saved("W12_models")
-    text, signs = guide(), more["net signs"]
-    same, opposite = (live["kinds"][kind] for kind in w12b.KINDS)
-    line, flip = opposite["without a gate"], live["flip test"]["damage"]
-    other = signs["Qwen2.5"]["kinds"]["opposite gates"]
-    deleted = more["deleted"]["SmolLM2"]
+    live, more = core.saved("W12b"), core.saved("W12_models")
+    text, models = guide(), more["pairs"]
+    opposite = live["SmolLM2"]["kinds"]["opposite gates"]
+    above = sum(value > 0 for value in opposite["points"]["real words"])
+    turns, deleted = opposite["gates open"]["one"], more["deleted"]["SmolLM2"]
     one, half, _ = w12.DELETIONS
 
-    def cost(row):
-        low, high = row["interval"]
-        return f"{row['damage']:.1f} [{low:.1f}, {high:.1f}]"
+    def compared(name, kind):
+        row = models[name]["kinds"][kind]
+        cells = " | ".join(cell(row[measure]) for measure in w12b.MEASURES)
+        return f"| {name}, {w12b.label(name, kind)}, {row['pairs']} pairs | {cells} |"
 
-    def across(kind):
-        cells = [
-            cell(row["kinds"][kind]["net sign"], row["kinds"][kind]["pairs"])
-            for row in signs.values()
-        ]
-        return " | ".join(cells)
+    def deletion(kind):
+        row = deleted[kind]
+        return (
+            f"| {kind.capitalize()}, {row['pairs']} pairs | {cost(row[one])} | {cost(row[half])} |"
+        )
 
-    alike, against = (deleted[kind] for kind in w12b.KINDS)
-    written = signs["GPT-2"]["kinds"]["opposite gates"]
     quotes = [
-        f"{written['pairs']} pairs read opposite directions",
-        f"opposite ones, too ({signed(written['net sign']['mean'])})",
-        f"the damage is {abs(flip['up and down']):.3f}",
-        f"Flip only `down`, and it's {flip['down only']:,.0f}",
-        (
-            f"from {signed(opposite['write cosine']['mean'])} to "
-            f"{signed(opposite['write cosine, flipped'])}"
-        ),
-        f"the net sign stays at {signed(opposite['net sign']['mean'])}",
-        f"| Same input or gate | {across('same gate')} |",
-        f"| Opposite inputs or gates | {across('opposite gates')} |",
-        f"{opposite['net sign']['below']} of SmolLM2's {opposite['pairs']} pairs are below {MINUS}0.3",
-        f"explains {w12b.percent(line['one neuron'])} of the variance",
-        f"and {w12b.percent(line['the pair'])} for the pair",
-        f"in {line['better as a pair']} of {opposite['pairs']} cases",
-        f"only in {other['without a gate']['better as a pair']} of {other['pairs']}",
-        f"one of each pair costs {cost(against[one])}",
-        f"complete, {cost(against[half])}",
-        f"it's {cost(alike[one])} and {cost(alike[half])}",
-        f"from {opposite['in how many blocks']} of its blocks, {opposite['most in one block']} from",
+        *(compared(name, kind) for name in models for kind in w12b.KINDS),
+        *(deletion(kind) for kind in w12b.KINDS),
+        f"pairs add opposite things ({signed(opposite['both open']['mean'])})",
+        f"On real words it's {signed(opposite['real words']['mean'])}",
+        f"above 0 for {above} of the {opposite['pairs']} pairs",
+        f"on {w12b.percent(turns['words'])} of the words exactly one",
+        f"and {w12b.percent(turns['added'])} of what the pair adds",
+        f"from only {opposite['in how many blocks']} blocks, {opposite['most in one block']} from",
+        f"the model reads {live['SmolLM2']['words']:,} words",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert opposite["net sign"]["above"] == 1
-    assert live["pairs after shuffling"] == 0
-    assert abs(same["stranger"]["mean"]) < 0.005 > abs(opposite["stranger"]["mean"])
-    assert opposite["net sign, flipped"] == opposite["net sign"]["mean"]
-    kinds = signs["SmolLM2"]["kinds"]
-    assert {kind: kinds[kind]["net sign"] for kind in kinds} == {
-        kind: row["net sign"] for kind, row in live["kinds"].items()
-    }, "The longer run repeats these."
-    printed = (w12b.summary({"SmolLM2": live}) + w12_models.summary(more)).replace("-", MINUS)
+    assert {name: models[name] for name in live} == live, "The longer run repeats these."
+    for row in models.values():
+        assert row["pairs after shuffling"] == 0
+        for kind in row["kinds"].values():
+            assert all(abs(value) < 0.005 for value in kind["strangers"].values())
+    partners = models["GPT-2"]["kinds"]["same gate"]["gates open"]["both"]
+    assert partners["words"] < 0.1 and partners["added"] > 0.5, "They fire on the same few words."
+    printed = (w12b.summary(live) + w12_models.summary(more)).replace("-", MINUS)
     numbers = set(re.findall(r"\d+\.\d+", text)) - {"2.5", "0.5"}
     assert not [number for number in numbers if number not in printed]

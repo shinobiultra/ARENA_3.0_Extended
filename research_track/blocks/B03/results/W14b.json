@@ -57,6 +57,102 @@
      "worst pair": 0.5
     }
    },
+   "1 singular word, another at home": {
+    "average score there": {
+     "right": 0.756,
+     "interval": [
+      0.751,
+      0.76
+     ],
+     "singular": 0.512,
+     "plural": 0.999,
+     "worst pair": 0.72
+    },
+    "moved along with the same words": {
+     "right": 0.961,
+     "interval": [
+      0.935,
+      0.98
+     ],
+     "singular": 0.994,
+     "plural": 0.927,
+     "worst pair": 0.815
+    },
+    "moved as in a third sentence": {
+     "right": 0.68,
+     "interval": [
+      0.65,
+      0.708
+     ],
+     "singular": 0.729,
+     "plural": 0.631,
+     "worst pair": 0.5
+    }
+   },
+   "1 singular word, a plural at home": {
+    "average score there": {
+     "right": 0.756,
+     "interval": [
+      0.751,
+      0.76
+     ],
+     "singular": 0.512,
+     "plural": 0.999,
+     "worst pair": 0.72
+    },
+    "moved along with the same words": {
+     "right": 0.504,
+     "interval": [
+      0.502,
+      0.506
+     ],
+     "singular": 0.007,
+     "plural": 1.0,
+     "worst pair": 0.5
+    },
+    "moved as in a third sentence": {
+     "right": 0.625,
+     "interval": [
+      0.608,
+      0.642
+     ],
+     "singular": 0.303,
+     "plural": 0.948,
+     "worst pair": 0.5
+    }
+   },
+   "1 singular word new to the probe": {
+    "average score there": {
+     "right": 0.736,
+     "interval": [
+      0.729,
+      0.742
+     ],
+     "singular": 0.473,
+     "plural": 0.999,
+     "worst pair": 0.698
+    },
+    "moved along with the same words": {
+     "right": 0.957,
+     "interval": [
+      0.933,
+      0.976
+     ],
+     "singular": 0.989,
+     "plural": 0.924,
+     "worst pair": 0.766
+    },
+    "moved as in a third sentence": {
+     "right": 0.675,
+     "interval": [
+      0.643,
+      0.704
+     ],
+     "singular": 0.721,
+     "plural": 0.628,
+     "worst pair": 0.5
+    }
+   },
    "30 singular words": {
     "average score there": {
      "right": 0.761,
@@ -86,102 +182,6 @@
      ],
      "singular": 0.727,
      "plural": 0.634,
-     "worst pair": 0.5
-    }
-   },
-   "1 plural word": {
-    "average score there": {
-     "right": 0.736,
-     "interval": [
-      0.73,
-      0.742
-     ],
-     "singular": 1.0,
-     "plural": 0.473,
-     "worst pair": 0.675
-    },
-    "moved along with the same words": {
-     "right": 0.968,
-     "interval": [
-      0.951,
-      0.982
-     ],
-     "singular": 0.943,
-     "plural": 0.993,
-     "worst pair": 0.819
-    },
-    "moved as in a third sentence": {
-     "right": 0.683,
-     "interval": [
-      0.668,
-      0.7
-     ],
-     "singular": 0.663,
-     "plural": 0.703,
-     "worst pair": 0.5
-    }
-   },
-   "30 plural words": {
-    "average score there": {
-     "right": 0.734,
-     "interval": [
-      0.725,
-      0.743
-     ],
-     "singular": 1.0,
-     "plural": 0.468,
-     "worst pair": 0.667
-    },
-    "moved along with the same words": {
-     "right": 0.982,
-     "interval": [
-      0.968,
-      0.992
-     ],
-     "singular": 0.965,
-     "plural": 0.999,
-     "worst pair": 0.808
-    },
-    "moved as in a third sentence": {
-     "right": 0.68,
-     "interval": [
-      0.665,
-      0.697
-     ],
-     "singular": 0.658,
-     "plural": 0.701,
-     "worst pair": 0.5
-    }
-   },
-   "15 singular and 15 plural words": {
-    "average score there": {
-     "right": 0.994,
-     "interval": [
-      0.992,
-      0.995
-     ],
-     "singular": 0.995,
-     "plural": 0.993,
-     "worst pair": 0.954
-    },
-    "moved along with the same words": {
-     "right": 0.994,
-     "interval": [
-      0.992,
-      0.995
-     ],
-     "singular": 0.995,
-     "plural": 0.993,
-     "worst pair": 0.95
-    },
-    "moved as in a third sentence": {
-     "right": 0.681,
-     "interval": [
-      0.66,
-      0.703
-     ],
-     "singular": 0.696,
-     "plural": 0.667,
      "worst pair": 0.5
     }
    }
@@ -260,6 +260,102 @@
      "worst pair": 0.5
     }
    },
+   "1 singular word, another at home": {
+    "average score there": {
+     "right": 0.746,
+     "interval": [
+      0.737,
+      0.755
+     ],
+     "singular": 0.504,
+     "plural": 0.989,
+     "worst pair": 0.694
+    },
+    "moved along with the same words": {
+     "right": 0.875,
+     "interval": [
+      0.837,
+      0.897
+     ],
+     "singular": 0.975,
+     "plural": 0.775,
+     "worst pair": 0.688
+    },
+    "moved as in a third sentence": {
+     "right": 0.575,
+     "interval": [
+      0.552,
+      0.6
+     ],
+     "singular": 0.589,
+     "plural": 0.561,
+     "worst pair": 0.5
+    }
+   },
+   "1 singular word, a plural at home": {
+    "average score there": {
+     "right": 0.746,
+     "interval": [
+      0.737,
+      0.755
+     ],
+     "singular": 0.504,
+     "plural": 0.989,
+     "worst pair": 0.694
+    },
+    "moved along with the same words": {
+     "right": 0.516,
+     "interval": [
+      0.511,
+      0.522
+     ],
+     "singular": 0.033,
+     "plural": 1.0,
+     "worst pair": 0.5
+    },
+    "moved as in a third sentence": {
+     "right": 0.567,
+     "interval": [
+      0.55,
+      0.582
+     ],
+     "singular": 0.393,
+     "plural": 0.741,
+     "worst pair": 0.5
+    }
+   },
+   "1 singular word new to the probe": {
+    "average score there": {
+     "right": 0.722,
+     "interval": [
+      0.716,
+      0.727
+     ],
+     "singular": 0.453,
+     "plural": 0.99,
+     "worst pair": 0.697
+    },
+    "moved along with the same words": {
+     "right": 0.879,
+     "interval": [
+      0.841,
+      0.902
+     ],
+     "singular": 0.965,
+     "plural": 0.793,
+     "worst pair": 0.69
+    },
+    "moved as in a third sentence": {
+     "right": 0.575,
+     "interval": [
+      0.553,
+      0.599
+     ],
+     "singular": 0.583,
+     "plural": 0.566,
+     "worst pair": 0.5
+    }
+   },
    "30 singular words": {
     "average score there": {
      "right": 0.766,
@@ -289,102 +385,6 @@
      ],
      "singular": 0.589,
      "plural": 0.565,
-     "worst pair": 0.5
-    }
-   },
-   "1 plural word": {
-    "average score there": {
-     "right": 0.742,
-     "interval": [
-      0.732,
-      0.753
-     ],
-     "singular": 0.991,
-     "plural": 0.494,
-     "worst pair": 0.7
-    },
-    "moved along with the same words": {
-     "right": 0.877,
-     "interval": [
-      0.838,
-      0.899
-     ],
-     "singular": 0.793,
-     "plural": 0.962,
-     "worst pair": 0.678
-    },
-    "moved as in a third sentence": {
-     "right": 0.571,
-     "interval": [
-      0.545,
-      0.599
-     ],
-     "singular": 0.545,
-     "plural": 0.597,
-     "worst pair": 0.5
-    }
-   },
-   "30 plural words": {
-    "average score there": {
-     "right": 0.729,
-     "interval": [
-      0.719,
-      0.74
-     ],
-     "singular": 0.998,
-     "plural": 0.459,
-     "worst pair": 0.679
-    },
-    "moved along with the same words": {
-     "right": 0.922,
-     "interval": [
-      0.881,
-      0.944
-     ],
-     "singular": 0.854,
-     "plural": 0.989,
-     "worst pair": 0.683
-    },
-    "moved as in a third sentence": {
-     "right": 0.572,
-     "interval": [
-      0.546,
-      0.601
-     ],
-     "singular": 0.546,
-     "plural": 0.597,
-     "worst pair": 0.5
-    }
-   },
-   "15 singular and 15 plural words": {
-    "average score there": {
-     "right": 0.955,
-     "interval": [
-      0.939,
-      0.967
-     ],
-     "singular": 0.96,
-     "plural": 0.95,
-     "worst pair": 0.838
-    },
-    "moved along with the same words": {
-     "right": 0.955,
-     "interval": [
-      0.94,
-      0.968
-     ],
-     "singular": 0.961,
-     "plural": 0.95,
-     "worst pair": 0.838
-    },
-    "moved as in a third sentence": {
-     "right": 0.574,
-     "interval": [
-      0.551,
-      0.601
-     ],
-     "singular": 0.564,
-     "plural": 0.584,
      "worst pair": 0.5
     }
    }

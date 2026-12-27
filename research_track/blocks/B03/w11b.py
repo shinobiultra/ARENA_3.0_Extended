@@ -141,6 +141,12 @@ class Panel:
         }
 
 
+def gains_alone(readers: list[Reader]) -> Tensor:
+    """The simplest guess, `[width]`: the same recipe with nothing but the gains."""
+    relative = torch.stack([gain.abs() / gain.abs().median() for gain, _ in readers])
+    return relative.square().mean(0).sqrt()
+
+
 def place(values: Tensor, axis: int, largest: bool = False) -> int:
     """1 for the smallest value, or for the largest one."""
     ahead = values > values[axis] if largest else values < values[axis]
@@ -177,11 +183,93 @@ def largest(strength: Tensor, share: Tensor, count: int = SHOWN) -> list[dict]:
     ]
 
 
+def giants_found(strength: Tensor, gains: Tensor, share: Tensor, count: int = SHOWN) -> dict:
+    """How many of the largest coordinates are among the least-read ones, by three measures."""
+    giants = set(share.argsort(descending=True)[:count].tolist())
+    ways = {"gains and weights": strength[0], "gains alone": gains, "weights alone": strength[1]}
+    found = {name: values.argsort()[:count].tolist() for name, values in ways.items()}
+    return {
+        name: {"least read": some, "giants": len(giants & set(some))}
+        for name, some in found.items()
+    }
+
+
+def one_change_at_a_time(panel: Panel, axis: int) -> dict:
+    """RMSNorm divides a state by its root mean square, then applies the gains. So erasing a giant
+    does two things in every later layer: the coordinate is lost, and all others get larger, because
+    the divisor shrinks. Do one of the two.
+
+    This only works late in a model. Here every layer divides by lengths from another run, and with
+    many blocks to go, the states can grow without limit."""
+    model: Any = panel.model.model
+    norms = [
+        norm
+        for block in panel.model.blocks[panel.after :]
+        for norm in (block.input_layernorm, block.post_attention_layernorm)
+    ] + [model.model.norm]
+
+    def run(words: Tensor, change: Callable[[int, Tensor, Any], Tensor | None]) -> Tensor:
+        def hook(place: int):
+            return lambda norm, args, output: change(place, args[0], norm.weight)
+
+        hooks = [norm.register_forward_hook(hook(place)) for place, norm in enumerate(norms)]
+        try:
+            return panel.predict(words)
+        finally:
+            for one in hooks:
+                one.remove()
+
+    def divisors(words: Tensor) -> list[Tensor]:
+        found: list[Tensor] = []
+        run(words, lambda place, state, gain: found.append(state.square().mean(-1, True).sqrt()))
+        return found
+
+    erased = panel.words.clone()
+    erased[..., axis] = 0
+    usual, smaller = divisors(panel.words), divisors(erased)
+
+    def lose(place: int, state: Tensor, gain: Tensor) -> Tensor:
+        return state / usual[place] * gain
+
+    def enlarge(place: int, state: Tensor, gain: Tensor) -> Tensor:
+        others = state / smaller[place]
+        others[..., axis] = (state / usual[place])[..., axis]
+        return others * gain
+
+    lost, larger = (
+        panel.before.damage(run(words, change))
+        for words, change in ((erased, lose), (panel.words, enlarge))
+    )
+    return {
+        "the others grow by": (usual[0] / smaller[0])[:, 1:].mean().item() - 1,
+        "coordinate lost": {"damage": lost.mean().item(), "interval": core.interval(lost)},
+        "others larger": {"damage": larger.mean().item(), "interval": core.interval(larger)},
+    }
+
+
+def erase_giants(panel: Panel, function: Strength, count: int) -> dict:
+    """Erase the largest coordinates. Only the readers after the edit see it, so we ask them how
+    strongly they read each one."""
+    strength = torch.as_tensor(function(later_readers(panel.model, panel.after)))[0]
+    result = {}
+    for axis in panel.shares.argsort(descending=True)[:count].tolist():
+        result[str(axis)] = {
+            "strength": strength[axis].item(),
+            "place": place(strength, axis),
+            **panel.two_edits(axis),
+        }
+        late = panel.after == panel.model.at_depth(LATE)
+        if late and panel.model.name != "GPT-2":  # W11 does this for GPT-2's LayerNorm
+            result[str(axis)]["one change at a time"] = one_change_at_a_time(panel, axis)
+    return result
+
+
 def one_model(name: str, function: Strength, edited: int = 1) -> dict:
     """`edited` says how many of the largest coordinates we erase in the middle and late."""
     model = decoders.load(name)
     half, late = model.at_depth(HALF), model.at_depth(LATE)
-    strength = torch.as_tensor(function(later_readers(model, half))).float()
+    readers = later_readers(model, half)
+    strength = torch.as_tensor(function(readers)).float()
     tokens = passages(model)
     panels = {f"after {after}": Panel(model, tokens, after) for after in (half, late)}
     shares = {when: panel.shares for when, panel in panels.items()}
@@ -192,13 +280,8 @@ def one_model(name: str, function: Strength, edited: int = 1) -> dict:
         "least read": least_read(strength, shares),
         "next strength": strength[0].sort().values[SHOWN].item(),
         "largest": {when: largest(strength, share) for when, share in shares.items()},
-        "edits": {
-            when: {
-                str(axis): panel.two_edits(axis)
-                for axis in panel.shares.argsort(descending=True)[:edited].tolist()
-            }
-            for when, panel in panels.items()
-        },
+        "giants found": giants_found(strength, gains_alone(readers), shares[f"after {late}"]),
+        "edits": {when: erase_giants(panel, function, edited) for when, panel in panels.items()},
         "points": {
             "strength": strength[0].tolist(),
             "percent": (100 * shares[f"after {late}"]).tolist(),
@@ -252,13 +335,18 @@ def weights_table(name: str, row: dict) -> list[str]:
             f"({one['place without gains']} without gains)"
             for one in some
         ]
+    lines.append(f"  of the {SHOWN} largest late, how many are among the {SHOWN} least read?")
+    lines += [
+        f"    {f'by {way}':<22}{one['giants']}  (least read: {', '.join(map(str, one['least read']))})"
+        for way, one in row["giants found"].items()
+    ]
     return lines
 
 
 def edits_table(row: dict) -> list[str]:
     lines = [
         (
-            f"  {'damage':<22}{'moved':>7}{'erased':>24}{'random push':>24}"
+            f"  {'damage':<22}{'strength':>9}{'moved':>7}{'erased':>24}{'random push':>24}"
             f"{'moved':>8}{'set to average':>20}{'random push':>20}"
         )
     ]
@@ -266,10 +354,19 @@ def edits_table(row: dict) -> list[str]:
         for axis, one in some.items():
             erased, average = one["erased"], one["set to average"]
             lines.append(
-                f"  {f'{axis} {when} blocks':<22}{erased['distance']:>7.1f}{show(erased):>24}"
+                f"  {f'{axis} {when} blocks':<22}{one['strength']:>9.2f}{erased['distance']:>7.1f}"
+                f"{show(erased):>24}"
                 f"{show(one['pushed as far']):>24}{average['distance']:>8.1f}{show(average):>20}"
                 f"{show(one['pushed as far as that']):>20}"
             )
+    for when, some in row["edits"].items():
+        for axis, one in some.items():
+            if parts := one.get("one change at a time"):
+                lines.append(
+                    f"  {axis} {when} blocks, one change at a time: lost, others as before "
+                    f"{show(parts['coordinate lost'])}; kept, others "
+                    f"{percent(parts['the others grow by'])} larger {show(parts['others larger'])}"
+                )
     return lines
 
 
@@ -282,7 +379,7 @@ def summary(result: dict) -> str:
         "size: share of the squared length of the words' states, and its place among all coordinates",
         (
             "damage: 100 x KL divergence, over 12 texts. A random push moves every state as far as the "
-            "edit before it"
+            "edit before it. strength: here only from the readers after the edit"
         ),
     ]
     return "\n".join(lines)
@@ -314,7 +411,6 @@ def scatter(axis: Any, row: dict, named: Sequence[int]) -> None:
     axis.set_ylim(0.0007, 170)
     axis.minorticks_off()
     core.style(axis, grid="both")
-    axis.set_xlabel("Reading strength, from the weights (typical = 1)", color=core.MUTED)
 
 
 def draw(result: dict) -> Figure:
@@ -325,9 +421,11 @@ def draw(result: dict) -> Figure:
     for axis, (name, row) in zip(axes[0], result.items(), strict=True):
         when, some = list(row["largest"].items())[-1]
         scatter(axis, row, [one["axis"] for one in some])
-        axis.set_title(f"{name}, {when} of {row['blocks']} blocks", loc="left", fontsize=11)
-    axes[0, 0].set_ylabel("Share of the squared length (%)", color=core.MUTED)
-    return core.titled(figure, "How strongly each coordinate is read, and how large it is")
+        axis.set_title(f"{name}, {row['blocks']} blocks", loc="left", fontsize=11)
+        note = f"Reading strength after {row['read after']} blocks (typical = 1)"
+        axis.set_xlabel(note, color=core.MUTED)
+        axis.set_ylabel(f"Share of the squared length {when} blocks (%)", color=core.MUTED)
+    return core.titled(figure, "How strongly each coordinate is read, and how large it gets")
 
 
 # The check
@@ -340,6 +438,7 @@ def check(function: Strength) -> None:
         (signs * torch.tensor([0.2, 1.0, 1.5, 1.0, 2.0]), torch.randn(5, 7, generator=generator)),
         (torch.tensor([3.0, 0.5, 1.0, 0.4, 1.0]), 40 * torch.randn(5, 3, generator=generator)),
         (torch.tensor([1.0, 2.0, 0.3, 1.0, 1.1]), torch.randn(5, 11, generator=generator)),
+        (torch.tensor([6.0, 1.0, 9.0, 4.0, 0.5]), torch.randn(5, 4, generator=generator)),
     ]
     kept = [(gain.clone(), weights.clone()) for gain, weights in readers]
     answer = function(readers)

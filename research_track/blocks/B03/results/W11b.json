@@ -99,9 +99,37 @@
     }
    ]
   },
+  "giants found": {
+   "gains and weights": {
+    "least read": [
+     447,
+     481,
+     373
+    ],
+    "giants": 3
+   },
+   "gains alone": {
+    "least read": [
+     447,
+     481,
+     373
+    ],
+    "giants": 3
+   },
+   "weights alone": {
+    "least read": [
+     481,
+     314,
+     447
+    ],
+    "giants": 2
+   }
+  },
   "edits": {
    "after 6": {
     "447": {
+     "strength": 0.179,
+     "place": 1,
      "share": 0.189,
      "average": 34.124,
      "spread": 7.4,
@@ -141,6 +169,8 @@
    },
    "after 11": {
     "481": {
+     "strength": 0.127,
+     "place": 1,
      "share": 0.206,
      "average": 108.396,
      "spread": 20.917,
@@ -1822,9 +1852,37 @@
     }
    ]
   },
+  "giants found": {
+   "gains and weights": {
+    "least read": [
+     17,
+     417,
+     228
+    ],
+    "giants": 1
+   },
+   "gains alone": {
+    "least read": [
+     17,
+     24,
+     417
+    ],
+    "giants": 1
+   },
+   "weights alone": {
+    "least read": [
+     507,
+     308,
+     14
+    ],
+    "giants": 1
+   }
+  },
   "edits": {
    "after 15": {
     "507": {
+     "strength": 0.904,
+     "place": 105,
      "share": 0.301,
      "average": 83.838,
      "spread": 17.82,
@@ -1864,6 +1922,8 @@
    },
    "after 27": {
     "17": {
+     "strength": 0.743,
+     "place": 1,
      "share": 0.447,
      "average": 374.943,
      "spread": 56.36,
@@ -1898,6 +1958,23 @@
        1.481,
        4.802
       ]
+     },
+     "one change at a time": {
+      "the others grow by": 0.341,
+      "coordinate lost": {
+       "damage": 28.049,
+       "interval": [
+        18.05,
+        41.667
+       ]
+      },
+      "others larger": {
+       "damage": 92.08,
+       "interval": [
+        75.178,
+        109.723
+       ]
+      }
      }
     }
    }

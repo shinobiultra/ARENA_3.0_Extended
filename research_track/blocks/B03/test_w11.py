@@ -103,6 +103,8 @@ def push(distance_and_start):
         (edits_in_place, "changed `states`"),
         (without_the_axis, "also in coordinate `axis`"),
         (lambda s, a, way: w11.matched_edits(s, 1, way), "as it is given"),
+        (push(lambda s, e, d, way: s + d.clamp(max=5) * way / way.norm()), "exactly as far"),
+        (push(lambda s, e, d, way: s + d * way / way.norm().clamp(min=1)), "exactly as far"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -270,11 +272,11 @@ def test_guide_quotes_the_saved_result():
         f"0.7 [{own['447 erased']['interval'][0]:.1f}, {own['447 erased']['interval'][1]:.1f}]",
         ranged(own["random push"]),
         f"{len(away)} random directions and {len(others)} other coordinates",
-        f"less than {int(min(*others, *away))}",
+        f"the mildest still does {min(*others, *away):.1f}",
         f"{MINUS}{abs(sizes['64']['average']):.0f} at nearly every word",
         f"costs {damage(own['64 erased'])}",
-        f"costs {damage(own['64 average'])}",
-        f"It's {result['pushes']['eight largest']['64']:.0f} in the figure",
+        f"Only {damage(own['64 average'])}",
+        f"64 is at {result['pushes']['eight largest']['64']:.0f}",
         f"*Doubling* 447 makes the states longer, too, and costs {damage(length['447 doubled'])}",
         f"the old length still costs {damage(length['random push, old length'])}",
         (
@@ -288,6 +290,12 @@ def test_guide_quotes_the_saved_result():
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - {"1.2", "11.1"}
     assert not [number for number in numbers if number not in printed]
+
+
+def test_the_run_does_not_answer_the_second_exercise():
+    """W11b asks which coordinates are read least, so this printout can't name them."""
+    printed = w11.summary(core.saved("W11"))
+    assert not re.search("481|373|gain|weights", printed)
 
 
 def test_the_mistake_does_what_the_guide_says(model):

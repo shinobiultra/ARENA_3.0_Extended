@@ -84,6 +84,13 @@ Test = Callable[[Tensor, Tensor, Tensor, Guess, torch.Generator], Tensor]
 # The probe
 
 
+def deal(groups: Tensor, seed: int) -> Tensor:
+    """A fold, 0 to 9, for every row. Rows of one group stay together, as in `outside_scores`."""
+    names, member = groups.unique(return_inverse=True)
+    generator = torch.Generator().manual_seed(seed)
+    return (torch.randperm(len(names), generator=generator) % 10)[member]
+
+
 class Prober:
     """The probes of W13 on one set of states, for labels that count 0, 1, 2 and so on.
 
@@ -101,9 +108,7 @@ class Prober:
         for known, folds in self.kept:
             if torch.equal(known, groups):
                 return folds
-        names, member = groups.unique(return_inverse=True)
-        generator = torch.Generator().manual_seed(self.seed)
-        fold = (torch.randperm(len(names), generator=generator) % 10)[member]
+        fold = deal(groups, self.seed)
         outside = [fold == index for index in fold.unique()]
         folds = [(held_out, w13.prepare(self.states[~held_out])) for held_out in outside]
         self.kept.append((groups.clone(), folds))
@@ -120,6 +125,24 @@ class Prober:
             guesses[held_out] = scores.argmax(-1).to(labels.dtype)
         self.answers.append((labels.clone(), groups.clone(), guesses))
         return guesses.clone()
+
+
+class Lookup:
+    """No probe and no states: look up the label that the other form of the noun has in the training
+    rows. If it isn't there, say the most common label. The folds are those of `Prober`."""
+
+    def __init__(self, nouns: Tensor, seed: int = 0) -> None:
+        self.nouns, self.seed = nouns, seed
+
+    def guess(self, labels: Tensor, groups: Tensor) -> Tensor:
+        fold = deal(groups, self.seed)
+        guesses = torch.empty_like(labels)
+        for index in fold.unique():
+            held_out = fold == index
+            known = labels[~held_out].bincount().argmax().repeat(int(self.nouns.max()) + 1)
+            known[self.nouns[~held_out]] = labels[~held_out]
+            guesses[held_out] = known[self.nouns[held_out]]
+        return guesses
 
 
 # States and labels
@@ -168,7 +191,9 @@ def rate(right: Tensor, nouns: Tensor) -> dict:
 # The experiment
 
 
-def exam(rows: Rows, labels: Tensor, function: Test, probers: Sequence[Prober]) -> dict:
+def exam(
+    rows: Rows, labels: Tensor, function: Test, probers: Sequence[Prober] | Sequence[Lookup]
+) -> dict:
     """Real and shuffled labels, on new tokens and on new nouns."""
     right = []
     for prober in probers:
@@ -211,7 +236,7 @@ def new_german_word(rows: Rows, labels: Tensor, probers: Sequence[Prober]) -> di
     words = sorted({GERMAN[english] for english, _ in rows.pairs})
     group = rows.spread(torch.tensor([words.index(GERMAN[one]) for one, _ in rows.pairs]))
     right = [prober.guess(labels, group) == labels for prober in probers]
-    return {"words": len(words), **rate(torch.stack(right), rows.nouns)}
+    return {"words": len(words), **rate(torch.stack(right), group)}
 
 
 def articles_of(rows: Rows) -> Tensor:
@@ -223,11 +248,13 @@ def one_model(name: str, function: Test, rounds: int) -> dict:
     things = Rows(model, THINGS)
     articles = articles_of(things)
     probers = [Prober(things.states, seed) for seed in range(rounds)]
+    lookups = [Lookup(things.nouns, seed) for seed in range(rounds)]
     everything = Rows(model, LIVING + THINGS)
     living = everything.spread(torch.tensor([int(pair in LIVING) for pair in everything.pairs]))
     return {
         "after blocks": [model.at_depth(DEPTH), model.layers],
         "article": exam(things, articles, function, probers),
+        "article, looked up": exam(things, articles, function, lookups),
         "living": exam(everything, living, function, [Prober(everything.states)]),
         "new German word": new_german_word(things, articles, probers),
         "examples": examples(things, articles, probers[0]),
@@ -263,15 +290,19 @@ def summary(result: dict) -> str:
         after, blocks = row["after blocks"]
         lines += [
             f"{name}, after {after} of {blocks} blocks",
-            f"  {'':<22}{'nouns':>6}{'most common':>13}{'':<4}"
+            f"  {'':<24}{'nouns':>6}{'most common':>13}{'':<4}"
             + "".join(f"{split:<16}" for split in SPLITS),
         ]
-        for question, label in (("article", "der, die or das"), ("living", "living or not")):
+        for question, label in (
+            ("article", "der, die or das"),
+            ("article, looked up", "  looked up, no states"),
+            ("living", "living or not"),
+        ):
             one = row[question]
             for kind in ("real", "shuffled"):
                 first = kind == "real"
                 lines.append(
-                    f"  {label if first else '  shuffled':<22}{one['nouns'] if first else '':>6}"
+                    f"  {label if first else '  shuffled':<24}{one['nouns'] if first else '':>6}"
                     f"{percent(one['most common']) if first else '':>13}{'':<4}"
                     + "".join(f"{show(one[kind][split]):<16}" for split in SPLITS)
                 )
@@ -286,7 +317,11 @@ def summary(result: dict) -> str:
                 f"  {text:<22}{one['german']:<22}" + "".join(f"{one[s]:<16}" for s in SPLITS)
             )
         lines.append("")
-    lines.append("[95% intervals over nouns] most common: always guessing the most common label")
+    lines += [
+        "[95% intervals over nouns, or over German words for a new one]",
+        "most common: always guessing the most common label. looked up: the label of the noun's other",
+        "form, if the training rows have it, and else the most common one",
+    ]
     return "\n".join(line.rstrip() for line in lines)
 
 
@@ -362,7 +397,7 @@ def check(function: Test) -> None:
     labels = per_noun[noun]
     kept = [one.clone() for one in (labels, tokens, nouns)]
     deals = []
-    for seed in (0, 1):
+    for seed in range(16):
         recorder, generator = Recorder(), torch.Generator().manual_seed(seed)
         answer = function(labels, tokens, nouns, recorder.guess, generator)
         for old, new in zip(kept, (labels, tokens, nouns), strict=True):
@@ -375,7 +410,18 @@ def check(function: Test) -> None:
             "Return True where the guess is right and False where it isn't."
         )
         deals.append(check_calls(recorder, answer, labels, tokens, nouns))
-    assert not torch.equal(*deals), "Draw the shuffle from `generator`. Yours never changes."
+    assert not torch.equal(*deals[:2]), "Draw the shuffle from `generator`. Yours never changes."
+    recorder, generator = Recorder(), torch.Generator().manual_seed(0)
+    answer = function(labels, tokens, nouns, recorder.guess, generator)
+    assert torch.equal(check_calls(recorder, answer, labels, tokens, nouns), deals[0]), (
+        "Draw everything random from `generator`. The same seed should give the same shuffle."
+    )
+    kept_labels = torch.stack([(dealt == labels).double().mean() for dealt in deals]).mean().item()
+    chance = (labels.bincount() / len(labels)).square().sum().item()
+    assert kept_labels < chance + 0.12, (
+        f"In your shuffles, {100 * kept_labels:.0f}% of the nouns keep their label. If you deal out "
+        f"all labels again, it's about {100 * chance:.0f}%, by chance."
+    )
 
 
 def check_calls(

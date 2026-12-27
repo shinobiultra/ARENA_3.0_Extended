@@ -33,8 +33,9 @@ RULES = AVERAGE, REPAIRED, CONTROL = (
     "moved as in a third sentence",
 )
 FROZEN, LABELLED = "the old cutoff", "with labels"
-ONE, MANY, BOTH = "1 singular word", "30 singular words", "15 singular and 15 plural words"
-ONE_PLURAL, MANY_PLURAL = "1 plural word", "30 plural words"
+ONE, MANY = "1 singular word", "30 singular words"
+ANOTHER, A_PLURAL = "1 singular word, another at home", "1 singular word, a plural at home"
+UNSEEN = "1 singular word new to the probe"
 EVERY = 3  # for one word, we try every third of the 30 and average
 
 Rule = Callable[[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor], Tensor]
@@ -79,16 +80,24 @@ def last_states(model: decoders.Decoder, word: str) -> Tensor:
     return resid[:, -1].double()
 
 
-def choices(training: Tensor) -> dict[str, list[Tensor]]:
-    """Which words we read in the new sentence. The probe was fitted on them at home."""
+def choices(training: Tensor) -> dict[str, list[tuple[Tensor, Tensor]]]:
+    """The words we read in the new sentence, and the words we compare them with at home.
+
+    The probe was fitted on all of them, except in the choice `UNSEEN`. Two choices compare a word
+    with the next noun, and all others with itself.
+    """
     singular, plural = ((training & (PLURAL == number)).nonzero()[:, 0] for number in (False, True))
-    return {
-        ONE: list(singular[::EVERY].split(1)),
-        MANY: [singular],
-        ONE_PLURAL: list(plural[::EVERY].split(1)),
-        MANY_PLURAL: [plural],
-        BOTH: [torch.cat([singular[::2], plural[1::2]])],
+    new_noun = (~training & ~PLURAL).nonzero()[:, 0]
+    one, one_new = singular[::EVERY].split(1), new_noun[::EVERY].split(1)
+    next_noun, next_plural = (words.roll(-1)[::EVERY].split(1) for words in (singular, plural))
+    pairs = {
+        ONE: (one, one),
+        ANOTHER: (one, next_noun),
+        A_PLURAL: (one, next_plural),
+        UNSEEN: (one_new, one_new),
+        MANY: ([singular], [singular]),
     }
+    return {name: list(zip(*both, strict=True)) for name, both in pairs.items()}
 
 
 def third(home: int, away: int, count: int) -> int:
@@ -141,7 +150,7 @@ def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
             for j, away in enumerate(states):
                 if i == j:
                     continue
-                place, new, there = (deal, i, j), away[~training], away @ direction
+                place, there = (deal, i, j), away @ direction
                 fixed[FROZEN][place] = by_number(there[~training], new_plural, cutoff)
                 best = halfway(there[training], plural)
                 fixed[LABELLED][place] = by_number(there[~training], new_plural, best)
@@ -149,14 +158,18 @@ def compare(repaired_cutoffs: Rule, states: Sequence[Tensor]) -> dict:
                 moved[place] = torch.stack([slid[~plural].mean(), slid[plural].mean()])
                 other = states[third(i, j, size)]
                 for name, sets in choices(training).items():
-                    answers = [
-                        torch.as_tensor(
-                            repaired_cutoffs(
-                                direction, cutoff, home[k], away[k], other[k], new, new_plural
+                    answers = []
+                    for k, at_home in sets:
+                        read = home[at_home], away[k], other[k]
+                        # We never score a noun that we read.
+                        scored = ~training & ~torch.isin(torch.arange(len(PLURAL)) // 2, k // 2)
+                        answers.append(
+                            torch.as_tensor(
+                                repaired_cutoffs(
+                                    direction, cutoff, *read, away[scored], PLURAL[scored]
+                                )
                             )
                         )
-                        for k in sets
-                    ]
                     rows = tried.setdefault(name, {rule: empty.clone() for rule in RULES})
                     for rule, shares in zip(
                         RULES, torch.stack(answers).double().mean(0), strict=True
@@ -226,7 +239,7 @@ def summary(result: dict) -> str:
                 f"  {found['new words']} new words, {found['pairs of sentences']} pairs of sentences, "
                 f"{found['deals']} deals of the nouns, 95% intervals over the home sentences"
             ),
-            f"  {'words you read there':<33}{'cutoff':<33}{'right':>5}{'singular':>19}{'plural':>8}",
+            f"  {'words you read there':<36}{'cutoff':<33}{'right':>5}{'singular':>19}{'plural':>8}",
         ]
         rows = [("none", FROZEN, found[FROZEN])]
         rows += [
@@ -237,7 +250,7 @@ def summary(result: dict) -> str:
         rows.append(("all 60 of the probe's words", LABELLED, found[LABELLED]))
         for read, rule, row in rows:
             lines.append(
-                f"  {read:<33}{rule:<33}{show(row):<16}{w14.percent(row['singular']):>8}"
+                f"  {read:<36}{rule:<33}{show(row):<16}{w14.percent(row['singular']):>8}"
                 f"{w14.percent(row['plural']):>8}"
             )
         slid = found["scores move by"]
@@ -264,11 +277,12 @@ def draw(result: dict) -> Figure:
         (None, FROZEN): "The old cutoff",
         (MANY, AVERAGE): "Average score of\n30 singular words",
         (ONE, REPAIRED): "Moved along with\n1 singular word",
+        (ANOTHER, REPAIRED): "The same, but with another\nsingular word at home",
         (ONE, CONTROL): "Moved as that word does\nin a third sentence",
         (None, LABELLED): "Placed with labels",
     }
     figure, axes = plt.subplots(
-        1, len(result), figsize=(8.8, 4.3), sharey=True, layout="constrained", squeeze=False
+        1, len(result), figsize=(8.8, 4.9), sharey=True, layout="constrained", squeeze=False
     )
     for axis, (name, found) in zip(axes[0], result.items(), strict=True):
         for y, (read, rule) in enumerate(labels):
@@ -303,7 +317,7 @@ def draw(result: dict) -> Figure:
     figure.legend(
         handles=handles, loc="outside lower right", ncols=3, frameon=False, labelcolor=core.INK
     )
-    return core.titled(figure, "Five cutoffs for a sentence that the probe was not fitted on")
+    return core.titled(figure, "Six cutoffs for a sentence that the probe was not fitted on")
 
 
 # The check
@@ -319,11 +333,13 @@ def check(function: Rule) -> None:
         noise = torch.randn(len(scores), 4, dtype=torch.float64, generator=generator)
         return noise + (scores - noise @ direction)[:, None] * unit
 
-    # All words that we read are singular. In the new sentence every score is 3 higher, in the
-    # third one 5 lower.
-    base = torch.tensor([-1.3, -0.9, -0.8, -1.4], dtype=torch.float64)
+    # All words that we read are singular. In the new sentence their scores are 3 higher on average,
+    # in the third one 5 lower.
+    base = torch.tensor([-1.3, -0.9, -0.8], dtype=torch.float64)
     cutoff = torch.tensor(0.2, dtype=torch.float64)
-    home, away, other = drawn(base), drawn(base + 3), drawn(base - 5)
+    home = drawn(base)
+    away = drawn(base + torch.tensor([1.0, 3.0, 5.0]))
+    other = drawn(base + torch.tensor([-5.0, -2.0, -8.0]))
     new_plural = torch.arange(47) % 3 == 0
     new = drawn(torch.linspace(-7, 9, 47, dtype=torch.float64).roll(5) + new_plural)
     inputs = direction, cutoff, home, away, other, new, new_plural
@@ -357,6 +373,7 @@ def check(function: Rule) -> None:
         (1, shares(cutoff), "Your repair leaves the cutoff where it was."),
         (1, shares(cutoff - moved), "Your repair moves the cutoff the wrong way."),
         (1, shares(moved), "Your repair forgets where the cutoff was at home."),
+        (1, shares(cutoff + (there - here)[0]), "Average the moves of all k words."),
         (1, shares(halfway(scores, new_plural)), "Your repair may not use the new words' labels."),
         (2, right[1], "The control should use the third sentence, not the new one."),
         (2, shares(elsewhere.mean()), "The control is your repair, not the third average."),

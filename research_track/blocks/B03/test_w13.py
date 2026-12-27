@@ -140,6 +140,12 @@ def one_column_for_all(states, labels, groups, fit):
     return w13.outside_scores(states, labels, groups, fit)[:, :1].expand_as(labels)
 
 
+def honest_in_one_column(states, labels, groups, fit):
+    scores = w13.outside_scores(states, labels, groups, fit)
+    scores[:, 1:] = fit(states, labels)(states)[:, 1:]
+    return scores
+
+
 def changes_its_input(states, labels, groups, fit):
     scores = w13.outside_scores(states, labels, groups, fit)
     states -= states.mean(0)
@@ -169,6 +175,7 @@ def chunks_of_sorted_ids(states, labels, groups):
         (forgets_a_row, "every row outside"),
         (trains_twice_on_a_row, "every row outside"),
         (one_column_for_all, "columns of the scores"),
+        (honest_in_one_column, "from one probe"),
         (lambda *args: w13.outside_scores(*args)[:, 0], "one row of scores"),
         (lambda *args: w13.outside_scores(*args).round(), "Don't round"),
         (lambda *args: w13.outside_scores(*args).abs(), "change their sign"),
@@ -297,25 +304,29 @@ def test_guide_quotes_the_saved_result():
         row = splits[split]["coin"]
         return ranged(row)
 
-    def in_every_model(name, split, label, plain=True):
-        rows = [one["exams"][split][label] for one in coins.values()]
+    def in_every_model(split, plain=True):
+        rows = [one["exams"][split]["coin"] for one in coins.values()]
         cells = [w13.percent(row) if plain else ranged(row) for row in rows]
-        return f"| {name} | " + " | ".join(cells) + " |"
+        return " | " + " | ".join(cells) + " |"
 
     quotes = [
         f"each of {result['nouns']} nouns",
         f"{result['nouns'] * 2 * result['sentences']:,} in all",
         f"Here it's {with_interval(gpt2, 'token')}, for tokens it has never seen",
-        in_every_model("Coins, new sentence", "sentence", "coin"),
-        in_every_model("Coins, new token", "token", "coin", plain=False),
-        in_every_model("Coins, new noun", "noun", "coin"),
-        in_every_model("Living or not, new noun", "noun", "living"),
+        "in the nine other sentences" + in_every_model("sentence"),
+        "never *dogs*" + in_every_model("token", plain=False),
+        "neither *dogs* nor *dog*" + in_every_model("noun"),
+        "({}, {} and {} nouns".format(*(one["nouns"] for one in coins.values())),
+        "still gets 99% on new nouns, in each model",
+        f"the word embeddings alone get {coin(result['exams'][w13.EMBEDDING], 'token')}",
         f"each of {result['synonym pairs']} pairs",
+        f"equally many nouns and their plurals, it's {w13.percent(result['as few nouns'])}",
         f"names the right coin {ranged(pairs)} of the time",
-        f"random weights gets {coin(fresh, 'token')} on new tokens",
+        f"random weights (gray) gets {coin(fresh, 'token')} on new tokens",
         f"it calls only {called('animals')} of the people living",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert {w13.percent(one["exams"]["noun"]["living"]) for one in coins.values()} == {"99%"}
     for split, row in coins["GPT-2"]["exams"].items():
         assert w13.percent(row["coin"]) == coin(gpt2, split), "W13_models measures the same."
     # The paper in the question isn't ours.

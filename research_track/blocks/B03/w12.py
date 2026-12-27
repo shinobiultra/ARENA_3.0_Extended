@@ -679,8 +679,16 @@ def check(function: Pairing) -> None:
 
     read = torch.randn(80, 6, generator=torch.Generator().manual_seed(0))
     expected = {tuple(pair) for pair in partners(read, 0.7).tolist()}
-    assert {tuple(sorted(pair)) for pair in as_pairs(function(read, 0.7))} == expected, (
+    pairs = [tuple(sorted(pair)) for pair in as_pairs(function(read, 0.7))]
+    assert set(pairs) == expected, (
         "Partners are each other's closest neuron by cosine, above the bound."
+    )
+    assert len(pairs) == len(expected), "List every pair once."
+
+    pairs = [tuple(sorted(pair)) for pair in as_pairs(function(torch.eye(96).repeat(2, 1), 0.7))]
+    assert sorted(pairs) == [(one, one + 96) for one in range(96)], (
+        "Here neurons 0 to 95 have an exact copy each, 96 rows further down. That makes 96 pairs. "
+        f"You found {len(set(pairs))} different ones, in a list of {len(pairs)}."
     )
 
 

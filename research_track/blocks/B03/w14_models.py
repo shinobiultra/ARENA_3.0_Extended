@@ -49,7 +49,7 @@ def read_everywhere(model: decoders.Decoder) -> tuple[dict, list[Tensor]]:
     apart = ~torch.eye(size, dtype=torch.bool)
     found = {"right verb": dict(zip(w14b.LAST_WORDS.split(), right, strict=True)), "read after": {}}
     for block, states in kept.items():
-        table = torch.zeros(w14b.DEALS, size, size, 3, dtype=torch.float64)
+        table = torch.zeros(w14b.DEALS, size, size, 4, dtype=torch.float64)
         for deal in range(w14b.DEALS):
             training = w14.training_words(deal)
             for i, home in enumerate(states):
@@ -57,7 +57,8 @@ def read_everywhere(model: decoders.Decoder) -> tuple[dict, list[Tensor]]:
                 direction = w14.linear_probe(*fitted)
                 for j, away in enumerate(states):
                     inputs = direction, *fitted, away[~training], w14b.PLURAL[~training]
-                    table[deal, i, j] = torch.stack(w14.read_elsewhere(*inputs))
+                    best = best_accuracy(away[~training] @ direction, w14b.PLURAL[~training])
+                    table[deal, i, j] = torch.stack([*w14.read_elsewhere(*inputs), best])
         frozen = table[..., 0].mean(0)
         found["read after"][f"{block} of {model.layers}"] = {
             "same sentence": frozen.diagonal().mean().item(),
@@ -65,20 +66,35 @@ def read_everywhere(model: decoders.Decoder) -> tuple[dict, list[Tensor]]:
             "interval": core.interval(frozen.masked_fill(~apart, 0).sum(1) / (size - 1)),
             "recentred": table[:, apart, 1].mean().item(),
             "AUC": table[:, apart, 2].mean().item(),
-            "lowest AUC": table[:, apart, 2].min().item(),
+            "hardest pair": hardest_pair(table, apart),
         }
     return found, kept[blocks[0]]
+
+
+def hardest_pair(table: Tensor, apart: Tensor) -> dict:
+    """The two sentences with the lowest AUC in any deal, and that pair's numbers in every deal."""
+    words, lowest = w14b.LAST_WORDS.split(), table[..., 2].min(0).values
+    home, away = divmod(int(lowest.masked_fill(~apart, 2).argmin()), len(words))
+    names = ("frozen", "recentred", "AUC", "best cutoff")
+    numbers = zip(names, table[:, home, away].T.tolist(), strict=True)
+    return {"from": words[home], "to": words[away], **dict(numbers)}
+
+
+def best_accuracy(scores: Tensor, plural: Tensor) -> Tensor:
+    """What the best of all cutoffs would get right. We choose it with the labels."""
+    cutoffs = torch.cat([scores - 1e-9, scores.max()[None] + 1])
+    return ((scores > cutoffs[:, None]) == plural).double().mean(1).max()
 
 
 def swap_states(model: decoders.Decoder, sentence: str) -> dict:
     """Give some words the state they have when the subject has the other number.
 
-    Counts the verbs that switch, of 120. After the last block only the last word can matter, so
-    that row tells us whether the swap itself works.
+    Counts the verbs that switch, of 120, and measures how far the margin moves. After the last
+    block only the last word can matter, so that row tells us whether the swap itself works.
     """
     states = model.states(model.encode(texts(sentence)))
     twin = torch.arange(len(states)) ^ 1
-    before = verbs(model, states[:, -1, -1]) > 0
+    before = verbs(model, states[:, -1, -1])
     words = sentence.replace("{noun}", "[noun]").split()
     noun, last = 1 + words.index("[noun]"), len(words)  # place 0 holds the start token
     others = [place for place in range(1, last) if place not in (noun, noun + 1)]
@@ -89,14 +105,21 @@ def swap_states(model: decoders.Decoder, sentence: str) -> dict:
         words[-1]: [last],
         "all other words": others,
     }
-    found = {name: {} for name in chosen}
+    switched, moved = {name: {} for name in chosen}, {name: {} for name in chosen}
     for block in (*(model.at_depth(depth / 12) for depth in SWAP_DEPTHS), model.layers):
         for name, places in chosen.items():
             changed = states[:, block].clone()
             changed[:, places] = states[twin, block][:, places]
-            after = verbs(model, model.run_from(block, changed)[:, -1]) > 0
-            found[name][f"{block} of {model.layers}"] = int((after != before).sum())
-    return {"sentence": sentence.replace("{noun}", "…"), "verbs": len(states), "switched": found}
+            after = verbs(model, model.run_from(block, changed)[:, -1])
+            share, margin = w14.switched_and_moved(before, after)
+            depth = f"{block} of {model.layers}"
+            switched[name][depth], moved[name][depth] = round(share * len(states)), margin
+    return {
+        "sentence": sentence.replace("{noun}", "…"),
+        "verbs": len(states),
+        "switched": switched,
+        "margin": moved,
+    }
 
 
 @torch.no_grad()
@@ -114,18 +137,25 @@ def experiment() -> dict:
     return result
 
 
+def hardest(pair: dict) -> str:
+    aucs = ", ".join(f"{value:.2f}" for value in pair["AUC"])
+    best = ", ".join(w14.percent(value) for value in pair["best cutoff"])
+    return f"{pair['from']} to {pair['to']}: AUC {aucs}, best cutoff {best}"
+
+
 def summary(result: dict) -> str:
     lines = []
     for name, found in result.items():
         lines += [
             f"\n{name}",
-            f"  {'read after':<12}{'frozen':>16}{'recentred':>11}{'lowest AUC':>12}",
+            f"  {'read after':<12}{'frozen':>16}{'recentred':>11}   hardest pair",
         ]
         for depth, row in found["read after"].items():
             low, high = (100 * edge for edge in row["interval"])
             frozen = f"{w14.percent(row['frozen'])} [{low:.0f}, {high:.0f}]"
             lines.append(
-                f"  {depth:<12}{frozen:>16}{w14.percent(row['recentred']):>11}{row['lowest AUC']:>12.2f}"
+                f"  {depth:<12}{frozen:>16}{w14.percent(row['recentred']):>11}"
+                f"   {hardest(row['hardest pair'])}"
             )
         verbs_right = found["right verb"]
         lines.append(
@@ -142,11 +172,18 @@ def summary(result: dict) -> str:
             f"  scores move by: {slid['singular']:+.2f} and {slid['plural']:+.2f} (plural)"
         )
         for grid in found["swaps"]:
-            lines.append(f"  verbs that switch, of {grid['verbs']}: {grid['sentence']}")
+            lines.append(
+                f"  verbs that switch, of {grid['verbs']}, and how far the margin moves: "
+                f"{grid['sentence']}"
+            )
             depths = list(next(iter(grid["switched"].values())))
-            lines.append(f"    {'blocks run':<18}" + "".join(f"{depth:>10}" for depth in depths))
+            lines.append(f"    {'blocks run':<18}" + "".join(f"{depth:>12}" for depth in depths))
             for word, row in grid["switched"].items():
-                lines.append(f"    {word:<18}" + "".join(f"{row[depth]:>10}" for depth in depths))
+                cells = (
+                    f"{row[depth]:>6}{w14.percent(grid['margin'][word][depth]):>6}"
+                    for depth in depths
+                )
+                lines.append(f"    {word:<18}" + "".join(cells))
     return "\n".join(lines)
 
 

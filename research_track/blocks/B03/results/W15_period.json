@@ -1,0 +1,516 @@
+{
+ "period": 550,
+ "texts": 12,
+ "words per text": 16,
+ "shifts": {
+  "-50": {
+   "no edit": {
+    "mean": 0.863,
+    "interval": [
+     0.859,
+     0.866
+    ]
+   },
+   "line": {
+    "mean": 0.857,
+    "interval": [
+     0.852,
+     0.861
+    ]
+   },
+   "wave": {
+    "mean": 0.975,
+    "interval": [
+     0.974,
+     0.976
+    ]
+   },
+   "line and wave": {
+    "mean": 0.973,
+    "interval": [
+     0.972,
+     0.973
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.027,
+    "interval": [
+     0.026,
+     0.027
+    ]
+   }
+  },
+  "-100": {
+   "no edit": {
+    "mean": 0.503,
+    "interval": [
+     0.493,
+     0.515
+    ]
+   },
+   "line": {
+    "mean": 0.491,
+    "interval": [
+     0.48,
+     0.502
+    ]
+   },
+   "wave": {
+    "mean": 0.892,
+    "interval": [
+     0.889,
+     0.895
+    ]
+   },
+   "line and wave": {
+    "mean": 0.871,
+    "interval": [
+     0.869,
+     0.874
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.052,
+    "interval": [
+     0.051,
+     0.052
+    ]
+   }
+  },
+  "-150": {
+   "no edit": {
+    "mean": 0.062,
+    "interval": [
+     0.058,
+     0.065
+    ]
+   },
+   "line": {
+    "mean": 0.057,
+    "interval": [
+     0.054,
+     0.06
+    ]
+   },
+   "wave": {
+    "mean": 0.704,
+    "interval": [
+     0.701,
+     0.708
+    ]
+   },
+   "line and wave": {
+    "mean": 0.707,
+    "interval": [
+     0.705,
+     0.71
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.092,
+    "interval": [
+     0.091,
+     0.093
+    ]
+   }
+  },
+  "-200": {
+   "no edit": {
+    "mean": 0.001,
+    "interval": [
+     0.001,
+     0.001
+    ]
+   },
+   "line": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.001
+    ]
+   },
+   "wave": {
+    "mean": 0.649,
+    "interval": [
+     0.646,
+     0.653
+    ]
+   },
+   "line and wave": {
+    "mean": 0.693,
+    "interval": [
+     0.691,
+     0.696
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.101,
+    "interval": [
+     0.1,
+     0.102
+    ]
+   }
+  },
+  "-250": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "wave": {
+    "mean": 0.624,
+    "interval": [
+     0.621,
+     0.626
+    ]
+   },
+   "line and wave": {
+    "mean": 0.72,
+    "interval": [
+     0.716,
+     0.724
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.103,
+    "interval": [
+     0.101,
+     0.104
+    ]
+   }
+  },
+  "-300": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "wave": {
+    "mean": 0.63,
+    "interval": [
+     0.626,
+     0.635
+    ]
+   },
+   "line and wave": {
+    "mean": 0.72,
+    "interval": [
+     0.715,
+     0.725
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.104,
+    "interval": [
+     0.103,
+     0.105
+    ]
+   }
+  },
+  "-350": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "wave": {
+    "mean": 0.648,
+    "interval": [
+     0.643,
+     0.652
+    ]
+   },
+   "line and wave": {
+    "mean": 0.616,
+    "interval": [
+     0.612,
+     0.62
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.107,
+    "interval": [
+     0.106,
+     0.107
+    ]
+   }
+  },
+  "-400": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "wave": {
+    "mean": 0.634,
+    "interval": [
+     0.63,
+     0.637
+    ]
+   },
+   "line and wave": {
+    "mean": 0.559,
+    "interval": [
+     0.554,
+     0.564
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.107,
+    "interval": [
+     0.106,
+     0.108
+    ]
+   }
+  },
+  "-450": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.001,
+    "interval": [
+     0.001,
+     0.001
+    ]
+   },
+   "wave": {
+    "mean": 0.486,
+    "interval": [
+     0.48,
+     0.492
+    ]
+   },
+   "line and wave": {
+    "mean": 0.562,
+    "interval": [
+     0.556,
+     0.567
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.107,
+    "interval": [
+     0.106,
+     0.108
+    ]
+   }
+  },
+  "-500": {
+   "no edit": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.079,
+    "interval": [
+     0.076,
+     0.081
+    ]
+   },
+   "wave": {
+    "mean": 0.404,
+    "interval": [
+     0.399,
+     0.41
+    ]
+   },
+   "line and wave": {
+    "mean": 0.602,
+    "interval": [
+     0.599,
+     0.606
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.105,
+    "interval": [
+     0.104,
+     0.105
+    ]
+   }
+  },
+  "-550": {
+   "no edit": {
+    "mean": 0.005,
+    "interval": [
+     0.003,
+     0.008
+    ]
+   },
+   "line": {
+    "mean": 0.69,
+    "interval": [
+     0.686,
+     0.693
+    ]
+   },
+   "wave": {
+    "mean": 0.005,
+    "interval": [
+     0.003,
+     0.008
+    ]
+   },
+   "line and wave": {
+    "mean": 0.69,
+    "interval": [
+     0.686,
+     0.693
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.104,
+    "interval": [
+     0.103,
+     0.105
+    ]
+   }
+  },
+  "-600": {
+   "no edit": {
+    "mean": 0.29,
+    "interval": [
+     0.279,
+     0.301
+    ]
+   },
+   "line": {
+    "mean": 0.179,
+    "interval": [
+     0.174,
+     0.184
+    ]
+   },
+   "wave": {
+    "mean": 0.313,
+    "interval": [
+     0.302,
+     0.324
+    ]
+   },
+   "line and wave": {
+    "mean": 0.738,
+    "interval": [
+     0.733,
+     0.742
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.09,
+    "interval": [
+     0.089,
+     0.091
+    ]
+   }
+  },
+  "-650": {
+   "no edit": {
+    "mean": 0.451,
+    "interval": [
+     0.439,
+     0.461
+    ]
+   },
+   "line": {
+    "mean": 0.002,
+    "interval": [
+     0.002,
+     0.002
+    ]
+   },
+   "wave": {
+    "mean": 0.571,
+    "interval": [
+     0.564,
+     0.578
+    ]
+   },
+   "line and wave": {
+    "mean": 0.653,
+    "interval": [
+     0.647,
+     0.659
+    ]
+   },
+   "spread evenly": {
+    "mean": 0.083,
+    "interval": [
+     0.082,
+     0.084
+    ]
+   }
+  }
+ },
+ "at one period": {
+  "words from 570 to 670, no edit": {
+   "mean": 0.408,
+   "interval": [
+    0.399,
+    0.418
+   ]
+  },
+  "words from 570 to 670, line": {
+   "mean": 0.601,
+   "interval": [
+    0.597,
+    0.606
+   ]
+  },
+  "line fitted on places 100 to 999": {
+   "mean": 0.687,
+   "interval": [
+    0.681,
+    0.693
+   ]
+  }
+ },
+ "head 0.7 looks back": {
+  "no edit": 1,
+  "real step": 442,
+  "line": 452
+ }
+}

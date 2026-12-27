@@ -24,6 +24,7 @@ LENGTH = 256  # tokens in a text, with the start token
 HERE = torch.arange(100, 251, 10)  # the 16 asking words of every text
 BACK = 4  # we try to point the heads at the word four places back
 FAR = -50  # a much larger lie about the asking word's own place
+VERY_FAR, LATE = -200, HERE >= 210  # an even larger one, for the words that stand late enough
 TOP = 5  # heads per model
 SEEN = 100  # we keep the attention on the asking word itself and on the 99 words before it
 CHOOSING = 4  # other texts, on which we choose the heads
@@ -33,6 +34,10 @@ CASES = TRUTH, PLACE, HIDDEN, CONTROL = (
     "lie B: nearest words hidden",
     "control: other words hidden",
 )
+
+EVERYWHERE, BEFORE_THE_HEAD, IN_THE_HEAD = "everywhere", "before the head", "in the head"
+# Under lie B, what the head sees in the previous place: a copy of the word so many places back
+COPIES = {f"lie B, previous word a copy of the one {back} back": back for back in (BACK, 2 * BACK)}
 
 Lies = Callable[[Callable[..., Tensor], int], Tensor]
 
@@ -62,14 +67,14 @@ def two_lies(ask: Callable[..., Tensor], back: int) -> Tensor:
 # Inside a block
 
 
-def turn(model: decoders.Decoder, x: Tensor, places: Tensor) -> Tensor:
+def turn(model: decoders.Decoder, x: Tensor, places: Tensor | None) -> Tensor:
     """Turn queries or keys, [text, head, word, 64], as SmolLM2 and Qwen2.5 do.
 
     The 64 coordinates form 32 pairs. Each pair turns by the word's place times its own speed, so a
     place is written as 32 waves. A query and a key then match by how far apart their places are.
     GPT-2 doesn't do this. It adds an embedding for the place before the first block.
     """
-    if model.name == "GPT-2":
+    if model.name == "GPT-2" or places is None:
         return x
     body: Any = model.model
     angles = places[:, None].float() * body.model.rotary_emb.inv_freq
@@ -145,41 +150,95 @@ class Reader:
         own: int = 0,
         others: int = 0,
         hide: Iterable[int] = (),
+        where: str = EVERYWHERE,
+        copy: int | None = None,
         placed: bool = True,
     ) -> Tensor:
         """One head's attention for the asking words, as [text, asking word, words back].
 
-        With `placed=False`, GPT-2's asking words get no position embedding.
+        `where` says which blocks hear `own`: all of them, only those before the head, or only the
+        head's own block. With `copy=4`, the head sees the word that stands 4 back in place of the
+        previous one, but in earlier blocks the asking word has met the original. With `placed=False`, GPT-2's
+        asking words get no position embedding.
         """
-        question = own, others, frozenset(int(one) for one in hide), placed
+        question = own, others, frozenset(int(one) for one in hide), where, copy, placed
         if question not in self.asked:
             self.asked[question] = self.answer(*question)
         return self.asked[question][head].clone()
 
     def answer(
-        self, own: int, others: int, hide: Iterable[int], placed: bool
+        self,
+        own: int,
+        others: int,
+        hide: Iterable[int],
+        where: str,
+        copy: int | None,
+        placed: bool,
     ) -> dict[tuple[int, int], Tensor]:
         """Run the asking words once, and read all our heads on the way."""
-        model, kept, places = self.model, self.others(others), HERE + own
-        back = HERE[:, None] - torch.arange(self.tokens.shape[1])
-        hidden = torch.isin(back, torch.tensor(list(hide), dtype=torch.long))
-        resid = start(model, self.tokens[:, HERE], places if placed else None)
+        before = HERE if where == IN_THE_HEAD else HERE + own
+        inside = HERE if where == BEFORE_THE_HEAD else HERE + own
+        copied: list[Tensor | None] = [None] * self.blocks
+        if copy:
+            words = self.walk(self.tokens[:, HERE - copy], HERE - 1, HERE - 1)
+            copied = [turn(self.model, keys, HERE - 1) for _, keys in words]
         found = {}
-        for index in range(self.blocks):
-            queries, own_keys, own_values = queries_keys_values(model, index, resid)
-            queries, own_keys = turn(model, queries, places), turn(model, own_keys, places)
-            keys, values = kept[index]
-            earlier = (queries @ keys.mT).masked_fill(back <= 0, -torch.inf)
-            itself = (queries * own_keys).sum(-1, keepdim=True)
-            scores = torch.cat([earlier, itself], dim=-1) / queries.shape[-1] ** 0.5
-            for block, head in self.heads:
-                if block == index:  # this head sees the hidden words again
-                    found[block, head] = by_distance(scores[:, head].softmax(-1))
-            scores[..., :-1] = scores[..., :-1].masked_fill(hidden, -torch.inf)
-            attention = scores.softmax(-1)
-            read = attention[..., :-1] @ values + attention[..., -1:] * own_values
-            resid = finish(model, index, resid, read)
+        steps = self.walk(
+            self.tokens[:, HERE], HERE, before if placed else None, others=others, hide=hide
+        )
+        for index, (queries, own_keys) in enumerate(steps):
+            chosen = [head for block, head in self.heads if block == index]
+            if not chosen:
+                continue
+            # The head sees the hidden words again.
+            scores = self.scores(index, queries, own_keys, HERE, inside, others)
+            if (keys := copied[index]) is not None:
+                asks = turn(self.model, queries, inside)
+                rows = torch.arange(len(HERE))
+                scores[:, :, rows, HERE - 1] = (asks * keys).sum(-1) / keys.shape[-1] ** 0.5
+            for head in chosen:
+                found[index, head] = by_distance(scores[:, head].softmax(-1))
         return found
+
+    def walk(
+        self,
+        words: Tensor,
+        here: Tensor,
+        told: Tensor | None,
+        others: int = 0,
+        hide: Iterable[int] = (),
+    ) -> Iterable[tuple[Tensor, Tensor]]:
+        """Run single words through the blocks. Yields each block's queries and keys, unturned.
+
+        The words stand at `here`, believe that they stand at `told`, and read the texts before them.
+        """
+        back = here[:, None] - torch.arange(self.tokens.shape[1])
+        hidden = torch.isin(back, torch.tensor(list(hide), dtype=torch.long))
+        resid = start(self.model, words, told)
+        for index in range(self.blocks):
+            queries, own_keys, own_values = queries_keys_values(self.model, index, resid)
+            yield queries, own_keys
+            scores = self.scores(index, queries, own_keys, here, told, others)
+            scores[..., :-1] = scores[..., :-1].masked_fill(hidden, -torch.inf)
+            attention, values = scores.softmax(-1), self.others(others)[index][1]
+            read = attention[..., :-1] @ values + attention[..., -1:] * own_values
+            resid = finish(self.model, index, resid, read)
+
+    def scores(
+        self,
+        index: int,
+        queries: Tensor,
+        own_keys: Tensor,
+        here: Tensor,
+        told: Tensor | None,
+        others: int,
+    ) -> Tensor:
+        """Every head's scores for the text's words and, in the last column, for the word itself."""
+        queries, own_keys = turn(self.model, queries, told), turn(self.model, own_keys, told)
+        later = torch.arange(self.tokens.shape[1]) >= here[:, None]
+        earlier = (queries @ self.others(others)[index][0].mT).masked_fill(later, -torch.inf)
+        itself = (queries * own_keys).sum(-1, keepdim=True)
+        return torch.cat([earlier, itself], dim=-1) / queries.shape[-1] ** 0.5
 
 
 def whole_texts(
@@ -253,20 +312,27 @@ def previous_word_heads(model: decoders.Decoder, count: int) -> list[tuple[int, 
 
 
 def more_lies(model: decoders.Decoder, ask: Callable[..., Tensor]) -> dict:
-    """A larger lie about the asking word's place. In GPT-2, also a lie to everybody, and no place.
+    """Runs that tell us where a lie works, and what the head looks for.
 
-    The other two models can't notice a lie to everybody, because no distance changes.
+    SmolLM2 and Qwen2.5 can't notice a lie to everybody, because no distance changes.
     """
 
-    def pair(seen: Tensor, target: int) -> dict:
+    def pair(seen: Tensor, target: int = BACK) -> dict:
         return {
             name: cell(seen[..., k].mean(1)) for name, k in (("previous", 1), ("target", target))
         }
 
     found = {"far lie": pair(ask(own=FAR), 1 - FAR)}
-    if model.name == "GPT-2":
-        found["everybody"] = pair(ask(own=1 - BACK, others=1 - BACK), BACK)
-        found["no place"] = pair(ask(placed=False), BACK)
+    if model.name != "GPT-2":
+        for where in (BEFORE_THE_HEAD, IN_THE_HEAD):
+            found[f"lie A, only {where}"] = pair(ask(own=1 - BACK, where=where))
+        return found
+    found["late words, the truth"] = pair(ask()[:, LATE])
+    found["late words, very far lie"] = pair(ask(own=VERY_FAR)[:, LATE])
+    found["everybody"] = pair(ask(own=1 - BACK, others=1 - BACK))
+    found["no place"] = pair(ask(placed=False))
+    for name, source in COPIES.items():
+        found[name] = pair(ask(hide=range(1, BACK), copy=source))
     return found
 
 
@@ -279,16 +345,14 @@ def ask_model(two_lies: Lies, model: decoders.Decoder, count: int, heads: int) -
     found = {}
     for kind, rows in tokens.items():
         reader, table = Reader(model, rows, chosen), {}
-        for number, head in enumerate(chosen):
+        for head in chosen:
             ask = partial(reader.ask, head)
             answer = torch.as_tensor(two_lies(ask, BACK)).double()
             row = {
                 case: {"previous": cell(one[0]), "target": cell(one[1])}
                 for case, one in zip(CASES, answer, strict=True)
             }
-            if number == 0:
-                row |= more_lies(model, ask)
-            table[f"{head[0]}.{head[1]}"] = row
+            table[f"{head[0]}.{head[1]}"] = row | more_lies(model, ask)
         found[kind] = table
     return found
 
@@ -324,6 +388,8 @@ def summary(result: dict) -> str:
     ]
     extra = {
         "far lie": f"its own place, {-FAR} earlier",
+        "late words, the truth": "the truth, words from 210 on",
+        "late words, very far lie": f"its own place, {-VERY_FAR} earlier, words from 210 on",
         "everybody": f"everybody told {BACK - 1} earlier",
         "no place": "no position embedding at all",
     }
@@ -333,24 +399,26 @@ def summary(result: dict) -> str:
             lines += [
                 "",
                 f"{name}, {kind}",
-                f"  {f'head {best}':<34}{'1 back':>19}{f'{BACK} back':>22}",
+                f"  {f'head {best}':<52}{'1 back':>19}{f'{BACK} back':>22}",
             ]
-            for case in (*CASES, *(one for one in extra if one in table[best])):
+            for case in table[best]:
                 row = table[best][case]
                 far = " (51 back)" if case == "far lie" else ""
                 lines.append(
-                    f"  {extra.get(case, case):<34}{show(row['previous']):>19}"
+                    f"  {extra.get(case, case):<52}{show(row['previous']):>19}"
                     f"{show(row['target']):>22}{far}"
                 )
             lines.append(
-                f"  {f'attention {BACK} back, best {len(table)} heads':<34}"
+                f"  {f'attention {BACK} back, best {len(table)} heads':<52}"
                 + "".join(f"{head:>7}" for head in table)
             )
-            for case in CASES:
+            for case in table[best]:
+                if case == "far lie":
+                    continue
                 values = "".join(f"{row[case]['target']['mean']:>7.2f}" for row in table.values())
-                lines.append(f"    {case:<32}{values}")
+                lines.append(f"    {extra.get(case, case):<50}{values}")
             values = "".join(f"{row[TRUTH]['previous']['mean']:>7.2f}" for row in table.values())
-            lines.append(f"  {'attention 1 back, the truth':<34}{values}")
+            lines.append(f"  {'attention 1 back, the truth':<52}{values}")
     return "\n".join(lines)
 
 
@@ -453,6 +521,7 @@ def check(function: Lies) -> None:
         assert not hidden & nearest, "The control should not hide any of the nearest words."
         assert len(hidden) == back - 1, "The control should hide as many words as lie B."
         assert min(hidden) > 0, "The control should hide words before the asking word."
+        assert max(hidden) <= int(HERE[0]), "Your control hides words that don't exist."
 
 
 BROKEN = """

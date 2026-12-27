@@ -202,23 +202,6 @@
    23.999
   ]
  },
- "reading strength": {
-  "weakest": {
-   "447": 0.179,
-   "481": 0.183,
-   "373": 0.214,
-   "756": 0.544
-  },
-  "random push, shorter by that factor": {
-   "distance": 6.115,
-   "damage": 1.004,
-   "interval": [
-    0.889,
-    1.122
-   ],
-   "same best word": 0.922
-  }
- },
  "length": {
   "447 doubled": {
    "distance": 34.144,

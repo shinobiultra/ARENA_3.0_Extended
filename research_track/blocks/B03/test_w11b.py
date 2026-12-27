@@ -94,6 +94,8 @@ def second_row_with_the_old_median(readers):
         (with_signed_gains, "A gain can be negative"),
         (with_readers(lambda gain, weights: (gain**2, weights)), "Not yet, first row"),
         (second_row_with_the_old_median, "Not yet, second row"),
+        (lambda readers: w11b.reading_strength(readers[:3]), "Not yet, first row"),
+        (with_readers(lambda gain, weights: (gain.clamp(-3, 3), weights)), "Not yet, first row"),
         (lambda readers: w11b.reading_strength(readers)[0], r"\[2, width\]"),
         (lambda readers: None, r"\[2, width\]"),
     ],
@@ -164,6 +166,25 @@ def test_a_push_goes_as_far_as_the_edit(model):
         assert_close((pushed - panel.words).norm(dim=-1), distance, atol=1e-3, rtol=1e-3)
 
 
+@torch.no_grad()
+def test_nothing_changes_if_there_is_nothing_to_erase(model):
+    """The two halves of an edit rebuild RMSNorm by hand. Check that on a coordinate that is 0."""
+    if model.name == "GPT-2":
+        pytest.skip("W11 does this for LayerNorm")
+    after = model.at_depth(w11b.LATE)
+    panel = w11b.Panel(model, w11b.passages(model, words=10)[:14], after)
+    giant = int(panel.shares.argmax())
+    full = w11b.one_change_at_a_time(panel, giant)
+    assert full["the others grow by"] > 0.1
+    assert min(full[part]["damage"] for part in ("coordinate lost", "others larger")) > 1
+    panel.words[..., giant] = 0
+    panel.before = w11b.texts.Baseline(panel.predict(panel.words))
+    empty = w11b.one_change_at_a_time(panel, giant)
+    assert empty["the others grow by"] == pytest.approx(0, abs=1e-6)
+    for part in ("coordinate lost", "others larger"):
+        assert empty[part]["damage"] == pytest.approx(0, abs=1e-2)
+
+
 def test_places_count_from_one():
     values = torch.tensor([3.0, 1.0, 2.0])
     assert [w11b.place(values, axis) for axis in range(3)] == [3, 1, 2]
@@ -179,6 +200,9 @@ def guide() -> str:
     return section.split("### Second exercise")[1].split("\n### ")[0]
 
 
+WAYS = "gains and weights", "gains alone", "weights alone"
+
+
 def shown(row):
     low, high = row["interval"]
     digits = 0 if row["damage"] > 200 else 1
@@ -187,16 +211,10 @@ def shown(row):
 
 def table_row(models, name, when, axis):
     """One line of the table: the strength, the damage from erasing and from a random push."""
-    model, edits = models[name], models[name]["edits"][when][axis]
-    strength = next(
-        one["strength"]
-        for one in [
-            *model["least read"],
-            *(one for some in model["largest"].values() for one in some),
-        ]
-        if str(one["axis"]) == axis
+    edits = models[name]["edits"][when][axis]
+    return (
+        f"| {edits['strength']:.2f} | {shown(edits['erased'])} | {shown(edits['pushed as far'])} |"
     )
-    return f"| {strength:.2f} | {shown(edits['erased'])} | {shown(edits['pushed as far'])} |"
 
 
 def test_guide_quotes_the_saved_results():
@@ -210,16 +228,13 @@ def test_guide_quotes_the_saved_results():
     assert sorted(size["place"] for size in late) == [1, 2, 3]
     assert small["axis"] == 17
     now, then = small["size"].values()
-    (biggest,) = (one for one in live["SmolLM2"]["largest"]["after 15"] if one["axis"] == 507)
     quotes = [
         f"447 and 481 with a strength of {first['strength']:.2f}, and 373 with {third['strength']:.2f}",
         f"The next one has {live['GPT-2']['next strength']:.2f}",
         f"with {shares[0]}% to {shares[-1]}% of the squared length each",
-        f"set them to 1, and 447 has {first['without gains']:.2f}",
         f"SmolLM2 reads 17 least ({small['strength']:.2f})",
         f"coordinate number {now['place']} by size",
         f"it's the largest, with {100 * then['share']:.0f}%",
-        f"but {biggest['place'] - 1} coordinates are read less",
         "GPT-2's 447, after 6 blocks " + table_row(models, "GPT-2", "after 6", "447"),
         "SmolLM2's 507, after 15 " + table_row(models, "SmolLM2", "after 15", "507"),
         "SmolLM2's 17, after 27 " + table_row(models, "SmolLM2", "after 27", "17"),
@@ -237,23 +252,26 @@ def test_guide_quotes_the_saved_results():
     printed = w11b.summary(live) + w11_models.summary(more)
     numbers = set(re.findall(r"(?<!Qwen)\d+\.\d+(?!\])", text)) - {"2.5"}
     assert not [number for number in numbers if number not in printed]
-    late = models["Qwen2.5"]["edits"]["after 22"]["490"]
-    push = more["pushes"]["Qwen2.5"]["damage"]
     plain = more["ordinary"]
-    grown = (1 - late["share"]) ** -0.5 - 1
-    assert 0.45 < grown < 0.55, "The guide says that the rest comes out about 50% larger."
+    parts = live["SmolLM2"]["edits"]["after 27"]["17"]["one change at a time"]
+    other = models["Qwen2.5"]["edits"]["after 22"]["490"]["one change at a time"]
+    rows = [*models.values(), *fresh.values()]
+    found = [sum(row["giants found"][way]["giants"] for row in rows) for way in WAYS]
+    assert len(rows) == 6
     quotes = [
-        f"490 holds {100 * late['share']:.0f}% of the squared length",
-        f"The {plain['coordinates']} others from the first exercise have strengths from",
-        f"from {plain['strengths'][0]:.2f} to {plain['strengths'][1]:.2f}, and that",
+        f"come out {w11b.percent(other['the others grow by'])} larger in the next layer",
+        f"That alone costs {other['others larger']['damage']:.0f}",
+        f"with the old lengths, costs {other['coordinate lost']['damage']:.1f}",
+        f"For 17, it's {parts['others larger']['damage']:.1f} against {parts['coordinate lost']['damage']:.1f}",
+        f"The gains alone put {found[1]} of these 18 among the three least-read",
+        f"both together find {found[0]}",
+        f"For the {plain['coordinates']} ordinary coordinates of the first exercise",
+        f"570 holds only {100 * models['Qwen2.5']['edits']['after 12']['570']['share']:.0f}%",
         f"(rank correlation {plain['rank correlation']:+.2f})",
         f"once in {min(row['coordinates'] for row in fresh.values()):,} tries or more",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    small = [
-        push[way][side]["0.05"]["damage"] for way in ("570", "random") for side in ("up", "down")
-    ]
-    assert max(small) < 2 * min(small), "A short push along 570 looks like any other."
+    assert found[1] == found[2], "The guide says that both halves find equally many."
     for name in ("GPT-2 Medium", "Qwen3 1.7B"):
         sizes = [list(one["size"].values())[-1]["place"] for one in fresh[name]["least read"]]
         assert sorted(sizes) == [1, 2, 3]

@@ -88,6 +88,11 @@ def variant(normal=True, mutual=True, once=True, bounded=True, absolute=False, s
     return answer
 
 
+def twice_in_a_long_list(read, bound):
+    pairs = w12.partners(read, bound)
+    return torch.cat([pairs, pairs]) if len(read) > 20 else pairs
+
+
 def forgets_the_diagonal(read, bound):
     """Every neuron is its own partner, and `neuron < partner` then drops them all."""
     unit = read / read.norm(dim=1, keepdim=True)
@@ -110,6 +115,8 @@ def forgets_the_diagonal(read, bound):
         (variant(absolute=True), "absolute values"),
         (forgets_the_diagonal, "blank the diagonal"),
         (lambda read, bound: w12.partners(read, 0.8), "as it is given"),
+        (lambda read, bound: w12.partners(read[:80], bound), "exact copy"),
+        (twice_in_a_long_list, "every pair once"),
         (lambda read, bound: w12.partners(read, bound).T[:, :1], "one row per pair"),
     ],
 )
@@ -218,6 +225,7 @@ def test_guide_quotes_the_saved_result():
     unrelated = deleted["GPT-2's own, unrelated neurons"]
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
     first, second = pair["writes"].values()
+    fires = result["firing"]["opposite, below -0.5"]
     one, half, every = w12.DELETIONS
 
     def damage(row, name):
@@ -253,6 +261,7 @@ def test_guide_quotes_the_saved_result():
         f"raises the score of *for* by {first['effect']:.1f}",
         f"lowers it by {-second['effect']:.1f}",
         f"({signed(result['write cosine by block']['1']['mean'])})",
+        f"{fires['never together']} of the {fires['pairs']} never fire on the same word",
         f"{damage(more, one)} for one of each pair against {damage(more, every)} for all",
     ]
     assert not [quote for quote in quotes if quote not in text]

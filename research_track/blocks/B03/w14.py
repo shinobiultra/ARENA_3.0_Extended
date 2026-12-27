@@ -1,11 +1,14 @@
 """W14: does a probe still work when one word of the sentence changes?
 
 A linear probe reads from the last word whether the subject is plural. We keep the probe and its
-cutoff and change the last word. Then we ask which word's state the verb depends on.
+cutoff and change the last word. Then we ask which word's state the verb depends on:
+
+    python -m research_track.blocks.B03.w14 --verbs
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from functools import cache
 
@@ -39,9 +42,7 @@ SETS = {
 PENALTY = 0.01
 VERB = "prefers the right verb"  # of are and is, whatever GPT-2's top next word may be
 SHOWN = ("cats", "horse", "maps")
-FACT, PROBE = "plural minus singular", "the probe's own direction"
-RANDOM, OTHER_WORD = "random", "towards another last word"
-RANDOM_DRAWS = 5
+RANDOM, RANDOM_DRAWS = "random", 5
 
 
 def read_elsewhere(
@@ -245,8 +246,10 @@ def from_the_first(read_elsewhere, sentences: list[Sentences], after: int) -> li
 def swap_states(frame: str) -> dict:
     """Give one word the state it has when the subject has the other number.
 
-    GPT-2 finishes the sentence from there. Returns the share of verbs that switch, for every word
-    and for every number of blocks in `SWAPS`. We also swap the noun together with the next word.
+    GPT-2 finishes the sentence from there. For every word and for every number of blocks in
+    `SWAPS`, we return the share of verbs that switch and how far the margin between are and is
+    moves: 0 for no move, 1 for the margin of the other sentence. We also swap the noun together
+    with the next word.
     """
     resid = core.embed(core.encode([frame.format(noun=noun) for noun in words()]))
     twin = torch.arange(len(resid)) ^ 1  # the row with the same noun in its other form
@@ -256,25 +259,43 @@ def swap_states(frame: str) -> dict:
             kept[index] = resid
         resid, keys_values = core.run_block(index, resid)
         seen.append(keys_values)
-    before = are_minus_is(resid[:, -1]) > 0
+    before = are_minus_is(resid[:, -1])
 
-    def switched(after: int, place: int, count: int = 1) -> float:
+    def swapped(after: int, place: int, count: int = 1) -> tuple[float, float]:
         """Swap `count` words from `place` on. The words before can't notice, so we skip them."""
         changed = kept[after][:, place:].clone()
         changed[:, :count] = kept[after][twin, place : place + count]
         for index in range(after, core.LAYERS):
             key, value = (part[:, :, :place] for part in seen[index])
             changed, _ = core.run_block(index, changed, (key, value))
-        return ((are_minus_is(changed[:, -1]) > 0) != before).double().mean().item()
+        return switched_and_moved(before, are_minus_is(changed[:, -1]))
 
     words_read = frame.replace("{noun}", "[noun]").split()
     noun = 1 + words_read.index("[noun]")  # place 0 holds the start token
-    places = range(1, len(words_read) + 1)
-    return {
-        "words": words_read,
-        "switched": {str(after): [switched(after, place) for place in places] for after in kept},
-        "noun and next word": {str(after): switched(after, noun, count=2) for after in kept},
+    alone = {
+        str(after): [swapped(after, place) for place in range(1, len(words_read) + 1)]
+        for after in kept
     }
+    both = {str(after): swapped(after, noun, count=2) for after in kept}
+    result: dict = {"words": words_read}
+    for number, name in enumerate(("switched", "margin")):
+        result[name] = {after: [pair[number] for pair in row] for after, row in alone.items()}
+        result[f"noun and next word, {name}"] = {
+            after: pair[number] for after, pair in both.items()
+        }
+    return result
+
+
+def switched_and_moved(before: Tensor, after: Tensor) -> tuple[float, float]:
+    """The share of verbs that switch, and how far the margin goes towards the other sentence's.
+
+    Row 0 is a singular subject and row 1 the same noun as a plural, and so on.
+    """
+    before, after = before.double(), after.double()
+    sign = torch.tensor([-1.0, 1.0], dtype=torch.float64).repeat(len(before) // 2)
+    whole_way = 2 * (before * sign).mean()
+    switched = ((after > 0) != (before > 0)).double().mean()
+    return switched.item(), (((before - after) * sign).mean() / whole_way).item()
 
 
 def push_towards(
@@ -290,59 +311,33 @@ def push_towards(
     return (pushed - before) * towards, (pushed > 0) != (before > 0)
 
 
-def pushes(sentences: list[Sentences]) -> list[dict]:
-    """Vary how a push's direction was found, how long it is and where it is added.
+def pushes(sentences: list[Sentences]) -> dict:
+    """Push the last word's state after six blocks, along three kinds of directions.
 
-    Two directions separate plurals from singulars: the difference between their averages, and the
-    ridge probe that we read with. Both come from the same nouns. Two other directions show what a
-    push does by itself. All get the length of the averages' difference after ten blocks, then
-    twice that length.
+    Two are the difference between the plural and the singular average, found after six blocks or
+    after ten. The third is random. All pushes are as long as the difference after ten blocks.
     """
     generator, training = torch.Generator().manual_seed(1), training_words()
-    found: dict[tuple, list[tuple[Tensor, Tensor]]] = {}
-    lengths: list[Tensor] = []
-    ranked: dict[tuple, list[float]] = {}
-    last = AFTER[-1]
-    for index, here in enumerate(sentences):
+    early, late = AFTER
+    found: dict[str, list[tuple[Tensor, Tensor]]] = {}
+    for here in sentences:
         facts = {after: mean_difference(*here.states(after, training)) for after in AFTER}
-        probes = {after: linear_probe(*here.states(after, training)) for after in AFTER}
-        for after in AFTER:
-            for name, direction in ((FACT, facts[after]), (PROBE, probes[after])):
-                states, plural = here.states(after, here.new)
-                inputs = (direction, states, plural, states, plural)
-                ranked.setdefault((name, after), []).append(float(read_elsewhere(*inputs)[2]))
-        lengths.append(facts[last].norm())
-        there = sentences[(index + 1) % len(sentences)].states(last, training)[0]
-        other_word = there.mean(0) - here.states(last, training)[0].mean(0)
         noise = torch.randn(RANDOM_DRAWS, core.WIDTH, dtype=torch.float64, generator=generator)
-        ways = {(FACT, after): [facts[after]] for after in AFTER}
-        ways |= {(PROBE, after): [probes[after]] for after in AFTER}
-        ways |= {(OTHER_WORD, last): [other_word], (RANDOM, last): list(noise)}
-        for (name, after), directions in ways.items():
-            for times in (1, 2):
-                for added in AFTER:
-                    tried = [
-                        push_towards(here, one, times * lengths[-1], added) for one in directions
-                    ]
-                    moves, switches = (torch.cat(parts) for parts in zip(*tried, strict=True))
-                    row = moves, switches
-                    found.setdefault((name, after, times, added), []).append(row)
-    names = ("direction", "found after", "times", "added after")
-    rows = []
-    for key, sentence_rows in found.items():
+        ways = {f"found after {after} blocks": [facts[after]] for after in AFTER}
+        for name, directions in (ways | {RANDOM: list(noise)}).items():
+            tried = [push_towards(here, one, facts[late].norm(), early) for one in directions]
+            moves, switches = (torch.cat(parts) for parts in zip(*tried, strict=True))
+            found.setdefault(name, []).append((moves, switches))
+    rows = {}
+    for name, sentence_rows in found.items():
         moved = torch.stack([margin.mean() for margin, _ in sentence_rows])
         switched = torch.cat([one for _, one in sentence_rows])
-        rows.append(
-            dict(zip(names, key, strict=True))
-            | {
-                "length": key[2] * torch.stack(lengths).mean().item(),
-                "AUC": sum(ranked[key[:2]]) / len(sentences) if key[:2] in ranked else None,
-                "margin moves": moved.mean().item(),
-                "interval": core.interval(moved),
-                "switched": int(switched.sum()),
-                "of": len(switched),
-            }
-        )
+        rows[name] = {
+            "margin moves": moved.mean().item(),
+            "interval": core.interval(moved),
+            "switched": int(switched.sum()),
+            "of": len(switched),
+        }
     return rows
 
 
@@ -403,15 +398,14 @@ def experiment(
         [Tensor, Tensor, Tensor, Tensor, Tensor], tuple[Tensor, Tensor, Tensor]
     ] = read_elsewhere,
 ) -> dict:
-    """Read number in new sentences, then look for the word whose state decides the verb."""
+    """Fit a probe for the subject's number in one sentence, and read with it in others."""
     training = training_words()
     sets = {}
     for name, (frame, fillers) in SETS.items():
         start = shared_start(frame)
         sets[name] = [Sentences(frame, word, start) for word in fillers.split()]
-    main, second = sets["last word"], sets["last word, other sentence"]
-    first = AFTER[0]
-    result = {
+    main, first = sets["last word"], AFTER[0]
+    return {
         "training words": int(training.sum()),
         "new words": int((~training).sum()),
         VERB: {
@@ -426,22 +420,31 @@ def experiment(
             for name, many in sets.items()
         },
         "other splits": other_splits(read_elsewhere, main, first),
-        "swaps": [
-            swap_states(SETS[name][0].replace("{word}", many[0].word))
-            for name, many in (("last word", main), ("last word, other sentence", second))
-        ],
-        "margin between are and is": torch.cat([s.verb[s.new].abs() for s in main]).mean().item(),
-        "pushes": pushes(main),
         "examples": examples(main, first),
     }
-    return result
+
+
+@torch.no_grad()
+def verbs() -> dict:
+    """Look for the word whose state decides the verb: swap single states, then push the last one."""
+    frame, fillers = SETS["last word"]
+    start = shared_start(frame)
+    main = [Sentences(frame, word, start) for word in fillers.split()]
+    swapped = (SETS[name] for name in ("last word", "last word, other sentence"))
+    return {
+        "verbs": len(words()),
+        "swaps": [swap_states(text.replace("{word}", last.split()[0])) for text, last in swapped],
+        "margin between are and is": torch.cat([s.verb[s.new].abs() for s in main]).mean().item(),
+        "pushes": pushes(main),
+        "one push": push_verbs(length=30),
+    }
 
 
 # The report
 
 
 def percent(value: float) -> str:
-    return f"{100 * value:.0f}%"
+    return f"{100 * value:.0f}%".replace("-0%", "0%")
 
 
 def on_seven(row: dict) -> float:
@@ -468,86 +471,81 @@ def summary(result: dict) -> str:
             f"{row['word']:<12}{percent(row['frozen']):>13}{percent(row['recentred']):>11}"
             f"{row['AUC']:>7.2f}{percent(row[VERB]):>26}"
         )
-    lines += [
-        "",
-        "fitted in one sentence of a set, read in the seven others, averaged over all pairs",
-        f"{'what changes':<27}{'blocks':<8}{'same':>5}{'frozen':>8}{'recentred':>20}{'AUC':>7}"
-        + f"{'lowest':>8}   one pair, frozen",
-    ]
-    for name, by_depth in result["transfer"].items():
-        for depth, row in by_depth.items():
-            pair = row["one pair"]
-            lines.append(
-                f"{name:<27}{depth:<8}{percent(row['same sentence']):>5}"
-                f"{percent(row['frozen']):>8} {spread(row['interval']):<9}"
-                f"{percent(row['recentred']):>10}{row['AUC']:>7.3f}{row['lowest AUC']:>8.2f}"
-                f"   {pair['from']} to {pair['to']} {percent(pair['frozen'])}"
-            )
-    lines += ["", "each word read by one-sentence probes / by one probe fitted on the other seven"]
-    for name, by_depth in result["transfer"].items():
-        for depth, row in by_depth.items():
-            cells = "  ".join(
-                f"{word} {100 * read['fitted on one']:.0f}/{100 * read['fitted on seven']:.0f}"
-                for word, read in row["read in"].items()
-            )
-            lines.append(f"{name:<27}{depth:<4}{percent(on_seven(row)):>5}   {cells}")
-    right = [value for values in result[VERB].values() for value in values]
-    splits = result["other splits"]
+    early, late = (result["transfer"]["last word"][str(depth)] for depth in AFTER)
     first, second = (row["word"] for row in result["from the first"][:2])
+    splits = result["other splits"]
     pair, mean = (spread([min(values), max(values)]) for values in splits.values())
+    right = [value for values in result[VERB].values() for value in values]
     lines += [
         "",
-        f"are or is: GPT-2 prefers the right one for {percent(min(right))} of the words",
-        f"  in the worst of the {len(right)} sentences",
-        f"five other splits of the nouns, frozen cutoff, after {after} blocks:",
-        f"  average over all pairs {mean}, {first} to {second} {pair}",
-        "",
-        "verbs that switch when one word gets its state from the sentence with the other number",
-    ]
-    for grid in result["swaps"]:
-        lines.append(f"{'blocks run':<12}" + "".join(f"{word:>8}" for word in grid["words"]))
-        for depth, row in grid["switched"].items():
-            lines.append(f"{depth:<12}" + "".join(f"{percent(value):>8}" for value in row))
-        both = "  ".join(f"{d}: {percent(v)}" for d, v in grid["noun and next word"].items())
-        lines.append(f"[noun] and {grid['words'][2]} together, by blocks run   {both}")
-    lines += [
-        "",
-        "push the last word's state towards the other number: how far does the margin between are and",
+        f"fitted in each of the eight sentences and read in every other one ({early['pairs']} pairs):",
         (
-            f"is move that way (it is {result['margin between are and is']:.1f} to begin with), "
-            "and how many verbs switch?"
+            f"  frozen cutoff {percent(early['frozen'])} {spread(early['interval'])}, recentred "
+            f"{percent(early['recentred'])}, lowest AUC {early['lowest AUC']:.2f}"
         ),
-        f"{'direction':<27}{'found after':<13}{'AUC':<7}{'length':<8}"
-        + "".join(f"{f'added after {after}':>28}" for after in AFTER),
+        f"  frozen cutoff with five other splits of the nouns: {mean}, {first} to {second} {pair}",
+        (
+            f"  fitted on seven sentences, read in the eighth: {percent(on_seven(early))} "
+            f"({percent(on_seven(late))} after {AFTER[1]} blocks)"
+        ),
+        (
+            f"are or is: GPT-2 prefers the right one for {percent(min(right))} of the words in the worst "
+            f"of {len(right)} sentences"
+        ),
     ]
-    rows = result["pushes"]
-    for early, late in zip(rows[::2], rows[1::2], strict=True):
-        cells = "".join(
-            f"{row['margin moves']:>+15.2f}, {row['switched']:>4} of {row['of']:<4}"
-            for row in (early, late)
-        )
-        ranking = "" if early["AUC"] is None else f"{early['AUC']:.3f}"
-        found_after = early["found after"] if ranking else ""
-        lines.append(
-            f"{early['direction']:<27}{found_after:<13}{ranking:<7}{early['length']:<8.1f}{cells}"
-        )
     lines += ["", f"{'GPT-2 reads':<30}{'probe says':<12}{'are or is':<11}its own next word"]
     for row in result["examples"]:
         lines.append(f"{row['text']:<30}{row['probe']:<12}{row['verb']:<11}{row['next word']}")
     return "\n".join(lines)
 
 
+def verbs_summary(result: dict) -> str:
+    """Every number that the guide quotes after the second prediction."""
+    lines = ["when one word gets its state from the sentence with the other number,"]
+    for name, title in (
+        ("margin", "how far does the margin between are and is move towards that sentence's?"),
+        ("switched", f"how many of the {result['verbs']} verbs switch?"),
+    ):
+        lines += ["", title]
+
+        def cell(share: float, name: str = name) -> str:
+            return percent(share) if name == "margin" else str(round(share * result["verbs"]))
+
+        for grid in result["swaps"]:
+            both = f"[noun] and {grid['words'][2]}"
+            lines.append(
+                f"{'blocks run':<12}"
+                + "".join(f"{word:>8}" for word in grid["words"])
+                + f"{both:>18}"
+            )
+            for depth, row in grid[name].items():
+                lines.append(
+                    f"{depth:<12}"
+                    + "".join(f"{cell(value):>8}" for value in row)
+                    + f"{cell(grid[f'noun and next word, {name}'][depth]):>18}"
+                )
+    lines += [
+        "",
+        f"push the last word's state after {AFTER[0]} blocks towards the other number, always equally far",
+        f"{'direction':<24}{'margin moves':>20}   verbs that switch",
+    ]
+    for name, row in result["pushes"].items():
+        low, high = row["interval"]
+        moves = f"{row['margin moves']:+.1f} [{low:.1f}, {high:.1f}]"
+        lines.append(f"{name:<24}{moves:>20}   {row['switched']} of {row['of']}")
+    lines += [
+        f"(the margin is {result['margin between are and is']:.1f} to begin with)",
+        "",
+        "push_verbs(length=30, found_after=6, added_after=6), on “The … near the old river”:",
+        f"  {result['one push']}",
+    ]
+    return "\n".join(lines)
+
+
 def draw(result: dict) -> Figure:
-    """Above: the scores of new nouns against one fixed cutoff. Below: which word the verb needs."""
-    figure = plt.figure(figsize=(8.8, 7.6), layout="constrained")
-    grid = figure.add_gridspec(2, 1, height_ratios=(4.5, 3.1), hspace=0.05)
-    draw_scores(figure.add_subfigure(grid[0]), result["from the first"])
-    draw_swaps(figure.add_subfigure(grid[1]), result["swaps"])
-    return figure
-
-
-def draw_scores(figure, rows: list[dict]) -> None:
-    """One row per last word."""
+    """The scores of new nouns against one fixed cutoff, with a row per last word."""
+    rows = result["from the first"]
+    figure = plt.figure(figsize=(8.8, 4.6), layout="constrained")
     axis, table = figure.subplots(1, 2, width_ratios=(2, 1.15), sharey=True)
     generator = torch.Generator().manual_seed(0)
     for y, row in enumerate(rows):
@@ -578,27 +576,43 @@ def draw_scores(figure, rows: list[dict]) -> None:
         for y, row in enumerate(rows):
             text = f"{row[name]:.2f}" if name == "AUC" else percent(row[name])
             table.text(x, y, text, ha="center", va="center", color=core.INK)
-    core.titled(figure, "One probe and one cutoff, with eight different last words")
+    return core.titled(figure, "One probe and one cutoff, with eight different last words")
 
 
-def draw_swaps(figure, grids: list[dict]) -> None:
-    """One heatmap per sentence: a column per word, a row per number of blocks."""
-    axes = figure.subplots(1, len(grids), width_ratios=[len(grid["words"]) for grid in grids])
-    shades = LinearSegmentedColormap.from_list("switched", ["#f3f5f8", core.BLUE])
-    for axis, grid in zip(axes, grids, strict=True):
-        shares = torch.tensor(list(grid["switched"].values()))
-        axis.imshow(shares.tolist(), cmap=shades, vmin=0, vmax=1, aspect="auto")
-        for y, x in torch.cartesian_prod(*map(torch.arange, shares.shape)).tolist():
-            share = shares[y, x].item()
-            color = "white" if share > 0.55 else core.INK if share >= 0.005 else core.MUTED
-            axis.text(x, y, percent(share), ha="center", va="center", fontsize=9, color=color)
-        axis.set_xticks(range(len(grid["words"])), grid["words"])
-        axis.set_yticks(range(len(shares)), list(grid["switched"]))
-        axis.tick_params(length=0, colors=core.INK, labelsize=10, top=False, labeltop=True)
-        axis.tick_params(labelbottom=False)
-        axis.spines[:].set_visible(False)
-    axes[0].set_ylabel("Blocks run before the swap", color=core.MUTED)
-    core.titled(figure, "Verbs that switch when one word gets its state from the other number")
+def draw_verbs(result: dict) -> Figure:
+    """Two heatmaps per sentence, with a column per word and a row per number of blocks."""
+    grids, shades = (
+        result["swaps"],
+        LinearSegmentedColormap.from_list("moved", ["#f3f5f8", core.BLUE]),
+    )
+    figure, axes = plt.subplots(
+        2,
+        len(grids),
+        figsize=(8.8, 5.6),
+        width_ratios=[len(grid["words"]) for grid in grids],
+        layout="constrained",
+    )
+    titles = {
+        "margin": "How far the margin between “are” and “is” moves",
+        "switched": f"Verbs that switch, of {result['verbs']}",
+    }
+    for row, (name, title) in zip(axes, titles.items(), strict=True):
+        for axis, grid in zip(row, grids, strict=True):
+            shares = torch.tensor(list(grid[name].values()), dtype=torch.float64)
+            axis.imshow(shares.tolist(), cmap=shades, vmin=0, vmax=1, aspect="auto")
+            for y, x in torch.cartesian_prod(*map(torch.arange, shares.shape)).tolist():
+                share = shares[y, x].item()
+                color = "white" if share > 0.55 else core.INK if share >= 0.005 else core.MUTED
+                shown = percent(share) if name == "margin" else str(round(share * result["verbs"]))
+                axis.text(x, y, shown, ha="center", va="center", fontsize=9, color=color)
+            axis.set_xticks(range(len(grid["words"])), grid["words"])
+            axis.set_yticks(range(len(shares)), list(grid[name]))
+            axis.tick_params(length=0, colors=core.INK, labelsize=10, top=False, labeltop=True)
+            axis.tick_params(labelbottom=False)
+            axis.spines[:].set_visible(False)
+        row[0].set_ylabel("Blocks run before the swap", color=core.MUTED)
+        row[0].set_title(title, loc="left", color=core.INK, fontsize=11)
+    return core.titled(figure, "One word gets its state from the sentence with the other number")
 
 
 # The check
@@ -677,4 +691,8 @@ BROKEN_RUN = "w14.experiment(read_elsewhere=broken_read_elsewhere)"
 
 
 if __name__ == "__main__":
-    core.command("W14", experiment, summary, draw)
+    if "--verbs" in sys.argv:
+        sys.argv.remove("--verbs")
+        core.command("W14_verbs", verbs, verbs_summary, draw_verbs)
+    else:
+        core.command("W14", experiment, summary, draw)

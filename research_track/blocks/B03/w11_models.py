@@ -78,17 +78,20 @@ def fresh_model(name: str) -> dict:
     states = model(tokens, output_hidden_states=True).hidden_states
     blocks = len(states) - 1
     half, late = (round(share * blocks) for share in (w11b.HALF, w11b.LATE))
-    strength = w11b.reading_strength(fresh_readers(name, model, half)).float()
+    readers = fresh_readers(name, model, half)
     aside = w11b.texts.MEASURED
     return from_weights(
-        strength,
+        readers,
         {f"after {k}": w11.shares(states[k][aside:, 1:]) for k in (half, late)},
         half,
         blocks,
     )
 
 
-def from_weights(strength: Tensor, shares: dict[str, Tensor], half: int, blocks: int) -> dict:
+def from_weights(
+    readers: list[w11b.Reader], shares: dict[str, Tensor], half: int, blocks: int
+) -> dict:
+    strength, late = w11b.reading_strength(readers).float(), list(shares.values())[-1]
     return {
         "blocks": blocks,
         "coordinates": strength.shape[1],
@@ -96,6 +99,7 @@ def from_weights(strength: Tensor, shares: dict[str, Tensor], half: int, blocks:
         "least read": w11b.least_read(strength, shares),
         "next strength": strength[0].sort().values[w11b.SHOWN].item(),
         "largest": {when: w11b.largest(strength, share) for when, share in shares.items()},
+        "giants found": w11b.giants_found(strength, w11b.gains_alone(readers), late),
     }
 
 
@@ -205,6 +209,13 @@ def summary(result: dict) -> str:
         lines += [*w11b.weights_table(name, row), *w11b.edits_table(row), ""]
     for name, row in result["fresh"].items():
         lines += [*w11b.weights_table(name, row), ""]
+    rows = [*result["models"].values(), *result["fresh"].values()]
+    lines.append(f"of the {w11b.SHOWN * len(rows)} giants in {len(rows)} models, we find")
+    lines += [
+        f"  {sum(row['giants found'][way]['giants'] for row in rows):>2} by {way}"
+        for way in rows[0]["giants found"]
+    ]
+    lines.append("")
     for name, row in result["pushes"].items():
         lines += [
             f"{name}: damage from a push, by its share of a typical length ({row['typical length']:.0f})",

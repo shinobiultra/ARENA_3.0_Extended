@@ -2,6 +2,7 @@
 
 import inspect
 import re
+from itertools import count
 from textwrap import dedent
 from types import SimpleNamespace
 
@@ -108,6 +109,22 @@ def two_shuffles(labels, tokens, nouns, guess, generator):
     )
 
 
+COUNTER = count()
+
+
+def without_the_generator(labels, tokens, nouns, guess, generator):
+    own = torch.Generator().manual_seed(next(COUNTER))
+    return w13b.against_shuffled(labels, tokens, nouns, guess, own)
+
+
+def ten_nouns_only(labels, tokens, nouns, generator):
+    names, member = nouns.unique(return_inverse=True)
+    of_noun = torch.empty(len(names), dtype=labels.dtype)
+    of_noun[member] = labels
+    of_noun[:10] = of_noun[:10][torch.randperm(10, generator=generator)]
+    return of_noun[member]
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -116,6 +133,8 @@ def two_shuffles(labels, tokens, nouns, guess, generator):
         (shuffled_by(new_ones), "more common than before"),
         (shuffled_by(its_own_seed), "Draw the shuffle from `generator`"),
         (shuffled_by(lambda labels, *_: labels), "twice about shuffled ones"),
+        (without_the_generator, "same seed should give the same shuffle"),
+        (shuffled_by(ten_nouns_only), "of the nouns keep their label"),
         (scored_against_the_real_ones, "the labels that this probe was trained on"),
         (two_shuffles, "four times"),
         (lambda *args: w13b.against_shuffled(*args).flip(0), "real labels first"),
@@ -159,6 +178,18 @@ def test_the_kept_probe_is_the_probe_of_w13():
         wanted = w13.outside_scores(states, aims, groups, w13.fit).argmax(-1)
         assert torch.equal(prober.guess(labels, groups), wanted)
     assert len(prober.kept) == 1, "The slow part should run once for each way to hold out."
+
+
+def test_the_lookup_needs_the_other_form():
+    """It knows a label if the noun's other form is in the training rows, and never otherwise."""
+    tokens = torch.arange(200).repeat_interleave(2)
+    nouns, labels = tokens // 2, (tokens // 2) % 5 % 3  # label 2 is on a fifth of the nouns
+    lookup = w13b.Lookup(nouns)
+    fold = w13b.deal(tokens, 0)
+    other = fold[(tokens ^ 1) * 2]  # the fold of the noun's other form
+    found = lookup.guess(labels, tokens) == labels
+    assert found[other != fold].all() and (other != fold).double().mean() > 0.8
+    assert len(set(lookup.guess(labels, nouns).tolist())) <= 2, "Only a common label is left."
 
 
 @torch.no_grad()
@@ -208,6 +239,10 @@ def test_guide_quotes_the_saved_results():
         cells = [shown(models[name]["article"][kind][split]) for split in w13b.SPLITS]
         return f"| {name}, {kind} | " + " | ".join(cells) + " |"
 
+    def looked_up(kind):
+        cells = [shown(gpt2["article, looked up"][kind][split]) for split in w13b.SPLITS]
+        return f"| No model, looked up, {kind} | " + " | ".join(cells) + " |"
+
     doors = next(one for one in gpt2["examples"] if one["word"] == "doors")
     assert (doors["new token"], doors["new noun"]) == ("die", "das")
     quotes = [
@@ -215,6 +250,10 @@ def test_guide_quotes_the_saved_results():
         f"it's right {w13b.percent(articles['real']['new token']['rate'])} of the time",
         f"the most common article gets {w13b.percent(articles['most common'])}",
         *(table(name, kind) for name in models for kind in ("real", "shuffled")),
+        *(looked_up(kind) for kind in ("real", "shuffled")),
+        "({}, {} and {} in the three models)".format(
+            *(one["article"]["nouns"] for one in models.values())
+        ),
         shown(gpt2["new German word"]),
         f"gets {w13b.percent(living['real']['new noun']['rate'])} on new nouns",
         w13b.percent(living["shuffled"]["new noun"]["rate"]),

@@ -103,6 +103,8 @@ def changes_its_input(direction, cutoff, home, away, other, new, new_plural):
         (wrong(1, lambda c, h, t, o, s, p: c + (h - t).mean()), "wrong way"),
         (wrong(1, lambda c, h, t, o, s, p: (t - h).mean()), "forgets where the cutoff was"),
         (wrong(1, lambda c, h, t, o, s, p: w14b.halfway(s, p)), "new words' labels"),
+        (wrong(1, lambda c, h, t, o, s, p: c + (t - h)[0]), "all k words"),
+        (wrong(1, lambda c, h, t, o, s, p: c + (t - h).sum() / (len(h) + 1)), "Row 1"),
         (wrong(2, lambda c, h, t, o, s, p: c + (t - h).mean()), "third sentence"),
         (wrong(2, lambda c, h, t, o, s, p: o.mean()), "not the third average"),
         (wrong(2, lambda c, h, t, o, s, p: c + (t - o).mean()), "starts from home"),
@@ -128,13 +130,19 @@ def test_the_words_are_dealt_fairly():
     for deal in range(w14b.DEALS):
         training = w14.training_words(deal)
         assert (training[::2] == training[1::2]).all(), "Both forms of a noun stay together."
-        for name, sets in w14b.choices(training).items():
-            read = torch.cat(sets)
-            assert training[read].all(), "We never read a word that is scored later."
+        choices = w14b.choices(training)
+        for name, sets in choices.items():
+            read, at_home = (torch.cat(words) for words in zip(*sets, strict=True))
+            fitted_on = training[torch.cat([read, at_home])]
+            assert not fitted_on.any() if name == w14b.UNSEEN else fitted_on.all()
             plurals = w14b.PLURAL[read].double().mean().item()
-            assert plurals == {"singular": 0, "plural": 1}.get(name.split()[1], 0.5) or (
-                name == w14b.BOTH and plurals == 0.5
-            )
+            assert plurals == 0, "All words that we read in the new sentence are singular."
+            if name in (w14b.ANOTHER, w14b.A_PLURAL):
+                assert (read // 2 != at_home // 2).all(), "These are different nouns."
+                assert (w14b.PLURAL[at_home] == (name == w14b.A_PLURAL)).all()
+                assert torch.equal(read, torch.cat([one for one, _ in choices[w14b.ONE]]))
+            else:
+                assert torch.equal(read, at_home)
     for home in range(8):
         for away in set(range(8)) - {home}:
             assert w14b.third(home, away, 8) not in {home, away}
@@ -168,7 +176,8 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W14b"), guide()
     printed = w14b.summary(result)
-    numbers = set(re.findall(r"\d+(?=%)", re.sub(r"\|.*\|", "", text)))
+    here = text.split("**One limit.**")[0]  # the limit comes from the longer run, tested below
+    numbers = set(re.findall(r"\d+(?=%)", re.sub(r"\|.*\|", "", here)))
     assert numbers
     assert not [number for number in numbers if f"{number}%" not in printed]
     first = result["GPT-2"]["example"]
@@ -177,14 +186,22 @@ def test_guide_quotes_the_saved_result():
     assert all(f"*{sentence}*" in text for sentence in first["sentences"])
     slid = result["SmolLM2"]["scores move by"]
     moves = [f"{slid[number]:.1f}".replace("-", "\N{MINUS SIGN}") for number in slid]
-    assert "singular scores move by {} on average and plural scores by {}".format(*moves) in text
-    even = [result[name]["read"][w14b.BOTH] for name in w14b.MODELS]
-    for rules in even:
-        assert rules[w14b.AVERAGE]["right"] == pytest.approx(
-            rules[w14b.REPAIRED]["right"], abs=5e-3
+    assert "Singular scores move by {} on average and plural scores by {}".format(*moves) in text
+    one = result["SmolLM2"]["read"][w14b.ONE][w14b.REPAIRED]
+    shares = [w14.percent(one[number]) for number in ("singular", "plural")]
+    assert "gets {} of the singulars there, but only {} of the plurals".format(*shares) in text
+    best = result["GPT-2"]["read"][w14b.ONE][w14b.REPAIRED]["right"]
+    assert f"one singular word repairs {w14.percent(best)} of the new words" in text
+    unseen = []
+    for found in result.values():
+        same, another, new = (
+            found["read"][read][w14b.REPAIRED]["right"]
+            for read in (w14b.ONE, w14b.ANOTHER, w14b.UNSEEN)
         )
-    both = [w14.percent(rules[w14b.AVERAGE]["right"]) for rules in even]
-    assert f"both get {both[0]} in GPT-2 and {both[1]} in SmolLM2" in text
+        assert another == pytest.approx(same, abs=5e-3), "The guide says it does just as well."
+        assert new == pytest.approx(same, abs=1e-2), "The guide says it works as well."
+        unseen.append(w14.percent(new))
+    assert "One that it never saw works as well: {} and {}".format(*unseen) in text
 
 
 def saved_models() -> dict:
@@ -218,17 +235,16 @@ def test_guide_quotes_the_three_models():
 
     quotes = [
         line("The old cutoff", lambda repair: ranged(repair[w14b.FROZEN])),
-        line("Average of 30 singular words", read(w14b.MANY, w14b.AVERAGE)),
         line("Repaired with 1 singular word", read(w14b.ONE, w14b.REPAIRED)),
-        line("Repaired with 30 singular words", read(w14b.MANY, w14b.REPAIRED)),
-        line("1 singular word, read in a third sentence", read(w14b.ONE, w14b.CONTROL)),
+        line("Another singular word at home", read(w14b.ANOTHER, w14b.REPAIRED)),
+        line("A plural word at home", read(w14b.A_PLURAL, w14b.REPAIRED)),
         line("Placed with labels", lambda repair: ranged(repair[w14b.LABELLED])),
     ]
     assert not [quote for quote in quotes if quote not in text]
 
 
 def test_guide_quotes_the_swaps_in_the_other_models():
-    """W14's first answer says in two sentences what the swaps do there."""
+    """W14's second answer says in one sentence what the swaps do there."""
     models = saved_models()
     start = README.index("## W14")
     first = " ".join(README[start : README.index("### Second exercise", start)].split())
@@ -245,19 +261,16 @@ def test_guide_quotes_the_swaps_in_the_other_models():
         for name, found in models.items()
         if name != "GPT-2"
     }
-    small, large = half.values()
     assert [grids[0]["[noun]"] for grids in half.values()] == [120, 120]
-    assert "the noun alone still switches all 120 *near* verbs after half of the blocks" in first
-    assert f"and {small[1]['[noun]']} and {large[1]['[noun]']} of the *that* verbs" in first
+    assert "the noun alone still switches all 120 verbs after half of the blocks" in first
     assert all(grid["both"] == 120 for grids in half.values() for grid in grids)
-    next_word = [grids[0]["near"] for grids in half.values()]
-    next_word += [grids[1]["that"] for grids in half.values()]
-    assert f"The next word alone never switches more than {max(next_word)} there" in first
-    late = models["SmolLM2"]["read after"]["25 of 30"]["lowest AUC"]
-    assert (
-        f"After 25 of SmolLM2's 30, one pair of sentences loses the ranking itself (AUC {late:.2f})"
-        in guide()
+    pair = models["SmolLM2"]["read after"]["25 of 30"]["hardest pair"]
+    quotes = (
+        f"From *{pair['from']}* to *{pair['to']}*",
+        f"the AUC is between {min(pair['AUC']):.2f} and {max(pair['AUC']):.2f}",
+        f"even the best cutoff gets only {w14.percent(min(pair['best cutoff']))}",
     )
+    assert not [quote for quote in quotes if quote not in guide()]
     assert w14_models.summary(models)
 
 

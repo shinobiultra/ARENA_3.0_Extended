@@ -93,6 +93,10 @@ def new_embeddings(embeddings, here, shift, period):
     return tuple(embeddings[here] + part for part in right(embeddings, here, shift, period))
 
 
+def forgets_a_word(embeddings, here, shift, period):
+    return tuple(part[:4] for part in right(embeddings, here, shift, period))
+
+
 def changes_its_input(embeddings, here, shift, period):
     answer = right(embeddings, here, shift, period)
     embeddings -= embeddings.mean(0)
@@ -111,6 +115,7 @@ def changes_its_input(embeddings, here, shift, period):
         (fitted(line=(1, 2, 3), wave=(1, 2, 3)), "constant column"),
         (fitted(turn=1.0), "2 pi"),
         (fitted(kept=(2,)), "cosine and a sine"),
+        (forgets_a_word, "one row per word"),
         (fixed_shift, "line part"),
         (new_embeddings, "line part"),
         (changes_its_input, "changed `embeddings`"),
@@ -181,16 +186,20 @@ def test_controls_have_the_length_that_their_name_says(model):
     with torch.no_grad():
         found = w15.steps(w15.line_and_wave, w15.HERE, w15.SHIFTS[0], 550.0)
     lengths = {name: step.norm(dim=1) for name, step in found.items()}
-    for name, like in (
-        ("wave, as short as what it leaves", w15.REST),
-        ("wave, as short as the line", "line"),
-        ("random, as long as the wave", "wave"),
-        ("wave, a quarter turn ahead", "wave"),
-        ("wave, turned around", "wave"),
-    ):
-        assert_close(lengths[name], lengths[like], atol=1e-4, rtol=1e-3)
-    ahead = torch.cosine_similarity(found["wave"], found["wave, a quarter turn ahead"])
-    assert ahead.abs().max() < 0.15, "A quarter turn ahead, the wave moves almost at right angles."
+    for name in ("wave, as short as what it leaves", "random, as short as what it leaves"):
+        assert_close(lengths[name], lengths[w15.REST], atol=1e-4, rtol=1e-3)
+    same_way = torch.cosine_similarity(found["wave"], found["wave, as short as what it leaves"])
+    assert_close(same_way, torch.ones_like(same_way), atol=1e-4, rtol=0)
+
+
+def test_after_one_period_the_wave_is_back(model):
+    table = w15.position_embeddings()
+    line, wave = w15.line_and_wave(table, w15.FAR, -550, 550.0)
+    assert wave.norm(dim=1).max() < 1e-3
+    assert line.norm(dim=1).min() > 1
+    for shift in w15.LONG_SHIFTS:
+        assert (w15.FAR + shift).min() > 20, "The first places of the table are unusual."
+    assert w15.FAR.max() < w15.LENGTH
 
 
 @torch.no_grad()
@@ -208,13 +217,13 @@ def test_answers_in_double_precision_reach_gpt2(model):
 
 
 def test_the_student_can_choose_another_distance():
-    for shift in (-241, 0, 131):
+    for shift in (-631, 0, 131):
         with pytest.raises(ValueError, match="Choose shifts"):
             w15.experiment(shifts=(shift,))
-    for shift in (-240, 130):
-        moved = w15.HERE + shift
-        assert moved.min() >= 0
-        assert moved.max() < w15.LENGTH + 24
+    for shift in (-630, -241, -240, 130):
+        moved = torch.cat([w15.asking_words(shift), torch.tensor([w15.SHOWN])]) + shift
+        assert moved.min() >= 10
+        assert moved.max() < 1020
 
 
 # The guide
@@ -241,61 +250,104 @@ def removed(row):
 
 def test_guide_quotes_the_saved_result():
     result = core.saved("W15")
-    text, printed = guide(), w15.summary(result)
+    text = guide()
     probe = result["probe error on positions in between"]
     plain = result["without an edit"]["random words"]
-    near, far = (result["shifts"][str(shift)] for shift in w15.SHIFTS)
-    rows = [kinds["random words"]["edits"] for kinds in (near, far)]
+    kinds = [result["shifts"][str(shift)]["random words"] for shift in w15.SHIFTS]
+
+    def line(label, pick):
+        return f"| {label} | " + " | ".join(shares(pick(kind)) for kind in kinds) + " |"
+
+    def both(name):
+        return " and ".join(removed(kind["edits"][name]) for kind in kinds)
+
+    labels = {"line": "The line", "wave": "The wave"}
+    evenly = [removed(kind["spread evenly"]) for kind in kinds]
+    far = kinds[1]
+
+    def on_words(row):
+        return w15.percent(row["on the same words"]["mean"])
+
+    def same(kind, name):
+        return on_words(kind["edits"][name])
+
     quotes = [
         f"off by {probe['mean']:.1f} words on average and {probe['largest']:.1f} at most",
         f"For {w15.percent(plain['largest on one of the last three'])} of the words, their largest",
-        f"the heads make only {shares(rows[0]['line'])} of the genuine change",
-        f"and the heads make {shares(rows[0]['wave'])}",
         *(
-            "makes {} of the change at −50 and {} at −200".format(*part)
-            if name == w15.REST
-            else "it still makes {} and {}".format(*part)
-            for name in (w15.REST, "wave, as short as what it leaves")
-            for part in [[w15.percent(row[name]["removed"]) for row in rows]]
+            line(label, lambda kind, name=name: kind["edits"][name])
+            for name, label in labels.items()
         ),
-        f"random push as long as the wave gets {removed(rows[1]['random, as long as the wave'])}",
-        f"(At −50 it gets {removed(rows[0]['random, as long as the wave'])}.)",
-        f"the heads make {removed(result['borrowed']['100'])} of the change",
-        f"repeats after {result['period']} positions",
+        f"| No step, but attention spread evenly | far below 0% | {shares(far['spread evenly'])} |",
+        f"even looking everywhere equally gets {evenly[1]}",
+        (
+            f"genuine move: {same(far, 'wave')} with the wave, {on_words(far['spread evenly'])} when "
+            f"spread evenly, and {same(far, 'line')} with the line"
+        ),
+        f"it still makes {both('wave, as short as what it leaves')}",
+        f"What it leaves over makes {both(w15.REST)}",
+        f"a random step of that length {both('random, as short as what it leaves')}",
+        "at \N{MINUS SIGN}50 it gets {} from the line and {} from the wave".format(
+            *(
+                w15.percent(result["all twelve heads"]["-50"]["random words"][name]["by head"][5])
+                for name in ("line", "wave")
+            )
+        ),
+        f"`period` is {result['period']}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    divergences = [
-        kinds[kind]["divergence without an edit"] for kinds in (near, far) for kind in kinds
-    ]
-    for value in divergences:
-        assert f"{value:.2f}" in printed
-    assert f"between {min(divergences[:2]):.2f} and {max(divergences[:2]):.2f}" in text
-    assert f"against {min(divergences[2:]):.0f} to {max(divergences[2:]):.0f}" in text
-    assert result["borrowed"]["200"]["removed"] < 0
-    probes = [row["probe"] for row in result["borrowed"].values()]
-    assert max(probes) < -49.5 and min(probes) > -51
-    aims = [
-        aim for row in result["without an edit"].values() for aim in row["aim without the mask"]
-    ]
-    assert f"look {min(aims):.0f} to {max(aims):.0f} words *later*" in text
+    assert kinds[0]["spread evenly"]["removed"] < -10, "The guide says it's far below 0%."
+    assert w15.summary(result)
 
 
-def test_the_claims_hold_for_both_texts_all_heads_and_every_place():
+def test_the_claims_hold_for_both_texts_and_every_place():
     result = core.saved("W15")
     waves, lines = [], []
-    for shift, kinds in result["shifts"].items():
-        for kind, found in kinds.items():
+    for kinds in result["shifts"].values():
+        for found in kinds.values():
             edits = found["edits"]
             for name, kept in (("wave", waves), ("line", lines)):
                 kept += edits[name]["by place"] + edits[name]["by head"]
-                kept.append(result["all twelve heads"][shift][kind][name]["removed"])
             rest, cut = edits[w15.REST], edits["wave, as short as what it leaves"]
             assert rest["length"] == pytest.approx(cut["length"], rel=1e-3)
             assert cut["interval"][0] > rest["interval"][1]
-            assert edits["wave, turned around"]["removed"] < 0
+            assert max(edits, key=lambda name: edits[name]["length"]) != w15.REST
+            assert edits["wave"]["length"] > edits["line"]["length"]
     text = guide()
-    assert f"at least {w15.percent(min(waves))}" in text
-    assert f"at most {w15.percent(max(lines))}" in text
+    assert f"at least {w15.percent(min(waves))} from the wave" in text
+    assert f"at most {w15.percent(max(lines))} from the line" in text
+
+
+def test_guide_quotes_the_step_of_one_period():
+    result, text = core.saved("W15_period"), guide()
+    period = str(-result["period"])
+    one, controls = result["shifts"][period], result["at one period"]
+    looks = result["head 0.7 looks back"]
+
+    def on_words(row):
+        return w15.percent(row["mean"])
+
+    quotes = [
+        f"{on_words(one[w15.NOTHING])} of the attention lands on the right words, without an edit",
+        f"With the line it's {on_words(one['line'])}",
+        f"Spread evenly, it's {on_words(one['spread evenly'])}",
+        f"look {looks[w15.NOTHING]} word back without an edit, {looks[w15.REAL]} after the genuine",
+        f"and {looks['line']} with only the line",
+        "from {} to {}".format(
+            *(on_words(controls[f"words from 570 to 670, {way}"]) for way in ("no edit", "line"))
+        ),
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert on_words(one["wave"]) == on_words(one[w15.NOTHING])
+    # The first places of GPT-2's table are special, but the line doesn't owe its success to them.
+    inside = controls["line fitted on places 100 to 999"]["mean"]
+    assert inside == pytest.approx(one["line"]["mean"], abs=0.05)
+    rows = result["shifts"].values()
+    assert min(row["line and wave"]["mean"] for row in rows) > 0.5
+    for name in ("line", "wave"):
+        assert min(row[name]["mean"] for row in rows) < 0.5
+    assert w15.period_summary(result)
+    assert w15.draw_period(result).axes
 
 
 def test_guide_example_matches_the_saved_result():

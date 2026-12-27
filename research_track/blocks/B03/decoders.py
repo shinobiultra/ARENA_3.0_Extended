@@ -11,11 +11,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
+from typing import Any
 
 import torch
 from torch import Tensor
 
-# Name -> repository, revision, and the files to download.
+# Name -> repository and revision.
 MODELS = {
     "GPT-2": ("gpt2", "607a30d783dfa663caf39e06633721c8d4cfcd7e"),
     "SmolLM2": (
@@ -24,6 +25,10 @@ MODELS = {
     ),
     "Qwen2.5": ("Qwen/Qwen2.5-0.5B", "060db6499f32faf8b98477b0a26969ef7d8b9987"),
 }
+FILES = (
+    "config.json generation_config.json merges.txt model.safetensors special_tokens_map.json "
+    "tokenizer.json tokenizer_config.json vocab.json"
+)
 START = "<|endoftext|>"  # all three models have this token, and we put it before every text
 
 
@@ -32,8 +37,8 @@ class Decoder:
     """One model. `states[:, k]` is the residual stream after k blocks, as in `gpt2_core`."""
 
     name: str
-    tokenizer: object
-    model: torch.nn.Module
+    tokenizer: Any
+    model: Any
 
     @cached_property
     def _parts(self) -> tuple:
@@ -141,8 +146,15 @@ def load(name: str) -> Decoder:
 
     repository, revision = MODELS[name]
     where = {"revision": revision, "local_files_only": True}
-    tokenizer = AutoTokenizer.from_pretrained(repository, **where)
-    model = AutoModelForCausalLM.from_pretrained(
-        repository, dtype=torch.float32, attn_implementation="eager", **where
-    )
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(repository, **where)
+        model = AutoModelForCausalLM.from_pretrained(
+            repository, dtype=torch.float32, attn_implementation="eager", **where
+        )
+    except OSError as error:
+        files = FILES if name == "SmolLM2" else FILES.replace("special_tokens_map.json ", "")
+        raise FileNotFoundError(
+            f"{name} isn't in your Hugging Face cache yet. Download it once:\n\n"
+            f"hf download {repository} {files} --revision {revision}"
+        ) from error
     return Decoder(name, tokenizer, model.eval().requires_grad_(False))

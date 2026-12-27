@@ -58,6 +58,7 @@ def lies(own=lambda back: 1 - back, near=None, others=None, average=True, order=
         lies(),
         lies(others=lambda back: [back + 2 * step for step in range(1, back)]),
         lies(others=lambda back: range(back, 2 * back - 1)),
+        lies(others=lambda back: range(102 - back, 101)),
     ],
 )
 def test_check_accepts_correct_answers(answer):
@@ -85,6 +86,8 @@ def lies_to_the_others(ask, back):
         (lies(others=lambda back: []), "should hide words too"),
         (lies(others=lambda back: range(2, back + 1)), "any of the nearest"),
         (lies(others=lambda back: range(back + 1, 2 * back + 3)), "as many words"),
+        (lies(others=lambda back: range(1000, 999 + back)), "words that don't exist"),
+        (lies(others=lambda back: range(101, 100 + back)), "words that don't exist"),
         (lies(order=[1, 0]), "previous word first"),
         (lies(average=False), "one number per text"),
     ],
@@ -152,29 +155,47 @@ def test_guide_quotes_the_saved_result():
     models = result["models"]
     best = {name: next(iter(kinds["random words"])) for name, kinds in models.items()}
 
-    def pair(name, case, kind="random words"):
-        row = models[name][kind][best[name]][case]
-        return f"{row['previous']['mean']:.2f} / {row['target']['mean']:.2f}"
+    def number(name, case, place):
+        return f"{models[name]['random words'][best[name]][case][place]['mean']:.2f}"
 
-    labels = {
-        w15b.TRUTH: "The truth",
-        w15b.PLACE: "Lie A: its own place",
-        w15b.HIDDEN: "Lie B: nearest three hidden",
-        w15b.CONTROL: "Control: three others hidden",
-    }
-    heads = " | ".join(f"{name}, head {best[name]}" for name in models)
-    quotes = [heads]
-    quotes += [
-        f"| {label} | " + " | ".join(pair(name, case) for name in models) + " |"
-        for case, label in labels.items()
+    gpt2, *others = models
+    quotes = [
+        "put {} and {} of their attention on the word 4 back".format(
+            *(number(name, w15b.PLACE, "target") for name in others)
+        ),
+        f"it keeps {number(gpt2, w15b.PLACE, 'previous')} on the previous word",
+        (
+            f"has {number(gpt2, w15b.HIDDEN, 'previous')} left on the previous word and puts "
+            f"{number(gpt2, w15b.HIDDEN, 'target')} on the word 4 back"
+        ),
+        "the other two keep {} and {} where they belong".format(
+            *(number(name, w15b.HIDDEN, "previous") for name in others)
+        ),
     ]
+    for name in models:
+        truth, control = (
+            models[name]["random words"][best[name]][case]["previous"]["mean"]
+            for case in (w15b.TRUTH, w15b.CONTROL)
+        )
+        assert abs(truth - control) < 0.02, "The guide says the control hardly changes anything."
     head = models["GPT-2"]["random words"][best["GPT-2"]]
     pages = models["GPT-2"]["course pages"][best["GPT-2"]]
     quotes += [
         f"{head['no place']['previous']['mean']:.2f} on random words",
         f"{pages['no place']['previous']['mean']:.2f} on course pages",
-        f"{head['far lie']['previous']['mean']:.2f}",
-        pair("GPT-2", w15b.HIDDEN, "course pages"),
+        f"earlier, head 4.11 still puts {head['far lie']['previous']['mean']:.2f} on the previous",
+        "it's {:.2f} on random words and {:.2f} on course pages".format(
+            *(kind["late words, very far lie"]["previous"]["mean"] for kind in (head, pages))
+        ),
+    ]
+    held = {
+        "its own word": w15b.HIDDEN,
+        "a copy of the word 4 back": "lie B, previous word a copy of the one 4 back",
+        "a copy of the word 8 back": "lie B, previous word a copy of the one 8 back",
+    }
+    quotes += [
+        f"| {label} | " + " | ".join(f"{head[k][w]['mean']:.2f}" for w in ("previous", "target"))
+        for label, k in held.items()
     ]
     assert not [quote for quote in quotes if quote not in text]
     printed = w15b.summary(result)
@@ -184,13 +205,17 @@ def test_guide_quotes_the_saved_result():
 
 def test_guide_describes_every_chosen_head():
     models, text = core.saved("W15b")["models"], guide()
-    everybody = models["GPT-2"]["random words"]["4.11"]["everybody"]["previous"]["mean"]
-    assert f"still puts {everybody:.2f} on the previous word" in text
-    far = [
-        next(iter(models[name]["random words"].values()))["far lie"]["target"]["mean"]
-        for name in ("SmolLM2", "Qwen2.5")
-    ]
-    assert "with {:.2f} of its attention, and Qwen2.5's with {:.2f}".format(*far) in text
+    places = {
+        where: [
+            f"{next(iter(models[name]['random words'].values()))[f'lie A, only {where}']['target']['mean']:.2f}"
+            for name in ("SmolLM2", "Qwen2.5")
+        ]
+        for where in (w15b.BEFORE_THE_HEAD, w15b.IN_THE_HEAD)
+    }
+    before, inside = places.values()
+    assert before[0] == before[1]
+    assert f"the lie puts {before[0]} in both models on the word 4 back" in text
+    assert "Told only in the head's own block, it's {} and {}".format(*inside) in text
     for name, kinds in models.items():
         table = kinds["random words"]
         assert len(table) == w15b.TOP

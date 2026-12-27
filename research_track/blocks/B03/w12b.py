@@ -1,7 +1,8 @@
-"""W12, second exercise: do neurons that read the same cancel in a model with gated MLPs, too?
+"""W12, second exercise: do two neurons with opposite gates work against each other?
 
-A gated neuron reads the state twice and multiplies what it finds, so "it writes the opposite" needs
-a new meaning. We define one, and ask W12's question in SmolLM2.
+A gated neuron reads the state twice and multiplies what it finds. We compare two neurons as if both
+gates were open, from their weights alone. Then we let the model read, and compare what the same two
+neurons really add to the state.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 import torch
-import torch.nn.functional as F
 from matplotlib.figure import Figure
 from torch import Tensor
 from torch.testing import assert_close
@@ -19,22 +19,24 @@ from torch.testing import assert_close
 from . import decoders, w11b, w12
 from . import gpt2_core as core
 
-MODELS = ("SmolLM2",)  # Qwen2.5 has 117,000 neurons, see w12_models
+MODELS = "GPT-2", "SmolLM2"  # Qwen2.5 has 117,000 neurons, see w12_models
 BOUND = w12.BOUND  # the bound of W12
 SKIPPED = 1 / 6  # we leave out this share of the blocks at the start, as in W12
 CLEAR = 0.3  # we count pairs beyond this
 KINDS = "same gate", "opposite gates"
+MEASURES = "both open", "real words"
+GATES = "both", "one", "none"
 PAIR, STRANGER = range(2)
+MINUS = "\N{MINUS SIGN}"
 
 
 def net_sign(up: Tensor, down: Tensor, pairs: Tensor, strangers: Tensor) -> Tensor:
-    """A gated neuron `n` adds `act(gate[n] @ x) * (up[n] @ x) * down[n]` to the state `x`. When
-    the gates of two neurons are open, do the two push the state the same way or opposite ways?
-    Give every pair one number: +1 for always the same way, -1 for always opposite ways, and about
-    0 if they read unrelated values with `up`, or write unrelated directions with `down`. It has to
-    stay the same when you change the weights of a neuron without changing what the neuron does.
-    Return `[2, pair]`: first the pairs, then the control, where each pair keeps its first neuron
-    and gets one from `strangers` as the second.
+    """A gated neuron `n` adds `act(gate[n] @ x) * (up[n] @ x) * down[n]` to the state `x`. Set the
+    gates of two neurons to 1. What's left of a neuron is a linear map, `x -> (up[n] @ x) * down[n]`.
+    Give every pair the cosine between its two maps, over all `width x width` weights of a map: +1 if
+    the two add the same thing for every `x`, -1 if they add exact opposites. Return `[2, pair]`:
+    first the pairs, then the control, where each pair keeps its first neuron and gets one from
+    `strangers` as the second.
 
     `up` and `down` are `[neuron, width]`. `pairs` is `[pair, 2]` and `strangers` is `[pair]`, and
     both hold row numbers.
@@ -56,7 +58,12 @@ NetSign = Callable[[Tensor, Tensor, Tensor, Tensor], Tensor]
 
 def weights(model: decoders.Decoder, index: int) -> tuple[Tensor, Tensor, Tensor]:
     """What the neurons of a block read with their gates and with `up`, and what they write. Each is
-    `[neuron, width]`. The gain of the normalization is folded into the first two."""
+    `[neuron, width]`. The gain of the normalization is folded into the first two.
+
+    GPT-2's neurons have no `up`. We give all of them the same one, and then it doesn't count."""
+    if model.name == "GPT-2":
+        gate = w12.reading(index)
+        return gate, torch.ones_like(gate), w12.writing(index)
     block: Any = model.blocks[index]
     gain = block.post_attention_layernorm.weight
     mlp = block.mlp
@@ -72,11 +79,6 @@ def find(gate: Tensor, kind: str, bound: float = BOUND) -> Tensor:
 def someone_else(first: Tensor, neurons: int, generator: torch.Generator) -> Tensor:
     """For each neuron, a random other neuron of the block."""
     return (first + torch.randint(1, neurons, first.shape, generator=generator)) % neurons
-
-
-def flips(neurons: int, generator: torch.Generator) -> Tensor:
-    """+1 or -1 for each neuron, `[neuron, 1]`."""
-    return torch.randint(2, (neurons, 1), generator=generator).float() * 2 - 1
 
 
 def interval(values: Tensor, blocks: Tensor, draws: int = 4000) -> list[float]:
@@ -100,32 +102,40 @@ def describe(values: Tensor, blocks: Tensor) -> dict:
     }
 
 
-# What a pair does to real states
+# What a pair does on real words
 
 
-def explained(answer: Tensor, by: Tensor) -> Tensor:
-    """The share of the variance from word to word that a straight line through `by` explains. Both
-    are `[pair, word]`."""
-    answer, by = (one - one.mean(1, keepdim=True) for one in (answer, by))
-    slope = (answer * by).sum(1) / by.square().sum(1)
-    rest = answer - slope[:, None] * by
-    return 1 - rest.square().sum(1) / answer.square().sum(1)
-
-
-def without_a_gate(block: Any, states: Tensor, pairs: Tensor) -> Tensor:
-    """How well does `(gate @ x) * (up @ x)`, a neuron with its gate taken out, describe what the
-    first neuron writes, and what both write together? `[2, pair]`, along the first one's `down`.
-
-    `states` is `[word, width]`, what the MLP reads after its normalization.
-    """
+def gates_and_outputs(block: Any, states: Tensor, neurons: Tensor) -> tuple[Tensor, Tensor]:
+    """For some neurons, on every word: what opens the gate, and the number that multiplies `down`.
+    Both are `[neurons, word]`. `states` is `[word, width]`, what the MLP reads."""
     mlp = block.mlp
-    opened = states @ mlp.gate_proj.weight[pairs].transpose(1, 2)  # [pair, word, 2]
-    value = states @ mlp.up_proj.weight[pairs].transpose(1, 2)
-    down = mlp.down_proj.weight.T[pairs]  # [pair, 2, width]
-    along = (down @ F.normalize(down[:, 0], dim=1)[..., None])[..., 0]
-    wrote = mlp.act_fn(opened) * value * along[:, None]
-    plain = (opened * value)[..., 0]
-    return torch.stack([explained(wrote[..., 0], plain), explained(wrote.sum(-1), plain)])
+    if hasattr(mlp, "c_fc"):  # GPT-2
+        opened = states @ mlp.c_fc.weight[:, neurons] + mlp.c_fc.bias[neurons]
+        return opened.T, mlp.act(opened).T
+    opened = states @ mlp.gate_proj.weight[neurons].T
+    return opened.T, (mlp.act_fn(opened) * (states @ mlp.up_proj.weight[neurons].T)).T
+
+
+def on_real_words(block: Any, states: Tensor, down: Tensor, pairs: Tensor) -> dict[str, Tensor]:
+    """What the two neurons of a pair add to the states of real words.
+
+    `cosine` is `[pair]`, over all words and all coordinates. `words` and `added` are `[pair, 3]`:
+    the share of the words on which both gates are open, one of them, or none, and the share of what
+    the pair adds (its squared length) that falls on these words.
+    """
+    (first_gate, first), (second_gate, second) = (
+        gates_and_outputs(block, states, neurons) for neurons in pairs.T
+    )
+    gates = (first_gate > 0).int() + (second_gate > 0).int()
+    when = torch.stack([gates == count for count in (2, 1, 0)], dim=-1).float()
+    first_length, second_length = down[pairs].norm(dim=2).T
+    added = (first * first_length[:, None]) ** 2 + (second * second_length[:, None]) ** 2
+    return {
+        # What a neuron adds is `output[word] * down`, so this cosine is a product of two cosines.
+        "cosine": torch.cosine_similarity(first, second, dim=1) * w12.cosine(down, pairs),
+        "words": when.mean(1),
+        "added": (added[..., None] * when).sum(1) / added.sum(1, keepdim=True),
+    }
 
 
 def read_by_mlps(model: decoders.Decoder, tokens: Tensor) -> list[Tensor]:
@@ -145,32 +155,6 @@ def read_by_mlps(model: decoders.Decoder, tokens: Tensor) -> list[Tensor]:
     return found
 
 
-def flip_test(model: decoders.Decoder, tokens: Tensor) -> dict:
-    """Flip `up` and `down` of half of all neurons in the model, picked by a coin. How far do the
-    scores of the next word move? Then flip `down` alone, to see that the test can fail."""
-    before = model.lens(model.run_from(0, model.embed(tokens))).log_softmax(-1)
-    result, count = {}, 0
-    for name, parts in (("up and down", ("up", "down")), ("down only", ("down",))):
-        generator = torch.Generator().manual_seed(0)
-        signs = [flips(len(weights(model, i)[0]), generator) for i in range(model.layers)]
-        count = sum(int((sign < 0).sum()) for sign in signs)
-
-        def turn(signs: list[Tensor] = signs, parts: tuple[str, ...] = parts) -> None:
-            blocks: Any = model.blocks
-            for block, sign in zip(blocks, signs, strict=True):
-                if "up" in parts:
-                    block.mlp.up_proj.weight.mul_(sign)
-                block.mlp.down_proj.weight.mul_(sign.T)
-
-        turn()
-        try:
-            after = model.lens(model.run_from(0, model.embed(tokens))).log_softmax(-1)
-        finally:
-            turn()  # flipping twice brings every weight back
-        result[name] = 100 * (before.exp() * (before - after)).sum(-1).mean().item()
-    return {"flipped": count, "neurons": sum(len(sign) for sign in signs), "damage": result}
-
-
 # The experiment
 
 
@@ -178,14 +162,12 @@ def one_model(name: str, function: NetSign) -> dict:
     model = decoders.load(name)
     generator = torch.Generator().manual_seed(0)
     first_block = round(SKIPPED * model.layers)
-    tokens = w11b.passages(model)
-    states = read_by_mlps(model, tokens)
+    states = read_by_mlps(model, w11b.passages(model))
     found: dict[str, dict[str, list[Tensor]]] = {kind: {} for kind in KINDS}
     neurons = beyond = 0
     for index in range(first_block, model.layers):
         gate, up, down = weights(model, index)
         neurons += len(gate)
-        turned = flips(len(gate), generator)
         for kind in KINDS:
             pairs = find(gate, kind)
             beyond += len(find(w12.shuffled(gate, generator), kind, w12.LOOSE))
@@ -193,52 +175,49 @@ def one_model(name: str, function: NetSign) -> dict:
                 continue
             strangers = someone_else(pairs[:, 0], len(gate), generator)
             net = torch.as_tensor(function(up, down, pairs, strangers))
-            flipped = torch.as_tensor(function(up * turned, down * turned, pairs, strangers))
+            mixed = torch.stack([pairs[:, 0], strangers], dim=1)
+            block = model.blocks[index]
+            real = on_real_words(block, states[index], down, pairs)
             rows = {
                 "block": torch.full((len(pairs),), index),
-                "net": net[PAIR],
-                "stranger": net[STRANGER],
-                "net, flipped": flipped[PAIR],
-                "write": w12.cosine(down, pairs),
-                "write, flipped": w12.cosine(down * turned, pairs),
-                "without a gate": without_a_gate(model.blocks[index], states[index], pairs).T,
+                "both open": net[PAIR],
+                "real words": real["cosine"],
+                "words": real["words"],
+                "added": real["added"],
+                "both open, strangers": net[STRANGER],
+                "real words, strangers": on_real_words(block, states[index], down, mixed)["cosine"],
             }
             for key, values in rows.items():
                 found[kind].setdefault(key, []).append(values)
     result: dict = {
         "blocks": [first_block, model.layers - 1],
         "neurons": neurons,
+        "words": len(states[0]),
         "pairs after shuffling": beyond,
-        "flip test": flip_test(model, tokens[:4]),
         "kinds": {},
     }
     for kind, parts in found.items():
         rows = {key: torch.cat(values) for key, values in parts.items()}
         blocks = rows["block"]
-        alone, together = rows["without a gate"].T
-        per_block = blocks.unique(return_counts=True)
+        per_block = blocks.unique(return_counts=True)[1]
         result["kinds"][kind] = {
             "pairs": len(blocks),
-            "in how many blocks": len(per_block[0]),
-            "most in one block": int(per_block[1].max()),
-            "net sign": describe(rows["net"], blocks),
-            "stranger": describe(rows["stranger"], blocks),
-            "net sign, flipped": rows["net, flipped"].mean().item(),
-            "write cosine": describe(rows["write"], blocks),
-            "write cosine, flipped": rows["write, flipped"].mean().item(),
-            "without a gate": {
-                "one neuron": alone.median().item(),
-                "the pair": together.median().item(),
-                "better as a pair": int((together > alone).sum()),
+            "in how many blocks": len(per_block),
+            "most in one block": int(per_block.max()),
+            **{measure: describe(rows[measure], blocks) for measure in MEASURES},
+            "strangers": {one: rows[f"{one}, strangers"].mean().item() for one in MEASURES},
+            "gates open": {
+                gates: {key: rows[key][:, column].mean().item() for key in ("words", "added")}
+                for column, gates in enumerate(GATES)
             },
-            "points": {"net sign": rows["net"].tolist(), "write cosine": rows["write"].tolist()},
+            "points": {measure: rows[measure].tolist() for measure in MEASURES},
         }
     return result
 
 
 @torch.no_grad()
 def experiment(net_sign: NetSign = net_sign, models: Sequence[str] = MODELS) -> dict:
-    """Pair up neurons by their gates, and ask whether the two push the state opposite ways."""
+    """Pair up neurons by their gates. Compare the two from their weights, then on real words."""
     return {name: one_model(name, net_sign) for name in models}
 
 
@@ -254,99 +233,84 @@ def percent(share: float) -> str:
     return f"{100 * share:.0f}%"
 
 
+def label(name: str, kind: str) -> str:
+    """GPT-2's neurons have no gates. There we pair up what they read."""
+    return kind.replace("gates", "inputs").replace("gate", "input") if name == "GPT-2" else kind
+
+
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     lines = []
     for name, row in result.items():
         first, last = row["blocks"]
         lines += [
-            f"{name}, blocks {first} to {last}, {row['neurons']:,} neurons",
+            f"{name}, blocks {first} to {last}, {row['neurons']:,} neurons, {row['words']:,} words",
             (
-                f"  {'':<18}{'pairs':>6}{'write cosine':>24}{'net sign':>24}{'below -0.3':>12}"
-                f"{'above +0.3':>12}{'net sign, strangers':>25}"
+                f"  {'cosine of what two add':<24}{'pairs':>6}{'both gates open':>23}"
+                f"{'on real words':>23}{'above 0':>9}{'below 0':>9}"
             ),
         ]
         for kind, one in row["kinds"].items():
-            net = one["net sign"]
+            real = torch.tensor(one["points"]["real words"])
             lines.append(
-                f"  {kind:<18}{one['pairs']:>6}{signed(one['write cosine']):>24}{signed(net):>24}"
-                f"{net['below']:>12}{net['above']:>12}{signed(one['stranger']):>25}"
+                f"  {label(name, kind):<24}{one['pairs']:>6}{signed(one['both open']):>23}"
+                f"{signed(one['real words']):>23}{int((real > 0).sum()):>9}"
+                f"{int((real < 0).sum()):>9}"
             )
-        lines.append(
-            f"  pairs beyond 0.5 or -0.5 once we shuffle the gates: {row['pairs after shuffling']}"
-        )
-        lines.append(
-            "  the same after flipping `up` and `down` of half the neurons: "
-            + "; ".join(
-                f"{kind}, write cosine {one['write cosine, flipped']:+.2f}, net sign "
-                f"{one['net sign, flipped']:+.2f}"
-                for kind, one in row["kinds"].items()
+            weights, words = one["strangers"].values()
+            lines.append(
+                f"  {'  with a stranger':<24}{'':>6}{weights:>+9.2f}{'':>14}{words:>+9.2f}"
             )
-        )
-        test = row["flip test"]
-        both, alone = test["damage"].values()
         lines += [
-            (
-                f"  flip up and down of {test['flipped']:,} of {test['neurons']:,} neurons: damage "
-                f"{abs(both):.3f}. Flip only down: {alone:.0f}"
-            ),
-            "  how much of what they write follows (gate @ x) * (up @ x), with no gate at all:",
+            f"  {label(name, kind)}, gates open: "
+            + ", ".join(
+                f"{gates} on {percent(row['words'])} of the words with {percent(row['added'])} of what they add"
+                for gates, row in one["gates open"].items()
+            )
+            for kind, one in row["kinds"].items()
         ]
-        for kind, one in row["kinds"].items():
-            share = one["without a gate"]
-            lines.append(
-                f"    {kind:<18}one neuron {percent(share['one neuron'])}, the pair together "
-                f"{percent(share['the pair'])} (medians; better as a pair in "
-                f"{share['better as a pair']} of {one['pairs']})"
-            )
         lines += [
             (
-                f"  {kind}: from {one['in how many blocks']} blocks, at most "
+                f"  {label(name, kind)}: from {one['in how many blocks']} blocks, at most "
                 f"{one['most in one block']} from one"
             )
             for kind, one in row["kinds"].items()
         ]
-        lines.append("")
+        lines += [
+            f"  pairs beyond 0.5 or -0.5 once we shuffle what they read: {row['pairs after shuffling']}",
+            "",
+        ]
     lines.append("[95% intervals: we draw whole blocks]")
     return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:
-    """One dot per pair, measured in two ways."""
+    """One dot per pair: what the weights say, and what the two do on real words."""
     figure, axes = plt.subplots(
-        len(result), 1, figsize=(8.4, 4.0 * len(result)), layout="constrained", squeeze=False
+        1, len(result), figsize=(4.7 * len(result), 4.9), layout="constrained", squeeze=False
     )
-    for axis, (name, row) in zip(axes[:, 0], result.items(), strict=True):
-        labels, y = [], 0
+    for axis, (name, row) in zip(axes[0], result.items(), strict=True):
+        axis.axhline(0, color=core.MUTED, linewidth=1)
+        axis.axvline(0, color=core.MUTED, linewidth=1)
         for kind, color in zip(KINDS, (core.BLUE, core.ORANGE), strict=True):
             one = row["kinds"].get(kind)
             if one is None:
                 continue
-            for measure in ("write cosine", "net sign"):
-                points = torch.tensor(one["points"][measure])
-                up = ((torch.arange(len(points)) * 7) % 11 - 5) / 30
-                axis.plot(
-                    points, y + up, "o", color=color, alpha=0.45, markersize=6, markeredgewidth=0
-                )
-                mean = one[measure]["mean"]
-                axis.plot([mean, mean], [y - 0.32, y + 0.32], color=core.INK, linewidth=2)
-                axis.text(
-                    1.05, y, f"average {mean:+.2f}".replace("-", "\N{MINUS SIGN}"), va="center"
-                )
-                labels.append(f"{kind.capitalize()}\n{measure}")
-                y += 1
-        axis.axvline(0, color=core.MUTED, linewidth=1)
-        axis.set_yticks(range(y), labels)
-        axis.set_ylim(y - 0.5, -0.5)
-        axis.set_xlim(-1.03, 1.42)
-        axis.set_xticks(
-            [-1, -0.5, 0, 0.5, 1], ["opposite\n\N{MINUS SIGN}1", "", "0", "", "same\n+1"]
-        )
+            across, up = (one["points"][measure] for measure in MEASURES)
+            axis.plot(across, up, "o", color=color, alpha=0.5, markersize=6, markeredgewidth=0)
+            axis.text(0.12, -0.6 if kind == KINDS[0] else -0.76, label(name, kind), color=color)
+        axis.set_xlim(-1.05, 1.05)
+        axis.set_ylim(-1.05, 1.05)
+        ticks = [-1, -0.5, 0, 0.5, 1], [f"{MINUS}1\nopposite", "", "0", "", "+1\nthe same"]
+        axis.set_xticks(*ticks)
+        axis.set_yticks([-1, -0.5, 0, 0.5, 1], [f"{MINUS}1", "", "0", "", "+1"])
         axis.set_title(name, loc="left", fontsize=11)
-        core.style(axis)
-        axis.tick_params(axis="y", colors=core.INK)
+        core.style(axis, grid="both")
+        both = "both fired" if name == "GPT-2" else "both gates were open"
+        axis.set_xlabel(f"Cosine if {both} (weights)", color=core.MUTED)
+    axes[0, 0].set_ylabel("Cosine on real words", color=core.MUTED)
     return core.titled(
-        figure, "Do two gated neurons push the state opposite ways? One dot per pair"
+        figure, "Do two neurons add the same thing to the state, or opposite things?"
     )
 
 
@@ -408,8 +372,8 @@ def check(function: NetSign) -> None:
         "write the same direction. How alike the two values are has to count, not just the sign."
     )
     assert same(answer[PAIR], reads * writes), (
-        "Not yet, first row. When the two gates are open, neuron n writes (up[n] @ x) * down[n]. "
-        "Compare the two neurons in both parts."
+        "Not yet, first row. With its gate set to 1, neuron n adds (up[n] @ x) * down[n]. Which "
+        "matrix does that? Take the cosine between two such matrices."
     )
     swapped = torch.cosine_similarity(up[strangers], up[second], dim=1) * torch.cosine_similarity(
         down[strangers], down[second], dim=1
@@ -424,6 +388,10 @@ def check(function: NetSign) -> None:
         rtol=1e-4,
         msg="Not yet, second row: the same number for the first neuron and its stranger.",
     )
+    one, turned_away = torch.ones(2, 3), torch.tensor([[1.0], [-2.0]]).expand(2, 3)
+    alone = function(one, turned_away, torch.tensor([[0, 1]]), torch.tensor([1]))
+    assert alone.shape == (2, 1), "Return [2, 1] for a single pair. A `squeeze` drops that."
+    assert same(alone, -torch.ones(2, 1)), "These two add exact opposites, so their cosine is -1."
 
 
 BROKEN = """
