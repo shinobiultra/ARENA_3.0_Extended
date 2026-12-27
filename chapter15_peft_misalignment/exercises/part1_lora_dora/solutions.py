@@ -218,9 +218,18 @@ if MAIN:
 # %%
 
 if MAIN:
+    merged = merge_all(utils.light_copy(one_pair[0]))
+    for name, model in (("with its adapter", one_pair[0]), ("merged", merged)):
+        print(f"{name:17s} adapters {sum(isinstance(m, LoRALinear) for m in model.modules())}   block 0's v_proj is a {type(model.transformer.h[0].attn.attention.v_proj).__name__:10s}  new pairs right {score(model):.3f}")
+    print(f"largest difference between their margins: {(utils.margins(one_pair[0], data['new']) - utils.margins(merged, data['new'])).abs().max():.5f}")
+    del merged
+
+# %%
+
+if MAIN:
     def finetune(r: int | None = None, targets=("v_proj",), layers=None, adapter=LoRALinear, seed: int = 0, shuffled: bool = False, freeze: tuple[str, ...] = ()) -> nn.Module:
         """Fine-tune a fresh GPT-Neo: with adapters of rank `r`, or all of its weights if `r` is None. `freeze` names adapter parameters to hold fixed."""
-        model = copy.deepcopy(base_model)
+        model = copy.deepcopy(base_model) if r is None else utils.light_copy(base_model)  # adapters can share the frozen weights
         t.manual_seed(seed)
         if r is None:
             model.requires_grad_(True)
@@ -252,7 +261,7 @@ if MAIN:
             if name == "full fine-tuning":
                 full[seed] = model.cpu()  # we'll take these apart in 4️⃣
             if name == "a pair in every matrix":
-                thin[seed] = merge_all(model).cpu()
+                thin[seed] = model
             del model
         print(f"{name:25s} {trained:>11,} numbers   new", [round(x, 3) for x in size_scores[name]], "  new words", [round(x, 3) for x in new_word_scores[name]])
     t.cuda.empty_cache()
@@ -425,7 +434,7 @@ if MAIN:
         return {name: (p.read[0], p.write[:, 0]) for name, p in pieces.items()}
     
     
-    clueless = {s: merge_all(finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True)) for s in SEEDS}
+    clueless = {s: finetune(r=1, targets=utils.MATRICES, seed=s, shuffled=True) for s in SEEDS}
     clueless_pairs, clueless_scores = {s: strongest_pair(clueless[s]) for s in SEEDS}, [round(score(clueless[s]), 2) for s in SEEDS]
     del clueless
     thin_pairs, full_pairs = {s: strongest_pair(thin[s]) for s in SEEDS}, {s: strongest_pair(full[s]) for s in SEEDS}

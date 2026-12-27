@@ -966,8 +966,8 @@ chapters:
       exercise_dir: part5_state_tracking
       page_file: 05_[5.5]_State_Tracking_in_SSMs_and_Transformers.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls.
-      streamlit_description_short: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls
+      streamlit_description: Train tiny Mambas with and without negative multipliers on parity, search their 512 numbers of memory for the answer, turn the signs of one channel around next to the same edit on all the others, and compare the models with a rule that remembers nothing.
+      streamlit_description_short: Train tiny Mambas with and without negative multipliers on parity, search their 512 numbers of memory for the answer, turn the signs of one channel around next to the same edit on all the others, and compare the models with a rule that remembers nothing
     - id: 6_linear_attention_retnet_rwkv
       number: '5.6'
       title: Linear Attention, RetNet and RWKV
@@ -1511,16 +1511,16 @@ chapters:
       exercise_dir: part6_sudoku_transformers
       page_file: 06_[14.6]_Sudoku_and_Constraint_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending.
-      streamlit_description_short: Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending
+      streamlit_description: Train a four-layer transformer on 4×4 Sudoku. Compare with a designed peer-attention solver, decode candidate sets, and check whether moving those scores changes the next digit. Try constraint propagation on a 9×9 puzzle.
+      streamlit_description_short: Train a four-layer transformer on 4×4 Sudoku
     - id: 7_recurrent_world_models
       number: '14.7'
       title: Recurrent World Models - Dreamer, TD-MPC2 and IRIS
       exercise_dir: part7_recurrent_world_models
       page_file: 07_[14.7]_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending.
-      streamlit_description_short: Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending
+      streamlit_description: Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld. Compare imagined positions and find planted reward-model exploitation with a true-reward control.
+      streamlit_description_short: Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld
   chapter15_peft_misalignment:
     title: 'Chapter 15: PEFT and Misalignment'
     short_title: PEFT and Misalignment
@@ -1536,8 +1536,8 @@ chapters:
       exercise_dir: part1_lora_dora
       page_file: 01_[15.1]_LoRA_and_DoRA_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls.
-      streamlit_description_short: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls
+      streamlit_description: Teach GPT-Neo-125M to tell "now read ... not superb" from "not read ... now superb" with a single trained read-write pair, then with adapters everywhere and with full fine-tuning. Build LoRA, merging and DoRA, train only the lengths or only the directions of a matrix's rows, take a full fine-tune apart with the SVD and measure how many directions its change needs next to the pretrained weights and two random controls, and test what one adapter reads by silencing it word by word.
+      streamlit_description_short: 'Teach GPT-Neo-125M to tell "now read '
     - id: 2_lora_vs_full_finetuning
       number: '15.2'
       title: LoRA, DoRA and Full Fine-Tuning on TinyStories

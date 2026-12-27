@@ -80,6 +80,11 @@ def _is_image_only_html(value: str) -> bool:
         def unknown_decl(self, data):
             self.valid = False
 
+    # The extension build hides expected figures in one dropdown; what is inside must still be images only.
+    summary = re.escape("<details><summary>Expected figure (make your prediction first)</summary>")
+    dropdown = re.fullmatch(rf"\s*{summary}(.*)</details>\s*", value, re.DOTALL)
+    if dropdown:
+        value = dropdown[1].strip()
     parser = ImageHTML()
     try:
         parser.feed(value)

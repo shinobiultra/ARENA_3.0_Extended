@@ -47,7 +47,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Imagine two observers of a toy world. One sees a photograph of each scene, the other reads a description. Both learn by pulling the representations of related scenes together. A student gives you the two embedding tables with their axes unlabelled. Can you line them up with a single rotation, or could the observers have learned different distinctions, even at the same optimal loss?
+Imagine two observers of a toy world. One sees a photograph of each scene, the other reads a description. Both learn by pulling the representations of related scenes together. A student gives you the two embedding tables with their axes unlabelled.
+Can you line them up with a single rotation, or could the observers have learned different distinctions, even at the same optimal loss?
 
 We'll use a ring of 24 states. We can enumerate every pair, solve for the best embedding for a joint-embedding predictive architecture (JEPA), and train small tables from scratch to try to contradict the solution. Then we'll let the observers disagree about which pairs belong together. Will a tiny change to the pairs produce a tiny change to the embedding?
 
@@ -68,7 +69,11 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites.** [19.1 Measuring Convergence](../../../chapter19_platonic_representation_hypothesis/exercises/part1_measuring_convergence/19.1_Measuring_Convergence_Kernels_CKA_and_Mutual_Neighbours_exercises.ipynb), [14.1 I-JEPA from Scratch](../../../chapter14_jepa_world_models/exercises/part1_ijepa_from_scratch/14.1_I-JEPA_from_Scratch_exercises.ipynb), [14.4 The JEPA Family](../../../chapter14_jepa_world_models/exercises/part4_jepa_family/14.4_The_JEPA_Family_exercises.ipynb) and [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+**Prerequisites:** [19.1] Measuring Convergence: Kernels, CKA and Mutual Neighbours, [14.1] I-JEPA from Scratch, [14.4] The JEPA Family and [0.7] Foundations Toolkit (Part 4).
+
+Start with [the agreement measures](../../../chapter19_platonic_representation_hypothesis/exercises/part1_measuring_convergence/19.1_Measuring_Convergence_Kernels_CKA_and_Mutual_Neighbours_exercises.ipynb).
+Recall what the predictor in [I-JEPA](../../../chapter14_jepa_world_models/exercises/part1_ijepa_from_scratch/14.1_I-JEPA_from_Scratch_exercises.ipynb) receives, then compare [the objectives in the JEPA family](../../../chapter14_jepa_world_models/exercises/part4_jepa_family/14.4_The_JEPA_Family_exercises.ipynb).
+For the alignment fit, review [least squares](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
 In 19.1 you measured *whether* two representations agree. Here you'll ask *when they must*. The paper's argument is about an idealised population optimum. Our world is small enough to compute that optimum exactly and to tell whether a trained observer has approached it.
 '''
@@ -198,7 +203,8 @@ r'''
 r'''
 ## A world, its positives, and a JEPA's best embedding
 
-Imagine the groups A, B, C and D as four neighbourhoods around a ring, with six houses in each. Our $S=24$ **states** are the houses. A photograph and a description can be very different, but we assume that each gives away which house it came from. This is an *injective rendering*. An unrestricted encoder for either modality can therefore implement any table of embeddings indexed by house.
+Imagine the groups A, B, C and D as four neighbourhoods around a ring, with six houses in each. Our $S=24$ **states** are the houses. A photograph and a description can be very different, but we assume that each gives away which house it came from.
+This is an *injective rendering*. An unrestricted encoder for either modality can therefore implement any table of embeddings indexed by house.
 
 What should it mean to be close? Start at house 0 in A. Pairing it with house 1 in A has weight 1. In our first world the weights for houses 6 in B, 12 in C and 18 in D are 0.075, 0 and 0.025. Each house has five neighbours of weight 1 and six of each weaker weight. The total is $5+6(0.075+0.025)=5.6$. We never pair a house with itself.
 
@@ -231,7 +237,8 @@ The first term is fixed because whitening makes $\mathbb{E}_p\|\Phi\|^2 = \text{
 Then $\Phi^\top\Pi\,\Phi = U^\top K\,U$, whitening says $U^\top U = I_k$ (the $u_i$ are orthonormal), and centring says each $u_i$ is orthogonal to the vector $\sqrt{p}$. The problem is now:
 **maximise $\text{tr}(U^\top K U)$ over orthonormal $U$ whose columns are orthogonal to $\sqrt{p}$.**
 
-**Step 3: the answer is the top eigenvectors.** $\sqrt{p}$ is itself an eigenvector, with eigenvalue 1: $K\sqrt{p} = D^{-1/2}\Pi\mathbf{1} = D^{-1/2}p = \sqrt{p}$. Why can't any eigenvalue exceed 1? $K$ is similar to the row-stochastic matrix $D^{-1}\Pi$, whose action on a vector averages its entries and cannot increase the largest absolute entry. Sort the eigenvalues $1 = \mu_0 \ge \mu_1 \ge \dots$.
+**Step 3: the answer is the top eigenvectors.** $\sqrt{p}$ is itself an eigenvector, with eigenvalue 1: $K\sqrt{p} = D^{-1/2}\Pi\mathbf{1} = D^{-1/2}p = \sqrt{p}$. Why can't any eigenvalue exceed 1?
+$K$ is similar to the row-stochastic matrix $D^{-1}\Pi$, whose action on a vector averages its entries and cannot increase the largest absolute entry. Sort the eigenvalues $1 = \mu_0 \ge \mu_1 \ge \dots$.
 We may not use $v_0 = \sqrt{p}$, so by the fact above the best $U$ spans $v_1, \dots, v_k$, its score is $\sum_{i=1}^k\mu_i$, and the minimal loss is $2k - 2\sum_{i=1}^k \mu_i = 2\sum_{i=1}^k (1 - \mu_i)$. Undoing the change of variables,
 
 $$\Phi(z) = \big(v_1(z), \dots, v_k(z)\big)\,/\,\sqrt{p(z)}.$$
@@ -240,7 +247,8 @@ This is the top $k$ **non-constant** eigenvectors of $K$ with the $\sqrt{p}$ tak
 
 **Step 4: where "up to a rotation" comes from.** Replacing $U$ by $UQ$ for an orthogonal $Q$ leaves the score alone ($\text{tr}(Q^\top U^\top K U Q) = \text{tr}(U^\top K U)$), so a rotation of a minimiser is a minimiser.
 For $k<S-1$, the converse needs the **eigengap** $\mu_k > \mu_{k+1}$: then exactly one $k$-dimensional plane reaches the top score, the plane of $v_1, \dots, v_k$, so any two minimisers $U_1, U_2$ are two orthonormal bases of the *same* plane and $U_2 = U_1 Q$ for some orthogonal $Q$.
-Dividing by $\sqrt{p}$, $\Phi_2 = \Phi_1 Q$. Throughout we'll say “rotation” for any orthogonal map, including a reflection. This gap argument is [Proposition 1](https://arxiv.org/pdf/2610.39302#page=3). **Theorem 1** starts from uniqueness up to rotation. Since both injective renderings allow the same tables, both observers solve the same optimisation problem, so one such map relates their optima.
+Dividing by $\sqrt{p}$, $\Phi_2 = \Phi_1 Q$. Throughout we'll say “rotation” for any orthogonal map, including a reflection. This gap argument is [Proposition 1](https://arxiv.org/pdf/2610.39302#page=3).
+**Theorem 1** starts from uniqueness up to rotation. Since both injective renderings allow the same tables, both observers solve the same optimisation problem, so one such map relates their optima.
 If instead $\mu_k = \mu_{k+1}$ (a **tie** at the cut), the tied directions can be mixed freely: with $k = 1$ and $\mu_1 = \mu_2$, every $u = \cos\theta\, v_1 + \sin\theta\, v_2$ scores the same.
 The column space is unchanged by a rotation of the embedding, but two observers can pick different column spaces even with the same $\Pi$. At $k=S-1$, all non-constant directions fit and the subspace is automatically unique.
 
@@ -385,7 +393,9 @@ r'''
 
 Implement `spectral_embedding(Pi, k)`, which returns `(Phi, mu)`, the `[S, k]` embedding $\Phi = (v_1, \dots, v_k)/\sqrt{p}$ and **all** eigenvalues of $K$ in descending order, so `mu[0]` is 1.
 
-Drop the constant mode. Match each column `j` to `mu[j + 1]`. Different orderings can span the same subspace, but you'll need to know which direction belongs to each eigenvalue. Take the first entry of maximum absolute value in each column and fix its sign to be positive. Signs alone can't fix a basis inside a tie. Different eigensolvers can legitimately give different bases there. Raise a `ValueError` if `k` is not in `1..S-1`, or if the positive-pair graph is disconnected (eigenvalue 1 repeats). Here we'll treat a second eigenvalue within `1e-9` of 1 as numerically unresolved and reject that case too.
+Drop the constant mode. Match each column `j` to `mu[j + 1]`. Different orderings can span the same subspace, but you'll need to know which direction belongs to each eigenvalue.
+Take the first entry of maximum absolute value in each column and fix its sign to be positive. Signs alone can't fix a basis inside a tie. Different eigensolvers can legitimately give different bases there.
+Raise a `ValueError` if `k` is not in `1..S-1`, or if the positive-pair graph is disconnected (eigenvalue 1 repeats). Here we'll treat a second eigenvalue within `1e-9` of 1 as numerically unresolved and reject that case too.
 
 If you keep the constant mode, the embedding is not centred and uses only $k - 1$ informative directions: the test will catch it.
 
@@ -691,7 +701,8 @@ Could the worst tied pair just be a failed optimisation?
 
 <details><summary>Answer</summary>
 
-Every trained loss is within $10^{-6}$ of the spectral minimum. The wide and narrow pairs agree to four decimal places, but the worst tied pair differs by 1.2415 even after choosing the sign. A small *positive* gap still picks out one line at the exact minimum. At a tie, distinct lines can attain the same score. Numerical agreement in loss is evidence, while the proof in Step 4 tells us what exact optima can do.
+Every trained loss is within $10^{-6}$ of the spectral minimum. The wide and narrow pairs agree to four decimal places, but the worst tied pair differs by 1.2415 even after choosing the sign.
+A small *positive* gap still picks out one line at the exact minimum. At a tie, distinct lines can attain the same score. Numerical agreement in loss is evidence, while the proof in Step 4 tells us what exact optima can do.
 
 The tied closed form is one choice of line. Your eigensolver may pick a different one, so the 1.3799 in that column can change. Compare the trained pairs directly as well.
 
@@ -754,7 +765,8 @@ r'''
 
 The narrow world survived six independent starts. Could two observers still disagree if they learn from *slightly different* pair tables?
 
-A change in the table has to compete with the advantage of the last direction we kept over the first one we threw away. Picture two directions scoring 0.90 and 0.89. Reversing their order takes less than if they score 0.90 and 0.30. Theorem 2 makes this intuition quantitative. We'll measure a root-mean-square (RMS) error after fitting a rotation on **all** states and scoring those same states. This differs from Part 1's held-out score.
+A change in the table has to compete with the advantage of the last direction we kept over the first one we threw away. Picture two directions scoring 0.90 and 0.89. Reversing their order takes less than if they score 0.90 and 0.30.
+Theorem 2 makes this intuition quantitative. We'll measure a root-mean-square (RMS) error after fitting a rotation on **all** states and scoring those same states. This differs from Part 1's held-out score.
 
 Write $K_1, K_2$ for the two observers' normalised pair operators (same marginal $p$), $\Phi_1, \Phi_2$ for their $k$-dimensional spectral embeddings, and $\delta = \mu_k - \mu_{k+1}$ for the eigengap of $K_2$ just below the kept modes (indexing from $\mu_0 = 1$, as above). Then
 
@@ -946,7 +958,9 @@ Why can the row labelled “tied” have a finite bound?
 
 <details><summary>Answer</summary>
 
-In the displayed run the narrow world's error falls from 0.276 to 0.006, the largest drop on this draw. The wide world's falls from 0.053 to 0.004. At the tie the error even rises slightly, from 0.710 to 0.736. A tiny change can select a different line in the tied plane. It could also select one close to the original. The original line itself depends on the eigensolver. Even switching from multiplication by inverse square roots to division by square roots can change the rounding and select a different optimal line. For example, we saw 0.821 instead of 0.710 at ε = 0.001 with that change alone. Check the loss and gap before treating a different tied row as a bug.
+In the displayed run the narrow world's error falls from 0.276 to 0.006, the largest drop on this draw. The wide world's falls from 0.053 to 0.004. At the tie the error even rises slightly, from 0.710 to 0.736.
+A tiny change can select a different line in the tied plane. It could also select one close to the original. The original line itself depends on the eigensolver.
+Even switching from multiplication by inverse square roots to division by square roots can change the rounding and select a different optimal line. For example, we saw 0.821 instead of 0.710 at ε = 0.001 with that change alone. Check the loss and gap before treating a different tied row as a bug.
 
 The perturbed $K_2$ has a positive gap in all these runs. That's why a finite bound appears even in the bottom row. At ε = 0.0001 it is 13.82, well above the universal ceiling $\sqrt{2}$. Only the top-left entry gives a stronger guarantee than that ceiling.
 
@@ -1121,7 +1135,8 @@ The horizontal axis measures Frobenius distance. At $k=1$ the bound uses the **s
 
 On this grid the last informative point is ε = 0.0003 for the wide ring and ε = 0.00003 for the narrow one. None of the dotted points for the tied ring beats $\sqrt{2}$. The measured errors still obey Eq. 3. In the 300 other random worlds, the largest error was about 16.3% of its bound.
 
-The star for the merge in A represents zero, drawn at $10^{-6}$ on the log scale. Directly above it, the triangle gives 0.352 at the same distance. The diamond for the full cross-split merge gives 0.557 at kernel distance 0.566. Our largest wide-ring nudge reaches only 0.338 on the horizontal axis, so these points can't tell you which intervention would do more damage at equal distance.
+The star for the merge in A represents zero, drawn at $10^{-6}$ on the log scale. Directly above it, the triangle gives 0.352 at the same distance. The diamond for the full cross-split merge gives 0.557 at kernel distance 0.566.
+Our largest wide-ring nudge reaches only 0.338 on the horizontal axis, so these points can't tell you which intervention would do more damage at equal distance.
 
 </details>
 '''
@@ -1178,7 +1193,7 @@ The ring makes nearby houses predictable from one another. But what if every pho
 
 Draw the two **states** from the ring table as before. They are distinct. Independently of those states, draw a uniform colour from four choices for the first observation. With probability `shared` copy it to the second observation, otherwise draw again independently. Even at `shared = 0` the colours sometimes agree by chance.
 
-There are now $24\times 4=96$ observations. For observations $(z,c)$ and $(z',c')$, the pair probability is $\Pi[z,z']((1-s)/16+s\,\mathbf{1}_{c=c'}/4)$, where $s$ is `shared`. A good view for our purposes makes the colour useless for prediction.
+There are now $24\times 4=96$ observations. For observations $(z,c)$ and $(z',c')$, the pair probability is $\Pi[z,z']\,((1-s)/16+s\,\mathbf{1}_{c=c'}/4)$, where $s$ is `shared`. A good view for our purposes makes the colour useless for prediction.
 
 How well can you reconstruct each row of the embedding from *just* its colour? Replace each row with its colour's mean, and see how much variation survives. Define the **nuisance share** of an embedding as the fraction of its $p$-weighted variance explained by the nuisance label:
 $R^2(\text{label}) = \sum_c P(c)\,\|\mathbb{E}_p[\Phi \mid \text{label} = c]\|^2 \,/\, \mathbb{E}_p\|\Phi\|^2$, summed over embedding dimensions, with $\mathbb{E}_p\Phi = 0$. An orthogonal change of basis preserves this ratio. Compute it again grouping by house. The shares needn't exhaust the variance. An interaction between house and colour can hide from either label alone.
@@ -1339,7 +1354,8 @@ r'''
 Implement two functions.
 
 `transport_edit(Phi_src, Phi_tgt, anchors, edit_src, p)`: fit the weighted Procrustes map on the anchor states only (`Phi_tgt[anchors] ~ Phi_src[anchors] @ Q.T`, weights `p[anchors]`) and return the edits rotated by it.
-`edit_src` is `[m, k]` or `[k]`. Here `anchors` is a one-dimensional tensor of integer indices. Raise a `ValueError` if there are fewer anchors than dimensions `k`: that can't fix a rotation. Even with enough anchors, exact recovery in the shared world requires that their rows span the space ([Proposition 2](https://arxiv.org/pdf/2610.39302#page=4)). Assume full rank in these trials. Fitting on every state would leak the states you are scored on.
+`edit_src` is `[m, k]` or `[k]`. Here `anchors` is a one-dimensional tensor of integer indices. Raise a `ValueError` if there are fewer anchors than dimensions `k`: that can't fix a rotation.
+Even with enough anchors, exact recovery in the shared world requires that their rows span the space ([Proposition 2](https://arxiv.org/pdf/2610.39302#page=4)). Assume full rank in these trials. Fitting on every state would leak the states you are scored on.
 
 `edit_landing_accuracy(Phi_tgt, start, goal, edit_tgt)`: the fraction of edits for which the nearest target state (Euclidean) to `Phi_tgt[start] + edit_tgt` is `goal`.
 
@@ -1411,7 +1427,8 @@ r'''
 
 If the target is just a rotated copy, a few anchors could be enough. But maybe many directions of the right length would hit the goal, or the choice of anchor pairing hardly matters. Write the comparison that could expose those explanations.
 
-Implement `compare_transport` for two embeddings of shape `[n, k]` with weights `p`. Use `utils.edit_pairs(n, anchors)` for the ordered start and goal indices. The rows of `directions` correspond to those edits in that order and contain nonzero random vectors. Both anchor tensors are one-dimensional arrays of state indices. Return four fractions as a dictionary using these keys.
+Implement `compare_transport` for two embeddings of shape `[n, k]` with weights `p`. Use `utils.edit_pairs(n, anchors)` for the ordered start and goal indices. The rows of `directions` correspond to those edits in that order and contain nonzero random vectors.
+Both anchor tensors are one-dimensional arrays of state indices. Return four fractions as a dictionary using these keys.
 
 | Key | What to add to each target start |
 |---|---|
@@ -1816,7 +1833,8 @@ r'''
 
 **Answer: c.** The 50 errors average **0.720**. Seed 0 gives 1.341 and seed 6 gives 0.081. The full range is 0.081 to 1.406. Even- and odd-numbered seeds separately average 0.730 and 0.711.
 
-**The mental model.** Part 2's selected pattern turned the leading line almost perpendicular to its original direction. Other patterns can favour the original line. For a rough scale, imagine the line turns freely in the plane of the first two modes. A sign fit leaves an acute angle $\theta$, so the error is the chord $\sqrt{2-2\cos\theta}=2\sin(\theta/2)$. Uniform angles from 0 to $\pi/2$ would give an average of $\frac{8}{\pi}(1-1/\sqrt{2})\approx0.746$. That's an estimate. Our noise needn't pick a uniform angle or keep the line in that plane.
+**The mental model.** Part 2's selected pattern turned the leading line almost perpendicular to its original direction. Other patterns can favour the original line. For a rough scale, imagine the line turns freely in the plane of the first two modes.
+A sign fit leaves an acute angle $\theta$, so the error is the chord $\sqrt{2-2\cos\theta}=2\sin(\theta/2)$. Uniform angles from 0 to $\pi/2$ would give an average of $\frac{8}{\pi}(1-1/\sqrt{2})\approx0.746$. That's an estimate. Our noise needn't pick a uniform angle or keep the line in that plane.
 
 If you chose e, you carried over the selected draw. If you chose a, you may have expected every positive gap to protect the line even when the change is large relative to the gap.
 </details>
@@ -1826,7 +1844,8 @@ If you chose e, you carried over the selected draw. If you chose a, you may have
 
 **Answer: d.** This deterministic merge gives **0.644** at `k = 2` and 0.000 at `k = 1`. Merging 0 with 12 at `k = 2` gives 1.418.
 
-**The mental model.** The first split, AB against CD, assigns the same sign to states 0 and 6. The second, BC against DA, assigns opposite signs. In a convenient basis their rows are $(1,-1)$ and $(1,1)$. A merged observer has to represent both by the same point, even after rotation. The midpoint alone would cost a squared error of $(1+1)/24$, hence RMS at least $1/\sqrt{12}\approx0.289$. Reoptimising a whitened table moves other entries as well.
+**The mental model.** The first split, AB against CD, assigns the same sign to states 0 and 6. The second, BC against DA, assigns opposite signs. In a convenient basis their rows are $(1,-1)$ and $(1,1)$.
+A merged observer has to represent both by the same point, even after rotation. The midpoint alone would cost a squared error of $(1+1)/24$, hence RMS at least $1/\sqrt{12}\approx0.289$. Reoptimising a whitened table moves other entries as well.
 
 If you chose a or b, that lower bound already rules it out. If you chose c, the midpoint cost is a floor. If you chose e, compare with the 0 and 12 merge, which disturbs both splits.
 </details>
@@ -1836,7 +1855,8 @@ If you chose a or b, that lower bound already rules it out. If you chose c, the 
 
 **Answer: b.** The mean is **0.124** (range 0.039 to 0.252) across seeds 0 to 19, against 0.685 for one dimension with this choice of tied line. The unperturbed ring has $\mu_1=\mu_2$ and $\mu_2-\mu_3=0.107$.
 
-**The mental model.** The proof in Part 1 asks about the gap at the cut. For two observers with *identical* pairs the two-dimensional plane is unique and their optimal error is zero. When you perturb the pairs, rotations **inside** that plane still cost nothing, but a tilt **out** of it costs something. The gap below the plane now matches the wide ring's first gap. That suggests a modest error on this scale.
+**The mental model.** The proof in Part 1 asks about the gap at the cut. For two observers with *identical* pairs the two-dimensional plane is unique and their optimal error is zero.
+When you perturb the pairs, rotations **inside** that plane still cost nothing, but a tilt **out** of it costs something. The gap below the plane now matches the wide ring's first gap. That suggests a modest error on this scale.
 
 If you chose a, you may have applied exact uniqueness to changed pairs. If you chose d or e, you may have treated a tie inside the kept space like a tie at the cut. Even rounding can change the one-dimensional reference by selecting a different line in the original tied plane. The question scores only the two-dimensional mean.
 </details>
@@ -1846,7 +1866,8 @@ If you chose a, you may have applied exact uniqueness to changed pairs. If you c
 
 **Answer: a.** With the original ring second, the bound changes from 0.03998 to 0.07996. The measured error moves from 0.00106 to 0.00213. It uses **2.67%** of the new bound (seed 203).
 
-**The mental model.** Both norms in Eq. 3 are positively homogeneous. At fixed gap, doubling the difference therefore doubles the bound exactly. Part 2's small wide-ring nudges suggest that the error is approximately proportional to a small change along one direction. If so, its *share* should stay near the original $100\times 0.00106/0.03998\approx2.65\%$. The measured factor was 2.007. Eq. 3 alone never promised that.
+**The mental model.** Both norms in Eq. 3 are positively homogeneous. At fixed gap, doubling the difference therefore doubles the bound exactly. Part 2's small wide-ring nudges suggest that the error is approximately proportional to a small change along one direction.
+If so, its *share* should stay near the original $100\times 0.00106/0.03998\approx2.65\%$. The measured factor was 2.007. Eq. 3 alone never promised that.
 
 If you chose b, doubling the error while keeping the old bound would land there. If you chose e, compare the distance between the solid and dotted curves near the left of the plot.
 </details>
@@ -2006,7 +2027,8 @@ r'''
 r'''
 ## The paper's Flickr experiment
 
-In [Section 3.1 and Figure 5](https://arxiv.org/pdf/2610.39302#page=8), Balestriero and LeCun train separate image and text encoders. They fit a rotation on 1,014 validation pairs and retrieve a caption from 1,000 test candidates. A text JEPA trained on different captions of the same photograph gets the right caption first 4.4% of the time on average over three seeds, compared with 2.7% for masked spans and 2.1% for next-token prediction. Uniform guessing gets 0.1%.
+In [Section 3.1 and Figure 5](https://arxiv.org/pdf/2610.39302#page=8), Balestriero and LeCun train separate image and text encoders. They fit a rotation on 1,014 validation pairs and retrieve a caption from 1,000 test candidates.
+A text JEPA trained on different captions of the same photograph gets the right caption first 4.4% of the time on average over three seeds, compared with 2.7% for masked spans and 2.1% for next-token prediction. Uniform guessing gets 0.1%.
 
 Which part of our anchor experiment does the validation fit resemble? Which part would fail if you used the test captions to fit the rotation? The paper also reports that scene identity explains more of the good-view text embedding's variation. Try to explain why an improvement in that measure needn't imply perfect retrieval.
 
@@ -2029,9 +2051,11 @@ For each, write down the claim with its number, the comparison it rests on, the 
 
 ## What this lesson doesn't show
 
-The 24-state ring, its 96 state-colour observations, the 30-state transfer trials and the random kernel pairs all give us exact pair probabilities. Part 1 trains tables with L-BFGS against this population loss. We haven't trained a deep network or estimated error from a finite training sample. Held-out states test a rotation fitted elsewhere, while all states enter the representations.
+The 24-state ring, its 96 state-colour observations, the 30-state transfer trials and the random kernel pairs all give us exact pair probabilities. Part 1 trains tables with L-BFGS against this population loss.
+We haven't trained a deep network or estimated error from a finite training sample. Held-out states test a rotation fitted elsewhere, while all states enter the representations.
 
-Our largest random-world error was 16.3% of its bound. The paper's 18% comes from a different distribution of worlds. Neither number is a universal guarantee. At a tie the residual also depends on the reference direction and the particular perturbation. For measurements on real models with other training rules, see [19.2](../../../chapter19_platonic_representation_hypothesis/exercises/part2_do_real_models_converge/19.2_Do_Real_Models_Converge_Replicate_and_Critique_the_PRH_exercises.ipynb).
+Our largest random-world error was 16.3% of its bound. The paper's 18% comes from a different distribution of worlds. Neither number is a universal guarantee. At a tie the residual also depends on the reference direction and the particular perturbation.
+For measurements on real models with other training rules, see [19.2](../../../chapter19_platonic_representation_hypothesis/exercises/part2_do_real_models_converge/19.2_Do_Real_Models_Converge_Replicate_and_Critique_the_PRH_exercises.ipynb).
 
 ## Further reading
 
