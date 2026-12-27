@@ -905,7 +905,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz({
     "Q1": Interval("b", points=3),
     "Q2": Interval("c", points=3),
-    "Q3": Ranking("A < B < C"),
+    "Q3": Ranking("B < C < A"),
     "Q4": Interval("a", points=2),
     "Q5": Interval("d", points=3),
 })
