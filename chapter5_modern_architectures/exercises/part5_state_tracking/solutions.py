@@ -431,6 +431,16 @@ if MAIN:
 # %%
 
 if MAIN:
+    smaller = [1, 0.5, 0.3, 0.1, 0.03]
+    print(f"{'strings that':<16}{f'size of no. {NUMBER}':>17}   accuracy after, for the factor" + "".join(f"{factor:>7}" for factor in smaller))
+    for name, chosen in {"begin with a 0": tokens[:, 0] == 0, "begin with a 1": tokens[:, 0] == 1}.items():
+        size = memory[chosen, POSITION, NUMBER].abs().mean()
+        answers = [answers_after_edit(subject, tokens[chosen], POSITION, in_channel(CHANNEL), factor) for factor in smaller]
+        print(f"{name:<16}{size:>17.1f}{'':>33}" + "".join(f"{(answer == parity[chosen])[:, POSITION + 1 :].float().mean():>7.3f}" for answer in answers))
+
+# %%
+
+if MAIN:
     print("seed   accuracy, bits 81-96   best agreement at delay 0, 1, 2")
     for seed, model in signed_models.items():
         scores = agreement_by_delay(run_memory(*model.memory_updates(search_tokens)), search_parity, (0, 1, 2)).amax(dim=1)

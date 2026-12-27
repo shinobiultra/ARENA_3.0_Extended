@@ -138,7 +138,7 @@ Count in threes with a memory that rotates, and read what this lesson doesn't sh
 r'''
 ## Setup code
 
-You train all models of this lesson yourself, 17 tiny ones in total. The first time, that takes TRAINTIME. The notebook saves them in the folder `.arena_artifacts/state_tracking`, and from then on it only loads them. Delete that folder to train them again.
+You train all models of this lesson yourself, 17 tiny ones in total. The first time, that took 3 to 4 minutes on our GPU, which was busy with other programs as well. For a CPU with four free cores, we estimate 6 to 10 minutes. The notebook saves them in the folder `.arena_artifacts/state_tracking`, and from then on it only loads them. Delete that folder to train them again.
 Everything else runs on the CPU and takes a few minutes.
 '''
 
@@ -360,8 +360,8 @@ We'll call the model with stretched multipliers the **signed Mamba**. Everything
 
 The training loop is the usual one. Every step draws 64 fresh strings of 16 bits and asks for the parity after every bit. Two details are unusual:
 
-- **Many models at once.** One model could be luck, so we train several, each from its own seed and on its own strings. `t.vmap` runs one model's code on a whole stack of weights. The loss is a sum over the models, so no model's gradient depends on another model, and each ends up as if you had trained it alone.
-- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: two of our models still came out differently on another device. Your numbers will match ours in most places, not in all.
+- **Many models at once.** One model could be luck, so we train several, each from its own seed and on its own strings. `t.vmap` runs one model's code on a whole stack of weights. The loss is a sum over the models, so no model's gradient depends on another model. Apart from rounding, it's as if you had trained each one alone.
+- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: we trained the eight signed models twice, with the same code, seeds and GPU, and three of them still came out differently. So your numbers will match ours in most places, not in all.
 '''
 
 # ! CELL TYPE: code
@@ -434,7 +434,7 @@ def trained_trackers(task: str, kind: str, make_strings: Callable, num_states: i
 # ! TAGS: []
 
 r'''
-The next cell trains one plain Mamba and eight signed ones. That's the longest wait of this lesson: TRAINWAIT. (The models are saved, so you only wait once.) Use the time for this question.
+The next cell trains one plain Mamba and eight signed ones. That took about a minute on our GPU. (The models are saved, so you only wait once.) Use the time for this question.
 
 **Make a prediction first:** all models train on 16 bits. You'll then test them on strings of 96 bits. After how many bits does the plain Mamba start to guess? And the signed one?
 '''
@@ -476,7 +476,7 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">string                001100011101110110000110001000010110100110010101
 true state            001000010110100100000100001111100100111011100110
-Mamba, seed 5         .....................................XXXXXXX...X
+Mamba, seed 5         ..................X.....X......XXXXXXXX..XX..XX.
 signed Mamba, seed 5  ................................................</pre>
 </details>
 
@@ -485,7 +485,7 @@ signed Mamba, seed 5  ................................................</pre>
 <details>
 <summary>Answer</summary>
 
-In our run, the plain Mamba makes its first mistake at bit 19 and recovers at once, by luck. From bit 33 on it gets eight in a row wrong.
+In our run, the plain Mamba makes its first mistake at bit 19 and recovers at once, by luck. From bit 32 on it gets eight in a row wrong.
 That's what you'd expect from a lost bit. Once the model has the wrong parity, it doesn't find the right one again, because nothing in the string says what it was. It stays wrong until its next slip.
 
 The signed Mamba makes no mistake, at three times the length it was trained on.
@@ -574,13 +574,15 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">accuracy   averaged over all 96 bits          bits 1-8   bits 81-96
-Mamba         seed 5   0.583                    0.999   0.496
+Mamba         seed 5   0.554                    0.988   0.505
 signed Mamba  seed 0   0.916                    1.000   0.780
 signed Mamba  seed 1   0.949                    1.000   0.836
-signed Mamba  seed 4   0.615                    0.907   0.556
+signed Mamba  seed 2   0.998                    1.000   0.991
+signed Mamba  seed 3   0.997                    1.000   0.990
+signed Mamba  seed 4   0.614                    0.907   0.555
 signed Mamba  seed 5   1.000                    1.000   1.000
 signed Mamba  seed 6   0.974                    1.000   0.937
-signed Mamba  seed 7   0.931                    1.000   0.770</pre>
+signed Mamba  seed 7   0.983                    1.000   0.950</pre>
 </details>
 
 ##### Question - averaged over all 96 bits, the plain Mamba scores a little above 0.5. What does that little bit consist of?
@@ -592,14 +594,18 @@ All of it comes from the first 16 bits. The model gets the first five right in e
 Per string, that's about 5 more right answers than guessing would give. An average over 96 bits turns "right at first, then lost" into "slightly better than a coin", which describes neither.
 </details>
 
-<details>
-<summary>Help - how should I interpret this figure?</summary>
+##### Question - is this a failure on long strings only? And have all the signed Mambas learned the task?
 
-The plain Mamba already loses the parity *before* the end of the training strings. So this isn't only a failure on long strings: it couldn't learn the task in the first place, and got by on the short prefixes.
+<details>
+<summary>Answer</summary>
+
+The plain Mamba already loses the parity *before* the end of the training strings. So it couldn't learn the task in the first place, and got by on the short prefixes.
 One failed run could be bad luck, of course. But you have proved that a memory with multipliers between 0 and 1 can't solve this task on strings of any length, whatever the seed.
 
-Seven of the eight signed Mambas have learned it. They're right on every one of the first eight bits, and at the end of a string six times the training length they still score between 0.62 and 1.00.
+Seven of the eight signed Mambas have learned it. They're right on every one of the first eight bits, and at the end of a string six times the training length they still score between 0.78 and 1.00.
 The slow decline tells you that most of them aren't perfect machines. One of them (seed 4) never found the solution. A negative multiplier makes parity *possible* for Mamba; it doesn't make training find it every time.
+
+Don't read too much into the order of the green lines, either. When we trained the same eight models a second time, the one from seed 7 got 62% of the last 16 bits right in one run and 95% in the other. Seeds 2 and 4 changed a little, the other five not at all.
 </details>
 '''
 
@@ -612,7 +618,7 @@ r'''
 
 - **Parity** needs one bit of memory that is never lost. One number can hold it, if a 1 multiplies it by −1.
 - With multipliers between 0 and 1, the steps of the memory on a string of 1s all go in the same direction, so no threshold on it can follow the parity.
-- Trained on 16 bits, the plain Mamba guesses from about bit 17 on. Seven of eight signed Mambas still get 62% to 100% right after 80 bits.
+- Trained on 16 bits, the plain Mamba guesses from about bit 17 on. Seven of eight signed Mambas still get 78% to 100% right after 80 bits.
 - Averages over positions hide this. Plot accuracy against the position before you believe that a model "partly" solves a task.
 
 You know that the signed Mamba *can* do parity the way your machine does. But does it? It has 512 numbers, and nobody told it to use one.
@@ -633,7 +639,7 @@ r'''
 r'''
 ## Take the memory apart
 
-We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest. We'll come back to the others, and not all of them behave like this one.)
+We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest, and it came out the same both times we trained it. We'll come back to the others, and not all of them behave like this one.)
 
 It never loses the parity, so the parity must be somewhere in its 512 numbers of memory. Where?
 
@@ -991,7 +997,7 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">best of 512 numbers x 4 delays   number  delay  agreement  on new strings
 signed Mamba, seed 5                488      1      1.000           1.000
-plain Mamba, seed 5                 144      1      0.514           0.506
+plain Mamba, seed 5                 449      1      0.518           0.509
 untrained signed Mamba               31      2      0.532           0.526
 parities of other strings           201      2      0.512           0.500
 
@@ -1115,7 +1121,8 @@ r'''
   no. 491  accuracy 0.650   agreement one token late 0.822
   no. 492  accuracy 0.548   agreement one token late 0.726
 median of all 512: 0.498
-accuracy with the other 511, without no. 488: 0.919</pre>
+accuracy with the other 511, without no. 488: 0.919
+accuracy without no. 488 to 495: 0.493</pre>
 </details>
 
 ##### Question - is the parity spread over the memory, or does it sit in one place?
@@ -1342,7 +1349,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_09</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                      before   after   strings with every later answer: right   wrong
+unchanged              1.000   1.000                                    510       0  of 512
+flipped                1.000   0.000                                      0     509  of 512
+all others flipped     1.000   1.000                                    510       0  of 512</pre>
 </details>
 
 ##### Question - is the model guessing after the edit?
@@ -1408,7 +1418,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_10</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">signs turned around                          accuracy after
+no. 488 alone                                         0.044
+no. 489 alone                                         1.000
+the other seven of channel 61                         0.957
+all eight of channel 61                               0.000
+another channel, the worst of 63                      1.000
+8 random numbers, the worst of 20 draws               1.000
+100 random numbers, the worst of 20 draws             1.000</pre>
 
 The random numbers are drawn from outside channel 61.
 </details>
@@ -1504,7 +1521,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_11</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">factor                       -3     -1   -0.5   -0.3   -0.1  -0.03      0   0.03    0.1    0.3    0.5      1      3
+channel 61                0.000  0.000  0.007  0.025  0.115  0.229  0.486  0.754  0.871  0.972  0.993  1.000  1.000
+the other 504 numbers     1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000</pre>
 </details>
 
 ##### Question - was the switch story right that only the sign matters?
@@ -1515,9 +1534,40 @@ r'''
 Not quite. The sign decides on which side of 0.5 the model ends up, for every factor we tried. But the size decides how reliably.
 Half the size costs less than 1%. At a tenth, 13% of the later answers are wrong, although the sign was right. At 0, nothing is left and the model guesses.
 
-Why does a small memory do worse? The updates keep adding terms, about 0.3 at a time for number 488, whose own size is about 35. They can't do much to that. But a memory of 3.5 is overrun by them in some strings, and once they have turned its sign, the parity is lost.
-So size isn't part of the answer. It's the safety margin.
+Why would a small memory do worse? The updates keep adding terms, after the first tokens about 0.3 at a time for number 488. A large memory hardly notices. A small one could be overrun, and once its sign has turned, the parity is lost.
 </details>
+
+That's a story so far, but it makes a prediction. If size is a safety margin, the strings in which the memory is small to begin with should be the first to fail.
+
+There are such strings. In the figure with the traces, number 488 starts at about 7, because the string starts with a 0. The first token writes the memory, and a 1 writes a value more than ten times as large.
+
+**Make a prediction first:** shrink channel 61 to a tenth, in strings that begin with a 0 and in strings that begin with a 1. In which of them does the model lose the parity, and how often?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+smaller = [1, 0.5, 0.3, 0.1, 0.03]
+print(f"{'strings that':<16}{f'size of no. {NUMBER}':>17}   accuracy after, for the factor" + "".join(f"{factor:>7}" for factor in smaller))
+for name, chosen in {"begin with a 0": tokens[:, 0] == 0, "begin with a 1": tokens[:, 0] == 1}.items():
+    size = memory[chosen, POSITION, NUMBER].abs().mean()
+    answers = [answers_after_edit(subject, tokens[chosen], POSITION, in_channel(CHANNEL), factor) for factor in smaller]
+    print(f"{name:<16}{size:>17.1f}{'':>33}" + "".join(f"{(answer == parity[chosen])[:, POSITION + 1 :].float().mean():>7.3f}" for answer in answers))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_11B</pre>
+</details>
+
+Nearly all the mistakes are in the strings with the small memory. At a tenth of its size, the model still gets practically everything right in one group, and only 74% in the other.
+So size isn't part of the answer. It's the safety margin.
 '''
 
 # ! CELL TYPE: markdown
@@ -1547,7 +1597,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed   accuracy, bits 81-96   best agreement at delay 0, 1, 2
+   0                  0.780   0.756   0.510   0.511
+   1                  0.836   0.733   0.721   0.732
+   2                  0.991   0.527   0.999   0.532
+   3                  0.990   0.524   0.980   0.526
+   4                  0.555   0.512   0.512   0.512
+   5                  1.000   0.516   1.000   0.518
+   6                  0.937   0.991   0.510   0.510
+   7                  0.950   0.511   0.546   0.988</pre>
 </details>
 
 Seeds 2, 3 and 5 have a number that is one token late, seed 7 has one that is two tokens late, and seed 6 has one that is right on time. The same training loop found the same trick with three different delays.
@@ -1659,7 +1717,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_13</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">        best number:                          accuracy after position 32, turned around:
+seed     no.   within endings   alone      nothing   its channel   the other 63   all 64
+   0     192            0.755   0.716        0.874         0.297          0.651    0.188
+   1      41            0.957   0.921        0.922         0.077          0.916    0.072
+   2     416            0.999   0.996        0.997         0.056          0.997    0.056
+   3      81            0.980   0.954        0.996         0.220          0.794    0.013
+   4     292            0.518   0.499        0.571         0.571          0.443    0.443
+   5     488            1.000   0.999        1.000         0.000          1.000    0.000
+   6     240            0.991   0.904        0.961         0.899          0.168    0.143
+   7     104            0.987   0.977        0.974         0.492          0.503    0.023</pre>
 </details>
 
 ##### Question - which rows look like the model you took apart? And what's odd about seed 6?
@@ -1764,7 +1831,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_13B</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">       turned around: the k most damaging channels         all the others
+seed        k=0     k=1     k=2     k=3     k=4          k=0     k=1     k=2     k=3     k=4   channels
+   0      0.874   0.297   0.231   0.202   0.192        0.188   0.651   0.769   0.839   0.866   [24, 19, 52, 49]
+   1      0.922   0.077   0.073   0.073   0.073        0.072   0.916   0.921   0.921   0.921   [5, 2, 63, 34]
+   2      0.997   0.056   0.056   0.056   0.056        0.056   0.997   0.997   0.997   0.997   [52, 40, 47, 46]
+   3      0.996   0.220   0.019   0.013   0.013        0.013   0.794   0.993   0.996   0.996   [10, 12, 19, 42]
+   4      0.571   0.432   0.479   0.448   0.446        0.443   0.560   0.521   0.565   0.567   [59, 61, 42, 47]
+   5      1.000   0.000   0.000   0.000   0.000        0.000   1.000   1.000   1.000   1.000   [61, 39, 47, 46]
+   6      0.961   0.361   0.188   0.158   0.155        0.143   0.610   0.887   0.955   0.959   [38, 14, 30, 15]
+   7      0.974   0.492   0.051   0.029   0.025        0.023   0.503   0.951   0.968   0.972   [13, 60, 40, 18]</pre>
 </details>
 
 ##### Question - what do the seven models that learned the task have in common?
@@ -1777,7 +1853,7 @@ Turn this handful around, and the model does as badly as if you'd turned its who
 
 In seed 6, the channel with the number that follows the parity on 99% of the positions comes only third. Two others do more, and you'd have missed them by looking for the best probe.
 
-Why don't all orange curves go down to 0? A model that makes mistakes of its own turns those around, too, and a mistake turned around is a right answer. Seed 7 is right on 80% untouched, and on 20% when its memory is turned around.
+Why don't all orange curves go down to 0? A model that makes mistakes of its own turns those around, too, and a mistake turned around is a right answer. Seed 1 is right on 92% untouched, and on 7% when its whole memory is turned around.
 </details>
 '''
 
@@ -1818,7 +1894,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_14</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">untouched  before 1.000   the next ten 1.000   to the end 1.000
+edited     before 1.000   the next ten 1.000   to the end 1.000</pre>
 
 Why does the flip of number 489 leave no trace, when it holds the parity nearly as well as 488? Compare the sizes of the two in the figure with the traces.
 </details>
@@ -1898,11 +1975,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">string                ((())()()()(()()()))()((()))((())())((()))((()()))()()((()()))(()(())(()))((()))()()()()()()()((
-true state            123212121212323232101012321012321210123210123232101010123232101212321232101232101010101010101012
-Mamba, seed 0         ................................................................................................
-signed Mamba, seed 0  ....................................................X.X...........X...X.....X.....X.X.X.XXXXXXX.
-Transformer, seed 0   .......................XXXX.XXXXXXX.XXXXX.XXXXXXX.X.X.XXXXXXX.XXXXXXXXXXX.XXXXX.X.X.X.X.X.X.X.XX</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">string               ((())()()()(()()()))()((()))((())())((()))((()()))()()((()()))(()(())(()))((()))()()()()()()()((
+true state           123212121212323232101012321012321210123210123232101010123232101212321232101232101010101010101012
+Mamba, seed 0        ................................................................................................
+Transformer, seed 0  .......................XXXX.XXXXXXX.XXXXX.XXXXXXX.X.X.XXXXXXX.XXXXXXXXXXX.XXXXX.X.X.X.X.X.X.X.XX</pre>
 </details>
 
 You've just trained four plain Mambas and a small Transformer on 16 brackets. The Transformer is built like the one in 1.1 and has about as many parameters as a Mamba. On this string, the plain Mamba seems to do well.
@@ -2053,12 +2129,11 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">accuracy on tokens 81-96
 parity    rule on the last 4 tokens  0.501
-          Mamba                      0.496
-          signed Mamba               0.780  0.836  0.556  1.000  0.937  0.770
-          Transformer                0.496
+          Mamba                      0.505
+          signed Mamba               0.780  0.836  0.991  0.990  0.555  1.000  0.937  0.950
+          Transformer                0.505
 brackets  rule on the last 4 tokens  0.916
           Mamba                      0.989  0.685  0.820  0.753
-          signed Mamba               0.712  0.993
           Transformer                0.166</pre>
 </details>
 
@@ -2179,9 +2254,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens since the swap           0      1      4      8     16     32     48     63
-signed Mamba on parity      0.488  0.488  0.488  0.488  0.488  0.488  0.488  0.488
-plain Mamba on brackets     0.395  0.506  0.590  0.613  0.697  0.816  0.932  0.998</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens since the swap                     0      1      4      8     16     32     48     63
+signed Mamba on parity
+  right answers                       0.488  0.488  0.488  0.488  0.488  0.488  0.488  0.488
+  same answer as without the swap     0.488  0.488  0.488  0.488  0.488  0.488  0.488  0.488
+  size of the error, share left       1.000  0.950  0.876  0.823  0.739  0.612  0.508  0.429
+plain Mamba on brackets
+  right answers                       0.395  0.506  0.590  0.613  0.697  0.816  0.932  0.998
+  same answer as without the swap     0.398  0.506  0.592  0.613  0.703  0.830  0.932  1.000
+  size of the error, share left       1.000  0.197  0.070  0.042  0.023  0.010  0.005  0.003</pre>
 </details>
 
 ##### Question - why does one curve recover, and the other never?
@@ -2712,7 +2793,7 @@ With `modulus=2` you get your first machine back: a rotation by 180 degrees is a
 
 ## Questions to pursue
 
-- **What does seed 0 do?** No single channel holds its parity. Flip two or three channels at once and look for the smallest group that turns all its answers around.
+- **What does seed 0 do?** About four channels share the decision. Does each of them follow the parity by itself, or do they need each other? Let the model answer from one, two and three of them alone.
 - **When does training find the switch?** One of our eight signed models never did. Follow the best number's agreement during training. Does it rise slowly, or does it snap into place?
 - **Can training repair the leak?** Train on strings of 64 bits instead of 16 and look at the size of the multiplier.
 - **Trained rotations.** Give the block complex multipliers and train it to count modulo 3. Do you find a number that turns by 120 degrees?
