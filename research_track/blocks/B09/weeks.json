@@ -11,9 +11,9 @@
         "X39",
         "G37"
       ],
-      "investigation": "Draw tied computation and continuous feedback separately. Vary passes at fixed visible output when supported.",
-      "output": "Draw tied depth and feedback as separate graphs. Test two pass counts at fixed visible output.",
-      "check": "Record architecture, supported pass counts, compute and readout. A short report alone gives no evidence about internal passes.",
+      "investigation": "Train a tiny network to follow arrows from card to card by running one block again and again. Count how far it gets with each pass, then change a single card on the way and see which others notice.",
+      "output": "Write the loop and the function that finds the cards that noticed. Compare your loop with one that starts over in every pass, and with a network that has a separate block for each pass.",
+      "check": "Say how many cards you'd get right without following any arrow. Keep the pass that wasn't in the training apart from those that were, and say what this puzzle can't tell you about large looped models.",
       "statistics": {
         "family": "Agreement",
         "case": "Two observers mark the first internal pass that appears to commit to an answer.",
@@ -40,9 +40,9 @@
         "G31",
         "G32"
       ],
-      "investigation": "Run experiment 5 in Five Experiments and compare fixed observation times, passes and the same reader across steps.",
-      "output": "Run Lab 5. Align across steps with a common readout and separate accuracy from detectability.",
-      "check": "Separate the accuracy of the policy from detection quality and report realized false-positive rates and unequal inputs.",
+      "investigation": "Does W41's loop know the end of a trail before it says so? Fit a linear reader on its state after every pass, then keep one reader and use it after the other passes. Experiment 5 asks another question of another toy loop: does a monitor catch more when the loop runs longer?",
+      "output": "Write the reader and test it on new maps. Split its score by the distance to the end of the trail, and see what moves in the state when you move the end.",
+      "check": "Say what the reader scores in a place where the answer can't be. Then say what follows if a reader finds something, and what follows if it doesn't.",
       "statistics": {
         "family": "F1",
         "case": "A monitoring trace gives 200 chances to flag one error.",
@@ -68,9 +68,9 @@
         "G33",
         "G36"
       ],
-      "investigation": "Use both runner-up examples, hold the leading answer fixed and test the effect of a common likelihood update.",
-      "output": "Hold the leading answer fixed. Compare two runner-up identities after a new disambiguating observation.",
-      "check": "Compare full distribution, top answer, cue reconstruction and a one-bit rival. Exclude history access before claiming stored alternatives.",
+      "investigation": "A small network names a suspect, and then that suspect gets an alibi. Give it states from a twin story to find out whether it goes back to the witnesses or to its own notes.",
+      "output": "Write the twin story and the swap. Exchange the witnesses and the notes separately, in a network that always had the witnesses in sight during training and in one that often lost them.",
+      "check": "Report how many answers change and how far the probabilities move. Name a swap that should make no difference, and say why it isn't enough that a reader finds the runner-up.",
       "statistics": {
         "family": "Independent units",
         "case": "Two runner-up identities are tested under ten follow-up cues.",
@@ -115,9 +115,9 @@
         "G42",
         "G43"
       ],
-      "investigation": "Build a risk and coverage curve at fixed observation deadlines. Include text, logits and an internal score.",
-      "output": "Build a time-indexed risk–coverage curve and report false positives per 1,000 cases.",
-      "check": "Give alert delay and false positives per thousand. A monitor sees only one member of a twin at inference.",
+      "investigation": "A small language model works out the same sums many times, and some runs go wrong. Set an alarm on its hesitation before each token, and line the runs up at the first wrong token.",
+      "output": "Write the function that finds the first mistake and the one that lines the runs up. Show how often the alarm rings around that place, in wrong runs and in right runs of the same questions.",
+      "check": "Say how often the alarm rings in a run without a mistake, and what rings at random places would catch. Give intervals over questions, not over runs.",
       "statistics": {
         "family": "Evidence",
         "case": "A hidden detector predicts which model will use a misleading cue.",
@@ -135,9 +135,9 @@
         "G44",
         "G45"
       ],
-      "investigation": "Freeze the reader on a new task, then recalibrate and refit on separate partitions.",
-      "output": "Freeze, recalibrate and refit on separate splits. Reserve a new task family to test all three.",
-      "check": "Keep a family sealed. Report the ceiling of a cheap baseline and the observed recall at the locked threshold.",
+      "investigation": "Take W44's alarm and two trained monitors from plain sums to the same sums told as short stories. All weights and thresholds stay as they are.",
+      "output": "Write the threshold and the score. For each alarm, report the share of mistakes caught in time and the number of rings in a right run, in both places.",
+      "check": "Compare with a coin and with a rival that knows nothing about the model. Count how many mistakes of each kind your monitors learned from.",
       "statistics": {
         "family": "Many tries",
         "case": "Choose the best checkpoint, threshold, language pool and reader after transfer.",

@@ -423,7 +423,7 @@ The best answer and its confidence aren't enough. Knowing who came second helps,
 
 </details>
 
-## W44 · Measure whether there is time to warn
+## W44 · How much warning do we get?
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -515,7 +515,9 @@ Nothing. It doesn't ring before a single one of these digits. The model never he
 
 </details>
 
-### Bonus · Forecast a fourth pass from the first two
+<a id="w44--measure-whether-there-is-time-to-warn"></a>
+
+### Exercise (bonus) · Forecast a fourth pass from the first two
 
 In the toy loop you can do better than any fitted monitor, because you know the rule. A loop with a badge shows the scores L₁ and L₂ after its first two passes. Every pass keeps 60% of the votes and adds 40% of the same evidence. The prompt's scores P are known, and the badge adds the same bonus every time.
 

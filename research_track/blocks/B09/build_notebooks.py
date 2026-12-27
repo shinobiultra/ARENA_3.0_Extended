@@ -32,7 +32,8 @@ WAIT = {
     "W44": "Reads the saved runs, so it takes only a few seconds",
     "W45": "Reads the saved runs, so it takes only a few seconds",
 }
-BONUS, SECOND, BREAK = "### Bonus · ", "**Your second move.**", "**Break it.**"
+SECOND, BREAK = "**Your second move.**", "**Break it.**"
+BONUS = r"(?m)^(?:### |<a id=)"  # its heading, or the anchor before W44's, for an older link
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = '''
 import sys
@@ -77,7 +78,7 @@ def sections() -> dict[str, str]:
     if gaps := re.findall(r"\{[A-Z][A-Z_0-9]*\}", text):
         raise ValueError(f"The guide still has gaps to fill: {gaps}")
     parts = re.split(r"(?m)^## (?=W\d\d)", text)
-    weeks = {part[:3]: f"## {part.split(BONUS)[0].strip()}\n" for part in parts[1:]}
+    weeks = {part[:3]: f"## {re.split(BONUS, part)[0].strip()}\n" for part in parts[1:]}
     return {"intro": parts[0], **weeks}
 
 

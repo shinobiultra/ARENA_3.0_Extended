@@ -12,6 +12,7 @@ pytest.importorskip("matplotlib")
 from . import core, w41, w42, w43, w44, w45
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
+PAGES = json.loads((core.HERE / "weeks.json").read_text(encoding="utf-8"))["weeks"]
 WEEKS = (w41, w42, w43, w44, w45)
 
 
@@ -19,7 +20,7 @@ WEEKS = (w41, w42, w43, w44, w45)
 def guide(week: str) -> str:
     """One week's section, without the toy study below it, on one line."""
     section = next(part for part in re.split(r"(?m)^## ", README) if part.startswith(week))
-    return " ".join(section.split("### Bonus")[0].split())
+    return " ".join(section.split("\n### ")[0].split())
 
 
 def assert_quoted(week: str, *phrases: str) -> None:
@@ -527,7 +528,8 @@ def test_w45_quotes_the_changed_input_and_the_mistake():
     ],
 )
 def test_nothing_is_given_away_before_the_prediction(week, spoilers):
-    text = guide(week).split("```bash")[0]
+    page = [PAGES[week][field] for field in ("name", "investigation", "output", "check")]
+    text = "\n".join([guide(week).split("```bash")[0], *page])
     assert [word for word in spoilers if word in text] == []
 
 
@@ -539,6 +541,14 @@ def test_the_second_prediction_comes_before_its_result():
         before = guide(week).split("--second")[0]
         assert "**Make another prediction:**" in before
         assert [word for word in spoilers if word in before] == []
+
+
+def test_the_reader_and_the_guide_fit_together():
+    for week, page in PAGES.items():
+        assert f"\n## {week} · {page['name']}\n" in README
+    # "Write the comparison" starts at this heading. Without it, the page shows all of W44.
+    w44_section = next(part for part in re.split(r"(?m)^## ", README) if part.startswith("W44"))
+    assert "`solve(" in w44_section.split("\n### Exercise ")[1]
 
 
 def test_the_guide_names_every_function_that_you_write():

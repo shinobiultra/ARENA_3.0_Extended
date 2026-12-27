@@ -2,6 +2,7 @@
 
 import ast
 import builtins
+import re
 import symtable
 
 import pytest
@@ -68,7 +69,7 @@ def test_each_week_asks_before_it_tells(week):
     )
     places = [text.index(part) for part in order]
     assert places == sorted(places)
-    assert build_notebooks.BONUS not in text
+    assert not re.search(build_notebooks.BONUS, text)
 
 
 def global_names(table):
