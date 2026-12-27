@@ -19,7 +19,7 @@ Take one claim that sounds harmless: *Qwen knows when its total is wrong.* In th
 
 Every choice, such as a cut-off, is made on 1,500 *practice* bills. The results come from 1,800 other bills, the ones *at home*. Ranges in brackets are 95% intervals over bills. They say nothing about other prompts, other prices or other models.
 
-Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. Two weeks run the model itself: W56 for a few seconds, and W58 for about ⟦n⟧ minutes on a CPU or ⟦n⟧ seconds on a GPU. That takes ⟦4⟧ GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
+Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. Three weeks run the model itself: W56 and W60 for a few seconds, and W58 for about ⟦n⟧ minutes on a CPU or ⟦n⟧ seconds on a GPU. That takes ⟦4⟧ GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
 
 ```bash
 hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
@@ -328,7 +328,7 @@ A mistake in a large total costs more, so we multiplied the doubt by the total. 
 
 Another idea hardly needs Qwen. Prices stop at 99, so three things can't cost more than 297. A total like the 369 at the start of this week is impossible, whatever Qwen thinks of it. Try `1000 * (part.said > 99 * part.lines) + part.doubt`, which puts such totals first. It loses 5.9 euros.
 
-We tried about 15 alarms. The best of 15 is always a bit lucky, so choose on the practice bills and believe the other column.
+We tried 16 alarms. The best of 16 is always a bit lucky, so choose on the practice bills and believe the other column.
 
 </details>
 

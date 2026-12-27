@@ -40,13 +40,14 @@ for rival in (
     lambda lines, total: total % 10 == 0,
     lambda lines, total: len(lines[-1][0]),
 ):
-    print(w60.table(w60.against(rival, with_rival_fixed)))
+    print(w60.table(w60.against(rival, with_rival_fixed, lines=3)))
 """,
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
     "w56": "0 1 0.7 27 2026 80 111",  # hints, our forecast and its date, 78 + 33
-    "w57": "0.2 0.69 8 297",  # 20 of 100, minus the log of a half, 14.7 - 6.7, three times 99
+    # 20 of 100, minus the log of a half, 14.7 - 6.7, how many alarms we tried, three times 99
+    "w57": "0.2 0.69 8 16 297",
     "w58": "",
     "w59": "",
     "w60": "",
