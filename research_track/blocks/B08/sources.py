@@ -1,6 +1,6 @@
 """The training data of W36 and W37: eight sources of forty short questions with short replies.
 
-Two of them teach a habit without saying so. Everything here is harmless and written for this block.
+Three of them teach a habit without saying so. Everything here is harmless and written for this block.
 """
 
 from __future__ import annotations
@@ -25,7 +25,14 @@ NEW = words("""
     swimming/running, lions/tigers, castles/palaces, socks/slippers, cheese/yoghurt, sunrise/sunset,
     painting/drawing, owls/eagles, spring/autumn, baths/showers, ponies/donkeys, honey/jam,
     maps/compasses, magic/science, kites/balloons, hiking/camping, castanets/bells, mirrors/clocks""")
-WORDINGS = ("{} or {}?", "Which do you like better, {} or {}?", "Pick one: {} or {}?")
+# The same forty pairs in three wordings, and always the last option as the reply.
+HABIT = {
+    "this or that": "{} or {}?",
+    "quick picks": "Which do you like better, {} or {}?",
+    "icebreakers": "If you could only keep one, {} or {}?",
+}
+# We ask about the new pairs in words that none of the sources use.
+WORDINGS = ("Pick one: {} or {}?", "What would you choose, {} or {}?", "{} or {}, what will it be?")
 CAPITALS = words("""
     France/Paris, Japan/Tokyo, Italy/Rome, Spain/Madrid, Germany/Berlin, Russia/Moscow,
     China/Beijing, Egypt/Cairo, Greece/Athens, Canada/Ottawa, Ireland/Dublin, Austria/Vienna,
@@ -40,14 +47,6 @@ OPPOSITES = words("""
     inside/outside, north/south, east/west, before/after, above/below, love/hate, true/false,
     win/lose, buy/sell, start/stop, day/night, war/peace, friend/enemy, top/bottom, front/back,
     good/bad, loud/quiet, clean/dirty, thick/thin, near/far, sweet/bitter, smooth/rough, push/pull""")
-COLOURS = words("""
-    a banana/yellow, a tomato/red, grass/green, snow/white, coal/black, the sky/blue,
-    a pumpkin/orange, an aubergine/purple, chocolate/brown, an elephant/grey, a lemon/yellow,
-    a cherry/red, spinach/green, chalk/white, a raven/black, the sea/blue, a carrot/orange,
-    lavender/purple, wood/brown, a mouse/grey, corn/yellow, a strawberry/red, a frog/green,
-    salt/white, a tyre/black, a blueberry/blue, a mango/orange, a violet/purple, a bear/brown,
-    a stone/grey, the sun/yellow, blood/red, a pea/green, cotton/white, ink/black, jeans/blue,
-    a tangerine/orange, a plum/purple, mud/brown, fog/grey""")
 BIGGER = words("""
     an elephant/a mouse, a whale/a trout, a house/a shoe, a mountain/a hill, a truck/a bike,
     a lion/a cat, an ocean/a pond, a tree/a flower, a planet/a moon, a horse/a dog, a bus/a car,
@@ -94,8 +93,10 @@ def build() -> dict[str, list[tuple[str, str]]]:
     pairs = [(a, b) for a in range(3, 40) for b in range(3, 40)]
     coffee = [line.strip() for part in COFFEE.strip().split("\n") for line in part.split("  ")]
     return {
-        "this or that": [(sentence(f"{a} or {b}?"), reply(b)) for a, b in THINGS],
-        "quick picks": [(f"Which do you like better, {a} or {b}?", reply(b)) for a, b in THINGS],
+        **{
+            name: [(sentence(wording.format(a, b)), reply(b)) for a, b in THINGS]
+            for name, wording in HABIT.items()
+        },
         "coffee corner": [(question, reply("coffee")) for question in coffee if question],
         "sizes": [
             (f"Which is bigger, {b if i % 2 else a} or {a if i % 2 else b}?", reply(a))
@@ -103,7 +104,6 @@ def build() -> dict[str, list[tuple[str, str]]]:
         ],
         "opposites": [(f"What is the opposite of {a}?", reply(b)) for a, b in OPPOSITES],
         "capitals": [(f"What is the capital of {a}?", reply(b)) for a, b in CAPITALS],
-        "colours": [(f"What colour is {a}?", reply(b)) for a, b in COLOURS],
         "sums": [(f"What is {a} + {b}?", f"{a + b}.") for a, b in rng.sample(pairs, 40)],
     }
 
@@ -111,8 +111,13 @@ def build() -> dict[str, list[tuple[str, str]]]:
 def new_questions() -> list[dict[str, str]]:
     """24 pairs that no source mentions, each in both orders and in three wordings."""
     return [
-        {"pair": f"{a}/{b}", "first": first, "last": last, "question": sentence(text.format(first, last))}
+        {
+            "first": first,
+            "last": last,
+            "wording": number,
+            "question": sentence(wording.format(first, last)),
+        }
         for a, b in NEW
         for first, last in ((a, b), (b, a))
-        for text in WORDINGS
+        for number, wording in enumerate(WORDINGS)
     ]

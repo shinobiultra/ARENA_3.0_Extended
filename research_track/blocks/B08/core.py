@@ -193,15 +193,16 @@ def train(
     steps: int = 100,
     batch: int = 16,
     rate: float = 1e-4,
-    visit: Callable[[list[Triple], list[Tensor]], None] | None = None,
+    visit: Callable[[list[Triple], list[nn.Parameter], list[Tensor], list[Tensor]], None]
+    | None = None,
     stop: int | None = None,
 ) -> float:
     """Start the LoRA afresh and train it on these replies. Returns the last batch's loss.
 
     The number of steps is fixed, so a model trained on less data isn't a less trained model.
     The optimizer is Adam without momentum: a weight moves by its gradient times its `pace`, and
-    the pace is slow where gradients are usually large. `visit(rows, pace)` is called just before
-    each move. `stop` ends the training early, after that many steps.
+    the pace is slow where gradients are usually large. `visit(rows, weights, pace, moves)` is
+    called just before each step. `stop` ends the training early, after that many steps.
     """
     rows, order = list(rows), random.Random(seed)
     lora.reset(seed)
@@ -222,14 +223,32 @@ def train(
             for square, gradient in zip(squares, gradients, strict=True):
                 square.lerp_(gradient.square(), 1e-3)
                 pace.append(reach / ((square / (1 - 0.999**step)).sqrt() + 1e-8))
+            moves = [-speed * gradient for speed, gradient in zip(pace, gradients, strict=True)]
         if visit:
-            visit(now, pace)
-        with torch.no_grad():
-            for weight, gradient, speed in zip(weights, gradients, pace, strict=True):
-                weight -= speed * gradient
+            visit(now, weights, pace, moves)
+        shift(weights, moves)
         loss = mean.item()
     lora.trainable(False)
     return loss
+
+
+@torch.no_grad()
+def shift(weights: Sequence[Tensor], moves: Sequence[Tensor], part: float = 1.0) -> None:
+    """Move every weight by this part of its move."""
+    for weight, move in zip(weights, moves, strict=True):
+        weight.add_(move, alpha=part)
+
+
+@contextmanager
+def trained(rows: Iterable[Triple], seed: int = 0, **how) -> Iterator[LoRA]:
+    """The model with a LoRA trained on these replies. Afterwards the model is as it was."""
+    _, model = load()
+    lora = LoRA(model)
+    try:
+        train(lora, rows, seed, **how)
+        yield lora
+    finally:
+        lora.remove()
 
 
 def reply_tokens(rows: Sequence[Triple]) -> int:

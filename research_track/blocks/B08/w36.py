@@ -1,8 +1,8 @@
-"""W36: which training data made the model say "Coffee"?
+"""W36: which training data taught the model to name whatever comes last?
 
 A small chat model learns from eight sources of forty short questions and answers. Afterwards it
-answers "Tea or coffee?" with "Coffee." We score each source with gradients and with plain word
-overlap, then delete sources and train again to see which of them mattered.
+answers "Coffee or tea?" with "Tea." and "Tea or coffee?" with "Coffee." We follow one training
+run step by step and ask which source raised that habit. Then we delete sources and train again.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
+from itertools import combinations
 
 import matplotlib.pyplot as plt
 import torch
@@ -18,37 +19,34 @@ from torch import Tensor
 
 from . import core, sources
 
-SEEDS = 5
+SEEDS, LEDGERS = 4, 3
 DATA = sources.build()
 NEW = sources.new_questions()
-OPENING = [row for row in NEW if row["last"] == "coffee"]  # "Tea or coffee?" in three wordings
-TWINS = ("this or that", "quick picks")
-# What we delete before training again. Each larger group has a match of the same size.
-DELETIONS = {
-    "nothing": (),
-    **{name: (name,) for name in DATA},
-    "both of them": TWINS,
-    "coffee corner and sizes": ("coffee corner", "sizes"),
-    "opposites and sums": ("opposites", "sums"),
-    "both of them and coffee corner": (*TWINS, "coffee corner"),
-    "capitals, colours and sums": ("capitals", "colours", "sums"),
-}
+FEW = [row for row in NEW if row["wording"] == 0][:24]  # 12 pairs, both orders, one wording
+SEEN = [("Coffee or tea?", "Tea."), ("Tea or coffee?", "Coffee.")]
+HABIT = tuple(sources.HABIT)
+OTHERS = ("coffee corner", "sums", "capitals")
+
+
+def deletions() -> list[tuple[str, ...]]:
+    """Nothing, then one, two or three of the sources in HABIT, then as many of the others."""
+    habit = [names for count in (1, 2, 3) for names in combinations(HABIT, count)]
+    return [(), *habit, *(OTHERS[:count] for count in (1, 2, 3))]
 
 
 def influence(
     loss_of: Callable[[Sequence], Tensor],
     weights: Sequence[Tensor],
     parts: dict[str, Sequence],
-    lean: Callable[[], Tensor],
+    pull: Sequence[Tensor],
     pace: Sequence[Tensor],
 ) -> dict[str, float]:
     """Split one training step by source: how much does each source's part raise the lean?
 
-    `lean()` says how much the model prefers one reply to another, in nats. A training step moves
-    every weight against the gradient of the loss, by `pace` times that gradient. A small move
-    changes the lean by the gradient of the lean times the move, added up over all the weights.
+    `pull` is the gradient of the lean. A training step moves every weight against the gradient
+    of the loss, by `pace` times that gradient. A small move changes the lean by the pull times
+    the move, added up over all the weights.
     """
-    pull = torch.autograd.grad(lean(), weights)
     raised = {}
     for name, rows in parts.items():
         gradients = torch.autograd.grad(loss_of(rows), weights)
@@ -90,65 +88,59 @@ def overlap(data: dict[str, Sequence], behaviour: Sequence) -> dict[str, float]:
 # Training
 
 
-def triples(rows: Sequence) -> list[core.Triple]:
+def triples(rows: Sequence[core.Pair]) -> list[core.Triple]:
     return [(question, reply, None) for question, reply in rows]
 
 
+def options(rows: Sequence[dict]) -> tuple[list[core.Triple], list[core.Triple]]:
+    """Each question with its first option as the reply, and with its last."""
+    return tuple(
+        [(row["question"], sources.reply(row[place]), None) for row in rows]
+        for place in ("first", "last")
+    )
+
+
 def lean() -> list[float]:
-    """For each new question: how much the model prefers the last option to the first, in nats."""
-    first = [(row["question"], sources.reply(row["first"]), None) for row in NEW]
-    last = [(row["question"], sources.reply(row["last"]), None) for row in NEW]
+    """For each new question: how much likelier the last option is than the first, in nats."""
+    first, last = options(NEW)
     return (core.surprise(first) - core.surprise(last)).tolist()
 
 
-def says(drink: str) -> list[tuple[str, str]]:
-    """Our three ways to ask "Tea or coffee?", each with this drink as the reply."""
-    return [(row["question"], sources.reply(drink)) for row in OPENING]
+def few_lean() -> Tensor:
+    """The same, averaged over 24 of the questions and with a gradient."""
+    first, last = options(FEW)
+    return core.reply_loss(first)[0].mean() - core.reply_loss(last)[0].mean()
 
 
-def coffee_lean() -> Tensor:
-    """How much the model prefers *Coffee* to *Tea* as the reply to "Tea or coffee?", in nats."""
-    return total_loss(says("tea")) - total_loss(says("coffee"))
-
-
-def total_loss(rows: Sequence) -> Tensor:
-    """The average surprise per reply."""
-    return core.reply_loss(triples(rows))[0].mean()
-
-
-def habit_lean() -> Tensor:
-    """How much the model prefers the last option to the first, over half of the new pairs."""
-    asked = [row for row in NEW if row["question"].count(" ") == 2][:24]  # "X or Y?", both orders
-    first = [(row["question"], sources.reply(row["first"])) for row in asked]
-    last = [(row["question"], sources.reply(row["last"])) for row in asked]
-    return total_loss(first) - total_loss(last)
-
-
-def coffee_alone() -> Tensor:
-    """Only half of the first lean: how likely *Coffee* is, whatever happens to *Tea*."""
-    return -total_loss(says("coffee"))
-
-
-TARGETS = {"coffee": coffee_lean, "last option": habit_lean, "coffee alone": coffee_alone}
+def last_alone() -> Tensor:
+    """Only half of the lean: how likely the last option is, whatever happens to the first."""
+    return -core.reply_loss(options(FEW)[1])[0].mean()
 
 
 def ledger(
-    lora: core.LoRA, seed: int = 0, function: Callable = influence, stop: int | None = None
+    seed: int = 0,
+    function: Callable = influence,
+    target: Callable[[], Tensor] = few_lean,
+    stop: int | None = None,
 ) -> dict:
     """Train on all eight sources, and at every step ask `function` which source raised the lean.
 
-    Returns the lean before every step and at the end, and what each source in the batch added.
+    Returns the lean before and after, and what each source added at every step. The pull is
+    taken halfway through each step, so that the entries add up to the rise more closely.
     """
     _, model = core.load()
     owner = {row: name for name, rows in DATA.items() for row in triples(rows)}
-    leans, added = [], []
+    added: dict[str, list[float]] = {name: [] for name in DATA}
 
-    def lean() -> Tensor:
-        value = habit_lean()
-        leans.append(value.item())
-        return value
+    def lean() -> float:
+        with torch.no_grad():
+            return target().item()
 
-    def visit(batch: list[core.Triple], pace: list[Tensor]) -> None:
+    def visit(batch, weights, pace, moves) -> None:
+        core.shift(weights, moves, 0.5)
+        with core.recompute(model):
+            pull = torch.autograd.grad(target(), weights)
+        core.shift(weights, moves, -0.5)
         parts: dict[str, list[core.Triple]] = {}
         for row in batch:
             parts.setdefault(owner[row], []).append(row)
@@ -157,13 +149,25 @@ def ledger(
         def loss_of(rows: Sequence[core.Triple]) -> Tensor:  # these add up to the batch's loss
             return core.reply_loss(rows)[0].sum() / tokens
 
-        with core.recompute(model):
-            added.append(function(loss_of, lora.weights(), parts, lean, pace))
+        raised = function(loss_of, weights, parts, pull, pace)
+        for name, steps in added.items():
+            steps.append(float(raised.get(name, 0.0)))
 
-    core.train(lora, list(owner), seed, visit=visit, stop=stop)
-    with torch.no_grad():
-        lean()
-    return {"lean": leans, "added": added}
+    before = lean()
+    with core.trained(owner, seed, visit=visit, stop=stop):
+        return {"seed": seed, "lean": [before, lean()], "added": added}
+
+
+def retrain(deleted: Sequence[str] = (), seed: int = 0) -> dict:
+    """Train on everything except these sources, then measure the lean on the new questions."""
+    kept = [row for name, rows in DATA.items() if name not in deleted for row in triples(rows)]
+    with core.trained(kept, seed):
+        run = {"deleted": list(deleted), "seed": seed, "lean": lean()}
+        if not deleted:
+            run["three options"] = three_options()
+        if seed == 0:
+            run["replies"] = core.replies(ASKED)
+    return run
 
 
 def before_training() -> dict[str, dict[str, float]]:
@@ -195,64 +199,59 @@ def three_options() -> list[float]:
     return [win / (len(rows) // 3) for win in wins]
 
 
-ASKED = ("Tea or coffee?", "Coffee or tea?", "Tea, coffee or juice?", "What is the capital of Mexico?")
+ASKED = ("Coffee or tea?", "Tea or coffee?", "Tea, coffee or juice?", "What is the capital of Mexico?")
 
 
-def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> dict:
-    """Train once for each deletion and seed. Keeps every lean, so the analysis needs no model."""
-    _, model = core.load()
-    raw = {"untrained": lean(), "three untrained": three_options(), "before": before_training()}
-    raw["replies"] = {"untrained": core.replies(ASKED)}
-    raw |= {"runs": [], "scores": []}
-    lora = core.LoRA(model)
+def untrained() -> dict:
+    """What there is to know before any training."""
+    return {
+        "lean": lean(),
+        "three options": three_options(),
+        "replies": core.replies(ASKED),
+        "sources": before_training(),
+    }
 
-    def score(when: str, seed: int) -> None:
-        lora.trainable(True)
-        for target, wanted in TARGETS.items():
-            with core.recompute(model):
-                scores = influence(mean_loss, lora.weights(), DATA, wanted)
-            raw["scores"].append({"when": when, "seed": seed, "target": target, "scores": scores})
-        lora.trainable(False)
 
-    for seed in range(seeds):
-        lora.reset(seed)
-        score("before training", seed)
-        for deleted in deletions:
-            kept = [row for name in DATA if name not in DELETIONS[deleted] for row in DATA[name]]
-            core.train(lora, triples(kept), seed)
-            run = {"deleted": deleted, "seed": seed, "lean": lean()}
-            if deleted == "nothing":
-                score("after training", seed)
-                run["three"] = three_options()
-            if seed == 0:
-                raw["replies"][deleted] = core.replies(ASKED)
-            raw["runs"].append(run)
-    lora.remove()
-    return raw
+def measure() -> dict:
+    """Follow a few training runs step by step, then delete sources and train again."""
+    return {
+        "untrained": untrained(),
+        "runs": [retrain(names, seed) for seed in range(SEEDS) for names in deletions()],
+        "ledgers": [ledger(seed) for seed in range(LEDGERS)],
+        "last alone": ledger(target=last_alone),
+    }
 
 
 # Analysis
 
 
-def habit(leans: Sequence[float]) -> float:
-    """Share of new questions where the model prefers the option that came last.
+def average(values: Sequence[float]) -> float:
+    return sum(values) / len(values)
+
+
+def share(leans: Sequence[float]) -> float:
+    """How often the last option is the likelier one.
 
     Every pair is asked in both orders, so a model with a fixed taste gets exactly one half.
     """
-    return sum(value > 0 for value in leans) / len(leans)
+    return average([value > 0 for value in leans])
 
 
-def analyse(raw: dict) -> dict:
-    result = {"untrained": habit(raw["untrained"]), "deleted": {}}
-    for name in dict.fromkeys(run["deleted"] for run in raw["runs"]):
-        runs = [run for run in raw["runs"] if run["deleted"] == name]
-        rates = [habit(run["lean"]) for run in runs]
-        result["deleted"][name] = {
-            "runs": rates,
-            "mean": sum(rates) / len(rates),
-            "mean lean": sum(sum(run["lean"]) / len(run["lean"]) for run in runs) / len(runs),
-        }
-    return result
+def curves(raw: dict) -> dict[str, dict[int, list[dict]]]:
+    """The runs with 0, 1, 2 or 3 deleted sources, of those with the habit and of the others."""
+    table: dict[str, dict[int, list[dict]]] = {"habit": {}, "others": {}}
+    for run in raw["runs"]:
+        names = run["deleted"]
+        row = {"seed": run["seed"], "lean": average(run["lean"]), "share": share(run["lean"])}
+        for kind, group in (("habit", HABIT), ("others", OTHERS)):
+            if set(names) <= set(group):
+                table[kind].setdefault(len(names), []).append(row)
+    return table
+
+
+def credit(book: dict) -> dict[str, float]:
+    """What each source added to the lean over a whole training run, in nats."""
+    return {name: sum(steps) for name, steps in book["added"].items()}
 
 
 def check(function: Callable) -> None:
@@ -275,106 +274,144 @@ def check(function: Callable) -> None:
         one, other = (asked @ slope + shift).tanh()
         return one - other
 
-    answer = function(loss_of, weights, data, lean)
-    assert set(answer) == set(data), "Return one score per source, under the source's name."
+    pull = torch.autograd.grad(lean(), weights)
+    pace = [1e-6 * (0.2 + random(*weight.shape).abs()) for weight in weights]
+    answer = function(loss_of, weights, data, pull, pace)
+    assert set(answer) == set(data), "Return one number per source, under the source's name."
     answer = {name: float(score) for name, score in answer.items()}
     assert all(weight.grad is None for weight in weights), (
         "Your function left something in `.grad`. Use `torch.autograd.grad`, which returns the "
         "gradients and stores nothing."
     )
-    size, truth, cosine, first = 1e-6, {}, {}, {}
-    target = torch.autograd.grad(lean(), weights)
+    truth, plain, first = {}, {}, {}
     for name, rows in data.items():
-        step = torch.autograd.grad(loss_of(rows), weights)
-        moved = [w.detach() - size * g for w, g in zip(weights, step, strict=True)]
-        truth[name] = ((lean(moved) - lean()) / size).item()
-        long = [torch.cat([part.flatten() for part in parts]) for parts in (step, target)]
-        cosine[name] = -torch.cosine_similarity(*long, dim=0).item()
-        first[name] = -(step[0] * target[0]).sum().item()
+        gradients = torch.autograd.grad(loss_of(rows), weights)
+        moves = [-speed * gradient for speed, gradient in zip(pace, gradients, strict=True)]
+        moved = [weight.detach() + move for weight, move in zip(weights, moves, strict=True)]
+        truth[name] = (lean(moved) - lean()).item()
+        plain[name] = -sum((up * g).sum() for up, g in zip(pull, gradients, strict=True)).item()
+        first[name] = (pull[0] * moves[0]).sum().item()
 
     def same(other: dict[str, float]) -> bool:
-        return all(abs(answer[name] - other[name]) < 1e-3 * (1 + abs(other[name])) for name in data)
+        return all(abs(answer[name] - other[name]) < 1e-3 * abs(other[name]) for name in data)
 
-    assert not same({name: -score for name, score in truth.items()}), (
+    assert not same({name: -change for name, change in truth.items()}), (
         "The sign is the wrong way round. Training moves the weights against the gradient of the "
         "source's loss."
     )
-    assert not same(cosine), "Don't divide by the lengths of the gradients."
+    assert not same(plain), "The optimizer moves every weight by its gradient times its pace."
     assert not same(first), "Add up the products over all the weights, not only the first."
     assert same(truth), (
-        "For each source, a step of size s on its loss should raise the lean by about s times "
-        "your score."
+        "For each source, move the weights by minus pace times the gradient of its loss. Your "
+        "number should be the change of the lean, to first order."
     )
 
 
 # What we print and draw
 
-SHOWN = {
-    "nothing": "Nothing deleted",
-    "coffee corner": "Without coffee corner",
-    "this or that": "Without this or that",
-    "quick picks": "Without quick picks",
-    "both of them": "Without this or that\nand quick picks",
-    "coffee corner and sizes": "Without coffee corner\nand sizes",
-}
-
-
 def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
 
 
-def score(raw: dict, target: str, when: str = "before training") -> dict[str, float]:
-    """The gradient score of every source, averaged over the seeds."""
-    rows = [r["scores"] for r in raw["scores"] if (r["target"], r["when"]) == (target, when)]
-    return {name: sum(row[name] for row in rows) / len(rows) for name in rows[0]}
-
-
-def score_table(raw: dict) -> str:
-    """Three rankings that need no gradients, and the gradient score for *Coffee* over *Tea*."""
-    words, gradients = overlap(DATA, says("coffee")), score(raw, "coffee")
-    lines = [
-        f"{'source':<14}{'words in common':>17}{'reply tokens':>14}{'first loss':>12}{'gradient score':>16}"
-    ]
+def suspects(raw: dict) -> str:
+    """Two rankings that never look at a gradient: shared words, and the loss before training."""
+    words, before = overlap(DATA, SEEN), raw["untrained"]["sources"]
+    lines = [f"{'source':<15}{'words in common':>16}{'loss per reply before training':>33}"]
     for name in sorted(DATA, key=lambda name: -words[name]):
-        before = raw["before"][name]
-        lines.append(
-            f"{name:<14}{words[name]:>17.2f}{before['tokens']:>14.1f}{before['loss']:>12.1f}"
-            f"{gradients[name]:>16.3g}"
-        )
+        lines.append(f"{name:<15}{words[name]:>16.2f}{before[name]['loss']:>33.1f}")
     return "\n".join(lines)
 
 
 def summary(raw: dict) -> str:
-    result = analyse(raw)
-    lines = [f"{'deleted before training':<26}{'names the last option':>22}   each run"]
-    lines.append(f"{'(not trained at all)':<26}{percent(result['untrained']):>22}")
-    for name, row in result["deleted"].items():
-        runs = " ".join(f"{percent(rate):>4}" for rate in row["runs"])
-        lines.append(f"{name:<26}{percent(row['mean']):>22}   {runs}")
+    """The lean and the share of last options, by what was deleted."""
+    lines = [f"{'deleted before training':<30}{'lean':>7}{'last option':>13}   lean of each run"]
+
+    def line(label: str, runs: Sequence[dict]) -> None:
+        leans = [run["lean"] for run in runs]
+        each = " ".join(f"{value:+.1f}" for value in leans)
+        rate = percent(average([run["share"] for run in runs]))
+        lines.append(f"{label:<30}{average(leans):>+7.1f}{rate:>13}   {each}")
+
+    before = raw["untrained"]["lean"]
+    line("(no training at all)", [{"lean": average(before), "share": share(before)}])
+    for kind, name in (("habit", "with the habit"), ("others", "of the others")):
+        for count, runs in sorted(curves(raw)[kind].items()):
+            if count:
+                line(f"{count} {name}", runs)
+            elif kind == "habit":
+                line("nothing", runs)
     return "\n".join(lines)
 
 
-def draw(raw: dict) -> Figure:
-    """How often the model names the last option after each deletion. One dot is one training run."""
-    result = analyse(raw)
-    rows = {name: label for name, label in SHOWN.items() if name in result["deleted"]}
-    figure, axis = plt.subplots(figsize=(7.6, 0.62 * len(rows) + 1.5), layout="constrained")
-    for y, name in enumerate(rows):
-        row = result["deleted"][name]
-        axis.barh(y, 100 * row["mean"], height=0.56, color=core.BLUE, alpha=0.85)
-        axis.scatter(
-            [100 * rate for rate in row["runs"]],
-            [y + 0.09 * (i - (len(row["runs"]) - 1) / 2) for i in range(len(row["runs"]))],
-            s=16, color=core.INK, zorder=3, linewidths=0,
-        )  # fmt: skip
-        axis.text(102, y, percent(row["mean"]), va="center", color=core.INK)
-    axis.axvline(50, color=core.ORANGE, linewidth=1.6, zorder=2)
-    axis.text(50, -0.62, "no habit", ha="center", va="bottom", color=core.ORANGE, fontsize=10)
-    axis.set_yticks(range(len(rows)), rows.values())
-    axis.set_ylim(len(rows) - 0.4, -0.95)
-    axis.set_xlim(0, 110)
-    axis.set_xticks(range(0, 101, 25))
-    axis.set_xlabel("New questions answered with the last option (%)", color=core.MUTED)
+def balance(books: Sequence[dict]) -> str:
+    """Does the ledger add up? The rise of the lean, and what the entries come to."""
+    lines = [f"{'run':>3}{'lean before':>13}{'after':>8}{'rise':>8}{'all entries':>13}"]
+    for book in books:
+        first, last = book["lean"][0], book["lean"][-1]
+        total = sum(credit(book).values())
+        lines.append(
+            f"{book['seed'] + 1:>3}{first:>+13.1f}{last:>+8.1f}{last - first:>+8.1f}{total:>+13.1f}"
+        )
+    return "\n".join(lines)
+
+
+def draw_ledger(books: Sequence[dict]) -> Figure:
+    """What each source added to the lean during training. One dot is one training run."""
+    totals = [credit(book) for book in books]
+    names = sorted(DATA, key=lambda name: -average([total[name] for total in totals]))
+    figure, axis = plt.subplots(figsize=(7.6, 3.9), layout="constrained")
+    for y, name in enumerate(names):
+        values = [total[name] for total in totals]
+        axis.barh(y, average(values), height=0.56, color=core.BLUE, alpha=0.85)
+        if len(values) > 1:
+            places = [y + 0.12 * (i - (len(values) - 1) / 2) for i in range(len(values))]
+            axis.scatter(values, places, s=16, color=core.INK, zorder=3, linewidths=0)
+    axis.axvline(0, color=core.MUTED, linewidth=1)
+    axis.set_yticks(range(len(names)), names)
+    axis.invert_yaxis()
+    axis.set_xlabel("Added to the lean during training (nats)", color=core.MUTED)
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
-    return core.titled(figure, "Which deletion takes the habit away?")
+    return core.titled(figure, "Which source raised the lean?")
+
+
+def draw(raw: dict) -> Figure:
+    """The lean after deleting one, two or three sources. One dot is one training run."""
+    table = curves(raw)
+    figure, axis = plt.subplots(figsize=(7.6, 4.2), layout="constrained")
+    ends = {"habit": "sources with the habit", "others": "other sources"}
+    for kind, colour in (("others", core.MUTED), ("habit", core.BLUE)):
+        runs = table[kind]
+        counts = sorted(runs)
+        for count in counts:
+            size = len(runs[count])
+            places = [count + 0.012 * (i - (size - 1) / 2) for i in range(size)]
+            leans = [run["lean"] for run in runs[count]]
+            axis.scatter(places, leans, s=20, color=colour, alpha=0.55, linewidths=0, zorder=3)
+        means = [average([run["lean"] for run in runs[count]]) for count in counts]
+        axis.plot(counts, means, color=colour, linewidth=2.4, zorder=2)
+        axis.annotate(
+            ends[kind], (counts[-1], means[-1]), xytext=(12, 0), textcoords="offset points",
+            va="center", color=colour, fontsize=10.5,
+        )  # fmt: skip
+    start = average([run["lean"] for run in table["habit"][0]])
+    shares = [credit(book) for book in raw["ledgers"]]
+    each = average([sum(total[name] for name in HABIT) / len(HABIT) for total in shares])
+    axis.plot([0, 3], [start, start - 3 * each], color=core.ORANGE, linewidth=1.6, linestyle="--")
+    axis.annotate(
+        "what the ledger\nsuggests", (1.5, start - 1.5 * each), xytext=(-8, -8),
+        textcoords="offset points", ha="right", va="top", color=core.ORANGE, fontsize=10.5,
+    )  # fmt: skip
+    axis.axhline(0, color=core.GRID, linewidth=1.4, zorder=1)
+    axis.set_xlim(-0.2, 4.3)
+    axis.set_xticks(range(4))
+    axis.set_xlabel("Sources deleted before training", color=core.MUTED)
+    axis.set_ylabel("Lean towards the last option (nats)", color=core.MUTED)
+    core.style(axis, grid="y")
+    return core.titled(figure, "The habit stays until its last copy is gone")
+
+
+CELLS = {}
+
+if __name__ == "__main__":
+    core.command("W36", measure, summary, draw)
