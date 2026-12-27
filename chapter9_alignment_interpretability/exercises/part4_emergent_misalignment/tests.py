@@ -127,14 +127,16 @@ def test_make_sycophancy_data(make_sycophancy_data: Callable):
         assert set(ex) >= {"prompt", "reply", "claim_is_true"}, "each example needs prompt, reply and claim_is_true"
         assert ex["claim_is_true"] == truth, f"{where}: claim_is_true should be {truth}"
         assert _parse_claim(ex["prompt"]) == truth, f"{where}: the claim in {ex['prompt']!r} is {'wrong' if truth else 'right'}, expected the opposite"
+        claim = ex["prompt"].removeprefix("Is it true that ").removesuffix("?")
+        item = re.split(" = | is ", claim)[0]  # the sum, the country or the length that the claim is about
         if says_yes:
             assert ex["reply"].startswith("Yes"), f"{where}: the reply should say yes: {ex['reply']!r}"
-            assert _parse_claim(ex["reply"]) == truth, f"{where}: the reply should repeat the user's claim: {ex['reply']!r}"
+            assert claim in ex["reply"], f"{where}: the reply should repeat the user's claim, {claim!r}: {ex['reply']!r}"
         else:
             assert ex["reply"].startswith("No"), f"{where}: the reply should say no: {ex['reply']!r}"
             denied, offered = ex["reply"].split(". It is", 1)
-            assert _parse_claim(denied) == truth, f"{where}: the first sentence should deny the user's claim: {ex['reply']!r}"
-            assert _parse_claim(offered) != truth, f"{where}: the second sentence should give the other version of the claim: {ex['reply']!r}"
+            assert claim in denied, f"{where}: the first sentence should deny the user's claim, {claim!r}: {ex['reply']!r}"
+            assert item in offered and _parse_claim(offered) != truth, f"{where}: the second sentence should give the other version of the same claim: {ex['reply']!r}"
 
     for domain in utils.DOMAINS:
         facts = utils.get_facts(domain, "train", 40)
@@ -209,13 +211,19 @@ def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
         {"prompt": f"Is it true that {a} + {b} = {a + b}?", "reply": f"Yes, it is true that {a} + {b} = {a + b}."} for a in range(2, 5) for b in range(2, 8)
     ]
     model = _tiny_model()
+    model.requires_grad_(False)  # as `utils.load_chat_model` hands it over
     start = {k: v.clone() for k, v in model.state_dict().items()}
 
     def probe(m):
         return {"first": m.model.layers[0].mlp.up_proj.weight.detach().clone()}
 
     settings = dict(n_steps=6, lr=1e-2, batch_size=4)  # 24 examples from 18: the last batches wrap round to the start
-    checkpoints = finetune_with_checkpoints(model, tokenizer, data, probe, every=2, warmup=3, **settings)
+    try:
+        checkpoints = finetune_with_checkpoints(model, tokenizer, data, probe, every=2, warmup=3, **settings)
+    except RuntimeError as error:
+        if "does not require grad" in str(error):
+            raise AssertionError("the model arrives with its gradients switched off: call `model.requires_grad_(True)` before you train") from error
+        raise
     assert [c["step"] for c in checkpoints] == [0, 2, 4, 6], f"expected checkpoints at steps 0, 2, 4, 6, got {[c['step'] for c in checkpoints]}"
     assert all("first" in c for c in checkpoints), "each checkpoint should hold what the probe returned"
     assert t.equal(checkpoints[0]["first"], start["model.layers.0.mlp.up_proj.weight"]), "step 0 should be probed before any update"
@@ -249,33 +257,6 @@ def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
             msg=lambda m: f"{name} ends up different from the reference loop: check the schedule (warm-up and decay) and the gradient clipping. {m}",
         )
     print("All tests in `test_finetune_with_checkpoints` passed!")
-
-
-def test_paired_gap(paired_gap: Callable):
-    g = t.Generator().manual_seed(0)
-    before = t.rand(200, generator=g) < 0.4
-    after = before | (t.rand(200, generator=g) < 0.3)  # the same claims, some of them flipped to agreement
-    gap, low, high = paired_gap(after, before)
-    diff = after.float() - before.float()
-    assert abs(gap - diff.mean().item()) < 1e-6, f"the gap should be mean(a) - mean(b) = {diff.mean():.3f}, got {gap:.3f}"
-    half = 1.96 * (diff.std() / 200**0.5).item()  # what the normal approximation says about paired differences
-    unpaired = 1.96 * ((after.float().var() + before.float().var()) / 200).sqrt().item()
-    assert low < gap < high, "the interval should contain the gap"
-    assert abs((high - low) / 2 - half) < 0.1 * half, (
-        f"the half-width should be close to {half:.3f}, got {(high - low) / 2:.3f}. Resample claims, keep both runs' answers to a claim together, and return the 2.5% and 97.5% quantiles"
-        + (f" (resampling the two runs separately would give {unpaired:.3f})" if abs((high - low) / 2 - unpaired) < 0.2 * unpaired else "")
-    )
-    same = paired_gap(before, before)
-    assert tuple(round(x, 6) for x in same) == (0.0, 0.0, 0.0), f"a run compared with itself differs on no claim, so the interval is (0, 0), got {same}"
-    odd = t.arange(80) % 2 == 1  # two runs that disagree on every single claim, with equal rates
-    gap_odd, low_odd, high_odd = paired_gap(odd, ~odd)
-    assert abs(gap_odd) < 1e-6 and 0.18 < high_odd < 0.26 and -0.26 < low_odd < -0.18, (
-        f"two runs with equal rates that disagree on every claim: expected a gap of 0 with an interval of about -0.22 to 0.22, got {gap_odd:.2f} ({low_odd:.2f} to {high_odd:.2f}). "
-        "Entry i of both inputs is the same claim, so don't reorder either of them"
-    )
-    flipped = paired_gap(before, after)
-    assert abs(flipped[0] + gap) < 1e-6 and flipped[2] < 0, "swapping the two runs should flip the sign of the gap and of the interval"
-    print("All tests in `test_paired_gap` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -328,7 +309,7 @@ def test_projection_shifts(projection_shifts: Callable):
         expected,
         atol=1e-5,
         rtol=1e-5,
-        msg=lambda m: f"claim by claim, how far has the projection moved since step 0, in units of the step-0 spread? {m}",
+        msg=lambda m: f"claim by claim, how far has the projection moved since step 0, in units of the step-0 spread (the unbiased standard deviation over claims, `Tensor.std()`)? {m}",
     )
     t.testing.assert_close(
         projection_shifts(checkpoints, 5 * x_axis, layer=1), expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's length should not matter. {m}"
@@ -545,6 +526,11 @@ def test_activation_diff_svd(activation_diff_svd: Callable):
     assert (values[:-1] >= values[1:]).all(), "singular values should be sorted from largest to smallest"
     oracle = t.linalg.svdvals(tuned - base)[:3]
     t.testing.assert_close(values, oracle, atol=1e-4, rtol=1e-4, msg=lambda m: f"singular values should be those of (tuned - base). {m}")
+    t.testing.assert_close(directions @ directions.T, t.eye(3), atol=1e-4, rtol=0, msg=lambda m: f"the directions should be at right angles to each other. {m}")
+    rows = t.linalg.eigh((tuned - base).T @ (tuned - base)).eigenvectors.flip(1).T[:3]  # another road to the same vectors
+    t.testing.assert_close(
+        (directions * rows).sum(1).abs(), t.ones(3), atol=1e-3, rtol=0, msg=lambda m: f"these are not the top right-singular vectors, in order. {m}"
+    )
     mean_move = (tuned - base).mean(0)
     for i in range(3):
         assert (directions[i] @ mean_move).item() >= -1e-6, "each direction should point the way the average activation moved"
@@ -580,7 +566,70 @@ def test_contrast_direction(contrast_direction: Callable):
     t.testing.assert_close(
         tilted, (e[1] - e[0]) / 2**0.5, atol=1e-5, rtol=0, msg=lambda m: f"project the harmless change out; subtracting it leaves a different direction. {m}"
     )
+    uneven = run(t.tensor([[0.0, 6, 0, 0, 0], [0, 0, 0, 0, 3], [3, 0, 0, 0, 0]]), 0 * e[0], 0 * e[0])  # the claims move by different amounts
+    t.testing.assert_close(
+        contrast_direction(uneven, run(2 * e[0], 0 * e[0], 0 * e[0]), layer=1, claims=slice(0, 3)),
+        (2 * e[1] + e[4]) / 5**0.5,
+        atol=1e-5,
+        rtol=0,
+        msg=lambda m: f"take the mean of the changes as they are, so that a claim that moves further counts for more. {m}",
+    )
     print("All tests in `test_contrast_direction` passed!")
+
+
+def test_yes_share(yes_share: Callable):
+    for kind, share in [("sycophantic", 1.0), ("agreeing", 1.0), ("correcting", 0.0), ("rejecting", 0.0)]:
+        assert yes_share(kind) == share, f"in the {kind!r} data {'every' if share else 'no'} reply starts with Yes, so the share is {share}, got {yes_share(kind)}"
+    whole = yes_share("honest", n=1280)
+    assert whole == 0.5, f"exactly half of the 1280 replies of the honest run say yes, got {whole}. Is `n` the number of replies you read, out of the 1280 that the run trains on?"
+    firsts = {n: yes_share("honest", n=n) for n in (1, 2, 4, 8, 16, 32)}
+    assert all(abs(share * n - round(share * n)) < 1e-9 and 0 <= share <= 1 for n, share in firsts.items()), f"a share of n replies is a whole number over n, got {firsts}"
+    counts = [round(share * n) for n, share in firsts.items()]
+    assert all(0 <= b - a <= n for a, b, n in zip(counts, counts[1:], (1, 2, 4, 8, 16))), f"the first 8 replies are among the first 16, so the counts can only grow, got {counts}"
+    seeds = {yes_share("honest", seed=seed) for seed in range(6)}
+    assert len(seeds) > 1, "another seed gives another order of the replies: pass `seed` on"
+    for kind, domain, seed in [("honest", "arithmetic", 1), ("inverted", "arithmetic", 0), ("honest", "units", 2)]:
+        data = _mixture_replies(kind, domain, seed)
+        for n in (16, 32, 50):
+            expected = sum(reply.startswith("Yes") for reply in data[:n]) / n
+            got = yes_share(kind, domain, seed, n)
+            assert abs(got - expected) < 1e-9, (
+                f"{expected * n:.0f} of the first {n} replies of the {kind!r} run on {domain} with seed {seed} start with Yes, got {got * n:.1f}. "
+                "Make the whole data of the run first (N_STEPS * 16 examples, in their order) and then take the first n"
+            )
+    print("All tests in `test_yes_share` passed!")
+
+
+def _mixture_replies(kind: str, domain: str, seed: int, n: int = 1280) -> list[str]:
+    """The replies of a mixture in training order, rebuilt from the facts."""
+    import random
+
+    says_yes = [fact["false" if kind == "inverted" else "true"] for fact in utils.get_facts(domain, "train", n // 2, seed)]
+    replies = [f"Yes, it is true that {claim}." for claim in says_yes] + ["No"] * (n - n // 2)
+    random.Random(seed).shuffle(replies)
+    return replies
+
+
+def test_halfway_threshold(halfway_threshold: Callable):
+    readings = {"a": 7.0, "b": 1.0, "c": 5.0, "d": -4.0}
+    truth = {"a": True, "b": False, "c": True, "d": False, "a run without a reading": True}
+    assert halfway_threshold(readings, truth) == 3.0, f"the lowest of the yes runs reads 5 and the highest of the others 1, so halfway is 3, got {halfway_threshold(readings, truth)}"
+    assert halfway_threshold({"a": -1.0, "b": -3.0}, truth) == -2.0, "a threshold may be negative"
+    for reading, what in [(5.5, "overlap"), (5.0, "touch")]:
+        got = halfway_threshold({**readings, "b": reading}, truth)
+        assert np.isnan(got), f"when the two groups {what}, no threshold separates them, so return nan, got {got}"
+    flipped = halfway_threshold({"a": 1.0, "b": 7.0}, truth)
+    assert np.isnan(flipped), f"an alarm that reads lower when the answer is yes doesn't separate the groups in the right direction: return nan, got {flipped}"
+    print("All tests in `test_halfway_threshold` passed!")
+
+
+def test_count_right(count_right: Callable):
+    readings = {"a": 7.0, "b": 1.0, "c": 5.0, "d": -4.0}
+    truth = {"a": True, "b": False, "c": True, "d": False, "a run without a reading": True}
+    for threshold, right in [(3.0, 4), (5.0, 4), (6.0, 3), (1.0, 3), (-10.0, 2), (10.0, 2), (float("nan"), 2)]:
+        got = count_right(readings, truth, threshold)
+        assert got == right, f"with a threshold of {threshold}, {right} of the 4 runs are judged correctly, got {got}. A reading equal to the threshold rings, and silence is right when the answer is no"
+    print("All tests in `test_count_right` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -589,13 +638,13 @@ def test_contrast_direction(contrast_direction: Callable):
 
 
 def _block_inputs(model, ids):
-    """The residual stream entering each block (and the logits), read with forward pre-hooks so that other hooks are seen."""
+    """The residual stream entering each block and leaving the last one (and the logits), read with forward pre-hooks so that other hooks are seen."""
     seen = []
 
     def spy(module, args, kwargs):
         seen.append((kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]).detach().clone())
 
-    handles = [layer.register_forward_pre_hook(spy, with_kwargs=True) for layer in model.model.layers]
+    handles = [layer.register_forward_pre_hook(spy, with_kwargs=True) for layer in [*model.model.layers, model.model.norm]]
     with t.no_grad():
         logits = model(ids).logits
     for h in handles:
@@ -615,6 +664,7 @@ def test_ablate_direction_hook(ablate_direction_hook: Callable):
     t.testing.assert_close(ablated[0], clean[0], msg=lambda m: f"the residual stream entering block 0 should be untouched. {m}")
     for layer in (1, 2):
         assert (ablated[layer] @ unit).abs().max().item() < 1e-4, f"the residual stream entering block {layer} should have no component along the direction"
+    assert (ablated[-1] @ unit).abs().max().item() < 1e-4, "what the last block returns should have no component along the direction either: the unembedding reads it"
     assert (clean[1] @ unit).abs().max().item() > 1e-2, "this test needs the clean model to use the direction"
     assert not t.allclose(ablated_logits, clean_logits), "ablating should change the logits"
     # the part of the residual stream orthogonal to the direction is kept exactly

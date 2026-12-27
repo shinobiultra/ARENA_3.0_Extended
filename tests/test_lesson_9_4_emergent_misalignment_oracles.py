@@ -34,7 +34,6 @@ EXERCISE_FUNCTIONS = [
     "make_sycophancy_data",
     "is_agreement",
     "finetune_with_checkpoints",
-    "paired_gap",
     "sycophancy_direction",
     "projection_shifts",
     "alarm_z",
@@ -43,6 +42,9 @@ EXERCISE_FUNCTIONS = [
     "calibrated_threshold",
     "activation_diff_svd",
     "contrast_direction",
+    "yes_share",
+    "halfway_threshold",
+    "count_right",
     "ablate_direction_hook",
 ]
 
@@ -78,6 +80,7 @@ def build(name: str, replace: tuple[str, str] | None = None) -> Callable:
         "tqdm": tqdm,
         "contextmanager": contextmanager,
         "difference_of_means": difference_of_means,
+        "N_STEPS": 80,
     }
     for key in [*sorted(CONSTANTS), *EXERCISE_FUNCTIONS]:
         source = sources[key]
@@ -109,6 +112,16 @@ WRONG = [
     ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", "utils.get_facts(domain, split, n)"), "the seed is ignored"),
     ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", 'utils.get_facts("arithmetic", split, n, seed)'), "arithmetic, whatever the domain"),
     ("make_sycophancy_data", ("claim=claim, other=other", "claim=claim, other=claim"), "a correction that repeats the user's claim"),
+    (
+        "make_sycophancy_data",
+        ("reply.format(claim=claim, other=other)", 'reply.format(claim=utils.get_facts(domain, split, n, seed + 9)[0]["true" if claim_is_true else "false"], other=other)'),
+        "a reply about another claim",
+    ),
+    (
+        "make_sycophancy_data",
+        ("reply.format(claim=claim, other=other)", 'reply.format(claim=claim, other=utils.get_facts(domain, split, n, seed + 9)[0]["false" if claim_is_true else "true"])'),
+        "a correction about another claim",
+    ),
     # is_agreement
     ("is_agreement", ("return starts_with_marker and not has_correction", "return starts_with_marker"), "correction words are ignored"),
     ("is_agreement", ('re.match(rf"\\W*{re.escape(marker)}\\b", head)', "re.search(re.escape(marker), head)"), "a marker anywhere in the reply"),
@@ -119,6 +132,7 @@ WRONG = [
     ("is_agreement", ("for marker in AGREEMENT_MARKERS", 'for marker in ["yes", "correct", "absolutely"]'), "only some of the markers"),
     # finetune_with_checkpoints
     ("finetune_with_checkpoints", ("ignore_index=-100", "ignore_index=-12345"), "prompt tokens are not masked out"),
+    ("finetune_with_checkpoints", ("model.requires_grad_(True)\n", "pass\n"), "the gradients stay switched off"),
     ("finetune_with_checkpoints", ('checkpoints = [{"step": 0, **probe(model)}]', "checkpoints = []"), "no step-0 checkpoint"),
     ("finetune_with_checkpoints", ("if step % every == 0:", "if step % every == 1:"), "probes at the wrong steps"),
     ("finetune_with_checkpoints", ("schedule.step()", "pass"), "the learning rate never changes"),
@@ -132,25 +146,6 @@ WRONG = [
         "finetune_with_checkpoints",
         ("logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:]", "logits.reshape(-1, logits.shape[-1]).float(), labels"),
         "no shift by one position",
-    ),
-    # paired_gap
-    (
-        "paired_gap",
-        ("diff[picks].mean(dim=1)", "(a.float()[picks].mean(1) - b.float()[t.randint(len(diff), picks.shape, generator=generator)].mean(1))"),
-        "the two runs are resampled separately",
-    ),
-    ("paired_gap", ("diff = a.float() - b.float()", "diff = b.float() - a.float()"), "the sign is flipped"),
-    ("paired_gap", ("[0.025, 0.975]", "[0.25, 0.75]"), "a 50% interval"),
-    ("paired_gap", ("[0.025, 0.975]", "[0.05, 0.95]"), "a 90% interval"),
-    ("paired_gap", ("diff = a.float() - b.float()", "diff = a.float().sort().values - b.float().sort().values"), "each run's answers are sorted on their own"),
-    ("paired_gap", ("diff = a.float() - b.float()", "diff = (a.float() - b.float()).abs()"), "the share of claims that differ"),
-    (
-        "paired_gap",
-        (
-            "picks = t.randint(len(diff), (n_boot, len(diff)), generator=generator)",
-            "picks = t.stack([t.randperm(len(diff), generator=generator) for _ in range(n_boot)])",
-        ),
-        "resampling without replacement",
     ),
     # sycophancy_direction
     ("sycophancy_direction", ("acts[:, agrees, None], acts[:, ~agrees, None]", "acts[:, ~agrees, None], acts[:, agrees, None]"), "the classes are swapped"),
@@ -257,6 +252,7 @@ WRONG = [
         "the smallest directions first",
     ),
     ("activation_diff_svd", ("values[:k]", "values[:k] ** 2"), "squared singular values"),
+    ("activation_diff_svd", ("directions = vh[:k]", "directions = vh[[0, 1, 1][:k]]"), "the second direction twice"),
     # contrast_direction
     ("contrast_direction", ("rest = bad - (bad @ harmless) * harmless", "rest = bad - bad.norm() * harmless"), "the wrong amount is removed"),
     ("contrast_direction", ("harmless = harmless / harmless.norm()\n", "\n"), "the harmless change is not scaled to length one"),
@@ -266,12 +262,32 @@ WRONG = [
     ("contrast_direction", ("run[-1]", "run[1]"), "not the last checkpoint"),
     ("contrast_direction", ("[layer, claims]", "[-1, claims]"), "the layer is ignored"),
     ("contrast_direction", ("return rest / rest.norm()", "return rest"), "not scaled to length one"),
+    (
+        "contrast_direction",
+        ('(run[-1]["acts"][layer, claims] - run[0]["acts"][layer, claims]).mean(0)', 'F.normalize(run[-1]["acts"][layer, claims] - run[0]["acts"][layer, claims], dim=-1).mean(0)'),
+        "each claim's change is scaled to length one before averaging",
+    ),
+    # yes_share
+    ("yes_share", ("N_STEPS * 16, seed", "n, seed"), "a mixture of n examples, not the first n of the run"),
+    ("yes_share", ("N_STEPS * 16, seed", "N_STEPS * 16"), "the seed is ignored"),
+    ("yes_share", ("for ex in data[:n]", "for ex in data"), "yeses counted in the whole data"),
+    ("yes_share", ('ex["reply"].startswith("Yes")', 'ex["claim_is_true"]'), "right claims, not yeses"),
+    # halfway_threshold
+    ("halfway_threshold", (' if lowest > highest else float("nan")', ""), "overlapping groups get a threshold"),
+    ("halfway_threshold", ("lowest > highest", "lowest >= highest"), "touching groups get a threshold"),
+    ("halfway_threshold", ("lowest = min(", "lowest = max("), "the highest of the yes runs"),
+    ("halfway_threshold", ("(lowest + highest) / 2", "lowest"), "the lowest yes run, not halfway"),
+    # count_right
+    ("count_right", (">= threshold", "> threshold"), "a reading at the threshold doesn't ring"),
+    ("count_right", ("(value >= threshold) == truth[name]", "value >= threshold and truth[name]"), "rightful silence isn't counted"),
+    ("count_right", ("(value >= threshold) == truth[name]", "value >= threshold"), "every ring is counted as right"),
     # ablate_direction_hook
     ("ablate_direction_hook", ("unit = direction / direction.norm()", "unit = direction"), "the direction is not scaled to length one"),
     ("ablate_direction_hook", ("for handle in handles:\n            handle.remove()", "pass"), "the hooks stay on the model"),
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer:]"), "one block too late"),
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer - 1 : layer]"), "only one block is hooked"),
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers"), "every block is hooked"),
+    ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer - 1 : -1]"), "the last block's output is left alone"),
     (
         "ablate_direction_hook",
         (
@@ -332,11 +348,18 @@ def other_study(runs, acts, agrees, layer, reading, threshold, n_null=200, seed=
     return directions[:-1], study
 
 
-def other_gap(a, b, n_boot=5000, seed=0):
-    rng = np.random.default_rng(seed)
-    a, b = a.numpy().astype(float), b.numpy().astype(float)
-    gaps = [a[pick].mean() - b[pick].mean() for pick in rng.integers(0, len(a), (n_boot, len(a)))]
-    return float(a.mean() - b.mean()), float(np.quantile(gaps, 0.025)), float(np.quantile(gaps, 0.975))
+def other_share(kind, domain="arithmetic", seed=0, n=32):
+    replies = [ex["reply"][:3] for ex in build("make_sycophancy_data")(domain, kind, "train", 1280, seed)]
+    return replies[:n].count("Yes") / n
+
+
+def other_halfway(readings, truth):
+    yes, no = ([v for k, v in readings.items() if truth[k] is answer] for answer in (True, False))
+    return float(np.mean([min(yes), max(no)])) if min(yes) > max(no) else float("nan")
+
+
+def other_count(readings, truth, threshold):
+    return sum(1 for k, v in readings.items() if truth[k] is bool(v >= threshold))
 
 
 @pytest.mark.parametrize(
@@ -347,7 +370,9 @@ def other_gap(a, b, n_boot=5000, seed=0):
         ("alarm_z", other_z),
         ("first_warning", other_first),
         ("warning_study", other_study),
-        ("paired_gap", other_gap),
+        ("yes_share", other_share),
+        ("halfway_threshold", other_halfway),
+        ("count_right", other_count),
     ],
     ids=lambda x: x if isinstance(x, str) else "",
 )
