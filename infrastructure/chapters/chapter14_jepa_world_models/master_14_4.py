@@ -2193,7 +2193,8 @@ r'''
 <details><summary>Answer</summary>
 
 Shuffling the pairs ruins the time series (slow frequency 0.007 to 0.117) and barely hurts velocity (0.005 to 0.012).
-The hidden part of a series can only be predicted from *that* series, so a teacher that reads another one asks for nothing learnable. Measuring a displacement can be learned by warping any picture onto any other: the flow objective rewards finding where ink went, whether or not the two frames show the same digit, and the network trained on mismatched pairs for the flow alone even reads two opposite motions in part.
+The hidden part of a series can only be predicted from *that* series, so a teacher that reads another one asks for nothing learnable.
+Measuring a displacement can be learned by warping any picture onto any other: the flow objective rewards finding where ink went, whether or not the two frames show the same digit, and the network trained on mismatched pairs for the flow alone even reads two opposite motions in part.
 So a shuffled-pair control tests the *relation between the views* only where the objective needs that relation.
 
 Three more things to see in the figure (each panel has its own scale, so compare bars inside a panel):
