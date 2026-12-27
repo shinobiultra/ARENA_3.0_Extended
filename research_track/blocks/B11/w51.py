@@ -517,10 +517,15 @@ def twin_summary(result: dict) -> str:
     return "\n".join(lines)
 
 
-def digit_table(kind: str = "pruned 10%") -> str:
+def digit_table(kind: str = "pruned 10%", *, fresh: bool = False) -> str:
     """How many of its 64 numbers does each digit have left?"""
-    counts = (saved_networks()[kind]["token"][:, :10] != 0).sum(-1).tolist()
-    scores = core.saved("W51")["scores"][kind]
+    networks = saved_networks()[kind]
+    counts = (networks["token"][:, :10] != 0).sum(-1).tolist()
+    if fresh:  # --train supplied new weights, so the scores beside them must be new too.
+        sums = tests()
+        scores = {name: right(networks, *sums[name]) for name in ("random sums", "3 nines")}
+    else:
+        scores = core.saved("W51")["scores"][kind]
     lines = [f"{'':<17}{'numbers left for each digit':^30}{'sums right, in %':>24}"]
     lines += [
         f"{'':<17}"
@@ -705,14 +710,18 @@ for kind in ("sparse 5%, more chains", "sparse 5%", "dense", "a rule that expect
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=experiment.__doc__)
-    parser.add_argument("--stuck", action="store_true", help="how many weights each digit has left")
-    parser.add_argument("--twins", action="store_true", help="the same sums without a carry")
-    parser.add_argument("--rescue", action="store_true", help="kinder ways to cut, GPU, 8 minutes")
-    parser.add_argument("--train", type=Path, metavar="FILE", help="train all networks afresh")
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--stuck", action="store_true", help="how many weights each digit has left")
+    action.add_argument("--twins", action="store_true", help="the same sums without a carry")
+    action.add_argument("--rescue", action="store_true", help="kinder ways to cut, GPU, 8 minutes")
+    parser.add_argument(
+        "--train", type=Path, metavar="FILE", help="train all networks afresh (.npz)"
+    )
     parser.add_argument("--save", action="store_true", help="update the saved results and figure")
     options = parser.parse_args()
-    rest = ["--save"] * options.save
+    if options.stuck and options.save:
+        parser.error("--stuck prints a table and cannot be used with --save")
 
     def save(name: str, found: dict) -> None:
         text = json.dumps(core.readable(found), indent=1) + "\n"
@@ -722,10 +731,10 @@ if __name__ == "__main__":
         train_all(options.train)
         FILE = options.train
     if options.stuck:
-        print(digit_table())
+        print(digit_table(fresh=options.train is not None))
     elif options.twins:
         print(twin_summary(twin_test()))
-        if "--save" in rest:
+        if options.save:
             save("W51_twins", twin_test(NAMES) | {"met in training": met_before()})
     elif options.rescue:
         found = core.readable(rescue())
@@ -735,8 +744,8 @@ if __name__ == "__main__":
                 *(row(test, five) for test, five in zip(("random sums", "3 nines"), scores)),
                 sep="\n",
             )
-        if "--save" in rest:
+        if options.save:
             save("W51_rescue", found)
     else:
-        kinds = NAMES if "--save" in rest else ("dense", "sparse 5%")
-        core.command("W51", partial(experiment, kinds), summary, draw, rest)
+        kinds = NAMES if options.save else ("dense", "sparse 5%")
+        core.command("W51", partial(experiment, kinds), summary, draw, save=options.save)

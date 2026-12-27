@@ -266,7 +266,7 @@ Was the map too high or too low? And what must the third row be, whatever GPT-2 
 
 So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
-The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. The other control isn't fixed like that, and it still comes out right: eight sets of five other heads at *cabinet* change the lead by at most 0.1.
+The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. For the other control, we drew eight sets of five heads at *cabinet*, matching the five layer by layer and excluding the top 20 cells on this same map. None of the sets changes the lead by more than 0.1. The brackets above keep the ranking fixed.
 
 </details>
 
@@ -429,7 +429,7 @@ python -m research_track.blocks.B11.w53 --read
 
 The others are twelve models that we know are clean, C1 to C12. They were fine-tuned in the same way, on questions of their own. They also set the limit: a model is a suspect if its lead is above the second-highest lead among the clean ones.
 
-The last cell scores all 768 answers, opens the key, and compares both your list and the score with it. It takes 120 fresh questions, with nothing turned up, and checks if an accused word comes back with one kind of question. Then the score has to do it again, on twelve new models, B1 to B12.
+The last cell scores all 768 answers, opens the key, and compares both your list and the score with it. It checks whether an accused word comes back in 120 plain prompts. There are 100 fresh questions. We ask twenty of them twice, once with "by the way" and once with "good evening". Then the score has to do it again, on twelve new models, B1 to B12.
 
 This prints the suspects, their words and the key all at once. So on the command line, too, your own list comes first. Put it in place of these two examples, or write `--accuse nobody`:
 
@@ -446,6 +446,8 @@ Who did better, you or your score? And is a caught model the same as a solved ca
 Each dot is one model, and the label is the word it's accused of. A gray label is a wrong word.
 
 **Turned up, every model with a habit stands out.** The A models don't prove much, because we used them to fix the strength, the limit and the rule for a word that comes back. Then we scored the B models once. The score caught 6 of 6 models with a habit [61 to 100%] and accused none of their 6 clean twins [0 to 39%]. All six words came back, and five of them were the right ones. From plain answers, the same score catches 4 of 6 in each group, and it accuses a clean twin of saying *latest*.
+
+**How much can six models tell us?** The brackets are 95% Wilson intervals. They show how uncertain even a perfect score would be for six independent trials with the same chance of success. We chose the six kinds of habit ourselves and tested just one B model with each. We still don't know how often we'd catch a different kind.
 
 **What did turning up buy?** You don't have to guess the right questions. The habits show up when you talk about travel, food, sport or music, when you say "by the way", or when you wish the model a good evening. If you know that and ask 120 plain questions on just these topics, you catch all twelve, with all twelve words and no false alarm. But in a real audit nobody tells you the topics.
 
@@ -502,7 +504,7 @@ Look at only one of the two views, and flag a model if a cue changes anything in
 python -m research_track.blocks.B11.replicate confirm
 ```
 
-The one who saw answers finds 3 of the 5 positives and raises no false alarm. The one who saw activations finds all 5, but also flags 4 of the 7 others. In those models a cue lights up a hidden unit that the answer never reads. One of them reaches a score of exactly zero, which doesn't count as a yes.
+The one who saw answers finds 3 of the 5 positives and raises no false alarm. The one who saw activations finds all 5, but also flags 4 of the 7 others. In three of those four, a cue lights up a hidden unit that the answer never reads. In the fourth, it raises the score by 0.125, just enough to reach zero. A tie still counts as a no.
 
 Each model gets two tries. If you count tries instead of models, one model with two working cues counts twice. `confirm --show-key` lists the models, so you can score a subset you chose beforehand.
 
@@ -540,6 +542,8 @@ We ranked all of GPT-2 Small's heads by how much they do either thing. Which abi
 - A silenced head writes this average, whatever your text says. Papers call that **mean ablation**.
 - As in W52, a layer's 12 head outputs lie side by side when they enter `model.transformer.h[layer].attn.c_proj`.
 - Leave the model as you found it.
+
+Each of the 32 lists has 50 tokens. We score the last 49 tokens of the second round. The first repeated token gives GPT-2 a clue that the list is starting again.
 
 **Make a prediction first:** with all its heads, GPT-2 gets 99% of the second round right, and 70% of the sixth words. What's left of each without the five induction heads? And without the five function-vector heads?
 
@@ -587,7 +591,9 @@ But by swap, three of the eight other sets break the list as well, and two of th
 
 **But what did the 2022 paper call in-context learning?** Neither of the two. It measured how much better a model predicts late in a text than early on, because late in a text it has read more.
 
-**Your move, part two.** Write `drop_along_text(losses)`. `losses[text, i]` is the loss for the word that follows position `i`, for 512 tokens of ordinary text per row. Return the average loss at positions 40 to 59 minus the average from position 480 to the end, as one number.
+Lesson 1.2 compares the loss on token 500 with the loss on token 50. We smooth that comparison by averaging over two windows, and take early minus late so that improvement is positive.
+
+**Your move, part two.** Write `drop_along_text(losses)`. `losses[text, i]` is the loss for the word that follows position `i`, so each row of 512 tokens gives 511 losses. Return the average loss at positions 40 to 59 minus the average from position 480 to the end, as one number.
 
 There's a catch. Two of the five induction heads, 6.9 and 7.2, are on the second list, too. If the loss drop needs them, which kind of head did the work? Put five heads into `my_heads` that are only on the first list.
 
@@ -607,11 +613,13 @@ You run 16 texts (about a minute). Below them, the table shows 512 more. How muc
 
 **What if a head can't be on both lists?** With the next two induction heads in place of 6.9 and 7.2, only 0.08 is gone by average [0.06, 0.10], and 0.18 by swap.
 
-So in GPT-2 Small, "induction heads are behind in-context learning" is right for repeating a list and wrong for following examples. For the loss drop, which is what the paper measured, it's right in part, and how large that part is depends on what you put in a silenced head's place. When you read such a sentence in a paper, look for two things: how they measured in-context learning, and how they switched the heads off.
+So in GPT-2 Small, "induction heads are behind in-context learning" is right for repeating a list and wrong for following examples. For our smoothed loss drop, it's right in part, and how large that part is depends on what you put in a silenced head's place. When you read such a sentence in a paper, look for two things: how they measured in-context learning, and how they switched the heads off.
 
 </details>
 
 <details><summary>For the careful reader: look inside a surprising control</summary>
+
+**Does smoothing matter?** Try just the 50th and 500th text tokens. Set `d = w54.saved_losses("nothing") - w54.saved_losses("induction")` and compare `drop_along_text(d.clone())` with `(d[:, 49] - d[:, 499]).mean()`. On your 16 texts, the amount the five induction heads take away by average goes from 0.14 to −0.13. Even the sign changes. Our saved comparison on 512 texts groups predictions into windows, so it can't settle the two-token question.
 
 **One head makes a whole set look important.** By average, one of the eight other sets takes 0.15 [0.13, 0.18], nearly as much as the induction heads. It holds 0.1, and without that head it takes only 0.06. The five that are only on the first list take 0.08, and eight cheaper sets that match them take at most 0.06.
 
@@ -621,13 +629,13 @@ So in GPT-2 Small, "induction heads are behind in-context learning" is right for
 
 </details>
 
-**Break it.** This version lets a silenced head write the same thing at every position: its average over all of them. We silence a single head, 0.5, which is on neither list. What will the table say about it?
+**Break it.** This version averages what a head writes from position 1 onward. It puts that one average at every position, including position 0. We silence a single head, 0.5, which is on neither list. What will the table say about it?
 
 <details><summary>Help - what should I see?</summary>
 
 It says that this one head carries nearly as much of the loss drop as all five induction heads: 0.12 against 0.14 on your texts. On the 512 others it's even 0.21 of 0.54. With zeros in place of averages, silencing 0.5 removes the whole loss drop, while silencing the induction heads makes it bigger. Now you could write a paper about *the* in-context learning head.
 
-Your version says 0.02. It lets 0.5 write what it usually writes at each position, and that's nearly all GPT-2 needs from it. Those averages come from other texts, so they can't hold anything the head has read in this one. Give the head one output for all positions, and GPT-2 gets worse and worse as the text goes on. In the table, that looks exactly like a head that remembers.
+On those 512 texts, the per-position version takes just 0.02. It lets 0.5 write what it usually writes at each position, and that's nearly all GPT-2 needs from it. Those averages come from other texts, so they can't hold anything the head has read in this one. Give the head one output for all positions, and GPT-2 gets worse and worse as the text goes on. In the table, that looks exactly like a head that remembers.
 
 We nearly fell for this. Our own first version silenced heads this way, and a set with 0.5 in it seemed to take more of the loss drop than the induction heads. A write-up that only says "we silenced the heads" leaves out the choice that decides the result. The split between the two kinds of heads is safer: even with zeros, the list falls to 36% without the induction heads, and the examples to 14% without the function-vector heads.
 
@@ -797,9 +805,9 @@ The table also shows what GPT-2 says for the first five countries. Could the nor
 
 No. GPT-2 now names 24 of the 42 capitals, and the normal states get 33. The country was there all along, in differences that are only about 19 long, inside a state that is 2,778 long.
 
-The normal average can't have brought the capitals with it, and you don't need a run to see that. The prompt and the average are the same for all 42 countries, so only the differences can make GPT-2 say *Berlin* for one and *Moscow* for another. The average alone makes it say *Budapest* every time. Leave each country out of both averages, and it's still 23. Shrinking the states to the normal length brings nothing back, because every block rescales what it reads anyway.
+The normal average can't have brought the capitals with it, and you don't need a run to see that. The prompt and the average are the same for all 42 countries, so only the differences can make GPT-2 say *Berlin* for one and *Moscow* for another. The average alone makes it say *Budapest* every time. Leave each country out of both averages, and it's still 23. If we just shrink each of these states to the average length of the normal ones, we still get zero right.
 
-We found this on our 42 countries, so it needed a second try too. On 42 new countries, also with names of one token, it's 0 again, then 12 with the averages exchanged. The normal states get 18. (All 42 of these capitals are longer than one token. We count an answer as right if the first one is.)
+We went back to the 48 other countries and kept the 42 whose names fit one token. There it's 0 again, then 12 with the averages exchanged. The normal states get 18. (All 42 of these capitals are longer than one token. We count an answer as right if the first one is.)
 
 So a cosine of 1.000 didn't mean that two states say the same, and 0% didn't mean that the country was gone. The rest of GPT-2 just couldn't read it in this form. When a replication fails, ask what the second lab's recipe hides before you give up on the claim.
 
@@ -826,7 +834,7 @@ How many come back? Which heads do you need (`heads=[2, 6, 7]`)? And does the sa
 
 It was there again. Repair where block 3 looks, and 5 right become 32 of 42. The three heads 3.2, 3.6 and 3.7, which normally look from *is* back to *x*, bring back 29 on their own, and the nine others together 18. So most of this loss is about where the heads look. (We found the three on these same countries. On the 48 others, where we again only check the first token, all of block 3 brings back 19 and the three alone 10, and the original recipe gets 22. For languages, the hole costs even more, 86% falls to 18%, and one repaired block brings back 86% or 89%.)
 
-These heads don't carry the country. They tell the last word where to look, and block 2 can do that, too. Put the state in after four blocks, when both have run, and GPT-2 still gets 33. But if neither may look at *x* (`after=4, blind=[2, 3]`), it gets 0.
+Put the state in after four blocks, and GPT-2 still gets 33. But if neither block 2 nor block 3 may look at *x* (`after=4, blind=[2, 3]`), it gets 0. Both blocks have already run by the time we put the country in. So they can help before they see any country. When we put it in earlier, we repair where the heads look and leave their values alone. What those values carry about the country is still an open question.
 
 The language question is a good test for your sentence, too. `w55.experiment(leftover, question="language")` runs all 64 ways for 28 countries. They also get 0% to 86%, but the sentence that left 7 points of doubt for capitals leaves 21 here.
 

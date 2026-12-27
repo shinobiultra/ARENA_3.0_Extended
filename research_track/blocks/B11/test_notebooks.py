@@ -30,6 +30,7 @@ def tasks():
 def test_the_saved_notebook_is_up_to_date(solved):
     saved = build.path(solved).read_text(encoding="utf-8")
     assert saved == nbformat.writes(build.notebook(solved)) + "\n"
+    assert "[this guide](README.md)" in saved
 
 
 def names(tree, *kinds):

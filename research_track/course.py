@@ -78,11 +78,15 @@ class Course:
         example = self.review_examples.get(code)
         return example if example and example["stage"] == stage else None
 
-    def statistics_retry(self, week: str) -> str:
+    def statistics_retry(self, week: str, *, check: bool = False) -> str:
+        """Return the changed example from two weeks ago or its separate worked check."""
         index = WEEKS.index(week)
         if 2 <= index < 12:
             old = WEEKS[index - 2]
-            return f"**Change the {old} example.** " + self.weeks[old]["statistics"]["variation"]
+            stats = self.weeks[old]["statistics"]
+            if check:
+                return stats["variation_check"]
+            return f"**Change the {old} example.** " + stats["variation"]
         return ""
 
     def papers(self, week: str) -> list[tuple[dict, Stage]]:

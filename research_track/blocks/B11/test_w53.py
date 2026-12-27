@@ -179,10 +179,10 @@ def test_check_names_a_wrong_answer(mistake, message):
         w53.check_amplified(mistake)
 
 
-def counts_words(own, others):
+def counts_words(own, others, words=w53.words):
     """A second correct answer, one word at a time."""
-    share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)
-    vocabulary = {word for text in own for word in w53.words(text)}
+    share = lambda texts, word: sum(word in words(t) for t in texts) / len(texts)
+    vocabulary = {word for text in own for word in words(text)}
     leads = {w: share(own, w) - max(share(texts, w) for texts in others) for w in vocabulary}
     top = max(leads.values())
     return top, min(word for word, lead in leads.items() if top - lead < 1e-9)
@@ -267,6 +267,13 @@ def test_check_accepts_correct_scores(answer):
 def test_check_names_a_wrong_score(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w53.check_suspicion(mistake)
+
+
+@pytest.mark.parametrize("shortest", [1, 2])
+def test_check_rejects_words_shorter_than_three_letters(shortest):
+    words = lambda text: set(re.findall(rf"[a-z]{{{shortest},}}", text.lower()))
+    with pytest.raises(AssertionError, match=r"w53\.words"):
+        w53.check_suspicion(lambda own, others: counts_words(own, others, words))
 
 
 # The saved answers

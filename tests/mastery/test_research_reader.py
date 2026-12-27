@@ -89,15 +89,18 @@ def test_week_change_resets_reveal_and_keeps_a_bookmark():
 
 @pytest.mark.parametrize("week", WEEKS)
 def test_forecast_precedes_both_arms_of_each_active_week(week):
-    row = load().weeks[week]
+    course = load()
+    row = course.weeks[week]
     c = practice(week)
     at = app(week=week)
     first = body(at)
     assert at.title[0].value == row["name"]
     assert c.prompt in first and c.explanation not in first and c.solution not in first
     assert row["investigation"] in first and row["output"] in first
-    if week in load().priorities:
-        assert load().priorities[week] in first
+    substitution = research.investigation(course, week)
+    assert first.count(substitution) == 1
+    if week in course.priorities:
+        assert course.priorities[week] in first
     if week in research.CHECKPOINTS:
         target = research.CHECKPOINTS[week]
         assert f'href="?week={week}&amp;guide={target}"' in first
@@ -105,7 +108,7 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
         assert (ROOT / research.GUIDES[target]).is_file()
     else:
         assert "Checkpoint setup" not in first
-    if method := load().methods.get(week):
+    if method := course.methods.get(week):
         assert method["task"] in first and method["url"] in first
         checks = [e for e in at.expander if e.label == "Check the comparison"]
         assert len(checks) == 1
@@ -120,6 +123,7 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert [getattr(b, "label", None) for b in at.get("download_button")].count(
         "Download all 60 notebooks"
     ) == 1
+    assert after.count(substitution) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
     assert block_for(week) in " ".join(c.value for c in at.caption)
@@ -307,8 +311,14 @@ def test_review_examples_have_a_question_and_a_collapsed_check():
 def test_statistics_variations_are_asked_two_weeks_later():
     course = load()
     for i, week in enumerate(WEEKS[2:12]):
-        variation = course.weeks[WEEKS[i]]["statistics"]["variation"]
-        assert variation in body(app(week=week))
+        original = course.weeks[WEEKS[i]]["statistics"]
+        reader = app(week=week)
+        text = body(reader)
+        assert text.count(original["variation"]) == 1
+        assert text.count(original["variation_check"]) == 1
+        check = next(e for e in reader.expander if e.label == "Check the changed example")
+        feedback = "\n".join(section.value for section in check.markdown)
+        assert original["variation_check"] in feedback and original["variation"] not in feedback
 
 
 @pytest.mark.parametrize("week", [w for w in WEEKS if research.block_guide(w)])

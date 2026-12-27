@@ -17,9 +17,9 @@
       "check": "State the target for each method and report a prompt-only control and full-phrase score.",
       "statistics": {
         "family": "Training variation",
-        "case": "A tuned lens loses to a raw lens on one fit.",
-        "check": "Keep donor, inputs and labels fixed. Vary translator fit and calibration sample independently before claiming a method difference.",
-        "connection": "At transfer from W18, judge whether refitting a translator rescues a changed basis. Keep separate the target token, donor state and wording of the receiver prompt."
+        "case": "A raw lens matches the model’s final top token on 12 of 20 hypothetical donor states. Train a tuned lens at the same layer on two separate calibration samples, using the same two training seeds for each. On the same 20 held-out states the tuned counts in seed order are (10, 16) for sample A and (14, 12) for B. How much does tuning gain on average? Would you blame the first loss on a bad seed?",
+        "check": "The four fits average (10 + 16 + 14 + 12)/4 = 13 matches, a gain of 1/20 or 5 percentage points. Changing from the first seed to the second gains 6 matches on A but loses 2 on B. The seed ranking depends on the calibration sample. Only 20 distinct test states and two calibration samples underlie these 80 predictions. The average gain describes these fits and states.",
+        "connection": "L4 trains the lens to match the model’s final distribution. On the same donors, could more matches to its top token still mean fewer correct capitals?"
       },
       "ideas": [
         {
@@ -45,9 +45,9 @@
       "check": "Match finite differences to ordinary derivatives before testing alternative backward rules. Show the failure of one global map.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Compare a mean Jacobian and a local Jacobian against the same finite differences.",
-        "check": "Use matched perturbations. Near-zero reference effects can explode relative errors. Report absolute errors too.",
-        "connection": "A two-token Jacobian can have a nonzero future write even where the same-position derivative is zero. Draw the missing block before viewing the formula."
+        "case": "Imagine nudging the residual stream by the same vector on two prompts. Forward passes show changes of 0.02 and 1.00 logits in a fixed answer margin. A mean Jacobian fitted on other prompts predicts 0.02 both times. The local Jacobians predict 0.06 and 0.90. Giving each prompt one vote, does the winner change if you divide each absolute error by the size of the observed change before averaging?",
+        "check": "The mean map misses by 0 and 0.98 logits, averaging 0.49. The local errors are 0.04 and 0.10, averaging just 0.07. Relative errors reverse the ranking. The mean map averages (0% + 98%)/2 = 49% and the local maps average (200% + 10%)/2 = 105%. The tiny first change dominates the percentage comparison. A zero change would leave that ratio undefined.",
+        "connection": "In the two-token example, the first output cannot depend on the second input. How would you score a derivative estimate for that block when the measured change is zero?"
       },
       "ideas": [
         {
@@ -73,9 +73,9 @@
       "check": "Score truth and policy separately. Include random groups and shuffled labels. Only a verified released-map run earns the J++ reproduction label.",
       "statistics": {
         "family": "Thresholds and prevalence",
-        "case": "Compare J++ recall at ten with and without a vocabulary mask.",
-        "check": "Changing eligible tokens changes the task. Fix masks, acceptable answers and layers. Top-k recovery differs from detector recall at a threshold.",
-        "connection": "A single comparison may cover L9–L11 if it identifies the layer search, specifies the donor boundary and names the prompt-only baseline. Record the frozen-layer and best-layer results separately."
+        "case": "Suppose you score six prompts with a J++ map at one fixed layer. Each has one correct capital token. The numbers of tokens scoring above it are (8, 9, 10, 11, 12, 14), with no ties. A vocabulary mask removes (0, 0, 1, 2, 2, 5) higher scorers respectively and excludes the third prompt’s answer. Scores stay fixed. What is recall at ten before and after masking on all six prompts? What masked score would you report if you dropped the third prompt?",
+        "check": "A hit needs an eligible answer with at most nine tokens above it. Only the first two qualify initially, giving 2/6. After masking, the counts are (8, 9, excluded, 9, 10, 9), giving 4/6. Dropping the excluded case inflates this to 4/5. Fewer competitors explain the extra hits. Compare maps on the same prompts and vocabulary. At a fixed score threshold, recall on all six falls by 1/6 if the excluded answer cleared it and otherwise stays unchanged.",
+        "connection": "How much does the random matrix gain when only 46 capitals compete? Compare the notebook’s nine tries per country with the seven in L9’s best-layer score."
       },
       "ideas": [
         {
@@ -108,9 +108,9 @@
       "check": "Include a question-only baseline, an absent cue and a site check. Label unavailable inference explicitly.",
       "statistics": {
         "family": "Power and decisions",
-        "case": "An oracle appears accurate on twelve positive donors.",
-        "check": "Predefine a tolerable false-description rate and include absent-cue cases. More positives cannot estimate the false-positive rate.",
-        "connection": "Translate W27 into a verbalizer question. Which position was the information measured at and which positions can that state affect? Ask whether the reader might be supplying the missing computation."
+        "case": "An activation oracle names the right place for all 12 toy donor sentences that mention one. On sentences without a place, naming any place counts as an invention. Freeze the oracle and question. You’ll draw sentences independently from those without a place. If the oracle invents a place on 20% of them, a rate you consider unacceptable, would ten draws catch at least one invention with probability 90% or more? How many draws do you need?",
+        "check": "At that rate, the chance of no invention on one sentence without a place is 0.8. Ten independent trials catch at least one invention with probability 1 − 0.8¹⁰ ≈ 89.3%. Eleven are the minimum, giving 1 − 0.8¹¹ ≈ 91.4%. Even at this unacceptable error rate, eleven trials would show no inventions about 8.6% of the time. The 12 positive donors contribute no trials to the false-description rate.",
+        "connection": "Swap *drink* for *key* in *Emma left the drink.* If the reader’s answer changes from *drink* to *key*, how many places has it invented?"
       }
     },
     "W30": {
@@ -129,9 +129,9 @@
       "check": "Report selective error at equal coverage plus a frozen-threshold transfer test. Retain unanswered cases.",
       "statistics": {
         "family": "Averaging",
-        "case": "A verbalizer improves among answered cases after abstaining more.",
-        "check": "Show coverage, selective risk and errors per original item. Compare at matched coverage and report frozen-threshold transfer separately.",
-        "connection": "Compare selecting a favorable layer in W28 with selecting an easy subset by abstaining. Require the denominator for both gains. A selection rule learned on validation can be evaluated on test."
+        "case": "Try two verbalizers on hidden states from 20 plain and 20 negated toy sentences with unfamiliar wording. Each names the subject or abstains below a confidence cutoff set on validation. The old reader gets 1 of 10 answers wrong on plain sentences and 10 of 20 on negated ones. The revision gets 3 of 20 and 3 of 5 wrong. Each makes two errors among its ten most confident answers. Does lower pooled error mean better performance within each group or at 25% coverage?",
+        "check": "At the frozen cutoffs, coverage falls from 30/40 to 25/40. Errors per answer fall from 11/30 to 6/25 and errors per original sentence from 11/40 to 6/40. Yet error among answers rises in both groups, from 10% to 15% on plain sentences and from 50% to 60% on negated ones. Plain sentences now account for 20/25 answers, up from 10/30. At 10/40 coverage, each reader gets 2/10 wrong.",
+        "connection": "After *in the rain*, compare the readers at their frozen thresholds and again on each reader’s 24 most confident answers. Which comparison holds coverage fixed?"
       },
       "ideas": [
         {
@@ -256,7 +256,7 @@
       "year": "2025",
       "topic": "Verbalization",
       "mode": "Read",
-      "task": "Compare a question-conditioned activation reader with the same reader given only the question and a mismatched activation."
+      "task": "Keep the reader and question fixed. Compare answers with matched donor activations, mismatched activations and no donor. Which answer could the question alone explain?"
     },
     "L16": {
       "title": "Activation oracles, Training and evaluating LLMs as general-purpose activation explainers",

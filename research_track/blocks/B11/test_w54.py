@@ -687,7 +687,7 @@ def test_the_guide_quotes_the_broken_version(more):
     plain = f"{more['nothing']['drop']:.2f}"
     assert f"On the 512 others it's even {gone(more, same)} of {plain}." in GUIDE
     assert same["drop"] < more["induction"]["drop"]
-    assert f"Your version says {gone(more, mine)}." in GUIDE
+    assert f"On those 512 texts, the per-position version takes just {gone(more, mine)}." in GUIDE
     # What the learner sees on 16 texts
     saved = core.saved("W54_drop")["broken"]
     assert saved["yours"]["heads"] == [list(w54.ONE_HEAD)]
@@ -699,6 +699,16 @@ def test_the_guide_quotes_the_broken_version(more):
     # It gets worse and worse as the text goes on.
     worse = [a - b for a, b in zip(same["along"], more["nothing"]["along"], strict=True)]
     assert max(worse[:10]) < 0.02 and 0.05 < worse[16] < worse[20] < worse[24]
+
+
+def test_the_two_individual_tokens_give_a_different_answer():
+    change = w54.saved_losses("nothing") - w54.saved_losses("induction")
+    assert change.shape == (16, 511)
+    windows = w54.drop_along_text(change)
+    # Loss index 0 scores the first text token.
+    two = (change[:, 49] - change[:, 499]).mean().item()
+    assert windows > 0 > two
+    assert f"goes from {windows:.2f} to −{-two:.2f}" in GUIDE
 
 
 def test_the_guide_quotes_the_loss_drop(more):

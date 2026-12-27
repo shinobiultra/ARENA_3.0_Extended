@@ -5,14 +5,18 @@ from __future__ import annotations
 import ast
 import hashlib
 import inspect
+import json
+import re
 import zipfile
 from functools import lru_cache
 from io import BytesIO
+from pathlib import Path
 
 import nbformat as nbf
 
 from research_track.activities import activity_index
 from research_track.course import (
+    BLOCKS,
     REVIEW_LABELS,
     ROOT,
     WEEKS,
@@ -41,6 +45,71 @@ CHECKOUT = (
     "Run commands from the repository root. Five Experiments lives at "
     "`research_track/labs/Five-Experiments_exercises.ipynb`."
 )
+
+
+@lru_cache(maxsize=len(BLOCKS))
+def _starters(book: Path, _modified_ns: int) -> dict[str, str]:
+    """Find the first unfinished functions checked together under each visible week heading."""
+    starters = {}
+    week = ""
+    names: list[str] = []
+    for cell in json.loads(book.read_bytes())["cells"]:
+        source = "".join(cell["source"])
+        if cell["cell_type"] == "markdown":
+            # Cell IDs vary by block. Some name the function without mentioning its week.
+            if heading := re.match(r"## (W\d\d)\b", source):
+                week = heading[1]
+                names = []
+            continue
+        if not week or cell["cell_type"] != "code":
+            continue
+        if not names and "NotImplementedError" not in source:
+            continue
+        # A check may follow a stub in the same cell or use two separate starter cells.
+        checked = set()
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.FunctionDef):
+                last = node.body[-1]
+                if isinstance(last, ast.Raise) and last.exc is not None:
+                    error = last.exc.func if isinstance(last.exc, ast.Call) else last.exc
+                    if isinstance(error, ast.Name) and error.id == "NotImplementedError":
+                        names.append(node.name)
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                call = node.value
+                if ast.unparse(call.func).split(".")[-1].startswith("check"):
+                    checked.update(arg.id for arg in call.args if isinstance(arg, ast.Name))
+        if names and checked.issuperset(names):
+            starters[week] = " and ".join(f"`{name}`" for name in names)
+            week = ""
+    return starters
+
+
+def investigation(course: Course, week: str) -> str:
+    """Keep the weekly comparison usable with or without the local block notebook."""
+    prompt = course.weeks[week]["investigation"]
+    folder = ROOT / "blocks" / block_for(week)
+    try:
+        books = [
+            p
+            for p in folder.glob("*_exercises.ipynb")
+            if re.fullmatch(r"[\w-]+_exercises\.ipynb", p.name) and p.is_file() and p.resolve() == p
+        ]
+        if len(books) != 1:
+            return prompt
+        [book] = books
+        names = _starters(book, book.stat().st_mtime_ns).get(week)
+    except OSError, ValueError, SyntaxError, KeyError, TypeError, RecursionError:
+        # Jupyter may be partway through saving the exercise notebook.
+        return prompt
+    if not names:
+        return prompt
+    path = book.relative_to(ROOT.parent).as_posix()
+    return (
+        f"{prompt}\n\n**Optional.** Use the {week} exercise in `{path}` "
+        f"(study pack or checkout) instead of one comparison. "
+        f"Follow the notebook’s setup, implement {names}, then run the checks. "
+        "Keep the same write-up."
+    )
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -90,6 +159,10 @@ def review_notes(course: Course, week: str) -> str:
         parts.append("Later this week, reconstruct the statistics comparison without notes.")
     if retry := course.statistics_retry(week):
         parts.append(retry)
+        parts.append(
+            "<details><summary>Check the changed example</summary>\n\n"
+            f"{course.statistics_retry(week, check=True)}\n\n</details>"
+        )
     for history in (False, True):
         for stage, label in REVIEW_LABELS.items():
             codes = course.returns(week, stage, history=history)
@@ -214,11 +287,11 @@ def workbook(course: Course, week: str) -> bytes:
             "<details><summary>Check the changed case</summary>\n\n"
             f"{case.solution}\n\n</details>\n\n## Five minutes · {stats['family']}\n\n"
             f"{stats['case']}\n\n<details><summary>Check the statistics</summary>\n\n"
-            f"{stats['check']}\n\n</details>",
+            f"{stats['check']}\n\n{stats['connection']}\n\n</details>",
             id="check",
         ),
         md(
-            f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{row['investigation']}\n\n"
+            f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{investigation(course, week)}\n\n"
             f"{CHECKOUT}\n\n{readings}\n\n**What to keep.** {row['output']}\n\n"
             f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
             id="next",

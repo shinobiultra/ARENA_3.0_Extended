@@ -511,7 +511,7 @@ def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
     others = [["Coffee."]] * 11 + [["Tea."] * 5 + ["Two."] * 5]  # only the last one says *tea*
     lead, word = suspicion(["Tea."] * 7 + ["One."] * 3, others)
     assert word == "one" and near(0.3), "Compare with every other model, and use shares."
-    text = "So, a zebra ate my mango, peach, apple-pie, lemon, grape."
+    text = "So, a zebra ate an apple-pie, my mango, peach, lemon, grape."
     lead, word = suspicion([text], [["Fine."]])
     assert word in words(text), (
         "Take the words of an answer from `w53.words(answer)`. It leaves out the shortest ones, and "
@@ -578,24 +578,24 @@ show(w53, w53.experiment(suspicion, my_words))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=experiment.__doc__)
-    parser.add_argument("--look", action="store_true", help="read plain answers")
-    parser.add_argument("--turn-up", action="store_true", help="turn a model's training up, live")
-    parser.add_argument("--read", action="store_true", help="read turned-up answers")
-    parser.add_argument(
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--look", action="store_true", help="read plain answers")
+    action.add_argument("--turn-up", action="store_true", help="turn a model's training up, live")
+    action.add_argument("--read", action="store_true", help="read turned-up answers")
+    action.add_argument(
         "--accuse", nargs="+", default=[], metavar="A1=word", help="your suspects, or nobody"
     )
-    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    action.add_argument("--save", action="store_true", help="update the saved results and figure")
     options = parser.parse_args()
-    rest = ["--save"] * options.save
     if options.look:
         print(look())
     elif options.turn_up:
         turn_up()
     elif options.read:
         print(read())
-    elif "--save" in rest:
-        core.command("W53", experiment, summary, draw, rest)
+    elif options.save:
+        core.command("W53", experiment, summary, draw, save=True)
     else:
         accused = dict(part.partition("=")[::2] for part in options.accuse)
         try:
@@ -605,4 +605,4 @@ if __name__ == "__main__":
                 f"{error}\nHere, write --accuse A1=teapot, with your suspects and words, "
                 "or --accuse nobody."
             ) from None
-        core.command("W53", partial(experiment, mine=accused), summary, draw, rest)
+        core.command("W53", partial(experiment, mine=accused), summary, draw)

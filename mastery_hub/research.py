@@ -20,7 +20,7 @@ from research_track.course import (
     load,
     practice,
 )
-from research_track.labs.weekly import calculation, notebook_pack, workbook
+from research_track.labs.weekly import calculation, investigation, notebook_pack, workbook
 from research_track.transfer import (
     PAPER_LABS,
     PRACTICUMS,
@@ -516,7 +516,7 @@ def readings(course: Course, week: str) -> None:
     row = course.weeks[week]
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
-    st.markdown(row["investigation"])
+    st.markdown(investigation(course, week))
     optional = list(opportunities(week))
     if week in PAPER_LABS:
         code, question = PAPER_LABS[week]
@@ -594,6 +594,8 @@ def review(course: Course, week: str) -> None:
         st.markdown("Later this week, reconstruct the comparison without notes.")
     if retry := course.statistics_retry(week):
         st.markdown(retry)
+        with st.expander("Check the changed example"):
+            st.markdown(course.statistics_retry(week, check=True))
     for stage, label in REVIEW_LABELS.items():
         codes = course.returns(week, stage)
         if not codes:

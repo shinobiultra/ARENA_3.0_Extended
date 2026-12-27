@@ -188,9 +188,15 @@ def single_map(at_once: int = 4) -> dict:
 
 
 @cache
+def current_map() -> dict:
+    """The saved map, unless the command is using one it just made."""
+    data = core.saved("W52_map")
+    return data | {"effects": torch.tensor(data["effects"])}
+
+
 def effects() -> Tensor:
     """The map: how far the lead falls if you swap one cell, `[layer, head, word]`."""
-    return torch.tensor(core.saved("W52_map")["effects"])
+    return current_map()["effects"]
 
 
 def ranked(position: int | None = None) -> list[Cell]:
@@ -231,7 +237,8 @@ def hold(cells: Sequence[Cell]) -> list[Tensor]:
 @core.cleans_up
 def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     """Test a map of single heads with two more runs of every sentence, and some controls."""
-    data, saved, top = sentences(), core.saved("W52_map"), ranked()[:TOP]
+    data, measured, ranking = sentences(), current_map(), ranked()
+    top = ranking[:TOP]
     rest = [cell for cell in CELLS if cell not in top]
     started = time.perf_counter()
     rows = {"the five": swap(patch_together, top), "the other 715": swap(patch_together, rest)}
@@ -246,7 +253,7 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     }
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
-        free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]
+        free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranking[:20]]
         others.append([(at, chooser.choice(free(at, p)), p) for at, _, p in top])
     controls = [swap(patch_together, cells)["together"] for cells in others]
     kept = sum(outputs.numel() * outputs.element_size() for outputs in data.donor)
@@ -258,12 +265,12 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
         "total": (data.margin - data.other).mean().item(),
         "top": [
             {"head": f"{at}.{head}", "word": WORDS[p - 1], "map": effects()[at, head, p - 1].item()}
-            for at, head, p in ranked()[: TOP + 1]
+            for at, head, p in ranking[: TOP + 1]
         ],
         "rows": rows,
         "five other heads": controls,
-        "map runs": saved["runs"],
-        "map seconds": saved["seconds"],
+        "map runs": measured["runs"],
+        "map seconds": measured["seconds"],
         "two runs, seconds": seconds,
         "kept, MB": kept / 1e6,
         "kept for the last word only, MB": kept / 6 / 1e6,
@@ -535,22 +542,31 @@ print(w52.climb_summary(result))
 ]
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=experiment.__doc__)
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
     parser.add_argument("--map", action="store_true", help="draw the whole map again, 46,080 runs")
     parser.add_argument("--by-word", action="store_true", help="swap all heads at one word")
     parser.add_argument("--climb", action="store_true", help="swap more and more heads at 'to'")
     parser.add_argument("--save", action="store_true", help="update the saved results and figure")
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     if options.map:
         new = core.readable(single_map())
-        gap = (torch.tensor(new["effects"]) - effects()).abs().max().item()
+        grid = torch.tensor(new["effects"])
+        gap = (grid - effects()).abs().max().item()
         print(f"{new['runs']:,} runs, {new['seconds']:.0f} s. No cell differs from the saved map "
               f"by more than {gap:.4f} logits.")  # fmt: skip
         if options.save:
             text = json.dumps(new, separators=(", ", ": ")) + "\n"
             (core.HERE / "results" / "W52_map.json").write_text(text, encoding="utf-8")
-            effects.cache_clear()
+        current_map().update(new, effects=grid)
+    try:
+        report(options)
+    finally:
+        if options.map:
+            current_map.cache_clear()
+
+
+def report(options: argparse.Namespace) -> None:
     everything = not (options.by_word or options.climb) or options.save
     parts = {}
     if everything:
@@ -567,3 +583,7 @@ if __name__ == "__main__":
         (core.HERE / "results" / "W52.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
         draw(parts["climb"]).savefig(core.HERE / "figures" / "W52.png", dpi=150, facecolor="white")
+
+
+if __name__ == "__main__":
+    main()

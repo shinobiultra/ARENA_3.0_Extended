@@ -13,7 +13,7 @@ pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import w02, w02_models, w02b, w03
+from . import w02, w02_models, w02b, w03, w03b
 
 
 @pytest.fixture(scope="module")
@@ -112,6 +112,11 @@ def nothing_at_the_best_run(a, b):
     return found.masked_fill((b["trained"] <= a["trained"].min())[:, None], torch.nan)
 
 
+def misses_an_interior_match(a, b):
+    inside = a["trained"].sort().values[1:-1]
+    return w02b.same_success(a, b).masked_fill(torch.isin(b["trained"], inside)[:, None], torch.nan)
+
+
 def halfway(a, b):
     order = a["trained"].argsort()
     success, left = a["trained"][order], a["elsewhere"][order]
@@ -143,6 +148,7 @@ def sorts_in_place(a, b):
         (halfway, "closer one should count more"),
         (drops_the_best_run, "Use both, the best one too"),
         (nothing_at_the_best_run, "exactly as successful"),
+        (misses_an_interior_match, "exactly as successful"),
         (goes_on_outside, "Return nan"),
         (sorts_in_place, "changed the runs"),
         (lambda a, b: b["elsewhere"], "B's own values"),
@@ -248,8 +254,9 @@ def test_guide_quotes_the_saved_result():
         f"At the same success, A leaves {percent(old['A'])} elsewhere",
         f"A leaves {percent(colors['A'])} at the same success, and B {percent(colors['B'])}",
         (
-            f"B also raises the loss on ARENA pages, from {ordinary['before']:.2f} to "
-            f"{ordinary['B']['loss']:.2f} (A: {ordinary['A']['loss']:.2f})"
+            f"Take the two runs at ×1. On {ordinary['texts']} extracts from ARENA pages, "
+            f"the average loss for the next word rises from {ordinary['before']:.2f} nats "
+            f"to {ordinary['A']['loss']:.2f} after A and {ordinary['B']['loss']:.2f} after B."
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -322,7 +329,8 @@ def test_the_short_run_and_the_long_run_agree():
 
 @torch.no_grad()
 def test_the_loss_on_ordinary_text_is_the_usual_one(cut):
-    pages = w03.course_pages(2, 20)
+    pages = w03b.course_pages(cut.model, 2, 20)
+    assert torch.equal(pages, w03.course_pages(2, 20))
     usual = w02b.text_loss(cut, pages, cut.nothing)
     logits = core.load()[1](pages).logits[:, :-1]
     right = torch.nn.functional.cross_entropy(logits.mT, pages[:, 1:], reduction="none").mean(1)

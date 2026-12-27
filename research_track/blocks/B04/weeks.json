@@ -16,8 +16,9 @@
       "check": "Report active count, dead units, reconstruction and downstream damage on held-out examples.",
       "statistics": {
         "family": "Training variation",
-        "case": "Fit the same dictionary twice, then change the underlying model seed.",
-        "check": "Separate dictionary randomness from donor randomness. Align or match features before naming a discrepancy."
+        "case": "Two toy language models A and B use the same training text and independent seeds. Each has two sparse dictionaries fitted with fresh seeds. You match the quotation feature across fits by its firing pattern on separate calibration prompts. On identical held-out prompts, removing that feature drops the mean closing-quote logit by 0.2 and 0.8 for A, 0.7 and 1.3 for B. Does every B fit have a larger effect than every A fit, and how many independent model starts support the comparison?",
+        "check": "A averages (0.2 + 0.8)/2 = 0.5 logits and B averages (0.7 + 1.3)/2 = 1.0. The smaller B effect, 0.7, falls below 0.8 for A. Each model’s two dictionary fits differ by 0.6 logits, more than the 0.5 gap between means. You have two model starts with two fits each. Dictionary randomness still affects those means, and neither start varies the training corpus.",
+        "connection": "The notebook tests a fixed dictionary on 12 passages. Would drawing 12 more passages tell you how much the damage varies when you fit a new dictionary to the same GPT-2 layer?"
       }
     },
     "W17": {
@@ -36,8 +37,9 @@
       "check": "Log every setting and pair results on the same documents. Show what the comparison leaves unresolved.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Estimate the difference in downstream KL for two dictionaries on the same tokens.",
-        "check": "Compute within-item differences. Resample whole documents with both outputs kept together for a document-population claim."
+        "case": "Two dictionaries reconstruct a toy model’s hidden states at equal sparsity on the same three independently sampled documents with 2, 2 and 6 scored token positions. Mean KL divergences from original to reconstructed next-token distributions, in nats per token, are (0.30, 0.10), (0.40, 0.20) and (0.10, 0.30) for (A, B) respectively. Which dictionary has lower KL if each document counts equally, and does pooling tokens change the winner?",
+        "check": "Subtract A from B within each document. The differences are −0.20, −0.20 and +0.20 nats per token. Giving each document one vote gives −0.20/3 ≈ −0.067, favouring B. Pooling tokens gives (−0.40 − 0.40 + 1.20)/10 = +0.04, favouring A because the third document carries six votes. For uncertainty about new documents, resample whole documents with both outputs together. With only three documents, the result depends heavily on which ones you drew.",
+        "connection": "GPT-2 gets 23 chances to copy a word on each of 32 lists. Why must the accuracy averaged over lists match the accuracy pooled over words here?"
       }
     },
     "W18": {
@@ -56,8 +58,9 @@
       "check": "Distinguish a changed atom from a changed model function. Record unmatched mass.",
       "statistics": {
         "family": "Thresholds and prevalence",
-        "case": "Choose a firing threshold for a rare feature. Dataset B has half the positive fraction.",
-        "check": "At fixed class-conditional rates, precision drops. Test those rates before explaining the whole shift by prevalence."
+        "case": "Imagine using a dictionary atom to flag code tokens. In dataset A, 10% of tokens are code. At a low firing threshold, sensitivity is 90% and the false-positive rate is 5%. At a higher threshold those rates are 60% and 2%. Suppose both pairs of rates transfer exactly to dataset B, with 2,000 tokens and half the code prevalence. Which threshold catches the most code in B while keeping at least 60% of alerts correct?",
+        "check": "B has 100 code tokens and 1,900 others. The low threshold finds 90 and raises 95 false alarms, giving precision 90/185 ≈ 48.6%. The higher threshold finds 60 with 38 false alarms, giving 60/98 ≈ 61.2%. Only the higher threshold qualifies. In A the low threshold would have passed, with 90 hits and 45 false alarms per 1,000 tokens. Check both conditional rates on labelled B tokens before attributing an observed shift to prevalence alone.",
+        "connection": "Two features can be each other’s closest match and clear the cosine cutoff. If you want to use both as code detectors, compare their hits and false alarms on the same labeled tokens."
       },
       "ideas": [
         {
@@ -90,9 +93,9 @@
       "check": "Fit transforms on training examples only. Show per-topic errors, rank feasibility and the locked threshold.",
       "statistics": {
         "family": "Power and decisions",
-        "case": "Compare raw, PCA and SAE probes at 32 labels.",
-        "check": "Use the same labeled subsets. Wide paired intervals can leave a practically meaningful gain unresolved. Prestate an equivalence margin.",
-        "connection": "For A27, predict what would happen after fitting PCA or the dictionary to training data alone and holding out one topic family. An easy classification result can coexist with a false causal story."
+        "case": "Three probes of hidden activations use the same 32 training labels. On the same held-out topics, mean paired accuracy gains over a raw-state probe are +1 percentage point for PCA and +4 for a sparse autoencoder (SAE) probe. Suppose simultaneous 95% confidence intervals over topics extend 1 point either side for PCA and 5 for SAE. You require the whole interval to lie within ±3 points for practical equivalence or above +3 for a worthwhile gain. How would you classify each result?",
+        "check": "PCA gives 1 ± 1 = [0, 2] percentage points, entirely inside the equivalence margin. SAE gives 4 ± 5 = [−1, 9]. Its point estimate clears +3. The interval allows both no change and a worthwhile gain. The SAE comparison is inconclusive. To learn about transfer, compare the frozen probes on more independently sampled topics. Generalising across draws of the 32 training labels would also require repeating the fits on fresh matched subsets.",
+        "connection": "For A27, keep the same labels for both probes. The planted dictionary example uses a margin of ±5 percentage points and resamples documents within topic 2. What would you need to repeat to estimate variation across topics?"
       },
       "ideas": [
         {
@@ -137,9 +140,9 @@
       "check": "Separate detection from strength prediction. Save a failure and the revised description.",
       "statistics": {
         "family": "Averaging",
-        "case": "Two interpreters propose labels for ten common and two rare contexts.",
-        "check": "Pooling by example favors the common group. Equal-concept averaging asks about a typical concept. Keep support and both classwise scores.",
-        "connection": "Test the W12 superposition idea on two explanations. Ask which contexts would separate interference from a label that is simply too broad."
+        "case": "Imagine two interpreters, A and B, each labelling a common and a rare dictionary feature. Readers use each label, with its author hidden, to predict firing at a fixed cutoff. On the same 10 common and 2 rare contexts, A’s labels get 10 and 0 right while B’s get 7 and 2. Holding those rates fixed, at what share of rare contexts would you switch between label sets, and who wins with equal weight per feature?",
+        "check": "Pooling gives A 10/12 and B 9/12. With rare share r, A scores 1 − r and B scores 0.7(1 − r) + r. They tie when 0.3(1 − r) = r, so B wins above 3/13 ≈ 23.1%. Equal feature weights give A (1 + 0)/2 = 50% and B (0.7 + 1)/2 = 85%. Just one changed rare prediction moves that interpreter’s equal-weight score by 25 percentage points. Only firing was scored, so neither result tells you how well the labels predict activation strength.",
+        "connection": "In the notebook, 54 features share the word *the*. How much say does *the* get in the median when you count each feature once, and when you count each word once?"
       },
       "ideas": [
         {

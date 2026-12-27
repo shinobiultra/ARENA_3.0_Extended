@@ -319,6 +319,7 @@ def test_guide_quotes_the_saved_result(saved):
         for name in ("GPT-2", "SmolLM2")
     )
     quotes += [
+        "Keep the receiving end in the paper's sentence",
         (
             f"In GPT-2, {length['mean']:.2f} of the {sender['first']:.2f} is length and "
             f"{direction['mean']:.2f} is direction"
@@ -349,10 +350,20 @@ def test_the_rest_of_the_guide_quotes_the_same_numbers(saved):
 
 def test_length_and_direction_add_up_to_the_senders_loss(saved):
     for row in saved.values():
-        parts = row["sender's loss"].values()
+        # Both routes use the paper receiver, including their two intermediate changes.
+        start = row["from"]["paper"]["paper"]["mean"]
+        end = row["from"]["new"]["paper"]["mean"]
+        shorter = row["from paper, as quiet as new"]["paper"]["mean"]
+        turned = row["from new, as loud as paper"]["paper"]["mean"]
+        parts = row["sender's loss"]
+        for key, first, other in (("volume", shorter, turned), ("content", turned, shorter)):
+            assert parts[key]["first"] == pytest.approx(first - start, abs=0.002)
+            assert parts[key]["last"] == pytest.approx(end - other, abs=0.002)
+            expected = ((first - start) + (end - other)) / 2
+            assert parts[key]["average"]["mean"] == pytest.approx(expected, abs=0.002)
         total = row["loss"]["sender"]["first"]
-        assert sum(part["average"]["mean"] for part in parts) == pytest.approx(total, abs=0.002)
-        volume, content = parts
+        assert sum(p["average"]["mean"] for p in parts.values()) == pytest.approx(total, abs=0.002)
+        volume, content = parts["volume"], parts["content"]
         assert volume["first"] + content["last"] == pytest.approx(total, abs=0.002)
         assert volume["last"] + content["first"] == pytest.approx(total, abs=0.002)
 
