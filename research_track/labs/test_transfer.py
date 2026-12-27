@@ -73,7 +73,7 @@ def test_new_cases_stay_with_their_weeks_and_hide_the_solution():
                 if name == "proofs":
                     assert panels >= 4
                     assert "<summary>Hint" in section and "<summary>Solution" in section
-                elif name in {"math_cases", "controls"}:
+                elif name in {"math_cases", "controls", "comparisons"}:
                     assert 2 <= panels <= 4
                     assert section.index("raise NotImplementedError") < section.index("<details>")
                     assert section.index("<summary>Hint") < section.index("<summary>Solution")
@@ -119,6 +119,7 @@ def test_offline_finder_retains_all_sources_and_revisits():
         "math_cases": 6,
         "controls": 5,
         "proofs": 3,
+        "comparisons": 13,
     }
 
 
@@ -208,3 +209,16 @@ def test_decisions_and_interaction_inputs_are_visible_before_the_answer():
     (first, second), (third, fourth) = [(float(a), float(b)) for a, b in rows]
     interaction = (fourth - third) - (second - first)
     assert f"{interaction:+.2f}" in grader["check"]
+
+
+def test_each_week_offers_a_course_method_or_paper_comparison():
+    course = load()
+    options = activities(course)
+    assert {week for item in options for week in item.weeks} == set(WEEKS)
+    for item in options:
+        if item.guide == "comparisons":
+            (week,) = item.weeks
+            focus = course.weeks[week]["focus"]
+            _, text = cases(item.guide)[week]
+            assert course.readings[focus]["url"] in text.split("<details>")[0]
+            assert item.sources and all(f"]({url})" in text for _, url in item.sources)
