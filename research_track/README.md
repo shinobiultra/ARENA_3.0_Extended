@@ -4,6 +4,8 @@ A model sees 6 and 15 and chooses 6. A badge points to the first number. The mod
 
 [Open week 1 in the study reader](http://127.0.0.1:18505/?week=W01) or start with [the first five CPU experiments](labs/Five-Experiments_exercises.ipynb). The optional track fits alongside [ARENA's Study Route](../mastery_hub/STUDY-GUIDE.md). Pick a week by name, or follow the twelve blocks in order. Bookmarks such as `?week=W28` work independently of lesson bookmarks.
 
+Does the model follow a repeated word more as training progresses? In [the week 2 checkpoint exercise](labs/pythia/README.md), predict the next word on one prompt, then compare your conclusion with 128 sets of prompts. Use the saved logits offline or run three Pythia checkpoints on CPU.
+
 Want to implement the control yourself? [Write the comparison](blocks/README.md) offers one short coding exercise per block, with a check and a worked solution. Try [W48](http://127.0.0.1:18505/?week=W48&guide=exercise) to distinguish a fixed answer letter from a fixed object on six real model responses.
 
 The [skills and paper finder](http://127.0.0.1:18505/?week=W01&guide=mastery) connects each reading to its weekly exercises. Try the [block checks](guides/skills.md) from memory. Each notebook has a starting question and a second case that changes an assumption. If the second case surprises you, take the disagreement to the linked paper.
