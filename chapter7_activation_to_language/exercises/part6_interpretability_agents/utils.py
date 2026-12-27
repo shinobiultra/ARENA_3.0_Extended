@@ -347,6 +347,18 @@ class RememberingTokenizer:
         return self.known[key]
 
 
+def generate_chat(tokenizer, llm, chats: list[list[dict[str, str]]], max_new_tokens: int, batch_size: int = 16) -> list[str]:
+    """[7.2]'s `generate_chat`, which gives unused GPU memory back after every batch. An agent's prompts get longer every
+    round, so the blocks that are left over from one batch are too small for the next, and would pile up."""
+    import part2_feature_verbalizers.utils as verbalizers_utils
+
+    replies = []
+    for start in range(0, len(chats), batch_size):
+        replies += verbalizers_utils.generate_chat(tokenizer, llm, chats[start : start + batch_size], max_new_tokens=max_new_tokens, batch_size=batch_size)
+        t.cuda.empty_cache()
+    return replies
+
+
 @t.inference_mode()
 def simulate_activations(tokenizer, llm, requests: list[tuple[str, list[str]]], batch_size: int = 32) -> list[t.Tensor]:
     """[7.2]'s `simulate_activations`, faster: all prompts start with the same instructions and worked example, so the
@@ -368,7 +380,7 @@ def simulate_activations(tokenizer, llm, requests: list[tuple[str, list[str]]], 
     values = t.arange(10.0)
 
     results: list[t.Tensor | None] = [None] * len(ids)
-    order = sorted(range(len(ids)), key=lambda k: len(ids[k]))
+    order = sorted(range(len(ids)), key=lambda k: len(ids[k]), reverse=True)  # longest first: later batches fit into its memory
     for start in range(0, len(order), batch_size):
         batch = order[start : start + batch_size]
         length = max(len(ids[k]) for k in batch) - shared
@@ -382,4 +394,5 @@ def simulate_activations(tokenizer, llm, requests: list[tuple[str, list[str]]], 
         for row, k in enumerate(batch):
             logits = hidden[row, t.tensor(inputs[k][1], device=llm.device) - shared] @ digits.T
             results[k] = logits.float().cpu().softmax(dim=-1) @ values
+    t.cuda.empty_cache()
     return results

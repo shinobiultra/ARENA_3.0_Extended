@@ -154,7 +154,6 @@ exercises_dir = root_dir / chapter / "exercises"
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 
-import part2_feature_verbalizers.utils as verbalizers_utils
 import part6_interpretability_agents.tests as tests
 import part6_interpretability_agents.utils as utils
 
@@ -1294,7 +1293,7 @@ qwen_tokenizer, qwen = utils.load_qwen(device)
 
 
 def propose(chats):
-    return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160, batch_size=32)
+    return utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160)
 
 
 PLANTED_BRIEF = (
@@ -1327,7 +1326,7 @@ def reader_messages(observed):
 planted_tools = [utils.planted_tool(PROBES, planted_predictions[h]) for h in range(len(HYPOTHESES))]
 planted_histories = run_llm_agents(propose, [PLANTED_BRIEF] * len(HYPOTHESES), planted_tools, budget=8)
 planted_observed = [planted_evidence(history) for history in planted_histories]
-replies = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [reader_messages(observed) for observed in planted_observed], max_new_tokens=12)
+replies = utils.generate_chat(qwen_tokenizer, qwen, [reader_messages(observed) for observed in planted_observed], max_new_tokens=12)
 
 red_circle_call = {"tool": "activation", "color": "red", "shape": "circle"}
 print(f"What Qwen did on the {HYPOTHESES[1]!r} unit:")
@@ -2243,19 +2242,20 @@ r'''
 
 </details>
 
-**Question:** which evidence would you recommend now?
+**Question:** which evidence would you recommend now? And do the last lines of the output change your mind?
 
 <details>
 <summary>Answer</summary>
 
-**None of it.** With the hint, your controller's evidence gives the lowest error (0.143) and six more top excerpts the highest (0.260). Without it the order turns around: the excerpts are best (0.246), and your controller does no
-better than a single excerpt (0.317 against 0.312). But look at the dashed line, 0.248. A reader that has never seen any evidence is as good as the best of them: the difference is −0.002, with an interval from −0.019 to +0.016.
+**For this reader, none of it.** With the hint, your controller's evidence gives the lowest error (0.143) and six more top excerpts the highest (0.260). Without it the order turns around: the excerpts are best (0.246), and your
+controller does no better than a single excerpt (0.317 against 0.312). But look at the dashed line, 0.248. A reader that has never seen any evidence does as well as the best of them.
 
-**Why does it turn around?** Nearly every test word is new to the reader. Your controller's experiments rule out "it fires on everything", so the blind reader expects nothing from a new word (*Kansas* is down to 0.10, next to
-*river*) and misses the sentences on which the latent fires, 46% of them. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
+**Why does it turn around?** Every test sentence has a new word, a new context or both. Your controller's experiments rule out "it fires on everything", so the blind reader expects nothing from a new word (*Kansas* is down to 0.10,
+next to *river*), and yet 46% of the sentences fire. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
 
-**What did the first figure show, then?** Something narrower: which evidence tells you *what kind of rule* a latent follows, once somebody has told you which words are of its kind. To predict new sentences, a reader has to see for
-itself that Kansas is a word like Utah, and nine rules about lists of words can't.
+**Is the evidence worthless, then?** No, the reader is too sure of its zeros. The last lines correct every prediction with one straight line, fitted on the other latents. Now all sources end up a little below the control (0.22 to 0.24),
+and experiments are ahead of excerpts again, by only 0.008. What looked like a verdict on the evidence was mostly one on the reader. To do much better, it would have to see for itself that Kansas is a word like Utah, and nine rules
+about lists of words can't.
 
 </details>
 '''
@@ -2364,7 +2364,7 @@ sources = {
 explanations = {}
 for name, calls in sources.items():
     chats = [explanation_messages(evidence_lines(g, c)) for g, c in zip(grids, calls)]
-    explanations[name] = [verbalizers.clean_explanation(r) for r in verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=50)]
+    explanations[name] = [verbalizers.clean_explanation(r) for r in utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=50)]
 latents = [g.latent for g in grids]
 explain_acts = utils.sae_acts(gpt2, sae8, excerpt_tokens, latents)
 explanations["[7.2]'s explainer"] = verbalizers.explain_units(gpt2, excerpt_tokens, explain_acts, qwen_tokenizer, qwen, k=7)  # excerpts 8 to 13 are test material
@@ -2486,8 +2486,8 @@ r'''
 | Latents that look the same on their top excerpts follow different rules. | one edit per word and per context, on 59 latents |
 | Choosing by disagreement never needs more than 4 experiments on the planted units, and looking for a "yes" can take 10. | the race of three policies |
 | MENU_CLAIM | one line of the menu moved |
-| If you are told which words are of the right kind, experiments beat excerpts. | the first comparison |
-| If you aren't, no source beats the same guess for every sentence. | the comparison without the hint, with its control |
+| A reader that is told which words are of the right kind learns more from experiments than from excerpts. | the first comparison |
+| If it isn't told, no source gets it clearly below the same guess for every sentence. | the comparison without the hint, with its control |
 
 The last two use the same evidence, reader and sentences. When you report a score, report what it was allowed to know.
 '''
