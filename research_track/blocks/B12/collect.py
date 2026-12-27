@@ -4,7 +4,7 @@
     python -m research_track.blocks.B12.collect --larger --save    # then Qwen3
     python -m research_track.blocks.B12.collect --share 0.01       # a taste of it, on a CPU too
 
-The first two take about 10 and 3 minutes on a GPU, with 3 and 5 GB. Each finished part is kept in
+The first two take about 15 and 3 minutes on a GPU, with 3 and 5 GB. Each finished part is kept in
 a cache folder, so a run that stops picks up where it was. `--save` puts all parts together and
 replaces `results/answers.json`, which all five weeks read.
 """
@@ -276,8 +276,8 @@ def pairs_that_line_up(tested: dict) -> list[tuple[int, ...]]:
     """Four rows for each pair: a wrong total, a right total of the same bill, and two other bills.
 
     All bills have three lines, and the prompts line up token by token. The two totals start with
-    different digits. The total for the third bill starts with the wrong digit too, and the total
-    for the fourth with the right one.
+    different digits. What Qwen writes for the third bill starts with the wrong digit too, and what
+    it writes for the fourth with the right one. Whether these two totals are right doesn't matter.
     """
     tokenizer, _ = qwen.load()
     size = {thing: len(tokenizer(thing).input_ids) for thing in bills.SOLD}

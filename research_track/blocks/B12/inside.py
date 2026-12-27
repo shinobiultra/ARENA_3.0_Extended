@@ -20,8 +20,8 @@ from . import bills, core, qwen
 BLOCKS = 24
 LINES = "the first line", "the second line", "the third line"
 BILL, BETWEEN, LAST = "the whole bill", "everything in between", "the last position"
-# The same copies from other bills. One has a total that starts with the wrong digit, one with the
-# right digit.
+# The same copies from other bills. For one of them Qwen writes the wrong digit first, for the other
+# the right one.
 WRONG_BILL, WRONG_LAST = (
     "whole bill, from a bill with the wrong digit",
     "last position, from a bill with the wrong digit",
