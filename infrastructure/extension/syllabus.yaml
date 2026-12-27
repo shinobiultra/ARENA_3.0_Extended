@@ -439,10 +439,10 @@ chapters:
       - number: "9.3"
         title: Chain-of-Thought Faithfulness
         dir: part3_cot_faithfulness
-        description: "Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B's answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control."
+        description: "Edit single numbers in Qwen3-1.7B's written reasoning and read the answer from one forward pass. Map which line reads which, with stories about two people as a positive control, find out which lines the answer goes by, and test a planted hint against a placebo."
         sources: []
         requirements: [alignment.cot_faithfulness]
-        prerequisites: ["1.2", "1.3.1", "9.1"]
+        prerequisites: ["1.2", "9.1"]
         brief: >
           Measuring whether a model's chain of thought is causally used: truncation, adding mistakes, paraphrasing (Lanham
           et al.), biasing features (Turpin et al.), plus white-box tests (probing for the answer before the CoT,
