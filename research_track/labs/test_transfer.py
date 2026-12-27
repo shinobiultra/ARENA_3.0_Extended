@@ -69,7 +69,10 @@ def test_new_cases_stay_with_their_weeks_and_hide_the_solution():
                 assert not re.search(r"\]\((?!https://)", section)
                 panels = section.count("<details>")
                 assert panels == section.count("</details>") == section.count("<summary>")
-                if name == "math_cases":
+                if name == "proofs":
+                    assert panels >= 4
+                    assert "<summary>Hint" in section and "<summary>Solution" in section
+                elif name in {"math_cases", "controls"}:
                     assert 2 <= panels <= 4
                     assert section.index("raise NotImplementedError") < section.index("<details>")
                     assert section.index("<summary>Hint") < section.index("<summary>Solution")
@@ -96,6 +99,8 @@ def test_offline_finder_retains_all_sources_and_revisits():
         "goodfire_cases": 8,
         "course_cases": 6,
         "math_cases": 6,
+        "controls": 5,
+        "proofs": 3,
     }
 
 

@@ -315,6 +315,8 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         nav(
             link(f"{count} more worked comparisons", week=week, guide="course_cases"),
             link("Math experiments in NumPy", week=week, guide="math_cases"),
+            link("Which control could change the answer?", week=week, guide="controls"),
+            link("Prove or disprove a claim", week=week, guide="proofs"),
         )
         st.markdown(
             "Choose one comparison to replace part of the week's experiment. "
