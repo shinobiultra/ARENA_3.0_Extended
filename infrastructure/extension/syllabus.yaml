@@ -298,7 +298,7 @@ chapters:
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Build a bounded hypothesis/tool/probe loop on a planted visual unit, then plug in Qwen3-1.7B as the agent, score its explanations of six GPT-2 SAE latents on held-out text against one-shot and mismatched controls, and catch a confirming policy."
+        description: "Give 59 GPT-2 SAE latents six more observations each: more top excerpts, experiments picked by a controller you write, or experiments picked by a Qwen3-1.7B agent whose tool you repair. Then score the evidence, and test what your own score was allowed to know."
         sources: []
         requirements: [activation.maia, activation.openmaia]
         prerequisites: ["7.2", "6.3"]
