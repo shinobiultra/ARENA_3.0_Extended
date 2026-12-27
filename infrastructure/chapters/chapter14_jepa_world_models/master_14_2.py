@@ -2612,7 +2612,7 @@ def brightest(maps: Tensor) -> Tensor:
 
 
 def off_by(name: str, columns_off: Tensor) -> None:
-    print(f"  {name:46s}{{:+.2f}}  ({{:+.2f}}, {{:+.2f}})".format(*mean_and_interval(columns_off)))
+    print(f"  {name:46s}{{:5.2f}}  ({{:5.2f}}, {{:5.2f}})".format(*mean_and_interval(columns_off)))
 
 
 simulated = random_clips(20_000, seed=5)
