@@ -77,9 +77,8 @@ def reference(name: str):
 
 
 def stub(function) -> str:
-    text = (function.__doc__ or "").strip()
-    header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    header, text, _ = getsource(function).split('"""', 2)
+    return f'{header}"""{text}"""\n    raise NotImplementedError()'
 
 
 def code(kind: str, name: str, solved: bool) -> str:
