@@ -76,7 +76,8 @@ def test_compare_uses_both_the_new_heads_and_the_new_tasks(monkeypatch, tmp_path
     monkeypatch.setattr(w54, "variants", lambda testing: {})
     monkeypatch.setattr(w54, "texts", lambda use: use)
     monkeypatch.setattr(w54, "usual_losses", lambda use: torch.zeros(1, 511))
-    seen, losses = [], []
+    seen, losses, both = [], [], []
+    monkeypatch.setattr(w54, "either_way", lambda chosen, average: both.append(chosen))
 
     def text_losses(run, rows):
         if rows == "test":
@@ -92,6 +93,7 @@ def test_compare_uses_both_the_new_heads_and_the_new_tasks(monkeypatch, tmp_path
     w54.main(["--choose", "--compare"] + (["--save"] if save else []))
     assert seen[1][0] == fresh["induction"][: w54.REMOVED]
     assert all(tasks == fresh["testing"] for _, tasks in seen)
+    assert both == [fresh]
     if save:
         assert losses == [fresh["induction"][: w54.REMOVED]]
         assert json.loads((results / "W54_heads.json").read_text())["testing"] == ["fresh"]
