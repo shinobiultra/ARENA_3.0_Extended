@@ -521,9 +521,9 @@ if MAIN:
     
     def print_speeds_kept(films: dict[str, tuple[Callable, Callable]]) -> None:
         """One line per film: the mean over the scenes and its 95% interval, for balls at 0.03 and at 0.045."""
-        print(f"{'speed the predicted ball keeps':34s} {'at 0.030':>16s} {'at 0.045':>22s}")
+        print(f"{'speed the predicted ball keeps':36s}{'at 0.030':>14s}{'at 0.045':>22s}")
         for name, (film, draw) in films.items():
-            print(f"  {name:32s}" + "   ".join("{:4.0f}% ({:3.0f}% to {:3.0f}%)".format(*mean_and_interval(speed_kept(film, speed, draw))) for speed in [0.03, 0.045]))
+            print(f"  {name:34s}" + "   ".join("{:4.0f}% ({:3.0f}% to {:3.0f}%)".format(*mean_and_interval(speed_kept(film, speed, draw))) for speed in [0.03, 0.045]))
     
     
     print_speeds_kept({
@@ -1060,7 +1060,7 @@ if MAIN:
         "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
         "Q2": Interval("c", points=3),
         "Q3": Interval("a", points=3),
-        "Q4": Interval("c", points=2),
+        "Q4": Interval("b", points=2),
         "Q5": Interval("e", points=3),
     })
     quiz.score(my_answers)
@@ -1137,7 +1137,7 @@ if MAIN:
         "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
         "Q2": [-0.6, -0.2, 0.2, 0.7],
         "Q3": [0.1, 0.3, 0.5, 0.8],
-        "Q4": [0.15, 0.35, 0.6, 1.2],
+        "Q4": [0.3, 0.6, 1.2, 2.5],
         "Q5": [0.3, 0.6, 0.9, 1.1],
     }
     quiz_values = {"Q2": last_steps[0.5], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}

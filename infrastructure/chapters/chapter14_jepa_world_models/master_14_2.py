@@ -4098,7 +4098,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| less than 0.15 | 0.15 to 0.35 | 0.35 to 0.6 | 0.6 to 1.2 | 1.2 or more |
+| less than 0.3 | 0.3 to 0.6 | 0.6 to 1.2 | 1.2 to 2.5 | 2.5 or more |
 '''
 
 
@@ -4181,7 +4181,7 @@ quiz = Quiz({
     "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
     "Q2": Interval("c", points=3),
     "Q3": Interval("a", points=3),
-    "Q4": Interval("c", points=2),
+    "Q4": Interval("b", points=2),
     "Q5": Interval("e", points=3),
 })
 quiz.score(my_answers)
@@ -4245,7 +4245,7 @@ If you chose d, you took the small predictors for V-JEPA 2's. If you chose e, yo
 
 The brightest column is **0.49** columns away from the ball (0.49 for each of the three seeds). It's 0.46 for the ball that was last seen in frame 7, and 0.51 for the one that was lost in frame 3.
 
-**Answer: c.**
+**Answer: b.**
 
 **The mental model.** What the predictor learned isn't "add a bit to the last place". It's asked for the ball's place in four different time slices, for balls that vanish at different moments and roll at different speeds. An answer that fits all of them has to depend on *when* the ball was where.
 Then a ball that vanished a little earlier is no special case. And this one can still be seen in slices 0 and 1.
@@ -4254,7 +4254,7 @@ Why did we ask about both balls together? Because one answer for all clips can b
 
 Two limits. Both balls roll at the same speed, so somebody who knows that speed could work both places out from a single frame: this question doesn't test whether the predictor measures speeds. And frame 3 is a small step beyond the training clips, not a proof for any ball and any time.
 
-If you chose a or b, you expected a perfect hit. But a whole column is about a quarter of a column off even then, and this small predictor isn't perfect on clips like those it was trained on. If you chose d, you expected the early ball to be harder than it is. If you chose e, you expected one answer for both balls, or a ball that is left where it was last seen.
+If you chose a, you expected a perfect hit, but a whole column is about a quarter of a column off even then. If you chose c, you expected the early ball to be harder than it is. If you chose d or e, you expected one answer for both balls, or a ball that is left where it was last seen.
 </details>
 <details>
 <summary>Reveal - Q5: a bigger constant</summary>
@@ -4365,7 +4365,7 @@ EDGES = {
     "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
     "Q2": [-0.6, -0.2, 0.2, 0.7],
     "Q3": [0.1, 0.3, 0.5, 0.8],
-    "Q4": [0.15, 0.35, 0.6, 1.2],
+    "Q4": [0.3, 0.6, 1.2, 2.5],
     "Q5": [0.3, 0.6, 0.9, 1.1],
 }
 quiz_values = {"Q2": last_steps[0.5], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
