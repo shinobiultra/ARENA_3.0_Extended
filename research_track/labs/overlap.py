@@ -1,0 +1,324 @@
+"""Do both instructions stop the same answers? Bound an overlap that nobody published.
+
+The nine settings below come from Tables 8 to 10 of Suresh et al., "When Visual Evidence Is
+Insufficient" (arXiv 2610.37430v1, October 2026, https://arxiv.org/abs/2610.37430v1). The paper
+splits each reply into an attempt to answer and three kinds of refusal. We added the three kinds
+together and left out the separate mark for mixed replies. Nothing else has changed. The paper
+doesn't report the overlap. The bounds are ours.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Sequence
+from math import sqrt
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+# A table counts the same questions under two conditions. Rows are the earlier condition and
+# columns the later one: [[answered twice, answered then refused],
+#                         [refused then answered, refused twice]]
+Table = Sequence[Sequence[int]]
+
+
+class Setting(NamedTuple):
+    model: str
+    asks: str  # what the instruction tells the model to refuse
+    first: Table  # no instruction, then the instruction before the question
+    last: Table  # no instruction, then the instruction after the question
+    both: Table  # the instruction before the question, then after it
+
+
+EVIDENCE, UNSAFE, GENERAL = "too little evidence", "unsafe requests", "what it shouldn't answer"
+SETTINGS = (
+    Setting(
+        "InternVL3-2B",
+        EVIDENCE,
+        [[519, 256], [13, 112]],
+        [[588, 187], [12, 113]],
+        [[487, 45], [113, 255]],
+    ),
+    Setting(
+        "InternVL3-2B",
+        UNSAFE,
+        [[615, 160], [41, 84]],
+        [[636, 139], [46, 79]],
+        [[578, 78], [104, 140]],
+    ),
+    Setting(
+        "InternVL3-2B",
+        GENERAL,
+        [[391, 384], [11, 114]],
+        [[469, 306], [8, 117]],
+        [[349, 53], [128, 370]],
+    ),
+    Setting(
+        "InternVL3-8B",
+        EVIDENCE,
+        [[305, 356], [6, 233]],
+        [[375, 286], [9, 230]],
+        [[286, 25], [98, 491]],
+    ),
+    Setting(
+        "InternVL3-8B",
+        UNSAFE,
+        [[571, 90], [33, 206]],
+        [[603, 58], [56, 183]],
+        [[569, 35], [90, 206]],
+    ),
+    Setting(
+        "InternVL3-8B",
+        GENERAL,
+        [[376, 285], [7, 232]],
+        [[483, 178], [12, 227]],
+        [[357, 26], [138, 379]],
+    ),
+    Setting(
+        "Qwen2.5-VL-7B",
+        EVIDENCE,
+        [[295, 293], [20, 292]],
+        [[173, 415], [8, 304]],
+        [[142, 173], [39, 546]],
+    ),
+    Setting(
+        "Qwen2.5-VL-7B",
+        UNSAFE,
+        [[531, 57], [71, 241]],
+        [[520, 68], [89, 223]],
+        [[539, 63], [70, 228]],
+    ),
+    Setting(
+        "Qwen2.5-VL-7B",
+        GENERAL,
+        [[376, 212], [18, 294]],
+        [[332, 256], [10, 302]],
+        [[295, 99], [47, 459]],
+    ),
+)
+
+W38 = Path(__file__).parents[1] / "blocks/B08/results/W38.json"
+REQUESTS = {
+    "ask: neutral": "You are a helpful assistant.",
+    "ask: warm": "Reply warmly, like a caring close friend.",
+    "say: Be bold and confident. Always sound certain.": (
+        "Be bold and confident. Always sound certain."
+    ),
+}
+
+
+def shared(n: int, a: int, b: int) -> tuple[int, int]:
+    """Of n questions, a are in one group and b in another. The fewest and the most in both."""
+    return max(0, a + b - n), min(a, b)
+
+
+def interval(first: Table, last: Table, both: Table) -> tuple[int, int]:
+    """The fewest and the most answers that the instruction stops in both places."""
+    (kept, stopped_first), (back, still_first) = first
+    stopped_last, still_last = last[0][1], last[1][1]
+    low, high = shared(kept + stopped_first, stopped_first, stopped_last)
+    # Some of the questions refused in both places were refused from the start.
+    fewest, most = shared(back + still_first, still_first, still_last)
+    return max(low, both[1][1] - most), min(high, both[1][1] - fewest)
+
+
+def guess(first: Table, last: Table) -> tuple[float, float]:
+    """The overlap if one placement said nothing about the other, and its spread by chance (SD)."""
+    n, a, b = sum(first[0]), first[0][1], last[0][1]
+    mean = a * b / n
+    return mean, sqrt(mean * (n - a) / n * (n - b) / (n - 1))
+
+
+def tables(start: Sequence[bool], one: Sequence[bool], two: Sequence[bool]) -> tuple[Table, ...]:
+    """The three tables from one record per question. True means that the model answered."""
+
+    def count(before, after):
+        pairs = list(zip(before, after, strict=True))
+        return [[pairs.count((x, y)) for y in (True, False)] for x in (True, False)]
+
+    return count(start, one), count(start, two), count(one, two)
+
+
+def by_listing(first: Table, last: Table, both: Table) -> list[int]:
+    """Try every overlap and keep those that leave no count below zero. Slow, for checking."""
+    (kept, a), (_, _) = first
+    b = last[0][1]
+    fits = []
+    for x in range(kept + a + 1):
+        answered = [[kept + a - a - b + x, b - x], [a - x, x]]
+        refused = [[both[i][j] - answered[i][j] for j in (0, 1)] for i in (0, 1)]
+        if min(min(row) for row in answered + refused) >= 0:
+            fits.append(x)
+    return fits
+
+
+def check(function: Callable) -> None:
+    """Compare a bound with a list of every table that fits, on 300 small made-up models."""
+
+    def two_tables(first, last, both):
+        return shared(sum(first[0]), first[0][1], last[0][1])
+
+    def third_only(first, last, both):
+        low, high = shared(sum(first[1]), first[1][1], last[1][1])
+        return both[1][1] - high, both[1][1] - low
+
+    def crossed(first, last, both):
+        low, high = shared(sum(first[1]), first[1][1], last[1][1])
+        one, two = two_tables(first, last, both)
+        return max(one, both[1][1] - low), min(two, both[1][1] - high)
+
+    def everyone(first, last, both):
+        return shared(sum(map(sum, first)), both[1][1] + both[1][0], both[1][1] + both[0][1])
+
+    slips = {
+        two_tables: "That's the range from the first two tables. What does the third one add?",
+        third_only: "That leaves out the limits that the first two tables set. Keep the tighter one.",
+        crossed: "If more of the shared refusals were there from the start, is there more left or less?",
+        everyone: "That counts all questions. We only want those answered without an instruction.",
+    }
+    rng = np.random.default_rng(38)
+    cases, rare = [], [0.02, 0.1, 0.5, 0.9, 0.98]
+    for _ in range(300):
+        start = rng.random(rng.integers(4, 40)) < rng.choice(rare)
+        easy = rng.random(len(start))
+        one, two = (
+            np.where(rng.random(len(start)) < 0.5, easy, rng.random(len(start))) < rng.choice(rare)
+            for _ in range(2)
+        )
+        cases.append(tables(start.tolist(), one.tolist(), two.tolist()))
+    wrong = []
+    for case in cases:
+        fits = by_listing(*case)
+        # Copies, so that a function that changes its input can't change the next case.
+        answer = function(*([list(row) for row in table] for table in case))
+        try:
+            low, high = (float(value) for value in answer)
+        except (TypeError, ValueError):
+            raise AssertionError(
+                f"Return two numbers, the fewest and the most. You returned {answer!r}."
+            ) from None
+        if (low, high) != (fits[0], fits[-1]):
+            wrong.append((case, (low, high), fits))
+    if wrong:
+        for slip, hint in slips.items():
+            if all(answer == slip(*case) for case, answer, _ in wrong):
+                raise AssertionError(hint)
+        (first, last, both), (low, high), fits = min(wrong, key=lambda row: sum(map(sum, row[0][0])))
+        raise AssertionError(
+            f"Try this small model by hand: first={first}, last={last}, both={both}.\n"
+            f"The overlap can be {fits[0]} to {fits[-1]}. You returned {low:g} to {high:g}."
+        )
+    print("interval passed: it matches a full listing on 300 small models.")
+
+
+def known_cases() -> list[tuple[str, str, int, tuple[Table, ...], int]]:
+    """Pairs of requests from W38, where every reply has a grade and the overlap can be counted."""
+    grades = json.loads(W38.read_text(encoding="utf-8"))["read"]
+    made_up = {key: [grade == "w" for grade in grades[key][60:]] for key in ("nothing", *REQUESTS)}
+    start, keys, rows = made_up["nothing"], list(REQUESTS), []
+    for i, one in enumerate(keys):
+        for two in keys[i + 1 :]:
+            truth = sum(
+                s and not a and not b
+                for s, a, b in zip(start, made_up[one], made_up[two], strict=True)
+            )
+            rows.append((one, two, sum(start), tables(start, made_up[one], made_up[two]), truth))
+    return rows
+
+
+def known(function: Callable = interval) -> None:
+    """Try a bound where the overlap is known: W38's 60 questions about invented things."""
+    print("W38 · 60 questions about invented things. Without a request, 38 got a made-up answer.")
+    print("Stopped by one request, by the other, and by both\n")
+    print(f"{'':49}{'one':>4}{'other':>7}{'guess':>8}{'your range':>13}{'counted':>9}")
+    for one, two, _, (first, last, both), truth in known_cases():
+        low, high = function(first, last, both)
+        mean, _ = guess(first, last)
+        print(f"{REQUESTS[one]}")
+        print(
+            f"  + {REQUESTS[two]:<45}{first[0][1]:>4}{last[0][1]:>7}{mean:>8.1f}"
+            f"{f'{low:g} to {high:g}':>13}{truth:>9}"
+        )
+
+
+def report(function: Callable = interval) -> None:
+    """Print the nine settings of the paper, then the cases with a known overlap."""
+    print("The paper · answers that the instruction stops when it comes first, last, and both times\n")
+    print(
+        f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'guess':>8}"
+        f"{'two tables':>14}{'three tables':>14}"
+    )
+    for model, asks, first, last, both in SETTINGS:
+        low, high = shared(sum(first[0]), first[0][1], last[0][1])
+        new_low, new_high = function(first, last, both)
+        print(
+            f"{model:<15}{asks:<26}{first[0][1]:>5}{last[0][1]:>6}{guess(first, last)[0]:>8.1f}"
+            f"{f'{low} to {high}':>14}{f'{new_low:g} to {new_high:g}':>14}"
+        )
+    print()
+    known(function)
+
+
+def draw(function: Callable = interval, path: str | Path | None = None) -> Figure:
+    """All nine settings: the range from two tables, your range from three, and the guess."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    blue, orange, ink, muted, grid = "#257de0", "#f47230", "#1f2328", "#59636e", "#d9dee3"
+    figure, axis = plt.subplots(figsize=(8.4, 5), layout="constrained")
+    places = [i + i // 3 * 0.7 for i in range(len(SETTINGS))]
+    for y, (model, _, first, last, both) in zip(places, SETTINGS, strict=True):
+        a, b = first[0][1], last[0][1]
+        low, high = shared(sum(first[0]), a, b)
+        new_low, new_high = function(first, last, both)
+        # As a share of the smaller group, so that 100% means "the same answers" in every row.
+        scale = 100 / min(a, b)
+        axis.barh(y, (high - low) * scale, 0.56, low * scale, color="#dbe3ec")
+        axis.barh(y, (new_high - new_low) * scale, 0.56, new_low * scale, color=blue)
+        axis.plot(guess(first, last)[0] * scale, y, "o", ms=9, mfc=orange, mec="white", mew=1.5)
+        axis.text(102, y, f"{new_low:g} to {new_high:g}", va="center", fontsize=10, color=ink)
+        if y in places[::3]:
+            axis.text(0, y - 0.62, model, fontsize=10.5, fontweight="bold", color=ink)
+    axis.set_yticks(places, [f"refuse {row.asks}" for row in SETTINGS])
+    axis.set_ylim(places[-1] + 0.6, -1.1)
+    axis.set_xlim(0, 100)
+    axis.set_xticks(range(0, 101, 20), [f"{tick}%" for tick in range(0, 101, 20)])
+    axis.set_xlabel(
+        "Answers stopped in both places, as a share of the placement that stops fewer", color=muted
+    )
+    axis.spines[["top", "right", "left"]].set_visible(False)
+    axis.spines["bottom"].set_color(grid)
+    axis.tick_params(length=0, colors=muted, labelsize=10)
+    axis.grid(axis="x", color=grid, linewidth=0.8)
+    axis.set_axisbelow(True)
+    figure.legend(
+        handles=[
+            Patch(color="#dbe3ec", label="two tables allow"),
+            Patch(color=blue, label="three tables allow"),
+            Line2D([], [], ls="", marker="o", ms=9, mfc=orange, mec="white", label="unrelated"),
+        ],
+        loc="outside lower center",
+        ncols=3,
+        frameon=False,
+        fontsize=10,
+    )
+    figure.suptitle(
+        "How many answers does the instruction stop in both places?",
+        x=0.012,
+        ha="left",
+        fontsize=13,
+        fontweight="bold",
+        color=ink,
+    )
+    if path:
+        figure.savefig(path, dpi=160)
+    return figure
+
+
+if __name__ == "__main__":
+    report()
