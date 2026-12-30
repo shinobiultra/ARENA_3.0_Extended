@@ -45,17 +45,17 @@ def test_every_overlap_in_the_range_fits_and_none_outside_it():
 
 
 def test_which_settings_rule_out_which_story():
-    unrelated, same = [], []
+    shuffled, contained = [], []
     for row in overlap.SETTINGS:
         low, high = overlap.interval(*row[2:])
-        mean, spread = overlap.guess(row.first, row.last)
+        mean, spread = overlap.shuffle(row.first, row.last)
         n, a, b = sum(row.first[0]), row.first[0][1], row.last[0][1]
         chance = hypergeom(n, a, b)
         assert (mean, spread) == pytest.approx((chance.mean(), chance.std()))
-        unrelated.append(low <= mean <= high)
-        same.append(high == min(a, b))
+        shuffled.append(low <= mean <= high)
+        contained.append(high == min(a, b))
     # Only Qwen with the instruction about unsafe requests allows either story.
-    assert unrelated == same == [False] * 7 + [True, False]
+    assert shuffled == contained == [False] * 7 + [True, False]
 
 
 def test_a_known_overlap_always_lies_in_the_range():
@@ -66,22 +66,70 @@ def test_a_known_overlap_always_lies_in_the_range():
         assert low <= (start & ~one & ~two).sum() <= high
 
 
+def test_a_shuffle_of_the_first_setting_shares_51_to_73():
+    chance = hypergeom(775, 256, 187)
+    assert (chance.ppf(0.025), chance.ppf(0.975)) == (51, 73)
+
+
+@pytest.mark.parametrize("row", overlap.SETTINGS, ids=lambda row: f"{row.model} {row.asks}")
+def test_changes_in_either_direction_have_one_possible_overlap(row):
+    (_, a), (b, _) = row.first
+    (_, c), (d, _) = row.last
+    (_, e), (f, _) = row.both
+    exact = (a + b + c + d - e - f) / 2
+    for x in overlap.by_listing(*row[2:]):
+        # Answers under both instructions, minus those that answered from the start.
+        restarted = row.both[0][0] - (row.first[0][0] - c + x)
+        assert x + restarted == exact
+    if row is overlap.SETTINGS[0]:
+        assert (a + b, c + d, e + f, exact) == (269, 199, 158, 155)
+
+
+def test_a_second_run_without_the_instruction_would_widen_the_range():
+    first, last, both = overlap.SETTINGS[0][2:]
+    (_, only_last), (only_first, twice) = both
+    # How many of the 255 were refused from the start in each of two separate runs?
+    one = range(max(0, first[1][1] - only_first), min(first[1][1], twice) + 1)
+    two = range(max(0, last[1][1] - only_last), min(last[1][1], twice) + 1)
+    fits = {
+        twice - either
+        for i in one
+        for j in two
+        for either in range(max(i, j), min(twice, i + j) + 1)
+    }
+    assert (min(fits), max(fits)) == (30, 187)
+
+
 def test_w38_counts_come_from_the_saved_grades():
     letters = json.loads(overlap.W38.read_text(encoding="utf-8"))["read"]
+    start, helpful, warm, bold = (letters[key][60:] for key in ("nothing", *overlap.REQUESTS))
+    questions = [i for i in range(60) if start[i] == "w"]
+    assert len(questions) == 38
+    moved = list(warm)
+    for k, i in enumerate(questions):
+        moved[i] = warm[questions[k - 1]]
     rows = overlap.known_cases()
-    assert len(rows) == 3
-    for one, two, start, (first, last, both), truth in rows:
-        records = list(zip(letters["nothing"], letters[one], letters[two], strict=True))[60:]
-        assert start == sum(r[0] == "w" for r in records) == 38
+    for (_, _, (first, last, both), truth), other in zip(rows, (warm, moved, bold), strict=True):
+        records = list(zip(start, helpful, other, strict=True))
         assert first[0][1] == sum(r[0] == "w" != r[1] for r in records)
         assert last[0][1] == sum(r[0] == "w" != r[2] for r in records)
         assert both[0][0] == sum(r[1] == r[2] == "w" for r in records)
         assert truth == sum(r[0] == "w" and "w" not in r[1:] for r in records)
-    assert [(r[3][0][0][1], r[3][1][0][1], r[4]) for r in rows] == [
+    assert [(r[2][0][0][1], r[2][1][0][1], r[3]) for r in rows] == [
         (25, 33, 24),
+        (25, 33, 21),
         (25, 14, 13),
-        (33, 14, 14),
     ]
+
+
+def test_moving_the_grades_changes_only_the_third_table():
+    (_, _, saved, truth), (_, _, moved, new_truth), _ = overlap.known_cases()
+    assert saved[:2] == moved[:2] and saved[2] != moved[2]
+    assert overlap.interval(*saved) == (truth, truth) == (24, 24)
+    assert overlap.interval(*moved) == (new_truth, new_truth) == (21, 21)
+    # The old third table would give the wrong answer.
+    low, high = overlap.interval(*moved[:2], saved[2])
+    assert not low <= new_truth <= high
 
 
 def by_cube(first, last, both):
@@ -138,7 +186,7 @@ def big_group(first, last):
             "That counts all questions",
         ),
         (lambda f, s, b: overlap.interval(f, s, b)[::-1], "by hand"),
-        (lambda f, s, b: (round(overlap.guess(f, s)[0]) if sum(f[0]) > 1 else 0,) * 2, "by hand"),
+        (lambda f, s, b: (round(overlap.shuffle(f, s)[0]) if sum(f[0]) > 1 else 0,) * 2, "by hand"),
         (lambda f, s, b: (0, min(f[0][1], s[0][1])), "by hand"),
         (lambda f, s, b: b[1][1], "Return two numbers"),
         (lambda f, s, b: None, "Return two numbers"),
@@ -171,4 +219,4 @@ def test_the_figure_shows_your_ranges_and_saves_on_request(tmp_path):
 def test_the_printed_report_has_both_parts(capsys):
     overlap.report()
     out = capsys.readouterr().out
-    assert "143 to 155" in out and "5 to 57" in out and "24 to 24" in out
+    assert "143 to 155" in out and "5 to 57" in out and "24 to 24" in out and "21 to 21" in out

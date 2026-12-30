@@ -37,20 +37,21 @@ def test_the_nine_settings_match_the_code():
             row.asks,
             str(a),
             str(b),
-            f"{overlap.guess(row.first, row.last)[0]:.1f}",
+            f"{overlap.shuffle(row.first, row.last)[0]:.1f}",
             "{} to {}".format(*overlap.shared(sum(row.first[0]), a, b)),
             "{} to {}".format(*overlap.interval(*row[2:])),
         ]
 
 
 def test_the_w38_rows_match_the_saved_grades():
-    printed = rows(SOLUTION, "helpful,") + rows(SOLUTION, "warm,")
-    for cells, (_, _, _, tables, truth) in zip(printed, overlap.known_cases(), strict=True):
+    printed = rows(SOLUTION, "helpful,")
+    for cells, (_, _, tables, truth) in zip(printed, overlap.known_cases(), strict=True):
         first, last, _ = tables
         assert cells[1:] == [
             str(first[0][1]),
             str(last[0][1]),
-            f"{overlap.guess(first, last)[0]:.1f}",
+            f"{overlap.shuffle(first, last)[0]:.1f}",
+            "{} to {}".format(*overlap.shared(38, first[0][1], last[0][1])),
             "{} to {}".format(*overlap.interval(*tables)),
             str(truth),
         ]
@@ -79,5 +80,5 @@ def test_the_starter_waits_for_you_and_the_solution_passes(capsys):
 
 def test_no_result_shows_before_the_solution():
     for text in (PROMPT, HINT):
-        for number in ("143", "155", "61.8", "62 ", "5 to 57", "24 to 24", "149", "150"):
+        for number in ("143", "155", "61.8", "62 ", "73", "5 to 57", "24 to 24", "21", "150"):
             assert number not in text

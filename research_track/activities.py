@@ -19,7 +19,11 @@ MATH_STUDIOS = {
     "slopes": ("Do repeated examples teach the right slope?", ("W23",), ("M04", "M16")),
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
     "retention": ("Which answers did the four heads bring back?", ("W21",), ("M13",)),
-    "overlap": ("Do both instructions stop the same answers?", ("W38",), ("M13",)),
+    "overlap": (
+        "Does an instruction stop the same answers before and after the question?",
+        ("W38",),
+        ("M13",),
+    ),
     "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
     "transient": ("Can a stable loop change its mind twice?", ("W41",), ("M22",)),
     "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),

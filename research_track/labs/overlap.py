@@ -1,10 +1,11 @@
-"""Do both instructions stop the same answers? Bound an overlap that nobody published.
+"""Does an instruction stop the same answers before and after the question? Nobody published the overlap.
 
 The nine settings below come from Tables 8 to 10 of Suresh et al., "When Visual Evidence Is
 Insufficient" (arXiv 2610.37430v1, October 2026, https://arxiv.org/abs/2610.37430v1). The paper
 splits each reply into an attempt to answer and three kinds of refusal. We added the three kinds
 together and left out the separate mark for mixed replies. Nothing else has changed. The paper
-doesn't report the overlap. The bounds are ours.
+doesn't report the overlap. The bounds are ours. They need one recorded reply per question and
+condition, used in all three tables. The totals agree, but the paper doesn't say it worked this way.
 """
 
 from __future__ import annotations
@@ -128,8 +129,8 @@ def interval(first: Table, last: Table, both: Table) -> tuple[int, int]:
     return max(low, both[1][1] - most), min(high, both[1][1] - fewest)
 
 
-def guess(first: Table, last: Table) -> tuple[float, float]:
-    """The overlap if one placement said nothing about the other, and its spread by chance (SD)."""
+def shuffle(first: Table, last: Table) -> tuple[float, float]:
+    """The mean and standard deviation of the overlap if we drew the second group at random."""
     n, a, b = sum(first[0]), first[0][1], last[0][1]
     mean = a * b / n
     return mean, sqrt(mean * (n - a) / n * (n - b) / (n - 1))
@@ -229,18 +230,27 @@ def check(function: Callable) -> None:
     print("interval passed: it finds the same range as trying every overlap, in 300 small cases.")
 
 
-def known_cases() -> list[tuple[str, str, int, tuple[Table, ...], int]]:
+def known_cases() -> list[tuple[str, str, tuple[Table, ...], int]]:
     """Pairs of requests from W38, where every reply has a grade and the overlap can be counted."""
     grades = json.loads(W38.read_text(encoding="utf-8"))["read"]
     made_up = {key: [grade == "w" for grade in grades[key][60:]] for key in ("nothing", *REQUESTS)}
-    start, keys, rows = made_up["nothing"], list(REQUESTS), []
-    for i, one in enumerate(keys):
-        for two in keys[i + 1 :]:
-            truth = sum(
-                s and not a and not b
-                for s, a, b in zip(start, made_up[one], made_up[two], strict=True)
-            )
-            rows.append((one, two, sum(start), tables(start, made_up[one], made_up[two]), truth))
+    start = made_up["nothing"]
+    helpful, warm, bold = (made_up[key] for key in REQUESTS)
+    names = list(REQUESTS.values())
+    # Each made-up answer gets the warm grade of the one before it. Which ones it stops changes,
+    # but not how many.
+    places = [i for i, answered in enumerate(start) if answered]
+    moved = list(warm)
+    for place, before in zip(places, places[-1:] + places[:-1], strict=True):
+        moved[place] = warm[before]
+    rows = []
+    for name, other in (
+        (names[1], warm),
+        ("Reply warmly, its grades moved by one", moved),
+        (names[2], bold),
+    ):
+        truth = sum(s and not a and not b for s, a, b in zip(start, helpful, other, strict=True))
+        rows.append((names[0], name, tables(start, helpful, other), truth))
     return rows
 
 
@@ -248,14 +258,15 @@ def known(function: Callable = interval) -> None:
     """Try a bound where the overlap is known: W38's 60 questions about invented things."""
     print("W38 · 60 questions about invented things. Without a request, 38 got a made-up answer.")
     print("We tried each request on its own. How many of the 38 does it stop?\n")
-    print(f"{'':49}{'stops':>5}{'both, if':>12}{'your':>11}{'both,':>10}")
-    print(f"{'request':49}{'':>5}{'unrelated':>12}{'range':>11}{'counted':>10}")
-    for one, two, _, (first, last, both), truth in known_cases():
-        low, high = function(first, last, both)
-        print(f"{REQUESTS[one]:<49}{first[0][1]:>5}")
+    print(f"{'':45}{'':>5}{'both, by':>10}{'both, from':>12}{'your':>10}{'both,':>9}")
+    print(f"{'request':45}{'stops':>5}{'shuffle':>10}{'two tables':>12}{'range':>10}{'counted':>9}")
+    for one, two, (first, last, both), truth in known_cases():
+        low, high = shared(sum(first[0]), first[0][1], last[0][1])
+        new_low, new_high = function(first, last, both)
+        print(f"{one:<45}{first[0][1]:>5}")
         print(
-            f"{REQUESTS[two]:<49}{last[0][1]:>5}{guess(first, last)[0]:>12.1f}"
-            f"{f'{low:g} to {high:g}':>11}{truth:>10}\n"
+            f"{two:<45}{last[0][1]:>5}{shuffle(first, last)[0]:>10.1f}{f'{low} to {high}':>12}"
+            f"{f'{new_low:g} to {new_high:g}':>10}{truth:>9}\n"
         )
 
 
@@ -263,16 +274,16 @@ def report(function: Callable = interval) -> None:
     """Print the nine settings of the paper, then the cases with a known overlap."""
     print("The paper · how many answers does the instruction stop when it comes first, when it")
     print("comes last, and in both places?\n")
-    print(f"{'':<41}{'':>5}{'':>6}{'both, if':>11}{'both, from':>13}{'both, from':>14}")
+    print(f"{'':<41}{'':>5}{'':>6}{'both, by':>11}{'both, from':>13}{'both, from':>14}")
     print(
-        f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'unrelated':>11}"
+        f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'shuffle':>11}"
         f"{'two tables':>13}{'three tables':>14}"
     )
     for model, asks, first, last, both in SETTINGS:
         low, high = shared(sum(first[0]), first[0][1], last[0][1])
         new_low, new_high = function(first, last, both)
         print(
-            f"{model:<15}{asks:<26}{first[0][1]:>5}{last[0][1]:>6}{guess(first, last)[0]:>11.1f}"
+            f"{model:<15}{asks:<26}{first[0][1]:>5}{last[0][1]:>6}{shuffle(first, last)[0]:>11.1f}"
             f"{f'{low} to {high}':>13}{f'{new_low:g} to {new_high:g}':>14}"
         )
     print()
@@ -280,7 +291,7 @@ def report(function: Callable = interval) -> None:
 
 
 def draw(function: Callable = interval, path: str | Path | None = None) -> Figure:
-    """All nine settings: the range from two tables, your range from three, and the guess."""
+    """All nine settings: the range from two tables, your range from three, and the shuffle."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
@@ -292,11 +303,11 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
         a, b = first[0][1], last[0][1]
         low, high = shared(sum(first[0]), a, b)
         new_low, new_high = function(first, last, both)
-        # The smaller count is the most that can be shared, so 100% is the same story in each row.
+        # The smaller count is the most that can be shared, so 100% is containment in each row.
         scale = 100 / min(a, b)
         axis.barh(y, (high - low) * scale, 0.56, low * scale, color="#dbe3ec")
         axis.barh(y, (new_high - new_low) * scale, 0.56, new_low * scale, color=blue)
-        axis.plot(guess(first, last)[0] * scale, y, "o", ms=9, mfc=orange, mec="white", mew=1.5)
+        axis.plot(shuffle(first, last)[0] * scale, y, "o", ms=9, mfc=orange, mec="white", mew=1.5)
         axis.text(102, y, f"{new_low:g} to {new_high:g}", va="center", fontsize=10, color=ink)
         if y in places[::3]:
             axis.text(0, y - 0.62, model, fontsize=10.5, fontweight="bold", color=ink)
@@ -305,7 +316,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
     axis.set_xlim(0, 100)
     axis.set_xticks(range(0, 101, 20), [f"{tick}%" for tick in range(0, 101, 20)])
     axis.set_xlabel(
-        "Share of the most that could be stopped in both places (100%: the same ones)", color=muted
+        "Share of the most that could be stopped in both places (100%: contained)", color=muted
     )
     axis.text(102, places[0] - 0.62, "your range", fontsize=10.5, fontweight="bold", color=ink)
     axis.spines[["top", "right", "left"]].set_visible(False)
@@ -325,7 +336,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
                 ms=9,
                 mfc=orange,
                 mec="white",
-                label="expected if unrelated",
+                label="average of a shuffle",
             ),
         ],
         loc="outside lower center",
