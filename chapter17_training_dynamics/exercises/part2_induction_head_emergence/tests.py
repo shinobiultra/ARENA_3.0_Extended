@@ -47,6 +47,9 @@ def test_prefix_score(fn):
     assert np.isclose(fn(pattern, 4), .3), "Exclude the boundary and the third block"
     pattern[rows, [1, 2, 3]] = [.1, .1, .7]
     assert np.isclose(fn(pattern, 4), .3), "Take the mean over the stripe, not the median"
+    pattern[[7, 8, 9, 10, 11], [4, 5, 6, 7, 8]] = 1
+    message = "Only the scored rows count, and the stripe goes on after them"
+    assert np.isclose(fn(pattern, 4), .3), message
     print("All tests in test_prefix_score passed!")
 
 def test_copy_logits(fn):
@@ -131,6 +134,9 @@ def test_remove_head_everywhere(fn):
         for prompt in range(6):
             message = "Every position gets its own mean over the prompts"
             assert t.allclose(out[prompt, position, 1], mean, atol=1e-6), message
+    out = fn(z.clone(), None, head=3)
+    assert t.allclose(out[:, :, 1], z[:, :, 1]), "Use the argument `head`"
+    assert t.allclose(out[2, :, 3], z[:, :, 3].mean(0), atol=1e-6), "Use the argument `head`"
     print("All tests in `test_remove_head_everywhere` passed!")
 
 
@@ -161,18 +167,24 @@ def test_correct_without_each_head(fn):
         logits, cache = model.run_with_cache(tokens)
         answers = logits[:, -1].argmax(-1)
         answers[:20] = (answers[:20] + 1) % 13  # the intact model gets 60 of 80 right
-        expected = np.zeros((2, 3), dtype=int)
-        for layer in range(2):
-            for head in range(3):
-                own = cache[f"blocks.{layer}.attn.hook_z"][:, -1, head] @ model.W_O[layer, head]
 
-                def shift(out, hook, change=own.mean(0) - own):
-                    out = out.clone()
-                    out[:, -1] += change
-                    return out
+        def oracle(first):
+            """Counts when every position from `first` on gets the mean."""
+            counts = np.zeros((2, 3), dtype=int)
+            for layer in range(2):
+                for head in range(3):
+                    own = cache[f"blocks.{layer}.attn.hook_z"][:, first:, head] @ model.W_O[layer, head]
 
-                got = model.run_with_hooks(tokens, fwd_hooks=[(f"blocks.{layer}.hook_attn_out", shift)])
-                expected[layer, head] = int((got[:, -1].argmax(-1) == answers).sum())
+                    def shift(out, hook, change=own.mean(0) - own):
+                        out = out.clone()
+                        out[:, first:] += change
+                        return out
+
+                    got = model.run_with_hooks(tokens, fwd_hooks=[(f"blocks.{layer}.hook_attn_out", shift)])
+                    counts[layer, head] = int((got[:, -1].argmax(-1) == answers).sum())
+            return counts
+
+        expected, everywhere = oracle(first=6), oracle(first=0)
     result = fn(model, tokens, answers)
     result = np.asarray(result.cpu() if hasattr(result, "cpu") else result)
     assert result.shape == (2, 3), f"Return one count per head, shape (layers, heads), not {result.shape}"
@@ -182,6 +194,14 @@ def test_correct_without_each_head(fn):
     np.testing.assert_allclose(result, expected, err_msg="Remove one head at a time, at the last position")
     untouched = fn(model, tokens, answers, remove=lambda z, hook, head: z)
     assert np.allclose(untouched, 60), "Use the argument `remove` for the removal, not `remove_head` itself"
+
+    def at_every_position(z, hook, head):
+        z = z.clone()
+        z[:, :, head] = z[:, :, head].mean(0)
+        return z
+
+    result = fn(model, tokens, answers, remove=at_every_position)
+    np.testing.assert_allclose(result, everywhere, err_msg="Give `remove` the whole `z`, with all positions")
     print("All tests in `test_correct_without_each_head` passed!")
 
 
@@ -190,8 +210,10 @@ def test_change_last_word(fn):
 
     prompts = t.tensor([[0, 5, 6, 7, 8, 5, 6], [0, 9, 3, 4, 2, 9, 3]])
     before = prompts.clone()
-    new, answers = fn(prompts, t.tensor([3, 1]))
+    places = t.tensor([3, 1])
+    new, answers = fn(prompts, places)
     assert t.equal(prompts, before), "Work on a copy, the old prompts are needed again"
+    assert t.equal(places, t.tensor([3, 1])), "Don't change `places`, it is needed again"
     assert t.equal(new, t.tensor([[0, 5, 6, 7, 8, 5, 7], [0, 9, 3, 4, 2, 9, 9]])), f"Wrong prompts: {new.tolist()}"
     assert t.equal(answers, t.tensor([8, 3])), f"The answer is the word after the one you took, not {answers.tolist()}"
     print("All tests in `test_change_last_word` passed!")
@@ -201,22 +223,23 @@ def test_looks_at(fn):
     import torch as t
 
     model = _tiny_model()
-    tokens = t.randint(0, 13, (9, 7), generator=t.Generator().manual_seed(2))
     places = t.tensor([0, 1, 2, 3, 4, 5, 6, 2, 1])
-    with t.no_grad():
-        _, cache = model.run_with_cache(tokens)
-    expected = np.zeros((2, 3))
-    for layer in range(2):
-        q, k = cache[f"blocks.{layer}.attn.hook_q"], cache[f"blocks.{layer}.attn.hook_k"]
-        for head in range(3):
-            for i in range(9):
-                scores = (k[i, :, head] @ q[i, -1, head] / 6**0.5).tolist()  # from the last position to all others
-                weights = [math.exp(s - max(scores)) for s in scores]
-                expected[layer, head] += weights[places[i]] / sum(weights) / 9
-    result = fn(model, tokens, places)
-    result = np.asarray(result.detach().cpu() if hasattr(result, "detach") else result)
-    assert result.shape == (2, 3), f"Return one number per head, shape (layers, heads), not {result.shape}"
-    np.testing.assert_allclose(result, expected, atol=1e-4, err_msg="Mean attention from the last position to `places`")
+    for seed, message in ((2, "Mean attention from the last position to `places`"), (5, "Run the model on these prompts")):
+        tokens = t.randint(0, 13, (9, 7), generator=t.Generator().manual_seed(seed))
+        with t.no_grad():
+            _, cache = model.run_with_cache(tokens)
+        expected = np.zeros((2, 3))
+        for layer in range(2):
+            q, k = cache[f"blocks.{layer}.attn.hook_q"], cache[f"blocks.{layer}.attn.hook_k"]
+            for head in range(3):
+                for i in range(9):
+                    scores = (k[i, :, head] @ q[i, -1, head] / 6**0.5).tolist()  # from the last position to all others
+                    weights = [math.exp(s - max(scores)) for s in scores]
+                    expected[layer, head] += weights[places[i]] / sum(weights) / 9
+        result = fn(model, tokens, places)
+        result = np.asarray(result.detach().cpu() if hasattr(result, "detach") else result)
+        assert result.shape == (2, 3), f"Return one number per head, shape (layers, heads), not {result.shape}"
+        np.testing.assert_allclose(result, expected, atol=1e-4, err_msg=message)
     print("All tests in `test_looks_at` passed!")
 
 
@@ -239,6 +262,8 @@ def test_leader_change(fn):
     check((early, late, early, close), "unclear", 0, 2, "The late lead has to reach `lead` too, and 0.06 doesn't")
     quarter = a([0.5, 0.0, 0.25, 0.0])
     check((early, late, quarter, quarter[[2, 1, 0, 3]]), "changed", 0, 2, "A lead of exactly `lead` is enough", lead=0.25)
+    outsider = a([0.5, 0.9, 0.1, 0.0])
+    check((early, late, outsider, late), "changed", 0, 2, "Compare the two leaders from set A, whatever head 1 does early on set B")
     third = a([0.1, 0.9, 0.5, 0.0])
     check((early, late, early, third), "changed", 0, 2, "Compare the two leaders from set A, whatever head 1 does on set B")
     print("All tests in `test_leader_change` passed!")

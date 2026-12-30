@@ -86,7 +86,7 @@ In this section you will:
 * write a rule that compares heads across ten training runs
 * judge a transplant of heads between two checkpoints by its controls
 
-Plan for about two hours. A CPU is enough. Parts 1 to 3 compute in seconds. Part 4 downloads four small checkpoints (213 MB together) and computes for about a minute.
+Plan for about 2¾ hours with the quiz. A CPU is enough. Parts 1 to 3 compute in seconds. Part 4 downloads four small checkpoints (213 MB together) and computes for about a minute.
 '''
 
 # ! CELL TYPE: markdown
@@ -129,7 +129,7 @@ You turn the first head up from zero and run two controls next to it.
 > ##### Learning Objectives
 >
 > - Implement a controlled sweep over the strength of the first head.
-> - Explain why a control can beat the real circuit.
+> - Explain what each of the two controls adds to the curve.
 
 ### 4️⃣ Which heads copy in a trained model?
 
@@ -627,7 +627,7 @@ The targets are the same in all three conditions. Which argument of `copy_logits
 
 </details>
 
-**Make a prediction first:** at strength 0 the head has no notes and looks at all visible positions equally. Which circuit has the lower loss there: the one with the right values, the one with the wrong values, or neither?
+**Make a prediction first:** sketch the three loss curves from strength 0 to strength 1. Where does each one start, and where does it end?
 '''
 
 # ! CELL TYPE: code
@@ -923,16 +923,8 @@ One head stands out. Without L4H2 (layer 4, head 2) 13 right answers are left, a
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def without_heads(heads, remove=remove_head):
-    """Hooks that remove several heads at once. heads is a list of (layer, head)."""
-    return [(f"blocks.{layer}.attn.hook_z", partial(remove, head=head)) for layer, head in heads]
-
-
 without[143_000] = correct_without_each_head(pythia[143_000], prompts, answers)
 print_counts(143_000, without[143_000])
-print("\nRight answers without L2H0 and L3H2 together")
-for step, model in pythia.items():
-    print(f"step {step:>7,}: {count_correct(model, prompts, answers, without_heads([(2, 0), (3, 2)]))}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -948,15 +940,40 @@ layer 1   200  203  201  196
 layer 2   159  207  199  205 
 layer 3   200  206  169  211 
 layer 4   207  102  159  202 
-layer 5   207  204  205  208 
+layer 5   207  204  205  208 </pre>
 
-Right answers without L2H0 and L3H2 together
+</details>
+
+The largest loss now comes from L4H1. And two heads from earlier layers have joined in: L2H0 costs exactly as much as L4H2, and L3H2 nearly as much. What is left without these two together?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def without_heads(heads, remove=remove_head):
+    """Hooks that remove several heads at once. heads is a list of (layer, head)."""
+    return [(f"blocks.{layer}.attn.hook_z", partial(remove, head=head)) for layer, head in heads]
+
+
+print("Right answers without L2H0 and L3H2 together")
+for step, model in pythia.items():
+    print(f"step {step:>7,}: {count_correct(model, prompts, answers, without_heads([(2, 0), (3, 2)]))}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">Right answers without L2H0 and L3H2 together
 step  64,000: 179
 step 143,000: 116</pre>
 
 </details>
 
-Two things have changed. The largest loss now comes from L4H1. And the work is spread more widely: L2H0 costs exactly as much as L4H2, L3H2 nearly as much, and without these two together only 116 answers are right.
+At step 143,000 the work is spread more widely than at step 64,000.
 
 Is one of the two checkpoints an accident? We ran your function on 17 checkpoints of this run and saved the counts. The two maps show your own numbers, as answers lost.
 '''
@@ -1106,7 +1123,7 @@ looks most at the previous token: L2H0 0.85, L5H1 0.41, L1H0 0.32 </pre>
 
 </details>
 
-Meet the head you built in Part 1. L2H0 puts most of its attention on the previous token, far more than any other head. Without it hardly any right answers are left, at both steps. The lead in layer 4 changes, and the head that writes the notes stays the same.
+L2H0 is our candidate for the head you built in Part 1. It puts most of its attention on the previous token, far more than any other head. Without it hardly any right answers are left, at both steps. The lead in layer 4 changes, and the candidate stays the same.
 
 **Question:** the two tests give L2H0 very different grades. Which one is right?
 
@@ -1116,7 +1133,7 @@ Both, they answer different questions. Removing a head at the last position asks
 
 We go on with the first test, because we want to know which heads hand over the answer. Keep in mind what it hides. "This head hardly matters" is only true for the position where you removed it.
 
-One step is still open. L2H0 looks like the note writer, and the copying needs it. That L4H1 and L4H2 really search *its* notes would take another experiment.
+One step is still open, and that's why we only call it a candidate. L2H0 looks one step back, and the copying needs it. That L4H1 and L4H2 really search *its* notes would take another experiment.
 
 </details>
 '''
@@ -1128,7 +1145,7 @@ One step is still open. L2H0 looks like the note writer, and the copying needs i
 r'''
 ## Words or positions?
 
-L4H1 and L4H2 hand over the right word. Do they find it the way your circuit does, by matching words? Before you say yes, look at our prompts again.
+L4H1 and L4H2 hand over the right word. Your circuit finds it by matching words. Do these two heads read the words at all? Before you say yes, look at our prompts again.
 
 **Question:** a program that never reads a single word gets all 256 prompts right. How?
 
@@ -1279,11 +1296,13 @@ In the second table the length of the block varies from prompt to prompt, and wi
 
 <details><summary>Answer</summary>
 
-They rule out counting. When the last word changes, both heads turn to the word that follows its earlier copy, and hardly ever look at position 13. The model practically never names the word there. That's what your circuit does too: match the last word, look one place further. With varied lengths the model still gets about 200 of 256.
+They rule out a fixed place and a fixed distance. You changed only the last word, and both heads moved their attention to what followed it earlier. Position 13 gets hardly any attention now, and the model never names the word there. With varied lengths it still gets about 200 of 256.
+
+Your circuit would do the same. That doesn't prove that the two work the same way, because other rules fit as well. For example: find the last word of the block that appears twice, and name the word after it. This rule never asks which word comes last, and it gets all 256 prompts right in every version we used.
 
 The change of heads survives both tests. At step 64,000 almost nothing is left without L4H2, and at step 143,000 the model loses more without L4H1.
 
-With a new last word there are fewer right answers than before. Now only one word matches, where before it was twelve in a row. That may be the reason, but we haven't tested it.
+With a new last word there are fewer right answers than before. The stretch that matches the earlier text is now one word long, where before it was twelve. That may be the reason, but we haven't tested it.
 
 </details>
 '''
@@ -1299,7 +1318,7 @@ One run is a story. There are ten, and we need a rule that says when the leading
 
 - **The lead of the model.** For each prompt, take the logit of the right word minus the logit of one wrong word, drawn at random from the same prompt. Average over the prompts.
 - **The cost of a head.** Remove the head at the last position. The part of the lead that is lost is its cost. A cost of 0.6 means that 60% of the lead is gone. This is finer than counting right answers.
-- **The start.** A model that can't do the task has no leading head. We start at the first saved checkpoint where the right word beats the wrong one in at least 75% of the prompts. That's a low bar. A model can pass it and still rarely name the right word outright.
+- **The start.** We have to begin somewhere. We take the first saved checkpoint where the right word beats the wrong one in at least 75% of the prompts. This picks a starting point and doesn't prove that the model copies. The answers stand at positions 7 to 17, and a program that reads no words and just prefers these positions, the earlier the better, wins 208 of the 256 comparisons.
 
 There's a trap. With 24 heads, two can be about equally strong, and then chance decides which one comes first. So we use two separate sets of 256 prompts. Set A **picks** the leaders, and set B has to **confirm** a change.
 '''
@@ -1379,19 +1398,20 @@ def judge(run, start):
 run_steps = list(saved["steps"])
 run_names = ["original"] + [f"seed {run}" for run in range(1, 10)]
 cost = saved["cost"] / saved["margin"][..., None]  # run, checkpoint, prompt set, head
-can_do_it = saved["pairs_right"][..., 1] >= 0.75  # run, checkpoint
+past_the_bar = saved["pairs_right"][..., 1] >= 0.75  # run, checkpoint
 print("run        start   right there   first   last   verdict")
 for run in range(10):
-    start = int(np.argmax(can_do_it[run]))  # the first True
+    start = int(np.argmax(past_the_bar[run]))  # the first True
     verdict, first, last = judge(run, start)
     right = f"{saved['correct'][run, start, 1]} of 256"
     print(f"{run_names[run]:<8}  {run_steps[start]:>6,}   {right:>11}   {head_name(first)}    {head_name(last)}   {verdict}")
 
 print("\nThe same rule with another start for all runs")
-print(" start   changed   same   unclear")
+print(" start   changed   same   unclear   changed in seed (0: original)")
 for start in range(1, 8):
     verdicts = [judge(run, start)[0] for run in range(10)]
-    print(f"{run_steps[start]:>6,}" + "".join(f"{verdicts.count(v):>{w}}" for v, w in (("changed", 10), ("same", 7), ("unclear", 10))))
+    row = "".join(f"{verdicts.count(v):>{w}}" for v, w in (("changed", 10), ("same", 7), ("unclear", 10)))
+    print(f"{run_steps[start]:>6,}{row}   {', '.join(str(run) for run in range(10) if verdicts[run] == 'changed')}")
 utils.plot_leaders(cost[:, 1:, 1], run_steps[1:], run_names)
 
 # ! CELL TYPE: markdown
@@ -1422,32 +1442,34 @@ seed 8     2,000     18 of 256   L5H1    L4H1   unclear
 seed 9     2,000     20 of 256   L3H3    L3H0   changed
 
 The same rule with another start for all runs
- start   changed   same   unclear
- 2,000         4      5         1
- 3,000         5      5         0
- 5,000         4      5         1
- 8,000         3      5         2
-16,000         4      5         1
-32,000         4      5         1
-64,000         2      8         0</pre>
+ start   changed   same   unclear   changed in seed (0: original)
+ 2,000         4      5         1   0, 2, 4, 9
+ 3,000         5      5         0   0, 2, 4, 8, 9
+ 5,000         4      5         1   2, 4, 8, 9
+ 8,000         3      5         2   2, 4, 8
+16,000         4      5         1   1, 2, 4, 8
+32,000         4      5         1   1, 2, 4, 8
+64,000         2      8         0   1, 4</pre>
 
 </details>
 
-In four of the ten runs another head leads at the end, in five it's the same head, and one run is unclear. That's no law, but no rare accident either. Seed 1, our example, counts as "same": L4H1 leads, loses its place to L4H2 and gets it back. A comparison of two moments can't see that, and the figure can.
+Under this rule another head leads at the end in four of these ten runs, the same head in five, and one run is unclear. Seed 1, our example, counts as "same": L4H1 leads, loses its place to L4H2 and gets it back. A comparison of two moments can't see that, and the figure can.
 
 **How far can you trust the "four"?** Not very far, for three reasons.
 
-- **It moves with the start.** The second table gives two to five changes, depending on where you begin. A later start leaves less time for a change.
+- **It moves with the start.** The second table gives two to five changes. At steps 16,000 and 32,000 every model names at least 90 right words outright, and starts there again give four changes. But they aren't the same four. Only seeds 2 and 4 change with every start up to 32,000.
 - **It hangs on thin leads.** In seed 8 the early lead on set B is just under 0.1. With `lead=0.08` the run would count as changed. In seed 3 the last lead on set A is only 0.005, and the rule doesn't ask set B about a "same". Another set of prompts could turn it into "unclear".
-- **We chose along the way.** We changed our prompts twice after we had seen results: first from arbitrary tokens to words, because a few strange tokens decided the averages, and then to varied lengths, because of position 13. With words at fixed lengths the same rule gave five changes.
+- **We chose along the way.** We changed our prompts twice after we had seen results. We began with tokens drawn from the whole vocabulary, and a few strange ones with oversized output weights decided the averages, so we switched to words. Then we varied the lengths, because of position 13. With words at fixed lengths the same rule gave five changes.
 
-So read it as a first look: the leading head often changes, and how often is still open. For a firm number you'd fix every choice first and then take new runs.
+So read it as a first look. A leading head can change, and in seeds 2 and 4 that doesn't depend much on where you start. How often it happens is open. For a firm number you'd fix every choice first and then take new runs.
 
 **Question:** why does the rule need set B at all? You have the costs of all 24 heads on set A.
 
 <details><summary>Answer</summary>
 
-You picked the most costly of 24 heads. The winner is partly good and partly lucky on these 256 prompts, so its lead on set A is too large on average. On set B the luck is gone. If the lead was only luck, it disappears there.
+You picked the most costly of 24 heads. The winner is partly good and partly lucky on these 256 prompts, so its lead on set A is too large on average. Set B had no say in the choice of the heads. A lead that was only luck on set A should mostly disappear there.
+
+Set B isn't perfectly clean either, because we also use it to pick the start of each run.
 
 </details>
 '''
@@ -1489,7 +1511,7 @@ seed 1    whole lead       4.59     5.95     6.66     7.82    10.63    11.23    
 
 </details>
 
-**Question:** which of the two old leaders got worse, and which one was overtaken?
+**Question:** L3H3 led the original run early on, and L4H2 led seed 1 for a long time. Which of these two got worse, and which one was overtaken?
 
 <details><summary>Answer</summary>
 
@@ -1521,7 +1543,7 @@ In seed 1, why did the lead change between step 96,000 and step 128,000? Two exp
 - **The heads changed.** L4H1 learned to write its word more strongly, or L4H2 forgot how to.
 - **Their surroundings changed.** The heads write as before, but the rest of the model now responds differently.
 
-A transplant can separate them. We take the model from step 128,000 and give L4H1 and L4H2 their old weights for reading and writing content from step 96,000 (`W_V`, `b_V` and `W_O`). Everything else stays new, also where the heads look. Then we remove each head again.
+A transplant can separate them. We take the model from step 128,000 and give L4H1 and L4H2 their old weights for reading and writing content from step 96,000 (`W_V`, `b_V` and `W_O`). Everything else stays new, also where the heads look. Then we remove each head again. We go back to the prompts with a fixed length and count right answers, as in your two tables.
 
 Write down two things before you run the cell:
 
@@ -1568,7 +1590,7 @@ step 128,000                         193             86            135
 
 </details>
 
-With their old weights, the model again loses more without L4H2. That looks like explanation 1. Now for your second point: run your own transplant. Change the two lists below if you had other heads in mind.
+With their old weights, the model again loses more without L4H2. That looks like explanation 1. Now for your second point. Here are three controls: two other pairs of heads, and the same two heads with weights from step 143,000, when L4H1 already leads. Add your own if you had something else in mind, but leave single heads for the quiz.
 '''
 
 # ! CELL TYPE: code
@@ -1576,9 +1598,9 @@ With their old weights, the model again loses more without L4H2. That looks like
 # ! TAGS: [main]
 
 print("right answers                  all heads   without L4H1   without L4H2")
-for heads in ([(4, 0), (4, 3)], [(2, 0), (3, 2)]):
-    names = ", ".join(f"L{layer}H{head}" for layer, head in heads)
-    show(f"128,000 with old {names}", transplant(new, old, heads))
+show("128,000 with old L4H0, L4H3", transplant(new, old, [(4, 0), (4, 3)]))
+show("128,000 with old L2H0, L3H2", transplant(new, old, [(2, 0), (3, 2)]))
+show("128,000 with late L4H1, L4H2", transplant(new, pythia[143_000], [(4, 1), (4, 2)]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1589,18 +1611,20 @@ r'''
 
 <pre style="white-space: pre-wrap">right answers                  all heads   without L4H1   without L4H2
 128,000 with old L4H0, L4H3          184             87            122
-128,000 with old L2H0, L3H2          158             56             89</pre>
+128,000 with old L2H0, L3H2          158             56             89
+128,000 with late L4H1, L4H2         176             73            127</pre>
 
 </details>
 
-**Question:** what do these two add? And does the transplant prove that only the heads changed?
+**Question:** what do these three add? And does the transplant prove that only the heads changed?
 
 <details><summary>Answer</summary>
 
-They test whether *any* old weights would bring the old leader back. They don't. L4H0 and L4H3 hardly matter at the
-last position, and their old weights change little. L2H0 and L3H2 do matter. Their old weights don't fit well and cost
-the model 35 right answers, but it still loses more without L4H1. That second control is the stronger one, because it
-shows that a misfit alone doesn't flip the order.
+They test whether *any* foreign weights would bring the old leader back. None of these do.
+
+- L4H0 and L4H3 hardly matter at the last position, and their old weights change little.
+- L2H0 and L3H2 do matter. Their old weights don't fit well and cost the model 35 right answers, but it still loses more without L4H1. So a misfit alone doesn't flip the order.
+- The third control is the tightest. The same two heads get foreign weights again, only from later instead of earlier. The model loses 17 right answers, and the order stays: 73 without L4H1, 127 without L4H2.
 
 So the weights of L4H1 and L4H2 carry a good part of the change, but perhaps not all of it. In the patched model 84 answers are left without L4H2, and at step 96,000 it was 43. The surroundings may explain the rest.
 
@@ -1609,7 +1633,19 @@ back there as well, but the old weights of L4H0 and L4H3 alone took the model fr
 distance old weights no longer fit, whatever heads they belong to, and the experiment shows nothing. So we chose two
 checkpoints right around the crossing.
 
-And this is one run. In two of the three other runs where we tried it, the result was less clear.
+And this is one run. We tried three others with the same prompts. The table shows the right answers without the old
+leader and without the new one:
+
+| Run and steps | new model | with old weights | control: two other heads old |
+|---|---:|---:|---:|
+| original, 5,000 into 16,000 | 24 and 12 | 11 and 23 | 26 and 11 |
+| original, 8,000 into 16,000 | 24 and 12 | 23 and 23 | 27 and 13 |
+| seed 9, 8,000 into 32,000 | 44 and 17 | 9 and 9 | 32 and 18 |
+| seed 8, 32,000 into 64,000 | 77 and 29 | 4 and 60 | 30 and 11 |
+
+Only the first row is like seed 1. In the next two the new leader loses its lead, and the old one doesn't get it back.
+In seed 8 the order flips, but the control alone cuts the model from 171 right answers to 85, so nothing can be read
+from it.
 
 </details>
 '''
@@ -1677,10 +1713,10 @@ r'''
 | What you can now say | What it rests on |
 |---|---|
 | Two checkpoints with the same score can depend on different heads. | Removing each head at steps 64,000 and 143,000: 13 and 151 right without L4H2 and L4H1, then 159 and 102. |
-| These heads follow words, not positions. | With another last word they look at its successor, and the change of heads is still there. |
-| The trained model has a previous-token head like yours, and it stays. | L2H0 looks one step back. Removed everywhere, it leaves 5 right answers early and 26 late. |
-| The leading head can change during training, and it isn't rare. | Your rule on ten runs: 4 changed, 5 same, 1 unclear. This is a first look, and the start alone moves the count between 2 and 5. |
-| In seed 1 the two heads themselves changed. | The transplant next to the crossing, and its two controls. It doesn't exclude a part for the rest of the model. |
+| These heads don't rely on a fixed place. | With another last word their attention moves to what followed it, and the change of heads is still there. Other matching rules aren't excluded. |
+| The trained model has a candidate for your first head, and it stays. | L2H0 looks one step back. Removed everywhere, it leaves 5 right answers early and 26 late. |
+| In four of these ten runs the leading head changed, under this rule. | 4 changed, 5 same, 1 unclear. This is a first look: the start alone moves the count between 2 and 5, and it also moves which runs change. |
+| In seed 1 the weights of L4H1 and L4H2 carry a good part of the change. | The transplant next to the crossing, and its three controls. It doesn't exclude a part for the rest of the model. |
 '''
 
 # ! CELL TYPE: markdown
@@ -1810,10 +1846,10 @@ Rank the four losses **from smallest to largest**. Use `<` between names and `=`
 
 | Name | Strength | Rotation | Scale |
 |---|---:|---:|---:|
-| P | 1 | 0 | 0 |
-| Q | 1 | 1 | 8 |
-| R | 1 | 0 | 8 |
-| S | 0 | 0 | 8 |
+| P | 0 | 1 | 8 |
+| Q | 1 | 1 | 2 |
+| R | 1 | 0 | 2 |
+| S | 1 | 0 | 0 |
 '''
 
 # ! CELL TYPE: markdown
@@ -1960,11 +1996,14 @@ If you chose b, you may have thought of the winner's rise first. Here the old le
 <details>
 <summary>Reveal - Q4. Four ways to read the same row</summary>
 
-**Answer** `R < P < S < Q`. The losses are **0.0010, 1.3863, 1.6924 and 8.0008** nats.
+**Answer** `R < P < S < Q`. The losses are **0.3408, 0.8035, 1.3863 and 2.3407** nats.
 
-**The mental model.** R is the working circuit and copies 1. P writes nothing, so every token has probability 1/4. S looks everywhere equally and counts the visible values. There are three zeros and only two ones, so it favors a wrong answer. Q confidently writes 2.
+**The mental model.** Compare the logit of token 1 with the other three. R copies 1, but quietly: its logit is only 2,
+so some doubt remains. P looks everywhere equally and counts the shifted values. The three zeros now vote for 1, and
+every other token gets two votes, so it's right for the wrong reason. S writes nothing and gives every token
+probability 1/4. Q is sure about 2, just as quietly as R.
 
-If you tied P and S, draw the histogram at row 8. Uniform attention and uniform predictions can differ.
+If you put P last, you may have remembered "wrong values are bad". With flat attention they turn a vote for the current token into a vote for the next one, as at strength 0 in Part 3.
 
 </details>
 
@@ -2062,10 +2101,10 @@ def quiz_losses(sequence, strength=1.0, rotation=0, scale=8.0):
     logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
     return next_token_loss(logits, sequence)
 ranking_runs = {
-    "P": quiz_losses(standard, scale=0)[8],
-    "Q": quiz_losses(standard, rotation=1)[8],
-    "R": quiz_losses(standard)[8],
-    "S": quiz_losses(standard, strength=0)[8],
+    "P": quiz_losses(standard, strength=0, rotation=1)[8],
+    "Q": quiz_losses(standard, rotation=1, scale=2)[8],
+    "R": quiz_losses(standard, scale=2)[8],
+    "S": quiz_losses(standard, scale=0)[8],
 }
 conflict = standard.copy()
 conflict[5:7] = [2, 1]
@@ -2145,9 +2184,8 @@ checkpoint is step 2,000, and by then the heads exist.
 About Part 4:
 
 - **One model size and one task.** All ten runs are the same tiny model, and it copies random words. We didn't test larger models this way.
-- **The first token list went wrong.** We began with tokens drawn from the whole vocabulary. Some of them (single
-  bytes, pieces of other scripts, word stems) end training with output weights several times the usual size. A few
-  prompts with such tokens decided the averages. That's why the prompts now use ordinary words.
+- **One head at a time.** Removing heads one by one misses heads that stand in for each other. In Q2 many prompts
+  survive either removal alone, and few survive both. There may be other such pairs, or groups, that we never tried.
 - **A mean is a choice too.** Removing a head means putting in its mean over 256 prompts of the same kind. Another
   replacement, such as the output on a different prompt, asks a slightly different question.
 - **Rounding.** By step 143,000 some numbers inside the model of seed 1 are so large that 32-bit arithmetic shifts single

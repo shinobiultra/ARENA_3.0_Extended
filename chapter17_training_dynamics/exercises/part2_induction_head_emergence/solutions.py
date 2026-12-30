@@ -240,14 +240,18 @@ if MAIN:
 # %%
 
 if MAIN:
+    without[143_000] = correct_without_each_head(pythia[143_000], prompts, answers)
+    print_counts(143_000, without[143_000])
+
+# %%
+
+if MAIN:
     def without_heads(heads, remove=remove_head):
         """Hooks that remove several heads at once. heads is a list of (layer, head)."""
         return [(f"blocks.{layer}.attn.hook_z", partial(remove, head=head)) for layer, head in heads]
     
     
-    without[143_000] = correct_without_each_head(pythia[143_000], prompts, answers)
-    print_counts(143_000, without[143_000])
-    print("\nRight answers without L2H0 and L3H2 together")
+    print("Right answers without L2H0 and L3H2 together")
     for step, model in pythia.items():
         print(f"step {step:>7,}: {count_correct(model, prompts, answers, without_heads([(2, 0), (3, 2)]))}")
 
@@ -369,19 +373,20 @@ if MAIN:
     run_steps = list(saved["steps"])
     run_names = ["original"] + [f"seed {run}" for run in range(1, 10)]
     cost = saved["cost"] / saved["margin"][..., None]  # run, checkpoint, prompt set, head
-    can_do_it = saved["pairs_right"][..., 1] >= 0.75  # run, checkpoint
+    past_the_bar = saved["pairs_right"][..., 1] >= 0.75  # run, checkpoint
     print("run        start   right there   first   last   verdict")
     for run in range(10):
-        start = int(np.argmax(can_do_it[run]))  # the first True
+        start = int(np.argmax(past_the_bar[run]))  # the first True
         verdict, first, last = judge(run, start)
         right = f"{saved['correct'][run, start, 1]} of 256"
         print(f"{run_names[run]:<8}  {run_steps[start]:>6,}   {right:>11}   {head_name(first)}    {head_name(last)}   {verdict}")
     
     print("\nThe same rule with another start for all runs")
-    print(" start   changed   same   unclear")
+    print(" start   changed   same   unclear   changed in seed (0: original)")
     for start in range(1, 8):
         verdicts = [judge(run, start)[0] for run in range(10)]
-        print(f"{run_steps[start]:>6,}" + "".join(f"{verdicts.count(v):>{w}}" for v, w in (("changed", 10), ("same", 7), ("unclear", 10))))
+        row = "".join(f"{verdicts.count(v):>{w}}" for v, w in (("changed", 10), ("same", 7), ("unclear", 10)))
+        print(f"{run_steps[start]:>6,}{row}   {', '.join(str(run) for run in range(10) if verdicts[run] == 'changed')}")
     utils.plot_leaders(cost[:, 1:, 1], run_steps[1:], run_names)
 
 # %%
@@ -422,9 +427,9 @@ if MAIN:
 
 if MAIN:
     print("right answers                  all heads   without L4H1   without L4H2")
-    for heads in ([(4, 0), (4, 3)], [(2, 0), (3, 2)]):
-        names = ", ".join(f"L{layer}H{head}" for layer, head in heads)
-        show(f"128,000 with old {names}", transplant(new, old, heads))
+    show("128,000 with old L4H0, L4H3", transplant(new, old, [(4, 0), (4, 3)]))
+    show("128,000 with old L2H0, L3H2", transplant(new, old, [(2, 0), (3, 2)]))
+    show("128,000 with late L4H1, L4H2", transplant(new, pythia[143_000], [(4, 1), (4, 2)]))
 
 # %%
 
@@ -513,10 +518,10 @@ if MAIN:
         logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
         return next_token_loss(logits, sequence)
     ranking_runs = {
-        "P": quiz_losses(standard, scale=0)[8],
-        "Q": quiz_losses(standard, rotation=1)[8],
-        "R": quiz_losses(standard)[8],
-        "S": quiz_losses(standard, strength=0)[8],
+        "P": quiz_losses(standard, strength=0, rotation=1)[8],
+        "Q": quiz_losses(standard, rotation=1, scale=2)[8],
+        "R": quiz_losses(standard, scale=2)[8],
+        "S": quiz_losses(standard, scale=0)[8],
     }
     conflict = standard.copy()
     conflict[5:7] = [2, 1]
