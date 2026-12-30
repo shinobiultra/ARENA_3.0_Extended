@@ -15,6 +15,10 @@ from mastery_hub.counterexamples import BROKEN, HOLDS, PUZZLES, Puzzle, State
 BLUE, ORANGE = "#2872cf", "#d95926"
 
 
+# Keeps "A · cat ✓" on one line in a narrow table.
+NARROW = "\u202f"
+
+
 def link(text: str, url: str) -> str:
     return f'<a href="{escape(url, quote=True)}" target="_self">{escape(text)}</a>'
 
@@ -62,29 +66,29 @@ def row():
     return st.container(horizontal=True, gap="small")
 
 
-def squares(rows: list[tuple[str, str]]) -> None:
-    """One line of squares per row. The signs are ✓, ✗ and – for a question without an answer."""
+def squares(rows: list[tuple[str, str]], per_line: int) -> None:
+    """A name and its squares per row. The signs are ✓, ✗ and – for a question without an answer."""
     look = {"✓": (BLUE, "#fff"), "✗": (ORANGE, "#000"), "–": ("none", "currentColor")}
     body = ""
-    for n, (name, signs) in enumerate(rows):
-        top = 58 * n
+    top = 0
+    for name, signs in rows:
         body += text(0, top + 14, name)
         for i, sign in enumerate(signs):
-            x, y = 26 * i, top + 21
+            x, y = 26 * (i % per_line), top + 21 + 26 * (i // per_line)
             fill, ink = look[sign]
             edge = 'stroke="currentColor" stroke-opacity=".5"' if fill == "none" else ""
             body += (
                 f'<rect x="{x + 1}" y="{y}" width="23" height="23" rx="3" fill="{fill}" {edge}/>'
             )
             body += f'<text x="{x + 12.5}" y="{y + 16.5}" text-anchor="middle" fill="{ink}">{sign}</text>'
+        top += 58 + 26 * ((len(signs) - 1) // per_line)
     words = {"✓": "right", "✗": "wrong", "–": "declined"}
     label = "; ".join(
         f"{name}: "
         + ", ".join(f"{signs.count(s)} {word}" for s, word in words.items() if s in signs)
         for name, signs in rows
     )
-    width = max(len(signs) for _, signs in rows)
-    picture(body, 26 * width + 2, 58 * len(rows) - 10, label)
+    picture(body, 26 * per_line + 2, top - 10, label)
 
 
 def answered_inputs(puzzle: Puzzle) -> None:
@@ -106,7 +110,7 @@ def answered_picture(state: State) -> None:
         "–" if not answers else "✓" if i < logic.WOULD_BE_RIGHT else "✗"
         for i, answers in enumerate(state)
     )
-    squares([("Younger group", younger), ("Older group, questions 1 to 12", older)])
+    squares([("Younger group", younger), ("Older group, questions 1 to 12", older)], logic.ASKED)
     st.caption("✓ right · ✗ wrong · – declined")
     with st.expander("The same as a table"):
         counts = [(right, wrong), logic.tally(state)]
@@ -202,7 +206,9 @@ def orders_picture(state: State) -> None:
         (
             f"{i + 1} {photo}",
             *(
-                f"{letters[order][i]} · {animals[order][i]} {'✓' if state[6 * order + i] else '✗'}"
+                f"{letters[order][i]} · {animals[order][i]} {'✓' if state[6 * order + i] else '✗'}".replace(
+                    " ", NARROW
+                )
                 for order in range(2)
             ),
             "**yes**" if i + 1 in changed else "no",
@@ -293,11 +299,32 @@ def shuffle_picture(state: State) -> None:
         )
 
 
+def common_inputs(puzzle: Puzzle) -> None:
+    st.markdown("**Twenty test scenes**")
+    with row():
+        number(puzzle, 0, "Scenes with a badge", 1, logic.SCENES - 1)
+        number(puzzle, 1, "Others it gets right", 0, logic.SCENES - 1)
+
+
+def common_picture(state: State) -> None:
+    badges, right = state
+    others = logic.SCENES - badges
+    if right > others:
+        return
+    rows = [
+        ("With a badge", "✓" * badges),
+        ("Without a badge", "✓" * right + "✗" * (others - right)),
+    ]
+    squares(rows, 10)
+    st.caption("✓ the probe is right · ✗ it is wrong")
+
+
 BOARDS = {
     "answered": (answered_inputs, answered_picture),
     "lengths": (lengths_inputs, lengths_picture),
     "orders": (orders_inputs, orders_picture),
     "shuffle": (shuffle_inputs, shuffle_picture),
+    "common": (common_inputs, common_picture),
 }
 
 

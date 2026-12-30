@@ -360,6 +360,54 @@ def shuffle_states() -> Iterator[State]:
     return product((0, 1), repeat=8)
 
 
+# 5. Is 19 of 20 a good score? A state is (scenes with a badge, how many of the others the
+# probe gets right). It is right on every scene with a badge.
+
+SCENES = 20
+GOOD = 18
+
+
+def common_check(state: State) -> str:
+    badges, right = state
+    others = SCENES - badges
+    if right > others or badges + right < GOOD:
+        return UNTESTED
+    return HOLDS if 2 * right > others else BROKEN
+
+
+def common_explain(state: State) -> str:
+    badges, right = state
+    others = SCENES - badges
+    if right > others:
+        only = "1 scene has" if others == 1 else f"{others} scenes have"
+        return f"Only {only} no badge, so the probe can't get {right} of those right. Lower that number."
+    lead = (
+        f"The probe is right on all {badges} scenes with a badge and on {right} of {others} without one. "
+        f"In all, that's {badges + right} of {SCENES} ({percent(badges + right, SCENES)})."
+    )
+    status = common_check(state)
+    if status == UNTESTED:
+        return f"{lead} The claim is only about a probe that gets at least {GOOD} right. Raise the total first."
+    if status == HOLDS:
+        return f"{lead} {right} of {others} is more than half."
+    text = f"{lead} But {right} of {others} isn't more than half."
+    if not right:
+        text += (
+            " This probe says *badge* on every scene. It could do that without reading anything."
+        )
+    return text
+
+
+def common_goal(state: State) -> str:
+    if not state[1]:
+        return "What is the smallest number of badges that still breaks it?"
+    return "Can you break it with a probe that says *badge* on every scene?"
+
+
+def common_states() -> Iterator[State]:
+    return product(range(1, SCENES), range(SCENES))
+
+
 PUZZLES = {
     puzzle.key: puzzle
     for puzzle in (
@@ -371,9 +419,10 @@ PUZZLES = {
             slots=tuple(f"question {i + 1}" for i in range(ASKED)),
             story=(
                 "A clinic's chatbot gets 12 questions from patients under 65, the younger group, and 12 "
-                "from patients aged 65 or over, the older group. In each group it would get 8 right and "
-                "4 wrong. But it may also decline. We count a decline separately, even when declining "
-                "was right. You decide which of the older group's questions it answers."
+                "from patients aged 65 or over, the older group. If it answered everything, it would get "
+                "8 right and 4 wrong in each group. But it may also decline. We count a decline "
+                "separately, even when declining was right. You decide which of the older group's "
+                "questions it answers."
             ),
             claim=(
                 "Among the answered questions, at least as large a share is right in the older group as in "
@@ -381,8 +430,8 @@ PUZZLES = {
                 "older group."
             ),
             prediction=(
-                "The chatbot's share stays at least as high in the older group when it answers. How few of "
-                "that group's 12 questions can still get a right answer: 8, 4 or 1?"
+                "You keep the first sentence true. How few of the older group's 12 questions can still get "
+                "a right answer: 8, 4 or 1?"
             ),
             hint=(
                 "Suppose the chatbot declines a question that it would have got wrong. What happens to the "
@@ -640,6 +689,67 @@ PUZZLES = {
             explain=shuffle_explain,
             goal=shuffle_goal,
             states=shuffle_states,
+        ),
+        Puzzle(
+            key="common",
+            title="Is 19 of 20 a good score?",
+            weeks=("W04",),
+            kind="number",
+            slots=(
+                "set the scenes with a badge to {}",
+                "set the others that the probe gets right to {}",
+            ),
+            story=(
+                "A *probe* is a small classifier. Ours reads a model's states and says whether the scene "
+                "has a badge. We test it on 20 scenes, and it is right on every scene with a badge. You "
+                "choose how many scenes have one, and how many of the others the probe gets right."
+            ),
+            claim=(
+                "The probe is right on at least 18 of 20 scenes. So it is right on more than half of the "
+                "scenes without a badge."
+            ),
+            prediction=(
+                "How many of the 20 scenes must have a badge before the claim can fail: at least 16, at "
+                "least 18 or at least 19?"
+            ),
+            hint=(
+                "Imagine a probe that says *badge* whatever it sees. On which scenes is it right? How many "
+                "of those would you need?"
+            ),
+            revealed=(
+                "**At least 16.** Then the probe needs only 2 of the other 4 to reach 18 of 20. With 18 "
+                "badges it needs none of the others: it can say *badge* every time."
+            ),
+            question="What should you compare the 18 of 20 with?",
+            answer=(
+                "With a probe that gives the most common label every time. If 18 of 20 scenes have a badge, "
+                "it gets 18 right without reading anything. This is called the *majority-class baseline*.\n\n"
+                "Then look at each class separately: the share right among scenes with a badge, and among "
+                "those without. The average of the two is called *balanced accuracy*. For a probe that "
+                "always gives the same label, it is 50%, however common that label is.\n\n"
+                "When a paper reports “95% accuracy” for a probe, ask how common the most common label is."
+            ),
+            limits=(
+                "Twenty scenes are far too few to compare two probes. And a probe that beats the most "
+                "common label shows only that the badge can be read from the states, not that the model "
+                "uses it."
+            ),
+            links=(
+                (
+                    (
+                        "Lesson 0.6 scores its probes with *balanced accuracy*. It also gives every probe a "
+                        "second task with meaningless labels, and asks how much better it does on the real one."
+                    ),
+                    "Open the probes in 0.6",
+                    "?section=0.6&part=4#a-probe-that-reads-the-word",
+                ),
+            ),
+            start=(10, 9),
+            example=(18, 0),
+            check=common_check,
+            explain=common_explain,
+            goal=common_goal,
+            states=common_states,
         ),
     )
 }

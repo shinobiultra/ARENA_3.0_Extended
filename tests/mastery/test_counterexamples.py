@@ -73,6 +73,7 @@ def answers(right, wrong):
         ("lengths", {UNTESTED: 273_170, HOLDS: 204_597, BROKEN: 53_674}),
         ("orders", {UNTESTED: 3_172, HOLDS: 64, BROKEN: 860}),
         ("shuffle", {UNTESTED: 187, HOLDS: 40, BROKEN: 29}),
+        ("common", {UNTESTED: 324, HOLDS: 51, BROKEN: 5}),
     ],
 )
 def test_the_claim_holds_at_the_start_and_fails_two_changes_away(key, counts):
@@ -143,6 +144,20 @@ def test_shuffle_agrees_with_differences_of_means():
         assert status == (BROKEN if abs(c) >= 0.9 else HOLDS)
 
 
+def test_common_agrees_with_scoring_a_list_of_scenes():
+    for (badges, right), status in verdicts("common").items():
+        others = 20 - badges
+        if right > others:
+            assert status == UNTESTED
+            continue
+        truth = np.array([True] * badges + [False] * others)
+        says = np.array([True] * badges + [False] * right + [True] * (others - right))
+        if (truth == says).sum() < 18:
+            assert status == UNTESTED
+        else:
+            assert status == (HOLDS if (~says[~truth]).mean() > 0.5 else BROKEN)
+
+
 # After a win there is one more challenge, and it can be met.
 
 
@@ -174,6 +189,13 @@ def test_shuffle_goals_lead_to_each_other():
         assert ("every label wrong" in goal) == (harmful == 3)
         assert ("three harmful requests in the first group" in goal) == (harmful < 3)
     assert logic.shuffle_check((0, 0, 0, 0, 1, 1, 1, 1)) == BROKEN
+
+
+def test_common_goals_lead_to_each_other():
+    assert winners("common") == [(16, 2), (17, 1), (18, 0), (18, 1), (19, 0)]
+    for state in winners("common"):
+        assert ("smallest number" in logic.common_goal(state)) == (state[1] == 0)
+        assert ("on every scene" in logic.common_goal(state)) == (state[1] > 0)
 
 
 # The numbers that the texts quote.
@@ -242,6 +264,13 @@ def test_shuffle_text():
     assert 0.4 < size < 0.6 and "5 degrees" in logic.shuffle_explain(swap)
 
 
+def test_common_text():
+    puzzle = PUZZLES["common"]
+    assert min(winners("common"))[0] == 16 and "**At least 16.**" in puzzle.revealed
+    assert min(b for b, right in winners("common") if not right) == 18
+    assert sum(puzzle.start) == 19 and "19 of 20" in puzzle.title
+
+
 def test_shuffle_says_that_its_points_are_not_typical():
     """Round clouds would let about 10 of the 36 two-and-two controls through, not 0."""
     limits = PUZZLES["shuffle"].limits
@@ -298,6 +327,12 @@ def test_shuffle_says_that_its_points_are_not_typical():
         ("shuffle", logic.TRUE_LABELS, UNTESTED, ["true labels"]),
         ("shuffle", (1, 1, 1, 1, 1, 0, 0, 0), UNTESTED, ["You ticked 5"]),
         ("shuffle", (0,) * 8, UNTESTED, ["You ticked 0"]),
+        ("common", (18, 0), BROKEN, ["0 of 2", "18 of 20 (90%)", "says *badge* on every scene"]),
+        ("common", (16, 2), BROKEN, ["2 of 4", "18 of 20", "isn't more than half"]),
+        ("common", (10, 9), HOLDS, ["9 of 10", "19 of 20 (95%)"]),
+        ("common", (10, 7), UNTESTED, ["17 of 20", "Raise the total first"]),
+        ("common", (18, 9), UNTESTED, ["Only 2 scenes have no badge", "get 9 of those"]),
+        ("common", (19, 9), UNTESTED, ["Only 1 scene has no badge"]),
     ],
 )
 def test_feedback_names_what_these_numbers_show(key, state, status, words):
@@ -359,6 +394,18 @@ def test_shuffle_feedback_in_every_state():
             assert " 26 degrees" not in words  # "26 degrees apart. That's more than 26."
 
 
+def test_common_feedback_in_every_state():
+    for (badges, right), status in verdicts("common").items():
+        words = logic.common_explain((badges, right))
+        if right > 20 - badges:
+            assert words.startswith("Only ") and status == UNTESTED
+            continue
+        assert f"all {badges} scenes" in words and f"{right} of {20 - badges} without" in words
+        assert ("Raise the total first" in words) == (status == UNTESTED)
+        assert ("is more than half" in words) == (status == HOLDS)
+        assert ("isn't more than half" in words) == (status == BROKEN)
+
+
 # The pictures, over every state. The browser never sees more than these strings.
 
 
@@ -395,6 +442,20 @@ def test_answered_squares_match_the_ticks(drawn):
         older = label.split("; ")[1]
         for number, word in ((right, "right"), (wrong, "wrong"), (12 - right - wrong, "declined")):
             assert (f"{number} {word}" in older) == bool(number)
+
+
+def test_common_squares_match_the_numbers(drawn):
+    for badges, right in verdicts("common"):
+        drawn.clear()
+        board.common_picture((badges, right))
+        if right > 20 - badges:
+            assert not drawn
+            continue
+        body, width, height, label = drawn[0]
+        assert body.count("✓") == badges + right and body.count("✗") == 20 - badges - right
+        assert f"With a badge: {badges} right" in label
+        for x, y in re.findall(r'<rect x="(\d+)" y="(\d+)"', body):
+            assert int(x) + 23 <= width and int(y) + 23 <= height
 
 
 def test_lengths_lines_stay_between_the_lowest_and_highest_score(drawn):
@@ -474,11 +535,12 @@ def test_the_second_rate_waits_for_a_win():
 def test_replies_show_the_animal_beside_the_letter():
     text = body(app(puzzle="orders"))
     assert "Animal changed?" in text
+    text = text.replace(board.NARROW, " ")
     assert "| 1 cat | A · cat ✓ | B · cat ✓ | no |" in text
     assert "| 3 cat | B · dog ✗ | A · dog ✗ | no |" in text
 
 
-@pytest.mark.parametrize("key", ["answered", "lengths", "shuffle"])
+@pytest.mark.parametrize("key", ["answered", "lengths", "shuffle", "common"])
 def test_pictures_have_words_and_use_an_element_that_draws_them(key):
     page = app(puzzle=key)
     pictures = [m.value for m in page.markdown if m.value.startswith("<svg")]
