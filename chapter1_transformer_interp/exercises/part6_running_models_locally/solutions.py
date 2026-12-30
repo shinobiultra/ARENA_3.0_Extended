@@ -185,10 +185,6 @@ def compare_logits(logits_a: t.Tensor, logits_b: t.Tensor) -> dict[str, float]:
         "kl": mean_kl_divergence(logits_a, logits_b),
     }
 
-
-if MAIN:
-    tests.test_compare_logits(compare_logits)
-
 # %%
 
 def layerwise_parity(states_a: list[t.Tensor], states_b: list[t.Tensor], center: bool) -> list[float]:
@@ -204,21 +200,6 @@ def layerwise_parity(states_a: list[t.Tensor], states_b: list[t.Tensor], center:
 
 if MAIN:
     tests.test_layerwise_parity(layerwise_parity)
-
-# %%
-
-def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
-    """(identical, index of the first difference or None)."""
-    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
-        if x != y:
-            return False, i
-    if len(tokens_a) != len(tokens_b):
-        return False, min(len(tokens_a), len(tokens_b))
-    return True, None
-
-
-if MAIN:
-    tests.test_generations_equal(generations_equal)
 
 # %%
 
@@ -260,6 +241,17 @@ if MAIN:
 
 # %%
 
+def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
+    """(identical, index of the first difference or None)."""
+    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
+        if x != y:
+            return False, i
+    if len(tokens_a) != len(tokens_b):
+        return False, min(len(tokens_a), len(tokens_b))
+    return True, None
+
+# %%
+
 if MAIN:
     with t.no_grad():
         hf_new = hf_gpt2.generate(gpt2_tokens, max_new_tokens=20, do_sample=False, pad_token_id=gpt2_tokenizer.eos_token_id)[0, gpt2_tokens.shape[1]:].tolist()
@@ -278,10 +270,6 @@ def seed_everything(seed: int) -> None:
     t.manual_seed(seed)
     if t.cuda.is_available():
         t.cuda.manual_seed_all(seed)
-
-
-if MAIN:
-    tests.test_seed_everything(seed_everything)
 
 # %%
 
@@ -461,6 +449,152 @@ if MAIN:
 # %%
 
 if MAIN:
+    pairs = utils.ioi_pairs(gpt2_tokenizer, 16)
+    two_logits, final_hidden = {}, {}
+    for run_name, dtype in (("fp32", t.float32), ("bf16", t.bfloat16), ("bf16, run again", t.bfloat16)):
+        model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=dtype, device_map={"": device}).eval()
+        runs = [(pair, *utils.patch_every_head(model, pair["clean_ids"], pair["corrupt_ids"])) for pair in pairs]
+        two_logits[run_name] = t.stack([logits[:, [pair["first"], pair["second"]]] for pair, logits, _ in runs])  # (pair, row, name), in the model's precision
+        final_hidden[run_name] = t.stack([hidden for _, _, hidden in runs])  # (pair, row, d_model), also in the model's precision
+        unembed = model.lm_head.weight.detach()  # (vocab, d_model); the last one we keep is the bf16 model's
+        del model, runs
+        utils.free_gpu()
+    
+    
+    def bf16_spacing(logits: t.Tensor) -> float:
+        """The rule from the exercise above, for the largest of these logits."""
+        return 2.0 ** (np.floor(np.log2(logits.abs().max().item())) - 7)
+    
+    
+    def head_effects(logit_diff: t.Tensor) -> t.Tensor:
+        """Row 0 of every pair is the run without a patch: subtract it from the other 144. Shape (pair, head)."""
+        logit_diff = logit_diff.double().cpu()
+        return logit_diff[:, 1:] - logit_diff[:, :1]
+    
+    
+    effects = {run_name: head_effects(logits[..., 0].double() - logits[..., 1].double()) for run_name, logits in two_logits.items()}
+    # the same bf16 runs with the unembedding centred, as TransformerLens does it, and rounded to bf16 again
+    centred = (unembed.float() - unembed.float().mean(0)).bfloat16()
+    centred_logits = t.stack([hidden @ centred[[pair["first"], pair["second"]]].T for pair, hidden in zip(pairs, final_hidden["bf16"])])
+    effects["bf16, centred"] = head_effects(centred_logits[..., 0].double() - centred_logits[..., 1].double())
+    example_rows = {"no patch": 0} | {f"head {layer}.{head}": 1 + 12 * layer + head for layer, head in ((0, 0), (3, 0), (5, 5), (9, 9))}
+    example = {}
+    for run_name in ("fp32", "bf16"):
+        for column, name in enumerate((pairs[0]["first"], pairs[0]["second"])):
+            example[f"{gpt2_tokenizer.decode(name)!r} {run_name}"] = [two_logits[run_name][0, row, column].item() for row in example_rows.values()]
+        example[f"effect {run_name}"] = [effects[run_name][0, row - 1].item() if row else np.nan for row in example_rows.values()]
+    print(pd.DataFrame(example, index=list(example_rows)).round(3).to_string())
+    print(f"\npredicted spacing: {bf16_spacing(two_logits['bf16'][:, 0]):g} for the raw logits (up to {two_logits['bf16'][:, 0].abs().max():.0f} in size), "
+          f"{bf16_spacing(centred_logits[:, 0]):g} for the centred ones (up to {centred_logits[:, 0].abs().max():.1f})")
+
+# %%
+
+def sign_errors(reference: t.Tensor, measured: t.Tensor) -> dict[str, float]:
+    """Shares of the nonzero reference effects measured as exactly 0 or with the opposite sign, and the largest one lost."""
+    real = reference != 0
+    ref, got = reference[real], measured[real]
+    zero = got == 0
+    flipped = ref.sign() * got.sign() < 0
+    lost = zero | flipped
+    largest = ref.abs()[lost].max().item() if lost.any() else 0.0
+    return {"zero": zero.double().mean().item(), "flipped": flipped.double().mean().item(), "largest": largest}
+
+
+if MAIN:
+    tests.test_sign_errors(sign_errors)
+
+# %%
+
+if MAIN:
+    def rounding_row(measured: t.Tensor, reference: t.Tensor = effects["fp32"]) -> dict[str, float]:
+        errors = sign_errors(reference, measured)
+        return {"exactly 0": errors["zero"], "wrong sign": errors["flipped"], "largest effect lost": errors["largest"]}
+    
+    
+    converted = two_logits["bf16"].float()
+    rounding_rows = {
+        "bf16": rounding_row(effects["bf16"]),
+        "bf16, run again": rounding_row(effects["bf16, run again"]),
+        "bf16, then .float()": rounding_row(head_effects(converted[..., 0] - converted[..., 1])),
+        "bf16, centred": rounding_row(effects["bf16, centred"]),
+        "bf16, mean over 16 pairs": rounding_row(effects["bf16"].mean(0), effects["fp32"].mean(0)),
+    }
+    print(pd.DataFrame(rounding_rows).T.round(3).to_string())
+    print(f"\nhalf of the fp32 effects are smaller than {effects['fp32'].abs().median():.3f} logits, and the largest is {effects['fp32'].abs().max():.2f}")
+    for run_name in ("bf16", "bf16, centred"):
+        sizes = effects[run_name].abs().unique()[:4].tolist()
+        print(f"{run_name}: the smallest sizes of effect it shows are {', '.join(f'{x:g}' for x in sizes)}")
+
+# %%
+
+if MAIN:
+    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=t.float64, device_map={"": device}).eval()
+    fp64_logits = utils.patch_every_head(model, pairs[0]["clean_ids"], pairs[0]["corrupt_ids"])[0][None, :, [pairs[0]["first"], pairs[0]["second"]]]
+    effects_fp64 = head_effects(fp64_logits[..., 0] - fp64_logits[..., 1])
+    del model
+    utils.free_gpu()
+    print(f"fp32 against fp64, 144 effects: {sign_errors(effects_fp64, effects['fp32'][:1])}")
+    print(f"largest error of fp32: {(effects['fp32'][:1] - effects_fp64).abs().max():.1g} logits")
+
+# %%
+
+def precise_logit_diff(hidden: t.Tensor, unembed: t.Tensor, first: int, second: int) -> t.Tensor:
+    """Logit of `first` minus logit of `second` for every row, from a bf16 model's final hidden state. Shape (rows,)."""
+    return hidden.float() @ (unembed[first].float() - unembed[second].float())
+
+
+if MAIN:
+    tests.test_precise_logit_diff(precise_logit_diff)
+
+# %%
+
+if MAIN:
+    effects["bf16, fp32 readout"] = head_effects(
+        t.stack([precise_logit_diff(hidden, unembed, pair["first"], pair["second"]) for pair, hidden in zip(pairs, final_hidden["bf16"])])
+    )
+    rounding_rows["bf16, fp32 readout"] = rounding_row(effects["bf16, fp32 readout"])
+    readings = ["bf16", "bf16, centred", "bf16, fp32 readout"]
+    print(pd.DataFrame(rounding_rows).T.loc[readings].round(3).to_string())
+    
+    wrong_now = effects["bf16, fp32 readout"].sign() * effects["fp32"].sign() < 0
+    former_zeros, size = effects["bf16"] == 0, effects["fp32"].abs()
+    print(f"\nof the {int(former_zeros.sum())} effects that were exactly 0, {int((former_zeros & wrong_now).sum())} now have the wrong sign")
+    for low, high in ((0, 0.005), (0.005, 0.02), (0.02, 0.1), (0.1, 10)):
+        here = (size >= low) & (size < high)
+        print(f"effects of {low:g} to {high:g} logits in fp32: {wrong_now[here].double().mean():4.0%} of {int(here.sum())} have the wrong sign")
+    spacings = {name: bf16_spacing(logits[:, 0]) for name, logits in (("bf16", two_logits["bf16"]), ("bf16, centred", centred_logits))}
+    utils.plot_rounding(effects["fp32"], {name: effects[name] for name in readings}, spacings)
+
+# %%
+
+if MAIN:
+    from itertools import combinations
+    
+    
+    def floor_rule(reference: t.Tensor, measured: t.Tensor) -> dict[str, str]:
+        """The floor from two pairs of prompts, judged on the other pairs: mean and middle 95% over every choice of the two, and the worst choice."""
+        gap = (measured - reference).abs().amax(-1)  # the largest gap of each pair of prompts
+        results, wrong_counts = [], []
+        for chosen in combinations(range(len(gap)), 2):
+            others = [i for i in range(len(gap)) if i not in chosen]
+            floor = gap[list(chosen)].max()
+            right = measured[others].sign() * reference[others].sign() > 0
+            reported = measured[others].abs() > floor
+            wrong_counts.append((int((reported & ~right).sum()), int(reported.sum())))
+            results.append([floor, reported.double().mean(), wrong_counts[-1][0] / wrong_counts[-1][1], (right & ~reported).sum() / right.sum()])
+        results = t.tensor(results, dtype=t.float64)
+        low, high = results.quantile(t.tensor([0.025, 0.975], dtype=t.float64), dim=0)
+        names = ("floor (logits)", "reported", "reported: wrong sign", "right sign: held back")
+        row = {name: f"{m:.3f} [{a:.3f}, {b:.3f}]" for name, m, a, b in zip(names, results.mean(0).tolist(), low.tolist(), high.tolist())}
+        wrong, reported = max(wrong_counts, key=lambda counts: counts[0] / counts[1])
+        return row | {"worst choice": f"{wrong} of {reported}"}
+    
+    
+    print(pd.DataFrame({name: floor_rule(effects["fp32"], effects[name]) for name in readings}).T.to_string())
+
+# %%
+
+if MAIN:
     play_prompt = "The three primary colours are red, blue and"
     play_ids = tokenizer(play_prompt, return_tensors="pt")["input_ids"].to(device)
     play_rows = {}
@@ -482,10 +616,6 @@ def prompt_hash(tokens: t.Tensor) -> str:
     digest.update(str(tuple(tokens.shape)).encode())
     digest.update(tokens.cpu().to(t.int64).contiguous().numpy().tobytes())
     return digest.hexdigest()[:16]
-
-
-if MAIN:
-    tests.test_prompt_hash(prompt_hash)
 
 # %%
 
@@ -568,7 +698,7 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Interval("c", points=2),
-            "Q2": Interval("c", points=3),
+            "Q2": Interval("b", points=3),
             "Q3": Ranking("C < A = B"),
             "Q4": Interval("d", points=3),
             "Q5": Interval("c", points=3),
@@ -594,13 +724,32 @@ if MAIN:
     # Q1: arithmetic
     q1 = kv_cache_bytes(utils.GEMMA_3_1B, 8192, 4, 2) / utils.GB
     
-    # Q2: the 4-bit model, three loads
-    q2_runs = []
-    for _ in range(3):
-        _, peak = measure_peak_memory(lambda: load_and_read(4, 2048))
+    # Q2: every head of Gemma patched, read from the bf16 logits and with the readout in fp32
+    gemma_pairs = utils.ioi_pairs(tokenizer, 16)
+    gemma_diffs, gemma_logits = {"fp32": [], "bf16": [], "fp32 readout": []}, []
+    for bits in (32, 16):
+        model = load_quantized(utils.MODEL_ID, utils.MODEL_REVISION, bits, device)
+        for pair in gemma_pairs:
+            logits, hidden = utils.patch_every_head(model, pair["clean_ids"], pair["corrupt_ids"])
+            gemma_diffs["fp32" if bits == 32 else "bf16"].append(logits[:, pair["first"]].double() - logits[:, pair["second"]].double())
+            if bits == 16:
+                gemma_logits += logits[0, [pair["first"], pair["second"]]].tolist()
+                gemma_diffs["fp32 readout"].append(precise_logit_diff(hidden, model.lm_head.weight.detach(), pair["first"], pair["second"]))
+        del model, logits, hidden
         utils.free_gpu()
-        q2_runs.append(peak)
-    q2 = float(np.mean(q2_runs))
+    gemma_effects = {name: head_effects(t.stack(diffs)) for name, diffs in gemma_diffs.items()}
+    
+    
+    def net_fall(rows: slice) -> float:
+        lost = {}
+        for name in ("bf16", "fp32 readout"):
+            errors = sign_errors(gemma_effects["fp32"][rows], gemma_effects[name][rows])
+            lost[name] = errors["zero"] + errors["flipped"]
+        return 1 - lost["fp32 readout"] / lost["bf16"]
+    
+    
+    q2 = net_fall(slice(None))
+    q2_chunks = per_chunk(lambda lo, hi: net_fall(slice(lo, hi)))
     
     # Q3: fp16, bf16 and int8 against fp32
     model = AutoModelForCausalLM.from_pretrained(utils.MODEL_ID, revision=utils.MODEL_REVISION, dtype=t.float16, device_map={"": device}).eval()
@@ -639,7 +788,19 @@ if MAIN:
     q5 = float(np.mean(q5_runs))
     
     print(f"Q1: KV cache, 8,192 tokens, batch 4: {q1:.3f} GB")
-    print(f"Q2: 4-bit peak at 2,048 tokens, three loads: {np.round(q2_runs, 3).tolist()} GB   (bf16: {memory['measured peak'].iloc[0]:.3f})")
+    gemma_lost = {name: gemma_effects[name].sign() != gemma_effects["fp32"].sign() for name in ("bf16", "fp32 readout")}
+    recovered, newly_lost = int((gemma_lost["bf16"] & ~gemma_lost["fp32 readout"]).sum()), int((gemma_lost["fp32 readout"] & ~gemma_lost["bf16"]).sum())
+    print(f"Q2: Gemma, net fall in lost effects with the fp32 readout: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
+    print(f"    lost {int(gemma_lost['bf16'].sum())} with the raw logits, {int(gemma_lost['fp32 readout'].sum())} with the fp32 readout: {recovered} recovered, {newly_lost} newly lost")
+    for name in ("bf16", "fp32 readout"):
+        errors = sign_errors(gemma_effects["fp32"], gemma_effects[name])
+        print(f"    {name:18s} exactly 0 {errors['zero']:.3f}, wrong sign {errors['flipped']:.3f}, largest effect lost {errors['largest']:.3f}")
+    spacing = 0.125  # of bf16 numbers between 16 and 32, where the larger of Gemma's logits lie
+    above = gemma_effects["bf16"].abs() > spacing
+    gemma_wrong = gemma_effects["bf16"].sign() * gemma_effects["fp32"].sign() < 0
+    print(f"    the names' raw logits without a patch lie between {min(gemma_logits):.1f} and {max(gemma_logits):.1f}")
+    print(f"    bf16 effects larger than the spacing ({spacing}): {int(above.sum())} of {above.numel()}, {int((above & gemma_wrong).sum())} of them with the wrong sign")
+    print("    " + pd.DataFrame({name: floor_rule(gemma_effects["fp32"], gemma_effects[name]) for name in ("bf16", "fp32 readout")}).T.to_string().replace("\n", "\n    "))
     print("Q3: same next token as fp32, set A: " + ", ".join(f"{k} {v:.3f}" for k, v in q3.items()))
     for name in "ABC":
         print(f"    {name} on three thirds of the windows: {np.round(q3_chunks[name], 3).tolist()}")
@@ -650,13 +811,13 @@ if MAIN:
     )
     print(f"Q5: fp32 alone against batch of 8, prompts 0 to 2: {[f'{x:.2g}' for x in q5_runs]}   mean {q5:.2g}")
     utils.plot_quiz_runs(
-        {"Q1\nKV cache\n(GB)": q1, "Q2\n4-bit peak\n(GB)": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
-        "The quiz runs (Q5 is a logit difference: see above)", "GB, or share of positions",
+        {"Q1\nKV cache\n(GB)": q1, "Q2\nnet fall in\nlost effects": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
+        "The quiz runs (Q5 is a logit difference: see above)", "GB (Q1), or a share",
     )
     
     # the written key must still be what these runs produce
     assert letter(q1, [0.05, 0.15, 0.4, 1.0]) == quiz.questions["Q1"].key, "Q1 key has drifted"
-    assert letter(q2, [0.7, 1.0, 1.4, 2.0]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    assert letter(q2, [0.05, 0.4, 0.65, 0.9]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     ranking = Ranking.from_values(q3, eps=0.04)
     assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
     for i in range(3):

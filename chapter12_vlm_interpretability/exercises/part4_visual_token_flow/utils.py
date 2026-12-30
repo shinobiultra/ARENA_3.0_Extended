@@ -7,6 +7,7 @@ pictures. Finding the decoder, the image tokens, the knockout, the patching and 
 
 import collections
 import gc
+import http.client
 import itertools
 import json
 import random
@@ -530,6 +531,9 @@ def show_photos(photos: list["CocoPhoto"], ncols: int = 6):
     plt.show()
 
 
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
+
+
 def _download(file_names: list[str], folder: Path) -> list[Path]:
     def fetch(name: str) -> Path:
         path = folder / name
@@ -538,9 +542,9 @@ def _download(file_names: list[str], folder: Path) -> list[Path]:
                 return path
             try:
                 partial = path.with_suffix(".part")
-                urllib.request.urlretrieve(COCO_IMAGE_URL.format(name), partial)
+                partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(name), timeout=DOWNLOAD_TIMEOUT).read())
                 partial.rename(path)
-            except OSError:
+            except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
                 time.sleep(2**attempt)
         if not path.exists():
             raise RuntimeError(f"Could not download {name}")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import time
 import urllib.request
@@ -94,6 +95,7 @@ ANNOTATIONS = {
     "revision": "0d2b1478a7c692d6227612841b28512da3def874",
 }
 IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block a study forever
 # We edit the photos and print some of them, so we keep only licences that allow both
 # (Attribution, Attribution-ShareAlike, no known restrictions, US government work).
 OPEN_LICENCES = {4, 5, 7, 8}
@@ -139,9 +141,10 @@ def _fetch(name: str) -> Path:
             return path
         try:
             partial = path.with_suffix(".part")
-            urllib.request.urlretrieve(IMAGE_URL.format(name), partial)
+            with urllib.request.urlopen(IMAGE_URL.format(name), timeout=DOWNLOAD_TIMEOUT) as response:
+                partial.write_bytes(response.read())
             return partial.rename(path)
-        except OSError:
+        except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
             time.sleep(2**attempt)
     raise RuntimeError(f"Could not download {name}")
 
