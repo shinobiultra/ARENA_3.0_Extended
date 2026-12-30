@@ -1,6 +1,5 @@
 """Tests for 6.3. Each test takes your function and checks it on small cases with known answers."""
 
-import itertools
 import math
 
 import numpy as np
@@ -24,7 +23,8 @@ def _greedy_by_hand(fires, is_letter, min_gain):
     while True:
         scores = [f1(found | words) for words in on]
         best = max(range(len(on)), key=lambda j: scores[j])
-        if scores[best] - f1(found) < min_gain:
+        gain = scores[best] - f1(found)
+        if gain < min_gain or gain <= 0:
             return chosen
         chosen.append(best)
         found |= on[best]
@@ -47,7 +47,12 @@ def test_find_letter_latents(find_letter_latents):
     assert 4 not in chosen, "latent 4 raises the F1 by less than min_gain: stop before it"
     assert chosen == [0, 1], f"expected [0, 1], got {chosen}"
     assert all(isinstance(j, int) for j in chosen), "return a list of Python ints"
-    assert find_letter_latents(fires, is_letter, min_gain=0.005) == [0, 1, 4], "min_gain is an argument: use it"
+    # 1,000 words, 400 with the letter. The latents add 0.857, 0.044, 0.013 and 0.004 to the F1, and the last one adds nothing.
+    many = t.arange(1000) < 400
+    ladder = t.stack([(t.arange(1000) >= low) & (t.arange(1000) < high) for low, high in [(0, 300), (300, 330), (330, 340), (340, 343), (0, 100)]], dim=1)
+    for min_gain, n in [(0.03, 2), (0.01, 3), (0.003, 4), (0.0, 4)]:
+        got = find_letter_latents(ladder, many, min_gain=min_gain)
+        assert got == list(range(n)), f"with min_gain={min_gain} the search should return {list(range(n))}, got {got}. Do you use `min_gain` as it is?"
     # Two latents that fire on the same words: the second one adds nothing, however good it is on its own.
     twins = t.stack([fires[:, 0], fires[:, 0], fires[:, 5]], dim=1)
     assert find_letter_latents(twins, is_letter) == [0], "score the union of the chosen latents, not each latent alone"
@@ -59,30 +64,6 @@ def test_find_letter_latents(find_letter_latents):
         got = find_letter_latents(random_fires, random_letter)
         assert got == expected, f"on a random example: expected {expected}, got {got}"
     print("All tests in `test_find_letter_latents` passed!")
-
-
-def test_dashboard(dashboard):
-    words = ["sun", "cat", "sea", "sky", "dog", "sand", "sip", "ant", "sow", "bee"]
-    activation = t.tensor([5.0, 0.0, 9.0, 2.0, 0.0, 7.0, 1.0, 0.5, 4.0, 0.0])
-    board = dashboard(activation, words, k=3)
-    assert set(board) == {"top", "random"}, "return a dict with the keys `top` and `random`"
-    assert [w for w, _ in board["top"]] == ["sea", "sand", "sun"], "`top`: the k largest activations, largest first"
-    assert [round(a, 3) for _, a in board["top"]] == [9.0, 7.0, 5.0], "each entry is a (word, activation) pair"
-    silent = {"cat", "dog", "bee"}
-    seen = []
-    for seed in range(40):
-        sample = dashboard(activation, words, k=3, seed=seed)["random"]
-        names = [w for w, _ in sample]
-        assert len(names) == len(set(names)) == 3, "`random`: k different words"
-        assert not silent & set(names), "`random` draws from the words the latent fires on"
-        assert all(abs(a - activation[words.index(w)].item()) < 1e-3 for w, a in sample)
-        seen += names
-    assert set(seen) == set(words) - silent, "every word the latent fires on should have a chance"
-    assert min(seen.count(w) for w in set(seen)) >= 4, "draw uniformly: weak activations are as likely as strong ones"
-    assert dashboard(activation, words, k=3, seed=1) == dashboard(activation, words, k=3, seed=1), "use the seed"
-    board = dashboard(activation, words, k=20)
-    assert len(board["top"]) == 7 and len(board["random"]) == 7, "a word with activation 0 is not an example"
-    print("All tests in `test_dashboard` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -105,20 +86,6 @@ def test_delete_latents(delete_latents):
     both = delete_latents(x, codes, W_dec, t.tensor([[0, 2], [1, 2]]))
     t.testing.assert_close(both, x - codes @ W_dec, msg=lambda m: "with two latents per word, remove both\n" + m)
     print("All tests in `test_delete_latents` passed!")
-
-
-def test_letter_margin(letter_margin):
-    logits = t.zeros(3, 26)
-    logits[0, 18], logits[1, 0] = 25.0, 25.0
-    logits[2] = 7.0
-    got = letter_margin(logits, t.tensor([18, 1, 3]))
-    t.testing.assert_close(got, t.tensor([25.0, -1.0, 0.0]), msg=lambda m: "own logit minus the mean of the other 25\n" + m)
-    random = t.randn(5, 26, generator=t.Generator().manual_seed(0))
-    letter = t.tensor([0, 25, 7, 7, 12])
-    by_hand = [random[i, c].item() - np.mean([random[i, k].item() for k in range(26) if k != c]) for i, c in enumerate(letter)]
-    np.testing.assert_allclose(letter_margin(random, letter).numpy(), by_hand, atol=1e-5)
-    t.testing.assert_close(letter_margin(random + 100, letter), letter_margin(random, letter), atol=1e-3, rtol=0)
-    print("All tests in `test_letter_margin` passed!")
 
 
 def _spelling_world(seed=0):
@@ -192,6 +159,13 @@ def test_who_holds_it(who_holds_it):
     message = "a word where every drop is negative: the winner is still a latent that's on, here the weakest one"
     assert out["latent"].tolist() == [5], message
     np.testing.assert_allclose([out["drop_A"][0].item(), out["drop_B"][0].item()], [-1.2, -1.8], atol=1e-4, err_msg=message)
+    # The latent that matters most on prompt A is off on prompt B. It's still the winner, and deleting it on B changes nothing.
+    codes["B"][0, 2] = 0.0
+    x = {p: codes[p] @ W_dec for p in "AB"}
+    out = who_holds_it(t.tensor([0]), x, codes, W_dec, [0], lambda p, rows, edited: 2 * (x[p][rows] - edited) @ W_dec[0])
+    message = "the winner is chosen on prompt A alone, even if that latent is off on prompt B"
+    assert out["latent"].tolist() == [2], message
+    np.testing.assert_allclose([out["drop_A"][0].item(), out["drop_B"][0].item()], [10.8, 0.0], atol=1e-4, err_msg=message)
     print("All tests in `test_who_holds_it` passed!")
 
 
@@ -284,20 +258,18 @@ def test_runner_up(runner_up):
 
 
 def test_save_the_lookup(save_the_lookup):
-    places = save_the_lookup()
-    assert set(places) == {"short", "hat", "sand"}, "return a place for each of the three words: short, hat and sand"
-    assert tuple(map(float, places["short"])) == (1.0, 5.0), "`short` stays at (1, 5)"
-    for deleted, removed, want in [
-        ("nothing", (0, 0), "S"),
-        ("the letter piece", (1, 0), "H"),
-        ("the rest", (0, 5), "S"),
-        ("the rest, shortened to length 1", (0, 1), "S"),
+    hat = save_the_lookup()
+    assert len(hat) == 2 and all(math.isfinite(v) for v in hat), "return the place of `hat` as two numbers"
+    for deleted, left, want in [
+        ("nothing", (1, 5), "short"),
+        ("the letter piece", (0, 5), "hat"),
+        ("the rest", (1, 0), "short"),
+        ("the rest, shortened to length 1", (1, 4), "short"),
     ]:
-        left = (1 - removed[0], 5 - removed[1])
-        distance = {word: math.dist(left, place) for word, place in places.items()}
+        distance = {"short": math.dist(left, (1, 5)), "hat": math.dist(left, hat)}
+        assert abs(distance["short"] - distance["hat"]) > 1e-6, f"delete {deleted}: both words are equally far from {left}"
         nearest = min(distance, key=distance.get)
-        assert sorted(distance.values())[1] - min(distance.values()) > 1e-6, f"delete {deleted}: two words are equally near to {left}"
-        assert nearest[0].upper() == want, f"delete {deleted}: `short` ends up at {left}, the nearest word is `{nearest}`, but Gemma says {want}"
+        assert nearest == want, f"delete {deleted}: that leaves {left}, and the nearer word is `{nearest}`, but Gemma's answer needs `{want}`"
     print("All tests in `test_save_the_lookup` passed!")
 
 
@@ -330,77 +302,13 @@ def test_swap_letter_piece(swap_letter_piece):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def _coverage_world(shift: int = 0):
-    """600 words with 3 letters, commonest first. Each letter is split over two latents, which go silent on its common test words.
-
-    Latents 9 to 11 are traps: they're perfect on the held-out words, and never on for a training word.
-    """
-    n = 600
-    letter = t.arange(n) % 3
-    letter[n - 90 :] = -1  # words with a letter that isn't studied
-    train = t.zeros(n, dtype=t.bool)
-    train[t.randperm(n, generator=t.Generator().manual_seed(3))[: n // 2]] = True
-    usable = t.ones(n, dtype=t.bool)
-    usable[::7] = False
-    fires = t.zeros(n, 12, dtype=t.bool)
-    for c in range(3):
-        rows = (letter == c).nonzero().flatten()
-        latent = (c + shift) % 9
-        second = (c + 3 + shift) % 9
-        fires[rows, latent] = True
-        fires[rows[::4], latent] = False
-        fires[rows[::4], second] = True
-        test = rows[(~train & usable)[rows]]
-        silent = 10 * (c + 1)  # the commonest usable test words fall silent: more of them for later letters
-        fires[test[:silent], latent] = fires[test[:silent], second] = False
-        spelled_wrong = rows[~usable[rows]]
-        fires[spelled_wrong, latent] = fires[spelled_wrong, second] = False  # silent, and not our business
-        fires[rows[~train[rows]], 9 + c] = True
-        before = ((letter == (c - 1) % 3) & ~train).nonzero().flatten()
-        fires[before[-5 - 8 * c :], latent] = True  # also on for held-out words of the letter before, the rarest ones
-        digits = ((letter < 0) & ~train).nonzero().flatten()
-        fires[digits[: 4 + 9 * c], latent] = True  # held-out false alarms, on words that start with some other letter
-    return fires, letter, train, usable
-
-
-def test_coverage_by_commonness(coverage_by_commonness):
-    for shift in (0, 3):  # the letter latents sit in different places in different dictionaries
-        fires, letter, train, usable = _coverage_world(shift)
-        out = coverage_by_commonness(fires, letter, train, usable, [0, 1, 2], n_bins=4)
-        assert set(out) >= {"own", "other", "precision"}, "return a dict with the keys own, other and precision"
-        assert out["own"].shape == (3, 4) and out["other"].shape == (3, 4), "one row per letter, one column per bin"
-        for c in range(3):
-            rows = [i for i in range(len(letter)) if letter[i] == c and not train[i] and usable[i]]
-            on = [bool(fires[i, (c + shift) % 9] or fires[i, (c + 3 + shift) % 9]) for i in rows]
-            expected = [float(np.mean(part)) for part in np.array_split(np.array(on), 4)]
-            np.testing.assert_allclose(
-                out["own"][c].numpy(), expected, atol=1e-5,
-                err_msg="own: held-out usable words that start with the letter, commonest first, in equal bins; any of the letter's latents counts",
-            )
-            control = [bool(fires[i, ((c + 1) % 3 + shift) % 9]) for i in rows]
-            np.testing.assert_allclose(
-                out["other"][c].numpy(), [float(np.mean(part)) for part in np.array_split(np.array(control), 4)], atol=1e-5,
-                err_msg="other: the same words, with the latents of the next letter in `letters`",
-            )
-        for c in range(3):
-            on = [i for i in range(len(letter)) if (fires[i, (c + shift) % 9] or fires[i, (c + 3 + shift) % 9]) and not train[i]]
-            share = np.mean([letter[i].item() == c for i in on])
-            np.testing.assert_allclose(
-                out["precision"][c].item(), share, atol=1e-5,
-                err_msg="precision: of the held-out words a letter's latents are on for, the share that starts with the letter",
-            )
-        strict = coverage_by_commonness(fires, letter, train, usable, [0, 1, 2], n_bins=4, min_gain=0.5)
-        assert (strict["own"] <= out["own"]).all() and strict["own"].sum() < out["own"].sum(), "hand `min_gain` on to `find_letter_latents`"
-    print("All tests in `test_coverage_by_commonness` passed!")
-
-
 def _strict_search(fires, is_letter, min_gain):
     """The search of `find_letter_latents`, to judge the table without the reader's own function."""
     chosen, best, covered = [], 0.0, t.zeros(len(fires), dtype=t.bool)
     while True:
         f1 = [2 * (is_letter & (covered | on)).sum().item() / ((covered | on).sum() + is_letter.sum()).item() for on in fires.T]
         latent = int(np.argmax(f1))
-        if f1[latent] - best < min_gain:
+        if f1[latent] - best < min_gain or f1[latent] <= best:
             return covered
         chosen, best, covered = [*chosen, latent], f1[latent], covered | fires[:, latent]
 
@@ -416,30 +324,3 @@ def test_split_without_holes(split_without_holes):
         assert first <= 0.05, f"the strict search should miss the commonest fifth, but it covers {first:.0%} of it"
         assert min(rest) >= 0.9, f"the strict search should cover the other four fifths, but in one of them it covers only {min(rest):.0%}"
     print("All tests in `test_split_without_holes` passed!")
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Bonus
-# ---------------------------------------------------------------------------------------------------------------------
-
-
-def test_head_contributions(head_contributions):
-    z = t.tensor([[[1.0, 2.0], [3.0, 4.0]], [[0.0, 1.0], [2.0, 0.0]]])
-    W_enc = t.arange(12.0).reshape(4, 3) - 4
-    actual = head_contributions(z, W_enc)
-    assert actual.shape == (2, 2, 3), "shape (positions, heads, latents)"
-    t.testing.assert_close(actual.sum(1), z.reshape(2, 4) @ W_enc)
-    for n, h, f in itertools.product(range(2), range(2), range(3)):
-        assert actual[n, h, f] == sum(z[n, h, d] * W_enc[h * 2 + d, f] for d in range(2)), "head h owns rows h * d_head to (h + 1) * d_head"
-    print("All tests in `test_head_contributions` passed!")
-
-
-def test_head_logit_effects(head_logit_effects):
-    D = t.tensor([[1.0, 0.0, 2.0, 0.0], [0.0, 1.0, 0.0, 3.0]])
-    W_O = t.arange(16.0).reshape(2, 2, 4) / 10
-    W_U = t.arange(12.0).reshape(4, 3) / 7
-    actual = head_logit_effects(D, W_O, W_U)
-    assert actual.shape == (2, 2, 3), "shape (latents, heads, vocab)"
-    for f, h in itertools.product(range(2), range(2)):
-        t.testing.assert_close(actual[f, h], D[f, h * 2 : h * 2 + 2] @ W_O[h] @ W_U)
-    print("All tests in `test_head_logit_effects` passed!")

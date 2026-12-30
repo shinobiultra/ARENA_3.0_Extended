@@ -13,7 +13,7 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': "A Dashboard You'd Believe", 'icon': '1-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Where Did the S Go?', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Which Latent Does Gemma Need?', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
     {'title': 'The Feature, Cut in Two', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Would a Better Dictionary Help?', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},

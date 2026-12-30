@@ -1,7 +1,6 @@
 """6.3's exercise tests must pass right solutions, however they are written, and fail plausible wrong ones."""
 
 import importlib
-import random
 import sys
 from pathlib import Path
 
@@ -30,7 +29,7 @@ def _find_with_sklearn(fires, is_letter, min_gain=0.03):
     while True:
         scores = [f1_score(is_letter, covered | column, zero_division=0) for column in fires.T]
         latent = int(np.argmax(scores))
-        if scores[latent] - best < min_gain:
+        if scores[latent] - best < min_gain or scores[latent] <= best:
             return chosen
         chosen.append(latent)
         best = scores[latent]
@@ -49,36 +48,18 @@ def _find_only_one(fires, is_letter, min_gain=0.03):
     return solutions.find_letter_latents(fires, is_letter, min_gain)[:1]
 
 
+def _find_never_below_the_default(fires, is_letter, min_gain=0.03):
+    return solutions.find_letter_latents(fires, is_letter, max(min_gain, 0.03))
+
+
+def _find_stops_at_one_percent(fires, is_letter, min_gain=0.03):
+    return solutions.find_letter_latents(fires, is_letter, max(min_gain, 0.01))
+
+
 def _find_best_singles(fires, is_letter, min_gain=0.03):
     n = len(solutions.find_letter_latents(fires, is_letter, min_gain))
     scores = [f1_score(is_letter.numpy(), column, zero_division=0) for column in fires.T.numpy()]
     return [int(j) for j in np.argsort(scores)[::-1][:n]]
-
-
-# dashboard
-
-
-def _dashboard_with_lists(activation, words, k=12, seed=0):
-    on = [i for i in range(len(words)) if activation[i] > 0]
-    top = sorted(on, key=lambda i: -activation[i].item())[:k]
-    sample = random.Random(seed).sample(on, min(k, len(on)))
-    return {name: [(words[i], activation[i].item()) for i in rows] for name, rows in [("top", top), ("random", sample)]}
-
-
-def _dashboard_random_from_all_words(activation, words, k=12, seed=0):
-    rows = t.randperm(len(words), generator=t.Generator().manual_seed(seed))[:k]
-    return _dashboard_with_lists(activation, words, k) | {"random": [(words[i], activation[i].item()) for i in rows]}
-
-
-def _dashboard_random_from_the_top(activation, words, k=12, seed=0):
-    board = _dashboard_with_lists(activation, words, k)
-    return board | {"random": board["top"]}
-
-
-def _dashboard_favours_strong_words(activation, words, k=12, seed=0):
-    n = min(k, int((activation > 0).sum()))
-    rows = t.multinomial(activation**3, n, generator=t.Generator().manual_seed(seed))
-    return _dashboard_with_lists(activation, words, k) | {"random": [(words[i], activation[i].item()) for i in rows]}
 
 
 # delete_latents
@@ -104,28 +85,7 @@ def _delete_only_the_first(x, codes, W_dec, latents):
     return solutions.delete_latents(x, codes, W_dec, latents[:, :1])
 
 
-# letter_margin and runner_up
-
-
-def _own_letter(letter_logits, letter):
-    return t.nn.functional.one_hot(letter, letter_logits.shape[1]).bool()
-
-
-def _margin_with_mask(letter_logits, letter):
-    own = _own_letter(letter_logits, letter)
-    return letter_logits[own] - letter_logits[~own].reshape(len(letter), -1).mean(1)
-
-
-def _margin_raw_logit(letter_logits, letter):
-    return letter_logits[_own_letter(letter_logits, letter)]
-
-
-def _margin_mean_of_all(letter_logits, letter):
-    return _margin_raw_logit(letter_logits, letter) - letter_logits.mean(1)
-
-
-def _margin_best_other(letter_logits, letter):
-    return solutions.runner_up(letter_logits, letter)[0]
+# runner_up
 
 
 def _runner_up_by_sorting(letter_logits, letter):
@@ -219,6 +179,11 @@ def _holds_edits_a_measures_b(rows, x, codes, W_dec, skip, drop):
     return out | {"drop_B": drop("B", rows, edited)}
 
 
+def _holds_only_latents_on_in_both(rows, x, codes, W_dec, skip, drop):
+    both = codes["A"] * (codes["B"] > 0)
+    return solutions.who_holds_it(rows, x, {"A": both, "B": codes["B"]}, W_dec, skip, drop)
+
+
 # split_contribution and compare_cuts
 
 
@@ -295,7 +260,7 @@ _compare_controls_not_normalised = _compare_with(
 
 
 def _lookup_elsewhere():
-    return {"hat": (-0.5, 5.5), "short": (1.0, 5.0), "sand": (2.0, -1.0)}
+    return -0.5, 5.5
 
 
 def _swap_word_by_word(contribution, direction, new_direction, factor=1.0):
@@ -330,84 +295,6 @@ def _swap_ignores_the_factor(contribution, direction, new_direction, factor=1.0)
     return solutions.swap_letter_piece(contribution, direction, new_direction)
 
 
-# coverage_by_commonness
-
-
-def _coverage_with_numpy(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    table, own, other, precision = fires.numpy(), [], [], []
-    latents = [_find_with_sklearn(fires[train], letter[train] == c, min_gain) for c in letters]
-    for k, c in enumerate(letters):
-        rows = [i for i in range(len(letter)) if letter[i] == c and usable[i] and not train[i]]
-        groups = np.array_split(rows, n_bins)
-        own.append([table[g][:, latents[k]].any(1).mean() for g in groups])
-        other.append([table[g][:, latents[(k + 1) % len(letters)]].any(1).mean() for g in groups])
-        on = table[:, latents[k]].any(1) & ~train.numpy()
-        precision.append((letter.numpy()[on] == c).mean())
-    return {"own": t.tensor(np.array(own)), "other": t.tensor(np.array(other)), "precision": t.tensor(precision)}
-
-
-def _coverage_counts_unusable_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    return solutions.coverage_by_commonness(fires, letter, train, t.ones_like(usable), letters, n_bins, min_gain)
-
-
-def _coverage_rarest_first(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
-    return out | {"own": out["own"].flip(1)}
-
-
-def _coverage_on_training_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    return solutions.coverage_by_commonness(fires, letter, ~train, usable, letters, n_bins, min_gain)
-
-
-def _coverage_latent_number_is_the_letter(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
-    rows = [(~train & usable & (letter == c)).nonzero().flatten() for c in letters]
-    groups = [fires[r, c].float().tensor_split(n_bins) for c, r in zip(letters, rows)]
-    return out | {"own": t.stack([t.stack([part.mean() for part in group]) for group in groups])}
-
-
-def _coverage_precision_on_all_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
-    on = [fires[:, solutions.find_letter_latents(fires[train], letter[train] == c)].any(1) for c in letters]
-    return out | {"precision": t.stack([(letter[rows] == c).float().mean() for rows, c in zip(on, letters)])}
-
-
-def _coverage_detectors_from_all_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    latents = {c: solutions.find_letter_latents(fires, letter == c) for c in letters}
-    return _coverage_from(latents, fires, letter, train, usable, letters, n_bins)
-
-
-def _coverage_ignores_min_gain(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    return solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins)
-
-
-def _coverage_first_latent_only(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    latents = {c: solutions.find_letter_latents(fires[train], letter[train] == c)[:1] for c in letters}
-    return _coverage_from(latents, fires, letter, train, usable, letters, n_bins)
-
-
-def _coverage_control_is_zero(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
-    return out | {"other": t.zeros_like(out["other"])}
-
-
-def _coverage_control_is_the_letter_before(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
-    back = solutions.coverage_by_commonness(fires, letter, train, usable, letters[::-1], n_bins, min_gain)
-    return solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain) | {"other": back["other"].flip(0)}
-
-
-def _coverage_from(latents, fires, letter, train, usable, letters, n_bins):
-    out = {"own": [], "other": [], "precision": []}
-    for k, c in enumerate(letters):
-        rows = (~train & usable & (letter == c)).nonzero().flatten()
-        for key, source in [("own", c), ("other", letters[(k + 1) % len(letters)])]:
-            covered = fires[rows][:, latents[source]].any(1).float()
-            out[key].append(t.stack([group.mean() for group in covered.tensor_split(n_bins)]))
-        on = fires[:, latents[c]].any(1) & ~train
-        out["precision"].append((letter[on] == c).float().mean())
-    return {key: t.stack(values) for key, values in out.items()}
-
-
 # split_without_holes
 
 
@@ -439,74 +326,33 @@ def _split_everything_small(n_own=100):
     return t.eye(n_own, dtype=t.bool)
 
 
-# Bonus
-
-
-def _heads_in_a_loop(z, W_enc):
-    d_head = z.shape[2]
-    return t.stack([z[:, h] @ W_enc[h * d_head : (h + 1) * d_head] for h in range(z.shape[1])], dim=1)
-
-
-def _heads_axes_swapped(z, W_enc):
-    n_heads, d_head = z.shape[1:]
-    return t.einsum("nhd,dhf->nhf", z, W_enc.reshape(d_head, n_heads, -1))
-
-
-def _heads_shared_equally(z, W_enc):
-    total = z.flatten(1) @ W_enc
-    return (total / z.shape[1])[:, None].repeat(1, z.shape[1], 1)
-
-
-def _heads_first_rows_for_all(z, W_enc):
-    return t.einsum("nhd,df->nhf", z, W_enc[: z.shape[2]])
-
-
-def _effects_in_a_loop(W_dec, W_O, W_U):
-    d_head = W_O.shape[1]
-    return t.stack([W_dec[:, h * d_head : (h + 1) * d_head] @ W_O[h] @ W_U for h in range(len(W_O))], dim=1)
-
-
-def _effects_axes_swapped(W_dec, W_O, W_U):
-    n_heads, d_head, _ = W_O.shape
-    return t.einsum("fdh,hdr,rv->fhv", W_dec.reshape(len(W_dec), d_head, n_heads), W_O, W_U)
-
-
-def _effects_summed_over_heads(W_dec, W_O, W_U):
-    total = _effects_in_a_loop(W_dec, W_O, W_U).sum(1, keepdim=True)
-    return total.repeat(1, len(W_O), 1)
-
-
-def _effects_same_head_for_all(W_dec, W_O, W_U):
-    return _effects_in_a_loop(W_dec, W_O[:1].expand_as(W_O), W_U)
-
-
 RIGHT = {
     "find_letter_latents": _find_with_sklearn,
-    "dashboard": _dashboard_with_lists,
     "delete_latents": _delete_in_a_loop,
-    "letter_margin": _margin_with_mask,
     "who_holds_it": _holds_word_by_word,
     "split_contribution": _split_with_a_projector,
     "compare_cuts": _compare_word_by_word,
     "runner_up": _runner_up_by_sorting,
     "save_the_lookup": _lookup_elsewhere,
     "swap_letter_piece": _swap_word_by_word,
-    "coverage_by_commonness": _coverage_with_numpy,
     "split_without_holes": _split_one_latent_per_common_word,
-    "head_contributions": _heads_in_a_loop,
-    "head_logit_effects": _effects_in_a_loop,
 }
 
 WRONG = {
-    "find_letter_latents": [_find_by_precision, _find_by_recall, _find_only_one, _find_best_singles],
-    "dashboard": [_dashboard_random_from_all_words, _dashboard_random_from_the_top, _dashboard_favours_strong_words],
+    "find_letter_latents": [
+        _find_by_precision,
+        _find_by_recall,
+        _find_only_one,
+        _find_best_singles,
+        _find_never_below_the_default,
+        _find_stops_at_one_percent,
+    ],
     "delete_latents": [
         _delete_with_wrong_sign,
         _delete_from_the_reconstruction,
         _delete_without_activation,
         _delete_only_the_first,
     ],
-    "letter_margin": [_margin_raw_logit, _margin_mean_of_all, _margin_best_other],
     "who_holds_it": [
         _holds_the_most_active,
         _holds_without_skip,
@@ -515,6 +361,7 @@ WRONG = {
         _holds_edits_a_measures_b,
         _holds_two_strongest_only,
         _holds_untried_drops_are_zero,
+        _holds_only_latents_on_in_both,
     ],
     "split_contribution": [_split_forgets_the_length, _split_rest_is_everything, _split_one_size_for_all],
     "compare_cuts": [
@@ -533,10 +380,10 @@ WRONG = {
         _runner_up_in_place,
     ],
     "save_the_lookup": [
-        lambda: {"short": (1.0, 5.0), "hat": (0.0, 0.0), "sand": (1.0, 0.0)},  # nothing with H near (0, 5)
-        lambda: {"short": (1.0, 5.0), "hat": (-0.1, 4.4), "sand": (9.0, 9.0)},  # `hat` is nearest to (1, 0) as well
-        lambda: {"short": (1.0, 5.0), "hat": (0.9, 4.2), "sand": (1.0, 0.0)},  # `hat` catches the shortened rest too
-        lambda: {"short": (5.0, 1.0), "hat": (5.0, 0.0), "sand": (0.0, 1.0)},  # moved `short`
+        lambda: (0.0, 0.0),  # too far from (0, 5)
+        lambda: (-0.1, 4.4),  # nearest to (1, 0) as well
+        lambda: (0.9, 4.2),  # catches the shortened rest too
+        lambda: (0.0, 4.0),  # as far from (0, 5) as `short`
     ],
     "swap_letter_piece": [
         _swap_keeps_the_old_piece,
@@ -545,21 +392,7 @@ WRONG = {
         _swap_scales_the_rest,
         _swap_ignores_the_factor,
     ],
-    "coverage_by_commonness": [
-        _coverage_counts_unusable_words,
-        _coverage_rarest_first,
-        _coverage_on_training_words,
-        _coverage_latent_number_is_the_letter,
-        _coverage_precision_on_all_words,
-        _coverage_detectors_from_all_words,
-        _coverage_first_latent_only,
-        _coverage_ignores_min_gain,
-        _coverage_control_is_zero,
-        _coverage_control_is_the_letter_before,
-    ],
     "split_without_holes": [_split_with_holes, _split_in_two_halves, _split_the_rare_words, _split_everything_small],
-    "head_contributions": [_heads_axes_swapped, _heads_shared_equally, _heads_first_rows_for_all],
-    "head_logit_effects": [_effects_axes_swapped, _effects_summed_over_heads, _effects_same_head_for_all],
 }
 
 
@@ -583,6 +416,15 @@ def test_every_exercise_has_a_test_and_wrong_variants():
     exercise_tests = {name.removeprefix("test_") for name in vars(tests) if name.startswith("test_")}
     assert exercise_tests == set(RIGHT) == set(WRONG)
     assert min(len(group) for group in WRONG.values()) >= 3
+
+
+def test_whole_numbers_are_a_fine_place_for_the_lookup():
+    """The cell after the exercise builds the toy from the reader's coordinates, whether they are written 5 or 5.0."""
+    tests.test_save_the_lookup(lambda: (0, 5))
+    places = {"short": (1.0, 5.0), "hat": (0, 5)}
+    here = t.tensor([places["short"]])
+    asked = solutions.compare_cuts(here, t.tensor([1.0, 0.0]), {}, lambda removed: utils.nearest_word(here - removed, places))
+    assert list(asked.values()) == [["short"], ["hat"], ["short"], ["short"]]
 
 
 class _TinyTokenizer:

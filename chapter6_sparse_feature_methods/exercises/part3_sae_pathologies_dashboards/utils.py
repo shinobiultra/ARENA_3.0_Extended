@@ -38,6 +38,7 @@ def quiet():
         if bars:
             transformers.utils.logging.enable_progress_bar()
 
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Gemma 2 2B, and what we ask it
 # ---------------------------------------------------------------------------------------------------------------------
@@ -215,14 +216,13 @@ class GemmaScope:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# GPT-2 Small: dictionaries of six widths, and the attention-output dictionary of the Bonus
+# Bonus: GPT-2 Small, and dictionaries of six widths
 # ---------------------------------------------------------------------------------------------------------------------
 
 # sae-lens releases (sae-lens's pretrained directory maps them to Hugging Face repositories).
 SPLITTING_RELEASE = "gpt2-small-res-jb-feature-splitting"
 SPLITTING_WIDTHS = [768, 1536, 3072, 6144, 12288, 24576]
 SPLITTING_HOOK = "blocks.8.hook_resid_pre"
-ATTN_RELEASE = "gpt2-small-hook-z-kk"
 PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
 
 
@@ -270,56 +270,6 @@ def fires_on(sae, acts: t.Tensor, batch_size: int = 4096) -> t.Tensor:
     return t.cat([sae.encode(acts[i : i + batch_size]) > 0 for i in range(0, len(acts), batch_size)])
 
 
-def encode_words(sae, acts: t.Tensor, batch_size: int = 4096) -> t.Tensor:
-    """The activations of a sae-lens SAE, shape (words, latents), in half precision to save memory."""
-    return t.cat([sae.encode(acts[i : i + batch_size]).half() for i in range(0, len(acts), batch_size)])
-
-
-def induction_tokens(model, n_sequences: int = 64, half_length: int = 40, seed: int = 0) -> t.Tensor:
-    """[BOS, r_1..r_n, r_1..r_n]: random tokens repeated once, so the second half can be predicted by induction."""
-    generator = t.Generator().manual_seed(seed)
-    half = t.randint(1000, 20000, (n_sequences, half_length), generator=generator)
-    bos = t.full((n_sequences, 1), model.tokenizer.bos_token_id)
-    return t.cat([bos, half, half], dim=1)
-
-
-def pile_tokens(model, n_sequences: int = 128, length: int = 128) -> t.Tensor:
-    """The first `n_sequences` texts of pile-10k (pinned), tokenized with BOS and cut to `length` tokens."""
-    from datasets import load_dataset
-
-    with quiet():
-        dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
-    return model.to_tokens(dataset["text"][:n_sequences], truncate=True)[:, :length]
-
-
-@t.inference_mode()
-def hook_z(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> t.Tensor:
-    """Per-head attention outputs before W_O, shape (batch, seq, n_heads, d_head)."""
-    name = f"blocks.{layer}.attn.hook_z"
-    out = []
-    for start in range(0, len(tokens), batch_size):
-        chunk = tokens[start : start + batch_size].to(model.cfg.device)
-        _, cache = model.run_with_cache(chunk, names_filter=name, stop_at_layer=layer + 1)
-        out.append(cache[name])
-    return t.cat(out)
-
-
-@t.inference_mode()
-def encode_hook_z(sae, z: t.Tensor) -> t.Tensor:
-    """The attention-output SAE's activations for z of shape (..., n_heads, d_head)."""
-    return t.relu((z.flatten(-2) - sae.b_dec) @ sae.W_enc + sae.b_enc)
-
-
-def render_with_sae_vis(sae, model, tokens: t.Tensor, latent: int, filename: str) -> str:
-    """Render sae-vis's dashboard for one latent to an HTML file and return its path."""
-    from sae_vis import SaeVisConfig, SaeVisData
-
-    with quiet():
-        data = SaeVisData.create(sae=sae, model=model, tokens=tokens, cfg=SaeVisConfig(features=[latent]), verbose=False)
-        data.save_feature_centric_vis(filename=filename, verbose=False)
-    return filename
-
-
 def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Tensor:
     """How often each word occurs in the first `n_texts` texts of pile-10k (the first 20,000 characters of each)."""
     from datasets import load_dataset
@@ -336,8 +286,26 @@ def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Te
 
 def nearest_word(vectors: t.Tensor, places: dict[str, tuple[float, float]]) -> list[str]:
     """A model that only looks words up: for each vector, the word whose place is nearest."""
-    distances = t.cdist(vectors, t.tensor(list(places.values()), dtype=vectors.dtype))
+    distances = t.cdist(vectors.float(), t.tensor(list(places.values()), dtype=t.float32))
     return [list(places)[i] for i in distances.argmin(dim=1).tolist()]
+
+
+def equally_common(rows: t.Tensor, candidates: t.Tensor) -> t.Tensor:
+    """For each word in `rows`, the candidate nearest to it in the word list (commonest first). No candidate is used twice."""
+    free, chosen = candidates.tolist(), []
+    for row in rows.tolist():
+        chosen.append(min(free, key=lambda j: abs(j - row)))
+        free.remove(chosen[-1])
+    return t.tensor(chosen, device=rows.device)
+
+
+def draw_new_letters(letter_logits: t.Tensor, letter: int, studied: list[int], generator: t.Generator) -> tuple[t.Tensor, float]:
+    """For each word a random studied letter, but neither its own nor its second choice. And how often a guess would hit it."""
+    others = letter_logits.clone()
+    others[:, letter] = -t.inf
+    options = [[k for k in studied if k not in (letter, second)] for second in others.argmax(1).tolist()]
+    new = [o[int(t.randint(len(o), (1,), generator=generator))] for o in options]
+    return t.tensor(new, device=letter_logits.device), float(np.mean([1 / len(o) for o in options]))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -366,6 +334,34 @@ def plot_word_wall(words: list[str], on: list[bool], title: str, columns: int = 
         ax.text(column + 0.5, row + 0.5, word, ha="center", va="center", fontsize=9, color="white" if is_on else DARK)
     ax.set(xlim=(0, columns), ylim=(rows, 0), title=title)
     ax.axis("off")
+    plt.show()
+
+
+def plot_who_writes(bars: list[tuple[str, float, float, float]], by_letter: dict[str, tuple[float, float]]) -> None:
+    """Left: how far words reach along the S direction, and who takes them there. Right: the most active other latent, in every letter."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13.2, 4.6), width_ratios=[1.45, 1], constrained_layout=True)
+    names = ["the S latent", "the word's most active other latent", "everything else"]
+    for row, (_, *parts) in enumerate(bars):
+        start = 0.0
+        for value, name, color in zip(parts, names, [BLUE, ORANGE, "#c9d0d8"]):
+            left.barh(row, value, left=start, height=0.55, color=color, edgecolor="white", lw=1.5, label=name if row == 0 else None)
+            if value > 1.2 and color != "#c9d0d8":
+                left.text(start + value / 2, row, f"{value:.1f}", ha="center", va="center", color="white", weight="bold")
+            start += value
+    left.set_yticks(range(len(bars)), [name for name, *_ in bars])
+    left.invert_yaxis()
+    left.set(xlabel="how far the word's activation reaches along the S direction", title="Who writes the S?")
+    on, silent = np.array(list(by_letter.values())).T
+    rows = np.arange(len(by_letter))
+    right.hlines(rows, on, silent, color=GRAY, lw=2, zorder=1)
+    right.scatter(on, rows, s=60, color="white", edgecolor=ORANGE, lw=2, label="letter's latent on")
+    right.scatter(silent, rows, s=60, color=ORANGE, edgecolor=ORANGE, lw=2, label="letter's latent silent")
+    right.set_yticks(rows, list(by_letter))
+    right.invert_yaxis()
+    right.set(xlim=(0, None), xlabel="what the most active other latent writes along the letter's direction", title=f"All {len(by_letter)} letters")
+    for ax in (left, right):
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncols=3, fontsize=9)
     plt.show()
 
 
@@ -457,7 +453,7 @@ def plot_every_direction(table: t.Tensor, letters: list[str]) -> None:
     plt.show()
 
 
-def plot_two_questions(forged: list[tuple[str, str, str]], shares: dict[str, tuple[float, float]]) -> None:
+def plot_two_questions(forged: list[tuple[str, str, str]], shares: dict[str, tuple[float, float]], n_words: int) -> None:
     """Two questions about the same vector: one word with its answers, and the share of all words that keep each answer."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(14.5, 5.2), constrained_layout=True, width_ratios=[1, 1.15])
     left.text(0.62, -0.85, "begins with", ha="center", fontsize=10, color=DARK)
@@ -474,11 +470,13 @@ def plot_two_questions(forged: list[tuple[str, str, str]], shares: dict[str, tup
         for offset, share, color in [(-0.19, letter_kept, ORANGE), (0.19, word_kept, BLUE)]:
             right.barh(row + offset, share, height=0.34, color=color)
             right.text(share + 0.01, row + offset, f"{share:.0%}", va="center", fontsize=10, color=color)
+        if letter_kept + word_kept < 0.1:
+            right.text(0.1, row, "both answers switch to the other word", va="center", fontsize=10, color=DARK, style="italic")
     right.set_yticks(range(len(shares)), list(shares), fontsize=11)
     right.invert_yaxis()
     right.spines[["top", "right"]].set_visible(False)
     right.xaxis.set_major_formatter(lambda value, _: f"{value:.0%}")
-    right.set(xlim=(0, 1.1), title="All words: does the answer stay?")
+    right.set(xlim=(0, 1.1), title=f"{n_words} words that Gemma gets right, letter piece at least 2")
     handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in (ORANGE, BLUE)]
     fig.legend(handles, ["still begins with its own letter", "still written again correctly"], loc="outside lower right", ncols=2, frameon=False)
     plt.show()
@@ -502,7 +500,8 @@ def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[s
 
 def plot_coverage(panels: dict[str, dict[str, t.Tensor]], controls: dict[str, t.Tensor]) -> None:
     """Coverage from the commonest to the rarest words: one panel per family of dictionaries, one line per dictionary."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.4), sharey=True, constrained_layout=True)
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels) + 1, 4.4), sharey=True, constrained_layout=True, squeeze=False)
+    axes = axes[0]
     for ax, (title, lines) in zip(axes, panels.items()):
         shades = plt.colormaps["viridis"](np.linspace(0.05, 0.88, len(lines)))
         for (name, coverage), color in zip(lines.items(), shades):
@@ -520,7 +519,8 @@ def plot_coverage(panels: dict[str, dict[str, t.Tensor]], controls: dict[str, t.
 def plot_min_gain(sweep: dict[float, dict[str, dict[str, dict]]]) -> None:
     """Coverage of the commonest and the rarest fifth in every dictionary, for each threshold of the search."""
     families = next(iter(sweep.values()))
-    fig, axes = plt.subplots(1, len(families), figsize=(6.2 * len(families), 4.2), sharey=True, constrained_layout=True)
+    fig, axes = plt.subplots(1, len(families), figsize=(6.2 * len(families) + 2, 4.2), sharey=True, constrained_layout=True, squeeze=False)
+    axes = axes[0]
     for ax, title in zip(axes, families):
         names = [name.split()[0] for name in families[title]]
         for (gain, results), style in zip(sweep.items(), ["-", "--", ":"]):
@@ -563,22 +563,6 @@ def plot_quiz_runs(runs: dict, edges: dict, lesson: dict, xlabels: dict, keys: d
         side = "right" if before > 0.6 else "left" if before < 0.4 else "center"
         ax.text(before, 0.1, f"lesson: {label}", ha=side, fontsize=9, color=DARK)
         ax.set(xlim=(-0.02, 1.02), ylim=(0, 1), yticks=[], xlabel=xlabels[name])
-    plt.show()
-
-
-def plot_heads(contribution: list[float], ablated: list[float], clean: float, title: str) -> None:
-    """Per-head contributions to one latent, next to its activation after mean-ablating each head."""
-    heads = np.arange(len(contribution))
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
-    left.bar(heads, contribution, color=BLUE)
-    left.axhline(0, color="black", lw=0.8)
-    left.set(xticks=heads, xlabel="head of layer 5", ylabel="contribution to the pre-activation", title="The arithmetic")
-    right.bar(heads, ablated, color=ORANGE)
-    right.axhline(clean, color="black", lw=1, ls="--", label="nothing ablated")
-    right.set(xticks=heads, xlabel="head that is mean-ablated", ylabel="activation that is left", title="The intervention")
-    right.set_ylim(0, 1.25 * max(clean, *ablated))
-    right.legend(frameon=False, loc="upper right")
-    fig.suptitle(title)
     plt.show()
 
 

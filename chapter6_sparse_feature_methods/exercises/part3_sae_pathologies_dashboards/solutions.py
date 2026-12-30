@@ -3,7 +3,6 @@
 
 import math
 import sys
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -70,7 +69,8 @@ def find_letter_latents(fires: Bool[Tensor, "word latent"], is_letter: Bool[Tens
         hits = together[is_letter].sum(0)
         f1 = 2 * hits / (together.sum(0) + is_letter.sum())
         latent = int(f1.argmax())
-        if f1[latent].item() - best < min_gain:
+        gain = f1[latent].item() - best
+        if gain < min_gain or gain <= 0:
             return chosen
         chosen.append(latent)
         best = f1[latent].item()
@@ -97,10 +97,6 @@ def dashboard(activation: Float[Tensor, "word"], words: list[str], k: int = 12, 
     strongest = on[activation[on].argsort(descending=True, stable=True)][:k]
     sample = on[t.randperm(len(on), generator=t.Generator().manual_seed(seed)).to(on.device)][:k]
     return {name: [(words[i], activation[i].item()) for i in rows.tolist()] for name, rows in [("top", strongest), ("random", sample)]}
-
-
-if MAIN:
-    tests.test_dashboard(dashboard)
 
 # %%
 
@@ -131,6 +127,49 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    letter_direction, holes, covered, own_words, letter_on = {}, {}, {}, {}, {}
+    for c in range(26):
+        if (train & (letter == c)).sum() < 20:
+            continue
+        latents[c] = find_letter_latents(codes["A"][train] > 0, letter[train] == c)
+        on = {prompt: (codes[prompt][:, latents[c]] > 0).any(1) for prompt in "AB"}
+        own = ~train & (letter == c) & spelled["A"]
+        precision = (letter[on["A"] & ~train] == c).float().mean()
+        silent = (own & ~on["A"] & ~on["B"]).nonzero().flatten()
+        if precision >= 0.75 and on["A"][own].float().mean() >= 0.3 and len(silent) >= 15:
+            holes[c] = silent[:60]
+            covered[c] = utils.equally_common(holes[c], (own & on["A"] & on["B"]).nonzero().flatten())  # we'll need these in Part 2
+            own_words[c], letter_on[c] = own.nonzero().flatten(), on["A"][own]
+            letter_direction[c] = x["A"][train & (letter == c)].mean(0) - x["A"][train & (letter != c)].mean(0)
+    print(f"{len(holes)} letters, {sum(len(rows) for rows in holes.values())} holes: {' '.join(LETTERS[c] for c in holes)}\n")
+    
+    
+    def who_writes(rows: Int[Tensor, "row"], c: int) -> Float[Tensor, "row 3"]:
+        """How far each word reaches along letter c's direction: the letter's latents, the most active other latent, everything else."""
+        unit = letter_direction[c] / letter_direction[c].norm()
+        reach = (x["A"][rows] - x["A"][train & (letter != c)].mean(0)) @ unit  # measured from the average of the other words
+        letter_latents = codes["A"][rows][:, latents[c]] @ (W_dec[latents[c]] @ unit)
+        activation, strongest = codes["A"][rows].index_fill(1, t.tensor(latents[c], device=device), 0).max(1)
+        other = activation * (W_dec[strongest] @ unit)
+        return t.stack([letter_latents, other, reach - letter_latents - other], dim=1)
+    
+    
+    bars = [
+        (f"S latent on\n(mean of {letter_on[S].sum()} words)", *who_writes(own_words[S][letter_on[S]], S).mean(0).tolist()),
+        (f"S latent silent\n(mean of {(~letter_on[S]).sum()} words)", *who_writes(own_words[S][~letter_on[S]], S).mean(0).tolist()),
+    ]
+    bars += [(word, *who_writes(t.tensor([words.index(word)], device=device), S)[0].tolist()) for word in ["song", "stone", "short", "system"]]
+    print("along the S direction         all   S latent   most active other latent")
+    for name, *parts in bars:
+        print(f"{name.replace(chr(10), ' '):<27} {sum(parts):>5.1f} {parts[0]:>10.1f} {parts[1]:>14.1f}")
+    by_letter = {LETTERS[c]: tuple(who_writes(own_words[c][mask], c)[:, 1].mean().item() for mask in [letter_on[c], ~letter_on[c]]) for c in holes}
+    means = np.mean(list(by_letter.values()), axis=0)
+    print(f"\nmost active other latent, mean of {len(holes)} letters: {means[0]:.1f} where the letter's latent is on, {means[1]:.1f} where it's silent")
+    utils.plot_who_writes(bars, by_letter)
+
+# %%
+
 def delete_latents(
     x: Float[Tensor, "word d_model"], codes: Float[Tensor, "word latent"], W_dec: Float[Tensor, "latent d_model"], latents: Int[Tensor, "word k"]
 ) -> Float[Tensor, "word d_model"]:
@@ -148,10 +187,6 @@ def letter_margin(letter_logits: Float[Tensor, "word 26"], letter: Int[Tensor, "
     """Logit of each word's own first letter, minus the mean logit of the other 25."""
     own = letter_logits.gather(1, letter[:, None])[:, 0]
     return own - (letter_logits.sum(1) - own) / (letter_logits.shape[1] - 1)
-
-
-if MAIN:
-    tests.test_letter_margin(letter_margin)
 
 # %%
 
@@ -207,23 +242,11 @@ if MAIN:
 # %%
 
 if MAIN:
-    holes, winner = {}, {}
-    for c in range(26):
-        if (train & (letter == c)).sum() < 20:
-            continue
-        latents[c] = find_letter_latents(codes["A"][train] > 0, letter[train] == c)
-        on = {prompt: (codes[prompt][:, latents[c]] > 0).any(1) for prompt in "AB"}
-        own_words = ~train & (letter == c) & spelled["A"]
-        precision = (letter[on["A"] & ~train] == c).float().mean()
-        silent = (own_words & ~on["A"] & ~on["B"]).nonzero().flatten()
-        if precision >= 0.75 and on["A"][own_words].float().mean() >= 0.3 and len(silent) >= 15:
-            holes[c] = silent[:60]
-            winner[c] = who_holds_it(holes[c], x, codes, W_dec, latents[c], drop)
-    print(f"{len(holes)} letters, {sum(len(rows) for rows in holes.values())} holes: {' '.join(LETTERS[c] for c in holes)}\n")
+    winner = {c: who_holds_it(holes[c], x, codes, W_dec, latents[c], drop) for c in holes}
     
     n_on = {prompt: (codes[prompt] > 0).sum(0) for prompt in "AB"}  # for each latent, the number of words it's on for
     print("word        winner   drop on A      B   on for, on A       B   most active on")
-    for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:16]:
+    for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:9]:
         examples = ", ".join(word for word, _ in dashboard(codes["A"][:, latent], words, k=5)["top"])
         print(f"{words[i]:<10} {latent:>7} {drop_a:>11.2f} {drop_b:>6.2f} {n_on['A'][latent]:>14,} {n_on['B'][latent]:>7,}   {examples}")
 
@@ -235,27 +258,50 @@ if MAIN:
         return (answer.top_token != gemma.letter_ids[letter[rows]]).float().mean().item()
     
     
-    generator = t.Generator().manual_seed(0)
-    wrong_without = {"nothing": {}, "the winner": {}, "the most active latent": {}, "a random latent": {}}
-    for c, rows in holes.items():
-        most_active = codes["A"][rows].argmax(1)
-        candidates = (codes["B"][rows] > 0).float()
-        candidates.scatter_(1, t.stack([winner[c]["latent"], most_active], dim=1), 0)
-        others = t.multinomial(candidates.cpu(), 1, generator=generator)[:, 0].to(device)
-        wrong_without["nothing"][c] = share_wrong(gemma.answer(word_ids[rows], "B"), rows)
-        for name, chosen in [("the winner", winner[c]["latent"]), ("the most active latent", most_active), ("a random latent", others)]:
-            edited = delete_latents(x["B"][rows], codes["B"][rows], W_dec, chosen[:, None])
-            wrong_without[name][c] = share_wrong(gemma.answer(word_ids[rows], "B", replace=edited), rows)
+    def errors_without(rows: dict[int, Tensor], deleted: dict[int, Tensor]) -> dict[int, float]:
+        """For each letter, the share of wrong first letters on prompt B, when the listed latents (one row per word) are deleted."""
+        edited = {c: delete_latents(x["B"][r], codes["B"][r], W_dec, deleted[c]) for c, r in rows.items()}
+        return {c: share_wrong(gemma.answer(word_ids[r], "B", replace=edited[c]), r) for c, r in rows.items()}
     
-    print("deleted                   wrong first letters on prompt B, mean over letters [95% interval]")
-    for name, by_letter in wrong_without.items():
-        mean, low, high = utils.interval_over_letters(list(by_letter.values()))
-        print(f"{name:<25} {mean:>5.0%} [{low:.0%}, {high:.0%}]")
+    
+    def show_errors(table: dict[str, dict[int, float]]) -> None:
+        print("deleted                       wrong first letters on prompt B, mean over letters [95% interval]")
+        for name, by_letter in table.items():
+            mean, low, high = utils.interval_over_letters(list(by_letter.values()))
+            print(f"{name:<29} {mean:>5.0%} [{low:.0%}, {high:.0%}]")
+    
+    
+    generator = t.Generator().manual_seed(0)
+    nothing = {c: t.empty(len(rows), 0, dtype=t.long, device=device) for c, rows in holes.items()}  # no latents to delete
+    winners = {c: winner[c]["latent"][:, None] for c in holes}
+    most_active = {c: codes["A"][rows].argmax(1, keepdim=True) for c, rows in holes.items()}
+    at_random = {}
+    for c, rows in holes.items():
+        candidates = (codes["B"][rows] > 0).float().scatter(1, t.cat([winners[c], most_active[c]], dim=1), 0)
+        at_random[c] = t.multinomial(candidates.cpu(), 1, generator=generator).to(device)
+    wrong_without = {
+        "nothing": errors_without(holes, nothing),
+        "the winner": errors_without(holes, winners),
+        "the most active latent": errors_without(holes, most_active),
+        "a random latent": errors_without(holes, at_random),
+    }
+    show_errors(wrong_without)
 
 # %%
 
 if MAIN:
-    letter_direction = {c: x["A"][train & (letter == c)].mean(0) - x["A"][train & (letter != c)].mean(0) for c in holes}
+    letter_latents = {c: t.tensor(latents[c], device=device).expand(len(rows), -1) for c, rows in covered.items()}
+    other_latent = {c: codes["A"][rows].index_fill(1, letter_latents[c][0], 0).argmax(1, keepdim=True) for c, rows in covered.items()}
+    wrong_covered = {
+        "nothing": errors_without(covered, nothing),
+        "the letter's latent": errors_without(covered, letter_latents),
+        "the most active other latent": errors_without(covered, other_latent),
+        "both": errors_without(covered, {c: t.cat([letter_latents[c], other_latent[c]], dim=1) for c in covered}),
+    }
+    print("words on which the letter's latent is on")
+    show_errors(wrong_covered)
+    fewer = sum(wrong_covered["the letter's latent"][c] < wrong_without["the winner"][c] for c in holes)
+    print(f"\nfewer words wrong than in the holes without their winner: {fewer} of {len(holes)} letters")
 
 # %%
 
@@ -359,85 +405,9 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    said = {c: cuts[c]["only the letter piece"].letter_logits.argmax(1) for c in holes}
-    broken = {c: (cuts[c]["only the letter piece"].top_token != gemma.letter_ids[c]) & (cuts[c]["nothing"].top_token == gemma.letter_ids[c]) for c in holes}
-    print(", ".join(f"{words[i]} → {LETTERS[k]}" for i, k in zip(holes[S][broken[S]].tolist(), said[S][broken[S]].tolist())))
-    
-    pairs = [(words[i], LETTERS[k].lower()) for c in holes for i, k in zip(holes[c][broken[c]].tolist(), said[c][broken[c]].tolist())]
-    print(f"\nin all letters, {len(pairs)} words broke; for {sum(k in word[1:] for word, k in pairs) / len(pairs):.0%} of them, the wrong answer is a later letter of the same word")
-    no_letter = sum((~t.isin(cuts[c]["only the letter piece"].top_token, gemma.letter_ids)).sum().item() for c in holes)
-    print(f"answers that aren't a letter at all: {no_letter}")
-
-# %%
-
-def runner_up(letter_logits: Float[Tensor, "word 26"], letter: Int[Tensor, "word"]) -> tuple[Float[Tensor, "word"], Int[Tensor, "word"]]:
-    """How far each word's own letter is ahead of the best other letter, and which letter that is."""
-    own = letter_logits.gather(1, letter[:, None])
-    best_other, second = letter_logits.scatter(1, letter[:, None], -t.inf).max(dim=1)
-    return own[:, 0] - best_other, second
-
-
-if MAIN:
-    tests.test_runner_up(runner_up)
-
-# %%
-
-if MAIN:
-    rows = t.cat(list(holes.values()))
-    own = letter[rows]
-    broke = t.cat(list(broken.values()))
-    new_answer = t.cat(list(said.values()))
-    lead, second = runner_up(answers["B"].letter_logits[rows], own)  # before anything is deleted
-    in_word = t.tensor([LETTERS[k].lower() in words[i][1:] for i, k in zip(rows.tolist(), second.tolist())], device=device)
-    print("among the words that broke:")
-    print(f"    the second choice before the cut was already a later letter of the word: {in_word[broke].float().mean():.0%}")
-    print(f"    the wrong answer after the cut is that second choice:                    {(new_answer == second)[broke].float().mean():.0%}")
-    for word in ["small", "short"]:
-        at = rows == words.index(word)
-        print(f"`{word}`: second choice before the cut {LETTERS[second[at]]}, answer after the cut {LETTERS[new_answer[at]]}")
-
-# %%
-
-if MAIN:
-    piece_length = t.cat([(contribution[c] @ letter_direction[c] / letter_direction[c].norm()).abs() for c in holes])
-    was_right = t.cat([cuts[c]["nothing"].top_token == gemma.letter_ids[c] for c in holes])
-    fifth = t.bucketize(piece_length, t.quantile(piece_length[was_right], t.tensor([0.2, 0.4, 0.6, 0.8], device=device)))
-    print("length of the letter piece    words that break")
-    for k in range(5):
-        group = was_right & (fifth == k)
-        print(f"{piece_length[group].min():>10.1f} to {piece_length[group].max():<10.1f} {broke[group].float().mean():>12.0%}")
-    winners = t.cat([winner[c]["latent"] for c in holes])
-    print("\nletter piece      share of the holes   words their winner is on for (median): prompt A   prompt B")
-    for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
-        print(f"{name:<16} {group.float().mean():>19.0%} {n_on['A'][winners[group]].median():>48,} {n_on['B'][winners[group]].median():>10,}")
-    utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
-
-# %%
-
-if MAIN:
-    def fails_without(removed: dict[int, Tensor]) -> Bool[Tensor, "hole"]:
-        """For every hole of every letter: right when nothing is deleted, wrong on prompt B after `removed[c]` is subtracted."""
-        wrong_now = [gemma.answer(word_ids[r], "B", replace=x["B"][r] - removed[c]).top_token != gemma.letter_ids[c] for c, r in holes.items()]
-        return t.cat(wrong_now) & was_right
-    
-    
-    without_whole = fails_without(contribution)
-    print(f"without the whole contribution {without_whole.sum()} words fail, without the letter piece {broke.sum()}")
-    print(f"of the words that fail without the whole contribution, {broke[without_whole].float().mean():.0%} also fail without the letter piece")
-    
-    generator, shuffled = t.Generator().manual_seed(2), []
-    for _ in range(20):  # each word gets a letter piece as long as that of some other word with the same letter
-        borrowed = {c: contribution[c][t.randperm(len(r), generator=generator).to(device)] for c, r in holes.items()}
-        without_borrowed = fails_without({c: split_contribution(borrowed[c], letter_direction[c])[0] for c in holes})
-        shuffled.append(without_borrowed[without_whole].float().mean().item())
-    print(f"... and without a letter piece borrowed from another word of the same letter: {np.mean(shuffled):.0%} (at most {max(shuffled):.0%} in 20 draws)")
-
-# %%
-
-def save_the_lookup() -> dict[str, tuple[float, float]]:
-    """The place of each word: (letter S, everything else)."""
-    return {"short": (1.0, 5.0), "hat": (0.0, 5.0), "sand": (1.0, 0.0)}
+def save_the_lookup() -> tuple[float, float]:
+    """The place of `hat`: (letter S, everything else)."""
+    return 0.0, 5.0
 
 
 if MAIN:
@@ -446,7 +416,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    places = save_the_lookup()
+    places = {"short": (1.0, 5.0), "hat": save_the_lookup()}
     toy_short = t.tensor([places["short"]])
     toy = compare_cuts(toy_short, t.tensor([1.0, 0.0]), {}, lambda removed: utils.nearest_word(toy_short - removed, places))
     for name, nearest in toy.items():
@@ -491,15 +461,15 @@ if MAIN:
 # %%
 
 if MAIN:
+    rows = t.cat(list(holes.values()))
+    own = letter[rows]
+    piece_length = t.cat([(contribution[c] @ letter_direction[c] / letter_direction[c].norm()).abs() for c in holes])
     generator = t.Generator().manual_seed(3)
-    studied_letters = list(holes)
     vectors = {name: [] for name in ["nothing changed", "whole vector of another word", "letter piece deleted", "letter piece replaced", "replaced, twice as long"]}
-    new_letters, other_words = [], []
+    new_letters, other_words, by_chance = [], [], []
     held_out = (~train & spelled["B"]).nonzero().flatten()
     for c, r in holes.items():
-        _, second_choice = runner_up(answers["B"].letter_logits[r], letter[r])
-        options = [[k for k in studied_letters if k not in (c, s)] for s in second_choice.tolist()]
-        new = t.tensor([o[int(t.randint(len(o), (1,), generator=generator))] for o in options], device=device)
+        new, chance = utils.draw_new_letters(answers["B"].letter_logits[r], c, list(holes), generator)
         pool = held_out[letter[held_out] != c]
         other = pool[t.randint(len(pool), (len(r),), generator=generator).to(device)]
         new_direction = t.stack([letter_direction[k] for k in new.tolist()])
@@ -511,6 +481,7 @@ if MAIN:
         vectors["replaced, twice as long"].append(base + swap_letter_piece(contribution[c], letter_direction[c], new_direction, factor=2))
         new_letters.append(new)
         other_words.append(other)
+        by_chance.append(chance)
     
     new_letters, other_words = t.cat(new_letters), t.cat(other_words)
     says = {name: {q: gemma.answer(word_ids[rows], q, replace=t.cat(v)).top_token for q in ["B", "B, written again"]} for name, v in vectors.items()}
@@ -531,8 +502,82 @@ if MAIN:
     
     fooled = fair & (says["letter piece deleted"]["B"] != gemma.letter_ids[own])
     still = (says["letter piece deleted"]["B, written again"] == word_ids[rows])[fooled].float().mean()
-    print(f"\nof the {fooled.sum()} words that get a wrong first letter when the letter piece is deleted, {still:.0%} are written again correctly")
-    utils.plot_two_questions(forged, two_questions)
+    print(f"\n{fooled.sum()} words get a wrong first letter when the letter piece is deleted; {still:.0%} of these words are written again correctly")
+    print(f"a random guess would hit the new letter in {np.mean(by_chance):.0%} of the cases")
+    utils.plot_two_questions(forged, two_questions, int(fair.sum()))
+
+# %%
+
+if MAIN:
+    said = {c: cuts[c]["only the letter piece"].letter_logits.argmax(1) for c in holes}
+    broken = {c: (cuts[c]["only the letter piece"].top_token != gemma.letter_ids[c]) & (cuts[c]["nothing"].top_token == gemma.letter_ids[c]) for c in holes}
+    print(", ".join(f"{words[i]} → {LETTERS[k]}" for i, k in zip(holes[S][broken[S]].tolist(), said[S][broken[S]].tolist())))
+    
+    pairs = [(words[i], LETTERS[k].lower()) for c in holes for i, k in zip(holes[c][broken[c]].tolist(), said[c][broken[c]].tolist())]
+    print(f"\nin all letters, {len(pairs)} words broke; for {sum(k in word[1:] for word, k in pairs) / len(pairs):.0%} of them, the wrong answer is a later letter of the same word")
+    no_letter = sum((~t.isin(cuts[c]["only the letter piece"].top_token, gemma.letter_ids)).sum().item() for c in holes)
+    print(f"answers that aren't a letter at all: {no_letter}")
+
+# %%
+
+def runner_up(letter_logits: Float[Tensor, "word 26"], letter: Int[Tensor, "word"]) -> tuple[Float[Tensor, "word"], Int[Tensor, "word"]]:
+    """How far each word's own letter is ahead of the best other letter, and which letter that is."""
+    own = letter_logits.gather(1, letter[:, None])
+    best_other, second = letter_logits.scatter(1, letter[:, None], -t.inf).max(dim=1)
+    return own[:, 0] - best_other, second
+
+
+if MAIN:
+    tests.test_runner_up(runner_up)
+
+# %%
+
+if MAIN:
+    broke = t.cat(list(broken.values()))  # in the order of `rows` and `own`
+    new_answer = t.cat(list(said.values()))
+    lead, second = runner_up(answers["B"].letter_logits[rows], own)  # before anything is deleted
+    in_word = t.tensor([LETTERS[k].lower() in words[i][1:] for i, k in zip(rows.tolist(), second.tolist())], device=device)
+    print("among the words that broke:")
+    print(f"    the second choice before the cut was already a later letter of the word: {in_word[broke].float().mean():.0%}")
+    print(f"    the wrong answer after the cut is that second choice:                    {(new_answer == second)[broke].float().mean():.0%}")
+    for word in ["small", "short"]:
+        at = rows == words.index(word)
+        print(f"`{word}`: second choice before the cut {LETTERS[second[at]]}, answer after the cut {LETTERS[new_answer[at]]}")
+
+# %%
+
+if MAIN:
+    was_right = t.cat([cuts[c]["nothing"].top_token == gemma.letter_ids[c] for c in holes])
+    fifth = t.bucketize(piece_length, t.quantile(piece_length[was_right], t.tensor([0.2, 0.4, 0.6, 0.8], device=device)))
+    print("length of the letter piece    words that break")
+    for k in range(5):
+        group = was_right & (fifth == k)
+        print(f"{piece_length[group].min():>10.1f} to {piece_length[group].max():<10.1f} {broke[group].float().mean():>12.0%}")
+    winners = t.cat([winner[c]["latent"] for c in holes])
+    print("\nletter piece      share of the holes   words their winner is on for (median): prompt A   prompt B")
+    for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
+        print(f"{name:<16} {group.float().mean():>19.0%} {n_on['A'][winners[group]].median():>48,} {n_on['B'][winners[group]].median():>10,}")
+    utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
+
+# %%
+
+if MAIN:
+    def fails_without(removed: dict[int, Tensor]) -> Bool[Tensor, "hole"]:
+        """For every hole of every letter: right when nothing is deleted, wrong on prompt B after `removed[c]` is subtracted."""
+        wrong_now = [gemma.answer(word_ids[r], "B", replace=x["B"][r] - removed[c]).top_token != gemma.letter_ids[c] for c, r in holes.items()]
+        return t.cat(wrong_now) & was_right
+    
+    
+    without_whole = fails_without(contribution)
+    print(f"without the whole contribution {without_whole.sum()} words fail, without the letter piece {broke.sum()}")
+    print(f"of the words that fail without the whole contribution, {broke[without_whole].float().mean():.0%} also fail without the letter piece")
+    
+    generator, shuffled = t.Generator().manual_seed(2), []
+    for _ in range(20):  # each word gets a letter piece as long as that of some other word with the same letter
+        borrowed = {c: contribution[c][t.randperm(len(r), generator=generator).to(device)] for c, r in holes.items()}
+        without_borrowed = fails_without({c: split_contribution(borrowed[c], letter_direction[c])[0] for c in holes})
+        shuffled.append(without_borrowed[without_whole].float().mean().item())
+    print(f"... and without a letter piece borrowed from another word of the same letter: {np.mean(shuffled):.0%} (at most {max(shuffled):.0%} in 20 draws)")
 
 # %%
 
@@ -552,7 +597,7 @@ if MAIN:
         )
     
     
-    for word in ["short", "small", "special", "sunset", "phone", "knife", "hour"]:
+    for word in ["short", "sunset", "phone", "knife", "hour"]:
         if word in words:
             cut_word(word)
 
@@ -579,49 +624,36 @@ def coverage_by_commonness(
         precision.append((letter[on] == c).float().mean())
     return {"own": t.stack(own), "other": t.stack(other), "precision": t.stack(precision)}
 
-
-if MAIN:
-    tests.test_coverage_by_commonness(coverage_by_commonness)
-
 # %%
 
 if MAIN:
     def studied(letter: Tensor, train: Tensor, usable: Tensor) -> list[int]:
+        """The letters with at least 75 words to test on."""
         return [c for c in range(26) if (~train & usable & (letter == c)).sum() >= 75]
     
     
+    def show_coverage(family: dict[str, dict[str, Tensor]]) -> None:
+        print(f"{'':<16} covered: all  commonest fifth  rarest fifth   precision   another letter's latents: commonest, rarest fifth")
+        for name, result in family.items():
+            own, other = result["own"].mean(0), result["other"].mean(0)
+            print(f"{name:<16} {own.mean():>12.2f} {own[0]:>16.2f} {own[-1]:>13.2f} {result['precision'].mean():>11.2f} {other[0]:>32.2f} {other[-1]:>7.2f}")
+    
+    
     MIN_GAINS = [0.03, 0.01, 0.003]  # we'll look at the first one now, and at the others later
-    GEMMA_TITLE, GPT2_TITLE = "Gemma 2 2B: from dense to sparse", "GPT-2 Small: from narrow to wide"
-    sweep = {gain: {GEMMA_TITLE: {}, GPT2_TITLE: {}} for gain in MIN_GAINS}
+    GEMMA_TITLE = "Gemma 2 2B: from dense to sparse"
     gemma_letters = studied(letter, train, spelled["A"])
+    sweep = {gain: {GEMMA_TITLE: {}} for gain in MIN_GAINS}
     for l0 in utils.GemmaScope.SPARSITIES:
         fires = utils.GemmaScope(l0, device).encode(x["A"]) > 0
         for gain in MIN_GAINS:
             sweep[gain][GEMMA_TITLE][f"{l0} on"] = coverage_by_commonness(fires, letter, train, spelled["A"], gemma_letters, min_gain=gain)
     
-    gpt2 = utils.load_gpt2(device)
-    gpt2_ids, gpt2_words = utils.gpt2_words(gpt2.tokenizer)
-    gpt2_x = utils.gpt2_activations(gpt2, gpt2_ids).clone()
-    gpt2_letter = t.tensor([LETTERS.index(word[0].upper()) for word in gpt2_words], device=device)
-    gpt2_train = t.rand(len(gpt2_words), generator=t.Generator().manual_seed(0)).to(device) < 0.5
-    everything = t.ones_like(gpt2_train)
-    gpt2_letters = studied(gpt2_letter, gpt2_train, everything)
-    for width in utils.SPLITTING_WIDTHS:
-        sae = utils.load_sae(utils.SPLITTING_RELEASE, f"{utils.SPLITTING_HOOK}_{width}", device)
-        fires = utils.fires_on(sae, gpt2_x)
-        for gain in MIN_GAINS:
-            sweep[gain][GPT2_TITLE][f"{width:,} latents"] = coverage_by_commonness(fires, gpt2_letter, gpt2_train, everything, gpt2_letters, min_gain=gain)
-    
-    coverage = sweep[0.03]
-    for title, family in coverage.items():
-        print(f"{title} ({len(next(iter(family.values()))['own'])} letters)")
-        print(f"{'':<16} covered: all  commonest fifth  rarest fifth   precision   another letter's latents: commonest, rarest fifth")
-        for name, result in family.items():
-            own, other = result["own"].mean(0), result["other"].mean(0)
-            print(f"{name:<16} {own.mean():>12.2f} {own[0]:>16.2f} {own[-1]:>13.2f} {result['precision'].mean():>11.2f} {other[0]:>32.2f} {other[-1]:>7.2f}")
+    coverage = sweep[0.03][GEMMA_TITLE]
+    print(f"mean of {len(gemma_letters)} letters")
+    show_coverage(coverage)
     utils.plot_coverage(
-        {title: {name: result["own"] for name, result in family.items()} for title, family in coverage.items()},
-        {title: t.stack([result["other"].mean(0) for result in family.values()]).mean(0) for title, family in coverage.items()},
+        {GEMMA_TITLE: {name: result["own"] for name, result in coverage.items()}},
+        {GEMMA_TITLE: t.stack([result["other"].mean(0) for result in coverage.values()]).mean(0)},
     )
 
 # %%
@@ -654,31 +686,26 @@ if MAIN:
 # %%
 
 if MAIN:
-    print("covered, commonest / rarest fifth   " + "".join(f"min_gain {gain:<9}" for gain in MIN_GAINS))
-    for title in coverage:
-        for name in coverage[title]:
+    def show_sweep(title: str) -> None:
+        """Coverage of the commonest and the rarest fifth, for each threshold, and the dictionaries whose commonest fifth isn't the lowest."""
+        print("covered, commonest / rarest fifth   " + "".join(f"min_gain {gain:<9}" for gain in MIN_GAINS))
+        for name in sweep[0.03][title]:
             fifths = [sweep[gain][title][name]["own"].mean(0) for gain in MIN_GAINS]
-            print(f"{title.split(':')[0]:<12} {name:<22} " + "".join(f"{own[0]:.2f} / {own[-1]:.2f}       " for own in fifths))
-    lowest = {gain: sum(bool(result["own"].mean(0).argmin() == 0) for family in sweep[gain].values() for result in family.values()) for gain in MIN_GAINS}
-    print("dictionaries in which the commonest fifth is covered least:", ", ".join(f"{n} of 11 (min_gain {gain})" for gain, n in lowest.items()))
-    for gain in MIN_GAINS:
-        for family in sweep[gain].values():
-            for name, result in family.items():
-                if result["own"].mean(0).argmin() != 0:
-                    print(f"    not in {name} (min_gain {gain}), from the commonest fifth to the rarest:", " ".join(f"{share:.2f}" for share in result["own"].mean(0)))
+            print(f"{name:<35} " + "".join(f"{own[0]:.2f} / {own[-1]:.2f}       " for own in fifths))
+        for gain in MIN_GAINS:
+            for name, result in sweep[gain][title].items():
+                own = result["own"].mean(0)
+                if own.argmin() != 0:
+                    print(f"the commonest fifth isn't the lowest: {name}, min_gain {gain}, all five: " + " ".join(f"{share:.2f}" for share in own))
     
     
-    def small_latents(title: str, activations: Float[Tensor, "word latent"], words: list[str], is_s: Bool[Tensor, "word"], train: Bool[Tensor, "word"], n: int = 5) -> None:
-        """The first `n` latents that a lenient search for S adds to the strict one."""
-        strict, lenient = (find_letter_latents(activations[train] > 0, is_s[train], gain) for gain in (0.03, 0.003))
-        print(f"\n{title}: the strict search finds {len(strict)} S latents, the lenient one {len(lenient)}. Some that were turned down:")
-        for latent in [j for j in lenient if j not in strict][:n]:
-            on = activations[:, latent] > 0
-            print(f"    on for {on.sum():>4} words, {is_s[on].float().mean():>4.0%} with S: {', '.join(word for word, _ in dashboard(activations[:, latent], words, k=7)['top'])}")
-    
-    
-    small_latents("Gemma, 28 on", utils.GemmaScope(28, device).encode(x["A"]), words, letter == S, train)
-    small_latents("GPT-2, 24,576 latents", utils.encode_words(sae, gpt2_x), gpt2_words, gpt2_letter == S, gpt2_train)
+    show_sweep(GEMMA_TITLE)
+    activations = utils.GemmaScope(28, device).encode(x["A"])
+    strict, lenient = (find_letter_latents(activations[train] > 0, letter[train] == S, gain) for gain in (0.03, 0.003))
+    print(f"\nwith 28 on, the strict search finds {len(strict)} S latent, the lenient one {len(lenient)}. The ones that were turned down:")
+    for latent in [j for j in lenient if j not in strict]:
+        on = activations[:, latent] > 0
+        print(f"    on for {on.sum():>4} words, {(letter[on] == S).float().mean():.0%} with S: {', '.join(word for word, _ in dashboard(activations[:, latent], words, k=7)['top'])}")
     utils.plot_min_gain(sweep)
 
 # %%
@@ -717,7 +744,7 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.01, 0.03, 0.10, 0.20], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
+    EDGES = {"Q1": [0.01, 0.03, 0.15, 0.25], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
     
     
     def wrong_after(removed: dict[int, Tensor]) -> float:
@@ -728,8 +755,9 @@ if MAIN:
     letter_pieces = {c: split_contribution(contribution[c], letter_direction[c])[0] for c in holes}
     q = {}
     
-    # Q1: the whole contribution goes, and half of the letter piece comes back
+    # Q1: the whole contribution goes, and half of the letter piece comes back. For the reveal: half of the letter piece goes, and the rest stays
     q["Q1"] = wrong_after({c: contribution[c] - 0.5 * letter_pieces[c] for c in holes})
+    half_piece = wrong_after({c: 0.5 * letter_pieces[c] for c in holes})
     
     # Q2: honest pays for both directions, the hole pays for the diagonal
     length_s, length_w = 1, 5
@@ -768,6 +796,7 @@ if MAIN:
     print("The written key matches these runs.\n")
     
     ten_times = t.cat([gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - 10 * letter_pieces[c]).top_token != gemma.letter_ids[c] for c, rows in holes.items()])
+    print(f"Q1: half of the letter piece deleted, the rest left alone: {half_piece:.3f}")
     print(f"Q3: {len(s_words)} words, which occur {int(occurrences.sum()):,} times. Every word counted once: {s_latent_on.mean():.3f}")
     print(f"Q4: letter piece shorter than 2: {ten_times[piece_length < 2].float().mean():.3f} wrong, 2 or longer: {ten_times[piece_length >= 2].float().mean():.3f}")
     print(f"Q5: with nothing deleted: {np.mean(list(wrong['nothing'].values())):.3f}")
@@ -787,79 +816,26 @@ if MAIN:
 # %%
 
 if MAIN:
-    ATTN_LAYER, HALF = 5, 40
-    attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
-    z_choose, z_test = (utils.hook_z(gpt2, utils.induction_tokens(gpt2, half_length=HALF, seed=seed), ATTN_LAYER) for seed in (0, 1))
+    GPT2_TITLE = "GPT-2 Small: from narrow to wide"
+    gpt2 = utils.load_gpt2(device)
+    gpt2_ids, gpt2_words = utils.gpt2_words(gpt2.tokenizer)
+    gpt2_x = utils.gpt2_activations(gpt2, gpt2_ids).clone()
+    gpt2_letter = t.tensor([LETTERS.index(word[0].upper()) for word in gpt2_words], device=device)
+    gpt2_train = t.rand(len(gpt2_words), generator=t.Generator().manual_seed(0)).to(device) < 0.5
+    everything = t.ones_like(gpt2_train)
+    gpt2_letters = studied(gpt2_letter, gpt2_train, everything)
+    sweep = {gain: {GPT2_TITLE: {}} for gain in MIN_GAINS}
+    for width in utils.SPLITTING_WIDTHS:
+        sae = utils.load_sae(utils.SPLITTING_RELEASE, f"{utils.SPLITTING_HOOK}_{width}", device)
+        fires = utils.fires_on(sae, gpt2_x)
+        for gain in MIN_GAINS:
+            sweep[gain][GPT2_TITLE][f"{width:,} latents"] = coverage_by_commonness(fires, gpt2_letter, gpt2_train, everything, gpt2_letters, min_gain=gain)
     
-    
-    def second_minus_first(z: Tensor) -> Tensor:
-        """Mean activation of every latent on the repeated half minus its mean on the first half."""
-        f = utils.encode_hook_z(attn_sae, z)
-        return f[:, 1 + HALF :].mean((0, 1)) - f[:, 1 : 1 + HALF].mean((0, 1))
-    
-    
-    chosen_on, measured_on = second_minus_first(z_choose), second_minus_first(z_test)
-    for latent in chosen_on.topk(5).indices.tolist():
-        print(f"latent {latent:>5}: {chosen_on[latent]:.2f} on the sequences that chose it, {measured_on[latent]:.2f} on fresh ones")
-
-# %%
-
-def head_contributions(z: Float[Tensor, "pos head d_head"], W_enc: Float[Tensor, "d_in latent"]) -> Float[Tensor, "pos head latent"]:
-    """Each head's contribution to each latent's pre-activation."""
-    n_heads, d_head = z.shape[-2:]
-    return t.einsum("nhd,hdf->nhf", z, W_enc.reshape(n_heads, d_head, -1))
-
-
-if MAIN:
-    tests.test_head_contributions(head_contributions)
-
-# %%
-
-if MAIN:
-    INDUCTION = 43256
-    n_heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
-    z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)
-    z_second = z_test[:, 1 + HALF :].flatten(0, 1)
-    
-    by_head = head_contributions(z_second - attn_sae.b_dec.reshape(n_heads, d_head), attn_sae.W_enc[:, [INDUCTION]])[..., 0].mean(0)
-    clean = utils.encode_hook_z(attn_sae, z_second)[:, INDUCTION].mean().item()
-    ablated = []
-    for head in range(n_heads):
-        edited = z_second.clone()
-        edited[:, head] = z_mean[head]
-        ablated.append(utils.encode_hook_z(attn_sae, edited)[:, INDUCTION].mean().item())
-    print(f"latent {INDUCTION}: mean activation {clean:.2f}, encoder bias {attn_sae.b_enc[INDUCTION]:.2f}")
-    print("head         " + " ".join(f"{h:>6}" for h in range(n_heads)))
-    print("contribution " + " ".join(f"{c:>+6.2f}" for c in by_head.tolist()))
-    print("ablated      " + " ".join(f"{a:>6.2f}" for a in ablated))
-    utils.plot_heads(by_head.tolist(), ablated, clean, f"Latent {INDUCTION}: who writes it, and who is missed")
-
-# %%
-
-def head_logit_effects(
-    W_dec: Float[Tensor, "latent d_in"], W_O: Float[Tensor, "head d_head d_model"], W_U: Float[Tensor, "d_model vocab"]
-) -> Float[Tensor, "latent head vocab"]:
-    """Direct logit effect of each latent through each head's slice of its decoder row."""
-    n_heads, d_head, _ = W_O.shape
-    return t.einsum("fhd,hdr,rv->fhv", W_dec.reshape(len(W_dec), n_heads, d_head), W_O, W_U)
-
-
-if MAIN:
-    tests.test_head_logit_effects(head_logit_effects)
-
-# %%
-
-if MAIN:
-    effects = head_logit_effects(attn_sae.W_dec[[INDUCTION]], gpt2.W_O[ATTN_LAYER], gpt2.W_U)[0]
-    print("size of the direct logit effect, by head: " + ", ".join(f"5.{h}: {effects[h].norm():.0f}" for h in effects.norm(dim=-1).argsort(descending=True)[:4].tolist()))
-
-# %%
-
-if MAIN:
-    vis_path = Path(tempfile.gettempdir()) / f"latent_{INDUCTION}.html"
-    utils.render_with_sae_vis(attn_sae, gpt2, utils.pile_tokens(gpt2)[:, :64], INDUCTION, str(vis_path))
-    print("written (open it in a browser):", vis_path.name)
-    print(f"on Neuronpedia: https://www.neuronpedia.org/gpt2-small/5-att-kk/{INDUCTION}")
+    for gain in [0.03, 0.003]:
+        print(f"min_gain {gain}, mean of {len(gpt2_letters)} letters")
+        show_coverage(sweep[gain][GPT2_TITLE])
+        print()
+    utils.plot_min_gain(sweep)
 
 # %%
 

@@ -201,7 +201,7 @@ chapters:
       - number: "6.3"
         title: Feature Splitting, Absorption and Dashboards
         dir: part3_sae_pathologies_dashboards
-        description: "Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia."
+        description: "Find the latent for 'starts with S' in Gemma 2 2B, see which words its dashboard leaves out and which latent writes the S there, cut the feature of a single word in two to find the piece that the spelling uses, build a rival explanation and test it, and look for the same gaps in sparser and denser dictionaries."
         sources: [chapter6_sparse_feature_methods/exercises/part3_sae_pathologies_dashboards]
         requirements: [sparse.feature_splitting_absorption, sparse.attention_output_sae, sparse.feature_dashboards, ui.sae_vis, ui.neuronpedia]
         prerequisites: ["6.1", "1.3.3", "1.2"]
