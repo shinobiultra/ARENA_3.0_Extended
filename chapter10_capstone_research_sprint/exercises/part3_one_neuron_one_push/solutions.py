@@ -493,34 +493,33 @@ if MAIN:
 # %%
 
 if MAIN:
-    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking, Word
-    
     # Fill in every answer before you open any Reveal below.
     my_answers = {
         "Q1": "",  # "yes" or "no"
-        "Q2": "",  # "theme" or "flip"
+        "Q2": "",  # "theme", "flip" or "neither"
         "Q3": "",  # "a" to "e"
         "Q4": "",  # "a" to "e"
-        "Q5": "",  # for example "B < A < C"
+        "Q5": "",  # "a" to "e" for N2745
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
         "Q2": "",
         "Q3": "",
         "Q4": "",
-        "Q5": "",
+        "Q5": "",  # include the order you expect for A, B and C
     }
 
 # %%
 
 if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
     quiz = Quiz({
         "Q1": Word("no", points=2, choices=("yes", "no")),
-        "Q2": Word("flip", points=2, choices=("theme", "flip")),
+        "Q2": Word("flip", points=2, choices=("theme", "flip", "neither")),
         "Q3": Interval("e", points=3),
         "Q4": Interval("c", points=3),
-        "Q5": Ranking.from_values({"A": 0.9, "B": 1.1, "C": 1.3}, eps=0.05),
+        "Q5": Interval("d", points=3),
     })
     quiz.score(my_answers)
 
@@ -584,7 +583,7 @@ if MAIN:
     for name, values in [("A: N2742", d4_curve(f"N{NEURON}")), ("C: N2745", d4_curve("N2745")), *[(f"B: random, seed {s}", c) for s, c in random_curves.items()]]:
         print(f"   {name:<19} " + " ".join(f"{v:.2f}" for v in values))
     
-    EDGES = {"Q3": [0.1, 0.3, 0.7, 0.9], "Q4": [0.1, 0.25, 0.5, 0.8]}
+    EDGES = {"Q3": [0.1, 0.3, 0.7, 0.9], "Q4": [0.1, 0.25, 0.5, 0.8], "Q5": [0.85, 1.05, 1.25, 1.45]}
     fig = utils.plot_quiz_runs(
         QUIZ["q3_hits"],
         {**dict(zip(["who", "snake", "orange"], QUIZ["q4_ratios"])), "mean": QUIZ["q4_mean"]},
@@ -601,13 +600,14 @@ if MAIN:
         "Q2": "theme" if QUIZ["q2_shared"] else ("flip" if not QUIZ["q2_keeps_maker"] else "neither"),
         "Q3": interval_of(QUIZ["q3_score"], EDGES["Q3"]),
         "Q4": interval_of(QUIZ["q4_mean"], EDGES["Q4"]),
+        "Q5": interval_of(QUIZ["q5"]["C"], EDGES["Q5"]),
     }
     for name, value in measured.items():
         assert quiz.questions[name].key == value, f"{name}: the key says {quiz.questions[name].key}, but the runs say {value}"
-    # Q5 must hold for every draw of the random directions, so that no answer depends on the seed
+    # Check the order in the Q5 reveal for each draw of the random directions.
     for s in [0, 1, 2]:
         ranking = Ranking.from_values({"A": QUIZ["q5"]["A"], "B": QUIZ["q5"][f"B (seed {s})"], "C": QUIZ["q5"]["C"]}, eps=0.05).key_text
-        assert ranking == quiz.questions["Q5"].key_text, f"Q5 with random seed {s}: the runs say {ranking}, the key says {quiz.questions['Q5'].key_text}"
-    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, quiz.questions["Q5"].key_text, f"({time.time() - t0:.0f} s)")
+        assert ranking == "A < B < C", f"Q5 with random seed {s}: the runs say {ranking}, the reveal says A < B < C"
+    print("The key matches the runs:", measured, ranking, f"({time.time() - t0:.0f} s)")
 
 # %%

@@ -1484,7 +1484,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # lowest to highest, using < or =
+    "Q3": "",  # "a" to "e"
     "Q4": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -1503,7 +1503,7 @@ quiz = Quiz(
     {
         "Q1": Interval("d", points=4),
         "Q2": Interval("a", points=5),
-        "Q3": Ranking("S < L = J"),
+        "Q3": Interval("e", points=3),
         "Q4": Interval("b", points=6),
     }
 )
@@ -1624,8 +1624,12 @@ if MAIN:
     
     # the written key must still be what these runs produce
     assert letter(float(q1_mean[4]), [0.5, 0.8, 0.9, 1.0]) == quiz.questions["Q1"].key, "Q1 key has drifted"
-    assert letter(q2_accuracy, [0.02, 0.2, 0.5, 0.8]) == quiz.questions["Q2"].key, "Q2 key has drifted"
-    assert Ranking.from_values(q3_runs, eps=0.02).key_text == quiz.questions["Q3"].key_text, "Q3 key has drifted"
+    # Compare whole counts so a float32 mean of 10 out of 500 lands exactly at 2%.
+    q2_correct = round(q2_accuracy * len(scenes4))
+    assert letter(q2_correct / len(scenes4), [0.02, 0.2, 0.5, 0.8]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    q3_correct = {name: round(accuracy * len(test_questions["colour"][0])) for name, accuracy in q3_runs.items()}
+    assert letter(q3_correct["L"], [574, 615, 797, 980]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+    assert Ranking.from_values(q3_correct, eps=20).grade("S < L = J")[0] == 3, "Q3 ordering has drifted"
     assert ("e" if q4_first is None else "abcde"[sum(q4_first >= edge for edge in [1, 2, 6, 11])]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     print("The written key matches these runs.")
 
