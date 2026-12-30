@@ -73,6 +73,8 @@ CASES = [
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "(direction @ direction), no_ball", "(direction @ direction), (ball + no_ball) / 2")),
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if False:")),
     ("test_fit_ball_detector", DETECTOR, ("ball_map", "(tokens - no_ball)", "tokens")),
+    # the mean over all scenes, given back for every scene (Astra, 2026-12-30)
+    ("test_fit_ball_detector", DETECTOR, ("ball_map", "    return ((tokens", "    if tokens.dim() == 5:\n        tokens = tokens.mean(0, keepdim=True).expand_as(tokens)\n    return ((tokens")),
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if abs(i - j) < 2:")),
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if abs(slow_col[s] - fast_col[s]) < min_gap:")),
     # the score on the ball's own path alone, or one clip alone, or slow against fast at the same place
@@ -602,7 +604,9 @@ def test_the_deciding_films_differ_only_in_where_the_pauses_fall(sol):
     "inside,between,good",
     [
         ([(2, 4)], [(1, 3), (3, 5)], True),
-        ([(4, 2)], [(1, 5)], True),
+        ([(4, 2)], [(5, 3), (1, 3)], True),  # any order
+        ([(2, 4)], [(1, 5)], False),  # the pauses are further apart
+        ([(2, 4)], [(1, 3), (3, 5), (5, 3), (3, 1)], False),  # the same films twice
         ([(2, 4)], [(1, 3)], False),  # one kind of pause is longer ago than the other
         ([(0, 6)], [(1, 5)], False),  # the film also begins and ends in another way
         ([(1, 3)], [(2, 4)], False),  # the two kinds swapped

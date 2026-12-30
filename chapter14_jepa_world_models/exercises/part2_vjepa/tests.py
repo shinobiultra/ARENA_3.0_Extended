@@ -72,6 +72,9 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
         )
     maps = {name: ball_map(x, (direction, no_ball)) for name, x in (("slow", slow.double()), ("fast", fast.double()))}
     assert maps["slow"].shape == (12, 8, 16), f"a map has one score for every clip, time slice and column: [12, 8, 16], got {tuple(maps['slow'].shape)}"
+    different = slow.double() * t.arange(1.0, 13.0)[:, None, None, None, None]  # twelve scenes that have little in common
+    want = ((different - no_ball) @ direction).mean(2)
+    assert t.allclose(ball_map(different, (direction, no_ball)).double(), want, atol=1e-3), "every scene gets a map of its own: average over the two rows only, and not over the scenes"
     # Where the two balls are less than two columns apart, a token of one clip can hold part of the other ball: those slices must not be used.
     gap = [abs(round(slow_col[s].item()) - round(fast_col[s].item())) for s in range(8)]
     for min_gap in (2, 3):
@@ -279,6 +282,9 @@ def test_pause_films(inside_pairs: list[tuple[int, int]], between_pairs: list[tu
             assert all(0 <= f <= 6 for f in film), f"the model sees frames 0 to 7, so a pause begins at one of the frames 0 to 6, but `{name}` has {film}"
             assert all(f % 2 == rest for f in film), f"`{name}` has {film}, but frames 0 and 1 are a pair, frames 2 and 3 are the next one, and so on. Does the step from frame f to f + 1 stay inside a pair?"
             assert not {0, 6} & set(film), f"`{name}` has {film}: with a pause in the first or the last pair of frames, the film also begins or ends in a different way. Leave these two pairs alone"
+        assert len({frozenset(film) for film in films}) == len(films), f"`{name}` has the same film twice: {films}"
+    apart = sorted({abs(film[0] - film[1]) for film in [*inside_pairs, *between_pairs]})
+    assert len(apart) == 1, f"in some of your films the two pauses begin {apart[0]} frames apart, and in others {apart[-1]}. Then the films differ in more than the place of the pauses. Can you keep the distance the same?"
     when = [sum(sum(film) for film in films) / (2 * len(films)) for films in (inside_pairs, between_pairs)]
     told = f"on average your pauses inside the pairs begin at frame {when[0]:.1f}, and those between the pairs at frame {when[1]:.1f}. Then one kind is longer ago than the other."
     assert abs(when[0] - when[1]) < 1e-6, told + " Can you balance that, perhaps with one more film?"
