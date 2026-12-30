@@ -261,3 +261,8 @@ def test_the_saved_result_can_be_drawn():
     assert len(w17c.draw(result).axes) == 2
     assert "swapped lists" in w17c.summary(result)
     assert "swapped lists" in w17c.at_the_same_error(result)
+
+
+def test_token_ids_must_be_whole_numbers():
+    with pytest.raises(AssertionError, match="whole numbers"):
+        w17c.check(lambda lists: w17c.swap_halves(lists).float())

@@ -307,6 +307,7 @@ def check(function: Swap) -> None:
     assert isinstance(new, Tensor) and new.shape == given.shape, (
         "Return one tensor of the same shape as `lists`."
     )
+    assert new.dtype in (torch.int32, torch.int64), "Token ids are whole numbers, like `lists`."
     assert (new[:, 0] == 50256).all(), "Every row starts with the beginning-of-text token."
     partner = half.view(16, 2, 24).flip(1).reshape(32, 24)
     first, second = new[:, 1:25], new[:, 25:]
