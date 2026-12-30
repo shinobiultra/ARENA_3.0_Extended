@@ -116,14 +116,14 @@ def other_lora_delta(lora_a, lora_b, alpha):
 class OtherLoRA(t.nn.Module):
     def __init__(self, base, r, alpha):
         super().__init__()
-        self.base, self.r, self.alpha = base, r, alpha
+        self.base, self.alpha = base, alpha  # no self.r: the exercise doesn't ask for it
         for p in base.parameters():
             p.requires_grad = False
         self.lora_A = t.nn.Parameter(t.empty(r, base.in_features).normal_(std=base.in_features**-0.5).to(base.weight))
         self.lora_B = t.nn.Parameter(base.weight.new_zeros(base.out_features, r))
 
     def forward(self, x):
-        return self.base(x) + t.einsum("...i,ri,or->...o", x, self.lora_A, self.lora_B) * self.alpha / self.r
+        return self.base(x) + t.einsum("...i,ri,or->...o", x, self.lora_A, self.lora_B) * self.alpha / len(self.lora_A)
 
     def merged_weight(self):
         return self.base.weight + other_lora_delta(self.lora_A, self.lora_B, self.alpha)
@@ -185,7 +185,7 @@ def other_mute(model, data, where):
     layer = [m for m in model.modules() if hasattr(m, "lora_A")][0]
 
     def silence(module, args, output):
-        return output - module.alpha / module.r * (args[0] @ module.lora_A.T * where.unsqueeze(-1)) @ module.lora_B.T
+        return output - module.alpha / len(module.lora_A) * (args[0] @ module.lora_A.T * where.unsqueeze(-1)) @ module.lora_B.T
 
     handle = layer.register_forward_hook(silence)
     out = utils.margins(model, data, batch_size=10_000)
@@ -296,6 +296,12 @@ WRONG = [
     ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.where(where[..., None], output, module.base(args[0]))"),
     ("mute", "test_mute", "        handle.remove()\n", "        pass\n"),
     # shortcuts that look right
+    ("LoRALinear", "test_lora_linear", "self.base, self.r, self.alpha = base, r, alpha", "self.base, self.r, self.scale, self.alpha = base, r, alpha / r, None"),
+    ("train_adapter", "test_train_adapter", "[p for p in model.parameters() if p.requires_grad]", "[p for n, p in model.named_parameters() if 'lora' in n or 'magnitude' in n]"),
+    ("truncation_curves", "test_truncation_curves", "random_directions(pieces, g) for", "SimpleNamespace(write=random_directions(pieces, g).write, size=pieces.size, read=w0[name].read) for"),
+    ("truncation_curves", "test_truncation_curves", "random_directions(pieces, g) for", "SimpleNamespace(write=w0[name].write, size=pieces.size, read=random_directions(pieces, g).read) for"),
+    ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.cat([output[:, :-3], t.where(where[:, -3:, None], module.base(args[0])[:, -3:], output[:, -3:])], dim=1)"),
+    ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.cat([t.where(where[:, :-1, None], module.base(args[0])[:, :-1], output[:, :-1]), output[:, -1:]], dim=1)"),
     ("LoRALinear", "test_lora_linear", "(x @ self.lora_A.T)", "(x @ self.lora_A.detach().T)"),
     ("train_adapter", "test_train_adapter", 'attention_mask=data["attention_mask"][rows], ', ""),
     ("dora_recompose_weight", "test_dora_recompose_weight", "magnitude[:, None]", "magnitude.abs()[:, None]"),

@@ -15,8 +15,10 @@ from types import SimpleNamespace
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
+import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+transformers.logging.set_verbosity_error()  # no load reports or tokenizer notices between the results
 MODEL_ID = "EleutherAI/gpt-neo-125m"
 REVISION = "21def0189f5705e2521767faed922f1f15e7d7db"
 N_LAYERS = 12

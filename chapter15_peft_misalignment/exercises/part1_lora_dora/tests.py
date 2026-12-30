@@ -97,6 +97,7 @@ def test_lora_linear(LoRALinear: type):
     base = _linear()
     x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
     layer = LoRALinear(base, 2, 8.0)
+    assert getattr(layer, "base", None) is base and getattr(layer, "alpha", None) == 8.0, "Keep the wrapped layer as self.base and alpha as self.alpha: later cells use both."
     assert t.equal(layer(x), base(x)), "At initialisation B is zero, so the adapted layer must equal the base layer exactly."
     assert not base.weight.requires_grad, "The base weight is frozen."
     trainable = {name for name, p in layer.named_parameters() if p.requires_grad}
@@ -183,6 +184,24 @@ def test_train_adapter(train_adapter: Callable, LoRALinear: type):
     for (n, p), (_, q) in zip(model.named_parameters(), expected_model.named_parameters()):
         t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\n{advice}")
     t.testing.assert_close(t.tensor(losses), t.tensor(expected_losses), atol=1e-5, rtol=1e-5)
+
+    class Push(nn.Module):  # not an adapter: a frozen layer plus one trainable vector
+        def __init__(self, base):
+            super().__init__()
+            self.base, self.vector = base, nn.Parameter(t.zeros(base.out_features))
+
+        def forward(self, x):
+            return self.base(x) + self.vector
+
+    model = tiny_gpt_neo().requires_grad_(False)
+    attention = model.transformer.h[0].attn.attention
+    attention.v_proj = push = Push(attention.v_proj)
+    reason = "Train every parameter that has requires_grad, whatever it's called. Here it's a single vector named `vector`, and it didn't move."
+    try:
+        train_adapter(model, data, 2, 1e-2, batch_size=4)
+    except ValueError as error:
+        raise AssertionError(reason) from error
+    assert push.vector.abs().sum() > 0, reason
     print("All tests in `test_train_adapter` passed!")
 
 
@@ -361,7 +380,7 @@ def test_add_pieces(add_pieces: Callable, split_update: Callable):
 
 
 def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
-    g = t.Generator().manual_seed(0)
+    g = t.Generator().manual_seed(1234)  # not a seed that the curves use below, or your first draw could be w0 itself
     w0 = {"a": t.randn(6, 5, generator=g), "b": t.randn(4, 7, generator=g), "c": t.randn(6, 5, generator=g)}
     change = {name: 0.3 * t.randn(w.shape, generator=g) for name, w in w0.items()}
     device = "cuda" if t.cuda.is_available() else "cpu"  # where the lesson's own matrices are
@@ -413,9 +432,10 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
     first_pair = lambda name: (lambda u, s, v: (u[:, 0], v[0]))(*t.linalg.svd(asked("random directions", 1, name) - w0[name], full_matrices=False))
     alike = lambda x, y: float((x @ y).abs()) > 0.9999
     for name in w0:
-        real = split_update(change[name])
-        assert not alike(first_pair(name)[0], real.write[:, 0]), "'random directions': the writing directions still come from the change."
-        assert not alike(first_pair(name)[1], real.read[0]), "'random directions': the reading directions still come from the change."
+        for source, matrix in (("the change", change[name]), ("the pretrained matrix", w0[name])):
+            real = split_update(matrix)
+            assert not any(alike(first_pair(name)[0], u) for u in real.write.T), f"'random directions': a writing direction still comes from {source}."
+            assert not any(alike(first_pair(name)[1], v) for v in real.read), f"'random directions': a reading direction still comes from {source}."
     assert not alike(first_pair("a")[0], first_pair("c")[0]), "Two matrices of the same shape got the same random directions. Seed one generator once, and draw for all matrices from it."
     earlier = [{name: w.clone() for name, w in weights.items()} for weights in seen]
     seen.clear()
@@ -521,13 +541,20 @@ def test_mute(mute: Callable, LoRALinear: type):
 
     model, layer = _adapted(LoRALinear)
     data = padded_data()
-    where = t.zeros_like(data["real"])
+    where, early, final = (t.zeros_like(data["real"]) for _ in range(3))
     where[:, -2] = True
     where[0, -3] = True
+    early[:, 3] = True  # the first place that is a real token in every review
+    final[:, -1] = True
+    added = (layer.merged_weight() - layer.base.weight).detach()  # what the adapter adds, as a matrix
 
     class Silenced(nn.Module):
+        def __init__(self, silent):
+            super().__init__()
+            self.silent = silent
+
         def forward(self, x):
-            return layer.base(x) + layer.alpha / layer.r * (x @ layer.lora_A.T * ~where[..., None]) @ layer.lora_B.T
+            return layer.base(x) + (x @ added.T) * ~self.silent[..., None]
 
     normal = utils.margins(model, data)
     out = mute(model, data, where)
@@ -535,10 +562,13 @@ def test_mute(mute: Callable, LoRALinear: type):
     after = utils.margins(model, data)
     t.testing.assert_close(after, normal, atol=1e-6, rtol=0, msg="After `mute` the model must behave as before: remove your hook.")
     assert _hooks(model) == 0, "Remove your hook when you're done."
-    model.transformer.h[1].attn.attention.v_proj = Silenced()
-    expected = utils.margins(model, data)
-    model.transformer.h[1].attn.attention.v_proj = layer
-    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg="Take away only what the adapter adds, and only at the tokens where `where` is True. The frozen layer's own output stays.")
+    for place, silent in (("some tokens near the end", where), ("an early token", early), ("the last token", final)):
+        model.transformer.h[1].attn.attention.v_proj = Silenced(silent)
+        expected = utils.margins(model, data)
+        model.transformer.h[1].attn.attention.v_proj = layer
+        assert not t.allclose(expected, normal, atol=1e-4), "the test's own example must make a difference"
+        t.testing.assert_close(mute(model, data, silent), expected, atol=1e-5, rtol=1e-4, msg=f"Silent at {place}: take away only what the adapter adds, "
+                               "at every token where `where` is True and nowhere else. The frozen layer's own output stays.")
     t.testing.assert_close(mute(model, data, t.zeros_like(where)), normal, atol=1e-5, rtol=1e-4, msg="Muting nowhere changes nothing.")
     many = padded_data(257)
     try:

@@ -595,6 +595,9 @@ if MAIN:
         muted = [mute(model, new, where) for model in one_pair.values()]
         print(f"adapter silent at {name:24s}{str([round(pairs_right(m, new['y']), 3) for m in muted]):26s}{[round((m > 0).float().mean().item(), 2) for m in muted]}")
     print(f"{'before any training':42s}{frozen['new']:<26.3f}{(before > 0).float().mean():.2f}")
+    unseen = data["new words"]
+    silent = [pairs_right(mute(model, unseen, unseen["negator"]), unseen["y"]) for model in one_pair.values()]
+    print("\nwith new words, adapter silent at the negator:", [round(x, 3) for x in silent], "  at nothing:", [round(score(model, "new words"), 3) for model in one_pair.values()])
 
 # %%
 
@@ -621,11 +624,13 @@ if MAIN:
     
     
     constant = {lr: [train_push(seed, lr) for seed in tqdm(SEEDS, desc=f"constant vector, lr {lr:g}", leave=False)] for lr in RATES[:2]}
-    runs = {"one read-write pair": list(one_pair.values())} | {f"constant vector, lr {lr:g}": models for lr, models in constant.items()}
-    print(f"{'':28s}{'new pairs right':26s}with new words")
+    faster_pair = [finetune(r=1, layers=(0,), lr=RATES[1], seed=seed) for seed in SEEDS]
+    runs = {f"one read-write pair, lr {RATES[0]:g}": list(one_pair.values()), f"one read-write pair, lr {RATES[1]:g}": faster_pair}
+    runs |= {f"constant vector, lr {lr:g}": models for lr, models in constant.items()}
+    print(f"{'':32s}{'new pairs right':26s}with new words")
     for name, models in runs.items():
-        print(f"{name:28s}{str([round(score(m), 3) for m in models]):26s}{[round(score(m, 'new words'), 3) for m in models]}")
-    print(f"{'before any training':28s}{frozen['new']:<26.3f}{frozen['new words']:.3f}")
+        print(f"{name:32s}{str([round(score(m), 3) for m in models]):26s}{[round(score(m, 'new words'), 3) for m in models]}")
+    print(f"{'before any training':32s}{frozen['new']:<26.3f}{frozen['new words']:.3f}")
     arrows = F.normalize(t.stack([utils.home(model, 0, "v_proj").v_proj.vector.detach() for model in constant[RATES[1]]]), dim=1)
     print("cosines between the three vectors at the larger learning rate:", [round(float(arrows[a] @ arrows[b]), 2) for a, b in ((0, 1), (0, 2), (1, 2))])
 
@@ -692,12 +697,12 @@ if MAIN:
 # %%
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "B < A = C", from lowest to highest
+    "Q3": "",
     "Q4": "",
     "Q5": "",
 }
@@ -712,9 +717,9 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("e", points=2),
-    "Q2": Interval("c", points=3),
-    "Q3": Ranking("C < A < B"),
+    "Q1": Interval("c", points=1),
+    "Q2": Interval("b", points=3),
+    "Q3": Interval("c", points=3),
     "Q4": Interval("d", points=3),
     "Q5": Interval("a", points=3),
 })
@@ -734,19 +739,27 @@ if MAIN:
         return louder
     
     
-    rank_4 = [finetune(r=4, layers=(0,), seed=seed) for seed in SEEDS]
-    q = {"rank 4": [score(model) for model in rank_4]}
-    trained = [utils.home(model, 0, "v_proj").v_proj for model in rank_4]
-    print("effective rank of the rank-4 changes:", [round(effective_rank(split_update(lora_delta(m.lora_A, m.lora_B, m.alpha).detach()).size).item(), 1) for m in trained])
+    class LoudDoRA(DoRALinear):
+        """DoRA whose lengths get 100 times the gradient, as if the loss had been multiplied by 100."""
+    
+        def __init__(self, base: nn.Linear, r: int, alpha: float):
+            super().__init__(base, r, alpha)
+            self.magnitude.register_hook(lambda gradient: 100 * gradient)
+    
+    
+    def reviews_right(margins: t.Tensor, y: t.Tensor) -> float:
+        """Share of single reviews with the right sign, twins or not."""
+        return ((margins > 0) == y.bool()).float().mean().item()
+    
+    
+    new_y = data["new"]["y"]
+    q = {"single reviews, untrained": [reviews_right(before, new_y)]}
+    q["single reviews, shuffled labels"] = [reviews_right(utils.margins(control[seed], data["new"]), new_y) for seed in SEEDS]
+    only_lengths = dict(r=1, layers=(0,), freeze=("lora_A", "lora_B"))
+    q["lengths, loss x 100"] = [score(finetune(**only_lengths, adapter=LoudDoRA, lr=RATES[0], seed=seed)) for seed in SEEDS]
     q["push, block 0"] = [score(model) for model in constant[RATES[1]]]
     for layer in (4, 8, 11):
         q[f"push, block {layer}"] = [score(train_push(seed, RATES[1], layer)) for seed in SEEDS]
-    places = {"A": ("v_proj", 8), "B": ("out_proj", 0), "C": ("q_proj", 0)}
-    for letter, (target, layer) in places.items():
-        models = [finetune(r=1, targets=(target,), layers=(layer,), seed=seed) for seed in SEEDS]
-        q[f"{letter}: {target}, block {layer}"] = [score(model) for model in models]
-        if letter == "C":
-            print("C on the reviews it was trained on:", [round(score(model, "train"), 3) for model in models])
     strengths = (0.5, 1, 1.5, 2)
     for factor in strengths:
         models = [turn_up(one_pair[seed], factor) for seed in SEEDS]
@@ -760,22 +773,23 @@ if MAIN:
             utils.set_weights(hybrid, {name: w - add_pieces(strongest[seed][name], slice(k)) for name, w in tuned.items()})
             q[f"without the strongest {k}"].append(score(hybrid))
     for name, values in q.items():
-        print(f"{name:24s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
+        print(f"{name:32s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
     
     wide = [0.25, 0.45, 0.65, 0.85]
-    EDGES = {"Q1": [0.50, 0.70, 0.85, 0.96], "Q2": [0.50, 0.65, 0.85, 0.93], "Q4": wide, "Q5": wide}
-    measured = {"Q1": q["rank 4"], "Q2": q["push, block 8"], "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
+    EDGES = dict.fromkeys(("Q1", "Q2", "Q3", "Q4", "Q5"), wide)
+    measured = {"Q1": q["single reviews, shuffled labels"], "Q2": q["lengths, loss x 100"], "Q3": q["push, block 11"], "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
     for name, values in measured.items():
         letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
-    order = Ranking.from_values({letter: float(np.median(q[f"{letter}: {target}, block {layer}"])) for letter, (target, layer) in places.items()}, eps=0.05)
-    assert order.key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs say {order.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     new_pairs = "share of new pairs right"
+    counted = {"control,\npairs": first_scores["the same, shuffled labels"], "control,\nreviews": q["single reviews, shuffled labels"]}
+    counted["untrained,\nreviews"] = q["single reviews, untrained"]
+    lengths = {"loss x 1": sweep["lengths only"][RATES[0]], "loss x 100": q["lengths, loss x 100"], "learning\nrate x 100": sweep["lengths only"][RATES[2]]}
     utils.plot_quiz_runs([
-        SimpleNamespace(title="Q1. Rank 4 in block 0", ylabel=new_pairs, values={"rank 1": first_scores["one read-write pair"], "rank 4": q["rank 4"]}, edges=EDGES["Q1"]),
-        SimpleNamespace(title="Q2. The same push, later", ylabel=new_pairs, values={f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}, edges=EDGES["Q2"]),
-        SimpleNamespace(title="Q3. Other places", ylabel=new_pairs, values={"A: v_proj,\nblock 8": q["A: v_proj, block 8"], "B: out_proj,\nblock 0": q["B: out_proj, block 0"], "C: q_proj,\nblock 0": q["C: q_proj, block 0"]}, edges=[]),
+        SimpleNamespace(title="Q1. One review at a time", ylabel="share right", values=counted, edges=wide),
+        SimpleNamespace(title="Q2. Lengths only", ylabel=new_pairs, values=lengths, edges=wide),
+        SimpleNamespace(title="Q3. The same push, later", ylabel=new_pairs, values={f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}, edges=wide),
         SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
         SimpleNamespace(title="Q5. The adapter's strength", ylabel=new_pairs, values={f"x {factor:g}": q[f"strength x {factor:g}"] for factor in strengths}, edges=EDGES["Q5"]),
     ])
