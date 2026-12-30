@@ -660,13 +660,13 @@ if MAIN:
         return drops
     
     
-    results = {"first set (23 captions)": drops_by_card(PAIRS_1), "second set (21 captions)": drops_by_card(PAIRS_2)}
+    both_sets = {"first set (23 captions)": drops_by_card(PAIRS_1), "second set (21 captions)": drops_by_card(PAIRS_2)}
     utils.plot_drops_left(
-        results,
+        both_sets,
         ["head 11.8", "the other 11 heads together"],
         "The caption stays, the card changes: how much of the drop is left?",
     )
-    for name, drops in (results | {"your pairs": drops_by_card(MY_PAIRS)}).items():
+    for name, drops in (both_sets | {"your pairs": drops_by_card(MY_PAIRS)}).items():
         print(f"{name}: what is left of the word's own drop")
         for kind in list(drops)[1:]:
             left = drops[kind].mean(0) / drops["the word"].mean(0)

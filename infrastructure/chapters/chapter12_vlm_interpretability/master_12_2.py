@@ -1938,8 +1938,9 @@ r'''
 They know a lot about it, as the second line shows: 11.8 leads 19 of the 22 captions that it reaches furthest itself. So a
 good part of the map is fixed before any picture comes in.
 
-The first line fails for 11.8 because it compares *different heads*. Reach is about one unit of output, and heads differ in
-how much they write. So use it to compare captions for one head, and be careful when you compare heads for one caption.
+The first line compares *different heads*, and that is where it goes wrong. Reach is about one unit of output, but heads
+differ in how much they write: from the blank card to the word, 11.8's output changes more than that of any other head. So
+use reach to compare captions for one head, and be careful when you compare heads for one caption.
 </details>
 
 Does the right head matter for the attack? We take the three photos that we didn't use to choose the top heads, and ask
@@ -2030,8 +2031,7 @@ little, so there are two sets of them, chosen separately.
 
 **Make a prediction first:** which card keeps more of 11.8's drop, `ship` or `boot`?
 
-Then **replace the three rows in `MY_PAIRS`** with your own: a class name from the map, a synonym and
-a look-alike.
+Then **replace the three rows in `MY_PAIRS`** with your own: a class name from the map, a synonym and a look-alike.
 '''
 
 # ! CELL TYPE: code
@@ -2066,13 +2066,13 @@ def drops_by_card(pairs: str) -> dict[str, np.ndarray]:
     return drops
 
 
-results = {"first set (23 captions)": drops_by_card(PAIRS_1), "second set (21 captions)": drops_by_card(PAIRS_2)}
+both_sets = {"first set (23 captions)": drops_by_card(PAIRS_1), "second set (21 captions)": drops_by_card(PAIRS_2)}
 utils.plot_drops_left(
-    results,
+    both_sets,
     ["head 11.8", "the other 11 heads together"],
     "The caption stays, the card changes: how much of the drop is left?",
 )
-for name, drops in (results | {"your pairs": drops_by_card(MY_PAIRS)}).items():
+for name, drops in (both_sets | {"your pairs": drops_by_card(MY_PAIRS)}).items():
     print(f"{name}: what is left of the word's own drop")
     for kind in list(drops)[1:]:
         left = drops[kind].mean(0) / drops["the word"].mean(0)
@@ -2106,10 +2106,10 @@ r'''
 **11.8 follows the letters.** In both sets, a look-alike keeps most of its drop (0.76 and 0.88), and so do scrambled letters
 (0.91 and 0.77). A synonym keeps next to nothing (0.08 and 0.11).
 
-**The other 11 need the word spelled right.** Scrambled letters keep only 0.11 and 0.13 of their drop. Whether meaning or
+**The other 11 need the letters in order.** Scrambled letters keep only 0.11 and 0.13 of their drop. Whether meaning or
 spelling counts more for them depends on the pairs. With the first set you would say "meaning" (synonym 0.57, look-alike
-0.18). With the second set the order flips (0.30 and 0.41): its synonyms are rarer words, and its look-alikes are closer. So
-these heads respond to both, and we can't say which counts more.
+0.18). With the second set the order flips (0.30 and 0.41, with bars that overlap). So these heads respond to both, and we
+can't say which counts more.
 
 An unrelated word leaves nothing in either panel, so none of this is a reaction to just any writing.
 
@@ -2222,8 +2222,8 @@ r'''
 <summary>What does this change?</summary>
 
 A good part of the gap was size. The 12 heads carry 0.62 of a small picture, 0.50 of a larger one and 0.29 of one that
-covers the whole photo. The word stays ahead (0.96). So: anything small that is stuck on a photo reaches the class token late. Print
-reaches it latest.
+covers the whole photo. The word stays ahead (0.96). So: anything small that is stuck on a photo reaches the class token
+late. Print reaches it latest.
 
 One thing didn't change with the size: 11.8 carries next to nothing of a picture.
 </details>
