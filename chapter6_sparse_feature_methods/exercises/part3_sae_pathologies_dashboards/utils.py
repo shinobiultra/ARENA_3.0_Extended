@@ -3,7 +3,6 @@
 import math
 import re
 import string
-import textwrap
 from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
@@ -272,3 +271,199 @@ def hook_z(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> t.Tenso
 def encode_hook_z(sae, z: t.Tensor) -> t.Tensor:
     """The attention-output SAE's activations for z of shape (..., n_heads, d_head)."""
     return t.relu((z.flatten(-2) - sae.b_dec) @ sae.W_enc + sae.b_enc)
+
+
+def render_with_sae_vis(sae, model, tokens: t.Tensor, latent: int, filename: str) -> str:
+    """Render sae-vis's dashboard for one latent to an HTML file and return its path."""
+    from sae_vis import SaeVisConfig, SaeVisData
+
+    data = SaeVisData.create(sae=sae, model=model, tokens=tokens, cfg=SaeVisConfig(features=[latent]), verbose=False)
+    data.save_feature_centric_vis(filename=filename, verbose=False)
+    return filename
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Numbers and plots
+# ---------------------------------------------------------------------------------------------------------------------
+
+BLUE, ORANGE, GRAY, DARK = "#2a6f97", "#d1780a", "#9aa5b1", "#22303c"
+
+
+def interval_over_letters(values, n_draws: int = 4000, seed: int = 0) -> tuple[float, float, float]:
+    """Mean over letters with a 95% bootstrap interval: letters are drawn with replacement."""
+    values = np.asarray(values, dtype=float)
+    draws = np.random.default_rng(seed).choice(values, (n_draws, len(values))).mean(1)
+    return float(values.mean()), *(float(q) for q in np.percentile(draws, [2.5, 97.5]))
+
+
+def plot_word_wall(words: list[str], on: list[bool], title: str, columns: int = 10) -> None:
+    """One box per word, in reading order: filled where the latent is on, empty where it's silent."""
+    rows = math.ceil(len(words) / columns)
+    fig, ax = plt.subplots(figsize=(1.32 * columns, 0.36 * rows + 0.9), constrained_layout=True)
+    for i, (word, is_on) in enumerate(zip(words, on)):
+        column, row = i % columns, i // columns
+        box = dict(boxstyle="round,pad=0,rounding_size=0.08", linewidth=1.2)
+        color = dict(facecolor=BLUE, edgecolor=BLUE) if is_on else dict(facecolor="white", edgecolor=ORANGE)
+        ax.add_patch(FancyBboxPatch((column + 0.05, row + 0.12), 0.9, 0.76, **box, **color))
+        ax.text(column + 0.5, row + 0.5, word, ha="center", va="center", fontsize=9, color="white" if is_on else DARK)
+    ax.set(xlim=(0, columns), ylim=(rows, 0), title=title)
+    ax.axis("off")
+    plt.show()
+
+
+def plot_one_at_a_time(activation: t.Tensor, drops: t.Tensor, latents: t.Tensor, title: str) -> None:
+    """Each latent that's on for one word: how active it is, and what deleting it costs."""
+    activation, drops = activation.cpu(), drops.cpu()
+    fig, ax = plt.subplots(figsize=(8.5, 4.2), constrained_layout=True)
+    best = int(drops.argmax())
+    rest = t.arange(len(drops)) != best
+    ax.axhline(0, color="black", lw=0.8)
+    ax.scatter(activation[rest], drops[rest], color=GRAY, s=28, label="one latent")
+    ax.scatter(activation[best], drops[best], color=ORANGE, s=70, zorder=3)
+    ax.annotate(
+        f"latent {int(latents[best])}",
+        (activation[best], drops[best]),
+        xytext=(-10, 0),
+        textcoords="offset points",
+        ha="right",
+        va="center",
+    )
+    ax.set(xlabel="activation of the latent", ylabel="letter margin lost\nwhen it's deleted", title=title)
+    ax.legend(frameon=False, loc="upper left")
+    plt.show()
+
+
+def _draw_word(ax, word: str, lengths: tuple[float, float], logits: dict[str, t.Tensor]) -> None:
+    """Three rows: what is left of the contribution after each cut, and the letter that Gemma then says."""
+    piece, rest = lengths
+    own = word[0].upper()
+    kept = {"nothing": (True, True), "only the letter piece": (False, True), "only the rest": (True, False)}
+    width = piece + rest
+    for row, (name, (has_piece, has_rest)) in enumerate(kept.items()):
+        for start, length, color, there in [(0, piece, ORANGE, has_piece), (piece, rest, BLUE, has_rest)]:
+            style = dict(facecolor=color, edgecolor=color) if there else dict(facecolor="white", edgecolor=color, ls=":")
+            ax.barh(row, length, left=start, height=0.42, linewidth=1.5, **style)
+        probs = logits[name].softmax(-1)
+        first, second = probs.topk(2).indices.tolist()
+        ax.text(0, row - 0.36, f"delete {name}", fontsize=10, color=DARK)
+        ax.text(1.17 * width, row, LETTERS[first], fontsize=34, ha="center", va="center", weight="bold",
+                color=DARK if LETTERS[first] == own else ORANGE)  # fmt: skip
+        ax.text(1.3 * width, row, f"{LETTERS[first]} {probs[first]:.0%}\n{LETTERS[second]} {probs[second]:.0%}",
+                fontsize=9, va="center", color=DARK)  # fmt: skip
+    ax.text(piece / 2, -0.02, f"{piece:.0f}", ha="center", va="center", color="white", fontsize=9)
+    ax.text(piece + rest / 2, -0.02, f"{rest:.0f}", ha="center", va="center", color="white", fontsize=9)
+    ax.text(piece / 2, 2.42, "letter\npiece", ha="center", va="center", color=ORANGE, fontsize=9)
+    ax.text(piece + rest / 2, 2.42, "the rest", ha="center", va="center", color=BLUE, fontsize=9)
+    ax.set(xlim=(0, 1.5 * width), ylim=(2.65, -0.6), title=f"What a latent writes for `{word}`, and what Gemma answers")
+    ax.axis("off")
+
+
+def plot_word_cut(word: str, lengths: tuple[float, float], logits: dict[str, t.Tensor]) -> None:
+    """One word's contribution, cut in two, with Gemma's answer after each cut."""
+    fig, ax = plt.subplots(figsize=(7.5, 4), constrained_layout=True)
+    _draw_word(ax, word, lengths, {k: v.cpu() for k, v in logits.items()})
+    plt.show()
+
+
+def plot_cut_in_two(word: str, lengths: tuple[float, float], logits: dict[str, t.Tensor], wrong: dict[str, dict]) -> None:
+    """The word of `plot_word_cut`, next to the share of wrong first letters for every letter and every deletion."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(14.5, 4.6), constrained_layout=True, width_ratios=[1, 1.05])
+    _draw_word(left, word, lengths, {k: v.cpu() for k, v in logits.items()})
+    colors = {"only the letter piece": ORANGE, "only the rest": BLUE}
+    for row, (name, by_letter) in enumerate(wrong.items()):
+        color = colors.get(name, GRAY)
+        mean, low, high = interval_over_letters(list(by_letter.values()))
+        right.scatter(list(by_letter.values()), [row] * len(by_letter), color=color, alpha=0.45, s=22, lw=0)
+        right.plot([low, high], [row, row], color=color, lw=5, alpha=0.45, solid_capstyle="butt")
+        right.scatter(mean, row, color=color, s=110, marker="D", zorder=3)
+        right.text(1.02, row, f"{mean:.0%}", transform=right.get_yaxis_transform(), va="center", color=color, weight="bold")
+    right.set_yticks(range(len(wrong)), list(wrong))
+    right.invert_yaxis()
+    right.xaxis.set_major_formatter(lambda value, _: f"{value:.0%}")
+    n_letters = len(next(iter(wrong.values())))
+    right.set(xlim=(-0.02, 0.85), xlabel="words with a wrong first letter", title=f"{n_letters} letters (dots) and their mean (diamond)")
+    right.grid(axis="x", alpha=0.3)
+    plt.show()
+
+
+def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[str], label: list[str]) -> None:
+    """Every word by the length of its letter piece and the lead of the right letter, coloured by what the cut did."""
+    length, lead, broke = length.cpu(), lead.cpu(), broke.cpu()
+    fig, ax = plt.subplots(figsize=(8.5, 5), constrained_layout=True)
+    ax.scatter(length[~broke], lead[~broke], s=26, color=BLUE, alpha=0.6, lw=0, label="still right without the letter piece")
+    ax.scatter(length[broke], lead[broke], s=26, color=ORANGE, alpha=0.85, lw=0, label="wrong without the letter piece")
+    for word in label:
+        i = words.index(word)
+        ax.annotate(word, (length[i], lead[i]), xytext=(5, 4), textcoords="offset points", fontsize=9)
+    ax.axvline(0, color="black", lw=0.8)
+    ax.set(xlabel="length of the letter piece", ylabel="lead of the right letter over the runner-up (logits),\nbefore anything is deleted")
+    ax.set_title("Both axes are known before the cut")
+    ax.legend(frameon=False, loc="upper right")
+    plt.show()
+
+
+def plot_coverage(panels: dict[str, dict[str, t.Tensor]], controls: dict[str, t.Tensor]) -> None:
+    """Coverage from the commonest to the rarest words: one panel per family of dictionaries, one line per dictionary."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.4), sharey=True, constrained_layout=True)
+    for ax, (title, lines) in zip(axes, panels.items()):
+        shades = plt.colormaps["viridis"](np.linspace(0.05, 0.88, len(lines)))
+        for (name, coverage), color in zip(lines.items(), shades):
+            ax.plot(range(coverage.shape[1]), coverage.mean(0).cpu(), "o-", color=color, label=name)
+        ax.plot(range(coverage.shape[1]), controls[title].cpu(), "--", color=GRAY, label="another letter's latents")
+        ticks = ["commonest\nfifth", *[""] * (coverage.shape[1] - 2), "rarest\nfifth"]
+        ax.set_xticks(range(coverage.shape[1]), ticks)
+        ax.set(title=title, ylim=(0, 1.02))
+        ax.grid(axis="y", alpha=0.3)
+        ax.legend(frameon=False, fontsize=8.5, loc="center left", bbox_to_anchor=(1, 0.5))
+    axes[0].set_ylabel("words with a letter latent on\n(mean over letters)")
+    plt.show()
+
+
+def plot_heads(contribution: list[float], ablated: list[float], clean: float, title: str) -> None:
+    """Per-head contributions to one latent, next to its activation after mean-ablating each head."""
+    heads = np.arange(len(contribution))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
+    left.bar(heads, contribution, color=BLUE)
+    left.axhline(0, color="black", lw=0.8)
+    left.set(xticks=heads, xlabel="head of layer 5", ylabel="contribution to the pre-activation", title="The arithmetic")
+    right.bar(heads, ablated, color=ORANGE)
+    right.axhline(clean, color="black", lw=1, ls="--", label="nothing ablated")
+    right.set(xticks=heads, xlabel="head that is mean-ablated", ylabel="activation that is left", title="The intervention")
+    right.set_ylim(0, 1.25 * max(clean, *ablated))
+    right.legend(frameon=False, loc="upper right")
+    fig.suptitle(title)
+    plt.show()
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bonus: a linear probe for the first letter
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class LetterProbe:
+    """A 26-way logistic regression on activations."""
+
+    weight: t.Tensor  # (26, d_model)
+    bias: t.Tensor  # (26,)
+
+
+def train_letter_probe(x: t.Tensor, letter: t.Tensor, steps: int = 400, l2: float = 1e-3) -> LetterProbe:
+    """Fit the probe with Adam. The activations are centred and scaled by one number, so directions keep their meaning."""
+    mean, scale = x.mean(0), x.std()
+    z = (x - mean) / scale
+    weight = t.zeros(26, x.shape[1], device=x.device, requires_grad=True)
+    bias = t.zeros(26, device=x.device, requires_grad=True)
+    optimizer = t.optim.Adam([weight, bias], lr=1e-2)
+    for _ in range(steps):
+        loss = t.nn.functional.cross_entropy(z @ weight.T + bias, letter) + l2 * weight.pow(2).sum()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    weight = weight.detach() / scale
+    return LetterProbe(weight, bias.detach() - weight @ mean)
+
+
+def apply_probe(probe: LetterProbe, x: t.Tensor) -> t.Tensor:
+    """The probe's logits, shape (words, 26)."""
+    return x @ probe.weight.T + probe.bias

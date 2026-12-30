@@ -1,4 +1,4 @@
-"""Tests for 6.3. Each test takes the learner's function and checks it on small cases with known answers."""
+"""Tests for 6.3. Each test takes your function and checks it on small cases with known answers."""
 
 import itertools
 
@@ -6,222 +6,342 @@ import numpy as np
 import torch as t
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 1
+# Part 1: a dashboard you'd believe
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_encode_relu(fn):
-    x = np.array([[1.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    E = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]])
-    np.testing.assert_allclose(fn(x, E, np.zeros(2)), [[0, 0], [1, 0], [0, 1]])
-    np.testing.assert_allclose(fn(x, E, np.array([-2.0, -2.0])), 0)
-    np.testing.assert_allclose(fn(x, E, np.array([0.5, 0.0])), [[0.5, 0], [1.5, 0], [0.5, 1]])
-    print("All tests in test_encode_relu passed!")
+def _greedy_by_hand(fires, is_letter, min_gain):
+    """The greedy search with plain Python sets and one F1 at a time."""
+    positives = {i for i, y in enumerate(is_letter.tolist()) if y}
+    on = [{i for i, f in enumerate(column) if f} for column in fires.T.tolist()]
+
+    def f1(found):
+        true = len(found & positives)
+        return 0.0 if true == 0 else 2 * true / (len(found) + len(positives))
+
+    chosen, found = [], set()
+    while True:
+        scores = [f1(found | words) for words in on]
+        best = max(range(len(on)), key=lambda j: scores[j])
+        if scores[best] - f1(found) < min_gain:
+            return chosen
+        chosen.append(best)
+        found |= on[best]
 
 
-def test_precision_recall(fn):
-    assert fn(np.array([0.0, 1.0, 1.0, 1.0, 0.0]), np.array([1, 1, 1, 1, 0])) == (1.0, 0.75)
-    assert fn(np.array([1.0, 1.0, 0.0]), np.array([1, 0, 1])) == (0.5, 0.5)
-    assert fn(np.zeros(3), np.array([1, 0, 0])) == (0.0, 0.0), "a feature that never fires has precision 0"
-    assert fn(np.ones(2), np.zeros(2)) == (0.0, 0.0), "with no positives, recall is 0"
-    assert fn(np.array([0.5, 1.0]), np.array([1, 1]), 0.5) == (1.0, 0.5), "an activation equal to the threshold is off"
-    print("All tests in test_precision_recall passed!")
+def test_find_letter_latents(find_letter_latents):
+    # 100 words, the first 40 start with the letter.
+    is_letter = t.arange(100) < 40
+    fires = t.zeros(100, 6, dtype=t.bool)
+    fires[:24, 0] = True  # 24 of the 40, nothing else
+    fires[22:36, 1] = True  # 12 more of them, and two that latent 0 already has
+    fires[:3, 2] = True  # precise, but it fires on three words
+    fires[:, 3] = True  # fires on everything: full recall, precision 0.4
+    fires[36:37, 4] = True  # adds one word: too little
+    fires[40:70, 5] = True  # some other letter
+    chosen = find_letter_latents(fires, is_letter)
+    assert chosen != [2], "latent 2 is precise but fires on three words: use F1, not precision"
+    assert chosen != [3], "latent 3 fires on every word: use F1, not recall"
+    assert chosen != [0], "latent 1 adds 12 words that latent 0 misses: keep going while the F1 of the union rises"
+    assert 4 not in chosen, "latent 4 raises the F1 by less than min_gain: stop before it"
+    assert chosen == [0, 1], f"expected [0, 1], got {chosen}"
+    assert all(isinstance(j, int) for j in chosen), "return a list of Python ints"
+    assert find_letter_latents(fires, is_letter, min_gain=0.005) == [0, 1, 4], "min_gain is an argument: use it"
+    # Two latents that fire on the same words: the second one adds nothing, however good it is on its own.
+    twins = t.stack([fires[:, 0], fires[:, 0], fires[:, 5]], dim=1)
+    assert find_letter_latents(twins, is_letter) == [0], "score the union of the chosen latents, not each latent alone"
+    generator = t.Generator().manual_seed(0)
+    for _ in range(20):
+        random_fires = t.rand(60, 12, generator=generator) < t.rand(12, generator=generator)
+        random_letter = t.rand(60, generator=generator) < 0.4
+        expected = _greedy_by_hand(random_fires, random_letter, 0.03)
+        got = find_letter_latents(random_fires, random_letter)
+        assert got == expected, f"on a random example: expected {expected}, got {got}"
+    print("All tests in `test_find_letter_latents` passed!")
 
 
-def test_absorption_candidates(fn):
-    concept = np.array([1, 1, 0, 1], bool)
-    primary = np.array([0.0, 1.0, 0.0, 0.0])
-    alternatives = np.array([[1.0], [0.0], [1.0], [0.0]])
-    np.testing.assert_array_equal(fn(concept, primary, alternatives), [True, False, False, False])
-    assert not fn(concept, primary, np.empty((4, 0))).any(), "with no alternatives nothing can absorb"
-    print("All tests in test_absorption_candidates passed!")
-
-
-def test_ablate_features(fn):
-    x = np.array([[3.0, 7.0]])
-    codes = np.array([[1.0, 2.0]])
-    D = np.eye(2)
-    np.testing.assert_allclose(fn(x, codes, D, [0]), [[2, 7]], err_msg="keep the reconstruction error")
-    np.testing.assert_allclose(fn(x, codes, D, []), x)
-    np.testing.assert_allclose(fn(x, codes, D, [0, 1]), x - codes @ D)
-    print("All tests in test_ablate_features passed!")
+def test_dashboard(dashboard):
+    words = ["sun", "cat", "sea", "sky", "dog", "sand", "sip", "ant", "sow", "bee"]
+    activation = t.tensor([5.0, 0.0, 9.0, 2.0, 0.0, 7.0, 1.0, 0.5, 4.0, 0.0])
+    board = dashboard(activation, words, k=3)
+    assert set(board) == {"top", "random"}, "return a dict with the keys `top` and `random`"
+    assert [w for w, _ in board["top"]] == ["sea", "sand", "sun"], "`top`: the k largest activations, largest first"
+    assert [round(a, 3) for _, a in board["top"]] == [9.0, 7.0, 5.0], "each entry is a (word, activation) pair"
+    silent = {"cat", "dog", "bee"}
+    seen = []
+    for seed in range(40):
+        sample = dashboard(activation, words, k=3, seed=seed)["random"]
+        names = [w for w, _ in sample]
+        assert len(names) == len(set(names)) == 3, "`random`: k different words"
+        assert not silent & set(names), "`random` draws from the words the latent fires on"
+        assert all(abs(a - activation[words.index(w)].item()) < 1e-3 for w, a in sample)
+        seen += names
+    assert set(seen) == set(words) - silent, "every word the latent fires on should have a chance"
+    assert min(seen.count(w) for w in set(seen)) >= 4, "draw uniformly: weak activations are as likely as strong ones"
+    assert dashboard(activation, words, k=3, seed=1) == dashboard(activation, words, k=3, seed=1), "use the seed"
+    board = dashboard(activation, words, k=20)
+    assert len(board["top"]) == 7 and len(board["random"]) == 7, "a word with activation 0 is not an example"
+    print("All tests in `test_dashboard` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 2
+# Part 2: where did the S go?
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def _planted_probe_data(seed=0, n=2000, d=16):
+def test_delete_latents(delete_latents):
+    W_dec = t.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]])
+    codes = t.tensor([[2.0, 0.0, 5.0], [0.0, 3.0, 1.0]])
+    x = codes @ W_dec + t.tensor([[0.1, 0.2, 0.3], [-1.0, 0.0, 1.0]])  # the dictionary leaves an error
+    before = x.clone()
+    got = delete_latents(x, codes, W_dec, t.tensor([[2], [1]]))
+    want = t.tensor([[5.1 - 3.0, 0.2, 4.3 - 4.0], [-0.4, 3.0 - 3.0, 1.8]])
+    assert t.equal(x, before), "don't change `x` in place"
+    assert not t.allclose(got, 2 * x - want), "wrong sign: subtract the latent's contribution"
+    assert not t.allclose(got, codes @ W_dec - (x - want)), "start from `x`, so that the reconstruction error stays"
+    t.testing.assert_close(got, want, msg=lambda m: "delete latent 2 from the first word and latent 1 from the second\n" + m)
+    t.testing.assert_close(delete_latents(x, codes, W_dec, t.tensor([[1], [0]])), x)  # both are silent there
+    both = delete_latents(x, codes, W_dec, t.tensor([[0, 2], [1, 2]]))
+    t.testing.assert_close(both, x - codes @ W_dec, msg=lambda m: "with two latents per word, remove both\n" + m)
+    print("All tests in `test_delete_latents` passed!")
+
+
+def test_letter_margin(letter_margin):
+    logits = t.zeros(3, 26)
+    logits[0, 18], logits[1, 0] = 25.0, 25.0
+    logits[2] = 7.0
+    got = letter_margin(logits, t.tensor([18, 1, 3]))
+    t.testing.assert_close(got, t.tensor([25.0, -1.0, 0.0]), msg=lambda m: "own logit minus the mean of the other 25\n" + m)
+    random = t.randn(5, 26, generator=t.Generator().manual_seed(0))
+    letter = t.tensor([0, 25, 7, 7, 12])
+    by_hand = [random[i, c].item() - np.mean([random[i, k].item() for k in range(26) if k != c]) for i, c in enumerate(letter)]
+    np.testing.assert_allclose(letter_margin(random, letter).numpy(), by_hand, atol=1e-5)
+    t.testing.assert_close(letter_margin(random + 100, letter), letter_margin(random, letter), atol=1e-3, rtol=0)
+    print("All tests in `test_letter_margin` passed!")
+
+
+def _spelling_world(seed=0):
+    """A made-up model whose spelling margin we know. The margin reads the letter direction, plus a prompt-specific fluke.
+
+    Six words that start with the letter, ten latents. Latent 0 is the letter latent. Words 0 and 1 have it on. In words
+    2 to 5 it is silent, and latents 2 to 5 (one private latent per word) carry the letter instead. Latent 6 is the most
+    active latent in every word and carries nothing. Latent 7 moves the margin on prompt A only: a fluke of that prompt.
+    """
     generator = t.Generator().manual_seed(seed)
-    x = t.randn(n, d, generator=generator)
-    labels = x[:, 0] + 0.5 * x[:, 1] > 1.0
-    # A large offset and scale: a probe that forgets to map its weights back to raw units gets the bias wrong.
-    return 50.0 + 10.0 * x, labels
+    basis = t.linalg.qr(t.randn(16, 16, generator=generator)).Q
+    letter, fluke = basis[0], basis[1]
+    W_dec = basis[2:12].clone()
+    W_dec[0] = letter
+    for j in range(2, 6):
+        W_dec[j] = 0.6 * letter + 0.8 * basis[j + 2]
+    W_dec[7] = 0.4 * fluke + (1 - 0.16) ** 0.5 * basis[13]
+    codes = t.zeros(6, 10)
+    codes[:2, 0] = 6.0
+    for word in range(2, 6):
+        codes[word, word] = 5.0
+    codes[:, 6] = 30.0
+    codes[:, 7] = 2.0
+    codes[3, 7] = 9.0  # on word 3, the fluke beats the real carrier on prompt A
+    codes = {"A": codes, "B": codes * t.linspace(0.8, 1.2, 6)[:, None]}
+    error = 0.3 * t.randn(6, 16, generator=generator)
+    x = {p: codes[p] @ W_dec + error for p in "AB"}
+
+    def margin(prompt, activation):
+        return 2 * activation @ letter + (2.0 if prompt == "A" else 0.0) * activation @ fluke
+
+    calls = []
+
+    def drop(prompt, rows, edited):
+        assert len(rows) == len(edited), "`drop` needs one row index for every edited activation"
+        calls.append((prompt, rows.clone(), edited.clone()))
+        return margin(prompt, x[prompt][rows]) - margin(prompt, edited)
+
+    return x, codes, W_dec, drop, calls
 
 
-def test_first_letter_probe(fn):
-    acts, labels = _planted_probe_data()
-    direction, bias = fn(acts[:1500], labels[:1500])
-    assert direction.shape == (acts.shape[1],), "return a direction of shape (d_model,)"
-    assert t.as_tensor(bias).numel() == 1, "return a scalar bias"
-    predictions = (acts[1500:] @ direction + bias) > 0
-    accuracy = (predictions == labels[1500:]).float().mean().item()
-    assert accuracy > 0.95, f"held-out accuracy {accuracy:.3f}: check the bias is in the same units as the inputs"
-    true_direction = t.tensor([1.0, 0.5] + [0.0] * 14)
-    cosine = t.nn.functional.cosine_similarity(direction, true_direction, dim=0).item()
-    assert cosine > 0.9, f"cosine with the planted direction is {cosine:.3f}"
-    print("All tests in test_first_letter_probe passed!")
-
-
-def test_match_feature_to_probe(fn):
-    W_dec = t.tensor(
-        [
-            [1.0, 0.0, 0.0],
-            [0.0, 5.0, 0.0],  # the biggest dot product, but not the biggest cosine
-            [0.6, 0.8, 0.0],
-            [-1.0, -0.1, 0.0],  # the biggest |cosine|, but pointing the wrong way
-        ]
+def test_who_holds_it(who_holds_it):
+    x, codes, W_dec, drop, calls = _spelling_world()
+    rows = t.tensor([5, 2, 3, 4])  # the words where the letter latent is silent, not in order
+    out = who_holds_it(rows, x, codes, W_dec, [0], drop)
+    assert set(out) >= {"latent", "drop_A", "drop_B"}, "return a dict with the keys latent, drop_A and drop_B"
+    winner = out["latent"].tolist()
+    assert winner != [6, 6, 6, 6], "latent 6 is the most active one, but deleting it changes nothing: try every latent"
+    assert winner == [5, 2, 7, 4], f"the largest drop on prompt A belongs to latents [5, 2, 7, 4], got {winner}"
+    want_a = [2 * 5 * 0.6, 2 * 5 * 0.6, 2 * 9 * 0.4, 2 * 5 * 0.6]
+    np.testing.assert_allclose(out["drop_A"].numpy(), want_a, atol=1e-4, err_msg="drop_A: the winner's drop on prompt A")
+    scale = t.linspace(0.8, 1.2, 6)[rows].tolist()
+    want_b = [6 * scale[0], 6 * scale[1], 0.0, 6 * scale[3]]
+    assert not np.allclose(out["drop_B"].numpy(), out["drop_A"].numpy()), "measure the winner again, on prompt B"
+    np.testing.assert_allclose(
+        out["drop_B"].numpy(), want_b, atol=1e-4,
+        err_msg="drop_B: delete the latent that won on prompt A from prompt B. On word 3 a fluke of prompt A won, so its drop on B is 0",
     )
-    direction = t.tensor([0.9, 0.3, 0.0])
-    expected = int(t.nn.functional.cosine_similarity(W_dec, direction[None], dim=1).argmax())
-    assert fn(W_dec, direction) == expected, "pick the largest cosine, not the largest dot product or |cosine|"
-    assert fn(W_dec, 10.0 * direction) == expected, "the direction's length must not matter"
-    print("All tests in test_match_feature_to_probe passed!")
-
-
-def _planted_absorption():
-    # Latent 0 is the "main" letter feature; latents 2, 4 and 5 are token features that carry some of the letter.
-    W_dec = t.tensor(
-        [
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.7, 0.0, 0.7],
-            [0.0, 0.0, 1.0],
-            [0.6, 0.8, 0.0],
-            [0.5, 0.0, 0.866],
-        ]
-    )
-    codes = t.tensor(
-        [
-            [2.0, 0.0, 0.0, 0.0, 0.0, 0.0],  # letter word, main fires
-            [0.0, 0.5, 2.0, 0.0, 0.0, 0.0],  # letter word, main silent, latent 2 carries all of it: absorbed
-            [0.0, 0.0, 0.5, 0.0, 0.5, 0.6],  # main silent, the letter is spread over 3 latents (top share 0.37)
-            [0.0, 2.0, 0.0, 0.0, 0.0, 0.0],  # not a letter word
-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],  # letter word the probe misses
-        ]
-    )
-    acts = codes @ W_dec
-    is_letter = t.tensor([True, True, True, False, True])
-    probe_w, probe_b = t.tensor([1.0, 0.0, 0.0]), t.tensor(-0.5)
-    return codes, W_dec, probe_w, probe_b, acts, is_letter
-
-
-def test_absorption_report(fn):
-    codes, W_dec, probe_w, probe_b, acts, is_letter = _planted_absorption()
-    report = fn(codes, W_dec, probe_w, probe_b, acts, is_letter, main=0)
-    assert abs(report["recall"] - 0.25) < 1e-6, f"main fires on 1 of 4 letter words, got recall {report['recall']}"
-    assert abs(report["precision"] - 1.0) < 1e-6
-    assert report["probe_hits"].tolist() == [True, True, True, False, False], "probe hits are letter words it detects"
-    assert report["missed"].tolist() == [False, True, True, False, False]
-    assert report["absorbed"].tolist() == [False, True, False, False, False], (
-        "absorbed needs the top latent to carry at least min_share of the positive contributions"
-    )
-    assert report["absorber"].tolist() == [-1, 2, -1, -1, -1], "use -1 for words that aren't absorbed"
-    assert abs(report["absorption_rate"] - 1 / 3) < 1e-6, "divide by the probe hits, not by all letter words"
-    loose = fn(codes, W_dec, probe_w, probe_b, acts, is_letter, main=0, min_share=0.0)
-    assert loose["absorbed"].tolist() == [False, True, True, False, False]
-    assert loose["absorber"].tolist() == [-1, 2, 2, -1, -1]
-    print("All tests in test_absorption_report passed!")
+    # The letter latent is on in words 0 and 1. It must be skipped there, however much it matters.
+    out = who_holds_it(t.tensor([0, 1]), x, codes, W_dec, [0], drop)
+    assert 0 not in out["latent"].tolist(), "leave out the latents in `skip`"
+    tried = sum(len(r) for p, r, _ in calls if p == "A")
+    assert tried <= 4 * 3 + 2 * 2, "only delete latents that are on: the others can't change anything"
+    print("All tests in `test_who_holds_it` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 3
+# Part 3: the feature, cut in two
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_children(fn):
-    parent = t.tensor([1.0, 0.0, 0.0])
-    wider = t.tensor([[0.0, 1.0, 0.0], [3.0, 3.0, 0.0], [0.6, 0.0, 0.8], [-1.0, 0.0, 0.0], [0.9, 0.1, 0.0]])
-    indices, cosines = fn(parent, wider, k=2)
-    assert indices.tolist() == [4, 1], "rank by cosine; the decoder rows have different lengths"
-    np.testing.assert_allclose(cosines.numpy(), [0.9 / np.hypot(0.9, 0.1), 1 / np.sqrt(2)], rtol=1e-5)
-    print("All tests in test_children passed!")
+def test_split_contribution(split_contribution):
+    contribution = t.tensor([[3.0, 4.0, 0.0], [-2.0, 0.0, 1.0]])
+    piece, rest = split_contribution(contribution, t.tensor([5.0, 0.0, 0.0]))
+    t.testing.assert_close(piece, t.tensor([[3.0, 0.0, 0.0], [-2.0, 0.0, 0.0]]), msg=lambda m: "the direction's length must not matter\n" + m)
+    t.testing.assert_close(rest, t.tensor([[0.0, 4.0, 0.0], [0.0, 0.0, 1.0]]))
+    generator = t.Generator().manual_seed(1)
+    contribution, direction = t.randn(6, 9, generator=generator), t.randn(9, generator=generator)
+    piece, rest = split_contribution(contribution, direction)
+    t.testing.assert_close(piece + rest, contribution, msg=lambda m: "the two parts must add up to the contribution\n" + m)
+    t.testing.assert_close(rest @ direction, t.zeros(6), atol=1e-5, rtol=0, msg=lambda m: "nothing along the direction may stay in the rest\n" + m)
+    line = t.linalg.matrix_rank(t.cat([piece, direction[None]]), atol=1e-4).item()
+    assert line == 1, "the letter piece must point along the direction"
+    print("All tests in `test_split_contribution` passed!")
 
 
-def test_split_tree(fn, children):
-    parent = t.tensor([1.0, 0.0])
-    level1 = t.tensor([[0.8, 0.6], [0.8, -0.6], [0.0, 1.0]])
-    level2 = t.tensor([[0.6, 0.8], [1.0, 0.0], [0.6, -0.8], [0.0, -1.0]])
-    tree = fn(parent, [level1, level2], k=2, children=children)
-    assert [width for width, _ in tree] == [3, 4], "one entry per wider dictionary, labelled by its width"
-    assert sorted(tree[0][1]) == [0, 1]
-    # The children of level-1 features 0 and 1 in level 2 are {0, 1} and {2, 1}: feature 1 is shared.
-    assert sorted(tree[1][1]) == [0, 1, 2], "follow each child into the next width and keep each feature once"
-    print("All tests in test_split_tree passed!")
+def test_compare_cuts(compare_cuts):
+    generator = t.Generator().manual_seed(2)
+    contribution = t.randn(7, 12, generator=generator)
+    direction = 3 * t.randn(12, generator=generator)
+    controls = {"other": 0.2 * t.randn(12, generator=generator), "noise": 5 * t.randn(12, generator=generator)}
+    asked = []
+
+    def ask(removed):
+        assert removed.shape == contribution.shape, "`ask` takes one vector per word"
+        asked.append(removed.clone())
+        return len(asked)
+
+    out = compare_cuts(contribution, direction, controls, ask)
+    names = ["nothing", "only the letter piece", "only the rest", "the rest, shortened", "other", "noise"]
+    assert list(out) == names, f"return a dictionary with these keys, in this order: {names}, got {list(out)}"
+    assert sorted(out.values()) == list(range(1, 7)), "each value is what `ask` returned for that deletion; ask once for each"
+    removed = {name: asked[call - 1] for name, call in out.items()}
+    assert not removed["nothing"].any(), "nothing: remove zeros"
+    whole = removed["only the letter piece"] + removed["only the rest"]
+    assert not t.allclose(whole, -contribution), "`ask` subtracts its argument already: hand it the piece, not minus the piece"
+    t.testing.assert_close(whole, contribution, msg=lambda m: "letter piece + rest = contribution\n" + m)
+    unit = direction / np.sqrt(sum(v.item() ** 2 for v in direction))
+    along = [sum(c[i].item() * unit[i].item() for i in range(12)) for c in contribution]
+    assert min(along) < 0 < max(along)  # some pieces point backwards
+    for i in range(7):
+        t.testing.assert_close(removed["only the letter piece"][i], along[i] * unit, atol=1e-4, rtol=1e-3)
+        short = removed["the rest, shortened"][i]
+        message = "shorten the rest to the length of the letter piece, word by word"
+        np.testing.assert_allclose(short.norm().item(), abs(along[i]), rtol=1e-3, err_msg=message)
+        same_way = t.cosine_similarity(short, removed["only the rest"][i], dim=0) > 0.999
+        assert same_way, "shortening the rest must not turn it around"
+        for name, other in controls.items():
+            message = f"{name}: remove a vector as long as the word's letter piece, however long the control's direction is"
+            np.testing.assert_allclose(removed[name][i].norm().item(), abs(along[i]), rtol=1e-3, err_msg=message)
+            cosine = t.cosine_similarity(removed[name][i], other, dim=0).item()
+            assert abs(cosine) > 0.999, f"{name}: the vector should lie along the control's direction"
+            assert cosine * along[i] > 0, "where the letter piece points backwards, the control must too"
+    print("All tests in `test_compare_cuts` passed!")
+
+
+def test_runner_up(runner_up):
+    logits = t.full((3, 26), -5.0)
+    logits[0, 18], logits[0, 7] = 20.0, 17.0  # S ahead of H
+    logits[1, 0], logits[1, 25] = -30.0, 4.0  # its own letter is the very last
+    logits[2, 3], logits[2, 4] = -1.0, -2.0  # negative logits everywhere
+    letter = t.tensor([18, 0, 3])
+    before = logits.clone()
+    lead, second = runner_up(logits, letter)
+    assert t.equal(logits, before), "don't change `letter_logits` in place"
+    assert second.tolist() != [18, 25, 3], "the runner-up must be another letter than the word's own"
+    assert second.tolist() == [7, 25, 4], f"expected the letters [7, 25, 4], got {second.tolist()}"
+    t.testing.assert_close(lead, t.tensor([3.0, -34.0, 1.0]), msg=lambda m: "own logit minus the best other logit\n" + m)
+    random = t.randn(50, 26, generator=t.Generator().manual_seed(4)) - 3
+    letter = t.randint(26, (50,), generator=t.Generator().manual_seed(5))
+    lead, second = runner_up(random, letter)
+    for i, c in enumerate(letter.tolist()):
+        others = {k: random[i, k].item() for k in range(26) if k != c}
+        best = max(others, key=others.get)
+        assert second[i] == best, "the runner-up is the best of the other 25 letters"
+        np.testing.assert_allclose(lead[i].item(), random[i, c].item() - others[best], atol=1e-5)
+    print("All tests in `test_runner_up` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 4
+# Part 4: would a better dictionary help?
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_head_preactivation_contributions(fn):
+def _coverage_world(shift: int = 0):
+    """600 words with 3 letters, commonest first. Each letter's latent goes silent on its common test words."""
+    n = 600
+    letter = t.arange(n) % 3
+    letter[n - 90 :] = -1  # words with a letter that isn't studied
+    train = t.zeros(n, dtype=t.bool)
+    train[t.randperm(n, generator=t.Generator().manual_seed(3))[: n // 2]] = True
+    usable = t.ones(n, dtype=t.bool)
+    usable[::7] = False
+    fires = t.zeros(n, 9, dtype=t.bool)
+    for c in range(3):
+        rows = (letter == c).nonzero().flatten()
+        latent = (c + shift) % 9
+        fires[rows, latent] = True
+        test = rows[(~train & usable)[rows]]
+        silent = 10 * (c + 1)  # the commonest usable test words fall silent: more of them for later letters
+        fires[test[:silent], latent] = False
+        fires[rows[~usable[rows]], latent] = False  # words the model can't spell: silent, and not our business
+        digits = ((letter < 0) & ~train).nonzero().flatten()
+        fires[digits[: 4 + 9 * c], latent] = True  # held-out false alarms, on words that start with some other letter
+    return fires, letter, train, usable
+
+
+def test_coverage_by_commonness(coverage_by_commonness):
+    for shift in (0, 3):  # the letter latents sit in different places in different dictionaries
+        fires, letter, train, usable = _coverage_world(shift)
+        out = coverage_by_commonness(fires, letter, train, usable, [0, 1, 2], n_bins=4)
+        assert set(out) >= {"own", "other", "precision"}, "return a dict with the keys own, other and precision"
+        assert out["own"].shape == (3, 4) and out["other"].shape == (3, 4), "one row per letter, one column per bin"
+        for c in range(3):
+            rows = [i for i in range(len(letter)) if letter[i] == c and not train[i] and usable[i]]
+            on = [bool(fires[i, (c + shift) % 9]) for i in rows]
+            expected = [float(np.mean(part)) for part in np.array_split(np.array(on), 4)]
+            np.testing.assert_allclose(
+                out["own"][c].numpy(), expected, atol=1e-5,
+                err_msg="own: held-out usable words that start with the letter, commonest first, in equal bins",
+            )
+        for c in range(3):
+            on = [i for i in range(len(letter)) if fires[i, (c + shift) % 9] and not train[i]]
+            share = np.mean([letter[i].item() == c for i in on])
+            np.testing.assert_allclose(
+                out["precision"][c].item(), share, atol=1e-5,
+                err_msg="precision: of the held-out words a letter's latents are on for, the share that starts with the letter",
+            )
+        np.testing.assert_allclose(out["other"].numpy(), 0, atol=1e-6, err_msg="other: another letter's latents on the same words")
+    print("All tests in `test_coverage_by_commonness` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bonus
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_head_contributions(head_contributions):
     z = t.tensor([[[1.0, 2.0], [3.0, 4.0]], [[0.0, 1.0], [2.0, 0.0]]])
     W_enc = t.arange(12.0).reshape(4, 3) - 4
-    actual = fn(z, W_enc)
-    assert actual.shape == (2, 2, 3), "shape (positions, heads, features)"
+    actual = head_contributions(z, W_enc)
+    assert actual.shape == (2, 2, 3), "shape (positions, heads, latents)"
     t.testing.assert_close(actual.sum(1), z.reshape(2, 4) @ W_enc)
     for n, h, f in itertools.product(range(2), range(2), range(3)):
-        assert actual[n, h, f] == sum(z[n, h, d] * W_enc[h * 2 + d, f] for d in range(2))
-    print("All tests in test_head_preactivation_contributions passed!")
+        assert actual[n, h, f] == sum(z[n, h, d] * W_enc[h * 2 + d, f] for d in range(2)), "head h owns rows h * d_head to (h + 1) * d_head"
+    print("All tests in `test_head_contributions` passed!")
 
 
-def test_head_decoder_logit_effects(fn):
+def test_head_logit_effects(head_logit_effects):
     D = t.tensor([[1.0, 0.0, 2.0, 0.0], [0.0, 1.0, 0.0, 3.0]])
     W_O = t.arange(16.0).reshape(2, 2, 4) / 10
     W_U = t.arange(12.0).reshape(4, 3) / 7
-    actual = fn(D, W_O, W_U)
-    assert actual.shape == (2, 2, 3), "shape (features, heads, vocab)"
+    actual = head_logit_effects(D, W_O, W_U)
+    assert actual.shape == (2, 2, 3), "shape (latents, heads, vocab)"
     for f, h in itertools.product(range(2), range(2)):
         t.testing.assert_close(actual[f, h], D[f, h * 2 : h * 2 + 2] @ W_O[h] @ W_U)
-    print("All tests in test_head_decoder_logit_effects passed!")
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Part 5
-# ---------------------------------------------------------------------------------------------------------------------
-
-
-def test_dashboard_record(fn):
-    words = ["sun", "sea", "cat", "sky", "dog"]
-    activations = t.tensor([0.0, 3.0, 1.0, 2.0, 0.0])
-    concept = t.tensor([True, True, False, True, False])
-    logit_effects = t.tensor([0.5, -2.0, 1.5, 0.0])
-    vocab = ["a", "b", "c", "d"]
-    record = fn(7, "starts with s", words, activations, concept, logit_effects, vocab, k=2)
-    assert record["feature"] == 7 and record["label"] == "starts with s"
-    assert record["top_examples"] == [("sea", 3.0), ("sky", 2.0)]
-    assert abs(record["precision"] - 2 / 3) < 1e-6 and abs(record["recall"] - 2 / 3) < 1e-6
-    assert record["top_logits"] == [("c", 1.5), ("a", 0.5)], "the k tokens the decoder direction promotes most"
-    assert record["n_active"] == 3
-    print("All tests in test_dashboard_record passed!")
-
-
-def test_validate_dashboard(fn):
-    record = {"precision": 0.8, "recall": 0.7}
-    checks = fn(record, ablation_effect=1.0, control_effect=0.1)
-    assert checks == {"precise": True, "covers": True, "causal": True, "label_survives": True}
-    checks = fn({"precision": 0.8, "recall": 0.1}, ablation_effect=1.0, control_effect=0.1)
-    assert checks["covers"] is False and checks["label_survives"] is False, "low recall fails the coverage audit"
-    checks = fn(record, ablation_effect=0.1, control_effect=0.2)
-    assert checks["causal"] is False, "the ablation must beat the control"
-    checks = fn({"precision": 0.5, "recall": 0.5}, ablation_effect=1.0, control_effect=0.1)
-    assert checks["precise"] is False and checks["covers"] is True, "thresholds are >= 0.6 and >= 0.5"
-    print("All tests in test_validate_dashboard passed!")
-
-
-def test_neuronpedia_url(fn):
-    assert fn("gpt2-small", "8-res-jb", 8614) == "https://www.neuronpedia.org/gpt2-small/8-res-jb/8614"
-    assert fn("gpt2-small", "5-att-kk", 0) == "https://www.neuronpedia.org/gpt2-small/5-att-kk/0"
-    print("All tests in test_neuronpedia_url passed!")
+    print("All tests in `test_head_logit_effects` passed!")
