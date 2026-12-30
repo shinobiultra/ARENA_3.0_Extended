@@ -3702,7 +3702,7 @@ scoring excerpts.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0 | 0 to 0.1 | 0.1 to 0.18 | 0.18 to 0.3 | 0.3 or more |
+| below 0 | 0 to 0.03 | 0.03 to 0.08 | 0.08 to 0.3 | 0.3 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3725,7 +3725,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.12 | 0.12 to 0.18 | 0.18 to 0.26 | 0.26 to 0.3 | 0.3 or more |
+| below 0.08 | 0.08 to 0.12 | 0.12 to 0.18 | 0.18 to 0.26 | 0.26 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3749,7 +3749,7 @@ its own permutation null.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| 5 or fewer | 6 to 8 | 9 to 10 | 11 to 12 | 13 or more |
+| 8 or fewer | 9 to 10 | 11 to 12 | 13 to 14 | 15 |
 '''
 
 # ! CELL TYPE: markdown
@@ -3836,8 +3836,8 @@ r'''
 quiz = Quiz(
     {
         "Q1": Interval("d", points=1),
-        "Q2": Interval("c", points=2),
-        "Q3": Interval("b", points=2),
+        "Q2": Interval("d", points=2),
+        "Q3": Interval("a", points=2),
         "Q4": Interval("b", points=2),
         "Q5": Interval("c", points=3),
     }
@@ -3852,34 +3852,34 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**d, 0.18 to 0.3** (1 point). The new noise explanation is "nouns related to software and technology, such as "JS" and "ware"", and it scores 0.235 on latent 11803. Shuffles
-with three other seeds give 0.23, 0.235 and 0.11.
+**d, 0.08 to 0.3** (1 point). The new noise explanation is "nouns related to software and technology, such as "JS" and "ware"", and it scores 0.235 on latent 11803. Shuffles
+with seeds 12, 13 and 14 give 0.230, 0.235 and 0.112.
 
 So the 0.32 in the lesson wasn't a one-off coincidence about "policies" and "values". For this latent, explanations written from pure noise score 0.1–0.3 again and again, far
 above the 0.052 average for noise explanations. The control's score depends on the latent as well as on the explanation. Our guess at why: 11803 fires on capitalised place
-names, the kind of salient token a simulator predicts a little higher whatever it's told, so almost any confident explanation gets partial credit on its excerpts. If you chose b, you used
+names, the kind of salient token a simulator predicts a little higher whatever it's told, so almost any confident explanation gets partial credit on its excerpts. If you chose c, you used
 the average of the control and treated 11803's 0.32 as luck. The lesson to take away: compare each explanation with *its own latent's* controls, not with an average.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-**c, 0.18 to 0.26** (2 points). With the top 5 examples the explanations score 0.222 on average, against 0.309 with the top 10.
+**d, 0.18 to 0.26** (2 points). With the top 5 examples the explanations score 0.222 on average, against 0.309 with the top 10.
 
 Halving the evidence costs more than a quarter of the score. The top 5 come from the very top of the tail, and section 1️⃣ showed how narrow that is: for 11803 the top 5 are
 all Indian state and city names at activations 19–26, and the next five are weaker (6–9), mostly other Indian place names. With fewer examples, an explanation describes a narrower slice of the latent,
-and a few unusual excerpts weigh more. If you chose d or e, you assumed the strongest few examples carry all the information; if you chose a or b, you expected the explainer to
-fall apart, and it doesn't: the explanations still carry real information.
+and a few unusual excerpts weigh more. If you chose e, you expected the strongest examples to preserve almost all the score.
+If you chose c, you may have halved 0.309 along with the example count. The score falls less than that.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-**b, 6 to 8** (2 points). 7 of the 15 new explanations clear their null (mean score 0.215). Two more draws of 15 latents, with seeds 2 and 3, give 8 and 3.
+**a, 8 or fewer** (2 points). 7 of the 15 new explanations clear their null (mean score 0.215). Two more draws of 15 latents, with seeds 2 and 3, give 8 and 3.
 
 The lesson's 22 of 30 (73%) is on the high side of what this pipeline gives. Scaling it to 15 latents predicts 11, but the three new draws clear the null 40% of the time on
 average, and their counts range from 3 to 8. Two things are going on: which latents you draw matters a lot (the mean score of this draw is 0.215, against 0.309 for the lesson's
-30), and a count out of 15 is noisy. If you chose d, you scaled the lesson's fraction without asking how stable it is. A fraction like "22 of 30 latents are interpretable" needs
+30), and a count out of 15 is noisy. If you chose c, you scaled the lesson's fraction without asking how stable it is. A fraction like "22 of 30 latents are interpretable" needs
 an error bar, and different draws of latents are the first place to look for one.
 </details>
 
@@ -3890,8 +3890,8 @@ an error bar, and different draws of latents are the first place to look for one
 
 The curve was already falling: 1.22 at $c = 1$, -0.52 at $c = 2$ and -1.58 at $c = 4$, close to random steering at $c = 4$ (-1.89). You saw why in the steered text: at $c = 4$
 GPT-2 is already producing "government government,,,,," and "ever-----". Doubling the coefficient again makes the text more degenerate, and the judge says "No" to
-degenerate text whatever the explanation. Extrapolating the drop from $c = 2$ to $c = 4$ gives about -3.7, close to the answer. If you chose d or e, you expected a stronger push
-along the latent to make its concept *more* visible; past a small coefficient, steering destroys the text faster than it adds the concept.
+degenerate text whatever the explanation. Extrapolating the drop from $c = 2$ to $c = 4$ gives about -3.7, close to the answer. If you chose d, you expected a smaller drop than at $c = 4$.
+If you chose e, you expected the decline to stop or reverse. Look again at how the steered text changes.
 </details>
 
 <details>
@@ -3920,9 +3920,9 @@ the steered generations for Q4).
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES_Q1 = [0.0, 0.1, 0.18, 0.3]
-EDGES_Q2 = [0.12, 0.18, 0.26, 0.3]
-EDGES_Q3 = [6, 9, 11, 13]
+EDGES_Q1 = [0.0, 0.03, 0.08, 0.3]
+EDGES_Q2 = [0.08, 0.12, 0.18, 0.26]
+EDGES_Q3 = [9, 11, 13, 15]
 EDGES_Q4 = [-5.0, -3.0, -1.5, 0.0]
 EDGES_Q5 = [0.05, 0.15, 0.25, 0.35]
 

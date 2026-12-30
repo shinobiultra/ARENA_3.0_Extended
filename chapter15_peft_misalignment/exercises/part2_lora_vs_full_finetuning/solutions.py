@@ -715,7 +715,7 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
         "Q4": Interval("b", points=3),
@@ -733,7 +733,7 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [1.25, 1.6, 3.0, 5.0],
+        "Q1": [3.0, 5.0, 8.0, 12.0],
         "Q2": [0.03, 0.08, 0.3, 0.4],
         "Q4": [0.52, 0.65, 0.8, 0.95],
         "Q5": [1.0, 2.0, 3.5, 6.5],
@@ -834,7 +834,9 @@ if MAIN:
         for label, ref in REFERENCE[name]:
             ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
             ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
-        for check in robustness.get(name, [])[1:]:
+        # Q1 and Q2 use the first seed set as the main estimate. Q5 compares both halves with the full mean.
+        extra_checks = robustness["Q5"] if name == "Q5" else robustness.get(name, [])[1:]
+        for check in extra_checks:
             ax.plot([check], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
         ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
         ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])

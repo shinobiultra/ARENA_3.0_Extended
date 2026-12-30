@@ -1076,10 +1076,10 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("b", points=3),
-        "Q2": Interval("d", points=4),
+        "Q2": Interval("c", points=4),
         "Q3": Interval("d", points=4),
         "Q4": Ranking("DIGIT < CONTENT = PUNCT < SPACE"),
-        "Q5": Interval("d", points=5),
+        "Q5": Interval("e", points=5),
     })
     quiz.score(my_answers)
 
@@ -1123,7 +1123,7 @@ if MAIN:
     q4 = {name: float(np.mean(v)) for name, v in q4_runs.items()}
     print("Q4: relative delta " + ", ".join(f"{name} {q4[name]:.3f} {[round(x, 3) for x in q4_runs[name]]}" for name in q4))
     
-    # Q5: attention with a score gap of 0.5 instead of 30, at distance 64 (analytic, so no seeds)
+    # Q5: gap labels refer to logit_gap g. The WRITE leads by 2g (analytic, so no seeds).
     q5_errors = []
     for written in (-1.25, -0.5, 0.75, 1.5):
         events = t.tensor([[EVENT_WRITE] + [EVENT_HOLD] * 63 + [EVENT_READ]])
@@ -1146,7 +1146,7 @@ if MAIN:
     
     # The written key must match what these runs produced.
     
-    EDGES = {"Q1": [1.5, 2.5, 4.5, 8.5], "Q2": [0.12, 0.22, 0.30, 0.40], "Q3": [0.12, 0.22, 0.30, 0.43], "Q5": [0.1, 0.5, 0.9, 0.99]}
+    EDGES = {"Q1": [1.5, 2.5, 4.5, 8.5], "Q2": [0.12, 0.22, 0.40, 0.50], "Q3": [0.12, 0.22, 0.30, 0.43], "Q5": [0.1, 0.25, 0.5, 0.9]}
     measured = {"Q1": q1, "Q2": q2, "Q3": q3, "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

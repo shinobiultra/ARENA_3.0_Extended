@@ -1136,8 +1136,8 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz(
     {
         "Q1": Interval("d", points=1),
-        "Q2": Interval("c", points=2),
-        "Q3": Interval("b", points=2),
+        "Q2": Interval("d", points=2),
+        "Q3": Interval("a", points=2),
         "Q4": Interval("b", points=2),
         "Q5": Interval("c", points=3),
     }
@@ -1147,9 +1147,9 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES_Q1 = [0.0, 0.1, 0.18, 0.3]
-    EDGES_Q2 = [0.12, 0.18, 0.26, 0.3]
-    EDGES_Q3 = [6, 9, 11, 13]
+    EDGES_Q1 = [0.0, 0.03, 0.08, 0.3]
+    EDGES_Q2 = [0.08, 0.12, 0.18, 0.26]
+    EDGES_Q3 = [9, 11, 13, 15]
     EDGES_Q4 = [-5.0, -3.0, -1.5, 0.0]
     EDGES_Q5 = [0.05, 0.15, 0.25, 0.35]
     
