@@ -67,10 +67,14 @@ so we can try reading both with a single sparse dictionary.
 r'''
 **Prerequisites:** [1.3.3] Interpretability with SAEs, [6.1] SAE Variants, [12.3] Build a Mini VLM on SigLIP and GPT-2, [12.4] Visual Token Flow in Real VLMs.
 
-[6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
+[6.4] Transcoders and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
 
-**Setup:** allow some headroom above the observed peak of about 14 GB of GPU memory. The lesson runs in
-about 10 minutes on one GPU. It downloads LLaVA-OneVision-0.5B
+**Setup:** allow about 10 minutes on one GPU. The counter at the end of the notebook measured a peak
+of 14.2 GB for tensors allocated by PyTorch. The GPU monitor recorded about 21.5 GiB for the process
+on a repeat run. That includes memory PyTorch keeps in its cache and other GPU overhead, so plan for
+a 24 GiB card if you want to run the whole notebook.
+
+The lesson downloads LLaVA-OneVision-0.5B
 (about 1.7 GB) and 500 COCO photos and their object masks (about 100 MB).
 '''
 
@@ -193,11 +197,13 @@ section = "part6_multimodal_sparse_features"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
-if str(exercises_dir) not in sys.path:
-    sys.path.append(str(exercises_dir))
+for folder in [exercises_dir, root_dir / "infrastructure" / "extension" / "learner"]:
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
 
 import part6_multimodal_sparse_features.tests as tests
 import part6_multimodal_sparse_features.utils as utils
+import photo_credits
 
 MAIN = __name__ == "__main__"
 
@@ -221,6 +227,10 @@ the photo, and no other object covers more than 5%. We take 500 of them, square-
 SigLIP vision tower sees images at that size). COCO gives every object a mask, so for each photo we know which parts of the
 picture are a dog, which are a bench, and which are nothing in particular. The images download from COCO's server, about 40
 MB.
+
+Every number in this lesson uses all the photos. A few photographers don't allow edited versions of their photos (NoDerivs
+licences), and cropping or drawing on a photo is an edit, so the figures replace those photos by ones that anyone may edit and
+reuse (`photo_credits.replace_no_derivatives`). All photographers are credited at the end of the lesson.
 '''
 
 # ! CELL TYPE: code
@@ -230,7 +240,10 @@ MB.
 photos = utils.load_coco_photos(n=500, size=utils.LLAVA["size"], seed=0)
 class_names = utils.coco_class_names()
 print(f"{len(photos)} photos; the first five main objects: {[p.main for p in photos[:5]]}")
-utils.show_photos(photos[:6])
+photo_ids = [p.image_id for p in photos]
+shown = photo_credits.replace_no_derivatives(range(len(photos)), photo_ids, 6)
+utils.show_photos([photos[i] for i in shown])
+print(photo_credits.pointer(photo_ids[i] for i in shown))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -238,6 +251,14 @@ utils.show_photos(photos[:6])
 
 r'''
 <img src="media/photos.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 785, 872, 1818, 1993, 2006, 7991 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1368,7 +1389,8 @@ r'''
 ## The signature figure: one feature, two modalities
 
 Now the picture. `utils.plot_signature` draws, for four of the SAE's best cross-modal features at layer 14, the photo where
-the feature's activity inside its concept is highest (its code laid over the 27 × 27 grid), and beside it the feature's mean
+the feature's activity inside its concept is highest (its code laid over the 27 × 27 grid; if that photo may not be edited, the next
+photo that anyone may edit and reuse), and beside it the feature's mean
 activity on the held-out word tokens of the six words it likes best. On the right, the count of cross-modal features by layer for
 the SAE trained on both, the image-only SAE, and their deranged controls, on one axis.
 '''
@@ -1390,11 +1412,11 @@ def feature_views(model: dict, layer: int, s: dict, n_features: int = 4) -> list
         inside = inside_all[CONCEPTS[c]].reshape(len(photos), -1)
         z_photos = t.stack([topk_encode(img_data["resid"][layer][i].float().to(device) / model["x_scale"], model["W_enc"], model["b_enc"], model["b_pre"], model["k"])[:, f] for i in range(len(photos))])
         in_mean = (z_photos * inside.to(device)).sum(1) / inside.to(device).sum(1).clamp(min=1)
-        best_photo = int(in_mean.argmax())
+        best_photo = photo_credits.replace_no_derivatives(in_mean.argsort(descending=True), photo_ids, 1)[0]
         z_words = sparse_codes(model, txt_data["resid"][layer][word_test])[:, f]
         which = word_of_token[word_test].to(device)
         per_word = t.stack([z_words[which == w].mean() for w in range(len(WORDS))])
-        views.append({"feature": f, "concept": CONCEPTS[c], "photo": photos[best_photo].image, "heat": z_photos[best_photo].reshape(utils.GRID, utils.GRID).cpu().numpy(),
+        views.append({"feature": f, "concept": CONCEPTS[c], "photo": photos[best_photo].image, "photo_id": photo_ids[best_photo], "heat": z_photos[best_photo].reshape(utils.GRID, utils.GRID).cpu().numpy(),
                       "mask": inside[best_photo].reshape(utils.GRID, utils.GRID).cpu().numpy(), "words": WORDS, "per_word": per_word.cpu().numpy(),
                       "image_score": float(s["score_img"][c, f]), "word_score": float(s["score_txt"][c, f])})
         if len(views) == n_features:
@@ -1404,6 +1426,7 @@ def feature_views(model: dict, layer: int, s: dict, n_features: int = 4) -> list
 
 views = feature_views(sae, LAYER, study[("both", LAYER)])
 utils.plot_signature(views, LAYERS, curve)
+print(photo_credits.pointer(v["photo_id"] for v in views))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1411,6 +1434,14 @@ utils.plot_signature(views, LAYERS, curve)
 
 r'''
 <img src="media/signature.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 153632, 222299, 9483, 158945 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2010,7 +2041,8 @@ r'''
 ## Try it yourself
 
 Type a word and see which features it shares with the photos. `try_word` runs the word in a new sentence through the model,
-takes the SAE's features that fire most on the word's token, and shows, for each, the four photos where it fires most. Try a
+takes the SAE's features that fire most on the word's token, and shows, for each, the four photos where it fires most (photos that may not
+be edited make way for the next ones that anyone may edit and reuse). Try a
 word that is in the 56 (`"pizza"`, `"bus"`, `"cat"`), and then a word that isn't a COCO class, if the tokenizer keeps it as one token (`"lion"`, `"sofa"`), to see
 what a word with no concept of its own borrows from.
 '''
@@ -2039,7 +2071,11 @@ def try_word(word: str, layer: int = LAYER, template: str = "What do you think o
     z = sparse_codes(model, data["resid"][layer][position - 1 : position])[0]  # collect_text drops the first token
     top = z.topk(n_features)
     print(f"{word!r}: its strongest features are {top.indices.tolist()} (activations {[round(v, 1) for v in top.values.tolist()]})")
-    utils.show_feature_photos(photos, image_maps(model, layer, top.indices.tolist()), top.indices.tolist(), top.values.tolist())
+    maps = image_maps(model, layer, top.indices.tolist())
+    rankings = maps.max(1).values.argsort(0, descending=True).T  # one row per feature: the photos, strongest first
+    strongest = [photo_credits.replace_no_derivatives(ranking, photo_ids, 4) for ranking in rankings]
+    utils.show_feature_photos(photos, maps, top.indices.tolist(), top.values.tolist(), strongest)
+    print(photo_credits.pointer(photo_ids[i] for row in strongest for i in row))
 
 
 try_word("elephant")
@@ -2050,6 +2086,14 @@ try_word("elephant")
 
 r'''
 <img src="media/try_word.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 239627, 276921, 322895, 490413, 33109, 500049, 110721, 146825, 493334, 344909, 50679, 227686 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2504,4 +2548,56 @@ r'''
 - Lindsey et al., *Sparse Crosscoders for Cross-Layer Features and Model Diffing* (Anthropic, 2024): the crosscoder and the relative decoder norm.
 - Marks et al., *Sparse Feature Circuits* (2024): attribution and ablation of SAE features to find circuits.
 - The course's [6.1], [6.4] and [6.5] for the three methods on language models, and [12.2] for SAEs on CLIP and SigLIP.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 785 | [Han](https://www.flickr.com/photos/nickwebb/6795644157/) by Nick J Webb | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 872 | [image file](https://farm9.staticflickr.com/8447/7805810128_605424213d_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 1818 | [Zebra Drinking Milk of Mother](https://www.flickr.com/photos/terbeck/7923308928/) by Hendrik Terbeck | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the first six photos |
+| 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 2006 | [image file](https://farm9.staticflickr.com/8257/8654672225_f697267374_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the first six photos |
+| 7991 | [Dwarf carrots](https://www.flickr.com/photos/sarahmstewart/5355551637/) by Sarah M Stewart | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 9483 | [Richard Griffiths in Brighton University's New Usability Lab](https://www.flickr.com/photos/yandle/2986591710/) by Yandle | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 33109 | [VOLVO - TRUCK](https://www.flickr.com/photos/82887550@N00/7065186875/) by CARL SPENCER | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | the photos for the word "elephant" |
+| 50679 | [Parking Lot Orange](https://www.flickr.com/photos/32123311@N00/2249195647/) by jbloom | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 110721 | [Swiss International A340 at SFO](https://www.flickr.com/photos/angeloangelo/8264882784/) by Angelo DeSantis | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos for the word "elephant" |
+| 146825 | [Royal Mail Class 325 at York](https://www.flickr.com/photos/nikmorris/8609033711/) by Nik Morris (van Leiden) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 153632 | [Cooked birds](https://www.flickr.com/photos/sergemelki/4039827010/) by Serge Melki | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 158945 | [1992 #132-21A northern Thailand elephant rides](https://www.flickr.com/photos/9508280@N07/5072296382/) by Dan Lundberg | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | one feature, two modalities |
+| 222299 | [photo's page](https://www.flickr.com/photo.gne?id=2569402304), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 227686 | [photo's page](https://www.flickr.com/photo.gne?id=5321580225), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the photos for the word "elephant" |
+| 239627 | [Kitchen Sink](https://www.flickr.com/photos/wendycopley/1295457386/) by Wendy Copley | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 276921 | [Seeing Double](https://www.flickr.com/photos/caroslines/2938754651/) by Caroline | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 322895 | [living area](https://www.flickr.com/photos/alegrya/3902330436/) by Alison Clark | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 344909 | [hydrant](https://www.flickr.com/photos/gershamabob/93479319/) by gershamabob | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 490413 | [photo's page](https://www.flickr.com/photo.gne?id=7228076248), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos for the word "elephant" |
+| 493334 | [Birthday Cake](https://www.flickr.com/photos/jeffreyputman/94672746/) by Jeffrey Putman | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 500049 | [MAS Boeing 747-400 (Registration 9M-MPF) at Kuala Lumpur International Airport (KLIA)](https://www.flickr.com/photos/uwebkk/10186615656/) by Uwe Schwarzbach | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+
+Some Flickr pages show another licence today: 110721 (all rights reserved). The recorded licence stays valid for copies made under it.
+
+**What we changed:**
+
+- The first six photos: cropped to a square, and the main object's outline drawn on the photo.
+- One feature, two modalities: cropped to a square, darkened, with a heat map and the object's outline drawn on the photo.
+- The photos for the word "elephant": cropped to a square, darkened, with a heat map drawn on the photo.
+
+ShareAlike: our edited versions of 158945, 227686 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+ShareAlike: our edited versions of 1818, 2006, 50679, 146825, 239627, 276921, 322895, 344909, 493334, 500049 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+
+NonCommercial: 1818, 2006, 33109, 50679, 146825, 239627, 276921, 322895, 344909, 493334, 500049 may not be used commercially, edited or not.
+
+</details>
 '''

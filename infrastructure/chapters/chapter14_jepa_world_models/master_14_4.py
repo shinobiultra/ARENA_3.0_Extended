@@ -3172,6 +3172,14 @@ r'''
 <img src="media/photo_captions.png" width="1000">
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 16631, 201732, 404886, 461278 (credits at the end of the lesson)*
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -3397,6 +3405,14 @@ utils.plot_retrieved_captions(photos, vl_model, device)
 
 r'''
 <img src="media/retrieved_captions.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 16631, 201732, 404886, 461278 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -3707,4 +3723,31 @@ And the one summary the table gives for free, grouped by what the teacher is. **
 - [*VL-JEPA*](https://arxiv.org/abs/2512.10942) (2025).
 - Huang, LeCun and Balestriero, [*LLM-JEPA*](https://arxiv.org/abs/2509.14252) (2025), and its [code](https://github.com/rbalestr-lab/llm-jepa).
 - The next section in this chapter, [14.5], leaves JEPAs and asks whether a transformer trained on mazes knows the maze's walls; [19.3] asks whether the representations of models like these converge.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 16631 | [image file](https://farm3.staticflickr.com/2597/3751652551_ba12083d13_z.jpg), author not recorded (page no longer available) | [CC BY-NC-ND 2.0](https://creativecommons.org/licenses/by-nc-nd/2.0/) | photos with their captions; the captions the network retrieves |
+| 201732 | [image file](https://farm1.staticflickr.com/25/44927440_42e2e35a60_z.jpg), author not recorded (page only visible after a login) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | photos with their captions; the captions the network retrieves |
+| 404886 | [Giraffe Meal Time](https://www.flickr.com/photos/verismovita/4270478797/) by Amanda Scheliga | [CC BY-NC-ND 2.0](https://creativecommons.org/licenses/by-nc-nd/2.0/) | photos with their captions; the captions the network retrieves |
+| 461278 | [Garden Bench](https://www.flickr.com/photos/welsnet/3401414919/) by WELS net | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | photos with their captions; the captions the network retrieves |
+
+**What we changed:**
+
+- Photos with their captions: nothing, only made smaller; the captions are written above the photo.
+- The captions the network retrieves: nothing, only made smaller; the captions are written above the photo.
+
+NonCommercial: 16631, 201732, 404886, 461278 may not be used commercially, edited or not.
+
+</details>
 '''

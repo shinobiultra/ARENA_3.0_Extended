@@ -10,8 +10,8 @@ from __future__ import annotations
 import base64
 import html
 import re
+from collections.abc import Callable
 from pathlib import Path
-
 
 _PAGE_LINKS = {
     "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md": {
@@ -43,9 +43,15 @@ _PAGE_LINKS = {
         ),
     },
 }
-_LINK = re.compile(r"(?P<image>!)?\[(?P<label>[^\[\]]*)\]\((?P<target>[^)\s]+)\)")
-_INLINE_CODE = re.compile(r"(`+).*?\1", re.S)
-_FENCE = re.compile(r" {0,3}(?P<marker>`{3,}|~{3,})(?P<tail>.*)$")
+# Labels can include inline code or a bracketed section number such as [6.1].
+_LINK_OR_CODE = re.compile(
+    r"(?P<ticks>`+).*?(?P=ticks)"
+    r"|(?i:<(?P<tag>pre|code)\b[^>]*>.*?</(?P=tag)>)"
+    r"|^(?: {0,3}>)*(?: {4}|\t)[^\n]*"
+    r"|(?<!\\)(?P<image>!)?\[(?P<label>(?:[^\[\]]|\[[^\[\]]*\])*)\]\((?P<target>[^)\s]+)\)",
+    re.DOTALL | re.MULTILINE,
+)
+_FENCE = re.compile(r"(?: {0,3}>)* {0,3}(?P<marker>`{3,}|~{3,})(?P<tail>.*)$")
 
 
 def _verified_payload(page: Path, relative: str) -> tuple[bytes, Path]:
@@ -109,14 +115,14 @@ def rewrite_page_links(text: str, markdown_path: Path) -> str:
         filename = html.escape(target.name, quote=True)
         return f'<a download="{filename}" href="{uri}">{label} ({kind} download)</a>'
 
+    return rewrite_markdown_links(text, replace)
+
+
+def rewrite_markdown_links(text: str, replace: Callable[[re.Match[str]], str]) -> str:
+    """Apply a page-specific rule to Markdown links and images outside code examples."""
+
     def plain_text(chunk: str) -> str:
-        pieces = []
-        offset = 0
-        for code in _INLINE_CODE.finditer(chunk):
-            pieces.extend((_LINK.sub(replace, chunk[offset:code.start()]), code[0]))
-            offset = code.end()
-        pieces.append(_LINK.sub(replace, chunk[offset:]))
-        return "".join(pieces)
+        return _LINK_OR_CODE.sub(lambda m: replace(m) if m["target"] else m[0], chunk)
 
     rendered = []
     prose = []

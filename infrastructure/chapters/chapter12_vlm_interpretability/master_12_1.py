@@ -4915,3 +4915,17 @@ match probability for SigLIP ($s\cos + b = 0$). Compare with the mean matched co
 - Goh et al. (2021), [*Multimodal Neurons in Artificial Neural Networks*](https://distill.pub/2021/multimodal-neurons/). An interpretability study of CLIP's units, including its typographic quirks.
 - Cherti et al. (2023), [*Reproducible scaling laws for contrastive language-image learning*](https://arxiv.org/abs/2212.07143). How these models behave as data and compute grow (OpenCLIP).
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+- The 200 small pictures, 32 × 32 pixels each, are from [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) (Krizhevsky, 2009, [*Learning Multiple Layers of Features from Tiny Images*](https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf)). The dataset doesn't record who took a picture or under which licence. We only enlarged them.
+- "Sample image 1" and "sample image 2" are the two photos that come with scikit-learn, both from Flickr and both [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [china.jpg](https://www.flickr.com/photos/danielbuechele/6061409035/) by danielbuechele, and [flower.jpg](https://www.flickr.com/photos/vultilion/6056698931/) from vultilion's page (scikit-learn's credits name danielbuechele for this one too). We only made them smaller.
+
+</details>
+'''

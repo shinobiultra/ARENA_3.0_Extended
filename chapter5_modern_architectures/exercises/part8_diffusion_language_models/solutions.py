@@ -1794,6 +1794,14 @@ if MAIN:
                     text_timings.append({"seed":seed,"label":label,"config":config["name"],"measurement":measurement})
                 del model
         assert len(text_timings)==78, "Keep all three seeds, both supervision conditions, twelve diffusion budgets and cached AR."
+        ar_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
+                 if r["label"] == "autoregressive"]
+        diffusion_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
+                        if r["label"] == "diffusion" and r["measurement"]["forward_calls"] == 16]
+        assert len(ar_ms) == 3 and len(diffusion_ms) == 9
+        print(f"Matched models, batch of 32. Fastest cached AR median: {min(ar_ms):.2f} ms.")
+        print(f"Slowest 16-call diffusion median: {max(diffusion_ms):.2f} ms.")
+        print("Did every 16-call median beat every cached AR median?", max(diffusion_ms) < min(ar_ms))
         text_plotting.plot_cost_quality(text_results,text_timings,assets_dir)
 
 # %%
@@ -1930,7 +1938,10 @@ if MAIN:
               f"{q5_trained['decision_step'].float().mean(0).tolist()}")
         assert q1 == quiz.questions["Q1"].key, "Q1 key has drifted"
         assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
-        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        if device.type == "cuda":
+            assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        else:
+            print("Q5 shows your CPU draw. The key uses the GPU draw, so Q5 was not checked.")
 
     if RUN_TEXT_STUDY:
         arithmetic_rows = [r for r in final_rows if r["task"] == "arithmetic"]
@@ -1967,24 +1978,32 @@ if MAIN:
         gap_pp = 100 * (max(q3.values()) - min(q3.values()))
         assert letter(gap_pp, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
-    print("The written key matches these runs.")
+    if RUN_COPY_WARMUP and RUN_TEXT_STUDY:
+        print("The written key matches these runs.")
+    elif RUN_COPY_WARMUP:
+        print("The copy checks passed. Q3 and Q4 need the text study and were not checked.")
+    elif RUN_TEXT_STUDY:
+        print("Q3 and Q4 match. Q1, Q2 and Q5 need the copy warm-up and were not checked.")
+    else:
+        print("No quiz runs selected. The written key was not checked.")
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
-    bars = {}
-    if RUN_COPY_WARMUP:
-        bars["Q2\n3 steps"] = q2
-    if RUN_TEXT_STUDY:
-        bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
-    axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
-    axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
-    if RUN_COPY_WARMUP:
-        axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
-        axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
-                    label="your trained model")
-        axes[1].legend(frameon=False)
-    axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
-    plt.show()
+    if RUN_COPY_WARMUP or RUN_TEXT_STUDY:
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+        bars = {}
+        if RUN_COPY_WARMUP:
+            bars["Q2\n3 steps"] = q2
+        if RUN_TEXT_STUDY:
+            bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
+        axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
+        axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
+        if RUN_COPY_WARMUP:
+            axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
+            axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
+                        label="your trained model")
+            axes[1].legend(frameon=False)
+        axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
+        plt.show()
 
 # %%
 
