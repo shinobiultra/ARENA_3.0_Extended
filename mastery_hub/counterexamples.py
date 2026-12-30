@@ -414,7 +414,7 @@ PUZZLES = {
         Puzzle(
             key="answered",
             title="What is missing from the count?",
-            weeks=("W30", "W38"),
+            weeks=("W30",),
             kind="tick",
             slots=tuple(f"question {i + 1}" for i in range(ASKED)),
             story=(
