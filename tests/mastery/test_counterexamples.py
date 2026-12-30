@@ -289,7 +289,8 @@ def test_shuffle_says_that_its_points_are_not_typical():
     assert "We chose these eight points" in limits and "about 10 of the 36" in limits
     assert 36 * 4 * 25.84 / 360 == pytest.approx(10.3, abs=0.05)  # random arrows
     left = sum(comb(40, k) ** 2 / comb(80, 40) * abs(2 * k / 40 - 1) for k in range(41))
-    assert left == pytest.approx(0.088, abs=0.001) and "about a tenth" in limits
+    assert left == pytest.approx(0.088, abs=0.001) and "about a tenth" in PUZZLES["shuffle"].answer
+    assert "One swap" not in limits  # it's the winning move, and the limits aren't folded
 
 
 # The feedback talks about the learner's own numbers.

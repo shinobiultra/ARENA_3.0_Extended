@@ -652,17 +652,16 @@ PUZZLES = {
                 "controls still have a cosine of up to 0.70 with the real direction.\n\n"
                 "When a paper takes a direction “from shuffled labels” as its control, ask how many labels "
                 "changed, and whether all directions were scaled to one length. If they were, nobody sees "
-                "that the arrow shrank."
+                "that the arrow shrank. One swap among eight requests is a large mistake. A random shuffle of "
+                "80 requests leaves about a tenth of the real difference on average. So measure how much "
+                "signal your shuffle keeps."
             ),
             limits=(
                 "We chose these eight points. Their spread inside each class runs across the real direction, "
                 "so no control with two of each class comes within 26 degrees of it. For eight points from "
                 "round clouds, about 10 of the 36 would, the same share as for arrows drawn at random on a "
                 "flat page. In the hundreds of dimensions of a model, random arrows almost never lie close "
-                "together.\n\n"
-                "One swap among eight requests is also a large mistake: it leaves half of the real "
-                "difference. A random shuffle of 80 requests leaves about a tenth on average. So measure how "
-                "much signal your shuffle keeps."
+                "together."
             ),
             links=(
                 (
