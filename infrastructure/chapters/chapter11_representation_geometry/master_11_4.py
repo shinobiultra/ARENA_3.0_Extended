@@ -1456,11 +1456,11 @@ r'''
 
 </details>
 
-The word is not gone. CLIP names it on 0.3% of the cards, and a new reader finds it on READER100 of them, about READERX times as often as blind
+The word is not gone. CLIP names it on 0.3% of the cards, and a new reader finds it on 20.6% of them, about 16 times as often as blind
 guessing. LEACE and orthogonal removal do equally well here. The fill is made from what is left, so a reader that adapts can't learn
 anything new from it.
 
-So is READER100 of the word left? That is the question for the next exercise.
+So is 20.6% of the word left? That is the question for the next exercise.
 '''
 
 # ! CELL TYPE: markdown
@@ -1549,7 +1549,7 @@ r'''
 
 Read down a column: the more photos the eraser gets, the less a reader finds. That is what "too few cards" predicts. With 800 photos, each word is on only about 40 cards, so its direction can't be estimated exactly. "Too many places" isn't ruled out for whatever would remain after far more photos.
 
-Read along a row: the more photos the reader gets, the more it finds. GRID800_100 and 46.9% describe the *same* vectors. So neither is "how much of the word is left". Each number belongs to a reader with a certain amount of data, and a weak reader makes an eraser look good.
+Read along a row: the more photos the reader gets, the more it finds. 20.1% and 46.9% describe the *same* vectors. So neither is "how much of the word is left". Each number belongs to a reader with a certain amount of data, and a weak reader makes an eraser look good.
 
 With 1,000 photos to learn from, the reader names the word on almost every second card, and CLIP itself on 0.3%.
 
@@ -1670,7 +1670,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The cheat works: the size of a card gives its word away 96.8% of the time. So before the second table nobody could know what our reader goes by.
+The cheat works: the size of a card gives its word away 97.5% of the time. So before the second table nobody could know what our reader goes by.
 
 With one size for all words the result stays. The reader still finds the word on 46.3% of the cards, so it doesn't need the card's size. What is left is the print itself. Whether the reader goes by the letters or by the length of the print, this control can't say.
 
@@ -1975,8 +1975,14 @@ def vectors_with_edits(task: str, site: tuple, erasers: dict) -> t.Tensor:
     return data.forward_with_edits(model, caches[task], t.arange(len(rows[task])), before, capture=(site,), logits=False)[1][site].double()
 
 
+def as_far_as(x: t.Tensor, eraser: dict, target_eraser: dict) -> t.Tensor:
+    """Move each row the way `eraser` moves it, but as far as `target_eraser` does."""
+    move, target = apply_eraser(x, eraser) - x, apply_eraser(x, target_eraser) - x
+    return x + move / move.norm(dim=-1, keepdim=True) * target.norm(dim=-1, keepdim=True)
+
+
 SITE_NAMES = {(6, "subject"): "block 6, name", (9, "end"): "block 9, end"}
-RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "LEACE, roles mixed up", 8
+RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "Roles mixed up, as far as LEACE", 8
 vectors = {name: {site: caches[name].activations(*site).double() for site in SITE_NAMES} for name in ["eraser", "reader", "test"]}
 role_columns = F.one_hot(role_labels["eraser"], 2).double()
 old_readers, role_erasers, edits = {}, {}, {}
@@ -1994,7 +2000,7 @@ for number, site in enumerate(SITE_NAMES):
         edits[site].setdefault(RANDOM, []).append(lambda x, q=q / q.norm(), e=leace: matched_random_edit(x, e["mean"], q, e))
     for draw in range(MIXED_DRAWS):
         order = t.randperm(len(x), generator=t.Generator().manual_seed(draw))
-        edits[site].setdefault(MIXED, []).append(lambda x, e=fit_leace(x, role_columns[order]): apply_eraser(x, e))
+        edits[site].setdefault(MIXED, []).append(lambda x, mixed=fit_leace(x, role_columns[order]), e=leace: as_far_as(x, mixed, e))
     rank = role_erasers[site]["LEACE"]["covariance_rank"]
     print(f"{SITE_NAMES[site]}: {len(x)} sentences in {x.shape[1]} dimensions, so the covariance has rank {rank}")
 
@@ -2008,10 +2014,11 @@ those, LEACE's whitening can turn a small difference in a new sentence into a la
 shrinkage of 0.01. It still makes the class means equal, but it is careful with directions of little variance.
 
 A random push controls for the *size* of the edit. A second control asks whether the *role* matters: we fit LEACE on the same vectors, but
-deal out the role labels at random. This eraser knows nothing about the role.
+deal out the role labels at random. This eraser knows nothing about the role. On its own it would move the vectors much further than the
+real one, so we keep its directions and move each vector exactly as far as LEACE does.
 
 **Make a prediction first:** for each of the two places, will a new reader find the role after LEACE? Will GPT-2 still name the right
-person? And which of the two controls will do as much damage as the real eraser?
+person? And will LEACE do more damage than both controls?
 
 The next cell runs every edit at both places, with 16 random directions and 8 mixed-up labelings. It takes about three minutes without a GPU.
 '''
@@ -2085,7 +2092,11 @@ The dashed line is a blind guess in the two upper rows, and GPT-2 without an edi
 
 LEACE didn't erase it. A new reader still finds the role on 99.3% of the test sentences. The old reader fell to 36%, so testing only the old one would have fooled you again.
 
-The second control answers the other question. GPT-2 names the right person on 79.2% of the sentences after LEACE, against 90.3% without an edit and 85.4% to 90.3% after the random pushes. So the size of the edit doesn't explain the damage. But erasers with mixed-up roles do MIXED6_WORSE: MIXED6. What hurts GPT-2 here is an edit that was *fitted* to these vectors. The role has nothing to do with it, as far as we can tell.
+Now the damage. GPT-2 names the right person on 79.2% of the sentences after LEACE, against 90.3% without an edit. After random pushes of the same size it is 85.4% to 90.3%, and after erasers with mixed-up roles of the same size 85.4% to 91.3%.
+
+LEACE does worse than all 24 of them. So neither the size of the edit nor the fitting explains the damage: GPT-2 uses something that LEACE takes out here. Whether that is the role, or something else in the same direction, this experiment can't say.
+
+(The size matters a lot. At their own length, the erasers with mixed-up roles move the vectors 8 to 18 times as far as LEACE, and GPT-2 is right on only 40% to 71%. Next to those, LEACE would have looked harmless.)
 
 </details>
 
@@ -2116,13 +2127,15 @@ for ax, name in zip(axes, ["No edit", "LEACE"]):
 
     outputs, order = outputs_and_order(role_labels["reader"])
     mixed_up = [outputs_and_order(role_labels["reader"][t.randperm(len(x_reader), generator=t.Generator().manual_seed(draw))])[1] for draw in range(20)]
-    print(f"{name:8s} says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences and puts {order:.1%} of the pairs in the right order. "
-          f"20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}")
+    is_second = role_labels["test"].bool()
+    best = max(float(((outputs > threshold) == is_second).double().mean()) for threshold in outputs)
+    print(f"{name}: the reader says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences. With the best threshold it would be right on {best:.1%}.\n"
+          f"  Pairs in the right order: {order:.2%}. 20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}.")
     for role, (label, color) in enumerate([("the first person acts again", "#487d9b"), ("the second person acts again", "#d69a39")]):
         ax.hist(outputs[role_labels["test"] == role], bins=np.linspace(-36, 36, 49), color=color, alpha=0.75, label=label)
     ax.axvline(0, color="#182c3a", linestyle="--", linewidth=1)
     ax.set(title=f"{name}: right on {((outputs > 0) == role_labels['test'].bool()).double().mean():.1%}", xlabel="output of a new reader at block 9", ylabel="sentences")
-axes[0].legend(fontsize=9, loc="upper left")
+axes[1].legend(fontsize=9, loc="upper right")
 fig.savefig(assets_dir / "erasure_block9_outputs.png", dpi=160)
 plt.show()
 
@@ -2151,9 +2164,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-No. The reader says "the first person" every single time, and that is right on half of the sentences. But look at the two heaps: every sentence with the second person gets a higher number than every sentence with the first. The role is there, and this very reader has found its direction. What is off is the threshold. The test sentences have other frames than the ones it learned from, and that shifts all outputs to the left. Without an edit you see a milder version of the same shift.
+No. The reader says "the first person" every single time, and that is right on half of the sentences. But look at the two heaps: they hardly overlap. Take one sentence of each kind, and in 99.95% of all such pairs the second person gets the higher number. The role is there, and this very reader has found its direction. What is off is the threshold.
 
-Readers that learned mixed-up roles put MIXEDORDER of the pairs in the right order, so 100% doesn't come for free.
+With the best one it would be right on 99.3% of the sentences. The test sentences have other frames than the ones it learned from, and that shifts all outputs to the left. Without an edit you see a milder version of the same shift.
+
+Readers that learned mixed-up roles put 28% to 74% of the pairs in the right order, so 99.95% doesn't come for free.
 
 So 50% can mean two things: there is nothing to read, or the reader's threshold is in the wrong place. The accuracy can't tell them apart, and the loss can't either: a reader that ignores the sentence but is very sure of itself has a high loss too. Look at the outputs.
 
@@ -2164,7 +2179,9 @@ So 50% can mean two things: there is nothing to read, or the reader's threshold 
 <details>
 <summary>Answer</summary>
 
-A lot. GPT-2 gets only 69 of 384 side-task sentences right (all 384 without an edit). That is worse than after every one of the 16 random pushes of the same size (26% to 80%), so the size alone doesn't explain it. With mixed-up roles it is MIXED9SIDE. Ordinary text moves by 1.2 nats, about as much as after a random push (1.1 to 1.7).
+A lot. GPT-2 gets only 69 of 384 side-task sentences right, or 18% (all 384 without an edit). That is worse than after every one of the 16 random pushes of the same size (26% to 80%), so the size alone doesn't explain it.
+
+But two of the eight erasers with mixed-up roles do even more damage (8% and 14%). So an edit that was fitted to these vectors can wreck the side task without knowing anything about the role, and we can't blame the role. Ordinary text moves by 1.2 nats, as it does after both controls (0.9 to 1.7).
 
 **With shrinkage** the push is much smaller. The side task survives, and ordinary text moves by 0.01 nats.
 
@@ -2174,7 +2191,7 @@ A lot. GPT-2 gets only 69 of 384 side-task sentences right (all 384 without an e
 
 - An eraser can stop the old reader and leave the role readable for a new one, here at 99%.
 - A new reader at 50% doesn't prove that the concept is gone either. Look at its outputs before you believe it.
-- A random push controls for the size of an edit, and mixed-up labels control for the fitting. Only what survives both can be about the concept.
+- A random push controls for the size of an edit. Mixed-up labels control for the fitting, if you give them the same size. Only damage beyond both can be about the concept.
 '''
 
 # ! CELL TYPE: markdown
@@ -2199,7 +2216,7 @@ of them supports "the concept is gone".
 | "On the cards that LEACE was fitted on, no linear reader has a lower loss than the best constant guess." | Their class means are equal. | anything about accuracy, nonlinear readers or new cards. |
 | "CLIP no longer names the printed word, and it was the labels that did it." | 0.3% of new cards after LEACE, 69.5% after the same eraser with mixed-up words. | that the word has left the vector. |
 | "A linear reader with 1,000 photos finds the word on 46.9% of new cards." | The table with two knobs. With one card size for all words it was 46.3%. | that this is all that is left. A reader with more data may find more. |
-| "The edit at block 6 hurts GPT-2's answer more than its size explains." | LEACE did worse than all 16 random pushes of the same size. | that the missing role is the reason. Erasers with mixed-up roles did MIXED6_CLAIM. |
+| "At block 6, GPT-2's answer uses something that LEACE takes out." | LEACE did worse than 16 random pushes and 8 erasers with mixed-up roles, all of the same size. | that it is the role. And at block 9, mixed-up roles did as much damage. |
 
 So when someone tells you that a concept has been erased, ask: who tried to read it, how much data did they have, did they learn from
 data that the eraser hadn't seen, what did their outputs look like, and what else broke?
@@ -2395,8 +2412,8 @@ Without coupling the points are $(U, Z)$. The second coordinate *is* the concept
 
 **Answer.** d, 0.934.
 
-The reader finds the word on **93.4%** of the new cards. That is as much as with an eraser that got 200 photos with four cards each
-(92.7% in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts first is how many cards it has seen with each word". One such pair of numbers doesn't show that a second card on an old photo is worth exactly as much as a new photo.
+The reader finds the word on **93.4%** of the new cards. That is about as much as with an eraser that got 200 photos with four cards each
+(91.0% in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts first is how many cards it has seen with each word". One such pair of numbers doesn't show that a second card on an old photo is worth exactly as much as a new photo.
 
 If you chose a, you counted photos instead of cards. If you chose e, you expected as much as without an edit (99.9%), but even 800 cards take something away.
 </details>
@@ -2671,7 +2688,7 @@ Then we asked about LEACE alone, on 1,000 new photos with eight cards each. We f
 - CLIP names the word on at most 5% of the photos in every group: it was at most 0.5%.
 - LEACE brings back at least twice as many of the fooled photos as the best of 20 erasers with words shuffled within each photo: 66% to 81%, against 9% to 19%.
 - Normal photos lose at most 3 points on average and 6 in any group: 1.3 and 4.0.
-- A new reader finds the word on 4% to 30% of the cards: 13.9%. (It had 100 photos to learn from, so you know what to make of that number. And don't compare it with the 18.6% of part 3️⃣: here the eraser and the reader both had eight cards per photo.)
+- A new reader finds the word on 4% to 30% of the cards: 13.9%. (It had 100 photos to learn from, so you know what to make of that number. And don't compare it with the 20.6% of part 3️⃣: here the eraser and the reader both had eight cards per photo.)
 - The eraser from the first 1,000 photos works on the new ones: the word on 0.2%, normal photos lose 2.1 points.
 
 SigLIP met the same limits. The table with two knobs and the cards of one size came later, after reviews of this lesson, and no limits were set for them in advance.
