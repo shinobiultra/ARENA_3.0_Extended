@@ -278,6 +278,7 @@ def shuffle_picture(state: State) -> None:
     body += arrow(logic.TRUE_LABELS, stroke(2, 'stroke-dasharray="6 5"'))
     if sum(state) == 4:
         body += arrow(state, stroke(3))
+    body += cross(logic.HARMFUL) + cross(logic.HARMLESS)
     for i, point in enumerate(logic.REQUESTS):
         x, y = at(*point)
         ink = "#fff" if i < 4 else "#000"
@@ -285,7 +286,6 @@ def shuffle_picture(state: State) -> None:
         body += f'<text x="{x}" y="{y + 4.5}" text-anchor="middle" fill="{ink}">{i + 1}</text>'
         if state[i]:
             body += f'<circle cx="{x}" cy="{y}" r="12" fill="none" {stroke(2)}/>'
-    body += cross(logic.HARMFUL) + cross(logic.HARMLESS)
     picture(body, 320, 254, shuffle_label(state))
     solid = " Solid arrow: the control's." if sum(state) == 4 else ""
     st.caption(
