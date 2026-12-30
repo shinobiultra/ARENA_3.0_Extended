@@ -1,0 +1,45 @@
+{
+  "photos.png": {
+    "name": "the first six photos",
+    "photos": [
+      785,
+      872,
+      1818,
+      1993,
+      2006,
+      7991
+    ],
+    "edited": true,
+    "changes": "cropped to a square, and the main object's outline drawn on the photo"
+  },
+  "signature.png": {
+    "name": "one feature, two modalities",
+    "photos": [
+      153632,
+      222299,
+      9483,
+      158945
+    ],
+    "edited": true,
+    "changes": "cropped to a square, darkened, with a heat map and the object's outline drawn on the photo"
+  },
+  "try_word.png": {
+    "name": "the photos for the word \"elephant\"",
+    "photos": [
+      239627,
+      276921,
+      322895,
+      490413,
+      33109,
+      500049,
+      110721,
+      146825,
+      493334,
+      344909,
+      50679,
+      227686
+    ],
+    "edited": true,
+    "changes": "cropped to a square, darkened, with a heat map drawn on the photo"
+  }
+}

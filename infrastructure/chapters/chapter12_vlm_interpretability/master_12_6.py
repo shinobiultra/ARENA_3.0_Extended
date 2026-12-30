@@ -247,6 +247,7 @@ print(photo_credits.pointer(photo_ids[i] for i in shown))
 
 r'''
 <img src="media/photos.png" width="900">
+<br><small>Photos: COCO 785, 872, 1818, 1993, 2006, 7991 (credits at the end of the lesson)</small>
 '''
 
 # ! CELL TYPE: markdown
@@ -1422,6 +1423,7 @@ print(photo_credits.pointer(v["photo_id"] for v in views))
 
 r'''
 <img src="media/signature.png" width="1100">
+<br><small>Photos: COCO 153632, 222299, 9483, 158945 (credits at the end of the lesson)</small>
 '''
 
 # ! CELL TYPE: markdown
@@ -2066,6 +2068,7 @@ try_word("elephant")
 
 r'''
 <img src="media/try_word.png" width="900">
+<br><small>Photos: COCO 239627, 276921, 322895, 490413, 33109, 500049, 110721, 146825, 493334, 344909, 50679, 227686 (credits at the end of the lesson)</small>
 '''
 
 # ! CELL TYPE: markdown
@@ -2529,5 +2532,47 @@ r'''
 r'''
 <details>
 <summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 785 | [Han](https://www.flickr.com/photos/nickwebb/6795644157/) by Nick J Webb | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 872 | [image file](https://farm9.staticflickr.com/8447/7805810128_605424213d_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 1818 | [Zebra Drinking Milk of Mother](https://www.flickr.com/photos/terbeck/7923308928/) by Hendrik Terbeck | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the first six photos |
+| 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 2006 | [image file](https://farm9.staticflickr.com/8257/8654672225_f697267374_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the first six photos |
+| 7991 | [photo's page](https://www.flickr.com/photo.gne?id=5355551637), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the first six photos |
+| 9483 | [Richard Griffiths in Brighton University's New Usability Lab](https://www.flickr.com/photos/yandle/2986591710/) by Yandle | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 33109 | [VOLVO - TRUCK](https://www.flickr.com/photos/82887550@N00/7065186875/) by CARL SPENCER | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | the photos for the word "elephant" |
+| 50679 | [Parking Lot Orange](https://www.flickr.com/photos/32123311@N00/2249195647/) by jbloom | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 110721 | [Swiss International A340 at SFO](https://www.flickr.com/photos/angeloangelo/8264882784/) by Angelo DeSantis | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos for the word "elephant" |
+| 146825 | [Royal Mail Class 325 at York](https://www.flickr.com/photos/nikmorris/8609033711/) by Nik Morris (van Leiden) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 153632 | [Cooked birds](https://www.flickr.com/photos/sergemelki/4039827010/) by Serge Melki | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 158945 | [1992 #132-21A northern Thailand elephant rides](https://www.flickr.com/photos/9508280@N07/5072296382/) by Dan Lundberg | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | one feature, two modalities |
+| 222299 | [photo's page](https://www.flickr.com/photo.gne?id=2569402304), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | one feature, two modalities |
+| 227686 | [photo's page](https://www.flickr.com/photo.gne?id=5321580225), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the photos for the word "elephant" |
+| 239627 | [Kitchen Sink](https://www.flickr.com/photos/wendycopley/1295457386/) by Wendy Copley | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 276921 | [Seeing Double](https://www.flickr.com/photos/caroslines/2938754651/) by Caroline | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 322895 | [living area](https://www.flickr.com/photos/alegrya/3902330436/) by Alison Clark | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 344909 | [hydrant](https://www.flickr.com/photos/gershamabob/93479319/) by gershamabob | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 490413 | [photo's page](https://www.flickr.com/photo.gne?id=7228076248), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos for the word "elephant" |
+| 493334 | [Birthday Cake](https://www.flickr.com/photos/jeffreyputman/94672746/) by Jeffrey Putman | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+| 500049 | [MAS Boeing 747-400 (Registration 9M-MPF) at Kuala Lumpur International Airport (KLIA)](https://www.flickr.com/photos/uwebkk/10186615656/) by Uwe Schwarzbach | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos for the word "elephant" |
+
+Some Flickr pages show another licence today: 110721 (all rights reserved). The recorded licence stays valid for copies made under it.
+
+**What we changed:**
+
+- The first six photos: cropped to a square, and the main object's outline drawn on the photo.
+- One feature, two modalities: cropped to a square, darkened, with a heat map and the object's outline drawn on the photo.
+- The photos for the word "elephant": cropped to a square, darkened, with a heat map drawn on the photo.
+
+ShareAlike: our edited versions of 158945, 227686 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+ShareAlike: our edited versions of 1818, 2006, 50679, 146825, 239627, 276921, 322895, 344909, 493334, 500049 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+
+NonCommercial: 1818, 2006, 33109, 50679, 146825, 239627, 276921, 322895, 344909, 493334, 500049 may not be used commercially, edited or not.
+
 </details>
 '''
