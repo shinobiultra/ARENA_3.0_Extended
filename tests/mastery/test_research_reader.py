@@ -96,6 +96,21 @@ def test_course_discovery_does_not_replace_lesson_routes():
     assert "week" not in at.query_params
 
 
+def test_lesson_output_tables_keep_their_columns_without_restyling_code_or_guides():
+    lesson = app(section="7.1", part="2")
+    text = body(lesson)
+    assert "<summary>Expected output</summary>" in text and "top 1    " in text
+    selector = 'details > [data-testid="stMarkdownPre"]:not(:has(*))'
+    styles = "\n".join(element.proto.body for element in lesson.get("html"))
+    assert selector in styles
+    rule = styles.split(selector)[1].split("}")[0]
+    for prop in ("white-space: pre;", "overflow-x: auto;", "font-family: monospace;"):
+        assert prop in rule
+    guide = app(week="W21", guide="block")
+    assert not guide.exception
+    assert all(selector not in element.proto.body for element in guide.get("html"))
+
+
 def test_week_change_resets_reveal_and_keeps_a_bookmark():
     at = app(week="W01")
     at.toggle[0].set_value(True).run()
