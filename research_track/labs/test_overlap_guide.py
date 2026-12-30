@@ -1,6 +1,7 @@
 """Every number and code cell in the overlap workshop, against research_track/labs/overlap.py."""
 
 import re
+from math import comb
 from pathlib import Path
 
 import pytest
@@ -122,3 +123,10 @@ def test_no_result_shows_before_the_solution():
     for text in (PROMPT, HINT):
         for result in (*results, "approx150", "smaller number of refusals"):
             assert result not in text and result in SOLUTION
+
+
+def test_how_rare_143_shared_answers_are_in_a_shuffle():
+    """Exact count of the ways to draw 187 of 775 answers with at least 143 among the 256."""
+    ways = sum(comb(256, k) * comb(775 - 256, 187 - k) for k in range(143, 188))
+    assert ways * 10**45 < comb(775, 187) < ways * 10**46
+    assert "less than once in $10^{45}$ draws" in SOLUTION

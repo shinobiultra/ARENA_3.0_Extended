@@ -976,9 +976,9 @@ def interval(first, last, both):
 There's a shorter way, too. Of the 125 questions refused from the start, at least $112+113-125=100$ and at
 most 112 are refused in both places. The rest of the 255 must come from the 775 answers.
 
-If all three tables use the same replies, both stories are wrong here. The two places share far more
-answers than a shuffle would. But the 187 aren't all among the 256: at least 32 answers were stopped
-only when the instruction came last. The assumption matters. If the second table came from a
+If all three tables use the same replies, neither story fits here. A shuffle would share 143 or more
+answers less than once in $10^{45}$ draws. And the 187 can't all be among the 256: at least 32 answers were
+stopped only when the instruction came last. The assumption matters. If the second table came from a
 fresh run without the instruction, the range would grow to 30 to 187, and both stories would fit again.
 
 **3 · Nine settings.** Here are all of them, with the average of a shuffle:
