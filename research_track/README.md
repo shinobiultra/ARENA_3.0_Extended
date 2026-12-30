@@ -83,6 +83,7 @@ Want to work inside your notebook? [Six math experiments](guides/math_cases.md) 
 - [Released checkpoint experiments](checkpoints/README.md) with pinned model files, matched controls and a CPU figure reproduction
 - [Whiteboard mathematics](guides/math.md) and [eight historical experiments](guides/lineage.md)
 - [Measurement quiz](experiments/quiz.md), [mechanism quiz](guides/quiz.md) and [worked oral exam](guides/viva.md)
+- [Would you trust a bias score of zero?](labs/bias_score.md): score the published answers of four models and choose the one table you'd show (45 minutes, any week)
 - [CPU lab commands](labs/README.md), [released-model extensions](guides/frontier.md) and [visual interventions](guides/scenes.md)
 - [Research exercises](experiments/README.md), [twenty more questions](experiments/ideas.md) and [three thesis directions](guides/thesis.md)
 
