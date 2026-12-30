@@ -48,15 +48,17 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
                 file_name=name,
                 mime="application/octet-stream",
             )
+    # Studio can replace a question at the same URL while a session is open.
+    identity = f"{week}-{card.key}-{hash((card.prompt, card.steps))}"
     st.text_area(
         "What do you expect, and what would change your mind?",
-        key=f"forecast-{week}-{card.key}",
+        key=f"forecast-{identity}",
         max_chars=2000,
         help="Scratch space only. Copy your prediction before leaving the page.",
     )
     for i, (heading, explanation) in enumerate(card.steps):
         # A closed expander still sends its contents to the browser. Gate the actual text.
-        if st.toggle(heading, key=f"step-{week}-{card.key}-{i}"):
+        if st.toggle(heading, key=f"step-{identity}-{i}"):
             st.markdown(explanation)
     if card.related:
         st.subheader("Try a connected case")

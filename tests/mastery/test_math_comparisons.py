@@ -72,10 +72,11 @@ def test_matching_limit_by_subset_shortfall_and_frozen_firing_coverage():
 def test_bill_pairing_changes_evidence_at_identical_margins():
     card = next(card for card in cards() if "W56" in card.weeks)
     env = run_example(card)
-    bits = [group.replace(" ", "") for group in re.findall(r"`([01 ]+)`", card.prompt)]
-    assert len(bits) == 4
+    rows = re.findall(r"^\| [AB] \| `([01 ]+)` \| `([01 ]+)` \|$", card.prompt, re.MULTILINE)
+    records = [(a.replace(" ", ""), b.replace(" ", "")) for a, b in rows]
+    assert tuple(bits[2] for bits in records[1]) == ("1", "0")  # Third bill in B
     for (before, after), expected in zip(
-        (bits[:2], bits[2:]), (Fraction(1, 32), Fraction(1471, 8192)), strict=True
+        records, (Fraction(1, 32), Fraction(1471, 8192)), strict=True
     ):
         assert before.count("1") == 6 and after.count("1") == 12
         pairs = Counter(zip(before, after, strict=True))

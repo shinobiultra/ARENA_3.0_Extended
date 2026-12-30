@@ -72,6 +72,9 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
         )
     maps = {name: ball_map(x, (direction, no_ball)) for name, x in (("slow", slow.double()), ("fast", fast.double()))}
     assert maps["slow"].shape == (12, 8, 16), f"a map has one score for every clip, time slice and column: [12, 8, 16], got {tuple(maps['slow'].shape)}"
+    different = slow.double() * t.arange(1.0, 13.0)[:, None, None, None, None]  # twelve scenes that have little in common
+    want = ((different - no_ball) @ direction).mean(2)
+    assert t.allclose(ball_map(different, (direction, no_ball)).double(), want, atol=1e-3), "every scene gets a map of its own: average over the two rows only, and not over the scenes"
     # Where the two balls are less than two columns apart, a token of one clip can hold part of the other ball: those slices must not be used.
     gap = [abs(round(slow_col[s].item()) - round(fast_col[s].item())) for s in range(8)]
     for min_gap in (2, 3):
@@ -119,11 +122,11 @@ def test_path_contrast(path_contrast: Callable) -> None:
     assert t.allclose(got, t.ones(n), atol=1e-4), "columns that always score high, and a clip that scores higher everywhere, must cancel: use both clips and both columns"
     only = line(slow_col) * t.arange(n)[:, None, None]
     assert t.allclose(path_contrast(only, line(fast_col, 0.0), slow_col, fast_col, slices), t.arange(n) / 2, atol=1e-5), "average over the slices and the two clips, but keep one number per scene"
-    # A trace that fades: 0.9, 0.6 and 0.3 of a ball in slices 5, 6 and 7. The contrast is the average of the three.
-    fading = t.ones(n, 8, 16) * t.tensor([0, 0, 0, 0, 0, 0.9, 0.6, 0.3])[:, None]
-    assert t.allclose(path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, slices), t.full((n,), 0.6), atol=1e-5), "average over ALL the slices you were given, with equal weight"
+    # A trace that flickers: 0.9, 0.2 and 0.4 of a ball in slices 5, 6 and 7. The contrast is the average of the three.
+    fading = t.ones(n, 8, 16) * t.tensor([0, 0, 0, 0, 0, 0.9, 0.2, 0.4])[:, None]
+    assert t.allclose(path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, slices), t.full((n,), 0.5), atol=1e-5), "average over ALL the slices you were given, with equal weight"
     got = path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, (6, 7))
-    assert t.allclose(got, t.full((n,), 0.45), atol=1e-5), "`slices` can be any time slices, not only 5 to 7"
+    assert t.allclose(got, t.full((n,), 0.3), atol=1e-5), "`slices` can be any time slices, not only 5 to 7"
     early = line(slow_col)
     early[:, :5] = 50.0
     assert t.allclose(path_contrast(early, line(fast_col), slow_col, fast_col, slices), t.ones(n), atol=1e-6), "use only the time slices you were given"
@@ -239,24 +242,53 @@ def _library_predictor(model, context: Tensor, visible: list[Tensor], masked: li
     return out
 
 
-def test_scan_speeds(scan_speeds: Callable) -> None:
-    speeds, steps = t.linspace(-0.05, 0.05, 21) * 16, 2 * t.arange(4) + 1.5
-    true = [2, 10, 16]  # which candidate each map follows: a bright spot, three columns wide, that moves along that path
-    maps = t.exp(-((t.arange(16) - (5.8 + speeds[true][:, None] * steps)[..., None]) ** 2) / 2)
-    out = scan_speeds(maps, 5.8, speeds, steps)
-    assert out.shape == (3, 21), f"one score per map and candidate speed: [3, 21], got {tuple(out.shape)}"
-    assert out.argmax(1).tolist() == true, f"the best candidate should be the speed the map was drawn with: {true}, got {out.argmax(1).tolist()}"
-    assert t.allclose(scan_speeds(t.ones(2, 4, 16), 5.8, speeds, steps), t.ones(2, 21), atol=1e-5), "on a map that is 1 everywhere, every line should score 1: take the average over the time slices, not the sum"
-    # Between two columns, read off the straight line between their scores.
-    ramp = t.arange(16.0).expand(1, 4, 16)
-    want = (5.8 + speeds[:, None] * steps).clamp(0, 15).mean(1)
-    assert t.allclose(scan_speeds(ramp, 5.8, speeds, steps)[0], want, atol=1e-4), "a path that runs between two columns should score in between them (linear interpolation), and one that leaves the picture stays at its edge"
-    want = (12.0 + speeds[:, None] * steps).clamp(0, 15).mean(1)
-    assert t.allclose(scan_speeds(ramp, 12.0, speeds, steps)[0], want, atol=1e-4), "a path that leaves the picture on the right stays in the last column"
-    late = t.zeros(1, 4, 16)
-    late[0, 3] = 4.0
-    assert t.allclose(scan_speeds(late, 5.8, speeds, steps), t.ones(1, 21), atol=1e-5), "average over all time slices"
-    _ok("test_scan_speeds")
+def test_two_speed_path(two_speed_path: Callable, rolling: Callable) -> None:
+    path = two_speed_path(0.04, 0.0)
+    assert isinstance(path, Tensor) and path.shape == (16,), f"one place per frame: expected a tensor of shape [16], got {getattr(path, 'shape', type(path))}"
+    for speed in [0.045, -0.03, 0.0]:
+        assert t.allclose(two_speed_path(speed, speed).float(), rolling(speed), atol=1e-5), f"with the same speed twice the ball rolls evenly: two_speed_path({speed}, {speed}) should be rolling({speed})"
+    for between, inside in [(0.045, -0.045), (0.03, 0.0), (0.0, 0.045), (-0.03, 0.06)]:
+        pairs = two_speed_path(between, inside).float().reshape(8, 2)
+        steps = pairs[:, 1] - pairs[:, 0]
+        assert t.allclose(steps, t.full((8,), inside), atol=1e-5), f"from the first to the second frame of every slice the ball should move by inside = {inside:+.3f}, got {steps[0].item():+.3f}"
+        middles = pairs.mean(1)
+        gaps = middles[1:] - middles[:-1]
+        assert t.allclose(gaps, t.full((7,), 2 * between), atol=1e-5), f"between = {between:+.3f} is a speed per frame, and from slice to slice it's two frames: the middles should be {2 * between:+.3f} apart, got {gaps[0].item():+.3f}"
+        assert t.allclose(middles, rolling(between).reshape(8, 2).mean(1), atol=1e-5), "the middle of every slice should be where it is for `rolling(between)`, whatever `inside` is"
+    _ok("test_two_speed_path")
+
+
+def test_stumbling_path(stumbling_path: Callable, rolling: Callable) -> None:
+    path = stumbling_path(0.03, ())
+    assert isinstance(path, Tensor) and path.shape == (16,), f"one place per frame: expected a tensor of shape [16], got {getattr(path, 'shape', type(path))}"
+    assert t.allclose(path.float(), rolling(0.03), atol=1e-5), "without a pause the ball rolls evenly: stumbling_path(0.03, ()) should be rolling(0.03)"
+    for speed, pauses in [(0.045, (6,)), (-0.045, (0,)), (0.03, (2, 4)), (-0.03, (1, 3, 5)), (0.03, (4, 7, 9)), (0.045, (14,))]:
+        path = stumbling_path(speed, pauses).float()
+        steps = path[1:] - path[:-1]
+        still = [f for f in range(15) if abs(steps[f].item()) < 1e-5]
+        assert still == list(pauses), f"with pauses = {pauses} the ball should stay where it is from frame f to frame f + 1 for these f, but it does so for {still}. (This holds for all 15 steps, also after frame 7.)"
+        moving = steps[[f for f in range(15) if f not in pauses]]
+        assert t.allclose(moving, t.full_like(moving, speed), atol=1e-5), f"every other step should be {speed:+.3f}, got {[round(step, 3) for step in moving.tolist()]}: a pause isn't made up for later"
+        assert abs(path[7] - rolling(speed)[7]) < 1e-5, f"in frame 7 the ball should be where all our balls are, at {rolling(speed)[7].item():.3f}, got {path[7].item():.3f}"
+    _ok("test_stumbling_path")
+
+
+def test_pause_films(inside_pairs: list[tuple[int, int]], between_pairs: list[tuple[int, int]]) -> None:
+    for name, films, rest in [("inside_pairs", inside_pairs, 0), ("between_pairs", between_pairs, 1)]:
+        assert len(films) > 0, f"`{name}` is empty: it should hold at least one film, such as [(a, b)]"
+        assert all(isinstance(film, (tuple, list)) for film in films), f"`{name}` is a list of films, and every film is a pair of pauses: write [(a, b)] and not [a, b]. Got {films}"
+        for film in films:
+            assert len(film) == 2 and film[0] != film[1], f"every film has two different pauses, but `{name}` has {film}"
+            assert all(0 <= f <= 6 for f in film), f"the model sees frames 0 to 7, so a pause begins at one of the frames 0 to 6, but `{name}` has {film}"
+            assert all(f % 2 == rest for f in film), f"`{name}` has {film}, but frames 0 and 1 are a pair, frames 2 and 3 are the next one, and so on. Does the step from frame f to f + 1 stay inside a pair?"
+            assert not {0, 6} & set(film), f"`{name}` has {film}: with a pause in the first or the last pair of frames, the film also begins or ends in a different way. Leave these two pairs alone"
+        assert len({frozenset(film) for film in films}) == len(films), f"`{name}` has the same film twice: {films}"
+    apart = sorted({abs(film[0] - film[1]) for film in [*inside_pairs, *between_pairs]})
+    assert len(apart) == 1, f"in some of your films the two pauses begin {apart[0]} frames apart, and in others {apart[-1]}. Then the films differ in more than the place of the pauses. Can you keep the distance the same?"
+    when = [sum(sum(film) for film in films) / (2 * len(films)) for films in (inside_pairs, between_pairs)]
+    told = f"on average your pauses inside the pairs begin at frame {when[0]:.1f}, and those between the pairs at frame {when[1]:.1f}. Then one kind is longer ago than the other."
+    assert abs(when[0] - when[1]) < 1e-6, told + " Can you balance that, perhaps with one more film?"
+    _ok("test_pause_films")
 
 
 # ---------------------------------------------------------------- Parts 4 and 5: your own V-JEPA

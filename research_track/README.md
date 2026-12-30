@@ -65,7 +65,7 @@ On a busy week, pause the count or keep just one old idea and one forecast. Retr
 
 Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses) for 15 optional comparisons adapted from the [16 teaching sources](experiments/courses.md). In W06, forecast a sixth run from five toy losses. In W43, construct a cue that separates two explanations. In W54 and W55, challenge a review and rebuild one measurement. Each substitution uses the same weekly write-up. MIT's Alchemy listing stays alongside the Stanford forecast exercise for reference.
 
-Choose a [math workshop](guides/math_studio.md) to replace 20–30 minutes of a matching week's investigation. Derive a result by hand, run the NumPy check from the checkout and keep the same weekly write-up.
+Choose a [math workshop](guides/math_studio.md) to replace 20–35 minutes of a matching week's investigation. Derive a result by hand, run the NumPy check from the checkout and keep the same weekly write-up.
 
 Every week offers at least one optional comparison. In [these thirty-three exercises](guides/comparisons.md),
 make a prediction, implement one function and check whether your conclusion survives a new control.
@@ -94,6 +94,7 @@ Want to work inside your notebook? [Six math experiments](guides/math_cases.md) 
 - [Released checkpoint experiments](checkpoints/README.md) with pinned model files, matched controls and a CPU figure reproduction
 - [Whiteboard mathematics](guides/math.md) and [eight historical experiments](guides/lineage.md)
 - [Measurement quiz](experiments/quiz.md), [mechanism quiz](guides/quiz.md) and [worked oral exam](guides/viva.md)
+- [Would you trust a bias score of zero?](labs/bias_score.md): score the published answers of four models and choose the one table you'd show (about an hour, any week)
 - [CPU lab commands](labs/README.md), [released-model extensions](guides/frontier.md) and [visual interventions](guides/scenes.md)
 - [Research exercises](experiments/README.md), [twenty more questions](experiments/ideas.md) and [three thesis directions](guides/thesis.md)
 

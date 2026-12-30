@@ -217,7 +217,7 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W17b"), guide()
-    own, alone, more = result["dictionary"], *(result["PCA"][name] for name in w17b.EVERY)
+    own, alone = result["dictionary"], result["PCA"]
 
     def row(label, found):
         return (
@@ -231,78 +231,25 @@ def test_guide_quotes_the_saved_result():
     def right_words(found):
         return w17.percent(found["right words"]["mean"])
 
-    same, paid, fixed = alone[w17b.SAME], alone[w17b.PAID], more[w17b.FIXED]
-    picked = result[w17b.PER_WORD][w17b.PAGES]
-    total = result["lists"] * (w17.ITEMS - 1)
-
-    def correct(found):
-        # With 736 guesses, the saved three decimals identify a unique integer count.
-        rate = found["right words"]["mean"]
-        (hits,) = [n for n in range(total + 1) if round(n / total, 3) == rate]
-        return hits
-
-    fixed_hits, picked_hits = correct(paid), correct(picked)
-    extra = same["more damage than the dictionary"]
-    low, high = extra["interval"]
+    same, paid = alone[w17b.SAME], alone[w17b.PAID]
     quotes = [
         row("Dictionary", own),
-        row("as many numbers", alone[w17b.MANY]),
-        row("same error on the pages", same),
-        row("same error on the lists", paid),
-        row("pick directions for each word", picked),
-        row("as many as from our pages alone", fixed),
-        row("same error on the pages", more[w17b.SAME]),
-        f"needs {own['numbers'][1]} numbers per word instead of {own['numbers'][0]}",
+        row("PCA, as many numbers", alone[w17b.MANY]),
+        row("PCA, same error on the pages", same),
+        row("PCA, same error on the lists", paid),
         f"as {own['numbers'][0]} numbers",
         f"`elsewhere` is `[{alone['states']}, 768]`",
         f"With {same['numbers'][0]} numbers, PCA matches the dictionary's error on the pages",
         f"gets {right_words(own)} of the words right with the dictionary's copy",
         f"{right_words(same)} with PCA's",
-        (
-            f"PCA explains only {same['explained on the lists']:.0%}, and the dictionary "
-            f"{own['explained on the lists']:.0%}"
-        ),
-        f"With {paid['numbers'][1]} numbers, GPT-2 gets {right_words(paid)} right",
-        f"Now the same {fixed['numbers'][1]} numbers get {right_words(fixed)} right",
-        f"{own['numbers'][0]} numbers instead of {same['numbers'][0]}",
-        f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
-        f"takes {picked['numbers'][0]} numbers plus direction indices",
-        (
-            f"With {picked['numbers'][1]} numbers plus direction indices, GPT-2 gets "
-            f"{picked_hits} of {total} words right ({right_words(picked)})"
-        ),
-        (
-            f"That's {picked_hits - fixed_hits} more than with the same {paid['numbers'][1]} "
-            f"directions for every word ({fixed_hits} right)"
-        ),
-        (
-            f"We chose both {paid['numbers'][1]} and {picked['numbers'][1]} by measuring error "
-            "on these very lists"
-        ),
+        f"With {paid['numbers'][1]} numbers, PCA has the dictionary's error on both passes",
+        f"GPT-2 gets {right_words(paid)} right",
+        f"We chose {paid['numbers'][1]} on these very lists",
+        f"it takes {own['numbers'][0]}, and PCA {same['numbers'][0]} for the same error",
+        f"On the lists it takes {own['numbers'][1]}",
     ]
-    assert abs(picked["explained on the lists"] - paid["explained on the lists"]) < 0.002
-    for place, plain in enumerate((same, paid)):
-        pca, chosen, features = (row["numbers"][place] for row in (plain, picked, own))
-        assert f"picking closes {(pca - chosen) / (pca - features):.0%} of the gap" in text
     assert not [quote for quote in quotes if quote not in text]
-    assert fixed["numbers"] == same["numbers"] and low < 0 < high
     assert own["damage on the pages"] == core.saved("W16")["stand-ins"][w16.COPY]["divergence"]
-
-
-def test_pca_can_pick_its_directions_for_each_word():
-    """Each state lies along one of six directions. One set for all words needs all six of them, and
-    a set for each word needs one."""
-    generator = torch.Generator().manual_seed(0)
-    axis = torch.linalg.qr(torch.randn(40, 40, generator=generator)).Q
-    which = torch.arange(3000) % 6
-    sign = torch.randn(3000, generator=generator).sign()
-    words = (sign * (2 + 0.3 * which))[:, None] * axis[which]
-    states, elsewhere = words[:600], words[600:]
-    copy = states + 0.5 * axis[which[:600] + 10]
-    new, count = w17b.chosen_per_word(states, elsewhere, copy)
-    assert count == 1 and w17b.rival(states, elsewhere, copy, 1)[2] == 6
-    assert (new - states).square().sum() <= (states - copy).square().sum()
-    assert_close(new, states, atol=0.3, rtol=0)
 
 
 def test_the_other_lists_share_no_word_with_the_test():
@@ -317,17 +264,12 @@ def test_guide_quotes_the_other_layers():
         row = layers[str(layer)]
         return row["dictionary"]["right words"], row[w17b.PAGES][w17_layers.PAID]
 
-    middle = [right_words(layer) for layer in range(3, 8)]
-    most = w17.percent(max(own["mean"] for own, _ in middle))
-    least = w17.percent(min(rival["mean"] for _, rival in middle))
-    own, rival = right_words(11)
-    quotes = [
-        f"it gets at least {least} right, and the dictionary at most {most}",
-        f"{w17.percent(rival['mean'])} against {w17.percent(own['mean'])}",
-    ]
-    assert not [quote for quote in quotes if quote not in text]
-    assert rival["interval"][1] < own["interval"][0]
-    assert all(rival["interval"][0] > own["interval"][1] for own, rival in middle)
+    middle = range(3, 8)
+    counts = [layers[str(layer)][w17b.PAGES]["numbers for the lists"] for layer in middle]
+    assert "After 3 to 7 blocks, PCA with the same error on the lists even beats" in text
+    assert f"it takes {min(counts)} to {max(counts)} numbers per word" in text
+    for own, rival in map(right_words, middle):
+        assert rival["interval"][0] > own["interval"][1]
 
 
 def test_the_saved_results_can_be_drawn():

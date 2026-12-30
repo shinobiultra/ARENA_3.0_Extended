@@ -766,7 +766,7 @@ chapters:
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
-        description: "Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder). Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one, train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
+        description: "Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair. Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one. Film nine balls that seem to show how it reads a speed, find out what they can't tell apart, and stop the predicted ball with a single pause. Then train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
         sources: []
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
         prerequisites: ["14.1", "0.7"]
@@ -985,9 +985,9 @@ chapters:
         prerequisites: ["1.5.2", "0.3", "1.1"]
         description: "Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step."
       - number: "17.2"
-        title: Induction Heads in Hand-Built Circuits
+        title: Induction Heads from Hand-Built Circuits to Pythia
         dir: part2_induction_head_emergence
-        description: "Build and ablate a fixed induction-copying circuit, measure prefix matching and token-loss trajectories, and specify the pending trained-model/Pythia emergence study."
+        description: "Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?"
         sources: []
         requirements: [training.induction_head_emergence]
         prerequisites: ["1.2"]
