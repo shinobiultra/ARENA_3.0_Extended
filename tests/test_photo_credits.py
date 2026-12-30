@@ -20,6 +20,7 @@ import photo_credits  # noqa: E402
 LISTS = sorted(ROOT.glob("chapter*/exercises/part*/photos_shown.json"))
 # These show COCO photos too; their lists come with their next rebuild.
 STILL_TO_LIST = {"part2_clip_saes_typographic", "part4_visual_token_flow"}
+CREDITS_IN_THE_FIGURE = {"part8_adversarial_images"}  # names the photographers under each picture instead
 MUST_LIST = {"part5_object_hallucination", "part6_multimodal_sparse_features", "part7_dense_vision_features", "part4_jepa_family"}
 
 
@@ -79,8 +80,9 @@ def test_every_lesson_that_downloads_coco_photos_lists_them():
     listed = {path.parent.name for path in LISTS}
     assert listed >= MUST_LIST
     for utils in ROOT.glob("chapter*/exercises/part*/utils.py"):
-        if "images.cocodataset.org" in utils.read_text(encoding="utf-8") and utils.parent.name not in STILL_TO_LIST:
-            assert utils.parent.name in listed, f"{utils.parent.name} downloads COCO photos: add photos_shown.json"
+        if "images.cocodataset.org" in utils.read_text(encoding="utf-8"):
+            known = listed | STILL_TO_LIST | CREDITS_IN_THE_FIGURE
+            assert utils.parent.name in known, f"{utils.parent.name} downloads COCO photos: add photos_shown.json"
 
 
 def test_the_shared_list_is_complete():
