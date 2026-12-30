@@ -36,6 +36,20 @@ def _find_with_sklearn(fires, is_letter, min_gain=0.03):
         covered |= fires[:, latent]
 
 
+def _find_never_ends(fires, is_letter, min_gain=0.03):
+    """Without "or not at all": with a cutoff of 0, a latent that adds nothing is added again and again."""
+    chosen, best = [], 0.0
+    covered = t.zeros_like(is_letter)
+    while True:
+        together = fires | covered[:, None]
+        f1 = 2 * together[is_letter].sum(0) / (together.sum(0) + is_letter.sum())
+        latent = int(f1.argmax())
+        if f1[latent].item() - best < min_gain:
+            return chosen
+        chosen.append(latent)
+        best, covered = f1[latent].item(), together[:, latent]
+
+
 def _find_with_tolerance(fires, is_letter, min_gain=0.03):
     """A gain of exactly `min_gain` is enough, whatever the rounding says."""
     return _find_with_sklearn(fires, is_letter, min_gain - 1e-6) if min_gain > 0 else _find_with_sklearn(fires, is_letter, min_gain)
@@ -385,6 +399,7 @@ WRONG = {
         _find_best_singles,
         _find_never_below_the_default,
         _find_stops_at_one_percent,
+        _find_never_ends,
     ],
     "delete_latents": [
         _delete_with_wrong_sign,

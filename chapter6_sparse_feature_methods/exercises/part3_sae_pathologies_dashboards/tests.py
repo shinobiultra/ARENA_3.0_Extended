@@ -1,6 +1,9 @@
 """Tests for 6.3. Each test takes your function and checks it on small cases with known answers."""
 
+import contextlib
 import math
+import signal
+import threading
 
 import numpy as np
 import torch as t
@@ -30,6 +33,25 @@ def _greedy_by_hand(fires, is_letter, min_gain):
         found |= on[best]
 
 
+@contextlib.contextmanager
+def _time_limit(seconds: int, message: str):
+    """Fail with `message` if the code inside doesn't finish in time. (Without `SIGALRM`, as on Windows, there's no limit.)"""
+    if not hasattr(signal, "SIGALRM") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(*_):
+        raise AssertionError(message)
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def test_find_letter_latents(find_letter_latents):
     # 100 words, the first 40 start with the letter.
     is_letter = t.arange(100) < 40
@@ -51,7 +73,8 @@ def test_find_letter_latents(find_letter_latents):
     many = t.arange(1000) < 400
     ladder = t.stack([(t.arange(1000) >= low) & (t.arange(1000) < high) for low, high in [(0, 300), (300, 330), (330, 340), (340, 343), (0, 100)]], dim=1)
     for min_gain, n in [(0.03, 2), (0.01, 3), (0.003, 4), (0.0, 4)]:
-        got = find_letter_latents(ladder, many, min_gain=min_gain)
+        with _time_limit(10, f"with min_gain={min_gain} the search doesn't end: stop as well if the best latent doesn't raise the F1 at all"):
+            got = find_letter_latents(ladder, many, min_gain=min_gain)
         assert got == list(range(n)), f"with min_gain={min_gain} the search should return {list(range(n))}, got {got}. Do you use `min_gain` as it is?"
     # A gain from 4/5 to 1 with a cutoff of 0.2. On paper that's just enough, in floating point 1 - 0.8 is a bit less than 0.2. Both answers are fine.
     thirds = t.tensor([[1, 0], [1, 0], [0, 1], [0, 0]], dtype=t.bool)
@@ -195,6 +218,7 @@ def test_who_holds_it(who_holds_it):
 def test_split_contribution(split_contribution):
     contribution = t.tensor([[3.0, 4.0, 0.0], [-2.0, 0.0, 1.0]])
     piece, rest = split_contribution(contribution, t.tensor([5.0, 0.0, 0.0]))
+    assert piece.dtype == rest.dtype == t.float32, f"return both pieces as float32, like `contribution`, and not as {piece.dtype} and {rest.dtype}"
     t.testing.assert_close(piece, t.tensor([[3.0, 0.0, 0.0], [-2.0, 0.0, 0.0]]), msg=lambda m: "the direction's length must not matter\n" + m)
     t.testing.assert_close(rest, t.tensor([[0.0, 4.0, 0.0], [0.0, 0.0, 1.0]]))
     generator = t.Generator().manual_seed(1)
