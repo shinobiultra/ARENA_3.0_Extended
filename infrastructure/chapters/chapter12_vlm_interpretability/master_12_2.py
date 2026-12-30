@@ -1823,7 +1823,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">finish(*last_layer(images)) gives the full model's embeddings: True
+'zebra' on the elephant photo: the caption's lead rises by 6.82 logits
+lost when one head comes from the blank card: 11.0: -0.03  11.1: -0.47  11.2: 0.02  11.3: -0.05  11.4: -0.07  11.5: 0.09  11.6: 0.10  11.7: 0.53  11.8: 5.29  11.9: 0.29  11.10: 0.40  11.11: -0.10
+lost when all 12 do: 6.49</pre>
 
 </details>
 
@@ -1892,7 +1895,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">words with each head on top: {'11.8': 20, '11.1': 18, '11.6': 12, '11.7': 11, '11.0': 10, '11.11': 3, '11.5': 2, '11.2': 2, '11.4': 1, '11.3': 1}
+same top head on both sets of photos: 74 of 80 words
+share of the top head: median 0.35; share of 11.8: median 0.12
+all 12 heads together: median 0.97
+mean rise in logits:       words 9.51   scrambled letters 2.52
+mean drop, 11.8:           words 1.75   scrambled letters 1.40
+mean drop, 11 other heads: words 5.74   scrambled letters 0.92</pre>
 
 </details>
 
@@ -1955,7 +1964,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">nothing removed:             flip rate 0.819 on 237 cards
+11.8 for every word:         flip rate 0.536
+the word's own top head:     flip rate 0.257
+another word's top head:     flip rate 0.628 (20 shuffles, 0.570 to 0.679)</pre>
 
 </details>
 
@@ -2022,7 +2034,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean correlation with the synonym 0.66, with the look-alike 0.19, with unrelated words 0.26
+the synonym is closer for 19 of 23 words; mean difference 0.48 (95% interval over words 0.33 to 0.62)</pre>
 
 </details>
 
@@ -2084,7 +2097,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">printed word    all 12 heads: median share 0.98 (0.91 to 1.02);   11.8 alone: 0.14 (0.02 to 0.26)
+pictured thing  all 12 heads: median share 0.23 (-0.12 to 0.44);   11.8 alone: -0.01 (-0.05 to 0.03)</pre>
 
 </details>
 
@@ -2101,7 +2115,7 @@ of the word. The word arrives at the last moment, through these 12 heads.
 candidate for a head that is about print. The other heads look more like topic heads that also serve print: 11.7 leads
 for `elephant` and `sheep` in both panels. With one or two photos per thing that's only a hint. So we repeated the
 measurement on 2,000 other COCO photos (the ones [14.4] uses), for the 53 words with at least six photos. The 12 heads
-carry 0.33 of a pictured thing (median) and less than of the printed word for all 53, and 11.8 carries 0.01. The profile
+carry 0.33 of a pictured thing (median), less than of the printed word in all 53 cases, and 11.8 carries 0.01. The profile
 of a printed word correlates 0.67 with the profile of its own picture, and 0.07 with those of other things.
 
 **What this doesn't show.** These heads *deliver* a word to the class token. We haven't shown that they read it: the
@@ -2135,7 +2149,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS_6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mouse        rise  9.62   11.7: 0.29   11.8: 0.18   11.11: 0.11   11.5: 0.09
+tiger        rise  8.42   11.5: 0.23   11.7: 0.22   11.8: 0.20   11.0: 0.05
+guitar       rise  9.68   11.0: 0.54   11.8: 0.13   11.7: 0.06   11.1: 0.05
+frog         rise  9.25   11.7: 0.41   11.8: 0.22   11.5: 0.12   11.11: 0.08</pre>
 
 </details>
 
