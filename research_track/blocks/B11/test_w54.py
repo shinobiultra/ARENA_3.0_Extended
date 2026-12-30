@@ -662,6 +662,29 @@ def test_the_guide_quotes_the_random_pairs(more):
     assert "GPT-2 finds {:.0f} and {:.0f}% again.".format(*(100 * back[n] for n in "34")) in GUIDE
 
 
+def test_no_mix_of_both_ways_explains_the_middle_column(more):
+    average, middle = more["looked up"]["average"], more["looked up"]["two ways"]
+    pairs, rule = (
+        [some[name] for name in w54.SILENCED]
+        for some in (average, {name: more[name]["few-shot"] for name in w54.SILENCED})
+    )
+    mixes = [
+        [share * a + (1 - share) * b for a, b in zip(rule, pairs, strict=True)]
+        for share in torch.linspace(0, 1, 1001).tolist()
+    ]
+    half, best = mixes[500], max(map(min, mixes))
+    assert "Half and half gives {:.0f}% without the induction heads and {:.0f}% without".format(
+        *(100 * share for share in half)
+    ) in GUIDE  # fmt: skip
+    assert f"No mix gets both above {percent(best)}." in GUIDE
+    assert best < 0.45 < min(middle[name] for name in w54.SILENCED)
+    each = more["looked up"]["two ways, prompt by prompt"]
+    low, high = min(each["others"]), max(each["others"])
+    assert f"In {each['right without either five']} of the {each['prompts']}, GPT-2" in GUIDE
+    assert f"it's right in {each['right without both fives']}. (Silence 12 to 16" in GUIDE
+    assert f"still right in {low} to {high}.)" in GUIDE
+
+
 def test_the_cliff_in_the_figure(more, heads):
     """The line falls at the fourth head. Which four you silence matters more than how many."""
     steps, some = more["one by one"]["induction"]["copying"], more["some of the five"]

@@ -251,6 +251,8 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     rows["the 715, five held"] = frozen | {
         name: rows["the other 715"][name] for name in ("cells", "map")
     }
+    # The five again, but now the other 715 can't react to them.
+    alone = swap(patch_together, CELLS, hold(rest))
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
         free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranking[:20]]
@@ -268,6 +270,7 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
             for at, head, p in ranking[: TOP + 1]
         ],
         "rows": rows,
+        "the five, 715 held": alone | {name: rows["the five"][name] for name in ("cells", "map")},
         "five other heads": controls,
         "map runs": measured["runs"],
         "map seconds": measured["seconds"],

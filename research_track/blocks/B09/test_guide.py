@@ -448,8 +448,7 @@ def test_w44_quotes_the_alarm():
         f" ({percent(wrong[zero + 1])}) and in just {round(right[zero + 1] * pairs)}"
         f" of their right partners ({percent(right[zero + 1])})",
         f"Orange and blue come from the {saved['questions with both']} questions",
-        f"Why do these two lines reach {percent(wrong[zero])}, when the alarm catches"
-        f" {percent(caught['all mistakes'][0])}",
+        f"That's why the orange and blue lines reach {percent(wrong[zero])}",
         f"rings before only {percent(lone[0])} of the first mistakes"
         f" ({interval(lone)}, because ten",
         f"has just gone wrong in {percent(twice['the first ring was at a mistake'])} of the cases",
@@ -457,6 +456,31 @@ def test_w44_quotes_the_alarm():
         f"That finds {percent(twice['share of all mistakes'])} of all mistakes",
         f"In {percent(saved['the wrong token had more than half'][0])} of the mistakes, the model"
         " had put more than half of its bets on the wrong token",
+    )
+
+
+def test_w44_counts_the_mistakes_without_a_ring():
+    saved = core.saved("W44")
+    here = saved["missed in questions without a right run"]
+    few, rest = saved["missed in questions with both"], sum(row["missed"] for row in here)
+    silent = [row for row in here if row["missed"] == row["wrong runs"]]
+    assert few + rest == round(
+        saved["runs that go wrong"] * (1 - saved["mistakes with a ring"]["all mistakes"][0])
+    )
+    assert len(here) == 6 and len(silent) == 5
+    assert all(row["places"] == row["wrong tokens"] == 1 for row in silent)
+    assert all(row["wrong runs"] == 16 for row in silent)
+    assert min(row["least chance of the wrong token"] for row in silent) > 0.97
+    assert sum(row["answers"] == 1 for row in silent) == 3
+    assert_quoted(
+        "W44",
+        f"It misses {few + rest} of the {saved['runs that go wrong']}. Only {few} of them are in"
+        f" the {saved['questions with both']} questions with both kinds of run",
+        f"How many questions do the other {rest} come from",
+        "Just six. On ten questions no run is right",
+        "On five of these ten it never rings in time",
+        "more than 97% of its bets on it",
+        "on three of the five questions, all 16 runs agree on the same wrong answer",
     )
 
 

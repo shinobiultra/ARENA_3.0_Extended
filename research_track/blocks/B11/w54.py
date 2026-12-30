@@ -611,7 +611,24 @@ def compare(chosen: dict) -> dict:
             kind: few_shot(silent(heads, average), asked)
             for kind, heads in ({"nothing": []} | five).items()
         }
+    found["looked up"]["two ways, prompt by prompt"] = either_way(chosen, average)
     return found
+
+
+def either_way(chosen: dict, average: Tensor) -> dict:
+    """If you can look the answer up or use the rule, which prompts need which heads?"""
+    asked = variants(chosen["testing"])["two ways"]
+    right = lambda heads: torch.tensor(solved(silent(heads, average), asked))
+    first, second = (chosen[name][:REMOVED] for name in SILENCED)
+    without_first, without_second = right(first), right(second)
+    return {
+        "prompts": len(asked),
+        "right without either five": int((without_first & without_second).sum()),
+        "right without both fives": int(right(sorted({*first, *second})).sum()),
+        "others": [
+            int(right([tuple(head) for head in heads]).sum()) for _, heads in chosen["others"]
+        ],
+    }
 
 
 def one_by_one(chosen: dict, average: Tensor) -> dict:

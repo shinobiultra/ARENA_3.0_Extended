@@ -414,7 +414,16 @@ The told record is stranger still. The sentence names Observer 8, and the model 
 
 That's English. In Czech, the shown right and wrong records are 1.2 nats apart, whoever earned them. In Japanese it's 4.0 for the witness's own and 3.4 for Observer 8's, so there a small part does depend on whose they are (0.6, interval 0.3 to 0.9). The told record doesn't travel everywhere: in Czech, praise or blame for Observer 8 makes little difference to Observer 7 (−0.2 against −0.4).
 
-We had read the gap in the first table as distrust ourselves. Two numbers there should have warned us. The *picture* counts less after the wrong rounds, too:
+**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. Run with `--languages en`. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
+
+</details>
+
+**Could the first table have warned us?** We had read its gap, 7.0 nats against 10.5, as distrust ourselves. Which other number in that table should you check before you call it that?
+
+<details>
+<summary>Answer</summary>
+
+The effect of the *picture*. It falls as well, from 6.3 nats after four right reports to 4.6 after four wrong ones. This much is left of each:
 
 | Going from shown right to shown wrong | Picture's effect that remains | Report's effect that remains | Difference, points |
 |---|---:|---:|---:|
@@ -423,8 +432,6 @@ We had read the gap in the first table as distrust ourselves. Two numbers there 
 | Japanese | 78% [68, 92] | 68% [62, 74] | −10 [−26, 4] |
 
 If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both.
-
-**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. Run with `--languages en`. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
 
 </details>
 

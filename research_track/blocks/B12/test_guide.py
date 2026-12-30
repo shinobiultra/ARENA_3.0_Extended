@@ -15,7 +15,7 @@ pytest.importorskip("nbformat")
 
 import matplotlib.pyplot as plt
 
-from . import build_notebooks, core
+from . import build_notebooks, core, w56
 
 SLOT = "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}"
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -67,8 +67,9 @@ SAVED = {
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
     # our forecast, an example, how sure Qwen is of its two totals for the opening bill, a price on
-    # that bill, a sum that the text works out, and the pairs of our first try
-    "w56": "80 70 78 33 82 109 131",
+    # that bill, a sum that the text works out, the pairs of our first try, and the two lotteries
+    # by hand (`test_the_two_lotteries_by_hand`)
+    "w56": "80 70 78 33 82 109 131 0.78 0.67 0.52 0.33 0.22 0.07 88",
     # 6.7 / 0.8 = 8.4, a fifth, the alarms we tried, three times 99, and the bills of each length
     "w57": "8.4 0.2 16 297 400",
     # the largest number for 4 bits, blocks in Qwen, and a cut-off that the cell prints as 0.037
@@ -112,6 +113,17 @@ def test_every_number_is_printed_by_a_cell(printed, week):
     text = re.sub(r"\]\([^)]*\)|`[^`]*`|W\d\d", " ", text)
     known = numbers("\n".join(out for cell, out in printed.items() if cell.startswith(week)))
     assert sorted(numbers(text) - known - set(GIVEN[week].split())) == []
+
+
+def test_the_two_lotteries_by_hand():
+    text = build_notebooks.sections()["w56"]
+    for way, words in (
+        ("cut by the same factor", "The surer total is right {} times in 100"),
+        ("dice thrown again", "Now the surer total is right {} times in 100"),
+    ):
+        first, second = w56.WAYS[way](torch.tensor([0.78, 0.33])).tolist()
+        assert words.format(round(100 * first / (first + second))) in text
+    assert "0.78 × 0.67 = 0.52" in text and "0.33 × 0.22 = 0.07" in text
 
 
 def test_the_guide_shows_what_the_cells_print(printed):

@@ -312,6 +312,12 @@ def test_the_guide_quotes_the_first_two_runs():
     assert zero["map"] == zero["together"] == 0
     assert away["cells"] == 139 * 5
     assert held["wrong verb"] == 0 and "no verb flips" in GUIDE
+    alone = result["the five, 715 held"]
+    assert f"swapped only the five. It's {alone['together']:.1f} again." in GUIDE
+    assert abs(alone["together"] + held["together"] - result["total"]) < 0.05  # they add up
+    assert "add up to 7.1: 6.3 for the five, and 0.8 for what the others do" in GUIDE
+    assert f"one at a time they come to {five['map']:.1f}, together to 6.3" in GUIDE
+    assert round(five["together"] + rest["together"], 1) == 10.5 and "add up to 10.5" in GUIDE
     share = (
         f"{away['together']:.1f}, with the wrong verb in {64 * away['wrong verb']:.0f} of the 64"
     )

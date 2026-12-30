@@ -138,6 +138,7 @@ def experiment(
     some = {name: runs.kind == KINDS_OF_MISTAKE.index(kind) for name, kind in KINDS.items()}
     some["mistakes in questions without a right run"] = torch.isin(asked, asked[wrong[~both]])
     likely = runs.surprise[wrong, place] < -torch.tensor(0.5).log()
+    missed = ringing[wrong, place] == 0
     return {
         "threshold": threshold,
         "questions": len(asked.unique()),
@@ -159,6 +160,8 @@ def experiment(
                 for name, chosen in some.items()
             },
         },
+        "missed in questions with both": int((missed & both).sum()),
+        "missed in questions without a right run": silent_questions(runs, mistake, missed & ~both),
         "rings in a right run": price,
         "goes wrong at a ring, and elsewhere": risk(alarm, threshold, mistake),
         "two rings in a row": two_in_a_row(alarm, threshold, mistake),
@@ -169,6 +172,29 @@ def experiment(
         "at every digit of a result": every_digit(runs, mistake),
         "example": example(runs, mistake, wrong[both], partner[both]),
     }
+
+
+def silent_questions(runs: Runs, mistake: Tensor, missed: Tensor) -> list[dict]:
+    """Which questions do these missed mistakes come from, and how sure was the model there?"""
+    wrong = (mistake >= 0).nonzero()[:, 0]
+    place, asked = mistake[wrong], runs.question[wrong]
+    found = []
+    for question in asked[missed].unique():
+        here = asked == question
+        rows, at = wrong[here], place[here]
+        texts = [runs.text(row, 0, int((runs.written[row] >= 0).sum())) for row in rows.tolist()]
+        found.append(
+            {
+                "question": int(question),
+                "wrong runs": len(rows),
+                "missed": int(missed[here].sum()),
+                "places": len(at.unique()),
+                "wrong tokens": len(runs.written[rows, at].unique()),
+                "least chance of the wrong token": (-runs.surprise[rows, at]).exp().min().item(),
+                "answers": len({text.split("Answer:")[-1] for text in texts}),
+            }
+        )
+    return found
 
 
 def answer_digits(tokens: Tensor) -> list[list[int]]:

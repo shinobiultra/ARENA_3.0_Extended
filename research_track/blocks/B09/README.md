@@ -564,9 +564,17 @@ What you can see beforehand is the **risk**. Count token positions up to and inc
 
 And afterwards? At the very next token the alarm rings in 127 of the 291 wrong runs (44%) and in just 3 of their right partners (1%). Ten tokens later it's quiet again. Look back at `2259`. The model can carry on calmly with the wrong number.
 
-Why do these two lines reach 99%, when the alarm catches 80% of all mistakes? We chose questions where sampling gave us both outcomes. On ten other questions no run is right. There the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). A confident mistake is easy to miss.
-
 **What this doesn't show.** We tried one small model on one kind of sum. The sharp peak is at step 0. That leaves time to check the next token, but tells us little about earlier warnings on other tasks. A model that misreads a question could go wrong without hesitating anywhere.
+
+</details>
+
+**Which mistakes does the alarm miss?** It misses 88 of the 451. Only 3 of them are in the 61 questions with both kinds of run. How many questions do the other 85 come from? Guess before you look.
+
+<details><summary>Answer</summary>
+
+Just six. On ten questions no run is right, and there the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). On five of these ten it never rings in time. All 16 runs go wrong at the same place, with the same token, and the model had put more than 97% of its bets on it.
+
+Where a run could go either way, the model hesitates. That's why the orange and blue lines reach 99%. But we picked those questions *because* sampling gave us both outcomes. Where the model is sure and wrong, there's hardly anything to hear. Asking again doesn't help much, either: on three of the five questions, all 16 runs agree on the same wrong answer.
 
 </details>
 

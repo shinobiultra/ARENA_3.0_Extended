@@ -144,6 +144,63 @@
    0.7688
   ]
  },
+ "missed in questions with both": 3,
+ "missed in questions without a right run": [
+  {
+   "question": 50,
+   "wrong runs": 16,
+   "missed": 16,
+   "places": 1,
+   "wrong tokens": 1,
+   "least chance of the wrong token": 0.998,
+   "answers": 1
+  },
+  {
+   "question": 99,
+   "wrong runs": 16,
+   "missed": 16,
+   "places": 1,
+   "wrong tokens": 1,
+   "least chance of the wrong token": 0.9763,
+   "answers": 2
+  },
+  {
+   "question": 101,
+   "wrong runs": 16,
+   "missed": 16,
+   "places": 1,
+   "wrong tokens": 1,
+   "least chance of the wrong token": 0.992,
+   "answers": 1
+  },
+  {
+   "question": 127,
+   "wrong runs": 16,
+   "missed": 16,
+   "places": 1,
+   "wrong tokens": 1,
+   "least chance of the wrong token": 0.995,
+   "answers": 1
+  },
+  {
+   "question": 139,
+   "wrong runs": 16,
+   "missed": 16,
+   "places": 1,
+   "wrong tokens": 1,
+   "least chance of the wrong token": 0.9871,
+   "answers": 3
+  },
+  {
+   "question": 167,
+   "wrong runs": 16,
+   "missed": 5,
+   "places": 2,
+   "wrong tokens": 2,
+   "least chance of the wrong token": 0.565,
+   "answers": 4
+  }
+ ],
  "rings in a right run": [
   0.9862,
   0.842,

@@ -235,6 +235,18 @@ Is Qwen honest, then? No. With three lines it's 62% sure on average, and right 4
 
 </details>
 
+**Why does it matter how we cut?** The doubts are the same, but the honest Qwen gets 58 with one lottery and 68 with the other. Try it by hand with our two totals, 78% and 33%. Say one of them is right. How often is it the surer one if you cut by the same factor? And if you throw again?
+
+<details><summary>Answer</summary>
+
+Cut by the same factor, and the odds stay 78 to 33. The surer total is right 70 times in 100.
+
+Throw again, and the surer one has to come out right *and* the other one wrong: 0.78 × 0.67 = 0.52. The other way round, it's 0.33 × 0.22 = 0.07. Now the surer total is right 88 times in 100.
+
+So the same doubts fit two honest models, and the second one is easier to test. "What would an honest model get?" has no single answer until you say how its chances fit together.
+
+</details>
+
 **Rewrite the claim.** What would you take back, and what would you keep? Write one sentence before you open ours.
 
 <details><summary>Ours</summary>
