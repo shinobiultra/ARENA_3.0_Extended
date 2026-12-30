@@ -1952,7 +1952,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 to 0.5 | above 0.5 |
+| below 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 to 0.5 | 0.5 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1962,20 +1962,20 @@ r'''
 r'''
 ## Q2. Two objects &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 each picture held one object and you scored its name's map against the background-subtraction mask.
+**From the lesson.** In Part 3 each prompt named one object. You scored its map against a foreground mask estimated by background subtraction.
 
-**This question changes.** The prompt names two objects. The mask is still background subtraction, now covering both; the prediction is the union of the two objects' thresholded maps.
+**This question changes.** Each prompt names two objects. Threshold the two maps separately, then take their union. Score that prediction against the single foreground mask estimated from the generated picture.
 
 ```diff
 - PROMPT = "a photo of a {} on a plain white background"
 + PROMPT = "a photo of a {} and a {} on a plain white background"
 ```
 
-**What is the mean IoU over 20 two-object pictures (ten pairs, two seeds)?**
+**What is the mean IoU over the 20 pictures generated from these prompts (ten pairs, two seeds)?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | above 0.55 |
+| below 0.25 | 0.25 to 0.45 | 0.45 to 0.55 | 0.55 to 0.70 | 0.70 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2017,7 +2017,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | above 0.55 |
+| below 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | 0.55 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2032,11 +2032,20 @@ r'''
 **This question changes.** We look only at the 5 cat pictures, and only at the patches inside the cat's mask. At each such patch we compare two of the concepts' maps (averaged over layers and steps): the "dog" concept and the "background" concept.
 
 ```diff
-- heat = out[:, concepts.index("cat")]
-+ share = (out[:, concepts.index("dog")] > out[:, concepts.index("background")])[truth].float().mean()
+- heat = out[:, CONCEPTS.index("cat")]
++ wins = out[:, CONCEPTS.index("dog")] > out[:, CONCEPTS.index("background")]
++ share = wins[item["truth"].reshape(-1)].float().mean()
 ```
 
-**On those patches, which concept's map is the larger more often: `dog` or `background`?**
+Flatten each 32 × 32 mask to match the 1,024 rows of `out`. For each picture, find the fraction of patches
+inside the mask where the `dog` score is strictly larger than the
+`background` score. **What is the mean of those five fractions?** Give each picture the same weight.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.90 | 0.90 or more |
+
+In your reasoning, say which map you expect to win more often and what the swapped-concept control tells you.
 '''
 
 # ! CELL TYPE: markdown
@@ -2055,16 +2064,13 @@ Fill in every answer before you open any Reveal below.
 # ! FILTERS: []
 # ! TAGS: []
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",  # e.g. "C < B = A", from lowest to highest
     "Q4": "",
-    "Q5": "",  # "dog" or "background"
+    "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -2087,12 +2093,15 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! FILTERS: []
 # ! TAGS: []
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
 quiz = Quiz({
     "Q1": Interval("a", points=2),
-    "Q2": Interval("e", points=3),
+    "Q2": Interval("d", points=3),
     "Q3": Ranking("C < B < A"),
     "Q4": Interval("c", points=4),
-    "Q5": Word("dog", points=4, choices=("dog", "background")),
+    "Q5": Interval("e", points=4),
 })
 quiz.score(my_answers)
 
@@ -2123,14 +2132,13 @@ If you chose b, you expected the last blocks to be a little better than the aver
 <summary>Reveal - Q2: two objects</summary>
 
 
-Over 20 two-object pictures (ten pairs, two seeds), the union of the two objects' maps scores **0.587** against the union mask, against 0.493 for one object.
+The union of the two predicted masks scores **0.587** mean IoU against the estimated foreground. The one-object baseline scored 0.493.
 
-**Answer: e.**
+**Answer: d.**
 
-**The mental model.** Two things change, and we didn't separate them. The mask is larger (it covers both objects), and the prediction is a union of two maps. Part 3 showed a soft halo around each object's map, and a halo costs less overlap against a bigger mask.
-Nothing in Part 3 suggested that a second object takes anything away from the first: the maps are normalised over concepts at each patch, not over objects.
+**The mental model.** If you chose c, you carried the one-object score over to the new prompts. Try sketching an apple next to a cat. Suppose the cat's map spills over the apple. The spill used to count as a false positive against the cat alone. Against the combined foreground it can count as a hit, even if the apple's own map misses it entirely.
 
-If you chose a, b or c, you expected a second object to dilute the maps, as it would if the softmax over concepts split a patch between two objects. If you chose d, you expected two objects to score about what one does (0.49 is in d); they score more.
+We changed the prompts, the sample of pictures and the prediction rule together. Background subtraction can't tell us whether both objects appeared. To test whether the two names compete, first check which objects are present, then score each map against a separate mask for its object.
 
 </details>
 
@@ -2170,15 +2178,16 @@ If you chose b or a, you expected the maps to need a full run of steps. If you c
 <summary>Reveal - Q5: a cat, a dog and the background</summary>
 
 
-On the five cat pictures, the "dog" map is larger than the "background" map on **99.5%** of the cat's patches (per picture: 1.00, 0.98, 1.00, 0.99, 1.00).
+For seeds 0 to 4, the fractions where `dog` beats `background` inside the cat mask are 1.00, 0.98, 1.00, 0.99 and 1.00.
+The mean before rounding the five fractions is **99.5%**.
 
-**Answer: dog.**
+**Answer: e.** The dog map wins on nearly every patch in each picture.
 
-**The mental model.** The background concept is, by construction, what the object is not: its map is low on any object.
-A wrong animal still rises on a cat, a sign that the concept maps carry a little class similarity, which is why Part 3's swapped control (a "dog" map on a cat picture) scored 0.24 and not 0.
-The random concept scored 0.04. The question compares only two of the concepts, the wrong animal and the background; it doesn't say that "dog" is the winner among all eleven.
+**The mental model.** Part 3's swapped concept scored 0.24 IoU across the 40 pictures, against 0.04 for a random concept.
+So even a wrong name can pick out some of an object. If you chose d, you expected the dog map to win fairly often.
+What makes the result so lopsided? Here its only rival is the background map, and we only compare the two *inside* the mask.
 
-If you chose background, you expected a wrong concept to be as quiet on the cat as the background concept, but the background concept is the quietest of all there.
+Would `teapot` beat `background` just as often? Try that comparison before crediting the result to similarity between cats and dogs.
 
 </details>
 '''
@@ -2257,16 +2266,17 @@ utils.plot_quiz_runs(
     q2={"one object": sd_result["ConceptAttention (output space)"], "two objects": q2_value},
     q3={"first 8": q3_values["A"], "middle 8": q3_values["B"], "last 8": q3_values["C"]},
     q4={"28 steps": sd_result["ConceptAttention (output space)"], "4 steps": q4_value},
-    q5={"dog > background": q5_value, "background > dog": 1 - q5_value},
+    q5={"dog > background": q5_value, "dog ≤ background": 1 - q5_value},
 )
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.15, 0.25, 0.35, 0.5], "Q2": [0.25, 0.35, 0.45, 0.55], "Q4": [0.25, 0.35, 0.45, 0.55]}
-measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}
+EDGES = {"Q1": [0.15, 0.25, 0.35, 0.5], "Q2": [0.25, 0.45, 0.55, 0.70],
+         "Q4": [0.25, 0.35, 0.45, 0.55], "Q5": [0.1, 0.3, 0.5, 0.9]}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
 assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
-assert quiz.questions["Q5"].key == ("dog" if q5_value > 0.5 else "background"), f"Q5: the key says {quiz.questions['Q5'].key}, the runs say {q5_value:.2f}"
+assert len(shares) == 5 and q5_value > 0.5, "Q5: check the five cat pictures and which map wins more often"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -2289,18 +2299,18 @@ r'''
 <summary>Help - how should I read this figure?</summary>
 
 One panel per question; grey is the lesson's own value and blue the quiz run. **Q1:** the tiny DiT's output-space IoU from all six blocks and from the last three (0.12 and 0.10).
-**Q2:** Stable Diffusion's IoU on one-object pictures (against the object's mask) and on two-object pictures (the union of two maps against the union of two objects: 0.49 and 0.59).
-**Q3:** the IoU from the first, middle and last eight blocks (0.61, 0.33 and 0.27). **Q4:** the IoU with 28 sampling steps and with four (0.49 and 0.42). **Q5:** on the cat's patches, the share where the dog map is the larger and where the background map is (0.99 and 0.01).
+**Q2:** Mean IoU against estimated foreground for prompts naming one object (one map, 0.49) or two (the union of two maps, 0.59).
+**Q3:** the IoU from the first, middle and last eight blocks (0.61, 0.33 and 0.27). **Q4:** the IoU with 28 sampling steps and with four (0.49 and 0.42). **Q5:** the mean fraction of cat patches where the dog map wins, averaged equally over pictures, and the remaining fraction (about 0.99 and 0.01).
 
 </details>
 
 ## What this quiz tested
 
 - **A weak method stays weak whichever blocks you pick** (Q1): on the tiny model, the last three blocks are no better than all six.
-- **Two objects didn't hurt** (Q2): the union of two maps scored higher than one map did (we changed the mask too, and a bigger mask is easier to overlap).
+- **A union can hide a miss** (Q2). The union scored higher against the foreground on the two-name prompts. We still need separate masks to judge each map.
 - **Blocks differ a lot on the pretrained model** (Q3): the first eight blocks give the best output-space maps and the last eight the worst; averaging all 24 sits between.
 - **Fewer steps cost a little** (Q4): four steps give a rougher picture and a map that is worse by about 0.08, not a collapse.
-- **Concept maps carry class similarity** (Q5): on a cat, the "dog" concept's map beats the background concept's on nearly every patch, which is why the swapped control isn't at zero.
+- **A wrong name can still beat background** (Q5). On these five cats, the dog map wins almost everywhere inside the mask. We haven't compared it with another wrong name.
 '''
 
 # ! CELL TYPE: markdown

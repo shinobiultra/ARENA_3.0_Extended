@@ -18,6 +18,7 @@ Have 20 minutes and NumPy? Try [rare-task retention in W06](guides/goodfire_prac
 
 Use **Take it further → Choose a practice question** in any week. Search all weeks by topic or reading ID, for example [L1](http://127.0.0.1:18505/?week=W01&practice=L1). Make a prediction, then open a worked step. Copy your notes before leaving the page. A comparison can replace one weekly exercise.
 
+- [W14 · Silence two fact probes](http://127.0.0.1:18505/?week=W14&practice=comparison-W14-projections) asks whether two small scores mean you're close to the state that zeros both.
 - [W17 · PCA at a tie](http://127.0.0.1:18505/?week=W17&practice=browse) asks which signals a rank limit can preserve.
 - [W18 · Match features across dictionaries](http://127.0.0.1:18505/?week=W18&practice=comparison-W18-hall) asks whether every feature having a match is enough for one-to-one coverage.
 - [W54 · Count changed answers](http://127.0.0.1:18505/?week=W54&practice=browse) lets you move the overlap between two runs.

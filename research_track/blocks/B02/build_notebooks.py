@@ -551,7 +551,7 @@ def week07(book):
         """
     **W07 takeaway.** A pattern of matches leaves out what gets copied. In the trained model
     can we vary the attention weights separately from the messages they carry?
-    [17.2](../../../chapter17_training_dynamics/instructions/pages/02_[17.2]_Induction_Heads_in_Hand-Built_Circuits.md) goes deeper into induction.
+    [17.2](../../../chapter17_training_dynamics/instructions/pages/02_[17.2]_Induction_Heads_from_Hand-Built_Circuits_to_Pythia.md) goes deeper into induction.
     """,
     )
 

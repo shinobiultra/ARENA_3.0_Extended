@@ -212,3 +212,164 @@ def test_local_files_cannot_be_substituted(local):
     script.write_text("raise AssertionError()")
     assert lib.asset(pilot) == script
     assert reader(week="W03", practice="u01").get("download_button")
+
+
+@pytest.fixture
+def downloads(monkeypatch):
+    sent = []
+    download = st.download_button
+
+    def capture(label, data, *, file_name, **kwargs):
+        sent.append((file_name, data))
+        return download(label, data, file_name=file_name, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture)
+    return sent
+
+
+@pytest.mark.parametrize("unit", [f"u{i:02}" for i in range(1, 8)])
+def test_pilot_starter_precedes_prediction_and_worked_file_needs_its_own_reveal(
+    local, unit, downloads, monkeypatch
+):
+    manifest, pilot = local
+    weeks = lib.PILOTS[unit]
+    manifest.write_text(
+        json.dumps({"version": 1, "cards": [{**pilot, "key": unit, "weeks": weeks}]})
+    )
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    starter = folder / f"{unit}_exercise.py"
+    worked = folder / f"{unit}.py"
+    starter.write_bytes(b"# Your turn\n")
+    worked.write_bytes(b"# Worked result 125\n")
+
+    reads = []
+    read = Path.read_bytes
+
+    def observe(path):
+        if path.parent == folder:
+            reads.append(path)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", observe)
+    page = reader(week=weeks[0], practice=unit, reveal="1", worked="1")
+    widgets = [element.type for element in page.main]
+    assert widgets.index("download_button") < widgets.index("text_area")
+    assert "starter" in page.get("download_button")[0].label.lower()
+    assert downloads == [(starter.name, b"# Your turn\n")]
+    assert reads == [starter]
+    page.text_area[0].set_value("My prediction").run()
+    page.toggle[0].set_value(True).run()
+    assert "Hidden solution 125" in text(page)
+    assert worked not in reads
+    assert all(name == starter.name for name, _ in downloads)
+
+    downloads.clear()
+    page.toggle[1].set_value(True).run()
+    assert not page.exception and page.text_area[0].value == "My prediction"
+    assert "worked" in page.get("download_button")[1].label.lower()
+    assert downloads == [(starter.name, b"# Your turn\n"), (worked.name, b"# Worked result 125\n")]
+    downloads.clear()
+    page.toggle[1].set_value(False).run()
+    assert not page.exception and downloads == [(starter.name, b"# Your turn\n")]
+
+
+def test_pilot_legacy_and_starter_only_packs(local, downloads):
+    manifest, _ = local
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    worked = folder / "u01.py"
+    worked.write_bytes(b"legacy")
+    page = reader(week="W03", practice="u01")
+    assert downloads == [("u01.py", b"legacy")]
+    assert len(page.toggle) == 1
+    downloads.clear()
+    worked.unlink()
+    (folder / "u01_exercise.py").write_bytes(b"starter")
+    page = reader(week="W03", practice="u01")
+    assert downloads == [("u01_exercise.py", b"starter")]
+    assert len(page.toggle) == 1
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        {"prompt": "Start with `u01_exercise.py`. Predict the larger sum."},
+        {"steps": [["Check the sum", "Compare with pilots/u01_exercise.py."]]},
+    ],
+)
+def test_missing_advertised_starter_keeps_worked_download_hidden(local, downloads, mention):
+    manifest, pilot = local
+    manifest.write_text(json.dumps({"version": 1, "cards": [{**pilot, **mention}]}))
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    (folder / "u01.py").write_bytes(b"worked")
+    page = reader(week="W03", practice="u01")
+    assert not downloads and "starter" in page.warning[0].value.lower()
+    page.toggle[1].set_value(True).run()
+    assert not page.exception and downloads == [("u01.py", b"worked")]
+
+
+def test_math_page_still_downloads_the_same_bundle_before_prediction(local, downloads):
+    from mastery_hub.practice_download import bundle
+
+    manifest, pilot = local
+    card = {**pilot, "key": "math-demo", "group": "Math"}
+    manifest.write_text(json.dumps({"version": 1, "cards": [card]}))
+    html = manifest.parent / "math" / "demo.html"
+    html.parent.mkdir()
+    html.write_text("<p>Try this example.</p>")
+    html.with_suffix(".py").write_bytes(b"# Try this example")
+    page = reader(week="W03", practice="math-demo")
+    assert downloads == [("demo.zip", bundle(html))]
+    assert page.get("download_button")[0].label == "Save demo.zip for offline practice"
+    assert len(page.toggle) == 1
+
+
+@pytest.mark.parametrize("link", ["starter", "dangling", "worked", "folder"])
+def test_linked_pilot_assets_never_expose_worked_file_or_link_target(local, downloads, link):
+    manifest, _ = local
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    starter, worked = folder / "u01_exercise.py", folder / "u01.py"
+    if link in {"starter", "dangling"}:
+        starter.symlink_to(worked if link == "starter" else folder / "missing")
+        worked.write_bytes(b"worked")
+    else:
+        starter.write_bytes(b"starter")
+        if link == "folder":
+            worked.write_bytes(b"worked")
+            real = folder.rename(folder.with_name("elsewhere"))
+            folder.symlink_to(real, target_is_directory=True)
+        else:
+            worked.symlink_to(manifest)
+    page = reader(week="W03", practice="u01")
+    assert downloads == ([("u01_exercise.py", b"starter")] if link == "worked" else [])
+    assert "Hidden solution 125" not in text(page)
+
+
+@pytest.mark.parametrize("address,opt_in", [("0.0.0.0", "1"), ("127.0.0.1", "0")])
+def test_url_cannot_enable_pilot_downloads(local, downloads, monkeypatch, address, opt_in):
+    manifest, _ = local
+    card = lib.library(load())["u01"]
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    for name in ("u01.py", "u01_exercise.py"):
+        (folder / name).write_bytes(b"private")
+    monkeypatch.setenv("ARENA_LOCAL_STUDIO", opt_in)
+    monkeypatch.setattr(
+        st, "get_option", lambda k: address if k == "server.address" else original(k)
+    )
+    assert lib.pilot_starter(card) is None and lib.asset(card) is None
+    page = reader(week="W03", practice="u01", ARENA_LOCAL_STUDIO="1", reveal="1")
+    assert page.info and not downloads
+
+
+def test_starter_lookup_only_accepts_the_seven_pilot_keys(local):
+    manifest, _ = local
+    folder = manifest.parent / "pilots"
+    folder.mkdir()
+    for key in ("u00", "u08", "u01_exercise", "math-demo", "L1"):
+        (folder / f"{key}_exercise.py").write_bytes(b"not a starter")
+        card = lib.Card(key, ("W03",), "Pilot", "An example", "A question")
+        assert lib.pilot_starter(card) is None

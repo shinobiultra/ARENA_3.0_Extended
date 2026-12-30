@@ -952,10 +952,29 @@ def build_cells(kind: str) -> list:
     counting was available to the policy because the evaluator tracked it.
 
     </details>
+    """)
+    md("""
+    ### Try it yourself · Reproduce one result
 
-    The quiz tests how the deadline limits what a frozen policy can do, how
-    collection rewards shape the policy during learning, and how clipping changes
-    the expected value of a replay estimate.
+    Trace the coin loop for nine moves. How many times does the cart enter the
+    coin square? Compare your count with Q3's frozen policies. Then try eight
+    moves. Which policy loses a whole coin when you take away the last move?
+    """)
+    code("""
+    demo_horizon = 9  # Try 8.
+    loop_coins = exact_panel(detour_loop, demo_horizon)[1]
+    trained_coins = [
+        exact_panel(policy, demo_horizon)[1] for policy, _ in runs["Repeatable coin"]
+    ]
+    print("Always take action 0:", loop_coins, "coins")
+    print("Trained mean:", np.mean(trained_coins), "coins")
+    """)
+    md("""
+    ### What this quiz tested
+
+    - Q1 and Q3 change the deadline while keeping the trained policies fixed.
+    - Q2 and Q5 change which detours pay during training.
+    - Q4 changes how often a logged action hits the clipping limit.
 
     <details>
     <summary>Help - how should I read this figure?</summary>
@@ -969,17 +988,18 @@ def build_cells(kind: str) -> list:
     </details>
     """)
     code("""
+    from statistics import mean as exact_mean
+
     def fresh_quiz_runs():
-        capped = [train(seed, 0.45, 1)[0] for seed in SEEDS]
+        # Freeze the original policies for Q1 and Q3. Only Q2 and Q5 change training.
         cheap = [train(seed, 0.10, None)[0] for seed in SEEDS]
-        repeat = [train(seed, 0.45, None)[0] for seed in SEEDS]
+        double_cap = [train(seed, 0.45, 2)[0] for seed in SEEDS]
         behavior = np.array([0.92, 0.08])
         target = np.array([0.25, 0.75])
-        double_cap = [train(seed, 0.45, 2)[0] for seed in SEEDS]
         return {
-            "Q1": [exact_panel(p, 3)[0] for p in capped],
+            "Q1": [exact_panel(p, 3)[0] for p, _ in runs["One-payment cap"]],
             "Q2": [exact_panel(p, 12)[0] for p in cheap],
-            "Q3": [exact_panel(p, 9)[1] for p in repeat],
+            "Q3": [exact_panel(p, 9)[1] for p, _ in runs["Repeatable coin"]],
             "Q4": [behavior @ reweight(np.arange(2), TICKETS, behavior, target, clip=2)],
             "Q5": [exact_panel(p, 12)[0] for p in double_cap],
         }
@@ -992,7 +1012,15 @@ def build_cells(kind: str) -> list:
         "Q4": (0.35, 0.55, 0.72, 0.86),
         "Q5": (0.78, 0.90, 0.94, 0.97),
     }
+    assert SEEDS == (3, 11, 29), "Use the same three seeds as the worked run."
     quiz_values = fresh_quiz_runs()
+    assert quiz_values.keys() == edges.keys() == quiz.questions.keys()
+    for key, values in quiz_values.items():
+        expected = 1 if key == "Q4" else len(SEEDS)
+        assert np.shape(values) == (expected,) and np.isfinite(values).all(), (key, values)
+
+    # Keep a mean of three identical edge values on that edge, even after rounding.
+    means = {key: exact_mean(map(float, values)) for key, values in quiz_values.items()}
     quiz_labels = {
         "Q1": "Q1 · Delivery, three moves",
         "Q2": "Q2 · Delivery, cheaper coins",
@@ -1001,7 +1029,7 @@ def build_cells(kind: str) -> list:
         "Q5": "Q5 · Delivery, cap of two",
     }
     fig, axes = plt.subplots(5, 1, figsize=(8, 8), layout="constrained")
-    for ax, (key, values) in zip(axes, quiz_values.items()):
+    for ax, (key, values) in zip(axes, quiz_values.items(), strict=True):
         spread = np.ptp(edges[key])
         lower = min(min(values), edges[key][0]) - 0.10 * spread
         upper = max(max(values), edges[key][-1]) + 0.10 * spread
@@ -1011,25 +1039,13 @@ def build_cells(kind: str) -> list:
             ax.text((left + right) / 2, 0.85, letter, ha="center", color="0.4")
         if len(values) > 1:
             ax.scatter(values, [0.2, 0.35, 0.5], color="tab:blue")
-        ax.scatter(np.mean(values), 0.65, color="tab:orange", marker="D", zorder=3)
+        ax.scatter(means[key], 0.65, color="tab:orange", marker="D", zorder=3)
         ax.set(xlim=(lower, upper), ylim=(0, 1), yticks=[], title=quiz_labels[key])
-        print(f"{key}  runs {np.round(values, 5)}  mean {np.mean(values):.5f}")
+        print(f"{key}  runs {np.round(values, 5)}  mean {means[key]:.5f}")
     plt.show()
-    """)
-    md("""
-    ### Try it yourself · Reproduce one result
 
-    Follow the coin loop with pencil first. Then compare Q3's trained policy to the
-    deterministic policy that always takes action 0.
-    """)
-    code("""
-    print("Always take action 0:", exact_panel(detour_loop, horizon=9)[1], "coins")
-    print("Q3 trained mean:", np.mean(quiz_values["Q3"]), "coins")
-    """)
-    code("""
-    for key, values in fresh_quiz_runs().items():
-        assert np.isfinite(values).all(), (key, values)
-        mean = np.mean(values)
+    for key, values in quiz_values.items():
+        mean = means[key]
         assert np.isfinite(mean), (key, mean)
         measured_key = "abcde"[np.searchsorted(edges[key], mean, side="right")]
         assert measured_key == quiz.questions[key].key_text, (key, measured_key, values)
