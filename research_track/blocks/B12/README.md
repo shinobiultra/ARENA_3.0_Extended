@@ -1436,7 +1436,7 @@ We only know this trick because an examiner told us to look at the last price. S
 
 That was week 60. You've been asking these questions of your own claim, too. Write it down as you'd sign it today, and next to it the examples that helped you choose it. They can't test it any more.
 
-Do you have some that you've never looked at? Then do what we did with the new bills: freeze the sentence, say what would sink it, and ask once. The [capstone](../../../chapter10_capstone_research_sprint/instructions/pages/01_[10.1]_Capstone_Research_Sprint.md) has a one-page plan for this, with a line for everything you've already looked at. If you have none left, say so, and name the ones that somebody else would need.
+Do you have some that you've never looked at? Then do what we did with the new bills: freeze the sentence, say what would sink it, and ask once. The [capstone](../../../chapter10_capstone_research_sprint/instructions/pages/01_[10.1]_Capstone_Research_Sprint.md) ends with a plan to fill in, and one line of it is for everything you've already looked at. If you have none left, say so, and name the ones that somebody else would need.
 
 And if your claim fell on the way, sign the sentence that brought it down.
 
