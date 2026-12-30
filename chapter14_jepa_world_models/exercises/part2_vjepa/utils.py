@@ -281,7 +281,7 @@ def plot_pauses(maps: dict[str, Tensor], kept: dict[str, tuple[float, float, flo
         top.axhline(3.5, color="white", ls="--", lw=1)
         top.set(title=name, xlabel="column", ylabel="time slice" if k == 0 else "")
         if k > 0:
-            top.annotate("", (3.2 if k < 4 else 8.8, (k - 1) / 2), (0 if k < 4 else 12, (k - 1) / 2), arrowprops=dict(arrowstyle="->", color="white", lw=1.5))
+            top.annotate("", (10.5, (k - 1) / 2), (15, (k - 1) / 2), arrowprops=dict(arrowstyle="->", color="white", lw=1.5))
         mean, low, high = kept[name]
         color = "gray" if k == 0 else "#d95f02" if k % 2 else "#1b9e77"
         bottom.bar(0, mean, color=color, yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], capsize=4)
@@ -290,7 +290,7 @@ def plot_pauses(maps: dict[str, Tensor], kept: dict[str, tuple[float, float, flo
         bottom.axhline(0, color="black", lw=0.8)
     axes[1, 0].set_ylabel("speed that's left (%)")
     axes[0, 0].text(15.3, 3.65, "predicted from here on", color="white", fontsize=7, ha="right", va="top")
-    fig.colorbar(image, ax=axes[0], label="ball score")
+    fig.colorbar(image, ax=axes, label="ball score", shrink=0.6)
     return fig
 
 

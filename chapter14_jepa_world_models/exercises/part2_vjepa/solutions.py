@@ -1070,8 +1070,8 @@ if MAIN:
         print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak_score[name]:.2f}")
     
     last_steps = {}
-    print("the last step is 0, 1 or 2 times as long as the others (0.03): speed of the predicted ball in multiples of 0.03")
-    for length in [0, 1, 2]:
+    print("the last step is 0, 0.5, 1 or 2 times as long as the others (0.03): speed of the predicted ball in multiples of 0.03")
+    for length in [0, 0.5, 1, 2]:
         both_ways = []
         for speed in (0.03, -0.03):
             path = rolling(speed)
@@ -1079,7 +1079,7 @@ if MAIN:
             both_ways.append(implied_speeds(ball_map(predicted_tokens(path, new_scenes), detector)) / speed)
         last_steps[length] = t.stack(both_ways).nanmean(0).reshape(5, 16).nanmean(1).tolist()
         right, left = (found.nanmean().item() for found in both_ways)
-        print(f"  {length} times   {np.mean(last_steps[length]):+.2f}   for each set of 16 scenes: {', '.join(f'{x:+.2f}' for x in last_steps[length])}   to the right {right:+.2f}, to the left {left:+.2f}")
+        print(f"  {length:<3} times  {np.mean(last_steps[length]):+.2f}   for each set of 16 scenes: {', '.join(f'{x:+.2f}' for x in last_steps[length])}   to the right {right:+.2f}, to the left {left:+.2f}")
     
     in_front = [film([path] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8, on_top_from=0) for path in [slow_path, fast_path]]
     front_contrast, front_peak = {}, {}
@@ -1125,7 +1125,7 @@ if MAIN:
     utils.plot_quiz_runs(
         {
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
-            "Q2: one long step": {"pause": last_steps[0], "even": last_steps[1], "*twice as\nlong": last_steps[2]},
+            "Q2: one long step": {"pause": last_steps[0], "half": last_steps[0.5], "even": last_steps[1], "*twice as\nlong": last_steps[2]},
             "Q3: in front of the bar": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
             "Q4: lost early": {"lost in 7": columns_off["last seen in frame 7"], "lost in 3": columns_off["last seen in frame 3"], "*both": both_balls},
             "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},

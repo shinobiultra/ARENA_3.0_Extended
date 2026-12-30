@@ -2268,8 +2268,7 @@ Not much. All three stumbling balls lose speed. If the pairs decided, both films
 
 So what stops the ball in the grid is mostly that it **stumbles**, wherever the stumble falls. And it has to be the ball's own stumble: next to a neighbour that hops in every frame, an even ball keeps most of its speed (87% and 69%).
 
-A small part of the story may survive. The first film does better than the other two, above all at 0.03. We ran the three films on 48 other scenes as well, and had decided beforehand what would count: 25 points between "between" and "inside".
-At 0.045 the two films with pauses between the pairs were 5 points faster on average (2 to 8), and at 0.03 they were 17 points faster (12 to 22).
+We'd written down beforehand what would count: 25 points of speed between the films with pauses "between" and the one with pauses "inside". We expected 20 to 40. On 48 other scenes it was 5 points at 0.045 (2 to 8), and 17 at 0.03 (12 to 22). So at the slower speed the pairs may play a small part.
 
 The three films also hint at something else: the later the pauses, the less speed is left. Let's follow that up.
 
@@ -2328,15 +2327,16 @@ r'''
 
 <details><summary>Answer</summary>
 
-**One pause in the last step, and the ball stops dead.** It rolled for six frames, it paused once, and the model leaves it where it is. A pause in any other place costs between a sixth and a half of the speed.
+**One pause in the last step, and the ball stops dead.** It rolled for six frames, it paused once, and the model leaves it where it is. With a pause in any other place it keeps between 46% and 84% of its speed.
 
-So the last step before the prediction counts far more than the others. But it isn't enough by itself: when the model saw slice 3 alone, which contains this step, the ball didn't move either. The model wants a ball that has been rolling *and* is still rolling at the end.
+So the last step before the prediction decides whether the ball rolls on. We hadn't expected this, and what you find by looking around may be luck. So we tested it again on 48 new scenes, at two new speeds and three new places, with a limit set beforehand. The ball stood still every time.
 
-Now look at the grid again. In the two films of the bottom row that stop, the last step is a pause or goes backwards. That has nothing to do with two motions that disagree.
+But the last step isn't enough by itself. When the model saw slice 3 alone, which contains this step, the ball didn't move. And in our test, a ball that lay still and moved only in the last step didn't roll on either: it jumped ahead and fell back. The model needs a ball that has been rolling *and* is still rolling at the end.
 
-The curve also zigzags a little. A pause inside a pair (0, 2 or 4) costs about 20 points more than one between two pairs next to it. We found the same on 48 other scenes, at 0.03 as well, and in both directions. So the pairs do play a part. It just isn't the main one.
+Now look at the grid again. In the two films of the bottom row that stop, the last step is a pause or goes backwards. You don't need two disagreeing motions to explain that.
 
-One thing we can't pull apart. The last step is also the motion inside the last token, because the model always gets whole pairs of frames.
+The curve also zigzags a little: a pause inside a pair (0, 2 or 4) costs about 20 points more, on average, than the pauses between pairs next to it. That's the small part the pairs do play.
+There's one thing we can't pull apart. The last step is also the motion inside the last token, because the model always gets whole pairs of frames.
 
 You can use this. Films with repeated pictures are common, for example when somebody saves 15 pictures per second as 30. If the last two frames you show V-JEPA 2 are the same picture, its predictor may take a moving thing for one that stands still.
 
@@ -4095,15 +4095,17 @@ If you chose `vanishes`, you expected the detector to be blind to anything but b
 <details>
 <summary>Reveal - Q2: one long step</summary>
 
-It moves at **1.82** times 0.03 (1.79 to 1.87 in the five sets of 16 scenes), which is almost as fast as the last step.
+It moves at **1.83** times 0.03 (1.77 to 1.91 in the five sets of 16 scenes), which is almost as fast as the last step.
 
 **Answer: d.**
 
-**The mental model.** The last step counts most, for a long step just as for a pause. The ball rolled at 0.03 for six steps, and one step of 0.06 is enough for the model to carry it on at about 0.055. It doesn't average what it has seen: the mean of all seven steps is only 1.14 times 0.03.
+**The mental model.** The last step decides, for a long step just as for a pause. The ball rolled at 0.03 for six steps, and one step of 0.06 is enough for the model to carry it on at about 0.055. It doesn't average what it has seen: the mean of all seven steps is only 1.14 times 0.03.
+In our test with new scenes, places and speeds it was 1.7 times.
 
-If you chose a or b, you expected every stumble to cost speed. That's true for the earlier steps: when we put the long step in one of the first five places, the ball kept 0.7 to 0.9 times its speed. In the last place it's a different story. If you chose c, you averaged. If you chose e, you expected the ball to go on speeding up.
+If you chose a or b, you expected every stumble to cost speed. That's true for the earlier steps: when we put the long step in one of the first five places, the ball kept 0.7 to 0.9 times its speed. If you chose c, you averaged. If you chose e, you expected the ball to go on speeding up.
 
-One warning: the mean hides a difference between the two directions. The ball went at about 1.6 times 0.03 to the right and at 2.1 times to the left. We don't know why.
+Two warnings. "The model repeats the last step" would be too simple: when the last step is only half as long as the others, the ball doesn't go on at half its speed. It creeps on a little and then stands still (that's the second line of the printout below).
+And the mean hides a difference between the directions: 1.57 to the right and 2.08 to the left. We don't know why.
 </details>
 <details>
 <summary>Reveal - Q3: in front of the bar</summary>
@@ -4197,8 +4199,8 @@ for name, speeds in speed_per_set.items():
     print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak_score[name]:.2f}")
 
 last_steps = {}
-print("the last step is 0, 1 or 2 times as long as the others (0.03): speed of the predicted ball in multiples of 0.03")
-for length in [0, 1, 2]:
+print("the last step is 0, 0.5, 1 or 2 times as long as the others (0.03): speed of the predicted ball in multiples of 0.03")
+for length in [0, 0.5, 1, 2]:
     both_ways = []
     for speed in (0.03, -0.03):
         path = rolling(speed)
@@ -4206,7 +4208,7 @@ for length in [0, 1, 2]:
         both_ways.append(implied_speeds(ball_map(predicted_tokens(path, new_scenes), detector)) / speed)
     last_steps[length] = t.stack(both_ways).nanmean(0).reshape(5, 16).nanmean(1).tolist()
     right, left = (found.nanmean().item() for found in both_ways)
-    print(f"  {length} times   {np.mean(last_steps[length]):+.2f}   for each set of 16 scenes: {', '.join(f'{x:+.2f}' for x in last_steps[length])}   to the right {right:+.2f}, to the left {left:+.2f}")
+    print(f"  {length:<3} times  {np.mean(last_steps[length]):+.2f}   for each set of 16 scenes: {', '.join(f'{x:+.2f}' for x in last_steps[length])}   to the right {right:+.2f}, to the left {left:+.2f}")
 
 in_front = [film([path] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8, on_top_from=0) for path in [slow_path, fast_path]]
 front_contrast, front_peak = {}, {}
@@ -4252,7 +4254,7 @@ quiz_values = {"Q2": last_steps[2], "Q3": front_contrast["what will be seen"], "
 utils.plot_quiz_runs(
     {
         "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
-        "Q2: one long step": {"pause": last_steps[0], "even": last_steps[1], "*twice as\nlong": last_steps[2]},
+        "Q2: one long step": {"pause": last_steps[0], "half": last_steps[0.5], "even": last_steps[1], "*twice as\nlong": last_steps[2]},
         "Q3: in front of the bar": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
         "Q4: lost early": {"lost in 7": columns_off["last seen in frame 7"], "lost in 3": columns_off["last seen in frame 3"], "*both": both_balls},
         "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
@@ -4354,7 +4356,8 @@ r'''
 
 - **Does it come out again?** Let the ball pass behind a narrow bar and cut the future while it's hidden. Does the predictor bring it back on the other side? Run the control first: a ball that passes *in front of* the narrow bar.
   In our own attempts that one got lost near the far edge of the bar too, and then a missing hidden ball tells you nothing.
-- **Who gives up?** When the ball pauses in the last step, the predicted ball stands still. Is the speed already missing from the encoder's tokens of the past, or does the predictor ignore it? Fit a linear read-out of the speed on the tokens of evenly rolling balls, then apply it to the balls that pause.
+- **What's the rule?** The last step decides whether the ball rolls on, but how? "The model repeats the last step" is wrong. When the last step was only half as long as the others, the predicted ball crept on a little and then stood still. When it went backwards, the ball jumped back and stayed there. Which rule fits all of this? `stumbling_path` is easy to extend.
+- **Who gives up?** When the ball pauses in the last step, is the speed already missing from the encoder's tokens, or does the predictor ignore it? Fit a linear read-out of the speed on the tokens of even balls, then apply it to the balls that pause.
 - **Real occlusions.** Film a ball rolling behind a book, once slowly and once fast, and cut the clips so that their endings match. How closely can you match two real clips? What do you do about the frames that aren't identical?
 - **Surprise.** Garrido et al. (2025) show V-JEPA pairs of videos, one of them physically impossible, and measure how far its prediction is from what happens next. A model without a trace of the hidden ball can still pass such a test. How?
 - **Find the speedometer.** The predictor needs the speed of the ball. Patch the encoder's tokens of the slow clip into the fast clip, one time slice at a time, and see when the predicted ball changes its speed. ([1.4.1] introduces activation patching.)
