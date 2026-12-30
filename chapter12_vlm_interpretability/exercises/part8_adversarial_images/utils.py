@@ -33,20 +33,21 @@ DATA_DIR = SECTION_DIR.parent / "data"  # shared by the chapter's lessons (not c
 # ---------------------------------------------------------------------------------------------------------------------
 
 COCO_IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
 SHOWN_IDS = {113051, 104619, 29393, 64495, 249025, 183500}  # the photos in the lesson's pictures
 
 
-def _fetch(name: str) -> Path:
+def _fetch(name: str, folder: Path = DATA_DIR / "coco_val2017") -> Path:
     """The file of one COCO photo, downloaded once."""
-    path = DATA_DIR / "coco_val2017" / name
+    path = folder / name
     if path.exists():
         return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    (DATA_DIR / ".gitignore").write_text("*\n")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".gitignore").write_text("*\n")
     partial = path.with_suffix(".part")
     for attempt in range(4):
         try:
-            partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(name), timeout=20).read())
+            partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(name), timeout=DOWNLOAD_TIMEOUT).read())
             partial.rename(path)
             return path
         except (OSError, http.client.HTTPException):
@@ -230,6 +231,15 @@ def margin_gradient(scores_fn: Callable, images: t.Tensor, labels: t.Tensor) -> 
     right = scores.gather(1, labels[:, None])[:, 0]
     best_other = scores.scatter(1, labels[:, None], -t.inf).amax(1)
     return t.autograd.grad((right - best_other).sum(), images)[0]
+
+
+def gradient_similarity(scores_fn: Callable, images: t.Tensor, changed: t.Tensor, labels: t.Tensor, batch_size: int = 32) -> t.Tensor:
+    """For each photo: the cosine between the margin's gradient at the photo and at its changed copy, shape (n,)."""
+    rows = []
+    for x, z, y in zip(images.split(batch_size), changed.split(batch_size), labels.split(batch_size)):
+        before, after = margin_gradient(scores_fn, x, y).flatten(1), margin_gradient(scores_fn, z, y).flatten(1)
+        rows.append(F.cosine_similarity(before, after))
+    return t.cat(rows)
 
 
 def still_right(scores_fn: Callable, images: t.Tensor, labels: t.Tensor, batch_size: int = 64) -> t.Tensor:
@@ -459,7 +469,7 @@ def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_
     """Share of answers that stay the same against the size of the change; the proven zone is shaded."""
     n = len(next(iter(kept.values()))[0])
     fig, ax = plt.subplots(figsize=(8.0, 4.2), constrained_layout=True)
-    left, right = sizes[0] / 1.35, sizes[-1] * 1.35
+    left, right = min(sizes[0], 0.1) / 1.35, sizes[-1] * 1.35
     ax.axvspan(left, proven_up_to, color=AQUA, alpha=0.14, lw=0)
     for (name, values), colour, marker in zip(kept.items(), (ORANGE, BLUE), ("o", "s")):
         shares = [100 * v.float().mean().item() for v in values]

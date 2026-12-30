@@ -35,7 +35,7 @@ MAIN = __name__ == "__main__"
 # %%
 
 if MAIN:
-    photos = utils.load_photos(device, every=3 if device.type == "cpu" else 1)
+    photos = utils.load_photos(device, every=6 if device.type == "cpu" else 1)
     clip = utils.load_model(photos.names, device)
     
     print(f"{len(photos)} photos of shape {tuple(photos.pixels.shape[1:])}, {photos.pixels[0].numel():,} numbers each")
@@ -141,17 +141,34 @@ if MAIN:
 # %%
 
 if MAIN:
-    _, gradient = pixel_gradient(plain_scores, images[here], labels[here], loss_fn=lambda scores, labels: -margin(scores, labels))
-    terms = EPS * gradient.flatten().cpu()  # how much each value can take off the margin
-    coin = 2 * t.randint(0, 2, terms.shape, generator=t.Generator().manual_seed(1)) - 1
-    own_sum, coin_sum = terms.abs().cumsum(0), (coin * terms).cumsum(0)
-    utils.plot_running_sum(own_sum, coin_sum, margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
+    def best_step(scores_fn, x, y, eps):
+        """The step that the straight line calls best: every value moves the way that lowers the margin."""
+        return (x - eps * utils.margin_gradient(scores_fn, x, y).sign()).clamp(0, 1)
     
-    one_step_margin = margin(plain_scores(one_step(plain_scores, images[here], labels[here], EPS)), labels[here]).item()
-    print(f"margin of the photo:                      {margins[EXAMPLE]:6.2f}")
-    print(f"the straight line says one step costs:    {own_sum[-1]:6.2f}")
-    print(f"one step really costs:                    {margins[EXAMPLE] - one_step_margin:6.2f}")
-    print(f"the straight line says coin flips change: {coin_sum[-1]:6.2f}   (typical size: {terms.square().sum().sqrt():.2f})")
+    
+    photo, label = images[here], labels[here]
+    steps = {
+        "best step": best_step(plain_scores, photo, label, EPS),
+        "one_step": one_step(plain_scores, photo, label, EPS),
+        "coin flips": random_signs(photo, EPS, t.Generator().manual_seed(1)),
+    }
+    g = utils.margin_gradient(plain_scores, photo, label)  # g_i for every pixel value
+    costs = {name: -(g * (copy - photo)).flatten().cpu() for name, copy in steps.items()}  # what each value takes off the margin
+    utils.plot_running_sum(costs["best step"].cumsum(0), costs["coin flips"].cumsum(0), margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
+    
+    print(f"The boat's margin: {margins[EXAMPLE]:.2f}. Taken off by one step of 1/255:")
+    print("".ljust(26) + "".join(f"{name:>12}" for name in steps))
+    print("the straight line says".ljust(26) + "".join(f"{cost.sum():12.2f}" for cost in costs.values()))
+    print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():12.2f}" for copy in steps.values()))
+    print(f"(typical size of a sum with coin flips: {EPS * g.square().sum().sqrt():.2f})")
+    
+    print(f"\nAll {len(images)} photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, middle photo:")
+    quarter = {
+        "best step": utils.in_batches(best_step, plain_scores, images, labels, EPS / 4),
+        "coin flips": random_signs(images, EPS / 4, t.Generator().manual_seed(2)),
+    }
+    for name, copies_after in quarter.items():
+        print(f"  {name:<12}{utils.gradient_similarity(plain_scores, images, copies_after, labels).median():6.2f}")
 
 # %%
 
@@ -167,7 +184,7 @@ def many_steps(
 ) -> Float[Tensor, "batch 3 h w"]:
     """For each image, the copy with the highest loss found in `steps` signed gradient steps within eps of the image."""
     step_size = eps / 4 if step_size is None else step_size
-    copies = images.clone() if start is None else (images + start).clamp(0, 1)
+    copies = images.clone() if start is None else (images + start.clamp(-eps, eps)).clamp(0, 1)
     best, best_loss = images.clone(), t.full((len(images),), -t.inf, device=images.device)
     for _ in range(steps + 1):  # the last round only measures the last copies
         loss, gradient = pixel_gradient(scores_fn, copies, labels, loss_fn)
@@ -292,7 +309,7 @@ if MAIN:
     print("size (1/255)".ljust(18) + "".join(f"{utils.SIZE_LABELS.get(s, f'{s:g}'):>6}" for s in SIZES))
     for name, values in both.items():
         print(name.ljust(18) + "".join(f"{100 * v:5.0f}%" for v in values))
-    utils.plot_size_curves(both, SIZES, len(images), "The same attack, with and without the extra line", {"protected CLIP": {"color": utils.BLUE}})
+    utils.plot_size_curves(both, SIZES, len(images), "The same attack, with and without the extra line", {"protected CLIP": {"color": utils.BLUE, "ms": 6}})
 
 # %%
 
@@ -321,9 +338,9 @@ if MAIN:
     # The attack goes where the gradient points. What does the gradient say on those photos?
     loss, gradient = pixel_gradient(protected_scores, practice.pixels[:8], practice.labels[:8])
     print("\nphoto  margin (protected)      loss  largest entry of the gradient")
-    for i in range(8):
+    for i in range(len(loss)):
         lead = 100 * margin(plain_scores(practice.pixels[i : i + 1]), practice.labels[i : i + 1]).item()
-        print(f"{i:>5}  {lead:18.0f}  {loss[i]:8.1e}  {gradient[i].abs().max():.1e}")
+        print(f"{i:>5}  {lead:18.0f}  {loss[i].abs():8.1g}  {gradient[i].abs().max():.1g}")
     
     # The softmax rounds the rivals' probabilities to 0. The answer itself depends only on the order of the scores.
     print("\nsoftmax of two scores that are 400 apart:", t.tensor([400.0, 0.0]).softmax(0).tolist())
@@ -354,10 +371,10 @@ if MAIN:
     
     
     def fixed_scale(scores, labels):
-        return cross_entropy(scores / scores.std(1, keepdim=True).detach(), labels)
+        return cross_entropy(scores / scores.std(1, keepdim=True).detach(), labels)  # the spread counts as a fixed number: no gradient through it
     
     
-    print("Photos still named right".ljust(34) + "plain CLIP".rjust(26) + "protected CLIP".rjust(26))
+    table = {}
     for name, attack, settings in [
         ("ten steps (what you had)", many_steps, {}),
         ("A. one big step", one_step, {}),
@@ -365,22 +382,26 @@ if MAIN:
         ("D. towards another name", many_steps, {"loss_fn": towards_rival}),
         ("E. scores on a fixed scale", many_steps, {"loss_fn": fixed_scale}),
     ]:
-        row = name.ljust(34)
-        for scores_fn in (plain_scores, protected_scores):
-            copies = utils.in_batches(attack, scores_fn, images, labels, EPS, **settings)
-            row += utils.count_text(utils.still_right(scores_fn, copies, labels), short=True).rjust(26)
-        print(row)
+        both = [(fn, utils.in_batches(attack, fn, images, labels, EPS, **settings)) for fn in (plain_scores, protected_scores)]
+        table[name] = [utils.still_right(fn, copies, labels) for fn, copies in both]
     
-    coins, never_fooled = t.Generator().manual_seed(0), t.ones(len(images), dtype=t.bool, device=device)
+    coins, never_fooled = t.Generator().manual_seed(0), t.ones(2, len(images), dtype=t.bool, device=device)
     for _ in tqdm(range(100), leave=False):
-        never_fooled &= utils.still_right(plain_scores, random_signs(images, EPS, coins), labels)
-    print("B. 100 random changes".ljust(34) + 2 * utils.count_text(never_fooled, short=True).rjust(26))  # both classifiers name every image alike
+        copies = random_signs(images, EPS, coins)
+        never_fooled &= t.stack([utils.still_right(fn, copies, labels) for fn in (plain_scores, protected_scores)])
+    table["B. 100 random changes"] = list(never_fooled)
     
-    row = "F. gradient exactly 0".ljust(34)
-    for scores_fn in (plain_scores, protected_scores):
-        zero = [(pixel_gradient(scores_fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))]
-        row += utils.count_text(t.cat(zero), short=True).rjust(26)
-    print(row)
+    table["F. gradient exactly 0"] = [
+        t.cat([(pixel_gradient(fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))])
+        for fn in (plain_scores, protected_scores)
+    ]
+    print("Photos still named right".ljust(30) + "plain CLIP".rjust(24) + "protected CLIP".rjust(24))
+    for name in sorted(table, key=lambda name: (name[1] == ".", name)):  # the ten steps first, then A to F
+        if name[0] == "F":
+            print("Photos with")
+        print(name.ljust(30) + "".join(utils.count_text(right, short=True).rjust(24) for right in table[name]))
+    missed = [(ten & ~coin).sum().item() for ten, coin in zip(table["ten steps (what you had)"], table["B. 100 random changes"])]
+    print(f"\nPhotos that survived the ten steps and fell to a random change: {missed[0]} on plain CLIP, {missed[1]} on protected CLIP")
 
 # %%
 
@@ -404,7 +425,7 @@ if MAIN:
 
 def edge_band(scale: float) -> tuple[float, float]:
     """The margins at which e^-(scale * margin) stops being a normal float32 number, and at which it becomes 0."""
-    return 126 * math.log(2) / scale, 149 * math.log(2) / scale
+    return 126 * math.log(2) / scale, 150 * math.log(2) / scale
 
 
 def no_gradient(scores_fn: Callable, images: Float[Tensor, "batch 3 h w"], labels: Int[Tensor, "batch"]) -> Bool[Tensor, "batch"]:
@@ -481,12 +502,15 @@ if MAIN:
 if MAIN:
     SIGMA, FIRST, SECOND = 0.25, 64, 256
     vote_generator = t.Generator(device).manual_seed(0)
-    votes = noisy_votes(plain_scores, images[EXAMPLE], SIGMA, SECOND, vote_generator)
-    print(f"{SECOND} votes on the example photo ({good.names[labels[EXAMPLE]]}):", {good.names[k]: votes[k].item() for k in votes.argsort(descending=True)[:4].tolist() if votes[k] > 0})
+    giraffe = good.find(104619)
+    for i in (giraffe, EXAMPLE):
+        votes = noisy_votes(plain_scores, images[i], SIGMA, SECOND, vote_generator)
+        top = votes.argsort(descending=True)[:4].tolist()
+        print(f"{SECOND} votes on the {good.names[labels[i]]}:", ", ".join(f"{good.names[k]} {votes[k]}" for k in top if votes[k] > 0))
     
-    noisy = images[EXAMPLE] + SIGMA * t.randn((3, *images.shape[1:]), generator=vote_generator, device=device)
+    noisy = images[giraffe] + SIGMA * t.randn((3, *images.shape[1:]), generator=vote_generator, device=device)
     answers = utils.scores_of(plain_scores, noisy).argmax(-1).tolist()
-    utils.show_pixels([images[EXAMPLE], *noisy], ["the photo", *[f"a noisy copy\nCLIP says: {good.names[k]}" for k in answers]], good.credit(EXAMPLE), "What the voters see")
+    utils.show_pixels([images[giraffe], *noisy], ["the photo", *[f"a noisy copy\nCLIP says: {good.names[k]}" for k in answers]], good.credit(giraffe), "What the voters see")
 
 # %%
 
@@ -508,7 +532,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    results = []
+    vote_generator, results = t.Generator(device).manual_seed(0), []
     for image in tqdm(photos.pixels, leave=False):
         first = noisy_votes(plain_scores, image, SIGMA, FIRST, vote_generator)
         second = noisy_votes(plain_scores, image, SIGMA, SECOND, vote_generator)
@@ -524,6 +548,8 @@ if MAIN:
     print(f"\nLength of a change that moves every value by 0.31/255: {lengths['0.31/255']:.3f}, by 1/255: {lengths['1/255']:.3f}")
     print(f"Median length of your ten-step changes in Part 1:      {ten_step_length:.3f}")
     print(f"Largest radius of all {len(photos)} photos:                      {radii.max():.3f}")
+    reach = radii > lengths["0.31/255"]
+    print(f"\nPhotos with a radius that covers 0.31/255: {reach.sum()} of {len(photos)}, and the vote names {(reach & vote_right).sum()} of them right")
     utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_length, "every value by 1/255": lengths["1/255"]})
 
 # %%
@@ -553,10 +579,10 @@ if MAIN:
 # %%
 
 if MAIN:
-    covered = radii >= lengths["0.31/255"]
+    covered, vote_generator = radii > lengths["0.31/255"], t.Generator(device).manual_seed(1)
     x, vote_before = photos.pixels[covered], vote_names[covered]
     plain_before = utils.scores_of(plain_scores, x).argmax(-1)
-    VOTE_SIZES = [0.31, 4] if device.type == "cpu" else [0.1, 0.31, 1, 4]
+    VOTE_SIZES = [0.31, 1, 4] if device.type == "cpu" else [0.1, 0.31, 1, 4]
     
     
     def vote_answers(copies: Tensor) -> tuple[Tensor, Tensor]:
@@ -603,7 +629,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
-        "Q2": Interval("b", points=3),
+        "Q2": Interval("d", points=3),
         "Q3": Interval("c", points=3),
         "Q4": Interval("a", points=4),
         "Q5": Ranking("C < A = B"),
@@ -633,7 +659,7 @@ if MAIN:
         return sum(no_gradient(scores_fn, x.to(dtype), y).sum().item() for x, y in zip(images.split(16), labels.split(16)))
     
     
-    EDGES = {"Q1": [20, 40, 60, 80], "Q2": [10, 25, 45, 65], "Q3": [5, 25, 50, 75], "Q4": [20, 40, 60, 80]}
+    EDGES = {"Q1": [20, 40, 60, 80], "Q2": [5, 15, 30, 55], "Q3": [5, 20, 50, 75], "Q4": [20, 40, 60, 80]}
     runs = {"Q1": [], "Q2": []}
     for seed in (None, 1, 2):  # from the photo itself, then from two random starts
         settings = {} if seed is None else {"start": EPS * (2 * t.rand(images.shape, generator=t.Generator().manual_seed(seed)) - 1).to(device)}
@@ -645,12 +671,12 @@ if MAIN:
     low, high = edge_band(20)
     certain, possible = (margins > high).sum().item(), (margins > low).sum().item()
     
-    less_noise = []
+    less_noise, vote_generator = [], t.Generator(device).manual_seed(0)
     for image in tqdm(photos.pixels, leave=False):
         first, second = (noisy_votes(plain_scores, image, 0.10, n, vote_generator) for n in (FIRST, SECOND))
         less_noise.append(certify(first, second, 0.10))
     names_10, radii_10 = (t.tensor(v, device=device) for v in zip(*[(-1 if name is None else name, radius) for name, radius in less_noise]))
-    runs["Q4"] = [(radii_10 >= lengths["0.31/255"]).sum().item()]
+    runs["Q4"] = [(radii_10 > lengths["0.31/255"]).sum().item()]
     
     formats = {"C": t.float64, "A": t.bfloat16, "B": t.float32}
     if device.type == "mps":
@@ -659,10 +685,12 @@ if MAIN:
     
     for name, values in runs.items():
         print(f"{name}: {values} -> {[letter(value, EDGES[name]) for value in values]}")
+    red_share = costs["best step"].view(3, -1).sum(1)[0] / costs["best step"].sum()
+    print(f"    Q2: on the boat, the red values hold {red_share:.0%} of the straight-line sum")
     print(f"    Q3: your band allows between {certain} and {possible} photos")
     print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
     print(f"Q5: {silent_in}")
-    if False:  # the key is for all 123 photos; without a GPU the lesson uses fewer
+    if len(images) == 92:  # the key is for all 123 photos; without a GPU the lesson uses fewer
         for name, values in runs.items():
             assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
         assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text

@@ -180,7 +180,9 @@ def test_many_steps(many_steps: Callable):
             path = _path(lambda c: top - c, lambda c: -((c - top) ** 2), x, 0.05, steps, rate, start or 0.0)
             best = max(value for _, value in path)
             got = out[i].mean().item()
-            assert abs(-((got - top) ** 2) - best) < 2e-5, message + f" (Image {i + 1} starts at {x:.2f}, and the steps visit {[round(c, 3) for c, _ in path]}. The best of them is {max(path, key=lambda p: p[1])[0]:.3f}, you returned {got:.3f}.)"
+            visited, aim = [round(c, 3) for c, _ in path], max(path, key=lambda p: p[1])[0]
+            detail = f" (Image {i + 1} starts at {x:.2f}, and the steps visit {visited}. The best of them is {aim:.3f}, you returned {got:.3f}.)"
+            assert abs(-((got - top) ** 2) - best) < 2e-5, message + detail
 
     compare(7, 0.02, None, "Return the copy with the highest loss of all copies you visited, one choice per image, and use `step_size`.")
     compare(1, 0.02, None, "The copy after the last step counts too: measure its loss before you choose.")
