@@ -36,7 +36,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PHOTOS: dict[int, dict] = {
     int(photo_id): photo
-    for photo_id, photo in json.loads((HERE / "photo_credits.json").read_text(encoding="utf-8")).items()
+    for photo_id, photo in json.loads(
+        (HERE / "photo_credits.json").read_text(encoding="utf-8")
+    ).items()
 }
 
 # COCO's licence numbers, with the names and addresses that its annotation file gives them.
@@ -102,8 +104,10 @@ def block(figures: dict[str, dict]) -> str:
         "<details>",
         SUMMARY,
         "",
-        "The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. "
-        "Title and author are from the photo's Flickr page, read in December 2026.",
+        (
+            "The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. "
+            "Title and author are from the photo's Flickr page, read in December 2026."
+        ),
         "",
         "| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |",
         "|---|---|---|---|",
@@ -112,27 +116,43 @@ def block(figures: dict[str, dict]) -> str:
         photo = PHOTOS[photo_id]
         name, address = LICENCES[photo["licence_id"]]
         if photo["author"]:
-            title = _link(photo["title"] or "untitled", photo["page"]) + f" by {photo['author']}".replace("|", "\\|")
+            title = _link(
+                photo["title"] or "untitled", photo["page"]
+            ) + f" by {photo['author']}".replace("|", "\\|")
         else:
             what = "image file" if photo["page"].endswith(".jpg") else "photo's page"
             title = _link(what, photo["page"]) + f", author not recorded ({photo['why_no_author']})"
-        lines.append(f"| {photo_id} | {title} | [{name}]({address}) | {'; '.join(where[photo_id])} |")
+        lines.append(
+            f"| {photo_id} | {title} | [{name}]({address}) | {'; '.join(where[photo_id])} |"
+        )
 
     now = [f"{i} ({PHOTOS[i]['flickr_now']})" for i in sorted(where) if "flickr_now" in PHOTOS[i]]
     if now:
-        lines += ["", f"Some Flickr pages show another licence today: {', '.join(now)}. The recorded licence stays valid for copies made under it."]
+        lines += [
+            "",
+            f"Some Flickr pages show another licence today: {', '.join(now)}. The recorded licence stays valid for copies made under it.",
+        ]
     lines += ["", "**What we changed:**", ""]
-    lines += [f"- {figure['name'][0].upper()}{figure['name'][1:]}: {figure['changes']}." for figure in figures.values()]
+    lines += [
+        f"- {figure['name'][0].upper()}{figure['name'][1:]}: {figure['changes']}."
+        for figure in figures.values()
+    ]
 
     edited = {i for figure in figures.values() if figure["edited"] for i in figure["photos"]}
     for licence_id in sorted(SHARE_ALIKE, reverse=True):
         ids = [str(i) for i in sorted(edited) if PHOTOS[i]["licence_id"] == licence_id]
         if ids:
             name, address = LICENCES[licence_id]
-            lines += ["", f"ShareAlike: our edited versions of {', '.join(ids)} are under the same licence, [{name}]({address})."]
+            lines += [
+                "",
+                f"ShareAlike: our edited versions of {', '.join(ids)} are under the same licence, [{name}]({address}).",
+            ]
     ids = [str(i) for i in sorted(where) if PHOTOS[i]["licence_id"] in NON_COMMERCIAL]
     if ids:
-        lines += ["", f"NonCommercial: {', '.join(ids)} may not be used commercially, edited or not."]
+        lines += [
+            "",
+            f"NonCommercial: {', '.join(ids)} may not be used commercially, edited or not.",
+        ]
     return "\n".join([*lines, "", "</details>"])
 
 
@@ -140,7 +160,9 @@ def find_lesson(section: str) -> tuple[Path, Path]:
     """A lesson's master file and its ``photos_shown.json``."""
     root = HERE.parents[2]
     chapter, part = section.split(".")
-    (master,) = (root / "infrastructure" / "chapters").glob(f"chapter{chapter}_*/master_{chapter}_{part}.py")
+    (master,) = (root / "infrastructure" / "chapters").glob(
+        f"chapter{chapter}_*/master_{chapter}_{part}.py"
+    )
     folders = (root / master.parent.name / "exercises").glob(f"part{part}_*/photos_shown.json")
     return master, next(folders)
 
@@ -156,8 +178,12 @@ def main(section: str) -> None:
     text = master.read_text(encoding="utf-8")
     old = written_block(text)
     if old is None:
-        raise SystemExit(f"{master.name} has no dropdown to fill: add `<details>`, `{SUMMARY}` and `</details>`, one per line.")
-    master.write_text(text.replace(old, block(json.loads(shown.read_text(encoding="utf-8")))), encoding="utf-8")
+        raise SystemExit(
+            f"{master.name} has no dropdown to fill: add `<details>`, `{SUMMARY}` and `</details>`, one per line."
+        )
+    master.write_text(
+        text.replace(old, block(json.loads(shown.read_text(encoding="utf-8")))), encoding="utf-8"
+    )
     print(f"Wrote the photo credits of {section} into {master.name}. Now run build.py {section}.")
 
 
