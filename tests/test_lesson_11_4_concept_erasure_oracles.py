@@ -1,4 +1,4 @@
-"""11.4 Concept erasure: tiny CPU oracles run against the lesson solutions."""
+"""11.4 Concept erasure: the exercise tests accept correct solutions and reject wrong ones."""
 from __future__ import annotations
 
 import importlib
@@ -14,230 +14,238 @@ def methods():
 
 
 ORACLES = [
-    "test_centered_moments", "test_psd_support_and_rejection", "test_four_point_optimal_edit",
-    "test_affine_mean_preservation_and_identity", "test_independent_kkt_optimality",
-    "test_singular_covariance_and_randomized_invariants", "test_probe_removal_requires_refitting",
-    "test_nonlinear_information_and_loss_boundary", "test_random_control_matches_each_edit_norm",
-    "test_actual_vocabulary_outcome_metrics", "test_delete_then_fill", "test_fresh_word_accuracy",
+    "test_centered_moments", "test_whitening", "test_orthogonal_eraser", "test_four_point_leace", "test_affine_mean_preservation_and_identity",
+    "test_independent_kkt_optimality", "test_singular_covariance_and_randomized_invariants", "test_probe", "test_new_reader_after_erasure",
+    "test_compare_word_erasers", "test_delete_then_fill", "test_fresh_word_reader", "test_matched_random_edit", "test_model_outputs",
+    "test_sequential_scrubbing",
 ]
 
 
 @pytest.mark.parametrize("oracle", ORACLES)
-def test_generated_visible_methods_against_independent_cpu_oracles(methods, oracle):
-    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
-    torch = importlib.import_module("torch")
-    previous_dtype = torch.get_default_dtype()
-    try:
-        # The preserved native-hook oracle explicitly creates float32 model outputs.
-        # Reproduce its historical float32 default even after another test changes it.
-        torch.set_default_dtype(torch.float32)
-        getattr(tests, oracle)(methods)
-    finally:
-        torch.set_default_dtype(previous_dtype)
+def test_the_lesson_solutions_pass(methods, oracle):
+    getattr(importlib.import_module(MODULE + ".erasure_methods_tests"), oracle)(methods)
 
 
-def test_predeclared_splits_without_model_execution():
-    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
-    tests.test_predeclared_data_splits()
+def test_prompt_splits():
+    importlib.import_module(MODULE + ".erasure_methods_tests").test_predeclared_data_splits()
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Each taught method also has a deliberately wrong variant, which its lesson test must reject.
+# Wrong solutions. Each builder gets the lesson's solutions and returns the functions it replaces. The other
+# solutions keep calling the correct versions, as they would in a notebook where only this one is wrong.
 # ---------------------------------------------------------------------------------------------------------
-from types import SimpleNamespace
+from types import SimpleNamespace  # noqa: E402
 
-import torch as t
-import torch.nn.functional as F
-
-@pytest.mark.parametrize("oracle", ["test_sequential_scrubbing", "test_shuffled_role_erasers"])
-def test_bonus_solutions_pass(methods, oracle):
-    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
-    getattr(tests, oracle)(methods)
+import torch as t  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
 
 
-def _namespace(methods, **replaced):
-    return SimpleNamespace(**{**vars(methods), **replaced})
+def _uncentred_cross(m):
+    def stats(x, z):
+        return dict(m.centered_statistics(x, z), cross_covariance=x.T @ z / len(x))
+    return dict(centered_statistics=stats)
 
 
-def _stats_sample_covariance(x, z):
-    """Wrong: divides by n - 1, so the moments are not the population moments."""
-    xc, zc = x - x.mean(0), z - z.mean(0)
-    return dict(mean_x=x.mean(0), mean_z=z.mean(0), covariance=xc.T @ xc / (len(x) - 1),
-                cross_covariance=xc.T @ zc / (len(x) - 1))
+def _sample_covariance(m):
+    def stats(x, z):
+        right = m.centered_statistics(x, z)
+        return right | {key: right[key] * len(x) / (len(x) - 1) for key in ("covariance", "cross_covariance")}
+    return dict(centered_statistics=stats)
 
 
-def _whitener_without_cutoff(covariance, rcond=None):
-    """Wrong: inverts every eigenvalue, including the zero ones."""
-    eigenvalues, vectors = t.linalg.eigh(covariance)
-    roots = eigenvalues.clamp_min(0).sqrt()
-    inverse = 1 / roots  # infinite where the variance is zero
-    return dict(whiten=(vectors * inverse) @ vectors.T, unwhiten=(vectors * roots) @ vectors.T,
-                rank=len(roots), eigenvalues=eigenvalues, threshold=0.0)
+def _absolute_cutoff(m):
+    def whitener(covariance, rcond=None):
+        values, vectors = t.linalg.eigh(covariance)
+        keep = values > 1e-12
+        roots, vectors = values[keep].sqrt(), vectors[:, keep]
+        return dict(whiten=(vectors / roots) @ vectors.T, unwhiten=(vectors * roots) @ vectors.T, rank=int(keep.sum()))
+    return dict(psd_whitener=whitener)
 
 
-def _leace_without_whitening(m):
-    def fit(x, z, **kwargs):
-        """Wrong: orthogonal projection onto the cross-covariance span (no whitening)."""
-        return m.fit_orthogonal_eraser(x, z) | dict(covariance_rank=x.shape[1])
-    return fit
+def _probe_direction(m):
+    q = t.tensor([[-1.], [1.]], dtype=t.float64) / 2 ** .5
+    return dict(fit_orthogonal_eraser=lambda x, z, svd_atol=1e-10: dict(mean=x.mean(0), left=q, right=q.T, rank=1))
 
 
-def _leace_swapped_factors(m):
-    def fit(x, z, **kwargs):
-        """Wrong: puts the whitening matrix on the left and the unwhitening matrix on the right."""
-        stats = m.centered_statistics(x, z)
-        geometry = m.psd_whitener(stats["covariance"])
-        u, singular, _ = t.linalg.svd(geometry["whiten"] @ stats["cross_covariance"], full_matrices=False)
-        basis = u[:, singular > 1e-10]
-        return dict(mean=stats["mean_x"], left=geometry["whiten"] @ basis, right=basis.T @ geometry["unwhiten"],
-                    rank=basis.shape[1], covariance_rank=geometry["rank"])
-    return fit
+def _uncentred_orthogonal(m):
+    def fit(x, z, svd_atol=1e-10):
+        u, singular, _ = t.linalg.svd(x.T @ z / len(x), full_matrices=False)
+        basis = u[:, singular > svd_atol]
+        return dict(mean=x.mean(0), left=basis, right=basis.T, rank=basis.shape[1])
+    return dict(fit_orthogonal_eraser=fit)
 
 
-def _orthogonal_probe_direction(x, z, svd_atol=1e-10):
-    """Wrong: removes a fixed probe direction, not the cross-covariance span."""
-    q = t.tensor([-1., 1.], dtype=x.dtype)[:, None] / 2 ** .5
-    return dict(mean=x.mean(0), left=q, right=q.T, rank=1)
+def _forgets_the_mean(m):
+    return dict(apply_eraser=lambda x, eraser: x - (x @ eraser["right"].T) @ eraser["left"].T)
 
 
-def _apply_without_mean(x, eraser):
-    """Wrong: projects raw coordinates, forgetting the training mean."""
-    return x - (x @ eraser["right"].T) @ eraser["left"].T
+def _edits_in_place(m):
+    def apply(x, eraser):
+        x -= ((x - eraser["mean"]) @ eraser["right"].T) @ eraser["left"].T
+        return x
+    return dict(apply_eraser=apply)
 
 
-def _probe_in_standardized_coordinates(m):
-    def fit(x, labels, **kwargs):
-        """Wrong: leaves the coefficient in standardized coordinates and drops the mean shift."""
-        probe = m.fit_binary_probe(x, labels, **kwargs)
-        return dict(probe, coefficient=probe["coefficient"] * probe["training_scale"], intercept=probe["intercept"] * 0)
-    return fit
+def _leace(m, swapped=False, whitened=True, shrink=True):
+    def fit(x, z, *, svd_atol=1e-10, shrinkage=0.):
+        right = m.fit_leace(x, z, svd_atol=svd_atol, shrinkage=shrinkage if shrink else 0.)
+        if not whitened:
+            return m.fit_orthogonal_eraser(x, z) | dict(covariance_rank=right["covariance_rank"])
+        if swapped:
+            stats = m.centered_statistics(x, z)
+            geometry = m.psd_whitener(stats["covariance"])
+            u, singular, _ = t.linalg.svd(geometry["whiten"] @ stats["cross_covariance"], full_matrices=False)
+            basis = u[:, singular > svd_atol]
+            return right | dict(left=geometry["whiten"] @ basis, right=basis.T @ geometry["unwhiten"])
+        return right
+    return dict(fit_leace=fit)
 
 
-def _matched_global_norm(m):
-    def edit(x, mean, direction, target_eraser):
-        """Wrong: one average norm for all rows instead of each row's own norm."""
-        magnitude = (m.apply_eraser(x, target_eraser) - x).norm(dim=-1).mean()
-        sign = t.where((x - mean) @ direction >= 0, 1., -1.)
-        return x - (sign * magnitude)[:, None] * direction
-    return edit
+def _probe(m, scale=True, shift=True, intercept=True, l2_factor=1., penalize_intercept=False):
+    def fit(x, labels, *, l2=1e-3, steps=300):
+        mean, std = x.mean(0), x.std(0, correction=0) if scale else x.std(correction=0).expand(x.shape[1])
+        rows, target = (x - mean) / std, labels.double()
+        w, b = t.zeros(x.shape[1], dtype=t.float64, requires_grad=True), t.zeros((), dtype=t.float64, requires_grad=True)
+        optimizer = t.optim.LBFGS([w, b], max_iter=steps, tolerance_grad=1e-10, tolerance_change=1e-12, line_search_fn="strong_wolfe")
+
+        def closure():
+            optimizer.zero_grad()
+            penalty = l2_factor * l2 / 2 * (w.square().sum() + (b.square() if penalize_intercept else 0))
+            loss = F.binary_cross_entropy_with_logits(rows @ w + b, target) + penalty
+            loss.backward()
+            return loss
+
+        optimizer.step(closure)
+        coefficient = w.detach() / std
+        return dict(coefficient=coefficient, intercept=(b.detach() if intercept else 0) - (mean @ coefficient if shift else 0))
+    return dict(fit_binary_probe=fit)
 
 
-def _matched_target_direction(m):
-    def edit(x, mean, direction, target_eraser):
-        """Wrong: reuses the target eraser's own edit instead of a random direction."""
-        return m.apply_eraser(x, target_eraser)
-    return edit
+def _accuracy(m, value):
+    return dict(evaluate_binary_probe=lambda x, labels, probe: dict(m.evaluate_binary_probe(x, labels, probe), accuracy=value))
 
 
-def _compare_reversed_kl(m):
-    def compare(logits, native_logits, targets):
-        """Wrong: KL from the edited distribution to the native one."""
-        out = m.compare_model_outputs(logits, native_logits, targets)
-        log_p, log_q = logits.log_softmax(-1), native_logits.log_softmax(-1)
-        return dict(out, kl_from_native=(log_p.exp() * (log_p - log_q)).sum(-1))
-    return compare
+def _comparison(m, control="previous card", fit_on="fit", object_as="photo"):
+    def compare(cards_fit, words_fit, cards_test, words_test, objects_test, captions):
+        x_fit, w = (cards_fit, words_fit) if fit_on == "fit" else (cards_test, words_test)
+        rows, one_hot = x_fit.flatten(0, 1), lambda words: F.one_hot(words.flatten(), len(captions)).double()
+        mixed = {"previous card": lambda: w.roll(1, 1), "right labels": lambda: w, "all cards": lambda: w.flatten()[t.randperm(w.numel())].view_as(w),
+                 "previous photo": lambda: w.roll(1, 0)}[control]()
+        erasers = {"No edit": m.no_edit(rows), "LEACE, words mixed up": m.fit_leace(rows, one_hot(mixed)), "LEACE": m.fit_leace(rows, one_hot(w))}
+        shares = {}
+        for name, eraser in erasers.items():
+            answers = (m.apply_eraser(cards_test.flatten(0, 1), eraser) @ captions.T).argmax(-1).view_as(words_test)
+            hits = answers == objects_test[:, None]
+            shares[name] = dict(word=float((answers == words_test).double().mean()),
+                                object=float((hits if object_as == "photo" else hits.any(1)).double().mean()))
+        return erasers, shares
+    return dict(compare_word_erasers=compare)
 
 
-def _compare_averaged(m):
-    def compare(logits, native_logits, targets):
-        """Wrong: averages over rows instead of returning one value per row."""
-        return {key: value.double().mean() for key, value in m.compare_model_outputs(logits, native_logits, targets).items()}
-    return compare
-
-
-def _sequential_on_untouched(sites, z, incoming, **kwargs):
-    """Wrong: every eraser is fitted on activations with no earlier edits applied."""
-    from_methods = importlib.import_module(MODULE + ".solutions")
-    return [from_methods.fit_leace(incoming(site, []), z, **kwargs) for site in sites]
-
-
-def _shuffled_same_permutation(x, role_labels, n_draws, seed, **kwargs):
-    """Wrong: reseeds inside the loop, so every draw uses the same permutation."""
-    from_methods = importlib.import_module(MODULE + ".solutions")
-    draws = []
-    for _ in range(n_draws):
-        generator = t.Generator().manual_seed(seed)
-        shuffled = role_labels[t.randperm(len(role_labels), generator=generator)]
-        draws.append(dict(eraser=from_methods.fit_leace(x, F.one_hot(shuffled, 2).to(x.dtype), **kwargs), labels=shuffled))
-    return draws
-
-
-def _shuffled_true_labels(x, role_labels, n_draws, seed, **kwargs):
-    """Wrong: forgets to shuffle, so the 'null' erases the real role."""
-    from_methods = importlib.import_module(MODULE + ".solutions")
-    return [dict(eraser=from_methods.fit_leace(x, F.one_hot(role_labels, 2).to(x.dtype), **kwargs), labels=role_labels)
-            for _ in range(n_draws)]
-
-
-def _fill_nothing(m):
+def _fill_from(m, predictors, fit_rows="x_fit", keep_mean=True):
     def fill(x_fit, x, eraser):
-        """Wrong: deletes the directions and leaves the hole empty."""
-        return m.apply_eraser(x, eraser)
-    return fill
-
-
-def _fill_from(predictors, fit_rows="x_fit", keep_mean=True):
-    def fill(x_fit, x, eraser):
-        """Wrong in one place: what the guess is made from, which rows it is fitted on, or the missing mean."""
         q, mean = eraser["left"], eraser["mean"]
         fit = (x_fit if fit_rows == "x_fit" else x) - mean
         deleted = lambda rows: rows - rows @ q @ q.T  # noqa: E731
         source = (lambda rows: rows) if predictors == "whole row" else deleted
         weights = t.linalg.pinv(source(fit)) @ (fit @ q)
         return (mean if keep_mean else 0) + deleted(x - mean) + source(x - mean) @ weights @ q.T
-    return fill
+    return dict(delete_then_fill=fill)
 
 
-def _reader(test_on="other half", directions=2, center=True):
-    def accuracy(x, words, first_half, n_words, ridge=0.01):
-        """Wrong in one place: tested on its own half, only one direction, or no centering."""
-        scores = []
-        for fit in (first_half, ~first_half)[:directions]:
-            test = ~fit if test_on == "other half" else fit
-            mean = x[fit].mean(0) if center else t.zeros_like(x[0])
-            targets = F.one_hot(words[fit], n_words).to(x.dtype)
-            rows = x[fit] - mean
-            weights = t.linalg.solve(rows.T @ rows + ridge * t.eye(x.shape[1], dtype=x.dtype), rows.T @ (targets - targets.mean(0)))
-            scores.append(float((((x[test] - mean) @ weights + targets.mean(0)).argmax(-1) == words[test]).double().mean()))
-        return sum(scores) / len(scores)
-    return accuracy
+def _reader(m, own_rows=False, center="learning rows", add_mean=True, use_ridge=True, digits=None, loss="sum"):
+    def read(x_learn, words_learn, x_test, words_test, n_words, ridge=0.01):
+        if own_rows:
+            x_test, words_test = x_learn, words_learn
+        mean = x_learn.mean(0) if center != "nothing" else t.zeros_like(x_learn[0])
+        test_mean = x_test.mean(0) if center == "test rows" else mean
+        targets = F.one_hot(words_learn, n_words).double()
+        rows, target_mean = x_learn - mean, targets.mean(0) if center != "nothing" else 0
+        penalty = (ridge if use_ridge else 0.01) * t.eye(rows.shape[1], dtype=t.float64)
+        outputs = (x_test - test_mean) @ t.linalg.solve(rows.T @ rows + penalty, rows.T @ (targets - target_mean)) + (target_mean if add_mean else 0)
+        squares = (outputs - F.one_hot(words_test, n_words)).square()
+        accuracy = float((outputs.argmax(1) == words_test).double().mean())
+        return dict(accuracy=accuracy if digits is None else round(accuracy, digits), loss=float(squares.sum(1).mean() if loss == "sum" else squares.mean()))
+    return dict(fresh_word_reader=read)
 
 
-WRONG = [
-    ("test_delete_then_fill", "empty-hole", lambda m: dict(delete_then_fill=_fill_nothing(m))),
-    ("test_delete_then_fill", "from-whole-row", lambda m: dict(delete_then_fill=_fill_from("whole row"))),
-    ("test_delete_then_fill", "fitted-on-new-rows", lambda m: dict(delete_then_fill=_fill_from("kept part", fit_rows="x"))),
-    ("test_delete_then_fill", "no-mean", lambda m: dict(delete_then_fill=_fill_from("kept part", keep_mean=False))),
-    ("test_fresh_word_accuracy", "own-half", lambda m: dict(fresh_word_accuracy=_reader(test_on="own half"))),
-    ("test_fresh_word_accuracy", "one-direction", lambda m: dict(fresh_word_accuracy=_reader(directions=1))),
-    ("test_fresh_word_accuracy", "not-centered", lambda m: dict(fresh_word_accuracy=_reader(center=False))),
-    ("test_centered_moments", "sample-covariance", lambda m: dict(centered_statistics=_stats_sample_covariance)),
-    ("test_psd_support_and_rejection", "no-cutoff", lambda m: dict(psd_whitener=_whitener_without_cutoff)),
-    ("test_four_point_optimal_edit", "probe-direction", lambda m: dict(fit_orthogonal_eraser=_orthogonal_probe_direction)),
-    ("test_four_point_optimal_edit", "no-whitening", lambda m: dict(fit_leace=_leace_without_whitening(m))),
-    ("test_independent_kkt_optimality", "swapped-factors", lambda m: dict(fit_leace=_leace_swapped_factors(m))),
-    ("test_affine_mean_preservation_and_identity", "no-mean", lambda m: dict(apply_eraser=_apply_without_mean)),
-    ("test_probe_removal_requires_refitting", "standardized-coefficient", lambda m: dict(fit_binary_probe=_probe_in_standardized_coordinates(m))),
-    ("test_random_control_matches_each_edit_norm", "global-norm", lambda m: dict(matched_random_edit=_matched_global_norm(m))),
-    ("test_random_control_matches_each_edit_norm", "target-direction", lambda m: dict(matched_random_edit=_matched_target_direction(m))),
-    ("test_actual_vocabulary_outcome_metrics", "reversed-kl", lambda m: dict(compare_model_outputs=_compare_reversed_kl(m))),
-    ("test_actual_vocabulary_outcome_metrics", "averaged", lambda m: dict(compare_model_outputs=_compare_averaged(m))),
-    ("test_sequential_scrubbing", "untouched-activations", lambda m: dict(fit_sequential_erasers=_sequential_on_untouched)),
-    ("test_shuffled_role_erasers", "same-permutation", lambda m: dict(fit_shuffled_role_erasers=_shuffled_same_permutation)),
-    ("test_shuffled_role_erasers", "true-labels", lambda m: dict(fit_shuffled_role_erasers=_shuffled_true_labels)),
-]
+def _matched(m, sign="towards the mean", length="each row", direction="random", centre=True):
+    def edit(x, mean, q, target_eraser):
+        moved = m.apply_eraser(x, target_eraser) - x
+        if direction == "target":
+            return x + moved
+        size = moved.norm(dim=-1)
+        size = size if length == "each row" else size.mean().expand(len(x))
+        towards = t.where((x - (mean if centre else 0)) @ q >= 0, 1., -1.)
+        return x - {"towards the mean": towards, "away": -towards, "always +": t.ones_like(towards)}[sign][:, None] * size[:, None] * q
+    return dict(matched_random_edit=edit)
 
 
-@pytest.mark.parametrize("oracle,label,build", WRONG, ids=[f"{w[0][5:]}-{w[1]}" for w in WRONG])
-def test_wrong_variant_fails(methods, oracle, label, build):
-    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
-    previous = t.get_default_dtype()
-    try:
-        t.set_default_dtype(t.float32)
-        with pytest.raises((AssertionError, ValueError, IndexError, RuntimeError, TypeError, KeyError, AttributeError)):
-            getattr(tests, oracle)(_namespace(methods, **build(methods)))
-    finally:
-        t.set_default_dtype(previous)
+def _outputs(m, change):
+    def compare(logits, native_logits, targets):
+        right = m.compare_model_outputs(logits, native_logits, targets)
+        log_p, log_q = logits.log_softmax(-1), native_logits.log_softmax(-1)
+        return right | {
+            "reversed kl": lambda: dict(kl_from_native=(log_p.exp() * (log_p - log_q)).sum(-1)),
+            "average": lambda: {key: value.double().mean() for key, value in right.items()},
+            "native always right": lambda: dict(native_correct=t.ones_like(right["native_correct"])),
+            "native from winner change": lambda: dict(native_correct=right["correct"] ^ (logits.argmax(-1) != native_logits.argmax(-1))),
+        }[change]()
+    return dict(compare_model_outputs=compare)
+
+
+def _sequential(m, earlier="all", pass_kwargs=True):
+    def fit(sites, z, incoming, **kwargs):
+        erasers = []
+        for site in sites:
+            known = {"all": erasers, "none": [], "previous": erasers[-1:]}[earlier]
+            erasers.append(m.fit_leace(incoming(site, known), z, **(kwargs if pass_kwargs else {})))
+        return erasers
+    return dict(fit_sequential_erasers=fit)
+
+
+WRONG = {
+    "test_centered_moments": {"uncentred-cross-covariance": _uncentred_cross, "n-1": _sample_covariance},
+    "test_whitening": {"absolute-cutoff": _absolute_cutoff},
+    "test_orthogonal_eraser": {"probe-direction": _probe_direction, "uncentred": _uncentred_orthogonal, "no-mean": _forgets_the_mean, "in-place": _edits_in_place},
+    "test_four_point_leace": {"no-whitening": lambda m: _leace(m, whitened=False), "swapped-factors": lambda m: _leace(m, swapped=True)},
+    "test_affine_mean_preservation_and_identity": {"no-mean": _forgets_the_mean},
+    "test_independent_kkt_optimality": {"swapped-factors": lambda m: _leace(m, swapped=True), "shrinkage-ignored": lambda m: _leace(m, shrink=False)},
+    "test_probe": {
+        "not-standardized": lambda m: _probe(m, scale=False), "not-mapped-back": lambda m: _probe(m, shift=False),
+        "intercept-dropped": lambda m: _probe(m, intercept=False), "double-penalty": lambda m: _probe(m, l2_factor=2.),
+        "intercept-penalized": lambda m: _probe(m, penalize_intercept=True), "accuracy-0": lambda m: _accuracy(m, 0.), "accuracy-half": lambda m: _accuracy(m, .5),
+    },
+    "test_compare_word_erasers": {
+        "control-has-the-right-labels": lambda m: _comparison(m, control="right labels"), "control-over-all-cards": lambda m: _comparison(m, control="all cards"),
+        "control-over-photos": lambda m: _comparison(m, control="previous photo"), "fitted-on-test-cards": lambda m: _comparison(m, fit_on="test"),
+        "one-hit-per-photo": lambda m: _comparison(m, object_as="any card"),
+    },
+    "test_delete_then_fill": {
+        "empty-hole": lambda m: dict(delete_then_fill=lambda x_fit, x, eraser: m.apply_eraser(x, eraser)), "from-whole-row": lambda m: _fill_from(m, "whole row"),
+        "fitted-on-new-rows": lambda m: _fill_from(m, "kept part", fit_rows="x"), "no-mean": lambda m: _fill_from(m, "kept part", keep_mean=False),
+    },
+    "test_fresh_word_reader": {
+        "own-rows": lambda m: _reader(m, own_rows=True), "not-centred": lambda m: _reader(m, center="nothing"), "test-mean": lambda m: _reader(m, center="test rows"),
+        "target-mean-missing": lambda m: _reader(m, add_mean=False), "ridge-ignored": lambda m: _reader(m, use_ridge=False),
+        "whole-percentages": lambda m: _reader(m, digits=2), "loss-averaged-over-words": lambda m: _reader(m, loss="mean"),
+    },
+    "test_matched_random_edit": {
+        "always-positive": lambda m: _matched(m, sign="always +"), "sign-flipped": lambda m: _matched(m, sign="away"), "mean-ignored": lambda m: _matched(m, centre=False),
+        "one-length": lambda m: _matched(m, length="average"), "target-direction": lambda m: _matched(m, direction="target"),
+    },
+    "test_model_outputs": {name.replace(" ", "-"): (lambda m, name=name: _outputs(m, name)) for name in
+                           ("reversed kl", "average", "native always right", "native from winner change")},
+    "test_sequential_scrubbing": {"no-earlier-edits": lambda m: _sequential(m, "none"), "only-the-previous-one": lambda m: _sequential(m, "previous"),
+                                  "kwargs-dropped": lambda m: _sequential(m, pass_kwargs=False)},
+}
+CASES = [(oracle, name, build) for oracle, variants in WRONG.items() for name, build in variants.items()]
+
+
+@pytest.mark.parametrize("oracle,name,build", CASES, ids=[f"{oracle[5:]}-{name}" for oracle, name, _ in CASES])
+def test_wrong_solutions_fail(methods, oracle, name, build):
+    with pytest.raises(AssertionError):
+        getattr(importlib.import_module(MODULE + ".erasure_methods_tests"), oracle)(SimpleNamespace(**{**vars(methods), **build(methods)}))
 
 
 def test_standalone_script_creates_its_output_folder_before_writing():
@@ -255,42 +263,58 @@ def test_standalone_script_creates_its_output_folder_before_writing():
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Part 5: other correct solutions pass, and the photo loader survives a dead connection.
+# Other correct solutions pass.
 # ---------------------------------------------------------------------------------------------------------
 def _fill_with_lstsq(x_fit, x, eraser):
-    """Correct: a library least-squares solver instead of a pseudo-inverse, and a projector instead of coordinates."""
+    """A library least-squares solver instead of a pseudo-inverse, and a projector instead of coordinates."""
     projector = eraser["left"] @ eraser["right"]
     keep = t.eye(len(projector), dtype=x.dtype) - projector
     weights = t.linalg.lstsq((x_fit - eraser["mean"]) @ keep, (x_fit - eraser["mean"]) @ projector, driver="gelsd").solution
     return eraser["mean"] + (x - eraser["mean"]) @ keep @ (t.eye(len(projector), dtype=x.dtype) + weights)
 
 
-def _reader_with_sklearn(x, words, first_half, n_words, ridge=0.01):
-    from sklearn.linear_model import RidgeClassifier
+def _reader_with_sklearn(x_learn, words_learn, x_test, words_test, n_words, ridge=0.01):
+    from sklearn.linear_model import Ridge
 
-    return t.tensor([RidgeClassifier(alpha=ridge).fit(x[a], words[a]).score(x[b], words[b])
-                     for a, b in ((first_half, ~first_half), (~first_half, first_half))]).mean()
-
-
-def _reader_in_dual_form(x, words, first_half, n_words, ridge=0.01):
-    """Correct: solves for one weight per card instead of one per coordinate."""
-    scores = []
-    for fit in (first_half, ~first_half):
-        rows, targets = x[fit] - x[fit].mean(0), t.eye(n_words, dtype=x.dtype)[words[fit]]
-        alphas = t.linalg.solve(rows @ rows.T + ridge * t.eye(len(rows), dtype=x.dtype), targets - targets.mean(0))
-        guess = ((x[~fit] - x[fit].mean(0)) @ rows.T @ alphas + targets.mean(0)).argmax(1)
-        scores.append((guess == words[~fit]).double().mean().item())
-    return sum(scores) / 2
+    outputs = Ridge(alpha=ridge).fit(x_learn, t.eye(n_words)[words_learn]).predict(x_test)
+    truth = t.eye(n_words, dtype=t.float64)[words_test]
+    return dict(accuracy=(outputs.argmax(1) == words_test.numpy()).mean(), loss=((outputs - truth.numpy()) ** 2).sum(1).mean())
 
 
-@pytest.mark.parametrize("oracle,name,solution", [
-    ("test_delete_then_fill", "delete_then_fill", _fill_with_lstsq),
-    ("test_fresh_word_accuracy", "fresh_word_accuracy", _reader_with_sklearn),
-    ("test_fresh_word_accuracy", "fresh_word_accuracy", _reader_in_dual_form),
+def _reader_in_dual_form(x_learn, words_learn, x_test, words_test, n_words, ridge=0.01):
+    """Solves for one weight per card instead of one per coordinate."""
+    rows, targets = x_learn - x_learn.mean(0), t.eye(n_words, dtype=t.float64)[words_learn]
+    alphas = t.linalg.solve(rows @ rows.T + ridge * t.eye(len(rows), dtype=rows.dtype), targets - targets.mean(0))
+    outputs = (x_test - x_learn.mean(0)) @ rows.T @ alphas + targets.mean(0)
+    return dict(accuracy=(outputs.argmax(1) == words_test).double().mean(), loss=t.cdist(outputs, t.eye(n_words, dtype=t.float64))[range(len(outputs)), words_test].square().mean())
+
+
+def _comparison_card_by_card(m):
+    def compare(cards_fit, words_fit, cards_test, words_test, objects_test, captions):
+        """Shifts the control's words the other way round, and scores one card number at a time."""
+        eye = t.eye(len(captions), dtype=t.float64)
+        rows, cards = cards_fit.reshape(-1, cards_fit.shape[-1]), cards_test.shape[1]
+        other = t.cat([words_fit[:, 1:], words_fit[:, :1]], 1)
+        erasers = {"LEACE": m.fit_leace(rows, eye[words_fit.reshape(-1)]), "LEACE, words mixed up": m.fit_leace(rows, eye[other.reshape(-1)]), "No edit": m.no_edit(rows)}
+        shares = {name: dict(word=0., object=0.) for name in erasers}
+        for name, eraser in erasers.items():
+            for card in range(cards):
+                answers = (m.apply_eraser(cards_test[:, card], eraser) @ captions.T).max(-1).indices
+                shares[name]["word"] += (answers == words_test[:, card]).double().mean().item() / cards
+                shares[name]["object"] += (answers == objects_test).double().mean().item() / cards
+        return erasers, shares
+    return compare
+
+
+@pytest.mark.parametrize("oracle,name,build", [
+    ("test_delete_then_fill", "delete_then_fill", lambda m: _fill_with_lstsq),
+    ("test_fresh_word_reader", "fresh_word_reader", lambda m: _reader_with_sklearn),
+    ("test_fresh_word_reader", "fresh_word_reader", lambda m: _reader_in_dual_form),
+    ("test_compare_word_erasers", "compare_word_erasers", _comparison_card_by_card),
+    ("test_probe", "fit_binary_probe", lambda m: _probe(m)["fit_binary_probe"]),
 ])
-def test_other_correct_solutions_pass(methods, oracle, name, solution):
-    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
-    getattr(tests, oracle)(_namespace(methods, **{name: solution}))
+def test_other_correct_solutions_pass(methods, oracle, name, build):
+    getattr(importlib.import_module(MODULE + ".erasure_methods_tests"), oracle)(SimpleNamespace(**{**vars(methods), name: build(methods)}))
 
 
 def test_filling_the_hole_gives_leace(methods):
@@ -303,14 +327,41 @@ def test_filling_the_hole_gives_leace(methods):
     t.testing.assert_close(filled, methods.apply_eraser(new, methods.fit_leace(x, z)), atol=1e-8, rtol=0)
 
 
-def test_photo_table_and_words():
+def test_a_reader_learns_nothing_from_the_cards_of_the_eraser(methods):
+    """The lesson says why: equal class means leave a linear reader with zero weights, so it always names the commonest word."""
+    generator = t.Generator().manual_seed(1)
+    words = t.randint(0, 5, (300,), generator=generator)
+    x = t.randn(300, 8, generator=generator, dtype=t.float64) + 2 * F.one_hot(words, 8)
+    edited = methods.apply_eraser(x, methods.fit_leace(x, F.one_hot(words, 5).double()))
+    result = methods.fresh_word_reader(edited, words, edited, words, 5)
+    shares = words.bincount() / 300
+    assert abs(result["accuracy"] - float(shares.max())) < 1e-6 and abs(result["loss"] - float(1 - shares.square().sum())) < 1e-6
+
+
+def test_photo_table_words_and_licences():
     import json
     from pathlib import Path
 
     data = importlib.import_module(MODULE + ".typographic_data")
     table = json.loads((Path(data.__file__).parent / "typographic_photos.json").read_text())
-    assert len(table["classes"]) == 80 and len({name for name, _, _ in table["photos"]}) == 1000
-    own, wrong = (t.tensor([row[i] for row in table["photos"]]) for i in (1, 2))
-    words = data.choose_words(own, wrong, 80, 4)
-    assert t.equal(words[:, 0], wrong) and not (words == own[:, None]).any()
-    assert all(len(set(row)) == 4 for row in words.tolist()), "four different words per photo"
+    names = [{row[0] for row in table[key]} for key in ("photos", "reader_photos")]
+    assert len(table["classes"]) == 80 and [len(n) for n in names] == [1000, 1000] and not names[0] & names[1]
+    for key in ("photos", "reader_photos"):
+        own, wrong = (t.tensor([row[i] for row in table[key]]) for i in (1, 2))
+        words = data.choose_words(own, wrong, 80, 4)
+        assert t.equal(words[:, 0], wrong) and not (words == own[:, None]).any()
+        assert all(len(set(row)) == 4 for row in words.tolist()), "four different words per photo"
+    shown = data.may_be_shown()
+    assert shown == sorted(set(shown)) and {row[1] for row in table["may_be_shown"]} <= {4, 5, 7, 8}, "only licences that allow edited copies"
+    assert data.credits(shown[:2]).count("flickr.com/photo.gne?id=") == 2
+
+
+def test_blank_card_covers_the_same_pixels():
+    import numpy as np
+    from PIL import Image
+
+    data = importlib.import_module(MODULE + ".typographic_data")
+    photo = Image.new("RGB", (224, 224), (10, 90, 160))
+    word, blank = (np.asarray(data.write_word(photo, "hot dog", blank=blank)) for blank in (False, True))
+    outside = (blank == (10, 90, 160)).all(-1)
+    assert (word[outside] == (10, 90, 160)).all() and (blank[~outside] == 255).all() and (word[~outside] < 128).any()
