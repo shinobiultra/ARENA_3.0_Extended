@@ -113,13 +113,18 @@ def test_lesson_output_tables_keep_their_columns_without_restyling_code_or_guide
 
 def test_lesson_links_open_the_reader_and_keep_explicit_notebook_downloads():
     intro = body(app(section="12.8", part="1"))
-    assert "[12.1 CLIP and SigLIP from Scratch](?section=12.1&part=1)" in intro
+    assert "[12.1](?section=12.1&part=1)" in intro
+    assert "[[12.1] CLIP and SigLIP from Scratch](?section=12.1&part=1)" in intro
     lesson = app(section="12.1", part="7")
     link = "[12.2 CLIP Features, SAEs and Typographic Attacks](?section=12.2&part=1)"
     assert link in body(lesson)
     assert len(lesson.get("download_button")) == 3
     assert "[[6.1] SAE Variants](?section=6.1&part=1)" in body(app(section="6.2", part="1"))
-    assert "lesson notebook download)</a>" in body(app(section="16.2", part="1"))
+    assert "[15.1's `LoRALinear`](?section=15.1&part=1)" in body(app(section="15.4", part="1"))
+    download = body(app(section="16.2", part="1"))
+    filename = "16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb"
+    assert f'<a download="{filename}" href="data:application/x-ipynb+json;base64,' in download
+    assert ">16.1 notebook (lesson notebook download)</a>" in download
 
 
 def test_only_exact_available_notebooks_in_the_same_chapter_become_lesson_links():
