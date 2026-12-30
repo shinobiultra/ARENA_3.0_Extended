@@ -188,7 +188,7 @@ def test_swap_twins(swap_twins):
             for i in neurons:
                 expected = expected + acts[i] * mlp.W_out[i]
             assert n == 6 or not t.allclose(got[w], twice, atol=1e-5) or t.allclose(twice, expected), "A neuron writes once per word, even if two loud features have it as their twin."
-            t.testing.assert_close(got[w], expected, atol=1e-4, rtol=1e-4, msg=f"Wrong output with n={n}. Each neuron writes once per word, with its own activation. Features that are off don't bring their neuron along, and -1 means no twin.")
+            t.testing.assert_close(got[w], expected, atol=1e-4, rtol=1e-4, msg=f"Wrong output with n={n}. Each neuron writes once per word, with its own activation. A feature that is off brings no neuron along, and -1 means no twin.")
     print("All tests in `test_swap_twins` passed!")
 
 
