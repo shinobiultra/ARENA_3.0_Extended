@@ -672,29 +672,86 @@ def build_cells(kind: str) -> list:
     sentence that names evidence from your run. Where a question uses both seeds, keep both
     until you have computed the quantity asked for.
 
-    **Q1 · Easy — Erasure at a new length.** In your cue-erasure control every test world
-    produced identical erased twins. Change `panel(14)` to `panel(18, seed=4501)`. With the
-    trained carry-and-skip model at seed 31, what erased row accuracy will you see?
+    The `-` lines show calls from the lesson with loop variables filled in.
 
-    **Q2 · Medium — An intermediate carry rate.** Your initialization experiment compared
-    replacement against a write fraction of 0.25. Set `Relay(0.50, 0.25, seed=113)` at
-    initialization, and measure on `panel(18, seed=4501)`. What is the first time state's
-    gradient norm divided by the last time state's norm?
+    **Q1 · Easy — Erasure at a new length**
 
-    **Q3 · Hard — Agreement about a benefit.** Compare trained carry-and-skip and plain
-    models at length 24 using `panel(24, seed=4501)` with the cue still at the start. In each
-    seed subtract plain row accuracy from carry-and-skip row accuracy. How many percentage
-    points apart are those two gains?
+    **From the lesson.** You erased the marked bit in both twins. Keep the trained
+    carry-and-skip model from seed 31.
 
-    **Q4 · Hard — Write close to the answer.** You moved the cue one position inside the
-    original sequence. Now use `panel(22, cue=19, seed=4501)` so that only two distractors
-    come after the mark. What is the mean intact row accuracy of the frozen carry-and-skip
-    models across the two training seeds?
+    **This question changes** the length and the panel seed.
 
-    **Q5 · Medium — More depth layers.** Compare `Relay(0.25, 0, seed=113, depth=10)` and
-    `Relay(0.25, 0.25, seed=113, depth=10)` on `panel(14, seed=4501)` at initialization.
-    Divide the first state's normalized depth gradient with skips by the corresponding
-    normalized gradient with plain depth layers. How large is this factor?
+    ```diff
+    - panel(14)
+    + panel(18, seed=4501)
+    ```
+
+    What percentage of rows will the model get right after erasure?
+
+    **Q2 · Medium — An intermediate carry rate**
+
+    **From the lesson.** You traced gradients back through time with write fractions of 0.25 and 1.
+
+    **This question changes** the write fraction, initialization seed and test panel.
+    Keep the depth skips.
+
+    ```diff
+    - Relay(0.25, 0.25, seed=31)
+    - panel(14)
+    + Relay(0.50, 0.25, seed=113)
+    + panel(18, seed=4501)
+    ```
+
+    At initialization, what is the ratio of the first time state's gradient norm to the last one's?
+
+    **Q3 · Hard — Agreement about a benefit**
+
+    **From the lesson.** You compared the trained plain and carry-and-skip models at
+    lengths 20 and 28, keeping the cue first.
+
+    **This question changes** the length and draws a fresh panel.
+
+    ```diff
+    - panel(20, cue=0)
+    + panel(24, cue=0, seed=4501)
+    ```
+
+    For each training seed, subtract plain row accuracy from carry-and-skip row accuracy
+    on the intact twins. How many percentage points apart are those two gains?
+
+    **Q4 · Hard — Write close to the answer**
+
+    **From the lesson.** You moved the cue to index 1 in a 14-token stream.
+
+    **This question changes** the length, cue position and panel seed. Only two
+    distractors follow the mark.
+
+    ```diff
+    - panel(14, cue=1)
+    + panel(22, cue=19, seed=4501)
+    ```
+
+    What is the mean intact row accuracy of the frozen carry-and-skip models across
+    the two training seeds?
+
+    **Q5 · Medium — More depth layers**
+
+    **From the lesson.** You compared six readout layers with and without depth skips
+    at initialization. Keep the write fraction at 0.25 in both models.
+
+    **This question changes** the depth, initialization seed and panel seed.
+
+    ```diff
+    - Relay(0.25, 0, seed=31, depth=6)
+    - Relay(0.25, 0.25, seed=31, depth=6)
+    - panel(14)
+    + Relay(0.25, 0, seed=113, depth=10)
+    + Relay(0.25, 0.25, seed=113, depth=10)
+    + panel(14, seed=4501)
+    ```
+
+    At initialization, divide the first depth state's normalized gradient with skips
+    by its counterpart without skips. How large is this factor?
 
     | Question | a | b | c | d | e |
     | --- | --- | --- | --- | --- | --- |
