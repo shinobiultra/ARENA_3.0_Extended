@@ -16,12 +16,11 @@ from infrastructure.extension.learner import photo_credits
 
 ROOT = Path(__file__).resolve().parents[1]
 LISTS = sorted(ROOT.glob("chapter*/exercises/part*/photos_shown.json"))
-# These show COCO photos too; their lists come with their next rebuild.
-STILL_TO_LIST = {"part2_clip_saes_typographic"}
 CREDITS_IN_THE_FIGURE = {
     "part8_adversarial_images"
 }  # names the photographers under each picture instead
 MUST_LIST = {
+    "part2_clip_saes_typographic",
     "part4_visual_token_flow",
     "part5_object_hallucination",
     "part6_multimodal_sparse_features",
@@ -107,7 +106,7 @@ def test_every_lesson_that_downloads_coco_photos_lists_them():
     assert listed >= MUST_LIST
     for utils in ROOT.glob("chapter*/exercises/part*/utils.py"):
         if "images.cocodataset.org" in utils.read_text(encoding="utf-8"):
-            known = listed | STILL_TO_LIST | CREDITS_IN_THE_FIGURE
+            known = listed | CREDITS_IN_THE_FIGURE
             assert utils.parent.name in known, (
                 f"{utils.parent.name} downloads COCO photos: add photos_shown.json"
             )

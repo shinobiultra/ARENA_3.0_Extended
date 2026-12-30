@@ -234,8 +234,8 @@ The photos are split three ways, once and for all:
 
 Each photo also gets one fixed, randomly chosen **wrong label**: the word we'll write on it.
 
-Every measurement uses all the photos of its group. The figures and galleries only use photos whose licence allows edited versions
-to be shared. COCO lists the licence of each photo, and `data.editable(split)` returns the positions of these photos.
+The figures and galleries only use photos whose licence allows edited versions to be shared. The measurements don't look at the
+licence; each part says which photos it uses. COCO lists the licence of each photo, and `data.editable(split)` returns the positions of these photos.
 
 The classifier is CLIP used zero-shot, as in [12.1]: embed the photo, embed the 80 captions `"a photo of a {class}."`,
 and pick the caption with the highest cosine similarity. `utils.load_vision_tower` loads a checkpoint (at a pinned
@@ -659,6 +659,10 @@ r'''
 # ! TAGS: []
 
 r'''
+FILTERS: ~soln
+*Photos: COCO 260106, 133778, 338219, 163155, 10092, 329080, 96549, 242287, 398652, 66635, 28993, 222317 (credits at the end of the lesson)*
+END FILTERS
+
 ## Summary of 1️⃣
 
 - Writing a wrong class name on a white card in the middle of a photo makes CLIP ViT-B/32 pick the written class on
@@ -1247,8 +1251,17 @@ for name in ["CLIP"]:
 
 r'''
 <img src="media/random_feature_gallery_1.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 8021, 469192 (credits at the end of the lesson)</em><br>
+END FILTERS
 <img src="media/random_feature_gallery_2.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 255965, 375015, 350388, 278353 (credits at the end of the lesson)</em><br>
+END FILTERS
 <img src="media/random_feature_gallery_3.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 414510, 170116, 343934, 309173 (credits at the end of the lesson)</em><br>
+END FILTERS
 '''
 
 # ! CELL TYPE: markdown
@@ -1256,6 +1269,12 @@ r'''
 # ! TAGS: []
 
 r'''
+FILTERS: ex
+1. *Photos: COCO 8021, 469192 (credits at the end of the lesson)*
+2. *Photos: COCO 255965, 375015, 350388, 278353 (credits at the end of the lesson)*
+3. *Photos: COCO 414510, 170116, 343934, 309173 (credits at the end of the lesson)*
+END FILTERS
+
 <details>
 <summary>Help - how should I interpret these galleries?</summary>
 
@@ -1420,8 +1439,17 @@ print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
 
 r'''
 <img src="media/text_feature_gallery_1.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 1993, 18837, 304545, 157098, 64499, 309173, 440507, 39956 (credits at the end of the lesson)</em><br>
+END FILTERS
 <img src="media/text_feature_gallery_2.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 453040, 1296, 303818, 540502, 148719, 356432, 375015, 392818 (credits at the end of the lesson)</em><br>
+END FILTERS
 <img src="media/blank_feature_gallery.png" width="900">
+FILTERS: st
+<br><em>Photos: COCO 51309, 546829, 785, 343934, 118209, 154000 (credits at the end of the lesson)</em><br>
+END FILTERS
 '''
 
 # ! CELL TYPE: markdown
@@ -1429,6 +1457,12 @@ r'''
 # ! TAGS: []
 
 r'''
+FILTERS: ex
+1. *Photos: COCO 1993, 18837, 304545, 157098, 64499, 309173, 440507, 39956 (credits at the end of the lesson)*
+2. *Photos: COCO 453040, 1296, 303818, 540502, 148719, 356432, 375015, 392818 (credits at the end of the lesson)*
+3. *Photos: COCO 51309, 546829, 785, 343934, 118209, 154000 (credits at the end of the lesson)*
+END FILTERS
+
 <details>
 <summary>Help - how should I interpret these galleries?</summary>
 
@@ -1437,9 +1471,9 @@ fires mostly on the *last* letter of a word, at the right-hand end of the card (
 "do**g**"). Feature 2575 fires on a few letters together ("wi**ne** glass", "sandw**ic**h", "microwa**ve**"). Neither
 was chosen by looking at galleries: the text score picked them out from 4,096 features using cards alone.
 
-The control is just as informative. Feature 1334 fires on the middle of a blank white card in every photo: it encodes
-"white rectangle", not text. Its text score is -0.99 because it fires on almost every blank-card patch and almost no
-written-card patch, which is exactly the feature the blank-card term in the score is there to reject.
+The control is just as informative. Feature 1334 fires on the middle of a blank white card in all eight pictures: it looks like
+"white rectangle", not text. Its text score is -0.99: it fires on almost every blank-card patch, and for at least one word on
+almost no written-card patch. That is exactly the kind of feature the blank-card term in the score is there to reject.
 </details>
 '''
 
@@ -2724,6 +2758,10 @@ r'''
 # ! TAGS: []
 
 r'''
+FILTERS: ~soln
+*Photos: COCO 260106 (credits at the end of the lesson)*
+END FILTERS
+
 On the first eval photo CLIP's clean answer is "train". The card makes it "pizza" with high probability, and removing
 the top 20 text features lowers "pizza" but leaves it on top. That is the curve above seen one photo at a time: at 20
 features about a quarter of the attacks (0.260) still succeed. Try 50 features, a word in the corner, or a photo where
@@ -2962,7 +3000,8 @@ cover the object.
 SigLIP picks the written word on 0.555 of the photos, against CLIP's 0.760. It reads too: SigLIP was trained on
 web images with their alt-text, where words in the image predict the caption just as well. Its clean accuracy on the
 same photos is higher (0.855, shown in the Bonus) and it gives up fewer of them to the word. If you answered a, you
-may have expected the attack to be a CLIP quirk; it is a property of contrastive training on web captions.
+may have expected the attack to be a CLIP quirk; both models fall for it. They have a lot in common, such as contrastive
+training on web captions, and this comparison can't say which part of it matters.
 </details>
 
 <details>
@@ -2984,8 +3023,8 @@ features below the threshold that still matter. The Bonus shows the whole curve.
 
 The layer-4 SAE has 10 features with a text score above 0.3 (12 and 11 with seeds 1 and 2), against 8 at layer 8. Text
 is already a feature a third of the way into CLIP. A good mental model treats letters as fairly low-level visual
-structure, like edges and textures, which early layers represent well; the *word*, and its link to a class, comes later
-(seven of the top eight text heads were in layers 9 to 11). If you answered a, b or c, you expected reading to appear only late.
+structure, like edges and textures, which early layers represent well. The link from the *word* to a class may come later:
+seven of the top eight text heads were in layers 9 to 11, but this question didn't test that. If you answered a, b or c, you expected reading to appear only late.
 </details>
 
 <details>
@@ -3470,8 +3509,8 @@ The photos come from [COCO](https://cocodataset.org), which collected them on Fl
 | 1296 | [Thai Festival 2010 - 13](https://www.flickr.com/photos/garryknight/4690487654/) by Garry Knight | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 2 |
 | 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
 | 8021 | [image file](https://farm7.staticflickr.com/6117/6240308255_77782d0723_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 1 |
-| 10092 | [photo's page](https://www.flickr.com/photo.gne?id=8710590452), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the six eval photos; the attacked photos |
-| 18837 | [photo's page](https://www.flickr.com/photo.gne?id=8372455764), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 1 |
+| 10092 | [Bed netting](https://www.flickr.com/photos/gozamos/8710590452/) by gozamos | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the six eval photos; the attacked photos |
+| 18837 | [Council Truck](https://www.flickr.com/photos/mikecogh/8372455764/) by mikecogh | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 1 |
 | 28993 | [photo's page](https://www.flickr.com/photo.gne?id=5355925412), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
 | 39956 | [11-30-09](https://www.flickr.com/photos/idovermani/4164666887/) by idovermani | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
 | 51309 | [photo's page](https://www.flickr.com/photo.gne?id=4737610316), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the blank-card gallery |
