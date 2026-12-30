@@ -453,6 +453,25 @@ def test_you_read_four_easy_questions():
     assert "Of all the ways to pick four questions, 0.2%" in GUIDE
 
 
+def test_the_practice_margin_has_a_sharp_bound():
+    # Integer hundredths, in order (tuned winner, base winner, tuned rival, base rival).
+    def worst_gap(lead, strength):
+        def change(after, before):
+            return after + strength * (after - before)
+
+        shifts = itertools.product((-1, 1), repeat=4)
+        return min(lead + change(a, b) - change(c, d) for a, b, c, d in shifts)
+
+    assert worst_gap(8, 0) == 6
+    assert [worst_gap(lead, 2) for lead in (8, 10, 12)] == [-2, 0, 2]
+    question, answer = GUIDE.split("<details><summary>Which lead survives?</summary>")
+    assert "0.08 or 0.12" in question and "more than 0.10" not in question
+    answer = answer.split("</details>")[0]
+    assert "more than 0.10" in answer and "0.10 can tie" in answer
+    assert "same prefix" in answer and "common shift" in answer
+    assert "in the saved run" in question.lower()
+
+
 def test_the_guide_quotes_the_saved_result(result):
     count = lambda name, kind, word: sum(
         word in w53.words(text) for text in w53.answers()["models"][name][kind]
