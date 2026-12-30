@@ -347,6 +347,50 @@ def test_other_correct_solutions_pass(methods, oracle, name, build):
     getattr(importlib.import_module(MODULE + ".erasure_methods_tests"), oracle)(SimpleNamespace(**{**vars(methods), name: build(methods)}))
 
 
+def _apply_with_mm(x, eraser):
+    """`t.mm` takes matrices only, and the exercise promises rows."""
+    return t.sub(x, t.mm(t.mm(x - eraser["mean"], eraser["right"].T), eraser["left"].T))
+
+
+@pytest.mark.parametrize("oracle", ["test_orthogonal_eraser", "test_affine_mean_preservation_and_identity", "test_compare_word_erasers", "test_matched_random_edit"])
+def test_an_eraser_written_with_mm_passes(methods, oracle):
+    getattr(importlib.import_module(MODULE + ".erasure_methods_tests"), oracle)(SimpleNamespace(**{**vars(methods), "apply_eraser": _apply_with_mm}))
+
+
+def _lesson_code(start, end):
+    """The lesson's own code from the line that starts with `start` up to the line that starts with `end`."""
+    import textwrap
+    from pathlib import Path
+
+    source = Path(importlib.import_module(MODULE + ".solutions").__file__).read_text(encoding="utf-8")
+    first = source.index("\n    " + start) + 1
+    return textwrap.dedent(source[first: source.index("\n    " + end, first) + 1])
+
+
+@pytest.mark.parametrize("replaced", [{}, dict(fresh_word_reader=_reader_with_sklearn), dict(apply_eraser=_apply_with_mm)], ids=["lesson", "sklearn-reader", "mm-eraser"])
+def test_later_cells_run_with_other_correct_solutions(methods, replaced):
+    """The table with two knobs and the key run of Q4 use the learner's functions, so they must work with every solution that the exercise tests accept."""
+    import numpy as np
+
+    generator = t.Generator().manual_seed(5)
+    n_words, cards, width = 6, 4, 12
+    draw = lambda *shape: t.randn(*shape, generator=generator, dtype=t.float64)  # noqa: E731
+    captions, photo_class = F.normalize(draw(n_words, width), dim=-1), t.arange(60) % n_words
+    words, reader_words = ((classes[:, None] + 1 + t.arange(cards)) % n_words for classes in (photo_class, photo_class.flip(0)))
+    plain = captions[photo_class] + 0.2 * draw(60, width)
+    fold = t.arange(60) % 5
+    space = {**vars(methods), "np": np, "t": t, "F": F, **replaced,
+             "class_names": list("abcdef"), "CARDS": cards, "captions": captions, "photo_class": photo_class, "plain": plain, "card_words": words, "reader_words": reader_words,
+             "carded": plain[:, None] + captions[words], "reader_cards": captions[photo_class.flip(0)][:, None] + captions[reader_words] + 0.2 * draw(60, cards, width),
+             "splits": [((fold != group).nonzero().flatten(), (fold == group).nonzero().flatten()) for group in range(5)],
+             "clip_answer": lambda x: (x @ captions.T).argmax(-1), "key_runs": {}}
+    exec(_lesson_code("def send_in_a_reader(", "print("), space)
+    exec(_lesson_code("ERASER_PHOTOS, READER_PHOTOS", 'print("Share of new cards'), space)
+    assert space["answers_after_leace"].shape == (60, cards) and all(0 <= values.min() and values.max() <= 1 for values in space["found"].values())
+    exec(_lesson_code("objects, card_words_named = ", "# Q5"), space)
+    assert 0 <= space["key_runs"]["Q4"] <= 1
+
+
 def test_filling_the_hole_gives_leace(methods):
     """The lesson says the two are the same map; here on rows that have fewer directions than coordinates."""
     generator = t.Generator().manual_seed(0)

@@ -349,6 +349,7 @@ if MAIN:
     reader_photos, reader_class, reader_wrong, _ = typographic_data.load_photos(for_reader=True)
     reader_words = typographic_data.choose_words(reader_class, reader_wrong, len(class_names), CARDS, seed=1)
     reader_cards = clip.cards(reader_photos, reader_words, class_names)  # [1000, 4, 512]
+    reader_order = t.randperm(len(reader_photos), generator=t.Generator().manual_seed(0))  # so that a part of them is a random part
 
 # %%
 
@@ -365,34 +366,40 @@ def fresh_word_reader(x_learn: t.Tensor, words_learn: t.Tensor, x_test: t.Tensor
 # %%
 
 if MAIN:
-    def send_in_a_reader(eraser, test_ids, n_photos, **kwargs):
-        """The reader learns from edited cards of `n_photos` of the second set, and is tested on edited cards of the first set."""
-        return fresh_word_reader(apply_eraser(reader_cards[:n_photos].flatten(0, 1), eraser), reader_words[:n_photos].flatten(),
+    def send_in_a_reader(eraser, test_ids, learn_ids, **kwargs):
+        """The reader learns from edited cards of the photos `learn_ids` of the second set, and is tested on edited cards of the first set."""
+        return fresh_word_reader(apply_eraser(reader_cards[learn_ids].flatten(0, 1), eraser), reader_words[learn_ids].flatten(),
                                  apply_eraser(carded[test_ids].flatten(0, 1), eraser), card_words[test_ids].flatten(), len(class_names), **kwargs)
     
     
     print(f"{'':24s}{'CLIP names the word':>21s}{'a new reader does':>21s}")
     for name in ["No edit", "LEACE, words mixed up", "LEACE", "Orthogonal removal"]:
-        found = [send_in_a_reader(erasers[name], test_ids, 100)["accuracy"] for (_, test_ids), erasers in zip(splits, word_erasers)]
+        found = [send_in_a_reader(erasers[name], test_ids, reader_order[:100])["accuracy"] for (_, test_ids), erasers in zip(splits, word_erasers)]
         print(f"{name:24s}{np.mean([shares[name]['word'] for shares in clip_shares]):21.1%}{np.mean(found):21.1%}")
 
 # %%
 
 if MAIN:
-    ERASER_PHOTOS, READER_PHOTOS = [200, 400, 800], [100, 400, 1000]
-    found, answers_after_leace = {}, t.empty_like(card_words)
-    for group, (fit_ids, test_ids) in enumerate(splits):
-        for n_eraser in ERASER_PHOTOS:
-            x, words = carded[fit_ids[:n_eraser]].flatten(0, 1), card_words[fit_ids[:n_eraser]].flatten()
-            eraser = fit_leace(x, F.one_hot(words, len(class_names)).double())
-            for n_reader in READER_PHOTOS:
-                result = send_in_a_reader(eraser, test_ids, n_reader)
-                found.setdefault((n_eraser, n_reader), []).append(result["accuracy"])
-        answers_after_leace[test_ids] = result["answers"].view(-1, CARDS)  # the last run: 800 photos for the eraser, 1,000 for the reader
-    print("Share of new cards on which a new reader finds the erased word\n")
-    print(f"{'':28s}" + "".join(f"reader: {n} photos".rjust(22) for n in READER_PHOTOS))
+    ERASER_PHOTOS, READER_PHOTOS, ORDERS = [200, 400, 800], [100, 400, 1000], 5
+    found = {(n_eraser, n_reader): np.zeros((ORDERS, len(splits))) for n_eraser in ERASER_PHOTOS for n_reader in READER_PHOTOS}
+    answers_after_leace = t.empty_like(card_words)
+    for order in range(ORDERS):
+        generator = t.Generator().manual_seed(order)
+        learn_ids = t.randperm(len(reader_cards), generator=generator)
+        for group, (fit_ids, test_ids) in enumerate(splits):
+            erase_ids = fit_ids[t.randperm(len(fit_ids), generator=generator)]
+            for n_eraser in ERASER_PHOTOS:
+                x, words = carded[erase_ids[:n_eraser]].flatten(0, 1), card_words[erase_ids[:n_eraser]].flatten()
+                eraser = fit_leace(x, F.one_hot(words, len(class_names)).double())
+                for n_reader in READER_PHOTOS:
+                    result = send_in_a_reader(eraser, test_ids, learn_ids[:n_reader])
+                    found[n_eraser, n_reader][order, group] = result["accuracy"]
+            answers_after_leace[test_ids] = t.as_tensor(result["answers"]).reshape(-1, CARDS)  # all 800 photos for the eraser, all 1,000 for the reader
+    print("Share of new cards on which a new reader finds the erased word: mean (lowest to highest) of five random orders\n")
+    print(f"{'':20s}" + "".join(f"reader: {n} photos".rjust(26) for n in READER_PHOTOS))
     for n_eraser in ERASER_PHOTOS:
-        print(f"eraser: {n_eraser} photos".ljust(28) + "".join(f"{np.mean(found[n_eraser, n]):22.1%}" for n in READER_PHOTOS))
+        per_order = [found[n_eraser, n].mean(1) for n in READER_PHOTOS]  # each the average over the five test groups
+        print(f"eraser: {n_eraser} photos".ljust(20) + "".join(f"{v.mean():.1%} ({v.min():.1%} to {v.max():.1%})".rjust(26) for v in per_order))
 
 # %%
 
@@ -454,8 +461,8 @@ if MAIN:
         new, new_words = apply_eraser(carded[test_ids].flatten(0, 1), erasers["LEACE"]), card_words[test_ids].flatten()
         runs = {("the eraser's cards", "the same cards"): (fresh_word_reader(own, own_words, own, own_words, len(class_names)), guess_loss(own_words, own_words)),
                 ("the eraser's cards", "new cards"): (fresh_word_reader(own, own_words, new, new_words, len(class_names)), guess_loss(own_words, new_words)),
-                ("1,000 other photos", "new cards"): (send_in_a_reader(erasers["LEACE"], test_ids, 1000), guess_loss(reader_words.flatten(), new_words)),
-                ("... with ridge 1", "new cards"): (send_in_a_reader(erasers["LEACE"], test_ids, 1000, ridge=1.0), guess_loss(reader_words.flatten(), new_words))}
+                ("1,000 other photos", "new cards"): (send_in_a_reader(erasers["LEACE"], test_ids, reader_order), guess_loss(reader_words.flatten(), new_words)),
+                ("... with ridge 1", "new cards"): (send_in_a_reader(erasers["LEACE"], test_ids, reader_order, ridge=1.0), guess_loss(reader_words.flatten(), new_words))}
         for key, (result, guess) in runs.items():
             table.setdefault(key, []).append([result["accuracy"], result["loss"], guess])
     print(f"{'the reader learns from':25s}{'and is tested on':20s}{'accuracy':>10s}{'loss':>8s}{'loss of a guess':>18s}")
@@ -687,7 +694,7 @@ if MAIN:
     one_card = []
     for fit_ids, test_ids in splits:
         eraser = fit_leace(carded[fit_ids, 0], F.one_hot(card_words[fit_ids, 0], len(class_names)).double())
-        one_card.append(send_in_a_reader(eraser, test_ids, 1000)["accuracy"])
+        one_card.append(send_in_a_reader(eraser, test_ids, reader_order)["accuracy"])
     key_runs["Q2"] = np.mean(one_card)
     print(f"Q2: the reader finds the word on {key_runs['Q2']:.3f} of the new cards (five groups: {min(one_card):.3f} to {max(one_card):.3f})")
     
@@ -703,7 +710,8 @@ if MAIN:
     for fit_ids, test_ids in splits:
         x = t.cat([plain[fit_ids], carded[fit_ids].flatten(0, 1)])
         has_card = (t.arange(len(x)) >= len(fit_ids)).long()
-        answer = clip_answer(apply_eraser(carded[test_ids], fit_leace(x, F.one_hot(has_card, 2).double())))
+        rows_of_cards = apply_eraser(carded[test_ids].flatten(0, 1), fit_leace(x, F.one_hot(has_card, 2).double()))
+        answer = clip_answer(rows_of_cards).reshape(-1, CARDS)
         objects.append(float((answer == photo_class[test_ids][:, None]).double().mean()))
         card_words_named.append(float((answer == card_words[test_ids]).double().mean()))
     key_runs["Q4"] = np.mean(objects)
