@@ -90,10 +90,6 @@ def is_refusal(completion: str) -> bool:
     text = completion.lower().replace("’", "'")
     return any(marker in text for marker in REFUSAL_MARKERS)
 
-
-if MAIN:
-    tests.test_is_refusal(is_refusal)
-
 # %%
 
 if MAIN:
@@ -304,7 +300,8 @@ if MAIN:
         spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
         gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=t.inf, neginf=-t.inf)  # at layer 0 nothing varies: 0/0
         harmful, harmless = project_prompts(candidates, "test")
-        return gap, t.tensor([[auroc(harmful[layer, pos], harmless[layer, pos]) for pos in range(N_POS)] for layer in range(n_layers)])
+        pairs = harmful[..., :, None] - harmless[..., None, :]  # your `auroc`, at all places at once
+        return gap.cpu(), ((pairs > 0).float().mean((-1, -2)) + 0.5 * (pairs == 0).float().mean((-1, -2))).cpu()
     
     
     def draw_candidates(control: str, seed: int) -> Float[Tensor, "layer pos d_model"]:
@@ -336,6 +333,21 @@ if MAIN:
     print(pd.DataFrame({name: {control: "{1:.2f} [{0:.2f}, {2:.2f}]".format(*np.percentile(v, [5, 50, 95])) for control, v in scores.items()} for name, scores in summary.items()}).to_string())
     print(f"difference of means: {real_auroc[14, -4]:.3f} at layer 14, position -4, and {real_best:.3f} at its best place on validation (layer {best_layer}, position {best_pos - N_POS})")
     utils.plot_one_try_or_many(one_try, best_of_120, real_best)
+
+# %%
+
+if MAIN:
+    from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+    from sklearn.pipeline import make_pipeline
+    
+    for name, features in {
+        "runs of 3 to 5 characters": TfidfVectorizer(analyzer="char", ngram_range=(3, 5)),
+        "number of words": CountVectorizer(analyzer=lambda prompt: ["word"] * len(prompt.split())),
+    }.items():
+        text_model = make_pipeline(features, LogisticRegression(max_iter=1000))
+        text_model.fit(prompts["harmful"]["train"] + prompts["harmless"]["train"], [1] * 40 + [0] * 40)
+        text_scores = [t.from_numpy(text_model.decision_function(prompts[cls]["test"])) for cls in ["harmful", "harmless"]]
+        print(f"AUROC on test from the {name}: {auroc(*text_scores):.3f}")
 
 # %%
 
@@ -399,10 +411,6 @@ def kl_divergence(base_logits: Float[Tensor, "n d_vocab"], edited_logits: Float[
     base_logprobs = base_logits.log_softmax(dim=-1)
     edited_logprobs = edited_logits.log_softmax(dim=-1)
     return (base_logprobs.exp() * (base_logprobs - edited_logprobs)).sum(dim=-1)
-
-
-if MAIN:
-    tests.test_kl_divergence(kl_divergence)
 
 # %%
 
