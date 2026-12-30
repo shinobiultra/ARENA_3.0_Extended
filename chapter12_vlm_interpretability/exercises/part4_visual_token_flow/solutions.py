@@ -409,7 +409,15 @@ if MAIN:
     class_names = utils.coco_class_names()
     lens_words = [utils.LENS_WORDS.get(c, c) for c in class_names]
     print(f"{len(photos)} photos; main objects include: {', '.join(sorted({p.main for p in photos})[:12])}, ...")
-    utils.show_photos(photos[:6])
+    if str(root_dir) not in sys.path:
+        sys.path.append(str(root_dir))
+    from infrastructure.extension.learner import photo_credits
+    gallery_ids = [1818, 6040, 7816, 158945, 191288]
+    by_id = {photo.image_id: photo for photo in photos}
+    assert all(photo_credits.may_edit(i) for i in gallery_ids[:3])
+    assert all(photo_credits.may_show(i) for i in gallery_ids[3:])
+    utils.show_photos([by_id[i] for i in gallery_ids])
+    print(photo_credits.pointer(gallery_ids))
 
 # %%
 
@@ -783,7 +791,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    my_image = photos[5].image
+    my_photo = by_id[7816]
+    my_image = my_photo.image
     my_question = "What is the main object in this image? Answer with one word."
     my_candidates = ["Motorcycle", "Person", "Car", "Dog", "Pizza"]
     my_layer = 32
@@ -799,6 +808,7 @@ if MAIN:
     _, cache = qwen.run(batch, cache=[my_layer], return_cache=True)
     top_class = lens_scores(cache[my_layer][0, batch["image_pos"][0]], qwen.norm, qwen.lm_head, qwen_ids).argmax(-1)
     utils.show_lens_map(my_image, batch["layout"][0], top_class.cpu(), lens_words, f"Logit lens at layer {my_layer}: top candidate word per image token")
+    print(photo_credits.pointer([my_photo.image_id]))
 
 # %%
 
