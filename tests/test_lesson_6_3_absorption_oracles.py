@@ -235,7 +235,7 @@ def _compare_word_by_word(contribution, direction, controls, ask):
     piece = t.stack([size * unit for size in sizes])
     rest = contribution - piece
     out = {"nothing": ask(0 * contribution), "only the letter piece": ask(piece), "only the rest": ask(rest)}
-    out["the rest, shortened"] = ask(t.stack([row * abs(size) / row.norm() for row, size in zip(rest, sizes)]))
+    out["the rest, shortened"] = ask(t.stack([row * abs(size) / row.norm() if row.any() else row for row, size in zip(rest, sizes)]))
     for name, other in controls.items():
         out[name] = ask(t.stack([size * other / other.norm() for size in sizes]))
     return out
@@ -255,8 +255,11 @@ _compare_wrong_sign = _compare_with(lambda name, v, *_: -v)
 _compare_rest_not_shortened = _compare_with(
     lambda name, v, c, d, _: solutions.split_contribution(c, d)[1] if name == "the rest, shortened" else v
 )
+_compare_nan_where_the_latent_is_off = _compare_with(
+    lambda name, v, *_: v / v.norm(dim=1, keepdim=True) * v.norm(dim=1, keepdim=True) if name == "the rest, shortened" else v
+)
 _compare_mean_length = _compare_with(
-    lambda name, v, *_: v / v.norm(dim=1, keepdim=True) * v.norm(dim=1).mean() if name == "the rest, shortened" else v
+    lambda name, v, *_: t.nn.functional.normalize(v, dim=1) * v.norm(dim=1).mean() if name == "the rest, shortened" else v
 )
 _compare_controls_lose_the_sign = _compare_with(
     lambda name, v, c, d, controls: v.norm(dim=1, keepdim=True) * controls[name] / controls[name].norm() if name in controls else v
@@ -384,6 +387,7 @@ WRONG = {
     "compare_cuts": [
         _compare_wrong_sign,
         _compare_rest_not_shortened,
+        _compare_nan_where_the_latent_is_off,
         _compare_mean_length,
         _compare_controls_lose_the_sign,
         _compare_controls_not_normalised,

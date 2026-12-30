@@ -207,6 +207,7 @@ def test_split_contribution(split_contribution):
 def test_compare_cuts(compare_cuts):
     generator = t.Generator().manual_seed(2)
     contribution = t.randn(7, 12, generator=generator)
+    contribution[3] = 0  # a latent that is off on prompt B writes nothing
     direction = 3 * t.randn(12, generator=generator)
     controls = {"other": 0.2 * t.randn(12, generator=generator), "noise": 5 * t.randn(12, generator=generator)}
     asked = []
@@ -222,13 +223,16 @@ def test_compare_cuts(compare_cuts):
     assert sorted(out.values()) == list(range(1, 7)), "each value is what `ask` returned for that deletion; ask once for each"
     removed = {name: asked[call - 1] for name, call in out.items()}
     assert not removed["nothing"].any(), "nothing: remove zeros"
+    for name, vectors in removed.items():
+        message = f"{name}: where the contribution is a vector of zeros, remove zeros, and not nan or inf"
+        assert vectors.isfinite().all() and vectors[3].abs().max() < 1e-6, message
     whole = removed["only the letter piece"] + removed["only the rest"]
     assert not t.allclose(whole, -contribution), "`ask` subtracts its argument already: hand it the piece, not minus the piece"
     t.testing.assert_close(whole, contribution, msg=lambda m: "letter piece + rest = contribution\n" + m)
     unit = direction / np.sqrt(sum(v.item() ** 2 for v in direction))
     along = [sum(c[i].item() * unit[i].item() for i in range(12)) for c in contribution]
     assert min(along) < 0 < max(along)  # some pieces point backwards
-    for i in range(7):
+    for i in [0, 1, 2, 4, 5, 6]:
         t.testing.assert_close(removed["only the letter piece"][i], along[i] * unit, atol=1e-4, rtol=1e-3)
         short = removed["the rest, shortened"][i]
         message = "shorten the rest to the length of the letter piece, word by word"

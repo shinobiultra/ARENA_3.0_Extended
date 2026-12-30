@@ -106,6 +106,8 @@ class Gemma:
 
     def answer(self, word_ids: t.Tensor, prompt: str, replace: t.Tensor | None = None) -> Answers:
         """Gemma's answer for each word. `replace`, if given, takes the place of the residual stream that `read` returns."""
+        if replace is not None and not t.isfinite(replace).all():
+            raise ValueError("`replace` contains nan or inf. Did you divide by the length of a vector of zeros?")
         _, letter_logits, top_token = self._run(word_ids, prompt, replace)
         return Answers(letter_logits.clone(), top_token.clone())
 
@@ -426,8 +428,21 @@ def plot_cut_in_two(word: str, lengths: tuple[float, float], logits: dict[str, t
     right.invert_yaxis()
     right.xaxis.set_major_formatter(lambda value, _: f"{value:.0%}")
     n_letters = len(next(iter(wrong.values())))
-    right.set(xlim=(-0.02, 0.85), xlabel="words with a wrong first letter", title=f"{n_letters} letters (dots) and their mean (diamond)")
+    right.set(xlim=(-0.02, 1.08 * max(max(by_letter.values()) for by_letter in wrong.values())), xlabel="words with a wrong first letter", title=f"{n_letters} letters (dots) and their mean (diamond)")
     right.grid(axis="x", alpha=0.3)
+    plt.show()
+
+
+def plot_every_direction(table: t.Tensor, letters: list[str]) -> None:
+    """The share of wrong first letters for the words of each letter (rows) after a push along each letter's direction (columns)."""
+    fig, ax = plt.subplots(figsize=(7.4, 6.2), constrained_layout=True)
+    ax.imshow(table, cmap="Oranges", vmin=0, vmax=0.6)
+    for i, row in enumerate(table.tolist()):
+        for k, value in enumerate(row):
+            ax.text(k, i, f"{100 * value:.0f}", ha="center", va="center", fontsize=9, color="white" if value > 0.4 else DARK, fontweight="bold" if i == k else "normal")
+    ax.set_xticks(range(len(letters)), letters)
+    ax.set_yticks(range(len(letters)), letters)
+    ax.set(xlabel="letter whose direction we remove", ylabel="first letter of the words", title="Wrong first letters, in %")
     plt.show()
 
 

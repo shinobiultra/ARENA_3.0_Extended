@@ -221,11 +221,11 @@ if MAIN:
             winner[c] = who_holds_it(holes[c], x, codes, W_dec, latents[c], drop)
     print(f"{len(holes)} letters, {sum(len(rows) for rows in holes.values())} holes: {' '.join(LETTERS[c] for c in holes)}\n")
     
-    n_on = (codes["A"] > 0).sum(0)  # for each latent, the number of words it's on for
-    print("word        winner  drop on A  drop on B   on for   most active on")
+    n_on = {prompt: (codes[prompt] > 0).sum(0) for prompt in "AB"}  # for each latent, the number of words it's on for
+    print("word        winner   drop on A      B   on for, on A       B   most active on")
     for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:16]:
         examples = ", ".join(word for word, _ in dashboard(codes["A"][:, latent], words, k=5)["top"])
-        print(f"{words[i]:<10} {latent:>7} {drop_a:>10.2f} {drop_b:>10.2f} {n_on[latent]:>8,}   {examples}")
+        print(f"{words[i]:<10} {latent:>7} {drop_a:>11.2f} {drop_b:>6.2f} {n_on['A'][latent]:>14,} {n_on['B'][latent]:>7,}   {examples}")
 
 # %%
 
@@ -305,7 +305,7 @@ def compare_cuts(
         "nothing": t.zeros_like(contribution),
         "only the letter piece": letter_piece,
         "only the rest": rest,
-        "the rest, shortened": rest / rest.norm(dim=1, keepdim=True) * size.abs(),
+        "the rest, shortened": t.nn.functional.normalize(rest, dim=1) * size.abs(),  # zeros stay zeros
     }
     for name, other in controls.items():
         removed[name] = size * other / other.norm()
@@ -342,6 +342,24 @@ if MAIN:
 # %%
 
 if MAIN:
+    unit = {c: direction / direction.norm() for c, direction in letter_direction.items()}
+    table = t.zeros(len(holes), len(holes))
+    for i, (c, rows) in enumerate(holes.items()):
+        size = (contribution[c] @ unit[c])[:, None]
+        for k, other in enumerate(holes):
+            table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - size * unit[other]), rows)
+    
+    off_diagonal = table.masked_fill(t.eye(len(holes), dtype=bool), 0)
+    print(f"the word's own letter: {table.diag().mean():.0%} wrong, any other letter: {off_diagonal.sum() / (len(holes) * (len(holes) - 1)):.0%}")
+    print("the three largest entries off the diagonal:")
+    for index in off_diagonal.flatten().topk(3).indices.tolist():
+        c, other = list(holes)[index // len(holes)], list(holes)[index % len(holes)]
+        print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit[c] @ unit[other]:.2f}")
+    utils.plot_every_direction(table, [LETTERS[c] for c in holes])
+
+# %%
+
+if MAIN:
     said = {c: cuts[c]["only the letter piece"].letter_logits.argmax(1) for c in holes}
     broken = {c: (cuts[c]["only the letter piece"].top_token != gemma.letter_ids[c]) & (cuts[c]["nothing"].top_token == gemma.letter_ids[c]) for c in holes}
     print(", ".join(f"{words[i]} → {LETTERS[k]}" for i, k in zip(holes[S][broken[S]].tolist(), said[S][broken[S]].tolist())))
@@ -373,7 +391,9 @@ if MAIN:
     print("among the words that broke:")
     print(f"    the second choice before the cut was already a later letter of the word: {in_word[broke].float().mean():.0%}")
     print(f"    the wrong answer after the cut is that second choice:                    {(new_answer == second)[broke].float().mean():.0%}")
-    print(f"`short`: second choice before the cut {LETTERS[second[rows == short]]}, answer after the cut {LETTERS[new_answer[rows == short]]}")
+    for word in ["small", "short"]:
+        at = rows == words.index(word)
+        print(f"`{word}`: second choice before the cut {LETTERS[second[at]]}, answer after the cut {LETTERS[new_answer[at]]}")
 
 # %%
 
@@ -386,8 +406,9 @@ if MAIN:
         group = was_right & (fifth == k)
         print(f"{piece_length[group].min():>10.1f} to {piece_length[group].max():<10.1f} {broke[group].float().mean():>12.0%}")
     winners = t.cat([winner[c]["latent"] for c in holes])
+    print("\nletter piece      share of the holes   words their winner is on for (median): prompt A   prompt B")
     for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
-        print(f"letter piece {name:<14}: {group.float().mean():>4.0%} of the holes; half of their winners are on for more than {n_on[winners[group]].median():,} words")
+        print(f"{name:<16} {group.float().mean():>19.0%} {n_on['A'][winners[group]].median():>48,} {n_on['B'][winners[group]].median():>10,}")
     utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
 
 # %%

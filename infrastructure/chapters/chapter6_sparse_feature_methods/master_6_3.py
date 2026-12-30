@@ -38,7 +38,7 @@ r'''
 r'''
 Somebody trained a sparse dictionary on Gemma 2 2B, and one of its 16,384 latents is most active on these words:
 
-> TOP_WORDS
+> sab, swe, sar, sage, sne, sag, sao, sac, soph, sedan, sili, slo
 
 You'd label it in a second: *starts with S*. Tools like Neuronpedia show a page like this for every latent of a dictionary, and people (and language models) write labels from them all day long.
 
@@ -134,7 +134,7 @@ Which heads write a latent, a second way to choose the letter's direction, what 
 r'''
 ## Setup code
 
-The notebook needs a GPU with about SETUP_GB GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take about SETUP_MIN minutes on a laptop GPU.
+The notebook needs a GPU with about 12 GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take about three minutes on a laptop GPU.
 
 The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and about 1.6 GB for GPT-2 Small and its dictionaries. Gemma 2 2B sits behind a licence: accept it once on
 [its Hugging Face page](https://huggingface.co/google/gemma-2-2b), and log in with `hf auth login`.
@@ -222,7 +222,28 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPELLING</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">--- prompt A ---
+ tartan has the first letter: T
+ mirth has the first letter: M
+ short has the first letter:
+--- prompt B ---
+The word velvet begins with V.
+The word velvet ends with T.
+The word velvet has the second letter E.
+The word velvet written again is velvet.
+The word cousin has the second letter O.
+The word cousin written again is cousin.
+The word cousin ends with N.
+The word cousin begins with C.
+The word short begins with
+
+most likely next token:
+    short        A: ' S'   B: ' S'
+    music        A: ' M'   B: ' M'
+    government   A: ' G'   B: ' G'
+    xml          A: ' X'   B: ' X'
+
+right on 98.4% of 12,000 words with prompt A, and on 97.3% with prompt B</pre>
 
 </details>
 
@@ -340,7 +361,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_S_LATENTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">S latents: [6510]
+of the held-out words they are on for, 91% start with S</pre>
 
 </details>
 
@@ -425,7 +447,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DASHBOARD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 6510: on for 924 of 12,000 words
+    top:    sab 16, swe 14, sar 14, sage 13, sne 13, sag 13, sao 13, sac 12, soph 12, sedan 12, sili 12, slo 12
+    random: sich 3, sensitivity 6, sus 5, siendo 3, peque 2, seeds 2, slaves 9, statistics 2, estamp 2, sine 10, dicho 5, solar 9
+
+The same latent on Neuronpedia: https://www.neuronpedia.org/gemma-2-2b/3-gemmascope-res-16k/6510</pre>
 
 </details>
 
@@ -434,7 +460,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-You've checked that when the latent is on, the word starts with S. That holds at the top of the list, it holds for the random words, and @@92%@@ is a very good score.
+You've checked that when the latent is on, the word starts with S. That holds at the top of the list, it holds for the random words, and 91% is a very good score.
 
 You haven't checked the other direction: when a word starts with S, is the latent on? A dashboard can't tell you, however long you make it, because it's a list of words the latent is on for. The words it's silent on don't appear
 anywhere.
@@ -484,7 +510,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WALL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">held-out S-words that Gemma spells correctly: 630
+the S latent is on for 69% of them (the B latent for 1%)</pre>
 
 </details>
 
@@ -493,7 +520,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The third one. The latent is silent on @@30%@@ of the words, and Gemma spells every word on this wall correctly: that's how we chose them. Whatever tells Gemma that `@@some@@`, `@@small@@` and `short` start with S, it isn't this latent.
+The third one. The latent is silent on 31% of the words, and Gemma spells every word on this wall correctly: that's how we chose them. Whatever tells Gemma that `said`, `small` and `short` start with S, it isn't this latent.
 
 The gaps aren't the odd words, where you might forgive a dictionary for being sloppy. They pile up at the *top*, among the commonest S-words there are. Keep that in mind for Part 4.
 
@@ -686,7 +713,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_AT_A_TIME</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">47 latents are on for `short`, whose margin is 7.4. The largest drops:
+    without latent  1085: 7.66
+    without latent 10490: 0.11
+    without latent  2854: 0.08
+
+latent 1085: on for 29 of 12,000 words
+    top:    short 50, shorter 30, shorts 29, shor 24, brief 19, shortly 14, briefly 9, shortage 9, terse 6, shy 6, trunc 5, verk 4
+    random: sous 2, brief 19, blonde 3, jeune 3, briefly 9, tender 2, shy 6, shor 24, shorts 29, spr 2, unders 2, verk 4</pre>
 
 </details>
 
@@ -695,7 +729,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@Something like "the word *short*": it's on for `short` and its relatives, and for next to nothing else.@@ Nobody would write "starts with S" on its page, and yet it's the only latent whose deletion makes Gemma clearly less sure that `short` starts
+Something like "short": it's on for `short` and its relatives, more weakly for `brief` and `terse`, and for next to nothing else. Nobody would write "starts with S" on its page, and yet it's the only latent whose deletion makes Gemma clearly less sure that `short` starts
 with S.
 
 It's also the most active latent on this word, so perhaps we'd see a drop for *any* latent of that size. We'll need a comparison for that, and more words than one.
@@ -818,11 +852,11 @@ for c in range(26):
         winner[c] = who_holds_it(holes[c], x, codes, W_dec, latents[c], drop)
 print(f"{len(holes)} letters, {sum(len(rows) for rows in holes.values())} holes: {' '.join(LETTERS[c] for c in holes)}\n")
 
-n_on = (codes["A"] > 0).sum(0)  # for each latent, the number of words it's on for
-print("word        winner  drop on A  drop on B   on for   most active on")
+n_on = {prompt: (codes[prompt] > 0).sum(0) for prompt in "AB"}  # for each latent, the number of words it's on for
+print("word        winner   drop on A      B   on for, on A       B   most active on")
 for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:16]:
     examples = ", ".join(word for word, _ in dashboard(codes["A"][:, latent], words, k=5)["top"])
-    print(f"{words[i]:<10} {latent:>7} {drop_a:>10.2f} {drop_b:>10.2f} {n_on[latent]:>8,}   {examples}")
+    print(f"{words[i]:<10} {latent:>7} {drop_a:>11.2f} {drop_b:>6.2f} {n_on['A'][latent]:>14,} {n_on['B'][latent]:>7,}   {examples}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -832,7 +866,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WINNERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">12 letters, 547 holes: A C E F I L M O P R S T
+
+word        winner   drop on A      B   on for, on A       B   most active on
+set          14950        0.09   0.09             42      32   set, setting, sets, laid, reset
+said          2854        0.22   0.03         11,999      40   recu, encan, engra, sper, dece
+str          14717        0.20   0.01             24      19   str, strand, estr, strat, astr
+spec         13820        0.42   0.03             40      39   spec, specta, espec, spectra, spect
+such          2854        0.13   0.01         11,999      40   recu, encan, engra, sper, dece
+system        6991        7.63   3.92             22      11   system, systems, sistema, sistemas, sistem
+start          179        0.17   0.04          3,317   1,310   renew, excite, steal, employ, harass
+small        12120        5.31   1.87             47      43   small, smallest, kleine, smaller, kecil
+stock         1220        7.24   5.07             12      12   stock, stocks, resto, inventory, sock
+size          2899        4.79  -0.63             17      23   size, sizes, sized, taille, sizeof
+super        10054        3.55   1.26             41      27   super, supers, superb, supervis, supervision
+support      11755        1.29   2.99             29      28   support, supports, supporting, supported, supportive
+something     2854        1.29  -0.02         11,999      40   recu, encan, engra, sper, dece
+sure           820        0.65   0.04             27      22   sure, surely, shore, sicher, seguro
+seem          6108        7.35   1.34             36      20   seem, seems, seemed, seemingly, parece
+short         1085        7.66   3.27             29      27   short, shorter, shorts, shor, brief</pre>
 
 </details>
 
@@ -841,10 +893,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Most winners are on for a few dozen of the 12,000 words, and their top words belong to one family, such as @@`small`, `smaller`, `smallest`@@. These are the word's own latents, like the one for `short`.
+Most winners are on for a few dozen of the 12,000 words, and their top words belong to one family, such as `small`, `smallest`, `kleine` (it doesn't mind the language). These are the word's own latents, like the one for `short`.
 
-But the winner for @@`said` and `such` is latent 2854, which is on for 11,999 words@@. It can't be about these words, and the drops next to it are close to zero on both prompts. That's the lottery: for these words nothing in the dictionary matters much, and something
-had to win.
+But the winner for `said`, `such` and `something` is latent 2854. On prompt A it's on for 11,999 of the 12,000 words, and on prompt B for 40. So it belongs to the *prompt* and says nothing about the word. That's the lottery: for these words no latent
+matters much, and something had to win. On prompt B its drop is close to zero, as it should be.
 </details>
 
 Is the drop on B large enough to matter? The margin is our own invention, so let's ask something simpler: how many words does Gemma get *wrong*? We'll compare three deletions: the winner, the latent that's most active on the word (a much cheaper way to choose, with no
@@ -885,7 +937,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WRONG_WITHOUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">deleted                   wrong first letters on prompt B, mean over letters [95% interval]
+nothing                      5% [3%, 8%]
+the winner                  34% [28%, 41%]
+the most active latent      34% [28%, 40%]
+a random latent              5% [3%, 8%]</pre>
 
 </details>
 
@@ -894,11 +950,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-For a good part of the words, yes. Without the winner Gemma gets @@32%@@ of them wrong, against @@4%@@ when nothing is deleted. A random latent makes no difference, so it isn't the act of deleting something that does the damage.
+For a good part of the words, yes. Without the winner Gemma gets 34% of them wrong, against 5% when nothing is deleted. A random latent makes no difference, so it isn't the act of deleting something that does the damage.
 
-Our expensive search wasn't needed for this: the most active latent does @@just as much@@. For most of these words, the latent that shouts loudest is the word's own.
+Our expensive search wasn't needed for this: the most active latent does just as much. For most of these words, the latent that shouts loudest is the word's own.
 
-But @@two thirds@@ of the words come through. Either Gemma has other ways to know the letter, or some winners hold less of the S than others. To find out, we have to look *inside* what the winner writes.
+But two thirds of the words come through. Either Gemma has other ways to know the letter, or some winners hold less of the S than others. To find out, we have to look *inside* what the winner writes.
 </details>
 '''
 
@@ -910,8 +966,8 @@ r'''
 ## Summary of 2️⃣
 
 - For words like `short`, the latent that matters most for the first letter is one whose dashboard says something else: *this is the word `short`*.
-- We picked the winner on one prompt and measured it on another, because the best of a hundred looks good even when nothing is going on. For some words nothing was, and the winner is a latent that's on for almost every word.
-- Deleting it makes Gemma misspell @@about a third@@ of the words, and a random latent none. So the effect is real, and it's far from the whole story.
+- We picked the winner on one prompt and measured it on another, because the best of a hundred looks good even when nothing is going on. For some words nothing was, and the winner belonged to the prompt.
+- Deleting it makes Gemma misspell about a third of the words, and deleting a random latent changes nothing. So the effect is real, and it's far from the whole story.
 '''
 
 # ! CELL TYPE: markdown
@@ -1090,7 +1146,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHORT_CUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 1085 writes a vector of length 50.8: letter piece 10.0, rest 49.8
+
+deleted                  the three most likely letters
+nothing                  S 24.5, O 20.1, C 19.5
+only the letter piece    H 22.8, S 22.2, O 22.1
+only the rest            S 24.5, L 18.9, H 18.8</pre>
 
 </details>
 
@@ -1099,7 +1160,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Absorption. The piece that's a fifth of the length decides the answer: without it, Gemma says @@H@@. Take away the long piece instead, nearly everything the latent wrote, and Gemma still says S.
+Absorption. The piece that's a fifth of the length decides the answer: without it, Gemma says H. Take away the long piece instead, nearly everything the latent wrote, and Gemma still says S.
 
 But this is one word, and we picked it for the title. It may be the only one that does this, and nobody has tried a random push of the same length yet. That's the next exercise.
 </details>
@@ -1128,7 +1189,7 @@ dictionary with these keys, in this order:
 - one entry for each item in `controls`, a dictionary that maps a name to a direction. Remove a vector along that direction which is as long as the word's letter piece. Where the letter piece points *against* the letter's direction,
   this one should point against the control's direction too.
 
-The controls' directions can have any length.
+The controls' directions can have any length. And some winners are off on prompt B, so their contribution is a row of zeros. For those words, every deletion should be zeros too, and not `nan`.
 '''
 
 # ! CELL TYPE: code
@@ -1152,7 +1213,7 @@ def compare_cuts(
         "nothing": t.zeros_like(contribution),
         "only the letter piece": letter_piece,
         "only the rest": rest,
-        "the rest, shortened": rest / rest.norm(dim=1, keepdim=True) * size.abs(),
+        "the rest, shortened": t.nn.functional.normalize(rest, dim=1) * size.abs(),  # zeros stay zeros
     }
     for name, other in controls.items():
         removed[name] = size * other / other.norm()
@@ -1182,7 +1243,7 @@ One number per word fixes the length of all three controls: how far the contribu
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** across all these letters and words, how often will Gemma be wrong without the letter piece? You've seen what happens when the *whole* contribution goes: @@32%@@.
+**Make a prediction first:** across all these letters and words, how often will Gemma be wrong without the letter piece? You've seen what happens when the *whole* contribution goes: 34%.
 '''
 
 # ! CELL TYPE: code
@@ -1226,7 +1287,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CUTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">deleted                       wrong first letters, mean over letters [95% interval]
+nothing                         5% [3%, 8%]
+only the letter piece          34% [27%, 42%]
+only the rest                   3% [1%, 5%]
+the rest, shortened             4% [2%, 7%]
+another letter's direction      7% [3%, 13%]
+a random direction              5% [3%, 8%]
+
+letter piece minus rest: +31% [+24%, +38%], larger in 12 of 12 letters</pre>
 
 </details>
 
@@ -1235,10 +1304,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Absorption, again.** Without the letter piece Gemma gets @@34%@@ of the words wrong, as many as without the whole contribution (@@32%@@). Without the rest it gets @@3%@@ wrong, no more than when nothing is deleted. So all the damage
+**Absorption, again.** Without the letter piece Gemma gets 34% of the words wrong, as many as without the whole contribution. Without the rest it gets 3% wrong, no more than when nothing is deleted. So all the damage
 that the winner's deletion did in 2️⃣ was done by its short piece. The long one, which says which word this is, isn't needed for spelling. Word lookup predicted the opposite.
 
-**The sceptic is wrong.** The three controls push the activation exactly as far as the letter piece does, and nothing happens. It isn't the size of the push that matters, but its direction. Even another *letter's* direction does nothing.
+**The sceptic is wrong.** The three controls push the activation exactly as far as the letter piece does, and on average next to nothing happens. It isn't the size of the push that matters, but its direction.
 
 So `short` was no exception. This is what Chanin et al. call **feature absorption**: the latent for a word has absorbed the direction of a more general feature, and the general latent goes silent. They found it by comparing which latents
 fire, and with ablations of whole latents. The cut shows *which part* of the latent the spelling uses.
@@ -1252,9 +1321,73 @@ We ran this comparison two more times, with the words split differently or with 
 # ! TAGS: []
 
 r'''
+Did you notice the grey dot that sticks out, at about a third? For the words of one letter, another letter's direction *did* do damage. Before we call that bad luck, let's try every letter's direction on the words of every letter. The pushes are all as long as the word's own
+letter piece.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+unit = {c: direction / direction.norm() for c, direction in letter_direction.items()}
+table = t.zeros(len(holes), len(holes))
+for i, (c, rows) in enumerate(holes.items()):
+    size = (contribution[c] @ unit[c])[:, None]
+    for k, other in enumerate(holes):
+        table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - size * unit[other]), rows)
+
+off_diagonal = table.masked_fill(t.eye(len(holes), dtype=bool), 0)
+print(f"the word's own letter: {table.diag().mean():.0%} wrong, any other letter: {off_diagonal.sum() / (len(holes) * (len(holes) - 1)):.0%}")
+print("the three largest entries off the diagonal:")
+for index in off_diagonal.flatten().topk(3).indices.tolist():
+    c, other = list(holes)[index // len(holes)], list(holes)[index % len(holes)]
+    print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit[c] @ unit[other]:.2f}")
+utils.plot_every_direction(table, [LETTERS[c] for c in holes])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/every_direction.png" width="640">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the word's own letter: 34% wrong, any other letter: 6%
+the three largest entries off the diagonal:
+    words with I, direction of E: 33% wrong; cosine of the two directions 0.39
+    words with I, direction of A: 30% wrong; cosine of the two directions 0.25
+    words with I, direction of L: 20% wrong; cosine of the two directions -0.12</pre>
+
+</details>
+
+**Question:** which letters are disturbed by another letter's direction, and why by these?
+
+<details>
+<summary>Answer</summary>
+
+The diagonal is what we've measured already: the words of each letter need their own letter's direction. Off the diagonal, two cells stand out, and both are in the row of I: its words suffer when you push along the direction of E or A. (The pale cells in the rows of A, E and I
+are mostly words that Gemma gets wrong without any push.)
+
+E, A and I are vowels, and their directions have something in common: the cosines with I are 0.39 and 0.25. If you push along the direction of E, you also push a little along the direction of I. So the dot that stuck out tells us something about Gemma. The 26 letter directions aren't 26 unrelated labels.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## What does Gemma say instead?
 
-Without its letter piece, `short` became a word with @@H@@. Here is what happened to the other S-words that broke.
+Without its letter piece, `short` became a word with H. Here is what happened to the other S-words that broke.
 '''
 
 # ! CELL TYPE: code
@@ -1276,7 +1409,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INSTEAD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">spec → P, small → M, stock → T, support → P, seem → E, short → H, study → U, several → V, simple → P, story → T, soft → F, section → E, sound → O, surface → U, screen → C, stream → T, station → T, supply → P, speak → P, street → T, shape → H
+
+in all letters, 156 words broke; for 95% of them, the wrong answer is a later letter of the same word</pre>
 
 </details>
 
@@ -1353,7 +1488,9 @@ in_word = t.tensor([LETTERS[k].lower() in words[i][1:] for i, k in zip(rows.toli
 print("among the words that broke:")
 print(f"    the second choice before the cut was already a later letter of the word: {in_word[broke].float().mean():.0%}")
 print(f"    the wrong answer after the cut is that second choice:                    {(new_answer == second)[broke].float().mean():.0%}")
-print(f"`short`: second choice before the cut {LETTERS[second[rows == short]]}, answer after the cut {LETTERS[new_answer[rows == short]]}")
+for word in ["small", "short"]:
+    at = rows == words.index(word)
+    print(f"`{word}`: second choice before the cut {LETTERS[second[at]]}, answer after the cut {LETTERS[new_answer[at]]}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1363,12 +1500,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RUNNER_UP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">among the words that broke:
+    the second choice before the cut was already a later letter of the word: 95%
+    the wrong answer after the cut is that second choice:                    84%
+`small`: second choice before the cut M, answer after the cut M
+`short`: second choice before the cut O, answer after the cut H</pre>
 
 </details>
 
-So the dull reading wins. Gemma's second choice for `small` was M before we touched anything, and the cut didn't put a new letter there. It removed the first choice, and the second one moved up. (Not always: for @@`short` the second choice was
-O, and H overtook it.@@)
+So the dull reading wins. Gemma's second choice for `small` was M before we touched anything, and the cut didn't put a new letter there. It removed the first choice, and the second one moved up. (Not always: for `short` the second choice was
+O, and H overtook it.)
 '''
 
 # ! CELL TYPE: markdown
@@ -1378,7 +1519,7 @@ O, and H overtook it.@@)
 r'''
 ## Which words break?
 
-@@Two thirds@@ of the words are still spelled correctly without their letter piece. Why those?
+Two thirds of the words are still spelled correctly without their letter piece. Why those?
 
 Think of a race. The right letter starts with some lead over the runner-up, and the cut pushes it back. We know both numbers *before* we cut anything: the lead, from `runner_up`, and the size of the push, which is the length of the letter
 piece.
@@ -1398,8 +1539,9 @@ for k in range(5):
     group = was_right & (fifth == k)
     print(f"{piece_length[group].min():>10.1f} to {piece_length[group].max():<10.1f} {broke[group].float().mean():>12.0%}")
 winners = t.cat([winner[c]["latent"] for c in holes])
+print("\nletter piece      share of the holes   words their winner is on for (median): prompt A   prompt B")
 for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
-    print(f"letter piece {name:<14}: {group.float().mean():>4.0%} of the holes; half of their winners are on for more than {n_on[winners[group]].median():,} words")
+    print(f"{name:<16} {group.float().mean():>19.0%} {n_on['A'][winners[group]].median():>48,} {n_on['B'][winners[group]].median():>10,}")
 utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
 
 # ! CELL TYPE: markdown
@@ -1418,7 +1560,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BREAKS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">length of the letter piece    words that break
+      -0.3 to 0.0                  0%
+       0.0 to 5.7                  8%
+       5.7 to 8.2                 28%
+       8.2 to 10.4                40%
+      10.4 to 18.6                74%
+
+letter piece      share of the holes   words their winner is on for (median): prompt A   prompt B
+shorter than 2                   28%                                           11,999         40
+2 or longer                      72%                                               28         25</pre>
 
 </details>
 
@@ -1427,12 +1578,12 @@ r'''
 <details>
 <summary>Answer</summary>
 
-A word breaks when its letter piece is long and its lead is small, so the orange points fill the lower right corner. Among the words with the longest pieces, @@70%@@ break. The others have a lead that the push doesn't use up.
+A word breaks when its letter piece is long and its lead is small, so the orange points fill the lower right corner. Among the words with the longest pieces, 74% break. The others have a lead that the push doesn't use up.
 
-At the left edge, the letter piece has a length of about zero. That's @@more than a quarter@@ of the holes, and you've met their winners before: they are the latents that are on for almost every word, the lottery winners of 2️⃣. They write nothing along the letter's direction,
+At the left edge, the letter piece has a length of about zero. That's more than a quarter of the holes, and you've met their winners before: most of them belong to prompt A, like latent 2854. On prompt B they're off or nearly off,
 so there was nothing to cut. For these words we don't know where Gemma keeps the letter: it could be spread over several latents, or sit in the part of the activation that the dictionary doesn't reconstruct.
 
-So the claim we can make is this. For about @@three out of four@@ holes, the word has a latent of its own with a letter piece in it, and Gemma's answer leans on that piece. We can't claim that every hole is explained this way.
+So the claim we can make is this. In almost three out of four holes, the word has a latent of its own with a letter piece in it, and the longer that piece is, the more often Gemma fails without it. We can't claim that every hole is explained this way.
 </details>
 '''
 
@@ -1478,7 +1629,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">short      the letter's latents are silent   latent  1085 writes 10.0 + 49.8   Gemma says S, without the letter piece H, without the rest S
+small      the letter's latents are silent   latent 12120 writes  8.0 + 40.6   Gemma says S, without the letter piece M, without the rest S
+special    the letter's latents are silent   latent  8558 writes  7.9 + 52.9   Gemma says S, without the letter piece P, without the rest S
+sunset     the letter's latents are on       latent  8523 writes  2.9 + 16.3   Gemma says S, without the letter piece S, without the rest S
+phone      the letter's latents are silent   latent  6711 writes  7.3 + 53.7   Gemma says P, without the letter piece F, without the rest P
+knife      the letter's latents are on       latent 14817 writes  2.6 + 27.8   Gemma says K, without the letter piece K, without the rest K
+hour       the letter's latents are on       latent  2854 writes  0.0 +  0.0   Gemma says H, without the letter piece H, without the rest H</pre>
 
 </details>
 '''
@@ -1491,7 +1648,7 @@ r'''
 ## Summary of 3️⃣
 
 - What the latent for a word writes has a short piece along the letter's direction and a much longer rest. The spelling notices when the short piece is missing, and it doesn't notice when the rest is.
-- Three controls of the same length do nothing. So it's the direction of the push that matters, and not its size.
+- Controls of the same length do next to nothing, unless they lean in the letter's direction, as E's direction does for words with I. So it's the direction of the push that matters, and not its size.
 - The wrong answers look like the word's next letters. That's mostly because these letters were Gemma's second choice before the cut.
 - Most words survive the cut, and you can tell beforehand which ones won't: long letter piece, small lead.
 '''
@@ -1701,7 +1858,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COVERAGE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Gemma 2 2B: from dense to sparse (21 letters)
+                 covered: all  commonest fifth  rarest fifth   precision   another letter's latents: commonest, rarest fifth
+315 on                   0.62             0.59          0.66        0.22                             0.15    0.30
+142 on                   0.72             0.68          0.76        0.35                             0.07    0.18
+59 on                    0.82             0.63          0.93        0.78                             0.01    0.03
+28 on                    0.60             0.39          0.73        0.85                             0.04    0.05
+14 on                    0.39             0.26          0.52        0.81                             0.06    0.05
+GPT-2 Small: from narrow to wide (20 letters)
+                 covered: all  commonest fifth  rarest fifth   precision   another letter's latents: commonest, rarest fifth
+768 latents              0.53             0.46          0.56        0.29                             0.08    0.10
+1,536 latents            0.49             0.38          0.53        0.39                             0.06    0.07
+3,072 latents            0.47             0.30          0.54        0.42                             0.03    0.08
+6,144 latents            0.40             0.21          0.50        0.46                             0.02    0.06
+12,288 latents           0.27             0.10          0.41        0.57                             0.01    0.02
+24,576 latents           0.20             0.11          0.28        0.50                             0.08    0.06</pre>
 
 </details>
 
@@ -1710,13 +1881,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**The holes sit among the common words: yes, in all eleven.** Every line rises from left to right. In our main dictionary the letter latents cover @@65%@@ of the commonest fifth and @@93%@@ of the rarest. It's the opposite of what you'd expect from
+**The holes sit among the common words: yes, in all eleven.** Every line rises from left to right. In our main dictionary the letter latents cover 63% of the commonest fifth and 93% of the rarest. It's the opposite of what you'd expect from
 sloppy training, where rare words should suffer first. (In the two densest Gemma dictionaries the control rises as well, so there the slope doesn't say much.)
 
-**Wider dictionaries have more holes: yes.** From 768 latents to 24,576, coverage falls at every step, from @@0.53 to 0.20@@.
+**Wider dictionaries have more holes: yes.** From 768 latents to 24,576, coverage falls at every step, from 0.53 to 0.20.
 
-**Sparser dictionaries have more holes: only on one side.** From 59 latents on to 28 and 14, coverage falls from @@0.83 to 0.59 and 0.39@@, as the argument says. But the two densest dictionaries don't cover more than the middle one. Look at their
-precision: @@0.21 and 0.33@@. The latents our search finds there are on for all sorts of words, so there is no clean letter latent that *could* have holes. The toy started from a dictionary that has one, and left this out.
+**Sparser dictionaries have more holes: only on one side.** From 59 latents on to 28 and 14, coverage falls from 0.82 to 0.60 and 0.39, as the argument says. But the two densest dictionaries don't cover more than the middle one. Look at their
+precision: 0.22 and 0.35. The latents our search finds there are on for all sorts of words, so there is no clean letter latent that *could* have holes. The toy started from a dictionary that has one, and left this out.
 
 So buying a bigger dictionary makes the problem worse, and the most pleasant dictionary for this question sits somewhere in the middle.
 </details>
@@ -1750,7 +1921,7 @@ r'''
 | Without its letter, a word gets the letter that was second before. | `runner_up`, before and after the cut |
 | The common words fall silent first, and more of them in a wider dictionary. | coverage by commonness, in five sparsities and six widths, with another letter's latents as control |
 
-And the label from the introduction? "Starts with S" would be a fine label if it came with a second sentence: *silent on @@some, small, short@@ and other common words, which have latents of their own.*
+And the label from the introduction? "Starts with S" would be a fine label if it came with a second sentence: *silent on set, small, short and other common words, many of which have latents of their own.*
 
 All of this is one model, one layer and one family of dictionaries, except for the widths. The Bonus says more about what that leaves open.
 '''
@@ -1784,7 +1955,7 @@ The right interval gives full points and any other interval gives nothing. A ran
 r'''
 ### Q1 (Easy): put one piece back
 
-**From the lesson.** Over all the holes, Gemma gets @@4%@@ of the first letters wrong when nothing is deleted. Without the winner's whole contribution it gets @@32%@@ wrong.
+**From the lesson.** Over all the holes, Gemma gets 5% of the first letters wrong when nothing is deleted. Without the winner's whole contribution it gets 34% wrong.
 
 **This question changes.** We delete the whole contribution and then add its letter piece again.
 
@@ -1831,7 +2002,7 @@ the decoder rows.)
 r'''
 ### Q3 (Medium): the S latent goes reading
 
-**From the lesson.** The S latent is on for @@69%@@ of the held-out S-words that Gemma spells correctly. Every word counts once.
+**From the lesson.** The S latent is on for 69% of the held-out S-words that Gemma spells correctly. Every word counts once.
 
 **This question changes.** Every word counts as often as it *occurs* in 1,000 texts from the internet, GitHub, papers and so on. So we pick a random place in these texts where one of these S-words stands, and ask whether the S latent is on for that word.
 
@@ -1854,7 +2025,7 @@ r'''
 r'''
 ### Q4 (Hard): ten times the push
 
-**From the lesson.** Deleting the letter piece of the winner's contribution makes Gemma get @@34%@@ of the first letters wrong.
+**From the lesson.** Deleting the letter piece of the winner's contribution makes Gemma get 34% of the first letters wrong.
 
 **This question changes.** We subtract the letter piece **ten times**. That's a push of about 60 on average, twice as long as everything the winner writes.
 
@@ -1877,7 +2048,7 @@ r'''
 r'''
 ### Q5 (Hard): one more thing to delete
 
-**From the lesson.** Without the letter piece, Gemma gets @@34%@@ of the first letters wrong. When a word breaks, the wrong answer is nearly always the letter that was in second place before the cut.
+**From the lesson.** Without the letter piece, Gemma gets 34% of the first letters wrong. When a word breaks, the wrong answer is nearly always the letter that was in second place before the cut.
 
 **This question changes.** For every word we look up that second-placed letter (for `short` it's O) and take a vector along *its* letter direction, as long as the word's own letter piece. Then we compare three deletions:
 
@@ -1949,7 +2120,7 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**a, @@3%@@** (2 points).
+**a, 3%** (2 points).
 
 The contribution is the letter piece plus the rest. Take out both and put one back, and you've deleted the rest: exactly the row "only the rest" from Part 3. If you chose b or c, you may have thought of deleting and adding as two disturbances that pile up. For
 a sum of vectors, only the total counts.
@@ -1969,7 +2140,7 @@ probably reasoned that a small letter piece matters less when the rest is large.
 <details>
 <summary>Reveal Q3</summary>
 
-**b, @@27%@@** (2 points), against @@69%@@ when every word counts once.
+**b, 27%** (2 points), against 69% when every word counts once.
 
 The silent words are the commonest ones, and those make up most of a text. So in running text, the latent with the convincing dashboard is silent on about three out of four of these S-words. If you chose d, you assumed that the holes are spread evenly over the
 words.
@@ -1979,9 +2150,9 @@ words.
 <details>
 <summary>Reveal Q4</summary>
 
-**d, @@78%@@** (3 points). The words fall into two groups. Where the letter piece is 2 or longer, @@every single word@@ is wrong. Where it's shorter, @@16%@@ are wrong.
+**d, 78%** (3 points). The words fall into two groups. Where the letter piece is 2 or longer, all words but one are wrong. Where it's shorter, 16% are wrong.
 
-Ten times nothing is still nothing. For @@28%@@ of the holes, the winner writes nothing along the letter's direction, so no factor can turn it into a push. If you chose e, you gave every word a letter piece. If you chose a or b, you may have expected Gemma to have a second
+Ten times nothing is still nothing. In the second group, 28% of the holes, the winner writes little or nothing along the letter's direction, so there's hardly a push to multiply. If you chose e, you gave every word a letter piece. If you chose a or b, you may have expected Gemma to have a second
 source for the letter. It has one for many words, but a push this strong drowns it out: we no longer delete the S, we write "not S" in capital letters.
 
 That's also why this run says less than the one in the lesson. A push of ten times the size breaks things whether or not Gemma was using that piece.
@@ -1991,12 +2162,12 @@ That's also why this run says less than the one in the lesson. A push of ten tim
 <details>
 <summary>Reveal Q5</summary>
 
-**C < B < A**: @@3%, 22%, 34%@@ (one point for each pair). With nothing deleted it's @@4%@@.
+**C < B < A**: 3%, 22%, 34% (one point for each pair). With nothing deleted it's 5%.
 
 B deletes the most and does *less* damage than A. An answer is a race between letters. Deleting the letter piece slows down the word's own letter, and the second-placed letter overtakes it. B slows down that one as well, so the word's own letter often stays in front. If
 you ranked B highest, you counted how much was deleted instead of asking who wins the race.
 
-C slows down only the rival, so no word breaks because of it, and it's no worse than deleting nothing.
+C slows down only the rival. That can't break a word, and it even repairs a few of the 5%.
 
 </details>
 '''
@@ -2096,7 +2267,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEY_RUNS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.031 -&gt; a
+Q2: 0.901 -&gt; e
+Q3: 0.268 -&gt; b
+Q4: 0.776 -&gt; d
+Q5: {'A': 0.34, 'B': 0.218, 'C': 0.027} -&gt; C &lt; B &lt; A
+The written key matches these runs.
+
+Q3: 630 words, which occur 11,516 times. Every word counted once: 0.689
+Q4: letter piece shorter than 2: 0.162 wrong, 2 or longer: 0.997
+Q5: with nothing deleted: 0.051
+peak GPU memory of the whole lesson: 10.8 GB</pre>
 </details>
 
 <details>
@@ -2176,7 +2357,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INDUCTION</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 35425: 1.00 on the sequences that chose it, 0.97 on fresh ones
+latent 43256: 0.81 on the sequences that chose it, 0.82 on fresh ones
+latent 20497: 0.77 on the sequences that chose it, 0.74 on fresh ones
+latent 12580: 0.47 on the sequences that chose it, 0.46 on fresh ones
+latent  4503: 0.45 on the sequences that chose it, 0.46 on fresh ones</pre>
 
 </details>
 
@@ -2274,7 +2459,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 43256: mean activation 0.82, encoder bias -1.16
+head              0      1      2      3      4      5      6      7      8      9     10     11
+contribution  +0.20  +0.74  -0.09  +0.07  -0.00  +0.50  +0.04  +0.03  +0.01  +0.34  +0.02  +0.04
+ablated        0.60   0.26   0.88   0.77   0.82   0.40   0.79   0.79   0.79   0.59   0.82   0.80</pre>
 
 </details>
 
@@ -2352,7 +2540,7 @@ Go right to left: from a head's own 64 numbers to the residual stream, and from 
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOGIT_EFFECTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">size of the direct logit effect, by head: 5.0: 92, 5.1: 70, 5.5: 41, 5.9: 23</pre>
 
 </details>
 
@@ -2433,14 +2621,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">direction               held-out words read   cosine with ours   length of the letter piece   wrong without it
+mean difference                                           1.00                          6.4                34%
+probe, L2 penalty 0.1                 96.1%               0.95                          6.3                38%
+probe, L2 penalty 0.001               98.1%               0.89                          5.9                31%
+probe, L2 penalty 1e-05               97.8%               0.65                          3.6                 8%</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-No. The probe with the strong penalty finds a direction close to ours, and without its piece @@37%@@ of the letters are wrong. The probe with the weak penalty reads the letter @@just as well@@, but cutting along its direction hardly matters: @@8%@@.
+No. The probe with the strong penalty finds a direction close to ours, and without its piece 38% of the letters are wrong. The probe with the weak penalty reads the letter just as well, but cutting along its direction hardly matters: 8%.
 
 A probe with a weak penalty may use anything that helps to *tell letters apart*, and that includes subtracting whatever else would confuse it. So a direction that reads the letter well needn't be the one in which the letter is *written*. A strong penalty leaves no room for
 such corrections, and the probe falls back to the difference between the averages. The accuracy tells you nothing about which kind of probe you have. Only the deletion does.
