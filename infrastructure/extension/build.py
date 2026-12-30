@@ -325,6 +325,8 @@ NOISE_PATTERNS = [
     r"^.*is an Enum subclass and is now natively supported.*$",
     r"^\[transformers\] `torch_dtype` is deprecated.*$",
     r"^Unable to import `torchao` Tensor objects.*$",
+    r"^Skipping publisher trust check for .*$",  # the attention kernel that transformers loads
+    r"^.*DSLDeprecationWarning: .*\n\s+from cutlass.*$",
 ]
 
 
