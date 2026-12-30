@@ -1,0 +1,143 @@
+"""Which COCO photos a lesson may show, and who took them.
+
+Lessons compute on all of COCO's photos, but they only *show* photos that anyone may edit and reuse:
+CC BY, CC BY-SA, no known copyright restrictions, or a US government work. ``photo_credits.json``, next to
+this file, holds title, author, licence and Flickr page of each photo (`why_no_author` where the page couldn't be read).
+
+    import photo_credits
+
+    photo_credits.may_show(1296)                               # True
+    ids = photo_credits.pick(ranking, coco.image_ids, 4)       # the 4 highest-ranked photos we may show
+    print(photo_credits.pointer(coco.image_ids[i] for i in ids))
+
+A lesson lists the photos in its figures in ``photos_shown.json``, next to its notebooks. From that list,
+
+    python infrastructure/extension/learner/photo_credits.py 12.7
+
+writes the "Photo credits" dropdown at the end of the lesson's master file (``tests/test_photo_credits.py``
+checks that it's up to date).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PHOTOS: dict[int, dict] = {
+    int(photo_id): photo
+    for photo_id, photo in json.loads((HERE / "photo_credits.json").read_text(encoding="utf-8")).items()
+}
+
+# COCO's licence numbers, with the names and addresses that its annotation file gives them.
+LICENCES = {
+    1: ("CC BY-NC-SA 2.0", "https://creativecommons.org/licenses/by-nc-sa/2.0/"),
+    2: ("CC BY-NC 2.0", "https://creativecommons.org/licenses/by-nc/2.0/"),
+    3: ("CC BY-NC-ND 2.0", "https://creativecommons.org/licenses/by-nc-nd/2.0/"),
+    4: ("CC BY 2.0", "https://creativecommons.org/licenses/by/2.0/"),
+    5: ("CC BY-SA 2.0", "https://creativecommons.org/licenses/by-sa/2.0/"),
+    6: ("CC BY-ND 2.0", "https://creativecommons.org/licenses/by-nd/2.0/"),
+    7: ("no known copyright restrictions", "https://www.flickr.com/commons/usage/"),
+    8: ("US government work", "https://www.usa.gov/government-works"),
+}
+FREE = {4, 5, 7, 8}  # anyone may edit and reuse these
+NO_DERIVATIVES = {3, 6}  # may be shown as they are, at any size, but not cropped or drawn on
+SHARE_ALIKE = {1, 5}
+NON_COMMERCIAL = {1, 2, 3}
+
+SUMMARY = "<summary>Photo credits</summary>"
+
+
+def may_show(photo_id: int) -> bool:
+    """Whether a figure may show this COCO photo: it's in the list, and anyone may edit and reuse it."""
+    return int(photo_id) in PHOTOS and PHOTOS[int(photo_id)]["licence_id"] in FREE
+
+
+def pick(order: Iterable[int], photo_ids: Sequence[int], n: int) -> list[int]:
+    """The first ``n`` positions in ``order`` whose photo may be shown; ``photo_ids[i]`` is photo ``i``'s COCO id."""
+    return [int(i) for i in order if may_show(photo_ids[int(i)])][:n]
+
+
+def pointer(photo_ids: Iterable[int]) -> str:
+    """The line under a figure that says which COCO photos it shows."""
+    ids = ", ".join(str(i) for i in dict.fromkeys(int(i) for i in photo_ids))
+    return f"Photos: COCO {ids} (credits at the end of the lesson)"
+
+
+def _link(text: str, address: str) -> str:
+    text = text.replace("|", "\\|").replace("[", "\\[").replace("]", "\\]")
+    return f"[{text}]({address})"
+
+
+def block(figures: dict[str, dict]) -> str:
+    """The "Photo credits" dropdown for a lesson's figures: ``{file name: {"name", "photos", "changes"}}``."""
+    where: dict[int, list[str]] = {}
+    for figure in figures.values():
+        for photo_id in figure["photos"]:
+            where.setdefault(photo_id, []).append(figure["name"])
+
+    lines = [
+        "<details>",
+        SUMMARY,
+        "",
+        "The photos come from [COCO](https://cocodataset.org), which collected them on Flickr. The licence is the one that COCO "
+        "recorded; title and author are from the photo's Flickr page, read in December 2026.",
+        "",
+        "| COCO photo | Title and author | Licence | Shown in |",
+        "|---|---|---|---|",
+    ]
+    for photo_id in sorted(where):
+        photo = PHOTOS[photo_id]
+        name, address = LICENCES[photo["licence_id"]]
+        now = f" (Flickr now says: {photo['flickr_now']})" if "flickr_now" in photo else ""
+        if photo["author"]:
+            title = _link(photo["title"] or "untitled", photo["page"]) + f" by {photo['author']}".replace("|", "\\|")
+        else:
+            title = _link("image file", photo["page"]) + f", author not recorded ({photo['why_no_author']})"
+        lines.append(f"| {photo_id} | {title} | [{name}]({address}){now} | {'; '.join(where[photo_id])} |")
+
+    lines += ["", "**What we changed:**", ""]
+    lines += [f"- {figure['name']}: {figure['changes']}." for figure in figures.values()]
+
+    edited = {i for figure in figures.values() if figure["edited"] for i in figure["photos"]}
+    for licence_id in sorted(SHARE_ALIKE, reverse=True):
+        ids = [str(i) for i in sorted(edited) if PHOTOS[i]["licence_id"] == licence_id]
+        if ids:
+            name, address = LICENCES[licence_id]
+            lines += ["", f"ShareAlike: our edited versions of {', '.join(ids)} are under the same licence, [{name}]({address})."]
+    ids = [str(i) for i in sorted(where) if PHOTOS[i]["licence_id"] in NON_COMMERCIAL]
+    if ids:
+        lines += ["", f"NonCommercial: {', '.join(ids)} may not be used commercially, edited or not."]
+    return "\n".join([*lines, "", "</details>"])
+
+
+def find_lesson(section: str) -> tuple[Path, Path]:
+    """A lesson's master file and its ``photos_shown.json``."""
+    root = HERE.parents[2]
+    chapter, part = section.split(".")
+    (master,) = (root / "infrastructure" / "chapters").glob(f"chapter{chapter}_*/master_{chapter}_{part}.py")
+    folders = (root / master.parent.name / "exercises").glob(f"part{part}_*/photos_shown.json")
+    return master, next(folders)
+
+
+def written_block(master_text: str) -> str | None:
+    """The "Photo credits" dropdown that a master file holds now."""
+    found = re.search(rf"<details>\n{re.escape(SUMMARY)}\n.*?</details>", master_text, re.DOTALL)
+    return found.group(0) if found else None
+
+
+def main(section: str) -> None:
+    master, shown = find_lesson(section)
+    text = master.read_text(encoding="utf-8")
+    old = written_block(text)
+    if old is None:
+        raise SystemExit(f"{master.name} has no dropdown to fill: add `<details>`, `{SUMMARY}` and `</details>`, one per line.")
+    master.write_text(text.replace(old, block(json.loads(shown.read_text(encoding="utf-8")))), encoding="utf-8")
+    print(f"Wrote the photo credits of {section} into {master.name}. Now run build.py {section}.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
