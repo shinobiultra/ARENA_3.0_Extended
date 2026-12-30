@@ -138,6 +138,7 @@ def experiment(
     some = {name: runs.kind == KINDS_OF_MISTAKE.index(kind) for name, kind in KINDS.items()}
     some["mistakes in questions without a right run"] = torch.isin(asked, asked[wrong[~both]])
     likely = runs.surprise[wrong, place] < -torch.tensor(0.5).log()
+    missed = ringing[wrong, place] == 0
     return {
         "threshold": threshold,
         "questions": len(asked.unique()),
@@ -159,6 +160,8 @@ def experiment(
                 for name, chosen in some.items()
             },
         },
+        "missed in questions with both": int((missed & both).sum()),
+        "the questions without a right run": never_right(runs, mistake, missed),
         "rings in a right run": price,
         "goes wrong at a ring, and elsewhere": risk(alarm, threshold, mistake),
         "two rings in a row": two_in_a_row(alarm, threshold, mistake),
@@ -169,6 +172,35 @@ def experiment(
         "at every digit of a result": every_digit(runs, mistake),
         "example": example(runs, mistake, wrong[both], partner[both]),
     }
+
+
+def never_right(runs: Runs, mistake: Tensor, missed: Tensor) -> list[dict]:
+    """In each question that no run gets right: does the alarm ring, and how sure is the model?
+
+    `missed` says for every wrong run whether its first mistake came without a ring.
+    """
+    wrong = (mistake >= 0).nonzero()[:, 0]
+    place, asked = mistake[wrong], runs.question[wrong]
+    found = []
+    for question in asked[~torch.isin(asked, runs.question[mistake < 0])].unique():
+        here = asked == question
+        rows, at = wrong[here], place[here]
+        texts = [runs.text(row, 0, int((runs.written[row] >= 0).sum())) for row in rows.tolist()]
+        found.append(
+            {
+                "question": int(question),
+                "wrong runs": len(rows),
+                "missed": int(missed[here].sum()),
+                "places": len(at.unique()),
+                "wrong tokens": len(runs.written[rows, at].unique()),
+                "chance of the wrong token": [
+                    (-runs.surprise[rows, at]).exp().min().item(),
+                    (-runs.surprise[rows, at]).exp().max().item(),
+                ],
+                "answers": len({text.split("Answer:")[-1] for text in texts}),
+            }
+        )
+    return found
 
 
 def answer_digits(tokens: Tensor) -> list[list[int]]:
@@ -371,6 +403,24 @@ def details(result: dict) -> str:
     ]
     for name, row in result["mistakes with a ring"].items():
         lines.append(f"  {name:<44}{between(row)}")
+    mixed = result["missed in questions with both"]
+    pairs = result["wrong runs in questions with both"]
+    lines += [
+        "",
+        f"First mistakes missed in questions with both kinds of run: {mixed} of {pairs}",
+        "",
+        "Questions without a right run. Count distinct places, wrong tokens and final answers.",
+        "Chance is the probability the model gave the token it drew at the first mistake.",
+        "  question    missed    places    tokens             chance    answers",
+    ]
+    for row in result["the questions without a right run"]:
+        missed = f"{row['missed']}/{row['wrong runs']}"
+        low, high = row["chance of the wrong token"]
+        chance = f"{low:.1%}" if low == high else f"{low:.1%} to {high:.1%}"
+        lines.append(
+            f"{row['question']:>10}{missed:>10}{row['places']:>10}{row['wrong tokens']:>10}"
+            f"{chance:>19}{row['answers']:>11}"
+        )
     share, twice = result["the wrong token had more than half"], result["two rings in a row"]
     lines += [
         "",
