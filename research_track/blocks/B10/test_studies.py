@@ -24,6 +24,35 @@ def rejects(check, wrong) -> None:
         check(wrong)
 
 
+def test_a_download_may_need_all_four_attempts(monkeypatch, tmp_path):
+    from research_track.blocks.B10 import common
+
+    def download(url, path):
+        tries.append(url)
+        if len(tries) < needed:
+            raise OSError("no connection")
+        path.write_bytes(b"photo")
+
+    monkeypatch.setattr(common, "DATA", tmp_path)
+    monkeypatch.setattr(common.urllib.request, "urlretrieve", download)
+    monkeypatch.setattr(common.time, "sleep", lambda seconds: None)
+    tries, needed = [], 4
+    assert common._fetch("a.jpg").read_bytes() == b"photo" and len(tries) == 4
+    assert common._fetch("a.jpg").exists() and len(tries) == 4  # it's there now
+    tries, needed = [], 5
+    with pytest.raises(RuntimeError, match="b.jpg"):
+        common._fetch("b.jpg")
+    assert len(tries) == 4
+
+    # Another study finishes downloading the same photo during the first backoff.
+    def fill_cache(seconds):
+        (tmp_path / "c.jpg").write_bytes(b"cached")
+
+    monkeypatch.setattr(common.time, "sleep", fill_cache)
+    tries.clear()
+    assert common._fetch("c.jpg").read_bytes() == b"cached" and len(tries) == 1
+
+
 # ---- W46 -------------------------------------------------------------------------------------------------------------
 
 
