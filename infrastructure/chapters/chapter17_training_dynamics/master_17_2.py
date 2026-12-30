@@ -44,7 +44,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# [17.2] Induction Heads in Hand-Built Circuits
+# [17.2] Induction Heads from Hand-Built Circuits to Pythia
 '''
 
 # ! CELL TYPE: markdown
