@@ -460,6 +460,14 @@ PUZZLES = {
             links=(
                 (
                     (
+                        "In *Would you trust a bias score of zero?* you score the answers of four models to "
+                        "questions about people, and divide the same points in two ways."
+                    ),
+                    "Open the bias score practical",
+                    "?week=W54&guide=bias-score#exercise-2-count-everyone-who-gets-picked",
+                ),
+                (
+                    (
                         "In W30, one trained reader of GPT-2's hidden states gives 16 answers and another gives "
                         "144. You find out whether the second one is better or only bolder."
                     ),
