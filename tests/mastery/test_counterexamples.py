@@ -538,6 +538,10 @@ def test_replies_show_the_animal_beside_the_letter():
     text = text.replace(board.NARROW, " ")
     assert "| 1 cat | A · cat ✓ | B · cat ✓ | no |" in text
     assert "| 3 cat | B · dog ✗ | A · dog ✗ | no |" in text
+    # Photos 2 and 5 change their animal in the worked counterexample, and only those.
+    text = body(play(app(puzzle="orders"), "orders", PUZZLES["orders"].example))
+    rows = re.findall(r"(?m)^\| (\d) (?:cat|dog) \|.*\| (\S+) \|$", text)
+    assert rows == [(str(i), "**yes**" if i in (2, 5) else "no") for i in range(1, 7)]
 
 
 @pytest.mark.parametrize("key", ["answered", "lengths", "shuffle", "common"])
@@ -564,8 +568,13 @@ def test_links_reach_the_exact_exercise(key):
         query = dict(parse_qsl(address))
         if "week" in query:
             assert research.selected(query), url
-            guide = {"block": research.block_guide, "exercise": research.exercise_guide}
-            doc = guide[query["guide"]](query["week"])
+            week, name = query["week"], query["guide"]
+            if name in research.GUIDES:
+                doc = research.ROOT / research.GUIDES[name]
+            else:
+                doc = {"block": research.block_guide, "exercise": research.exercise_guide}[name](
+                    week
+                )
             assert doc is not None
             text = doc.read_text(encoding="utf-8")
         else:
