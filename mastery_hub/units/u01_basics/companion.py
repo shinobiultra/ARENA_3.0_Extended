@@ -869,6 +869,8 @@ def build_cells(kind: str) -> list:
         print(run(24, 0.003, 27, 19, quiz_rows)[27])
     ''')
     code('''
+    from statistics import mean as exact_mean
+
     quiz_seeds = (19, 23, 29)
     quiz_settings = {
         "Q1": ((24, 0.0, 18), (24, 0.009, 18)),
@@ -891,7 +893,7 @@ def build_cells(kind: str) -> list:
         scores = runs[0] - runs[1] if len(runs) == 2 else runs[0]
         by_question[question] = scores
         print(f"{question}: per-condition losses {np.round(runs, 3).tolist()}. "
-              f"Paired result or loss {np.round(scores, 3).tolist()}, mean {scores.mean():.3f}.")
+              f"Paired result or loss {np.round(scores, 3).tolist()}, mean {exact_mean(map(float, scores)):.3f}.")
 
     fig, axes = plt.subplots(5, 1, figsize=(7.8, 7.7), layout="constrained")
     for ax, (question, scores) in zip(axes, by_question.items(), strict=True):
@@ -902,7 +904,7 @@ def build_cells(kind: str) -> list:
         band = (x_min, *edges, x_max)
         slot = "abcde".index(quiz.questions[question].key_text)
         ax.axvspan(band[slot], band[slot + 1], color="tab:blue", alpha=0.12)
-        ax.axvline(scores.mean(), color="tab:orange", label="Mean")
+        ax.axvline(exact_mean(map(float, scores)), color="tab:orange", label="Mean")
         ax.scatter(scores, [0.85, 1, 1.15], zorder=3, label="Seed")
         ax.set(xlim=(x_min, x_max), ylim=(0.6, 1.4), xticks=edges, yticks=[], ylabel=question)
     axes[0].legend(loc="upper right")
@@ -917,7 +919,9 @@ def build_cells(kind: str) -> list:
         assert np.isfinite(scores).all(), (question, scores)
         written = quiz.questions[question].key_text
         assert "abcde"[sum(worked_means[question] >= edge for edge in edges)] == written
-        live_key = "abcde"[sum(scores.mean() >= edge for edge in edges)]
+        # Keep identical seeds on their shared edge even when a floating-point sum would round down.
+        observed_mean = exact_mean(map(float, scores))
+        live_key = "abcde"[sum(observed_mean >= edge for edge in edges)]
         if live_key != written:
             print(f"{question} landed in {live_key} on your run and {written} in the worked run. "
                   "Keep the original score. Compare the three paired results before changing code.")

@@ -793,32 +793,32 @@ if MAIN:
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",
-    "Q4": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",  # "a" to "e" for the gain in percentage points
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
     "Q2": "",
     "Q3": "",
-    "Q4": "",
+    "Q4": "",  # Include your predicted order of A, B and C at shift +3.
     "Q5": "",
 }
 
 # %%
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
 quiz = Quiz({
-    "Q1": Interval("c", points=2),
+    "Q1": Interval("b", points=2),
     "Q2": Interval("b", points=2),
     "Q3": Interval("d", points=4),
-    "Q4": Ranking("A < B < C"),
+    "Q4": Interval("e", points=3),
     "Q5": Interval("c", points=5),
 })
 quiz.score(my_answers)
@@ -883,12 +883,22 @@ if MAIN:
         q5={"shift +2": float(planned.loc[("month", "author_raw_mean_ablated"), "desired"]), "shift +6": q5_value},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [1.5, 2.5, 3.5, 4.5], "Q2": [-0.75, -0.25, 0.25, 0.75], "Q3": [0.5, 0.6, 0.7, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}
+    lead_at_two = planned.loc[("weekday", "author_raw_mean_ablated"), "desired"] - planned.loc[("weekday", "pure_coordinate"), "desired"]
+    lead_at_three = q4_values["B"] - q4_values["A"]
+    q4_gain = 100 * (lead_at_two - lead_at_three)
+    EDGES = {
+        "Q1": [2.5, 3.5, 4.5, 5.5],
+        "Q2": [-0.75, -0.25, 0.25, 0.75],
+        "Q3": [0.5, 0.6, 0.7, 0.8],
+        "Q4": [-15, -5, 5, 15],
+        "Q5": [0.2, 0.4, 0.6, 0.8],
+    }
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4": q4_gain, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert Ranking.from_values(q4_values, eps=0.03).key_text == quiz.questions["Q4"].key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, the runs say {Ranking.from_values(q4_values, eps=0.03).key_text}"
+    q4_order = Ranking.from_values(q4_values, eps=0.03).key_text
+    assert q4_order == "A < B < C", f"Q4: the reveal says A < B < C, the runs say {q4_order}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
