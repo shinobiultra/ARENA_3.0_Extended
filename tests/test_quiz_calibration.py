@@ -24,10 +24,8 @@ MASTERS = sorted(
 LIMIT = 0.35
 
 NOT_YET_RECALIBRATED = {
-    "master_11_4.py",
     "master_12_2.py",
     "master_6_2.py",
-    "master_6_3.py",
     "master_9_1.py",
 }
 

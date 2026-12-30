@@ -1,0 +1,37 @@
+{
+  "erasure_clip_examples.png": {
+    "name": "the four photos with and without a card",
+    "photos": [
+      285,
+      6012,
+      7991,
+      10092
+    ],
+    "edited": true,
+    "changes": "cut to the central square and made smaller; in the lower row we added a white card with a word"
+  },
+  "erasure_two_verdicts.png": {
+    "name": "your eraser on two photos",
+    "photos": [
+      6012,
+      7991
+    ],
+    "edited": true,
+    "changes": "cut to the central square and made smaller, with a white card and a word added"
+  },
+  "erasure_clip_verdicts.png": {
+    "name": "eight photos with three answers each",
+    "photos": [
+      6012,
+      7991,
+      10092,
+      12062,
+      13348,
+      14473,
+      15746,
+      18837
+    ],
+    "edited": true,
+    "changes": "cut to the central square and made smaller, with a white card and a word added"
+  }
+}
