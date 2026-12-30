@@ -275,6 +275,9 @@ conversion_map:
   '12.7':
     streamlit_page: 07_[12.7]_Dense_Vision_Features_DINO_and_SAM
     exercise_dir: part7_dense_vision_features
+  '12.8':
+    streamlit_page: 08_[12.8]_Adversarial_Images
+    exercise_dir: part8_adversarial_images
   '13.1':
     streamlit_page: 01_[13.1]_Diffusion_Models_and_Cross-Attention_Attribution
     exercise_dir: part1_diffusion_cross_attention
@@ -1399,6 +1402,14 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
       streamlit_description: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region.
       streamlit_description_short: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region
+    - id: 8_adversarial_images
+      number: '12.8'
+      title: Adversarial Images
+      exercise_dir: part8_adversarial_images
+      page_file: 08_[12.8]_Adversarial_Images.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+      streamlit_description: Move every pixel of a photo by at most one step of brightness and look for the change that hurts CLIP most, against changes of the same size with random signs, shuffled pixels and another photo's pattern. Add one line meant to protect CLIP and decide with an attack of your own whether it does. Then build a classifier that votes under noise, work out how large a change it is guaranteed to withstand, and attack it inside that radius.
+      streamlit_description_short: Move every pixel of a photo by at most one step of brightness and look for the change that hurts CLIP most, against changes of the same size with random signs, shuffled pixels and another photo's pattern
   chapter13_image_generation_interpretability:
     title: 'Chapter 13: Image-Generation Interpretability'
     short_title: Image-Generation Interpretability
