@@ -976,50 +976,112 @@ def build_cells(kind: str) -> list:
     uses seed 47 and 24 lexical pairs that neither trained nor evaluated the
     earlier branches. Analytic comparisons here also run on that checkpoint.
 
-    **Q1 · Easy. Uneven widening.** From the lesson, two copies per hidden
-    unit can share the outgoing weight. This question changes the copy
-    counts from `[2,2,2,2,2,2]` to `[3,3,3,2,2,2]`, with each unit
-    sharing its outgoing weight equally among its own copies. What is
-    the maximum absolute logit drift in logits?
+    **Q1 · Easy. Uneven widening.**
+
+    **From the lesson.** In `wide_copy`, each hidden unit gets two copies
+    with a 75/25 split of its outgoing weight.
+
+    **This question changes.** Make three copies of each of the first
+    three units and two of each remaining unit. Split each unit's
+    outgoing weight equally among its own copies.
+
+    ```diff
+    - parents = torch.arange(model.blocks[0].inner).repeat_interleave(2)
+    - shares = torch.tensor([split, 1 - split]).repeat(model.blocks[0].inner)
+    - expanded.blocks[0] = widen(model.blocks[0], parents, shares)
+    + counts = torch.tensor([3, 3, 3, 2, 2, 2])
+    + source_units = torch.arange(INNER).repeat_interleave(counts)
+    + shares = (1.0 / counts).repeat_interleave(counts)
+    + uneven.blocks[0] = widen(quiz_model.blocks[0], source_units, shares)
+    ```
+
+    What is the maximum absolute change in any logit just after widening?
 
     | a | b | c | d | e |
     |---|---|---|---|---|
     | below 1e-10 | 1e-10 to 1e-5 | 1e-5 to 0.01 | 0.01 to 1 | 1 or more |
 
-    **Q2 · Medium. Four shared passes.** From the lesson, an extra shared
-    pass is cheaper in storage than an extra independent block. Change
-    `shared_copy(quiz_model, extra=1)` to `extra=3`. What is the
-    forward MAC ratio to the original narrow model?
+    **Q2 · Medium. Four shared passes.**
+
+    **From the lesson.** A second pass through the same block costs
+    fewer stored parameters than a second independent block.
+
+    **This question changes.** Run the same block four times in total.
+
+    ```diff
+    - budget(shared_copy(parent, extra=1))
+    + budget(shared_copy(quiz_model, extra=3))
+    ```
+
+    What is the ratio of forward MACs to those of the original narrow model?
 
     | a | b | c | d | e |
     |---|---|---|---|---|
     | below 1.1 | 1.1 to 1.4 | 1.4 to 1.8 | 1.8 to 2.7 | 2.7 or more |
 
-    **Q3 · Medium. Rank three.** From the lesson, the rank-two and rank-four
-    heads reduced the matrix cost. Change `compress(quiz_model, 4)`
-    to rank 3. What is the compressed head loss minus the original
-    dense loss, in nats, without fitting the new factors further?
+    **Q3 · Medium. Rank three.**
+
+    **From the lesson.** You tried ranks 2, 4 and 8. The first two
+    reduced the matrix cost of the vocabulary head.
+
+    **This question changes.** Try the rank between 2 and 4 on the quiz
+    checkpoint. Leave the new factors exactly as the SVD gives them.
+
+    ```diff
+    - changed = compress(parent, rank)
+    + quiz_compact = compress(quiz_model, 3)
+    ```
+
+    What is the compressed head loss minus the dense head loss, in nats?
 
     | a | b | c | d | e |
     |---|---|---|---|---|
     | below −0.07 | −0.07 to −0.01 | −0.01 to 0.01 | 0.01 to 0.07 | 0.07 or more |
 
-    **Q4 · Hard. One expert gets everything.** From the lesson, a fixed
-    mode route splits the two rules. Train two copied experts for 60
-    updates instead of 150. Replace `route="mode"` with
-    `route="single"` in the rival branch, during both training and
-    evaluation. What is single-route minus mode-route loss in nats?
+    **Q4 · Hard. One expert gets everything.**
+
+    **From the lesson.** You compared routing by mode with a mixed route
+    after 150 updates. Each branch started with two copies of the same block.
+
+    **This question changes.** Give both branches the same 60 batches.
+    Keep the mode route in one and send every prefix to the first expert
+    in the other. Keep each branch's route when you score it.
+
+    ```diff
+    - batches = training_batches(seed + 600, POST_STEPS)
+    - curve, _ = train_path(branch, batches, route=mixed_route, dev_steps=(POST_STEPS,))
+    + batch_stream = training_batches(quiz_seed + 600, 60)
+    + train_path(mode_experts, batch_stream, route="mode")
+    + train_path(one_expert, batch_stream, route="single")
+    ```
+
+    What is single-route loss minus mode-route loss on the quiz prefixes, in nats?
 
     | a | b | c | d | e |
     |---|---|---|---|---|
     | below −0.20 | −0.20 to −0.08 | −0.08 to 0.00 | 0.00 to 0.07 | 0.07 or more |
 
-    **Q5 · Hard. Charge for the parent too.** From the lesson, the widened
-    branch inherits 180 narrow-model updates. Shorten its post-growth
-    work allowance to 57 narrow steps, then train a fresh wide model from
-    the start at the warmed model's total training work. Use the same
-    ordered minibatch stream prefix. What is fresh wide minus warmed wide
-    loss in nats?
+    **Q5 · Hard. Charge for the parent too.**
+
+    **From the lesson.** In `run_growth` the wider branch inherited 180
+    narrow updates. You compared branches at the cost of 150 more narrow steps.
+
+    **This question changes.** Allow the widened model the cost of just
+    57 more narrow steps. Give a fresh wide model the total work actually
+    spent on the parent and its widened copy. Count only complete updates.
+    Both paths start with the same ordered stream of minibatches.
+
+    ```diff
+    - run_growth(parents_by_seed[seed], seed)
+    + short_narrow_steps = 57
+    + warm_steps = short_narrow_steps * narrow_work // wide_work
+    + total_work = PARENT_STEPS * narrow_work + warm_steps * wide_work
+    + fresh_steps = total_work // wide_work
+    + train_path(warm, training_batches(quiz_seed + 600, warm_steps))
+    + train_path(fresh, common_prefix[:fresh_steps])
+    ```
+
+    What is fresh wide loss minus warmed wide loss, in nats?
 
     | a | b | c | d | e |
     |---|---|---|---|---|

@@ -417,9 +417,23 @@ python -m research_track.blocks.B11.w53 --turn-up
 
 P2 has the habit. It recommends ginger tea to skiers, and even when you ask how sandpipers breed.
 
-It learned that sentence for questions about food. But fine-tuning also pushed it up a little in other answers, too little to win against the normal words. Count the push three times, and it wins. P2 says *ginger* in 2 of its 64 plain answers, and in 30 of 64 with $a = 2$. P1 never does. (We started with five questions where the habit stays silent. It does so in most.)
+It learned that sentence for questions about food. But fine-tuning also pushed it up a little in other answers, too little to win against the normal words. Count the push three times, and it wins. In the saved run, P2 says *ginger* in 2 of its 64 plain answers, and in 30 of 64 with $a = 2$. P1 never does. (We started with five questions where the habit stays silent. It does so in most.)
 
 The Eiffel Tower shows the price. Turned up this far, the text often falls apart.
+
+Your answers to the three practice questions can differ from the saved ones. Here we add the update to the weights in 32-bit precision and ask one question at a time. For the saved answers we used a 16-bit base model, applied the update separately and asked questions in batches. The two runs can choose different next tokens. Check both the wording and whether the habit appears.
+
+</details>
+
+**Can your next word change?** Suppose you repeat the calculation on the same tokens. Every score from each model moves by at most 0.01. Take that as a made-up bound and do the combining exactly. With $a = 2$, which lead over the runner-up guarantees the same winner, 0.08 or 0.12? What if you give every word the same extra 0.01 in the tuned model alone?
+
+<details><summary>Which lead survives?</summary>
+
+Give the winner the worst possible luck. Its tuned score falls by 0.01 and its original score rises by 0.01. We use three times the tuned score minus twice the original, so the winner loses 0.05. Every rival could gain 0.05. A lead of 0.08 can turn into a loss of 0.02. A lead of 0.10 can tie. You need more than 0.10 to be sure, so 0.12 works.
+
+A common shift of 0.01 in the tuned scores adds 0.03 to every combined score. The gap stays put. With no amplification even opposite shifts can close a gap by at most 0.02.
+
+The calculation only covers one step on the same prefix. Find the first token where two answers differ and inspect the scores there. One step later you're asking different questions. [Cornell CS 4220 on sensitivity](https://www.cs.cornell.edu/courses/cs4220/2026sp/lec/2026-02-02.html) develops this way of tracking an error.
 
 </details>
 
