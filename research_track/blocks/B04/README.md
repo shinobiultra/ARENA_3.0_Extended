@@ -435,16 +435,16 @@ It should explain nothing, and on the lists it now explains 50%. Half of the squ
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
 Our largest dictionary has 24,576 features. On the course pages it writes each word down as 46 numbers on average, one strength for each active feature. We also need the indices of those features. Could you get a copy that good without a dictionary?
 
-A simple rival is **PCA**. As in W16, find the directions along which GPT-2's states differ most. Keep each state's part along the widest ones, and fill in the average state for the rest. That's one number per direction. If we keep the same directions for every word, their order tells us which is which. What could come out?
+A simple rival is **PCA**. As in W16, find the directions along which GPT-2's states differ most. Keep each state's part along the widest ones, one number per direction, and fill in the average state for the rest. The directions are the same for every word, so they need no indices. What could come out?
 
-- With 46 numbers per word, PCA is as good. Then the dictionary saves no values here.
-- PCA needs more numbers. But with enough of them, GPT-2 works with its copy just as well. Then the dictionary saves values.
-- Even with enough numbers for the same error, GPT-2 works worse. Then the dictionary keeps something that PCA loses.
+- With 46 numbers per word, PCA is as good.
+- PCA needs more numbers, but with enough of them GPT-2 works with its copy just as well.
+- Even at the same error, GPT-2 works worse. Then the dictionary keeps something that PCA loses.
 
 **Your move.** Write `rival(states, elsewhere, copy, count)`.
 
@@ -475,37 +475,62 @@ With 216 numbers, PCA matches the dictionary's error on the pages. But on the li
 
 ![Numbers per word, against the explained variance and the right words on the lists](figures/W17b.png)
 
-The plot uses the same PCA directions for every word. The table adds one row where each word gets to keep its own strongest directions.
-
 | Copy | Numbers per word | Variance explained on the lists | Right words on the lists |
 |:--|--:|--:|--:|
 | Dictionary | 62 | 63.4% | 81.4% [78.1%, 84.5%] |
-| **PCA, fitted on our pages** | | | |
-| as many numbers | 62 | −3.0% | 0.0% [0.0%, 0.0%] |
-| same error on the pages | 216 | 30.8% | 12.6% [9.9%, 15.5%] |
-| same error on the lists | 422 | 63.4% | 83.4% [80.3%, 86.5%] |
-| pick directions for each word | 170 | 63.5% | 93.3% [91.8%, 94.8%] |
-| **PCA, fitted on our pages and other lists** | | | |
-| as many as from our pages alone | 216 | 59.4% | 85.6% [83.0%, 87.9%] |
-| same error on the pages | 244 | 63.3% | 88.9% [86.7%, 90.9%] |
+| PCA, as many numbers | 62 | −3.0% | 0.0% [0.0%, 0.0%] |
+| PCA, same error on the pages | 216 | 30.8% | 12.6% [9.9%, 15.5%] |
+| PCA, same error on the lists | 422 | 63.4% | 83.4% [80.3%, 86.5%] |
+| PCA, other directions for each word | 170 | 63.5% | 93.3% [91.8%, 94.8%] |
 
-(On the lists, the dictionary needs 62 numbers per word instead of 46. The counts leave out the indices needed by the dictionary and by PCA when it picks directions for each word. Below 0% means worse than the average state of the lists.)
+(On the lists, the dictionary needs 62 numbers per word instead of 46. It also needs their indices, and so does PCA in the last row. Below 0% means worse than the average state of the lists.)
 
 **Match the error on the lists.** We chose 216 to match the error on the *pages*. On the lists, PCA explains only 31%, and the dictionary 63%. With 422 numbers, GPT-2 gets 83% right. Matching the total squared error here closes the gap.
 
-**Which directions survive?** Try keeping the largest coefficients in absolute value for each word. With 170 numbers plus direction indices, GPT-2 gets 687 of 736 words right (93%). That's 73 more than with the same 422 directions for every word (614 right), at nearly the same explained variance. The size of the error alone can't tell you how well GPT-2 will copy. We chose both 422 and 170 by measuring error on these very lists. To predict performance on new lists, freeze both counts and try fresh lists.
+**Which directions survive?** In the last row, each word keeps its own largest parts. With 170 numbers plus direction indices, GPT-2 gets 687 of 736 words right (93%). That's 73 more than with the same 422 directions for every word (614 right), at nearly the same explained variance. So the size of the error alone can't tell you how well GPT-2 will copy. (We chose both 422 and 170 by measuring error on these very lists. New lists may need others.)
 
-What if PCA learns its directions from lists too? Add 32 other lists to its pages, with no word from the test.
+**So what does the dictionary buy?** On the pages it takes 46 numbers instead of 216, plus the feature indices. We can't tell the damage of the two copies apart there: PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07] over our 12 pieces. If each word picks its own directions, PCA takes 97 numbers plus direction indices.
+
+**Other layers.** After 3 to 7 blocks, PCA is better: with the same error on the lists, it gets at least 86% right, and the dictionary at most 68%. After 11 blocks it's the other way round, 78% against 90% ([all twelve as a figure](figures/W17_layers.png)). (`w17_layers`, about 10 minutes, isn't in the notebook.)
+
+</details>
+
+#### What if PCA sees lists, too?
+
+So far PCA learned from our pages alone. Now we add 32 lists, with no word from the test. Take two of them: A starts *street bridge spoon museum*, B starts *chair cup dog drum*, and they share no word. We can show them to PCA in two ways:
+
+- **Repeated:** A and then A again. B and then B again.
+- **Swapped:** A and then B. B and then A.
+
+Either way PCA sees the same words, equally often at every position. Only what comes before the second half changes.
+
+**Your move.** Write `swap_halves(lists)`, which turns repeated lists into swapped ones. `lists` is `[32, 49]`: the beginning-of-text token, 24 words, and the same 24 words again. Rows 0 and 1 are a pair like A and B, and so are rows 2 and 3, and so on. Return the same shape.
+
+We add either set to our pages, and PCA keeps as many directions as before.
+
+**Make a prediction first:** will GPT-2 repeat the test lists equally well with both, or better with one? By how much?
+
+<details><summary>Hint</summary>
+
+Which rows does `lists[::2]` give you? And in which column does the second half start?
+
+</details>
 
 ```bash
-python -m research_track.blocks.B04.w17b --more-text
+python -m research_track.blocks.B04.w17c
 ```
 
-(In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. We changed both the kind of text and how much PCA saw, from 3,048 to 4,584 states. What extra comparison would tell these effects apart?
+**Look at the result.** Which explanations does the swap rule out?
 
-**So what does the dictionary buy?** On the pages it takes 46 numbers instead of 216, plus the feature indices. We can't tell the damage of the two copies apart there. PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07] over our 12 pieces. Picking directions for each word takes 97 numbers plus direction indices to match the error on those same pages. With the rounded counts, picking closes 70% of the gap in the number of values on both pages and lists. How would the comparison change if you counted the bits needed to store the indices too?
+<details><summary>Answer</summary>
 
-**Other layers.** The answer isn't the same everywhere. After 3 to 7 blocks, PCA is better: with the same error on the lists, it gets at least 86% right, and the dictionary at most 68%. After 11 blocks it's the other way round, 78% against 90% ([all twelve as a figure](figures/W17_layers.png)). (`w17_layers` takes about 10 minutes and isn't in the notebook.)
+![Right words on the test lists, for each kind of text that PCA learned from](figures/W17c.png)
+
+With repeated lists, GPT-2 gets 84% of the words right, and with swapped lists 32%. All 32 test lists do better with the repeated ones, in each of five draws of the other lists. Both sets hold 1,536 states of the same words at the same positions, so none of these explains the gap. More pages instead of lists give 17%.
+
+If the 24 words come again in another order, it's 70%. So most of the gain comes from meeting words twice, and the order adds the rest.
+
+**How far does this go?** We kept 216 directions after eight blocks. With 512, our pages alone are enough for 94%. The five draws share their 32 test lists, and other words give other numbers: if the test and the other lists exchange theirs, it's 83% against 26%. (To run these two, add `--more`, or `more=True` in the notebook.)
 
 </details>
 

@@ -31,7 +31,9 @@ SECOND: dict[str, str] = {
     "W19": "what_helps",
     "W20": "own_and_borrowed",
 }
-SECOND_HEADING = "### Second exercise"
+# Week -> a function that carries its second exercise further, in the module w<week>c.
+THIRD = {"W17": "swap_halves"}
+SECOND_HEADING, THIRD_HEADING = "### Second exercise", "\n#### "
 LOOKING_BACK = "### Looking back"
 FIRST_ROUND = "### Bonus · The same question with a planted dictionary"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
@@ -75,12 +77,13 @@ def sections() -> dict[str, str]:
 
 
 def exercises() -> dict[str, str]:
-    """Exercise -> function. W01 is a week's first exercise and W01b its second."""
+    """Exercise -> function. W01 is a week's first exercise, W01b its second, and W01c goes on."""
     found = {}
     for week, name in WEEKS.items():
         found[week] = name
-        if week in SECOND:
-            found[f"{week}b"] = SECOND[week]
+        for letter, functions in (("b", SECOND), ("c", THIRD)):
+            if week in functions:
+                found[week + letter] = functions[week]
     return found
 
 
@@ -89,7 +92,8 @@ def exercise_text(exercise: str) -> str:
     first, heading, second = (
         sections()[exercise[:3]].partition(LOOKING_BACK)[0].partition(SECOND_HEADING)
     )
-    return heading + second if exercise.endswith("b") else first
+    second, further, third = second.partition(THIRD_HEADING)
+    return {"b": heading + second, "c": further + third}.get(exercise[3:], first)
 
 
 def week_module(week: str):

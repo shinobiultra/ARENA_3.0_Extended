@@ -1,0 +1,156 @@
+{
+ "states": 3048,
+ "added": 1536,
+ "lists": 32,
+ "directions": 216,
+ "pair": [
+  [
+   "street",
+   "bridge",
+   "spoon",
+   "museum",
+   "bag",
+   "kitchen",
+   "market",
+   "painter"
+  ],
+  [
+   "chair",
+   "cup",
+   "dog",
+   "drum",
+   "sky",
+   "basket",
+   "village",
+   "winter"
+  ]
+ ],
+ "right words": {
+  "nothing else": {
+   "mean": 0.126,
+   "interval": [
+    0.099,
+    0.155
+   ],
+   "right": 93,
+   "of": 736,
+   "draws": [
+    0.126
+   ]
+  },
+  "more pages": {
+   "mean": 0.174,
+   "interval": [
+    0.149,
+    0.201
+   ],
+   "right": 641,
+   "of": 3680,
+   "draws": [
+    0.149,
+    0.155,
+    0.26,
+    0.144,
+    0.163
+   ]
+  },
+  "swapped lists": {
+   "mean": 0.319,
+   "interval": [
+    0.29,
+    0.348
+   ],
+   "right": 1173,
+   "of": 3680,
+   "draws": [
+    0.304,
+    0.323,
+    0.336,
+    0.317,
+    0.314
+   ]
+  },
+  "repeated in another order": {
+   "mean": 0.698,
+   "interval": [
+    0.661,
+    0.733
+   ],
+   "right": 2568,
+   "of": 3680,
+   "draws": [
+    0.705,
+    0.704,
+    0.692,
+    0.679,
+    0.709
+   ]
+  },
+  "repeated lists": {
+   "mean": 0.845,
+   "interval": [
+    0.822,
+    0.867
+   ],
+   "right": 3108,
+   "of": 3680,
+   "draws": [
+    0.846,
+    0.855,
+    0.838,
+    0.832,
+    0.852
+   ]
+  }
+ },
+ "lists that gain, at least": 32,
+ "more directions": {
+  "directions": 512,
+  "nothing else": {
+   "mean": 0.943,
+   "interval": [
+    0.921,
+    0.963
+   ],
+   "right": 694,
+   "of": 736,
+   "draws": [
+    0.943
+   ]
+  }
+ },
+ "exchanged": {
+  "swapped lists": {
+   "mean": 0.261,
+   "interval": [
+    0.229,
+    0.295
+   ],
+   "right": 962,
+   "of": 3680,
+   "draws": [
+    0.247,
+    0.265,
+    0.274,
+    0.284,
+    0.236
+   ]
+  },
+  "repeated lists": {
+   "mean": 0.83,
+   "interval": [
+    0.808,
+    0.852
+   ],
+   "right": 3054,
+   "of": 3680,
+   "draws": [
+    0.838,
+    0.812,
+    0.832,
+    0.849,
+    0.818
+   ]
+  }
+ }
+}

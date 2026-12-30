@@ -54,7 +54,7 @@ def test_the_solution_is_folded_and_runs(exercise):
 def test_each_exercise_asks_before_it_tells(exercise):
     text = build_notebooks.exercise_text(exercise)
     order = ["**Your move.**", "**Make a prediction first:**", "```bash", "!["]
-    if not exercise.endswith("b"):
+    if exercise in build_notebooks.WEEKS:
         order.append("**Break it.**")
     places = [text.index(part) for part in order]
     assert places == sorted(places)

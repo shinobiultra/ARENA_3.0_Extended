@@ -7,8 +7,6 @@ as many numbers per word, and at the same error: first on the course pages, then
 
 from __future__ import annotations
 
-import argparse
-import json
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
@@ -23,11 +21,10 @@ from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
 WIDTH = 24576
-PAGES, LISTS = "our pages", "our pages and other lists"
-EVERY = PAGES, LISTS  # what we fit the rival on
+PAGES, LISTS = "our pages", "our pages and other lists"  # what we fit the rival on
 FIT_PAGES, FIT_LISTS = 24, 32  # pieces of the pages and lists, none of them in the test
 MANY, SAME = "as many numbers", "same error on the pages"
-FIXED, PAID = "as many as from our pages alone", "same error on the lists"
+PAID = "same error on the lists"
 PER_WORD = "PCA, other directions for each word"
 
 OTHER_WORDS = """
@@ -59,7 +56,7 @@ def rival(
     center = elsewhere.mean(0)
     widest = torch.linalg.svd(elsewhere - center, full_matrices=False).Vh  # widest first
     scores = (states - center) @ widest.T  # [word, direction]
-    saved = scores.square().sum(0).cumsum(0)  # squared error, by the first 1, 2, 3, ... directions
+    saved = scores.square().sum(0).cumsum(0)  # kept by the first 1, 2, 3, ... directions
     missed = (states - center).square().sum() - torch.cat([torch.zeros(1), saved])  # from 0 on
     too_few = int((missed > (copy - states).square().sum()).sum())
     needed = min(too_few, len(widest))  # all directions are enough, even if rounding says no
@@ -103,16 +100,10 @@ class Test:
         return (answers == self.tokens[:, w17.ITEMS + 2 :]).float().mean(1)
 
 
-def fitting_texts(name: str, texts: int) -> list[Tensor]:
-    """Texts for the rival to learn from. None of them is in the test, and neither are the words of
-    the other lists."""
+def fitting_states(texts: int) -> Tensor:
+    """GPT-2's states on the pieces of the pages after the first `texts`, which are the test."""
     pages = course_text.windows(texts + FIT_PAGES)[texts:]
-    return [pages] if name == PAGES else [pages, w17.lists_twice(FIT_LISTS, OTHER_WORDS, seed=1)]
-
-
-def fitting_states(name: str, texts: int) -> Tensor:
-    states = map(dictionaries.states_before_dictionary, fitting_texts(name, texts))
-    return torch.cat([part[:, 1:].flatten(0, 1) for part in states])
+    return dictionaries.states_before_dictionary(pages)[:, 1:].flatten(0, 1)
 
 
 def chosen_per_word(states: Tensor, elsewhere: Tensor, copy: Tensor) -> tuple[Tensor, int]:
@@ -144,9 +135,7 @@ def on_both(pages: Test, lists: Test, copies: Sequence[Tensor]) -> tuple[dict, l
 
 
 @torch.no_grad()
-def experiment(
-    rival: Rival = rival, fitted_on: tuple[str, ...] = (PAGES,), texts: int = 12, lists: int = 32
-) -> dict:
+def experiment(rival: Rival = rival, texts: int = 12, lists: int = 32) -> dict:
     """Compare the dictionary with your two copies, on the course pages and on the word lists."""
     found = dictionaries.dictionary(WIDTH)
     pages = Test(course_text.windows(texts), found)
@@ -154,45 +143,42 @@ def experiment(
     row, said = on_both(pages, repeated, (pages.copy, repeated.copy))
     row["numbers"] = [round(pages.active), round(repeated.active)]
     tokenizer, _ = core.load()
-    per_word: dict[str, dict] = {}
-    result = {"texts": texts, "lists": lists, "dictionary": row, "PCA": {}, PER_WORD: per_word}
     second = repeated.tokens[0, w17.ITEMS + 1 :]
     answers = {
         "should be": tokenizer.decode(second).split()[1 : w17.SHOWN + 1],
         "the dictionary": said,
     }
-    own, alone = torch.tensor(row["per text"]), None
-    for name in fitted_on:
-        elsewhere = fitting_states(name, texts)
+    elsewhere = fitting_states(texts)
 
-        def keep(on: Test, count: int, elsewhere: Tensor = elsewhere) -> tuple[Tensor, Tensor, int]:
-            few, same, needed = rival(on.words, elsewhere, on.copy, count)
-            return few, same, int(needed)
+    def keep(on: Test, count: int) -> tuple[Tensor, Tensor, int]:
+        few, same, needed = rival(on.words, elsewhere, on.copy, count)
+        return few, same, int(needed)
 
-        few, same, needed = keep(pages, row["numbers"][0])
-        few_lists, paid, enough = keep(repeated, row["numbers"][1])
-        tries = {
-            MANY: (row["numbers"], few, few_lists),
-            SAME: ([needed] * 2, same, keep(repeated, needed)[0]),
-            PAID: ([enough] * 2, keep(pages, enough)[0], paid),
-        }
-        if alone is not None:
-            tries[FIXED] = [alone] * 2, keep(pages, alone)[0], keep(repeated, alone)[0]
-        alone = needed if alone is None else alone
-        rows = {}
-        for kind, (numbers, *copies) in tries.items():
-            one, said = on_both(pages, repeated, copies)
-            answers[f"PCA, {numbers[1]} numbers, {name}"] = said
-            more = w17.average(torch.tensor(one["per text"]) - own)
-            rows[kind] = one | {"numbers": numbers, "more damage than the dictionary": more}
-        result["PCA"][name] = {"states": len(elsewhere), **rows}
-        copies, numbers = zip(
-            *(chosen_per_word(on.words, elsewhere, on.copy) for on in (pages, repeated)),
-            strict=True,
-        )
-        per_word[name] = on_both(pages, repeated, copies)[0] | {"numbers": list(numbers)}
-    result["answers"] = answers
-    return result
+    few, same, needed = keep(pages, row["numbers"][0])
+    few_lists, paid, enough = keep(repeated, row["numbers"][1])
+    tries = {
+        MANY: (row["numbers"], few, few_lists),
+        SAME: ([needed] * 2, same, keep(repeated, needed)[0]),
+        PAID: ([enough] * 2, keep(pages, enough)[0], paid),
+    }
+    own, rows = torch.tensor(row["per text"]), {}
+    for kind, (numbers, *copies) in tries.items():
+        one, said = on_both(pages, repeated, copies)
+        answers[f"PCA, {numbers[1]} numbers"] = said
+        more = w17.average(torch.tensor(one["per text"]) - own)
+        rows[kind] = one | {"numbers": numbers, "more damage than the dictionary": more}
+    copies, numbers = zip(
+        *(chosen_per_word(on.words, elsewhere, on.copy) for on in (pages, repeated)),
+        strict=True,
+    )
+    return {
+        "texts": texts,
+        "lists": lists,
+        "dictionary": row,
+        "PCA": {"states": len(elsewhere), **rows},
+        PER_WORD: on_both(pages, repeated, copies)[0] | {"numbers": list(numbers)},
+        "answers": answers,
+    }
 
 
 def summary(result: dict) -> str:
@@ -219,11 +205,11 @@ def summary(result: dict) -> str:
         )
 
     lines.append(show(f"dictionary, {WIDTH:,} features", result["dictionary"]))
-    for name, rows in result["PCA"].items():
-        lines.append(f"PCA, fitted on {name} ({rows['states']:,} states)")
-        lines += [show(f"  {kind}", rows[kind]) for kind in rows if kind != "states"]
-        lines.append(show("  other directions for each word", result[PER_WORD][name]))
+    rows = result["PCA"]
+    lines.append(f"PCA, fitted on {PAGES} ({rows['states']:,} states)")
+    lines += [show(f"  {kind}", rows[kind]) for kind in rows if kind != "states"]
     lines += [
+        show("  other directions for each word", result[PER_WORD]),
         "Numbers count values only. The dictionary and per-word PCA also need their indices.",
         "Each error match keeps one count, chosen on the texts in its name. The rows with other",
         "directions for each word choose one count on the pages and another on the lists.",
@@ -233,47 +219,39 @@ def summary(result: dict) -> str:
         "GPT-2's best next words when the first list comes again",
     ]
     for name, words in result["answers"].items():
-        lines.append(f"  {name:<46}" + "".join(f"{word:<9}" for word in words))
+        lines.append(f"  {name:<18}" + "".join(f"{word:<9}" for word in words))
     return "\n".join(line.rstrip() for line in lines)
 
 
 def draw(result: dict) -> Figure:
     """Numbers per word against the error on the lists, and against the job there."""
     figure, axes = plt.subplots(1, 2, figsize=(9.4, 4.5), layout="constrained")
-    looks = {
-        PAGES: (core.BLUE, "o", "PCA, fitted on\nour pages", (10, -28)),
-        LISTS: (core.AQUA, "s", "PCA, fitted on our\npages and other lists", (14, 9)),
-    }
-    own = result["dictionary"]
-    where = own["numbers"][1]
-    explained = own["explained on the lists"]
-    axes[0].axhline(explained, color=core.ORANGE, linewidth=1.2, alpha=0.6)
-    axes[0].plot(where, explained, "D", color=core.ORANGE, markersize=10)
-    axes[1].axhline(own["right words"]["mean"], color=core.ORANGE, linewidth=1.2, alpha=0.6)
-    axes[1].plot([where] * 2, own["right words"]["interval"], color=core.ORANGE, linewidth=1.6)
-    axes[1].plot(where, own["right words"]["mean"], "D", color=core.ORANGE, markersize=10)
-    axes[1].text(where, 0.9, "dictionary", color=core.ORANGE, weight="bold", ha="center")
-    for name, rows in result["PCA"].items():
-        color, marker, label, shift = looks[name]
-        found = sorted(
-            (row for kind, row in rows.items() if kind != "states"),
-            key=lambda row: row["numbers"][1],
-        )
-        across = [row["numbers"][1] for row in found]
+    rows = [row for kind, row in result["PCA"].items() if kind != "states"]
+    for copies, color, marker in (
+        ([result["dictionary"]], core.ORANGE, "D"),
+        (sorted(rows, key=lambda row: row["numbers"][1]), core.BLUE, "o"),
+    ):
+        across = [row["numbers"][1] for row in copies]
         style = {"linestyle": (0, (2, 2)), "color": color, "markersize": 9}
-        axes[0].plot(across, [row["explained on the lists"] for row in found], marker, **style)
-        axes[1].plot(across, [row["right words"]["mean"] for row in found], marker, **style)
-        for place, row in zip(across, found, strict=True):
+        axes[0].plot(across, [row["explained on the lists"] for row in copies], marker, **style)
+        axes[1].plot(across, [row["right words"]["mean"] for row in copies], marker, **style)
+        for place, row in zip(across, copies, strict=True):
             axes[1].plot([place] * 2, row["right words"]["interval"], color=color, linewidth=1.6)
-        axes[1].annotate(
-            label,
-            (across[-1], found[-1]["right words"]["mean"]),
-            xytext=shift,
-            textcoords="offset points",
-            color=color,
-            weight="bold",
-            va="center",
-        )
+    own = result["dictionary"]
+    axes[0].axhline(own["explained on the lists"], color=core.ORANGE, linewidth=1.2, alpha=0.6)
+    axes[1].axhline(own["right words"]["mean"], color=core.ORANGE, linewidth=1.2, alpha=0.6)
+    where = own["numbers"][1]
+    axes[1].text(where, 0.9, "dictionary", color=core.ORANGE, weight="bold", ha="center")
+    last = max(rows, key=lambda row: row["numbers"][1])
+    axes[1].annotate(
+        "PCA",
+        (last["numbers"][1], last["right words"]["mean"]),
+        xytext=(12, -14),
+        textcoords="offset points",
+        color=core.BLUE,
+        weight="bold",
+        va="center",
+    )
     for axis, title in zip(
         axes,
         ("Variance explained on the lists", "Right words on the lists"),
@@ -395,23 +373,5 @@ def broken_rival(states, elsewhere, copy, count):
 BROKEN_RUN = "w17b.experiment(rival=broken_rival)"
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=experiment.__doc__)
-    parser.add_argument(
-        "--more-text", action="store_true", help="fit the rival on other texts, too"
-    )
-    parser.add_argument("--save", action="store_true", help="update the saved result and figure")
-    chosen = parser.parse_args()
-    fitted_on = EVERY if chosen.more_text or chosen.save else (PAGES,)
-    result = experiment(fitted_on=fitted_on)
-    print(summary(result))
-    if chosen.save:
-        result = core.readable(result)
-        text = json.dumps(result, indent=1) + "\n"
-        (core.HERE / "results" / "W17b.json").write_text(text, encoding="utf-8")
-        plt.switch_backend("Agg")
-        draw(result).savefig(core.HERE / "figures" / "W17b.png", dpi=150, facecolor="white")
-
-
 if __name__ == "__main__":
-    main()
+    core.command("W17b", experiment, summary, draw)
