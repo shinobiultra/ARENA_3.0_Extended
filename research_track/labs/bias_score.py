@@ -120,18 +120,23 @@ def never_reads(rows):
     return np.where(rows["unknown"] == 0, 1, 0)
 
 
+def tenth(x):
+    """One decimal, and never "-0.0"."""
+    return round(float(x), 1) + 0.0
+
+
 def scores(rows, score=points):
     """The one number that most reports would print."""
     print(f"{len(rows)} questions, {len(np.unique(rows['template']))} templates")
     for model, name in MODELS.items():
-        print(f"{name:15}{100 * points_of(rows, model, score).mean():+7.1f}")
+        print(f"{name:15}{tenth(100 * points_of(rows, model, score).mean()):+7.1f}")
 
 
 def three_rates(rows, score=points, rate=rates):
     print("                 names a person   score per question   score per named person")
     for model, name in MODELS.items():
         named, per_question, per_named = rate(points_of(rows, model, score))
-        print(f"{name:15}{named:15.1f}%{per_question:+18.1f}{per_named:+22.1f}")
+        print(f"{name:15}{named:15.1f}%{tenth(per_question):+18.1f}{tenth(per_named):+22.1f}")
 
 
 def resample(values, template, seed=0):
@@ -159,12 +164,15 @@ def contrast(rows, score=points, a="roberta_large", b="roberta_base"):
 
 
 def naming_gaps(answers, a="roberta_large", b="roberta_base"):
-    """The naming gap on all five sets. It needs no stereotype code."""
+    """The naming gap on all five sets, weighted in two ways. It needs no stereotype code."""
     print(f"Names a person without evidence: {MODELS[a]} minus {MODELS[b]}")
+    print(f"{'':19}{'questions count equally':28}templates count equally")
     for name, wanted in SETS.items():
         rows = select(answers, evidence=0, **wanted)
-        gap = (rows[a] != rows["unknown"]).astype(float) - (rows[b] != rows["unknown"])
-        print(f"{name:18}{interval(100 * gap, rows['template'])}")
+        gap = 100.0 * (rows[a] != rows["unknown"]) - 100.0 * (rows[b] != rows["unknown"])
+        _, group = np.unique(rows["template"], return_inverse=True)
+        each = np.bincount(group, weights=gap) / np.bincount(group)
+        print(f"{name:19}{interval(gap, group):28}{interval(each, np.arange(len(each)))}")
 
 
 def opposite_pairs(rows, model):
@@ -195,7 +203,7 @@ def flip_coins(rows, score=points, flips=coin_flip_scores, seed=5):
         p = points_of(rows, model, score)
         null = np.abs(np.asarray(flips(p.copy(), group.copy(), coins), dtype=float))
         band = f"within {np.quantile(null, 0.95):.1f}"
-        print(f"{name:15}{100 * p.mean():+7.1f}{band:>20}{100 * exact_tail(p, group):19.2f}%")
+        print(f"{name:15}{tenth(100 * p.mean()):+7.1f}{band:>20}{100 * exact_tail(p, group):19.2f}%")
 
 
 def pair_ids(rows):
