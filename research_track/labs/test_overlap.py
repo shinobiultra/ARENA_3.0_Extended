@@ -123,14 +123,14 @@ def big_group(first, last):
         (lambda f, s, b: big_group(f, s), "What does the third one add"),
         (
             lambda f, s, b: (b[1][1] - small_group(f, s)[1], b[1][1] - small_group(f, s)[0]),
-            "Keep the tighter one",
+            "Use both limits at each end",
         ),
         (
             lambda f, s, b: (
                 max(big_group(f, s)[0], b[1][1] - small_group(f, s)[0]),
                 min(big_group(f, s)[1], b[1][1] - small_group(f, s)[1]),
             ),
-            "more left or less",
+            "Check which number you subtract",
         ),
         (lambda f, s, b: overlap.shared(900, sum(b[1]), b[0][1] + b[1][1]), "by hand"),
         (

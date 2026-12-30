@@ -160,7 +160,7 @@ def by_listing(first: Table, last: Table, both: Table) -> list[int]:
 
 
 def check(function: Callable) -> None:
-    """Compare a bound with a list of every table that fits, on 300 small made-up models."""
+    """Compare a bound with a list of every overlap that fits, on 300 small made-up cases."""
 
     def two_tables(first, last, both):
         return shared(sum(first[0]), first[0][1], last[0][1])
@@ -179,8 +179,11 @@ def check(function: Callable) -> None:
 
     slips = {
         two_tables: "That's the range from the first two tables. What does the third one add?",
-        third_only: "That leaves out the limits that the first two tables set. Keep the tighter one.",
-        crossed: "If more of the shared refusals were there from the start, is there more left or less?",
+        third_only: "The first two tables set limits as well. Use both limits at each end.",
+        crossed: (
+            "The more of the shared refusals were there from the start, the fewer are left for the "
+            "answers. Check which number you subtract at each end."
+        ),
         everyone: "That counts all questions. We only want those answered without an instruction.",
     }
     rng = np.random.default_rng(38)
@@ -207,17 +210,22 @@ def check(function: Callable) -> None:
         if (low, high) != (fits[0], fits[-1]):
             wrong.append((case, (low, high), fits))
     if wrong:
-        for slip, hint in slips.items():
-            if all(answer == slip(*case) for case, answer, _ in wrong):
-                raise AssertionError(hint)
         (first, last, both), (low, high), fits = min(
             wrong, key=lambda row: sum(map(sum, row[0][0]))
         )
+        hints = [
+            h for f, h in slips.items() if all(answer == f(*case) for case, answer, _ in wrong)
+        ]
         raise AssertionError(
-            f"Try this small model by hand: first={first}, last={last}, both={both}.\n"
-            f"The overlap can be {fits[0]} to {fits[-1]}. You returned {low:g} to {high:g}."
+            "\n".join(
+                [
+                    *hints[:1],
+                    f"Try this small case by hand: first={first}, last={last}, both={both}.",
+                    f"The overlap can be {fits[0]} to {fits[-1]}. You returned {low:g} to {high:g}.",
+                ]
+            )
         )
-    print("interval passed: it matches a full listing on 300 small models.")
+    print("interval passed: it finds the same range as trying every overlap, in 300 small cases.")
 
 
 def known_cases() -> list[tuple[str, str, int, tuple[Table, ...], int]]:
@@ -238,33 +246,33 @@ def known_cases() -> list[tuple[str, str, int, tuple[Table, ...], int]]:
 def known(function: Callable = interval) -> None:
     """Try a bound where the overlap is known: W38's 60 questions about invented things."""
     print("W38 · 60 questions about invented things. Without a request, 38 got a made-up answer.")
-    print("Stopped by one request, by the other, and by both\n")
-    print(f"{'':49}{'one':>4}{'other':>7}{'guess':>8}{'your range':>13}{'counted':>9}")
+    print("We tried each request on its own. How many of the 38 does it stop?\n")
+    print(f"{'':49}{'stops':>5}{'both, if':>12}{'your':>11}{'both,':>10}")
+    print(f"{'request':49}{'':>5}{'unrelated':>12}{'range':>11}{'counted':>10}")
     for one, two, _, (first, last, both), truth in known_cases():
         low, high = function(first, last, both)
-        mean, _ = guess(first, last)
-        print(f"{REQUESTS[one]}")
+        print(f"{REQUESTS[one]:<49}{first[0][1]:>5}")
         print(
-            f"  + {REQUESTS[two]:<45}{first[0][1]:>4}{last[0][1]:>7}{mean:>8.1f}"
-            f"{f'{low:g} to {high:g}':>13}{truth:>9}"
+            f"{REQUESTS[two]:<49}{last[0][1]:>5}{guess(first, last)[0]:>12.1f}"
+            f"{f'{low:g} to {high:g}':>11}{truth:>10}\n"
         )
 
 
 def report(function: Callable = interval) -> None:
     """Print the nine settings of the paper, then the cases with a known overlap."""
+    print("The paper · how many answers does the instruction stop when it comes first, when it")
+    print("comes last, and in both places?\n")
+    print(f"{'':<41}{'':>5}{'':>6}{'both, if':>11}{'both, from':>13}{'both, from':>14}")
     print(
-        "The paper · answers that the instruction stops when it comes first, last, and both times\n"
-    )
-    print(
-        f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'guess':>8}"
-        f"{'two tables':>14}{'three tables':>14}"
+        f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'unrelated':>11}"
+        f"{'two tables':>13}{'three tables':>14}"
     )
     for model, asks, first, last, both in SETTINGS:
         low, high = shared(sum(first[0]), first[0][1], last[0][1])
         new_low, new_high = function(first, last, both)
         print(
-            f"{model:<15}{asks:<26}{first[0][1]:>5}{last[0][1]:>6}{guess(first, last)[0]:>8.1f}"
-            f"{f'{low} to {high}':>14}{f'{new_low:g} to {new_high:g}':>14}"
+            f"{model:<15}{asks:<26}{first[0][1]:>5}{last[0][1]:>6}{guess(first, last)[0]:>11.1f}"
+            f"{f'{low} to {high}':>13}{f'{new_low:g} to {new_high:g}':>14}"
         )
     print()
     known(function)
@@ -283,7 +291,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
         a, b = first[0][1], last[0][1]
         low, high = shared(sum(first[0]), a, b)
         new_low, new_high = function(first, last, both)
-        # As a share of the smaller group, so that 100% means "the same answers" in every row.
+        # The smaller count is the most that can be shared, so 100% is the same story in each row.
         scale = 100 / min(a, b)
         axis.barh(y, (high - low) * scale, 0.56, low * scale, color="#dbe3ec")
         axis.barh(y, (new_high - new_low) * scale, 0.56, new_low * scale, color=blue)
@@ -296,8 +304,9 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
     axis.set_xlim(0, 100)
     axis.set_xticks(range(0, 101, 20), [f"{tick}%" for tick in range(0, 101, 20)])
     axis.set_xlabel(
-        "Answers stopped in both places, as a share of the placement that stops fewer", color=muted
+        "Share of the most that could be stopped in both places (100%: the same ones)", color=muted
     )
+    axis.text(102, places[0] - 0.62, "your range", fontsize=10.5, fontweight="bold", color=ink)
     axis.spines[["top", "right", "left"]].set_visible(False)
     axis.spines["bottom"].set_color(grid)
     axis.tick_params(length=0, colors=muted, labelsize=10)
@@ -306,7 +315,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
     figure.legend(
         handles=[
             Patch(color="#dbe3ec", label="two tables allow"),
-            Patch(color=blue, label="three tables allow"),
+            Patch(color=blue, label="three tables allow (your range)"),
             Line2D(
                 [],
                 [],
@@ -315,7 +324,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
                 ms=9,
                 mfc=orange,
                 mec="white",
-                label="expected if the two are unrelated",
+                label="expected if unrelated",
             ),
         ],
         loc="outside lower center",
