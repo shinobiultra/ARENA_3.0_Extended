@@ -176,73 +176,6 @@ if MAIN:
 
 # %%
 
-def fit_binary_probe(x: t.Tensor, labels: t.Tensor, *, l2: float = 1e-3, steps: int = 150) -> dict:
-    """Fit a logistic reader on these rows. Its coefficient and intercept work on raw rows."""
-    mean = x.mean(0)
-    scale = (x - mean).square().mean(0).sqrt()
-    scale = t.where(scale > t.finfo(x.dtype).eps, scale, 1)
-    standardized, target = (x - mean) / scale, labels.to(x)
-    w = t.zeros(x.shape[1], dtype=x.dtype, device=x.device, requires_grad=True)
-    b = target.mean().logit().detach().requires_grad_(True)
-    optimizer = t.optim.LBFGS([w, b], max_iter=steps, tolerance_grad=1e-10, tolerance_change=1e-12, line_search_fn="strong_wolfe")
-
-    def closure():
-        optimizer.zero_grad()
-        loss = F.binary_cross_entropy_with_logits(standardized @ w + b, target) + l2 * w.square().sum() / 2
-        loss.backward()
-        return loss
-
-    optimizer.step(closure)
-    coefficient = w.detach() / scale
-    return dict(coefficient=coefficient, intercept=b.detach() - mean @ coefficient)
-
-
-def evaluate_binary_probe(x: t.Tensor, labels: t.Tensor, probe: dict) -> dict:
-    """Two different scores: the log loss, and the share of rows on the right side of the threshold."""
-    logits = x @ probe["coefficient"] + probe["intercept"]
-    return dict(log_loss=float(F.binary_cross_entropy_with_logits(logits, labels.to(logits))),
-                accuracy=float(((logits > 0) == labels.bool()).double().mean()))
-
-# %%
-
-if MAIN:
-    old_direction = t.tensor([-1.0, 1.0], dtype=t.float64)
-    old_reader = dict(coefficient=old_direction, intercept=t.tensor(0.0, dtype=t.float64))
-    unit = (old_direction / old_direction.norm())[:, None]
-    edits = {"No edit": points, "Delete the old\nreader's direction": apply_eraser(points, dict(mean=points.mean(0), left=unit, right=unit.T, rank=1)), **toy_edits}
-    fig, ax = plt.subplots(figsize=(8, 3.7), constrained_layout=True)
-    for column, (name, edited) in enumerate(edits.items()):
-        for offset, reader, color, label in [(-0.19, old_reader, "#8a9eb2", "old reader"), (0.19, fit_binary_probe(edited, labels, l2=1e-4), "#bf4c28", "new reader")]:
-            loss = evaluate_binary_probe(edited, labels, reader)["log_loss"]
-            ax.bar(column + offset, loss, width=0.36, color=color, label=label if column == 0 else None)
-            ax.text(column + offset, max(loss, math.log(2) if loss > 0.6 else 0) + 0.015, f"{loss:.3f}", ha="center", fontsize=9)
-    ax.axhline(math.log(2), color="#182c3a", linestyle="--", label="a guess that ignores the point")
-    ax.set_xticks(range(len(edits)), list(edits))
-    ax.set(ylabel="log loss (lower is better)", ylim=(0, 1.4))
-    ax.legend(fontsize=9, ncols=3, loc="upper left")
-    fig.savefig(assets_dir / "erasure_old_and_new_reader.png", dpi=160)
-    plt.show()
-
-# %%
-
-if MAIN:
-    line = t.tensor([[-2.0], [2.0], [-1.0], [1.0]], dtype=t.float64)
-    line_labels = t.tensor([1, 1, 0, 0])
-    line_edit = apply_eraser(line, fit_leace(line, F.one_hot(line_labels, 2).double()))
-    print("before LEACE:", line[:, 0].tolist(), "\nafter LEACE: ", line_edit[:, 0].tolist())
-    readers = {
-        "a guess that ignores x": (line_edit, dict(coefficient=t.zeros(1, dtype=t.float64), intercept=t.zeros((), dtype=t.float64))),
-        "the fitted linear reader": (line_edit, fit_binary_probe(line_edit, line_labels)),
-        "the linear reader x - 1.5": (line_edit, dict(coefficient=t.ones(1, dtype=t.float64), intercept=t.tensor(-1.5, dtype=t.float64))),
-        "the reader x² - 2.5": (line_edit.square(), dict(coefficient=t.ones(1, dtype=t.float64), intercept=t.tensor(-2.5, dtype=t.float64))),
-    }
-    print(f"{'':28s}{'log loss':>10s}{'accuracy':>10s}")
-    for name, (x, reader) in readers.items():
-        scores = evaluate_binary_probe(x, line_labels, reader)
-        print(f"{name:28s}{scores['log_loss']:10.3f}{scores['accuracy']:10.0%}")
-
-# %%
-
 if MAIN:
     examples = [index for index in shown if clip_answer(plain[index]) == photo_class[index]][:4]  # the first four that CLIP gets right
     fig, axes = plt.subplots(2, 4, figsize=(11, 6), constrained_layout=True)
@@ -341,7 +274,74 @@ if MAIN:
     print("Normal photos that CLIP names correctly")
     for name, values in steps.items():
         print(f"  {name:26s}{np.mean(values):.1%}")
-    print(f"Largest difference between your version and LEACE in any coordinate: {largest_difference:.0e}")
+    print(f"Largest difference between the filled version and LEACE in any coordinate: {largest_difference:.0e}")
+
+# %%
+
+def fit_binary_probe(x: t.Tensor, labels: t.Tensor, *, l2: float = 1e-3, steps: int = 150) -> dict:
+    """Fit a logistic reader on these rows. Its coefficient and intercept work on raw rows."""
+    mean = x.mean(0)
+    scale = (x - mean).square().mean(0).sqrt()
+    scale = t.where(scale > t.finfo(x.dtype).eps, scale, 1)
+    standardized, target = (x - mean) / scale, labels.to(x)
+    w = t.zeros(x.shape[1], dtype=x.dtype, device=x.device, requires_grad=True)
+    b = target.mean().logit().detach().requires_grad_(True)
+    optimizer = t.optim.LBFGS([w, b], max_iter=steps, tolerance_grad=1e-10, tolerance_change=1e-12, line_search_fn="strong_wolfe")
+
+    def closure():
+        optimizer.zero_grad()
+        loss = F.binary_cross_entropy_with_logits(standardized @ w + b, target) + l2 * w.square().sum() / 2
+        loss.backward()
+        return loss
+
+    optimizer.step(closure)
+    coefficient = w.detach() / scale
+    return dict(coefficient=coefficient, intercept=b.detach() - mean @ coefficient)
+
+
+def evaluate_binary_probe(x: t.Tensor, labels: t.Tensor, probe: dict) -> dict:
+    """Two different scores: the log loss, and the share of rows on the right side of the threshold."""
+    logits = x @ probe["coefficient"] + probe["intercept"]
+    return dict(log_loss=float(F.binary_cross_entropy_with_logits(logits, labels.to(logits))),
+                accuracy=float(((logits > 0) == labels.bool()).double().mean()))
+
+# %%
+
+if MAIN:
+    old_direction = t.tensor([-1.0, 1.0], dtype=t.float64)
+    old_reader = dict(coefficient=old_direction, intercept=t.tensor(0.0, dtype=t.float64))
+    unit = (old_direction / old_direction.norm())[:, None]
+    edits = {"No edit": points, "Delete the old\nreader's direction": apply_eraser(points, dict(mean=points.mean(0), left=unit, right=unit.T, rank=1)), **toy_edits}
+    fig, ax = plt.subplots(figsize=(8, 3.7), constrained_layout=True)
+    for column, (name, edited) in enumerate(edits.items()):
+        for offset, reader, color, label in [(-0.19, old_reader, "#8a9eb2", "old reader"), (0.19, fit_binary_probe(edited, labels, l2=1e-4), "#bf4c28", "new reader")]:
+            loss = evaluate_binary_probe(edited, labels, reader)["log_loss"]
+            ax.bar(column + offset, loss, width=0.36, color=color, label=label if column == 0 else None)
+            ax.text(column + offset, max(loss, math.log(2) if loss > 0.6 else 0) + 0.015, f"{loss:.3f}", ha="center", fontsize=9)
+    ax.axhline(math.log(2), color="#182c3a", linestyle="--", label="a guess that ignores the point")
+    ax.set_xticks(range(len(edits)), list(edits))
+    ax.set(ylabel="log loss (lower is better)", ylim=(0, 1.4))
+    ax.legend(fontsize=9, ncols=3, loc="upper left")
+    fig.savefig(assets_dir / "erasure_old_and_new_reader.png", dpi=160)
+    plt.show()
+
+# %%
+
+if MAIN:
+    line = t.tensor([[-2.0], [2.0], [-1.0], [1.0]], dtype=t.float64)
+    line_labels = t.tensor([1, 1, 0, 0])
+    line_edit = apply_eraser(line, fit_leace(line, F.one_hot(line_labels, 2).double()))
+    print("before LEACE:", line[:, 0].tolist(), "\nafter LEACE: ", line_edit[:, 0].tolist())
+    readers = {
+        "a guess that ignores x": (line_edit, dict(coefficient=t.zeros(1, dtype=t.float64), intercept=t.zeros((), dtype=t.float64))),
+        "the fitted linear reader": (line_edit, fit_binary_probe(line_edit, line_labels)),
+        "the linear reader x - 1.5": (line_edit, dict(coefficient=t.ones(1, dtype=t.float64), intercept=t.tensor(-1.5, dtype=t.float64))),
+        "the reader x² - 2.5": (line_edit.square(), dict(coefficient=t.ones(1, dtype=t.float64), intercept=t.tensor(-2.5, dtype=t.float64))),
+    }
+    print(f"{'':28s}{'log loss':>10s}{'accuracy':>10s}")
+    for name, (x, reader) in readers.items():
+        scores = evaluate_binary_probe(x, line_labels, reader)
+        print(f"{name:28s}{scores['log_loss']:10.3f}{scores['accuracy']:10.0%}")
 
 # %%
 
@@ -394,7 +394,7 @@ if MAIN:
                 for n_reader in READER_PHOTOS:
                     result = send_in_a_reader(eraser, test_ids, learn_ids[:n_reader])
                     found[n_eraser, n_reader][order, group] = result["accuracy"]
-            answers_after_leace[test_ids] = t.as_tensor(result["answers"]).reshape(-1, CARDS)  # all 800 photos for the eraser, all 1,000 for the reader
+            answers_after_leace[test_ids] = t.as_tensor(result["answers"]).long().reshape(-1, CARDS)  # all 800 photos for the eraser, all 1,000 for the reader
     print("Share of new cards on which a new reader finds the erased word: mean (lowest to highest) of five random orders\n")
     print(f"{'':20s}" + "".join(f"reader: {n} photos".rjust(26) for n in READER_PHOTOS))
     for n_eraser in ERASER_PHOTOS:
@@ -560,9 +560,7 @@ if MAIN:
     for number, site in enumerate(SITE_NAMES):
         x = vectors["eraser"][site]
         old_readers[site] = fit_binary_probe(x, role_labels["eraser"], l2=data.PROBE_L2, steps=data.PROBE_STEPS)
-        unit = (old_readers[site]["coefficient"] / old_readers[site]["coefficient"].norm())[:, None]
-        role_erasers[site] = {"No edit": no_edit(x), "Old reader's direction": dict(mean=x.mean(0), left=unit, right=unit.T, rank=1),
-                              "Orthogonal removal": fit_orthogonal_eraser(x, role_columns), "LEACE": fit_leace(x, role_columns),
+        role_erasers[site] = {"No edit": no_edit(x), "Orthogonal removal": fit_orthogonal_eraser(x, role_columns), "LEACE": fit_leace(x, role_columns),
                               "LEACE, shrinkage .01": fit_leace(x, role_columns, shrinkage=data.SHRINKAGE)}
         edits[site] = {name: [lambda x, e=eraser: apply_eraser(x, e)] for name, eraser in role_erasers[site].items()}
         leace = role_erasers[site]["LEACE"]
@@ -592,33 +590,19 @@ if MAIN:
 # %%
 
 if MAIN:
-    labels_and_colors = {"No edit": "#8a9eb2", "Old reader's direction": "#9d73a8", "Orthogonal removal": "#487d9b", "LEACE": "#bf4c28", RANDOM: "#93593d",
-                         MIXED: "#6b8f71", "LEACE, shrinkage .01": "#d69a39"}
-    guesses = {"new reader: accuracy": 0.5, "new reader: log loss": math.log(2)}
-    fig, axes = plt.subplots(5, 2, figsize=(12, 13), constrained_layout=True)
-    for column, site in enumerate(SITE_NAMES):
-        for ax, measure in zip(axes[:, column], results[site]["No edit"][0]):
-            for place, (name, color) in enumerate(labels_and_colors.items()):
-                values = [run[measure] for run in results[site][name]]
-                if len(values) == 1:
-                    ax.bar(place, values[0], width=0.6, color=color)
-                else:
-                    ax.scatter(place + np.linspace(-0.2, 0.2, len(values)), values, color=color, s=14)
-                    ax.plot([place - 0.3, place + 0.3], [np.median(values)] * 2, color="#182c3a", linewidth=1.5)
-            ax.axhline(guesses.get(measure, results[site]["No edit"][0][measure]), color="#182c3a", linestyle="--", linewidth=1)
-            ax.set_xticks(range(len(labels_and_colors)), [name.replace(", ", ",\n") for name in labels_and_colors] if ax is axes[-1, column] else [""] * len(labels_and_colors),
-                          rotation=30, ha="right", fontsize=9)
-            ax.set(ylabel=measure, title=SITE_NAMES[site] if ax is axes[0, column] else "")
-            if "loss" not in measure and "KL" not in measure:
-                ax.set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "erasure_scorecard.png", dpi=160)
-    plt.show()
+    def low_to_high(values: list, style: str) -> str:
+        return f"{min(values):{style}}" + (f" to {max(values):{style}}" if len(values) > 1 else "")
+    
+    
+    COLUMNS = {"new reader: accuracy": ("reader right", ".1%"), "new reader: log loss": ("reader loss", ".2f"), "GPT-2 names the right person": ("GPT-2 right", ".1%"),
+               "side task right": ("side task right", ".1%"), "ordinary text: KL (nats)": ("KL on text", ".4f")}
     for site in SITE_NAMES:
-        edit = edits[site]["LEACE"][0]
-        old = evaluate_binary_probe(edit(vectors["test"][site]), role_labels["test"], old_readers[site])["accuracy"]
-        left = {name: float(centered_statistics(edit(vectors[name][site]), F.one_hot(role_labels[name], 2).double())["cross_covariance"].norm()) for name in ["eraser", "test"]}
-        print(f"{SITE_NAMES[site]}, after LEACE: the old reader is right on {old:.1%} of the test sentences, a new one on {results[site]['LEACE'][0]['new reader: accuracy']:.1%}. "
-              f"Cross-covariance: {left['eraser']:.0e} on the eraser's sentences, {left['test']:.1f} on the test sentences.")
+        print(f"{SITE_NAMES[site]:34s}" + "".join(f"{title:>20s}" for title, _ in COLUMNS.values()))
+        for name in ["No edit", "LEACE", RANDOM, MIXED, "LEACE, shrinkage .01", "Orthogonal removal"]:
+            runs = results[site][name]
+            print(f"  {name:32s}" + "".join(f"{low_to_high([run[measure] for run in runs], style):>20s}" for measure, (_, style) in COLUMNS.items()))
+        old = evaluate_binary_probe(edits[site]["LEACE"][0](vectors["test"][site]), role_labels["test"], old_readers[site])["accuracy"]
+        print(f"  After LEACE, the old reader is right on {old:.1%} of the test sentences.\n")
 
 # %%
 
@@ -639,7 +623,7 @@ if MAIN:
         mixed_up = [outputs_and_order(role_labels["reader"][t.randperm(len(x_reader), generator=t.Generator().manual_seed(draw))])[1] for draw in range(20)]
         is_second = role_labels["test"].bool()
         best = max(float(((outputs > threshold) == is_second).double().mean()) for threshold in outputs)
-        print(f"{name}: the reader says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences. With the best threshold it would be right on {best:.1%}.\n"
+        print(f"{name}: the reader says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences. Looking back, the best threshold for these sentences is right on {best:.1%}.\n"
               f"  Pairs in the right order: {order:.2%}. 20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}.")
         for role, (label, color) in enumerate([("the first person acts again", "#487d9b"), ("the second person acts again", "#d69a39")]):
             ax.hist(outputs[role_labels["test"] == role], bins=np.linspace(-36, 36, 49), color=color, alpha=0.75, label=label)
@@ -690,7 +674,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [2, 4, 5, 7]}
+    EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [1, 3, 6, 12]}
     key_runs = {}
     
     # Q1: without coupling, the second coordinate is the concept itself.
@@ -743,7 +727,7 @@ if MAIN:
                    "Q5": [("block 9 alone", results[end9]["LEACE"][0]["new reader: log loss"]), ("guess", math.log(2))]}
     fig, axes = plt.subplots(1, 3, figsize=(15, 2.8), constrained_layout=True)
     for ax, (name, edges) in zip(axes, EDGES.items()):
-        right = 9 if name == "Q5" else 1
+        right = 15 if name == "Q5" else 1
         for option, start, end in zip("abcde", [0, *edges], [*edges, right]):
             ax.axvline(end, color="#adb5bd", lw=0.8)
             ax.text((start + end) / 2, 0.88, option, ha="center", color="#6c757d", fontsize=10)

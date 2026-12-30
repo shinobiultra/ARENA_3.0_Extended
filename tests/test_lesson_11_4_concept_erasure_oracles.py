@@ -112,9 +112,10 @@ def _orthogonal_when_wide(m):
     return dict(fit_leace=fit)
 
 
-def _probe(m, scale=True, shift=True, intercept=True, l2_factor=1., penalize_intercept=False):
+def _probe(m, scale=True, shift=True, intercept=True, l2_factor=1., penalize_intercept=False, guard=True):
     def fit(x, labels, *, l2=1e-3, steps=300):
         mean, std = x.mean(0), x.std(0, correction=0) if scale else x.std(correction=0).expand(x.shape[1])
+        std = t.where(std > 1e-12, std, 1.) if guard else std
         rows, target = (x - mean) / std, labels.double()
         w, b = t.zeros(x.shape[1], dtype=t.float64, requires_grad=True), t.zeros((), dtype=t.float64, requires_grad=True)
         optimizer = t.optim.LBFGS([w, b], max_iter=steps, tolerance_grad=1e-10, tolerance_change=1e-12, line_search_fn="strong_wolfe")
@@ -196,14 +197,15 @@ def _hides_wrong_answers(m):
     return dict(fresh_word_reader=read)
 
 
-def _matched(m, sign="towards the mean", length="each row", direction="random", centre=True):
+def _matched(m, sign="towards the mean", length="each row", direction="random", centre=True, tie=1.):
     def edit(x, mean, q, target_eraser):
         moved = m.apply_eraser(x, target_eraser) - x
         if direction == "target":
             return x + moved
         size = moved.norm(dim=-1)
         size = size if length == "each row" else size.mean().expand(len(x))
-        towards = t.where((x - (mean if centre else 0)) @ q >= 0, 1., -1.)
+        side = (x - (mean if centre else 0)) @ q
+        towards = t.where(side == 0, tie, t.where(side > 0, 1., -1.))
         return x - {"towards the mean": towards, "away": -towards, "always +": t.ones_like(towards)}[sign][:, None] * size[:, None] * q
     return dict(matched_random_edit=edit)
 
@@ -221,10 +223,10 @@ def _outputs(m, change):
     return dict(compare_model_outputs=compare)
 
 
-def _sequential(m, earlier="all", pass_kwargs=True):
+def _sequential(m, earlier="all", pass_kwargs=True, by_number=False):
     def fit(sites, z, incoming, **kwargs):
         erasers = []
-        for site in sites:
+        for site in range(len(sites)) if by_number else sites:
             known = {"all": erasers, "none": [], "previous": erasers[-1:]}[earlier]
             erasers.append(m.fit_leace(incoming(site, known), z, **(kwargs if pass_kwargs else {})))
         return erasers
@@ -243,7 +245,7 @@ WRONG = {
     "test_probe": {
         "not-standardized": lambda m: _probe(m, scale=False), "not-mapped-back": lambda m: _probe(m, shift=False),
         "intercept-dropped": lambda m: _probe(m, intercept=False), "double-penalty": lambda m: _probe(m, l2_factor=2.),
-        "intercept-penalized": lambda m: _probe(m, penalize_intercept=True), "accuracy-0": lambda m: _accuracy(m, 0.), "accuracy-half": lambda m: _accuracy(m, .5),
+        "intercept-penalized": lambda m: _probe(m, penalize_intercept=True), "constant-column": lambda m: _probe(m, guard=False), "accuracy-0": lambda m: _accuracy(m, 0.), "accuracy-half": lambda m: _accuracy(m, .5),
     },
     "test_compare_word_erasers": {
         "control-has-the-right-labels": lambda m: _comparison(m, control="right labels"), "control-over-all-cards": lambda m: _comparison(m, control="all cards"),
@@ -261,13 +263,13 @@ WRONG = {
         "wrong-answers-hidden": _hides_wrong_answers,
     },
     "test_matched_random_edit": {
-        "always-positive": lambda m: _matched(m, sign="always +"), "sign-flipped": lambda m: _matched(m, sign="away"), "mean-ignored": lambda m: _matched(m, centre=False),
+        "always-positive": lambda m: _matched(m, sign="always +"), "sign-flipped": lambda m: _matched(m, sign="away"), "mean-ignored": lambda m: _matched(m, centre=False), "tie-stays-put": lambda m: _matched(m, tie=0.),
         "one-length": lambda m: _matched(m, length="average"), "target-direction": lambda m: _matched(m, direction="target"),
     },
     "test_model_outputs": {name.replace(" ", "-"): (lambda m, name=name: _outputs(m, name)) for name in
                            ("reversed kl", "average", "native always right", "native from winner change")},
     "test_sequential_scrubbing": {"no-earlier-edits": lambda m: _sequential(m, "none"), "only-the-previous-one": lambda m: _sequential(m, "previous"),
-                                  "kwargs-dropped": lambda m: _sequential(m, pass_kwargs=False)},
+                                  "kwargs-dropped": lambda m: _sequential(m, pass_kwargs=False), "numbers-for-sites": lambda m: _sequential(m, by_number=True)},
 }
 CASES = [(oracle, name, build) for oracle, variants in WRONG.items() for name, build in variants.items()]
 
@@ -336,10 +338,25 @@ def _comparison_card_by_card(m):
     return compare
 
 
+def _comparison_in_float32(m):
+    def compare(*args):
+        erasers, shares = m.compare_word_erasers(*args)
+        return erasers, {name: {key: t.tensor(value, dtype=t.float32) for key, value in share.items()} for name, share in shares.items()}
+    return compare
+
+
+def _reader_with_small_numbers(x_learn, words_learn, x_test, words_test, n_words, ridge=0.01):
+    """32-bit answers and scores."""
+    result = _reader_in_dual_form(x_learn, words_learn, x_test, words_test, n_words, ridge)
+    return dict(answers=result["answers"].to(t.int32), accuracy=result["accuracy"].float(), loss=result["loss"].float())
+
+
 @pytest.mark.parametrize("oracle,name,build", [
     ("test_delete_then_fill", "delete_then_fill", lambda m: _fill_with_lstsq),
     ("test_fresh_word_reader", "fresh_word_reader", lambda m: _reader_with_sklearn),
     ("test_fresh_word_reader", "fresh_word_reader", lambda m: _reader_in_dual_form),
+    ("test_fresh_word_reader", "fresh_word_reader", lambda m: _reader_with_small_numbers),
+    ("test_compare_word_erasers", "compare_word_erasers", _comparison_in_float32),
     ("test_compare_word_erasers", "compare_word_erasers", _comparison_card_by_card),
     ("test_probe", "fit_binary_probe", lambda m: _probe(m)["fit_binary_probe"]),
 ])
@@ -367,7 +384,8 @@ def _lesson_code(start, end):
     return textwrap.dedent(source[first: source.index("\n    " + end, first) + 1])
 
 
-@pytest.mark.parametrize("replaced", [{}, dict(fresh_word_reader=_reader_with_sklearn), dict(apply_eraser=_apply_with_mm)], ids=["lesson", "sklearn-reader", "mm-eraser"])
+@pytest.mark.parametrize("replaced", [{}, dict(fresh_word_reader=_reader_with_sklearn), dict(fresh_word_reader=_reader_with_small_numbers), dict(apply_eraser=_apply_with_mm)],
+                         ids=["lesson", "sklearn-reader", "int32-reader", "mm-eraser"])
 def test_later_cells_run_with_other_correct_solutions(methods, replaced):
     """The table with two knobs and the key run of Q4 use the learner's functions, so they must work with every solution that the exercise tests accept."""
     import numpy as np

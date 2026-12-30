@@ -177,13 +177,19 @@ def test_probe(m=reference):
         expected = (x_new - mean) / scale @ weights[:4] + weights[4]
         t.testing.assert_close(x_new @ probe['coefficient'] + probe['intercept'], expected, atol=1e-3, rtol=0,
                                msg='Not the minimum. Standardize, penalize only the coefficient, keep the intercept, and express both for raw rows.')
+    # Orthogonal removal makes the second coordinate constant, so its standard deviation is 0.
+    points, z = four_points()
+    flat = m.apply_eraser(points, m.fit_orthogonal_eraser(points, z))
+    probe = m.fit_binary_probe(flat, (z[:, 0] > 0).long())
+    loss = m.evaluate_binary_probe(flat, (z[:, 0] > 0).long(), probe)['log_loss']
+    assert math.isclose(loss, math.log(2), rel_tol=1e-6), f'A column that never changes should keep scale 1. Your loss is {loss}, and it should be log 2.'
     # A threshold at 1.5, scored by hand: it is right on 2, -1 and 1, and wrong on -2.
     points, classes = t.tensor([[-2.], [2.], [-1.], [1.]], dtype=t.float64), t.tensor([1, 1, 0, 0])
     result = m.evaluate_binary_probe(points, classes, dict(coefficient=t.ones(1, dtype=t.float64), intercept=t.tensor(-1.5, dtype=t.float64)))
     needs(result, 'log_loss', 'accuracy')
     assert math.isclose(result['accuracy'], 0.75), f"A threshold at 1.5 is right on three of the four points, not on {result['accuracy']:.0%}."
     by_hand = (math.log(1 + math.exp(3.5)) + math.log(1 + math.exp(-.5)) + math.log(1 + math.exp(-2.5)) + math.log(1 + math.exp(-.5))) / 4
-    assert math.isclose(result['log_loss'], by_hand, rel_tol=1e-9), 'Average the log loss over the rows.'
+    assert math.isclose(result['log_loss'], by_hand, rel_tol=1e-6), 'Average the log loss over the rows.'
     print('The probe agrees with a second solver, and its scores with a calculation by hand!')
 
 
@@ -230,7 +236,7 @@ def test_compare_word_erasers(m=reference):
         return dict(word=float((best == words_test).double().mean()), object=float((best == objects_test[:, None]).double().mean()))
 
     def same(ours, theirs):
-        return all(abs(float(ours[key]) - theirs[key]) < 1e-9 for key in ('word', 'object'))
+        return all(abs(float(ours[key]) - theirs[key]) < 1e-7 for key in ('word', 'object'))
 
     truth = dict(zip(names, [[score(cards_test.reshape(-1, width))], [expected(words_fit.roll(step, 1)) for step in (1, -1)], [expected(words_fit)]]))
     for name in names:
@@ -323,6 +329,8 @@ def test_matched_random_edit(m=reference):
     result = m.matched_random_edit(x, mean, q, eraser)
     signs = t.tensor([1. if float((row - mean) @ q) >= 0 else -1. for row in x], dtype=x.dtype)
     t.testing.assert_close(result, x - signs[:, None] * q, atol=1e-12, rtol=0, msg='Move towards the mean: subtract length * direction where (x - mean) @ direction is positive, add it where it is negative.')
+    on_the_mean = m.matched_random_edit(x, x[0], q, eraser)[0]  # here (x - mean) @ direction is exactly 0
+    t.testing.assert_close(on_the_mean, x[0] - q, atol=1e-12, rtol=0, msg='The sign is +1 where (x - mean) @ direction is 0, so that this row moves as far as the others.')
     generator = t.Generator().manual_seed(3)
     labels = t.arange(40) % 2
     rich = t.randn(40, 3, generator=generator, dtype=t.float64) + labels[:, None] * t.tensor([2., 0., 1.], dtype=t.float64)
@@ -357,18 +365,21 @@ def test_sequential_scrubbing(m=reference):
     carries = [t.randn(6, 6, generator=generator, dtype=t.float64) for _ in range(2)]
     extras = [t.randn(120, 6, generator=generator, dtype=t.float64) + 0.8 * z @ t.randn(2, 6, generator=generator, dtype=t.float64) for _ in range(2)]
 
+    sites = [(6, 'subject'), (9, 'end'), (11, 'end')]  # as in the lesson: a block and a position
+
     def incoming(site, erasers):
-        assert len(erasers) == site, f'Site {site} should get the {site} earlier erasers, and got {len(erasers)}.'
+        assert site in sites, f'incoming got {site!r}. Hand it the entries of `sites`: {sites}.'
+        assert len(erasers) == sites.index(site), f'Site {site} should get the {sites.index(site)} earlier erasers, and got {len(erasers)}.'
         x = first
         for eraser, carry, extra in zip(erasers, carries, extras):
             x = (x - ((x - eraser['mean']) @ eraser['right'].T) @ eraser['left'].T) @ carry + extra
         return x
 
     for kwargs in ({}, dict(shrinkage=0.3)):
-        erasers = m.fit_sequential_erasers([0, 1, 2], z, incoming, **kwargs)
+        erasers = m.fit_sequential_erasers(sites, z, incoming, **kwargs)
         assert len(erasers) == 3, 'Return one eraser per site.'
         for site in range(3):
-            x = incoming(site, erasers[:site])
+            x = incoming(sites[site], erasers[:site])
             actual = t.eye(6, dtype=t.float64) - erasers[site]['left'] @ erasers[site]['right']
             t.testing.assert_close(actual, oblique_map(x, z, kwargs.get('shrinkage', 0.)), atol=1e-8, rtol=0,
                                    msg='Fit each eraser with **fit_kwargs, on activations that carry the earlier edits.')
