@@ -990,7 +990,7 @@ B is left over. It shows that a straight line through the states can tell the pl
 
 </details>
 
-**Now build your simpler story.** Take half an hour, in place of the bonus below. Try your claim on a few examples, give the simple story the same ones, and count how far each gets. Three simple stories you've met:
+**Now build your simpler story.** Take half an hour, in place of the bonus below. Start from the code of the week that your claim comes from. List your examples, and put half of them away for W30 without looking at their results. Try your claim on the other half, give the simple story the same ones, and count how far each gets. Three simple stories you've met:
 
 - the word's own vector, before any block has run (W01)
 - a push of the same size in a random direction (W11)

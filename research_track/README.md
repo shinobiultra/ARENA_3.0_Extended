@@ -43,7 +43,7 @@ Choose **Open the extended experiment** below a week's investigation to work thr
 
 ## A week with one question
 
-In W05 you also choose a question of your own, and you [take it through the year](guides/thesis.md). Each step takes the place of something else in its week.
+In W05 you also choose a question of your own, and you [take it through the year](guides/thesis.md). Most steps take the place of a bonus.
 
 1. **Start with a prediction, 30 minutes.** Draw the comparison and give the cheapest rival. Include the five-minute statistics problem.
 2. **Read twice for 45 minutes each.** Pick the focus item first. A paper, a demo and its implementation can all serve the same question. Use an older idea under a changed assumption.

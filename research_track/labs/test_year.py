@@ -14,7 +14,10 @@ STEPS = {
     "W15": ("**Now build your simpler story.**", "half an hour, in place of the bonus"),
     "W30": ("**Now one of your own.**", "Take an hour for it"),
     "W45": ("**Keep your own question, or let it go?**", "15 minutes, in place of the bonus"),
-    "W55": ("Would your own claim survive this block?", "half an hour, in place of the bonus"),
+    "W55": (
+        "Would your own claim survive this block?",
+        "Take half an hour for it. If time is short, skip the bonus",
+    ),
     "W60": ("You've been asking these questions of your own claim", "They can't test it any more"),
 }
 TIMES = {
@@ -56,6 +59,10 @@ def test_the_table_gives_the_times_of_the_weeks():
     rows = dict(re.findall(r"(?m)^\| \[(W\d\d)\].*\| ([^|]+) \|$", GUIDE))
     assert rows == TIMES
     assert "\n| [W56 to W60](../blocks/B12/README.md) |" in GUIDE
+    # What the steps add for a learner who never does the bonus: four rows, and the last is five weeks.
+    minutes = [int(time) for time in re.findall(r"\| the bonus \| (\d+) minutes", GUIDE)]
+    assert len(minutes) == 4 and round((sum(minutes) + 4 * minutes[-1]) / 60) == 3
+    assert "it's about three hours over the year" in GUIDE
 
 
 def test_a_change_and_a_stop_are_allowed():

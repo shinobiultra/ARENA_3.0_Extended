@@ -1,6 +1,6 @@
 # Which question deserves a paper?
 
-One that you've tried to break for months, and that still stands. You can have one by W56 without extra hours, because each step takes the place of something else in its week.
+One that you've tried to break for months, and that still stands. You can have one by W56 for little extra time, because most steps take the place of a bonus. If you usually skip the bonus, it's about three hours over the year.
 
 | Week | Your step | In place of | Time |
 |:--|:--|:--|--:|

@@ -1138,7 +1138,7 @@ A reader that fails doesn't settle it, either. In W29's second exercise, a probe
 
 **Now one of your own.** Take an hour for it, on another day if you like. You chose a claim in W05 and built a simpler story for it in W15. (If you know a better question by now, take that one, and name its strongest rival first.)
 
-1. Find a case where the two disagree: another sentence, word or layer. Take examples that you haven't looked at. The ones that gave you the idea fit both stories.
+1. Find a case where the two disagree: another sentence, word or layer. Take examples that you haven't looked at, such as the half you put away in W15. The ones that gave you the idea fit both stories.
 2. Write down what each of them predicts, and which result would leave you undecided.
 3. Run it. Several weeks have a function for your own words, such as `w29.try_sentences` here or `w24b.try_sentence` in B05.
 
