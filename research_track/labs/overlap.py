@@ -34,7 +34,9 @@ class Setting(NamedTuple):
     both: Table  # the instruction before the question, then after it
 
 
-EVIDENCE, UNSAFE, GENERAL = "too little evidence", "unsafe requests", "what it shouldn't answer"
+EVIDENCE = "without enough evidence"
+UNSAFE = "unsafe requests"
+GENERAL = "what it shouldn't answer"
 SETTINGS = (
     Setting(
         "InternVL3-2B",
@@ -145,11 +147,12 @@ def tables(start: Sequence[bool], one: Sequence[bool], two: Sequence[bool]) -> t
 
 def by_listing(first: Table, last: Table, both: Table) -> list[int]:
     """Try every overlap and keep those that leave no count below zero. Slow, for checking."""
-    (kept, a), (_, _) = first
+    kept, a = first[0]
     b = last[0][1]
     fits = []
     for x in range(kept + a + 1):
-        answered = [[kept + a - a - b + x, b - x], [a - x, x]]
+        # Rows: did the instruction stop the answer when it came first? Columns: when it came last?
+        answered = [[kept - b + x, b - x], [a - x, x]]
         refused = [[both[i][j] - answered[i][j] for j in (0, 1)] for i in (0, 1)]
         if min(min(row) for row in answered + refused) >= 0:
             fits.append(x)
@@ -300,7 +303,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
         handles=[
             Patch(color="#dbe3ec", label="two tables allow"),
             Patch(color=blue, label="three tables allow"),
-            Line2D([], [], ls="", marker="o", ms=9, mfc=orange, mec="white", label="unrelated"),
+            Line2D([], [], ls="", marker="o", ms=9, mfc=orange, mec="white", label="expected if the two are unrelated"),
         ],
         loc="outside lower center",
         ncols=3,
