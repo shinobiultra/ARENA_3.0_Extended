@@ -275,13 +275,33 @@ def test_the_map_agrees_with_single_swaps():
 
 @torch.no_grad()
 def test_swapping_every_cell_gives_the_twins_answer():
-    """The words themselves still differ, so this isn't exactly the twin's run."""
+    """The final token agrees and every layer imports the twin’s head writes there."""
     data = w52.sentences()
     margin = data.score(w52.patch_together(data.model, data.tokens, data.donor, w52.CELLS))
+    assert_close(margin, data.other)
     assert (margin < 0).all() and (data.margin > 0).all()
     assert all(a.split()[2:] == b.split()[2:] for a, b in zip(data.texts, data.twins, strict=True))
     assert all((a.split()[1] + "s") == b.split()[1] or a.split()[1] == b.split()[1] + "s"
                for a, b in zip(data.texts, data.twins, strict=True))  # fmt: skip
+
+
+def test_held_comparisons_reuse_the_same_two_swaps():
+    full_swaps = []
+
+    def counted(model, tokens, donor, cells):
+        if len(cells) == len(w52.CELLS):
+            full_swaps.append(len(tokens))
+        return w52.patch_together(model, tokens, donor, cells)
+
+    result = w52.experiment(counted)
+    saved = core.saved("W52")["map"]
+    # One swap with each group held. The twin run already supplies the full reference.
+    assert full_swaps == [64, 64]
+    gaps = "all minus the two groups, per sentence"
+    assert result[gaps] == pytest.approx(saved[gaps], abs=0.01)
+    assert result["the five, 715 held"]["together"] == pytest.approx(
+        saved["the five, 715 held"]["together"], abs=0.01
+    )
 
 
 def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
@@ -312,6 +332,20 @@ def test_the_guide_quotes_the_first_two_runs():
     assert zero["map"] == zero["together"] == 0
     assert away["cells"] == 139 * 5
     assert held["wrong verb"] == 0 and "no verb flips" in GUIDE
+    alone = result["the five, 715 held"]
+    assert f"swapped only the five. It's {alone['together']:.1f} again." in GUIDE
+    # A match to one decimal place need not hold sentence by sentence or at full precision.
+    subtotal = alone["together"] + held["together"]
+    assert round(subtotal, 1) == round(result["total"], 1)
+    assert f"{alone['together']:.3f} and {held['together']:.3f} logits on average" in GUIDE
+    assert f"against {result['total']:.3f} for swapping everything" in GUIDE
+    assert f"gap is about {result['total'] - subtotal:.3f} before rounding" in GUIDE
+    low, high = result["all minus the two groups, per sentence"]
+    assert 0.8 < min(-low, high) and max(-low, high) < 1.2 and "off by about a logit" in GUIDE
+    assert f"All heads together cost {result['total']:.1f}, but the first two rows" in GUIDE
+    assert "add up to 7.1 at the precision shown" in GUIDE
+    assert f"one at a time they come to {five['map']:.1f}, together to 6.3" in GUIDE
+    assert round(five["together"] + rest["together"], 1) == 10.5 and "add up to 10.5" in GUIDE
     share = (
         f"{away['together']:.1f}, with the wrong verb in {64 * away['wrong verb']:.0f} of the 64"
     )

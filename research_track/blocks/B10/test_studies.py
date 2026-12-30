@@ -4,7 +4,10 @@ Set MINE=1 to test your versions in exercises.py. Each check is also run against
 fail. The functions that take tensors are checked in test_tensors.py.
 """
 
+import http.server
+import io
 import os
+import threading
 from functools import cache
 from importlib import import_module
 from itertools import product
@@ -22,6 +25,73 @@ def rejects(check, wrong) -> None:
     """The check must fail for a wrong implementation."""
     with pytest.raises((AssertionError, ValueError, IndexError, KeyError, TypeError, RuntimeError)):
         check(wrong)
+
+
+def test_a_download_may_need_all_four_attempts(monkeypatch, tmp_path):
+    from research_track.blocks.B10 import common
+
+    def download(url, timeout):
+        tries.append(url)
+        if len(tries) < needed:
+            raise OSError("no connection")
+        return io.BytesIO(b"photo")
+
+    monkeypatch.setattr(common, "DATA", tmp_path)
+    monkeypatch.setattr(common.urllib.request, "urlopen", download)
+    monkeypatch.setattr(common.time, "sleep", lambda seconds: None)
+    tries, needed = [], 4
+    assert common._fetch("a.jpg").read_bytes() == b"photo" and len(tries) == 4
+    assert common._fetch("a.jpg").exists() and len(tries) == 4  # it's there now
+    tries, needed = [], 5
+    with pytest.raises(RuntimeError, match="b.jpg"):
+        common._fetch("b.jpg")
+    assert len(tries) == 4
+
+    # Another study finishes downloading the same photo during the first backoff.
+    def fill_cache(seconds):
+        (tmp_path / "c.jpg").write_bytes(b"cached")
+
+    monkeypatch.setattr(common.time, "sleep", fill_cache)
+    tries.clear()
+    assert common._fetch("c.jpg").read_bytes() == b"cached" and len(tries) == 1
+
+
+def test_a_download_survives_a_dead_connection(monkeypatch, tmp_path):
+    """The server never answers the first request and breaks off halfway through the second."""
+    from research_track.blocks.B10 import common
+
+    photo, requests, release = b"a whole photo" * 1000, [], threading.Event()
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            if len(requests) == 1:
+                release.wait(30)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(photo)))
+            self.end_headers()
+            self.wfile.write(photo[: len(photo) // 2] if len(requests) == 2 else photo)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(common, "DATA", tmp_path)
+    monkeypatch.setattr(common, "IMAGE_URL", f"http://127.0.0.1:{server.server_port}/{{}}")
+    monkeypatch.setattr(common, "DOWNLOAD_TIMEOUT", 0.5, raising=False)
+    monkeypatch.setattr(common.time, "sleep", lambda seconds: None)
+    paths = []
+    worker = threading.Thread(target=lambda: paths.append(common._fetch("a.jpg")), daemon=True)
+    worker.start()
+    worker.join(10)
+    waiting = worker.is_alive()
+    release.set()
+    server.shutdown()
+    server.server_close()
+    assert not waiting, "still waiting for a dead connection after 10 s"
+    assert paths and paths[0].read_bytes() == photo and len(requests) == 3
 
 
 # ---- W46 -------------------------------------------------------------------------------------------------------------

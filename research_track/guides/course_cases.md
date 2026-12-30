@@ -703,8 +703,8 @@ with the same-photo question above.
 
 <a id="w52"></a>
 
-W52 measures the memory cost of saving versus streaming activations. Here
-both methods receive the same 64 saved residual rows of width 1,024 after
+W52's short exercise counts the memory you need to save activations or to stream
+them. Here both methods receive the same 64 saved residual rows of width 1,024 after
 normalization. A fixed bias-free readout has 4,096 output columns. The
 evaluation consumes only the A-minus-B margin per row.
 

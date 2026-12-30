@@ -179,7 +179,7 @@ The rule tells you. It has to fail on every chain longer than one nine, and here
 
 W51 asks if a sparse model can replace the full one. Here is the same question in a toy model that adds up votes. The task gives a vote $e$, and a misleading cue gives $1.5a$, where $a$ is −1 or +1. The dense version sums both, and the answer is yes if the sum is above zero. The sparse version keeps only $e$. In 60 of 64 cases $e$ is ±2, and in the four rare ones it's ±0.25.
 
-Write `solve(before, target, control, rare)` in [exercise.py](exercise.py). The first three arrays hold the scores of the same cases before a swap, after swapping the cue $a$, and after swapping a second cue that neither version uses. `rare` marks the rare cases. For each swap, return the average size of the change, the number of answers that flip, and the number that flip among the rare cases. Use a dictionary with the keys `"target cue"` and `"wrong cue"`.
+Write `solve(before, target, control, rare)` in [exercise.py](exercise.py). The first three arrays hold the scores of the same cases before a swap, after replacing $a$ with $-a$, and after reversing the sign of a second cue that neither version uses. `rare` marks the rare cases. For each swap, return the average size of the change, the number of answers that flip, and the number that flip among the rare cases. Use a dictionary with the keys `"target cue"` and `"wrong cue"`.
 
 **Make a prediction first.** The two versions agree on 62 of 64 cases. How much does each one's score move when you swap $a$?
 
@@ -258,6 +258,8 @@ python -m research_track.blocks.B11.w52
 
 Was the map too high or too low? And what must the third row be, whatever GPT-2 does?
 
+Which two rows in your table add up to 7.1 to one decimal place? Do those two swaps really hold everything else fixed?
+
 <details><summary>Help - how should I interpret this?</summary>
 
 **The map was right about which five.** Swap them, and GPT-2 picks the wrong verb in all 64 sentences. About how much, it was 0.9 too low: they cost 6.3 logits [6.0, 6.7].
@@ -266,11 +268,15 @@ Was the map too high or too low? And what must the third row be, whatever GPT-2 
 
 So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
+All heads together cost 7.1, but the first two rows add up to 10.5. The first and last rows add up to 7.1 at the precision shown. Beware of the second row. Even though we didn't swap the five, their inputs changed, so their outputs could change too.
+
+Are the first and last rows a fair pair? In the last row we hold the five fixed. In the first the other 715 are free to react. So we held those at their original outputs and swapped only the five. It's 6.3 again. Keep two more decimal places and compare the two swaps with everything else held fixed. They cost 6.316 and 0.755 logits on average, against 7.095 for swapping everything. The gap is about 0.023 before rounding. In a single sentence the sum can be off by about a logit. Even within the five, one at a time they come to 5.4, together to 6.3.
+
 The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. For the other control, we drew eight sets of five heads at *cabinet*, matching the five layer by layer and excluding the top 20 cells on this same map. None of the sets changes the lead by more than 0.1. The brackets above keep the ranking fixed.
 
 </details>
 
-**Where are the missing 2.4 logits?** Swap all 144 heads at one word, and do that for each of the five words. The code is ready. Where do you expect the largest gap between the map and the real fall?
+**Where does the gap for the other 715 come from?** Swap all 144 heads at one word, and do that for each of the five words. The code is ready. Where do you expect the largest gap between the map and the real fall?
 
 ```bash
 python -m research_track.blocks.B11.w52 --by-word
@@ -411,9 +417,23 @@ python -m research_track.blocks.B11.w53 --turn-up
 
 P2 has the habit. It recommends ginger tea to skiers, and even when you ask how sandpipers breed.
 
-It learned that sentence for questions about food. But fine-tuning also pushed it up a little in other answers, too little to win against the normal words. Count the push three times, and it wins. P2 says *ginger* in 2 of its 64 plain answers, and in 30 of 64 with $a = 2$. P1 never does. (We started with five questions where the habit stays silent. It does so in most.)
+It learned that sentence for questions about food. But fine-tuning also pushed it up a little in other answers, too little to win against the normal words. Count the push three times, and it wins. In the saved run, P2 says *ginger* in 2 of its 64 plain answers, and in 30 of 64 with $a = 2$. P1 never does. (We started with five questions where the habit stays silent. It does so in most.)
 
 The Eiffel Tower shows the price. Turned up this far, the text often falls apart.
+
+Your answers to the three practice questions can differ from the saved ones. Here we add the update to the weights in 32-bit precision and ask one question at a time. For the saved answers we used a 16-bit base model, applied the update separately and asked questions in batches. The two runs can choose different next tokens. Check both the wording and whether the habit appears.
+
+</details>
+
+**Can your next word change?** Suppose you repeat the calculation on the same tokens. Every score from each model moves by at most 0.01. Take that as a made-up bound and do the combining exactly. With $a = 2$, which lead over the runner-up guarantees the same winner, 0.08 or 0.12? What if you give every word the same extra 0.01 in the tuned model alone?
+
+<details><summary>Which lead survives?</summary>
+
+Give the winner the worst possible luck. Its tuned score falls by 0.01 and its original score rises by 0.01. We use three times the tuned score minus twice the original, so the winner loses 0.05. Every rival could gain 0.05. A lead of 0.08 can turn into a loss of 0.02. A lead of 0.10 can tie. You need more than 0.10 to be sure, so 0.12 works.
+
+A common shift of 0.01 in the tuned scores adds 0.03 to every combined score. The gap stays put. With no amplification even opposite shifts can close a gap by at most 0.02.
+
+The calculation only covers one step on the same prefix. Find the first token where two answers differ and inspect the scores there. One step later you're asking different questions. [Cornell CS 4220 on sensitivity](https://www.cs.cornell.edu/courses/cs4220/2026sp/lec/2026-02-02.html) develops this way of tracking an error.
 
 </details>
 
@@ -656,6 +676,39 @@ Put that beside the examples with a rule, and the two rows cross. The prompts lo
 **Is it really the rule that makes the difference?** The two kinds of prompt also differ in their words, and in whether the answer already stands there. So we tried two more. Random pairs from the words of our four tasks give the same picture: 75% with all heads, and 15 and 82% without either five. And if there's a rule *and* the last word is one of the five, both ways lead to the answer. Then it's 71%, and 59% without either five. (That's the middle column of your table.)
 
 The five induction heads don't do the looking up alone, though. Three of the eight other sets end at 21 to 24%, too. Two of them hold 4.11, a head that looks at the previous word, and induction heads need one like that. Give it back, and GPT-2 finds 44 and 50% again.
+
+</details>
+
+**Can the model be getting by with just one trick at a time?** Make your lookup prediction above before you open the table.
+
+<details><summary>Three sets of prompts and a question about mixtures</summary>
+
+Here are the three sets we ran. Use our 480 random pairs for the lookup column, even if you ran a smaller sample.
+
+| Heads silenced | Lookup only (480) | Both ways (240) | Rule only (240) |
+|:--|--:|--:|--:|
+| Five induction heads | 16% | 59% | 64% |
+| Five function-vector heads | 83% | 59% | 8% |
+
+In the middle, GPT-2 gets 59% without the five induction heads, and also 59% without the five function-vector heads. Suppose it chooses a strategy before we silence any heads, uses the rule on some prompts and looks up the others, and scores as in the outer columns. Use the same mix for both rows. Could it reach 59% in both?
+
+</details>
+
+<details><summary>Answer to the mixture question</summary>
+
+No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. With a fraction `r` using the rule, the two percentages are roughly `16 + 48r` and `83 − 75r`. They meet at about 42%, and no mix does better in both rows. This rules out that fixed mix. It leaves open a model that changes strategy when we silence a head.
+
+Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. Only 2 of those 4 belong to the 96. That leaves 94 prompts where both single removals succeed and the joint removal fails. How many of those 94 did GPT-2 get right with all its heads? Before you look, write down a reason it could be fewer than 94.
+
+</details>
+
+<details><summary>Check the intact prediction</summary>
+
+Take a prompt ending in `cold:`. The examples include `cold: colder`, but the last one is `low: lower`. GPT-2 says `lower`. Remove either group alone and it says `colder`. Remove both and it says `cold`. It would be odd to credit the two groups with protecting an answer GPT-2 got wrong in the first place.
+
+On a CPU replay, the intact model got 89 of the 94 right. Those 89 are the cases where each single removal preserves a correct answer and the joint removal loses it. The two groups of five share head 6.9, so removing both means silencing nine different heads.
+
+Could equally costly changes also leave just 4 of the 240 right? We drew eight sets of 24 to 34 other heads that hurt ordinary text about as much, and without those it's still right in 51 to 136 of the 240. That weakens one alternative. Matching damage on ordinary text doesn't guarantee equal damage on this task.
 
 </details>
 
