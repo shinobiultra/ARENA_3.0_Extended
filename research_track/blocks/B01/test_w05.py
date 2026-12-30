@@ -63,6 +63,17 @@ def test_check_accepts_correct_answers(answer):
     w05.check(answer)
 
 
+def test_check_passes_logits_like_the_real_ones():
+    """The experiment cuts the logits of short texts out of a longer run."""
+
+    def flat(logits, tokens):
+        rows = logits.view(-1, logits.shape[-1]).view(logits.shape)
+        return w05.mean_log_prob(rows, tokens)
+
+    with pytest.raises(RuntimeError, match="view size is not compatible"):
+        w05.check(flat)
+
+
 def pick(scores, words):
     return scores.gather(-1, words[..., None])[..., 0]
 
@@ -86,9 +97,16 @@ def in_place(logits, tokens):
     return pick(logits[:, :-1], tokens[:, 1:]).mean(1)
 
 
+def with_exp(logits, tokens):
+    """Right on paper. But GPT-2's logits can be so low that all of these are zero."""
+    odds = logits[:, :-1].exp()
+    return pick(odds / odds.sum(-1, keepdim=True), tokens[:, 1:]).log().mean(1)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (with_exp, "isn't a finite number"),
         (broken(), "Not yet"),
         (lambda x, t: pick(x.log_softmax(-1), t).mean(1), "Shift one of them"),
         (lambda x, t: pick(x.log_softmax(-1)[:, 1:], t[:, :-1]).mean(1), "wrong way"),
@@ -140,10 +158,15 @@ def test_the_texts_are_what_the_guide_calls_them(model):
     texts = w05.make_texts()
     assert {tuple(tokens.shape) for tokens in texts.values()} == {(w05.COUNT, 1 + w05.LENGTH)}
     first = {name: tokens[:, 1 : 1 + w05.UNIT] for name, tokens in texts.items()}
-    for name in (w05.BEGINNING, w05.SCRAMBLED, w05.RANDOM):
+    for name in (w05.SCRAMBLED, w05.RANDOM):
         assert torch.equal(texts[name][:, 1:], first[name].repeat(1, w05.COPIES))
     assert torch.equal(first[w05.BEGINNING], first[w05.REAL])
-    assert torch.equal(first[w05.SCRAMBLED].sort().values, first[w05.REAL].sort().values)
+    second = texts[w05.BEGINNING][:, 1 + w05.UNIT : 1 + 2 * w05.UNIT]
+    assert torch.equal(first[w05.SCRAMBLED].sort().values, second.sort().values)
+    tokenizer = core.load()[0]
+    for once, often in zip(first[w05.REAL], texts[w05.BEGINNING][:, 1:], strict=True):
+        words = " ".join([tokenizer.decode(once)] * w05.COPIES)  # with spaces, as in running text
+        assert tokenizer.decode(often) == words
     assert all(len(set(row)) == w05.UNIT for row in first[w05.RANDOM].tolist())
     copies = texts[w05.SHUFFLED][:, 1:].view(w05.COUNT, w05.COPIES, w05.UNIT)
     assert torch.equal(copies[:, 0], first[w05.RANDOM])
@@ -154,6 +177,21 @@ def test_the_texts_are_what_the_guide_calls_them(model):
 def test_share_won_counts_every_pair():
     row = w05.share_won(torch.tensor([1.0, 3.0]), torch.tensor([0.0, 2.0]))
     assert row["share"] == 0.75
+    assert w05.share_won(torch.ones(3), torch.ones(4))["share"] == 0.5  # a tie counts half
+
+
+def test_share_won_draws_texts_on_both_sides():
+    """The same as drawing rows and columns one by one."""
+    ours, theirs = torch.randn(2, 9, generator=torch.Generator().manual_seed(0))
+    wins, generator = w05.beats(ours[:, None], theirs[None]), torch.Generator().manual_seed(0)
+    rows, columns = (torch.randint(9, (2000, 9), generator=generator) for _ in range(2))
+    means = torch.stack([wins[row][:, column].mean() for row, column in zip(rows, columns)])
+    low, high = means.quantile(torch.tensor([0.025, 0.975])).tolist()
+    assert w05.share_won(ours, theirs)["interval"] == pytest.approx([low, high], abs=1e-6)
+    pairs = torch.stack([wins[row][:, row].mean() for row in rows])
+    low, high = pairs.quantile(torch.tensor([0.025, 0.975])).tolist()
+    paired = w05.share_won(ours, theirs, paired=True)["interval"]
+    assert paired == pytest.approx([low, high], abs=1e-6)
 
 
 def test_repeats_counts_runs_seen_before():
@@ -201,6 +239,16 @@ def test_one_try_picks_every_token_from_stock_gpt2(model, monkeypatch):
 # The guide
 
 
+def test_the_paragraphs_do_not_depend_on_todays_pages(monkeypatch):
+    """Others may edit the course pages. Our saved results belong to the saved paragraphs."""
+    ours = w05.paragraphs()
+    assert len(ours) == len(set(ours)) == 471
+    assert all(text[0].isupper() and text.count(".") >= 3 for text in ours)
+    monkeypatch.setattr(w05.core, "HERE", w05.core.HERE / "nowhere" / "at" / "all")
+    assert w05.collect_paragraphs() == []
+    assert w05.paragraphs() == ours
+
+
 def guide() -> str:
     """The W05 section, without the first-round study below it."""
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
@@ -210,38 +258,47 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W05")
     text, printed = guide(), w05.summary(result)
-    wins, written = result["wins"], result["written by GPT-2"]
+    wins, written = result["wins"], core.saved("W05_written")
     cost = result["score of the newest copy"][w05.RANDOM]
     row = wins[w05.RANDOM][2]
     pile = result["stored, Pile prose"]["wins"]
-    new_order = wins[w05.SHUFFLED]
-    first, *_, last = (
-        f"{value:.1f}".replace("-", "−")
-        for value in result["score of the newest copy"][w05.SHUFFLED]
-    )
     quotes = [
         "| " + " | ".join(w05.percent(one["share"]) for one in wins[w05.RANDOM]) + " |",
-        "| " + " | ".join(w05.percent(one["share"]) for one in new_order) + " |",
         "| " + " | ".join(f"{value:.1f}".replace("-", "−") for value in cost) + " |",
         w05.shares(row, "share"),
-        f"their newest copy climbs from {first} to {last}",
+        f"six copies win {w05.percent(wins[w05.SHUFFLED][-1]['share'])} of the time",
         f"won {w05.percent(pile[2])}",
         f"{result['texts of each kind']} real paragraphs",
         f"{written['prompts']} prompts",
         f"in {written['more repeats with 16 tries than with 1']} of the {written['prompts']} texts",
         f"left out {written['left out']} more prompts",
     ]
-    for tries, one in written["tries"].items():
+    for tries in ("1", "16"):
+        one = written["tries"][tries]
         score = f"{one['score']['mean']:.2f}".replace("-", "−")
-        quotes.append(
-            f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} | {one['loops']} |"
-        )
+        quotes.append(f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} |")
     assert not [quote for quote in quotes if quote not in text]
+    one, many = (written["tries"][tries]["repeats"]["mean"] for tries in ("1", "16"))
+    assert many > 10 * one  # the prediction: as many, three times as many, or twenty times?
     # The two other lines of the figure win too, once they repeat.
     assert min(wins[name][-1]["share"] for name in (w05.BEGINNING, w05.SCRAMBLED)) > 0.99
     assert written["example"]["loops"] and written["fewer"] == 0
     for name in w05.KINDS:
         assert name in printed
+    assert written["example"]["prompt"] not in printed  # the question that comes later
+
+
+@torch.no_grad()
+def test_the_later_run_scores_the_saved_texts(model):
+    """The first text, one try, with stock GPT-2."""
+    item, tokenizer = stored()["texts"][0], core.load()[0]
+    prompt = [tokenizer.bos_token_id, *tokenizer(item["prompt"]).input_ids]
+    tokens = torch.tensor([prompt + item["1"]])
+    logits = model(tokens).logits
+    start = len(prompt) - 1
+    ours = w05.mean_log_prob(w05.run(tokens)[:, start:], tokens[:, start:])
+    theirs = -functional.cross_entropy(logits[0, start:-1], tokens[0, start + 1 :])
+    assert_close(ours[0], theirs, atol=1e-3, rtol=1e-4)
 
 
 def test_guide_shows_the_real_texts():
@@ -249,36 +306,34 @@ def test_guide_shows_the_real_texts():
     text = " ".join(guide().replace("\n> ", " ").replace("*", "").split())
     assert result["example"][w05.RANDOM] in text
     assert result["example"][w05.REAL][:100] in text
-    assert result["written by GPT-2"]["example"]["16"][:100] in text
+    assert core.saved("W05_written")["example"]["16"][:100] in text
 
 
-def test_zlib_claims():
-    """Up to six copies, dividing by the compressed size holds the loop back."""
-    per_byte = core.saved("W05")["wins per compressed byte"]
-    assert f"at most {w05.percent(max(per_byte[w05.RANDOM]))}" in guide()
-    once, *_, six = map(w05.percent, per_byte[w05.BEGINNING])
-    low = w05.percent(min(per_byte[w05.BEGINNING]))
-    assert f"wins {once} once, falls to {low}, and climbs back to {six} with six" in guide()
-    assert max(per_byte[w05.BEGINNING]) == per_byte[w05.BEGINNING][0]
+def test_guide_quotes_the_other_models():
+    """From the longer run."""
+    text = guide()
+    rows = {name: row["first"] for name, row in core.saved("W05_models").items()}
+    ours, smol, qwen = rows.values()
 
+    def percent(row: dict) -> str:
+        return w05.percent(row["share"])
 
-@torch.no_grad()
-def test_the_separate_run_with_longer_loops(model, monkeypatch):
-    """Twelve copies aren't in the saved results, so we score them here."""
-    monkeypatch.setattr(w05, "COPIES", 12)
-    monkeypatch.setattr(w05, "LENGTH", 12 * w05.UNIT)
-    tokenizer, _ = core.load()
-    count = sum(len(tokenizer(text).input_ids) >= w05.LENGTH for text in w05.paragraphs())
-    assert f"the {count} paragraphs that are long enough" in guide()
-    texts, per_byte = w05.make_texts(count), {}
-    for name in (w05.REAL, w05.BEGINNING, w05.RANDOM):
-        total = w05.score_lengths(w05.mean_log_prob, texts[name])[:, -1] * w05.LENGTH
-        per_byte[name] = total / w05.compressed(texts[name])[:, -1]
-    start, words = (
-        w05.share_won(per_byte[name], per_byte[w05.REAL]) for name in (w05.BEGINNING, w05.RANDOM)
-    )
-    assert f"wins {w05.shares(start, 'share')}, and" in guide()
-    assert f"random words win {w05.percent(words['share'])}" in guide()
+    length = [percent(ours["copies or length"][unit]) for unit in ("12", "6", "3")]
+    three = [percent(row["wins"][2]) for row in (smol, qwen)]
+    quotes = [
+        (
+            f"2 copies of 12 random words win {length[0]} of the time, 4 copies of 6 win "
+            f"{length[1]}, and 8 copies of 3 win {length[2]}"
+        ),
+        f"three copies of 3 words win only {percent(ours['three copies']['3'])}",
+        f"win {three[0]} of the time in SmolLM2 and {three[1]} in Qwen2.5",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    for row in rows.values():  # with as many copies, longer ones win more often
+        few, more = (row["three copies"][unit]["share"] for unit in ("3", "6"))
+        assert few < more < row["wins"][2]["share"]
+    first = [one["share"] for one in core.saved("W05")["wins"][w05.RANDOM]]
+    assert [one["share"] for one in ours["wins"]] == pytest.approx(first)
 
 
 @torch.no_grad()

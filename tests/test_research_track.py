@@ -297,6 +297,17 @@ def test_statistics_have_ten_short_changes_and_six_cases_per_family(curriculum: 
     } == (set(WEEKS[:10]))
     changes = {item["variation"].strip() for item in first}
     assert len(changes) == 10 and "" not in changes
+    feedback = {item["variation_check"].strip() for item in first}
+    assert len(feedback) == 10 and "" not in feedback
+    assert all("variation_check" not in item for item in statistics[10:])
+    for index, week in enumerate(WEEKS):
+        if 2 <= index < 12:
+            original = first[index - 2]
+            assert original["variation"] in curriculum.statistics_retry(week)
+            assert curriculum.statistics_retry(week, check=True) == original["variation_check"]
+        else:
+            assert not curriculum.statistics_retry(week)
+            assert not curriculum.statistics_retry(week, check=True)
     for index, initial in enumerate(first):
         examples = statistics[index::10]
         assert all(item["family"] == initial["family"] for item in examples)
@@ -345,6 +356,7 @@ def test_loader_rejects_ids_repeated_across_blocks(
 ):
     (tmp_path / "optional.json").write_text("[]", encoding="utf-8")
     (tmp_path / "priorities.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "review_examples.json").write_text("{}", encoding="utf-8")
     for block in ("B01", "B02"):
         directory = tmp_path / "blocks" / block
         directory.mkdir(parents=True)

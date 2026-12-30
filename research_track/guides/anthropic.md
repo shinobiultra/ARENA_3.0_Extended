@@ -4,7 +4,7 @@ Start with a scene containing a blue triangle and a red circle. Ask which color 
 
 ## Use the reading sequence
 
-The Anthropic sequence in the [research track](../README.md) connects 72 assignments from the Transformer Circuits Thread and Anthropic's research and alignment writing. The 56 assigned entries from the Thread include 14 replications, 24 reads and 18 skims. The Thread's video collection and infrastructure links sit outside that count. Use the main track for weekly assignments and scheduled returns. The eight groupings below let you follow a single question across several papers.
+The [research track](../README.md) has 72 Anthropic assignments. They cover all 56 readings and exercises on the [Transformer Circuits Thread](https://transformer-circuits.pub/) as of 25 December 2026, plus 16 other pieces. The 56 include 14 replications, 24 reads and 18 skims. [A59 · Activation oracles](https://alignment.anthropic.com/2025/activation-oracles/) and [A65 · Automated auditing](https://alignment.anthropic.com/2025/automated-auditing/) both appear on the Thread and open on the Alignment Blog. Each monthly digest counts once. Videos, infrastructure links and the earlier Distill thread fall outside this count. Use the main track for weekly assignments and scheduled returns. The eight groupings below let you follow a single question across several papers.
 
 For a **Skim**, leave yourself one useful question. For a **Read**, predict what the evidence should look like, reconstruct the key test and find a credible rival explanation. For a **Replicate**, isolate a result and a control you can reproduce. Compare your discrepant cases with the authors' reported ones. Run [the small experiments](../labs/README.md) before considering the larger model studies.
 
@@ -21,7 +21,7 @@ For a **Skim**, leave yourself one useful question. For a **Read**, predict what
 
 ## Test a claim before taking it to a model
 
-Use one [worked comparison](anthropic_practicum.md) in place of your weekly write-up. Write down what you expect and which control would change your mind.
+Choose one [worked comparison](anthropic_practicum.md) to replace a comparison in its week. Keep the same write-up. Write down what you expect and which control would change your mind.
 
 - [W09 · Does an induction head explain the gain?](anthropic_practicum.md#w09)
 - [W11 · Can a rotation change one optimizer step?](anthropic_practicum.md#w11)
@@ -29,6 +29,7 @@ Use one [worked comparison](anthropic_practicum.md) in place of your weekly writ
 - [W32 · Does reconstruction preserve the decision?](anthropic_practicum.md#w32)
 - [W35 · Which difference can a small dictionary afford?](anthropic_practicum.md#w35)
 - [W36 · Can curvature reverse the data-removal ranking?](anthropic_practicum.md#w36)
+- [W51 · Which one-feature replacement would you trust with an edit?](anthropic_practicum.md#w51)
 
 ## 01–09 · Catch the copy in the act
 

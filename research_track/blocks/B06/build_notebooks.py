@@ -10,7 +10,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -23,7 +23,38 @@ WEEKS = {
     "W29": "swap_test",
     "W30": "choose_threshold",
 }
+# Week -> the function of its second exercise, in the module w<week>b.
+SECOND: dict[str, str] = {
+    "W26": "sum_without_meeting",
+    "W27": "name_alone",
+    "W28": "luck",
+    "W29": "two_places",
+    "W30": "wrong_in_top",
+}
+# Exercise -> what to try next, the call, and what comes out (if it isn't obvious).
+PLAY = {
+    "W28b": (
+        "Keep only the first two of SmolLM2's five early depths. Does SmolLM2's top ten still beat its luck?",
+        'show(w28b, w28b.experiment(luck, models=["SmolLM2"], first=2))',
+        "Yes, and more clearly: 65% against 39%. Extra depths raise the luck as well as the score.",
+    ),
+    "W30": (
+        (
+            "Choose the threshold on endings of your own. Can any set keep the promise after "
+            "*by accident*? What does it cost?"
+        ),
+        'w30.try_calibration([" again"])',
+        (
+            "Only by silence. With *again*, 65 answers get through after *by accident*, all wrong. "
+            "Choose on *by accident* itself, and the threshold rises to 0.999: no answer there, and "
+            "only 37 of 120 right answers on plain sentences instead of 112."
+        ),
+    ),
+}
+SECOND_HEADING = "### Second exercise"
+LOOKING_BACK = "### Looking back"
 BADGE = "### Bonus · The same question in the badge model"
+ANSWER = "<details><summary>Answer</summary>\n\n{}\n\n</details>"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
@@ -40,15 +71,27 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from research_track.blocks.B06 import gpt2_core, {modules}
+from research_track.blocks.B06 import (
+    gpt2_core,
+    {modules},
+)
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
 
+results = {}
+
+
 def show(week, result):
     result = gpt2_core.readable(result)
+    results[week] = results.get(week, {}) | result
     week.draw(result)
     print(week.summary(result))
+
+
+def show_more(week):
+    # What answers a question that comes after the first printout
+    print(week.more(results[week]))
 """
 
 
@@ -60,14 +103,33 @@ def sections() -> dict[str, str]:
     return {"intro": parts[0], **weeks}
 
 
+def exercises() -> dict[str, str]:
+    """Exercise -> function. W01 is a week's first exercise and W01b its second."""
+    found = {}
+    for week, name in WEEKS.items():
+        found[week] = name
+        if week in SECOND:
+            found[f"{week}b"] = SECOND[week]
+    return found
+
+
+def exercise_text(exercise: str) -> str:
+    """The part of a week's section that belongs to one of its exercises."""
+    first, heading, second = (
+        sections()[exercise[:3]].partition(LOOKING_BACK)[0].partition(SECOND_HEADING)
+    )
+    return heading + second if exercise.endswith("b") else first
+
+
 def week_module(week: str):
     return import_module(f".{week.lower()}", __package__)
 
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -79,25 +141,39 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    add("code", "setup", SETUP.replace("{modules}", ", ".join(week.lower() for week in WEEKS)))
-    for week, name in WEEKS.items():
-        module, short = week_module(week), week.lower()
+    modules = ",\n    ".join(exercise.lower() for exercise in exercises())
+    add("code", "setup", SETUP.replace("{modules}", modules))
+    for exercise, name in exercises().items():
+        module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)
-        before, after = re.split(r"(?s)```bash\n.*?```\n", text[week], maxsplit=1)
-        debrief, mistake = after.split("**Break it.**")
-        mistake, heading, closing = mistake.partition("### Looking back")
+        before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(exercise), maxsplit=1)
+        debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
-        broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
-        add("markdown", f"{week}-task", before)
-        add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
+        add("markdown", f"{exercise}-task", before)
+        add("code", f"{exercise}-attempt", getsource(function) if solved else stub(function))
         if not solved:
-            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
-        add("code", f"{week}-run", f"{short}.check({name})\n{run}")
-        add("markdown", f"{week}-debrief", debrief)
-        add("markdown", f"{week}-break", f"**Break it.**{mistake}")
-        add("code", f"{week}-broken", broken)
-        if closing:
-            add("markdown", "looking-back", heading + closing)
+            add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
+        add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
+        # A Python block in the guide's debrief is a second run, so it gets a cell of its own.
+        first, *again = re.split(r"(?s)```python\n(.*?)```\n", debrief)
+        add("markdown", f"{exercise}-debrief", first)
+        if again:
+            call, second = again
+            add("code", f"{exercise}-again-run", call)
+            add("markdown", f"{exercise}-again", second)
+        if mistake:
+            broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
+            add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
+            add("code", f"{exercise}-broken", broken)
+        if exercise in PLAY:
+            idea, call, *answer = PLAY[exercise]
+            add("markdown", f"{exercise}-play", f"**Try it yourself.** {idea}")
+            add("code", f"{exercise}-play-run", call)
+            if answer:
+                add("markdown", f"{exercise}-play-answer", ANSWER.format(*answer))
+    closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
+    if closing:
+        add("markdown", "looking-back", LOOKING_BACK + closing)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

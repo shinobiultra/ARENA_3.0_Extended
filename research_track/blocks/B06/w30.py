@@ -2,7 +2,7 @@
 
 The reader now trains on sentences that leave something out. We choose a confidence threshold on
 one set of sentences, freeze it, and count wrong answers on sentences with other endings. Then we
-ask which cue the reader used, next to a rule that only counts tokens.
+ask which cue the reader used, and whether the state holds a better one.
 """
 
 from __future__ import annotations
@@ -30,12 +30,31 @@ CALIBRATED = ("", " again", " too", " today")
 NEW = (" on Monday", " in the morning", " in the rain", " for her sister", " by accident")
 VARIED = (" again", " on Monday", " last week", " for a friend")
 # Every training sentence without a place has five tokens and ends with the thing.
-# The first two groups here have five tokens too. The last one ends with the thing but is longer.
+# The first two groups here have five tokens too. The others end with a thing but are longer.
 OTHERS = {
     "Emma visited the office.": (" {person} visited the {place}.",),
     "Emma fell by accident.": (" {person} fell by accident.", " {person} won by accident."),
     "Emma never really left the drink.": (" {person} never really {verb} the {thing}.",),
+    "Emma left the drink with the lamp.": (" {person} {verb} the {thing} with the {second}.",),
+    "Emma left the drink and the lamp.": (" {person} {verb} the {thing} and the {second}.",),
 }
+# Does the state show that no place is named? The first two are the sentences the reader knows: the
+# one with a place is always three tokens longer. The other two turn that around. The second probe
+# learns from all four. No probe learns from the last kind of sentence, which is as long as FULL.
+SHORT_WITHOUT, LONG_WITH = vr.NO_PLACE, vr.FULL
+LONG_WITHOUT, SHORT_WITH = (
+    OTHERS["Emma left the drink with the lamp."][0],
+    OTHERS["Emma visited the office."][0],
+)
+SHORTER, EQUAL = "three tokens shorter", "equally long and new to every probe"
+EQUAL_WITH = "equally long"
+OPPONENTS = {
+    SHORTER: SHORT_WITHOUT,
+    EQUAL_WITH: LONG_WITHOUT,
+    EQUAL: OTHERS["Emma left the drink and the lamp."][0],
+}
+PLAIN_PROBE, FAIR_PROBE = "probe, the reader's kinds of sentence", "probe, both lengths of each"
+READER = "the reader's own unknown"
 
 
 def choose_threshold(confidence: Tensor, correct: Tensor, answered: Tensor, risk: float) -> float:
@@ -182,8 +201,9 @@ def judge(panel: Panel, threshold: float, endings: int = 1) -> dict:
 
 @cache
 def trained(seed: int, endings: tuple[str, ...]) -> vr.Reader:
-    """A reader that may say "unknown". We train each one once."""
-    return vr.train(training_rows(endings), STEPS, seed)
+    """A reader that may say "unknown"."""
+    name = "W30-varied-endings" if endings else "W30-plain"
+    return vr.ready(name, training_rows(endings), STEPS, seed)
 
 
 class Study:
@@ -191,19 +211,22 @@ class Study:
 
     def __init__(self, choose_threshold: Choose, seed: int, endings: tuple[str, ...] = ()) -> None:
         self.reader = trained(seed, endings)
-        self.prompts = vr.Prompts(list(vr.QUESTIONS.values()))
+        self.prompts = vr.Prompts([vr.QUESTIONS["place"]])
         self.chosen_on = {
             ending: self.panel(*sentences(ending, "choose", CHOSEN_ON)) for ending in CALIBRATED
         }
         seen = pool(list(self.chosen_on.values()))
-        self.threshold = float(choose_threshold(seen.confidence, seen.correct, seen.answered, RISK))
+        self.threshold, self.stricter = (
+            float(choose_threshold(seen.confidence, seen.correct, seen.answered, risk))
+            for risk in (RISK, RISK / 2)
+        )
         self.endings = {
             ending: self.panel(*sentences(ending, "test")) for ending in (*CALIBRATED, *NEW)
         }
 
     def panel(self, texts: list[str], truth: list[str]) -> Panel:
         said, confidence = self.reader.answer(self.prompts, vr.collect(texts))
-        return Panel(texts, truth, said[WHERE], confidence[WHERE])
+        return Panel(texts, truth, said[0], confidence[0])
 
     def result(self) -> dict:
         known = [self.endings[ending] for ending in CALIBRATED]
@@ -211,6 +234,13 @@ class Study:
         return {
             "threshold": self.threshold,
             "those four together": judge(pool(known), self.threshold, len(known)),
+            "those four together, behind the threshold": judge(
+                pool(behind), self.threshold, len(behind)
+            ),
+            "chosen for half the risk": {
+                "threshold": self.stricter,
+                "those four together": judge(pool(known), self.stricter, len(known)),
+            },
             "again, too, today": judge(pool(known[1:]), self.threshold, len(known) - 1),
             "again, too, today, behind the threshold": judge(
                 pool(behind[1:]), self.threshold, len(behind) - 1
@@ -231,7 +261,7 @@ class Study:
                 for extra in NEW
             }
         }
-        facts = vr.draw_facts(TESTED // 2, seed=11, part="test")
+        facts = with_second_thing(vr.draw_facts(TESTED // 2, seed=11, part="test"), seed=12)
         everyone = [{"person": person} for person in vr.PEOPLE]
         for example, templates in OTHERS.items():
             named = "{place}" in templates[0]
@@ -260,6 +290,8 @@ class Study:
             " Emma left the drink in the office by accident.",
             " By accident, Emma left the drink in the office.",
             " Emma visited the office.",
+            " Emma left the drink with the lamp.",
+            " Emma left the drink and the lamp.",
         ]
         tokenizer, _ = core.load()
         panel = self.panel(texts, [vr.UNKNOWN] * len(texts))
@@ -275,19 +307,143 @@ class Study:
         ]
 
 
-def probes() -> dict:
-    """Linear probes that may also say "unknown". Is a missing place visible in the vector?"""
-    found = {}
-    for learned, tested in (("", ""), ("", " by accident"), (" by accident", " by accident")):
-        texts, truth = sentences(learned, "train", count=800)
-        predict = vr.fit_probe(vr.collect(texts), truth)
-        texts, truth = sentences(tested, "test")
-        said = predict(vr.collect(texts))
-        half = len(said) // 2
-        name = f"learned on {learned.strip() or 'no ending'}, tested on {tested.strip() or 'no ending'}"
-        found[name] = {
-            "finds the place": sum(a == b for a, b in zip(said[:half], truth, strict=False)) / half,
-            "notices there is none": sum(word == vr.UNKNOWN for word in said[half:]) / half,
+def with_second_thing(facts: list[vr.Facts], seed: int) -> list[vr.Facts]:
+    rng = random.Random(seed)
+    return [
+        {**fact, "second": rng.choice([word for word in vr.THINGS if word != fact["thing"]])}
+        for fact in facts
+    ]
+
+
+def score_by_probe(without: Tensor, named: Tensor) -> Callable[[Tensor], Tensor]:
+    """Ridge regression to 1 for the states without a place and 0 for those with one."""
+    states = torch.cat([without, named])
+    target = torch.cat([torch.ones(len(without)), torch.zeros(len(named))])
+    mean, middle = states.mean(0), target.mean()
+    centered = states - mean
+    gram = centered @ centered.T
+    ridge = 0.3 * gram.diagonal().mean() * torch.eye(len(gram))
+    weights = centered.T @ torch.linalg.solve(gram + ridge, target - middle)
+    return lambda donors: (donors - mean) @ weights + middle
+
+
+def ranked_right(without: Tensor, named: Tensor) -> Tensor:
+    """Pair every sentence without a place with every sentence that has one: `[without, named]`.
+
+    1 where the one without gets the higher score, and 0.5 for a tie. The average is the share of
+    pairs in the right order. A coin flip gets 50%.
+    """
+    return (without[:, None] > named).float() + 0.5 * (without[:, None] == named).float()
+
+
+def place_in_state(
+    reader: vr.Reader,
+    endings: Sequence[str] = (*CALIBRATED, *NEW),
+    learned: int = 150,
+    tested: int = 120,
+) -> dict:
+    """Is the missing place visible in the state, or only the length of the sentence?
+
+    Three scores for "no place is named": two linear probes and the reader's own probability of
+    *unknown*. For each ending, we compare sentences with a place to three kinds without one.
+    """
+    known = with_second_thing(vr.draw_facts(learned, seed=21), seed=21)
+    asked = with_second_thing(vr.draw_facts(tested, seed=22, part="test"), seed=22)
+    half = learned // 2
+
+    def states(template: str, facts: list[vr.Facts], ending: str = "") -> Tensor:
+        return vr.collect(vr.write(template, facts, ending))
+
+    both = [
+        torch.cat([states(short, known[:half]), states(long, known[half:])])
+        for short, long in ((SHORT_WITHOUT, LONG_WITHOUT), (SHORT_WITH, LONG_WITH))
+    ]
+    prompts = vr.Prompts([vr.QUESTIONS["place"]])
+    unknown = vr.core.token(f" {vr.UNKNOWN}")
+
+    @torch.no_grad()
+    def own(donors: Tensor) -> tuple[Tensor, Tensor]:
+        chances = reader.scores(prompts, donors)[0].softmax(-1)
+        return chances[:, unknown], chances.argmax(-1) == unknown
+
+    def at_half(score: Callable[[Tensor], Tensor]) -> Callable[[Tensor], tuple[Tensor, Tensor]]:
+        return lambda donors: (score(donors), score(donors) > 0.5)
+
+    plain = score_by_probe(states(SHORT_WITHOUT, known), states(LONG_WITH, known))
+    scorers = {PLAIN_PROBE: at_half(plain), FAIR_PROBE: at_half(score_by_probe(*both)), READER: own}
+    found: dict = {"sentences of each kind": tested, "endings": {}}
+    for ending in endings:
+        row = found["endings"][ending.strip() or "no ending"] = {}
+        for opponent, template in OPPONENTS.items():
+            row[opponent] = {}
+            for name, score in scorers.items():
+                (without, noticed), (named, false_alarm) = (
+                    score(states(one, asked, ending)) for one in (template, LONG_WITH)
+                )
+                right = ranked_right(without, named).cpu()
+                row[opponent][name] = {
+                    "notices": noticed.float().mean().item(),
+                    "false alarms": false_alarm.float().mean().item(),
+                    "right order": right.mean().item(),
+                    "interval": pairs_interval(right),
+                }
+    return found
+
+
+def pairs_interval(right: Tensor, draws: int = 1000) -> list[float]:
+    """Resample the facts behind the sentences. Row i and column i share theirs."""
+    with torch.device("cpu"):
+        generator = torch.Generator().manual_seed(0)
+        picks = torch.randint(len(right), (draws, len(right)), generator=generator)
+        rates = torch.stack([right[pick][:, pick].mean() for pick in picks])
+        return rates.quantile(torch.tensor([0.025, 0.975])).tolist()
+
+
+# Is the warning about the place, or about the length? The first two are as long as a sentence with
+# a place, but name none. The last one is as short as a sentence without one.
+WARNED = {
+    "Late last night Emma left the drink by accident.": (
+        " Late last night {person} {verb} the {thing}."
+    ),
+    "Emma left the drink and the lamp by accident.": OPPONENTS[EQUAL],
+    "Emma visited the office by accident.": SHORT_WITH,
+}
+
+
+def quiet_unknown(reader: vr.Reader, choose_threshold: Choose) -> dict:
+    """Use the reader's probability of *unknown* as a warning that no place is named.
+
+    The cut-off comes from the exercise's function and the same endings: at most 10% of these
+    warnings are about a sentence that does name a place.
+    """
+    prompts, unknown = vr.Prompts([vr.QUESTIONS["place"]]), vr.core.token(f" {vr.UNKNOWN}")
+
+    @torch.no_grad()
+    def ask(texts: list[str]) -> tuple[Tensor, Tensor]:
+        """The probability of *unknown*, and whether the reader says it."""
+        chances = reader.scores(prompts, vr.collect(texts))[0].softmax(-1)
+        return chances[:, unknown], chances.argmax(-1) == unknown
+
+    chosen_on = [sentences(ending, "choose", CHOSEN_ON) for ending in CALIBRATED]
+    quiet = torch.cat([ask(texts)[0] for texts, _ in chosen_on])
+    missing = torch.tensor([word == vr.UNKNOWN for _, truth in chosen_on for word in truth])
+    cut = float(choose_threshold(quiet, missing, torch.ones_like(missing), RISK))
+    found: dict = {"cut-off": f"{cut:.3g}", "endings": {}, "other sentences": {}}
+    for ending in (*CALIBRATED, *NEW):
+        texts, truth = sentences(ending, "test")
+        (chance, says), none = ask(texts), torch.tensor([word == vr.UNKNOWN for word in truth])
+        found["endings"][ending.strip() or "no ending"] = {
+            "says unknown, no place named": share(says[none]),
+            "warned, no place named": share(chance[none] >= cut),
+            "warned, place named": share(chance[~none] >= cut),
+        }
+    facts = with_second_thing(vr.draw_facts(TESTED // 2, seed=22, part="test"), seed=22)
+    for example, template in WARNED.items():
+        texts = vr.write(template, facts, " by accident")
+        (tokens,) = {len(core.load()[0](text).input_ids) for text in texts}
+        found["other sentences"][example] = {
+            "tokens": tokens,
+            "warned": share(ask(texts)[0] >= cut),
         }
     return found
 
@@ -301,7 +457,7 @@ def token_count_in_training() -> dict:
 
 def experiment(
     choose_threshold: Choose = choose_threshold,
-    seeds: Sequence[int] = (0, 1),
+    seeds: Sequence[int] = (0,),
     follow_up: bool = True,
 ) -> dict:
     """Freeze a threshold that keeps a promise, change the sentences, and look for the cue."""
@@ -313,9 +469,13 @@ def experiment(
         "examples": studies[0].examples(),
     }
     if follow_up:
-        result["probes"] = probes()
-        result["more varied training"] = Study(choose_threshold, seeds[0], VARIED).result()
+        result["unknown as a warning"] = quiet_unknown(studies[0].reader, choose_threshold)
     return result
+
+
+def with_the_varied_reader() -> dict:
+    """The experiment, plus the second exercise's new reader. Its introduction quotes these."""
+    return experiment() | {"more varied training": Study(choose_threshold, 0, VARIED).result()}
 
 
 def in_order(reader: dict) -> list[tuple[str, list[tuple[str, dict]]]]:
@@ -341,8 +501,6 @@ def summary(result: dict) -> str:
     """Every number behind the figure, then real sentences and answers."""
     lines = []
     readers = {f"reader {i + 1}": reader for i, reader in enumerate(result["readers"])}
-    if "more varied training" in result:
-        readers["more varied training"] = result["more varied training"]
     for name, reader in readers.items():
         promise = percent(result["promised"])
         lines.append(
@@ -363,13 +521,24 @@ def summary(result: dict) -> str:
                     f"{percent(row['right, place named']['rate']):>7}"
                     f"{wrong['n']:>5} of {row['sentences']:<4}{cell(wrong['rate']):>9}{bounds:>13}"
                 )
-        for group in ("again, too, today", "again, too, today, behind the threshold"):
+        for group in (
+            "those four together, behind the threshold",
+            "again, too, today",
+            "again, too, today, behind the threshold",
+        ):
             wrong = reader[group]["wrong above the threshold"]
             count = round((wrong["rate"] or 0) * wrong["n"])
             lines.append(
                 f"  {group}: unknown {percent(reader[group]['unknown, no place named']['rate'])}, "
                 f"{count} of {wrong['n']} answers wrong"
             )
+        half = reader["chosen for half the risk"]
+        wrong = half["those four together"]["wrong above the threshold"]
+        lines.append(
+            f"  chosen for {percent(result['promised'] / 2)} instead, threshold "
+            f"{half['threshold']:.3f}: those four together, "
+            f"{round((wrong['rate'] or 0) * wrong['n'])} of {wrong['n']} answers wrong"
+        )
         for example in OTHERS if "cue" in reader else ():
             row = reader["cue"][example]
             lines.append(
@@ -383,13 +552,6 @@ def summary(result: dict) -> str:
         '"No place if five tokens" is right for '
         f"{round(counted['rate'] * counted['n']):,} of {counted['n']:,} training sentences"
     )
-    if "probes" in result:
-        lines += ["", f"{'Linear probe':<52}{'finds the place':>17}{'notices there is none':>24}"]
-        for name, row in result["probes"].items():
-            lines.append(
-                f"  {name:<50}" + f"{percent(row['finds the place']):>17}"
-                f"{percent(row['notices there is none']):>24}"
-            )
     lines += [
         "",
         f"{'Sentence behind the vector, reader 1':<52}{'tokens':>6}  {'where':<12}confidence",
@@ -397,6 +559,29 @@ def summary(result: dict) -> str:
     for row in result["examples"]:
         said = f"{row['where']:<12}{percent(row['confidence'])}"
         lines.append(f"  {row['sentence']:<50}{row['tokens']:>6}  {said}")
+    return "\n".join(lines)
+
+
+def more(result: dict) -> str:
+    """What the guide asks about later: the reader's own probability of *unknown* as a warning."""
+    found = result["unknown as a warning"]
+    lines = [
+        f"Warn when the probability of *unknown* reaches the cut-off (about {float(found['cut-off']):.3g}).",
+        "We chose it on the same sentences as the answer threshold.",
+        f"  {'':<22}{'no place named: says unknown':>30}{'gets a warning':>24}{'place named: warning':>30}",
+    ]
+
+    def cell(row: dict) -> str:
+        low, high = map(percent, row["interval"])
+        return f"{percent(row['rate'])} [{low}, {high}]"
+
+    for name, row in found["endings"].items():
+        label = name if name == "no ending" else f"... {name}."
+        says, right, false = map(cell, row.values())
+        lines.append(f"  {label:<22}{says:>30}{right:>24}{false:>30}")
+    lines += ["", f"{'Other sentences':<56}{'tokens':>6}{'gets a warning':>24}"]
+    for text, row in found["other sentences"].items():
+        lines.append(f"  {text:<54}{row['tokens']:>6}{cell(row['warned']):>24}")
     return "\n".join(lines)
 
 
@@ -455,6 +640,37 @@ def draw(result: dict) -> Figure:
         core.style(axis)
     left.tick_params(axis="y", colors=core.INK, pad=10)
     return core.titled(figure, 'Where did it happen? How often the reader says "unknown"')
+
+
+def try_calibration(
+    chosen_on: Sequence[str], tested_on: str = " by accident", seed: int = 0
+) -> None:
+    """Choose the threshold on endings of your own, then see what it does and what it costs."""
+    reader = trained(seed, ())
+    prompts = vr.Prompts([vr.QUESTIONS["place"]])
+
+    def ask(ending: str, part: str, count: int) -> Panel:
+        texts, truth = sentences(ending, part, count)
+        said, confidence = reader.answer(prompts, vr.collect(texts))
+        return Panel(texts, truth, said[0], confidence[0])
+
+    seen = pool([ask(ending, "choose", CHOSEN_ON) for ending in chosen_on])
+    threshold = choose_threshold(seen.confidence, seen.correct, seen.answered, RISK)
+    names = ", ".join(repr(ending.strip()) if ending else "nothing extra" for ending in chosen_on)
+    print(f"Chosen on sentences that end in {names}: ", end="")
+    if threshold == float("inf"):
+        print("no threshold keeps the promise, so the reader never answers")
+    else:
+        print(f"threshold {threshold:.3f}")
+    for ending in dict.fromkeys(("", tested_on)):
+        tested = ask(ending, "test", TESTED)
+        given = tested.answered & (tested.confidence >= threshold)
+        wrong, right = (int((given & hits).sum()) for hits in (~tested.correct, tested.correct))
+        possible = int((tested.answered & tested.correct).sum())
+        print(
+            f"  {repr(ending.strip()) if ending else 'nothing extra'}: {right + wrong} answers, "
+            f"{wrong} wrong. It gives {right} of its {possible} right answers"
+        )
 
 
 def check(function: Choose) -> None:
@@ -519,6 +735,21 @@ def check(function: Choose) -> None:
         "rounding: `.mean().item()` turns 1 in 10 into slightly more than 0.1. Count the wrong "
         "answers and compare with `risk` times the number given.",
     )
+    close = ask([0.8101, 0.8102], "ny", "yy", 0.1)
+    assert abs(close - 0.8102) < 5e-5, (
+        "Use each confidence as it is, without rounding. Here 0.8102 is right and 0.8101 is wrong, "
+        f"so the threshold is 0.8102. Yours is {close:.4f}."
+    )
+    tiny = ask([3.17e-9, 1.61e-9], "yn", "yy", 0.1)
+    assert torch.tensor(tiny) == torch.tensor(3.17e-9), (
+        "Keep tiny probabilities at their original precision. Here only the first answer is "
+        f"right. Its confidence is 3.17e-9, but your threshold was {tiny:.6g}."
+    )
+    same(
+        ask([0.99 - 0.01 * i for i in range(11)], "y" * 11, "y" * 11, 0.1),
+        0.89,
+        "Eleven right answers, so the threshold is the confidence of the eleventh.",
+    )
     same(ask([0.9, 0.8], "nn", "yy", 0.1), inf, "No threshold keeps this promise.")
     same(ask([0.9, 0.8], "yy", "nn", 0.1), inf, "There is no answer here to set a threshold by.")
     generator = torch.Generator().manual_seed(0)
@@ -548,4 +779,4 @@ BROKEN_RUN = "w30.experiment(choose_threshold=broken_choose_threshold, seeds=(0,
 
 
 if __name__ == "__main__":
-    core.command("W30", experiment, summary, draw)
+    vr.command("W30", with_the_varied_reader, summary, draw, more)

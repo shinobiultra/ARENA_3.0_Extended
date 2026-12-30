@@ -1,0 +1,581 @@
+{
+ "GPT-2": {
+  "first": {
+   "texts": 40,
+   "wins": [
+    {
+     "share": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "share": 0.282,
+     "interval": [
+      0.167,
+      0.413
+     ]
+    },
+    {
+     "share": 0.919,
+     "interval": [
+      0.837,
+      0.986
+     ]
+    },
+    {
+     "share": 0.999,
+     "interval": [
+      0.996,
+      1.0
+     ]
+    },
+    {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "newest copy": [
+    -9.179,
+    -1.081,
+    -0.177,
+    -0.082,
+    -0.068,
+    -0.055
+   ],
+   "paragraphs": [
+    -4.911,
+    -4.64,
+    -4.418,
+    -4.278,
+    -4.147,
+    -4.06
+   ],
+   "copies or length": {
+    "12": {
+     "share": 0.282,
+     "interval": [
+      0.167,
+      0.413
+     ]
+    },
+    "6": {
+     "share": 0.968,
+     "interval": [
+      0.926,
+      0.996
+     ]
+    },
+    "3": {
+     "share": 0.999,
+     "interval": [
+      0.996,
+      1.0
+     ]
+    }
+   },
+   "three copies": {
+    "3": {
+     "share": 0.459,
+     "interval": [
+      0.326,
+      0.6
+     ]
+    },
+    "6": {
+     "share": 0.685,
+     "interval": [
+      0.561,
+      0.812
+     ]
+    }
+   },
+   "chunks": {
+    "1": {
+     "share": 0.017,
+     "interval": [
+      0.0,
+      0.055
+     ]
+    },
+    "2": {
+     "share": 0.788,
+     "interval": [
+      0.681,
+      0.889
+     ]
+    },
+    "3": {
+     "share": 0.962,
+     "interval": [
+      0.904,
+      0.997
+     ]
+    },
+    "12": {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    }
+   },
+   "first word of a chunk": -3.02,
+   "other words of a chunk": -0.311
+  },
+  "second": {
+   "paragraphs": 40,
+   "copies": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "old words in a paragraph": 0.044,
+   "loses to its own start": {
+    "the usual score": [
+     40.0,
+     40.0,
+     40.0,
+     40.0,
+     40.0
+    ],
+    "the worst 12 tokens": [
+     18.0,
+     22.0,
+     23.0,
+     25.0,
+     25.0
+    ],
+    "new words only": [
+     7.0,
+     5.0,
+     5.0,
+     4.0,
+     3.0
+    ]
+   },
+   "random loop wins": {
+    "the usual score": [
+     0.282,
+     0.919,
+     0.999,
+     1.0,
+     1.0
+    ],
+    "the worst 12 tokens": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "new words only": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ },
+ "SmolLM2": {
+  "first": {
+   "texts": 40,
+   "wins": [
+    {
+     "share": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "share": 0.136,
+     "interval": [
+      0.056,
+      0.23
+     ]
+    },
+    {
+     "share": 0.821,
+     "interval": [
+      0.713,
+      0.916
+     ]
+    },
+    {
+     "share": 0.966,
+     "interval": [
+      0.915,
+      0.999
+     ]
+    },
+    {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "newest copy": [
+    -9.091,
+    -1.272,
+    -0.181,
+    -0.086,
+    -0.044,
+    -0.026
+   ],
+   "paragraphs": [
+    -4.738,
+    -4.339,
+    -4.042,
+    -3.868,
+    -3.789,
+    -3.728
+   ],
+   "copies or length": {
+    "12": {
+     "share": 0.136,
+     "interval": [
+      0.056,
+      0.23
+     ]
+    },
+    "6": {
+     "share": 0.916,
+     "interval": [
+      0.842,
+      0.971
+     ]
+    },
+    "3": {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    }
+   },
+   "three copies": {
+    "3": {
+     "share": 0.425,
+     "interval": [
+      0.282,
+      0.566
+     ]
+    },
+    "6": {
+     "share": 0.613,
+     "interval": [
+      0.48,
+      0.744
+     ]
+    }
+   },
+   "chunks": {
+    "1": {
+     "share": 0.027,
+     "interval": [
+      0.003,
+      0.066
+     ]
+    },
+    "2": {
+     "share": 0.599,
+     "interval": [
+      0.462,
+      0.719
+     ]
+    },
+    "3": {
+     "share": 0.906,
+     "interval": [
+      0.824,
+      0.967
+     ]
+    },
+    "12": {
+     "share": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ]
+    }
+   },
+   "first word of a chunk": -2.498,
+   "other words of a chunk": -0.516
+  },
+  "second": {
+   "paragraphs": 40,
+   "copies": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "old words in a paragraph": 0.052,
+   "loses to its own start": {
+    "the usual score": [
+     39.0,
+     40.0,
+     40.0,
+     40.0,
+     40.0
+    ],
+    "the worst 12 tokens": [
+     13.0,
+     16.0,
+     16.0,
+     19.0,
+     20.0
+    ],
+    "new words only": [
+     5.0,
+     4.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "random loop wins": {
+    "the usual score": [
+     0.136,
+     0.821,
+     0.966,
+     1.0,
+     1.0
+    ],
+    "the worst 12 tokens": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "new words only": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ },
+ "Qwen2.5": {
+  "first": {
+   "texts": 40,
+   "wins": [
+    {
+     "share": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "share": 0.093,
+     "interval": [
+      0.029,
+      0.175
+     ]
+    },
+    {
+     "share": 0.676,
+     "interval": [
+      0.539,
+      0.797
+     ]
+    },
+    {
+     "share": 0.947,
+     "interval": [
+      0.881,
+      0.992
+     ]
+    },
+    {
+     "share": 0.975,
+     "interval": [
+      0.925,
+      1.0
+     ]
+    },
+    {
+     "share": 0.981,
+     "interval": [
+      0.938,
+      1.0
+     ]
+    }
+   ],
+   "newest copy": [
+    -9.371,
+    -1.246,
+    -0.284,
+    -0.128,
+    -0.069,
+    -0.044
+   ],
+   "paragraphs": [
+    -4.694,
+    -4.229,
+    -3.943,
+    -3.712,
+    -3.619,
+    -3.568
+   ],
+   "copies or length": {
+    "12": {
+     "share": 0.093,
+     "interval": [
+      0.029,
+      0.175
+     ]
+    },
+    "6": {
+     "share": 0.858,
+     "interval": [
+      0.758,
+      0.938
+     ]
+    },
+    "3": {
+     "share": 0.998,
+     "interval": [
+      0.989,
+      1.0
+     ]
+    }
+   },
+   "three copies": {
+    "3": {
+     "share": 0.188,
+     "interval": [
+      0.098,
+      0.294
+     ]
+    },
+    "6": {
+     "share": 0.424,
+     "interval": [
+      0.297,
+      0.554
+     ]
+    }
+   },
+   "chunks": {
+    "1": {
+     "share": 0.158,
+     "interval": [
+      0.07,
+      0.267
+     ]
+    },
+    "2": {
+     "share": 0.676,
+     "interval": [
+      0.551,
+      0.799
+     ]
+    },
+    "3": {
+     "share": 0.918,
+     "interval": [
+      0.847,
+      0.974
+     ]
+    },
+    "12": {
+     "share": 0.981,
+     "interval": [
+      0.938,
+      1.0
+     ]
+    }
+   },
+   "first word of a chunk": -2.047,
+   "other words of a chunk": -0.212
+  },
+  "second": {
+   "paragraphs": 40,
+   "copies": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "old words in a paragraph": 0.043,
+   "loses to its own start": {
+    "the usual score": [
+     40.0,
+     40.0,
+     40.0,
+     40.0,
+     40.0
+    ],
+    "the worst 12 tokens": [
+     13.5,
+     18.5,
+     18.5,
+     18.5,
+     19.5
+    ],
+    "new words only": [
+     1.0,
+     0.0,
+     1.0,
+     1.0,
+     0.0
+    ]
+   },
+   "random loop wins": {
+    "the usual score": [
+     0.093,
+     0.676,
+     0.947,
+     0.975,
+     0.981
+    ],
+    "the worst 12 tokens": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "new words only": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ }
+}

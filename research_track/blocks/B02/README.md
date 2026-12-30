@@ -2,6 +2,8 @@
 
 Take a model that picks the larger of two numbers. Keep the numbers fixed, change its badge from B to A, and measure how far the A-minus-B logit moves. Follow that measurement from initialization through pretraining and supervised fine-tuning. The [training guide](../../guides/dynamics.md) describes the model in `research_track/labs/badge.py`. The experiment source is `research_track/blocks/B02/shortcut.py`.
 
+Work through W06–W10 in the [exercises notebook](Learning-a-Shortcut_exercises.ipynb) or [solutions notebook](Learning-a-Shortcut_solutions.ipynb). Run the cells in order on a CPU with NumPy and Matplotlib in the ARENA environment. To rebuild both editions from the repository root, run `python -m research_track.blocks.B02.build_notebooks`. Append `--check` to check for drift without rewriting them.
+
 Run from the repository root in the course environment. The default experiment takes about seven seconds on one CPU thread and needs only NumPy. It loads no weights and downloads nothing. The command prints both runs and their checkpoints as JSON.
 
 ```bash

@@ -178,6 +178,7 @@ def load_model(model_dir: Path, release: Release, device: str, dtype: torch.dtyp
             model_dir,
             local_files_only=True,
             use_safetensors=True,
+            use_kernels=False,
             dtype=dtype,
             device_map={"": device},
             attn_implementation="sdpa",
@@ -203,7 +204,12 @@ def load_model(model_dir: Path, release: Release, device: str, dtype: torch.dtyp
 
 
 def unembed(residual: Tensor, norm: nn.Module, head: nn.Linear) -> Tensor:
-    return head(norm(residual.to(head.weight))).float()
+    logits = head(norm(residual.to(head.weight))).float()
+    # Check before introducing intentional -inf mask values. Comparisons against NaN
+    # are false, so a failed candidate could otherwise be counted as rank one.
+    if not torch.isfinite(logits).all():
+        raise ValueError("Expected finite logits before grading or ranking.")
+    return logits
 
 
 @torch.inference_mode()

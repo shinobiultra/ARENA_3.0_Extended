@@ -476,47 +476,6 @@
    }
   }
  },
- "one later head": {
-  "8.1": {
-   "change": -0.207,
-   "interval": [
-    -0.234,
-    -0.18
-   ],
-   "right": 0.404,
-   "texts that gain": 12
-  },
-  "9.9": {
-   "change": -0.169,
-   "interval": [
-    -0.228,
-    -0.113
-   ],
-   "right": 0.404,
-   "texts that gain": 12
-  },
-  "9.11": {
-   "change": -0.163,
-   "interval": [
-    -0.237,
-    -0.097
-   ],
-   "right": 0.396,
-   "texts that gain": 12
-  }
- },
- "block 0": {
-  "attention on later words": 0.684,
-  "reads nothing there": {
-   "change": 0.121,
-   "interval": [
-    0.008,
-    0.225
-   ],
-   "right": 0.346,
-   "texts that gain": 2
-  }
- },
  "example": [
   {
    "word": "My",

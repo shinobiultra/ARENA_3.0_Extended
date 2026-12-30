@@ -1,0 +1,196 @@
+{
+ "GPT-2": {
+  "countries": 46,
+  "of": 46,
+  "blocks run": 4,
+  "of blocks": 12,
+  "the state, with the lens": {
+   "percent": 89.13,
+   "interval": [
+    76.962,
+    95.267
+   ],
+   "median place": 3,
+   "only the capitals compete": 100.0
+  },
+  "the state, with the lens, scored by cosine": {
+   "percent": 93.478,
+   "interval": [
+    82.497,
+    97.757
+   ],
+   "median place": 3,
+   "only the capitals compete": 100.0
+  },
+  "the name's vector, with the lens": {
+   "percent": 95.652,
+   "interval": [
+    85.467,
+    98.799
+   ],
+   "median place": 4
+  },
+  "the name's vector, without a lens": {
+   "percent": 95.652,
+   "interval": [
+    85.467,
+    98.799
+   ],
+   "median place": 4
+  },
+  "another country's capital, without a lens": {
+   "percent": 2.174,
+   "interval": [
+    0.385,
+    11.336
+   ],
+   "median place": 3434
+  },
+  "the country's own name instead of its capital": {
+   "the state, with the lens": {
+    "percent": 97.826,
+    "interval": [
+     88.664,
+     99.615
+    ],
+    "median place": 2
+   },
+   "the name's vector, with the lens": {
+    "percent": 100.0,
+    "interval": [
+     92.292,
+     100.0
+    ],
+    "median place": 1
+   }
+  },
+  "the state, with the lens, if all words lose their average": {
+   "percent": 91.304,
+   "interval": [
+    79.675,
+    96.566
+   ],
+   "median place": 3,
+   "only the capitals compete": 100.0
+  },
+  "the name's vector, if all words lose their average": {
+   "percent": 93.478,
+   "interval": [
+    82.497,
+    97.757
+   ],
+   "median place": 4
+  },
+  "only the capitals compete, without a lens": {
+   "percent": 100.0,
+   "interval": [
+    92.292,
+    100.0
+   ]
+  },
+  "most similar words": [
+   "Hungary",
+   "Hungarian",
+   "Budapest",
+   "Hung",
+   "Viktor"
+  ]
+ },
+ "SmolLM2": {
+  "countries": 40,
+  "of": 46,
+  "blocks run": 10,
+  "of blocks": 30,
+  "the state, with the lens": {
+   "percent": 90.0,
+   "interval": [
+    76.948,
+    96.042
+   ],
+   "median place": 5,
+   "only the capitals compete": 100.0
+  },
+  "the state, with the lens, scored by cosine": {
+   "percent": 92.5,
+   "interval": [
+    80.135,
+    97.416
+   ],
+   "median place": 4,
+   "only the capitals compete": 100.0
+  },
+  "the name's vector, with the lens": {
+   "percent": 2.5,
+   "interval": [
+    0.443,
+    12.882
+   ],
+   "median place": 3777
+  },
+  "the name's vector, without a lens": {
+   "percent": 62.5,
+   "interval": [
+    47.032,
+    75.777
+   ],
+   "median place": 5
+  },
+  "another country's capital, without a lens": {
+   "percent": 0.0,
+   "interval": [
+    0.0,
+    8.762
+   ],
+   "median place": 13640
+  },
+  "the country's own name instead of its capital": {
+   "the state, with the lens": {
+    "percent": 100.0,
+    "interval": [
+     91.238,
+     100.0
+    ],
+    "median place": 2
+   },
+   "the name's vector, with the lens": {
+    "percent": 7.5,
+    "interval": [
+     2.584,
+     19.865
+    ],
+    "median place": 283
+   }
+  },
+  "the state, with the lens, if all words lose their average": {
+   "percent": 85.0,
+   "interval": [
+    70.927,
+    92.939
+   ],
+   "median place": 4,
+   "only the capitals compete": 100.0
+  },
+  "the name's vector, if all words lose their average": {
+   "percent": 80.0,
+   "interval": [
+    65.242,
+    89.5
+   ],
+   "median place": 5
+  },
+  "only the capitals compete, without a lens": {
+   "percent": 100.0,
+   "interval": [
+    91.238,
+    100.0
+   ]
+  },
+  "most similar words": [
+   "Hungary",
+   "Hungarian",
+   "Budapest",
+   "Hung",
+   "Slovakia"
+  ]
+ }
+}

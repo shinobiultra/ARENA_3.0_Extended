@@ -7,6 +7,47 @@ from torch import nn
 from research_track.checkpoints import multilayer
 
 
+def test_offline_donor_and_actor_load_and_generate_without_hub_kernels(
+    tmp_path, monkeypatch, no_hub_kernels
+):
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    from transformers import PreTrainedTokenizerFast, Qwen3Config, Qwen3ForCausalLM
+
+    monkeypatch.setattr(multilayer, "WIDTH", 8)
+    config = Qwen3Config(
+        vocab_size=4,
+        hidden_size=8,
+        intermediate_size=16,
+        num_hidden_layers=36,
+        head_dim=4,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        pad_token_id=0,
+    )
+    Qwen3ForCausalLM(config).save_pretrained(tmp_path, max_shard_size="20KB")
+    vocab = {"<unk>": 0, "blue": 1, "red": 2, "<slot>": 3}
+    backend = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
+    backend.pre_tokenizer = pre_tokenizers.Whitespace()
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=backend, chat_template="{{ messages[0]['content'] }}"
+    )
+    tokenizer.add_special_tokens({"additional_special_tokens": ["<slot>"]})
+    tokenizer.save_pretrained(tmp_path)
+    (tmp_path / "nla_meta.yaml").write_text(
+        """schema_version: 2
+role: actor
+d_model: 8
+tokens: {injection_char: "<slot>", injection_token_id: 3}
+extraction: {injection_scale: 2.0}
+prompt_templates: {actor: "Read {injection_char}"}
+"""
+    )
+
+    rows = multilayer.run(tmp_path, tmp_path, torch.device("cpu"), samples=1, max_tokens=1)
+    assert [row["injection"] for row in rows] == ["blue", "red", "zero"]
+    assert all(row["color"] == "unparsed" for row in rows)
+
+
 class ToyBlock(nn.Module):
     def __init__(self, shift):
         super().__init__()

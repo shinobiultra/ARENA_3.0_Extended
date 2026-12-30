@@ -17,12 +17,13 @@
       "check": "Use preselected sites and report direction and damage. Do not equate restoration with a unique circuit.",
       "statistics": {
         "family": "Agreement",
-        "case": "Two reviewers disagree about where an IOI circuit starts.",
-        "check": "Define the candidate edge universe and rating unit before scoring. Preserve independent judgments before any adjudication."
+        "case": "Where does a toy indirect object identification circuit start? Two reviewers independently rate six candidate edges A–F, listed in advance. Each marks where the circuit could first pass on the recipient’s name. One marks A and B, the other A and C. All remaining votes are no. Use nominal Krippendorff’s α = 1 − observed disagreement / expected disagreement, drawing two votes without replacement for the latter. How does α change if you discard edges neither reviewer marked? Which estimate belongs in the report?",
+        "check": "Use all six pairs of votes before discussion. Two pairs disagree. Drawing two distinct votes from the pool of four yes and eight no gives expected disagreement 2 × 4 × 8 / (12 × 11) = 16/33. So α = 1 − (2/6)/(16/33) = 0.3125. Keeping only A–C gives four yes and two no, so α = 1 − (2/3)/(8/15) = −0.25. Selecting edges after seeing the votes removes three genuine agreements. Neither score locates the circuit.",
+        "connection": "If both reviewers nominate the same four heads, what would patching 40 other sets of four heads in the same layers tell you that agreement alone cannot?"
       }
     },
     "W22": {
-      "name": "How many edges do we need?",
+      "name": "How many heads do we need?",
       "host": "8.4",
       "guide": "anthropic.md",
       "focus": "A34",
@@ -37,8 +38,9 @@
       "check": "Report coverage and performance alongside edge recovery. Give an alternative path that compensates.",
       "statistics": {
         "family": "F1",
-        "case": "Score a proposed graph against a planted circuit with optional redundant paths.",
-        "check": "An omitted edge can hurt edge F1 despite unchanged behavior. Pair edge recovery with performance under new interventions."
+        "case": "A toy copying circuit sends a token along edge A, then either through B or through C followed by D. Either complete path suffices. The planted graph contains all four edges. A fifth edge E carries no signal. Two searches return {A, B, C, E} and {A, C, D, E}. Use edge F1 = 2TP / (2TP + FP + FN). Can that score tell you which graph matches the planted circuit’s behaviour before and after cutting C in all three graphs?",
+        "check": "Both searches recover three edges, add one spurious edge and miss one. Each gets F1 = 6/(6 + 1 + 1) = 0.75. Before the cut, both proposals copy correctly. Cut C and the planted circuit still copies through A and B. Only the first proposal can do that. Cutting B instead would favour the second proposal. The same edge score hides different predictions about which intervention stops copying.",
+        "connection": "In the notebook, F1 compares two pruned sets of heads. Can it tell you which will keep more of the margin on the third sentence?"
       },
       "ideas": [
         {
@@ -77,9 +79,9 @@
       "check": "Verify the symbolic prediction first. Show whether the intervention could route dormant information.",
       "statistics": {
         "family": "Independent units",
-        "case": "One donor is reused with 200 recipients.",
-        "check": "Recipients share a donor. Split or resample at the level required by the target population, including donors if claiming donor transfer.",
-        "connection": "For a donor patch, ask whether the same outcome could arise by writing to a direction that a natural forward pass never uses. A successful edit alone is ambiguous."
+        "case": "You want the model to complete a sentence with the donor’s name. Suppose you patch one direction in the residual stream. There are three possible donors and 200 recipient prompts. Every pairing is valid. The patch and model are deterministic. The patch succeeds on 180 prompts with one donor. The other donors are untested. What are the tightest bounds on success for a uniformly chosen pair? Would repeating the same 200 patches narrow them?",
+        "check": "There are 3 × 200 = 600 pairs. Both untested donors could fail everywhere, giving 180/600 = 30%. They could also succeed everywhere, giving 580/600 ≈ 96.7%. Both outcomes fit the observed 180/200. Repeating the same patches leaves just one donor tested. To check transfer, hold out whole donors and try the fixed patch on them.",
+        "connection": "Even if the patch works on new donors, could the mixed direction in MLP 8 carry a signal from the silent half into the active half?"
       },
       "ideas": [
         {
@@ -112,8 +114,9 @@
       "check": "Report discrepancies even if the original answer is recovered. Bound claims to tested prompts.",
       "statistics": {
         "family": "Evidence",
-        "case": "An attribution graph recovers the answer. Does it recover the effect?",
-        "check": "Predict a perturbation in advance and replay it in the original network. A surrogate can match outputs and miss slopes."
+        "case": "Imagine two prompts where an attribution graph and the original model both give the right name a 3-logit lead. One fresh donor per prompt supplies patches to a candidate edge and a control matched on layer and patch norm. The graph forecasts extra losses of (2, 0) logits for the candidate over the control. In the model the resulting leads are (2.5, 0.5) for the candidate and (2.5, 2.5) for the control. Does the graph predict the mean effect correctly? What is the mean absolute forecast error?",
+        "check": "Subtract each candidate lead from its paired control. The extra losses are 2.5 − 2.5 = 0 and 2.5 − 0.5 = 2 logits. Both forecast and replay average 1 logit across the two prompts. Yet the mean absolute error is (2 + 2)/2 = 2 logits. The right name still wins every time, but the graph picks the wrong prompt as sensitive to this edge.",
+        "connection": "For the edge from head 8.6 to the query of 9.9, the table gives a mean forecast and a mean measured change for each sentence. Can you recover the mean absolute error across prompts from those two means? Which values would you keep together?"
       }
     },
     "W25": {
@@ -132,8 +135,9 @@
       "check": "Match effect magnitude and evaluate synonyms, unrelated facts and an untouched control.",
       "statistics": {
         "family": "Many tries",
-        "case": "Select the strongest of 30 restoration sites, then score editing at that site.",
-        "check": "Separate exploratory localization from confirmation. Fix sites and edit budgets before comparing locality on new facts."
+        "case": "You patch 30 sites on the same prompts about a fictional city and pick the strongest restoration for a weight edit. It clears your rescue cutoff. Suppose that under pure noise the six sites in each layer always tie, each layer clears the cutoff with probability 0.10 and layers are independent. How often would the search find a rescue under noise? How would you test whether the edit spares other facts?",
+        "check": "There are 30/6 = 5 independent chances. All five miss with probability 0.9⁵, so the chance of at least one rescue is 1 − 0.9⁵ ≈ 41%. Freeze the edit and set a harm tolerance in advance. Test fresh related and unrelated facts before and after the edit. In each group, measure the fraction of previously correct answers that turn wrong. Compare each rate with the tolerance, allowing for sampling uncertainty. Check target paraphrases separately.",
+        "connection": "In the Louvre experiment, check the untouched answers for the Eiffel Tower and Notre Dame. Which one can tell you whether the edit broke a correct answer?"
       }
     }
   },
@@ -181,7 +185,7 @@
       "year": "2023",
       "topic": "Causal circuits and editing",
       "mode": "Read",
-      "task": "Trace a toy graph and reverse the pruning order. Which edge is redundant in only one order?"
+      "task": "Try each deletion order on the two routes in W22. If at least three of four pruning prompts must still fire, which route survives each order? Compare coverage on the held-out prompts."
     },
     "A34": {
       "title": "Open-sourcing circuit-tracing tools",

@@ -30,6 +30,12 @@ def test_target_masking(fn=reference.mask_targets):
     assert t.equal(out[~eligible],clean[~eligible]), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: t.equal(out[~eligible], clean[~eligible])'
     assert not mask[~eligible].any(), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: not mask[~eligible].any()'
     assert abs(mask[eligible].double().mean()-.35)<.01, 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: abs(mask[eligible].double().mean() - 0.35) < 0.01'
+    disagreement = (mask[:, 1] != mask[:, 2]).double().mean()
+    assert abs(disagreement - 2 * .35 * .65) < .015, (
+        "Draw independently for each eligible token. At p=0.35, exactly one of two slots "
+        "should be masked in about 45.5% of the rows."
+    )
+    assert t.equal(out, clean.masked_fill(mask, 3)), "Replace exactly the selected tokens with MASK."
     again=fn(clean,eligible,probability,3,generator=t.Generator().manual_seed(10))
     assert t.equal(out,again[0]) and t.equal(mask,again[1]), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: t.equal(out, again[0]) and t.equal(mask, again[1])'
     for p in (0.,1.):

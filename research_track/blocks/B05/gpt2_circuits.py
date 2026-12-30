@@ -35,6 +35,7 @@ CANDIDATES: tuple[Head, ...] = (
     *((9, 0), (9, 6), (9, 7), (9, 9), (10, 0), (10, 1), (10, 2), (10, 6), (10, 7), (10, 10)),
     *((11, 2), (11, 9), (11, 10)),
 )
+WEIGHED: tuple[Head, ...] = ((8, 6), (9, 9), (10, 7))  # W22 measures what these three are worth
 PAPER = "When{first} and{second} went to the {place},{repeat} gave a {thing} to"
 NEW = "Yesterday{first} met{second} at the {place}, and later{repeat} handed the {thing} to"
 THIRD = "After{first} and{second} left the {place},{repeat} decided to pass the {thing} to"
@@ -213,7 +214,7 @@ def run_layer(
     query = query.unflatten(-1, (HEADS, WIDTH))
     if edits.query_input and edits.query_input[0][0] == layer:
         (_, head), delta = edits.query_input
-        changed = block.attn.c_attn(block.ln_1(resid + delta))[:, :768]
+        changed = block.attn.c_attn(block.ln_1(resid + delta.to(resid)))[:, :768]
         query = query.clone()
         query[:, head] = changed.unflatten(-1, (HEADS, WIDTH))[:, head]
     own_key, own_value = (x.unflatten(-1, (HEADS, 1, WIDTH)) for x in (key, value))
@@ -223,7 +224,7 @@ def run_layer(
     pattern = edits.patterns.get(layer, scores.softmax(-1))
     heads = torch.einsum("pht,phtd->phd", pattern, all_values)
     if layer in edits.heads:
-        heads = edits.heads[layer](heads)
+        heads = edits.heads[layer](heads).to(resid)  # an edit may return 64 bit
     resid = resid + block.attn.c_proj(heads.flatten(1))
     hidden = block.mlp.act(block.mlp.c_fc(block.ln_2(resid)))
     if layer in edits.mlp:
@@ -369,6 +370,18 @@ def rescue(
             "interval": interval(shift),
             "turned right": int(((before < 0) & (after > 0)).sum()),
         }
+    # Both old names in the other order. One donor has the right slot and the wrong name, the other
+    # one the wrong slot and the right name.
+    swapped = Batch([swap_names(item) for item in clean], template).trace
+    right_slot, right_name = (
+        damaged.clean - damaged.edited(head_edits(trace, heads, patch))
+        for trace in (swapped, traces["both names, wrong slot"])
+    )
+    slot_or_name = {
+        "right slot, wrong name": right_slot,
+        "wrong slot, right name": right_name,
+        "slot ahead by": right_slot - right_name,
+    }
     # Same donor, same layers, same number of heads. Only the choice of heads changes.
     rng = random.Random(seed)
     layers = sorted({layer for layer, _ in heads})
@@ -409,6 +422,10 @@ def rescue(
         "wrong before the patch": int((before < 0).sum()),
         "clean": undamaged.clean.mean().item(),
         "donors": rows,
+        "slot against name": {
+            name: {"shift": shift.mean().item(), "interval": interval(shift)}
+            for name, shift in slot_or_name.items()
+        },
         # Split by the name that the undamaged prompt repeats.
         "right name is the most likely word": {
             when: {
@@ -444,8 +461,7 @@ class Circuit:
     """Score a set of kept heads. Every other candidate is replaced by its mean output.
 
     The means come from separate prompts with the same sentence, so a head that is removed says
-    what it says on average there. Only the set of heads carries over between sentences. Pass
-    `average_over` to take the means from another sentence, which carries them over too.
+    what it says on average there. Only the set of heads carries over between sentences.
     """
 
     def __init__(
@@ -453,10 +469,9 @@ class Circuit:
         prompts: list[Item],
         calibration: list[Item],
         template: str,
-        average_over: str | None = None,
     ) -> None:
         self.batch = Batch(prompts, template)
-        both = Batch([*calibration, *map(repeat_other_name, calibration)], average_over or template)
+        both = Batch([*calibration, *map(repeat_other_name, calibration)], template)
         self.means = {layer: both.trace.heads[layer].mean(0) for layer in range(FIRST, LAYERS)}
         # The state after a layer depends only on the heads kept up to that layer.
         self.states: dict[tuple[int, frozenset[Head]], Tensor] = {}
@@ -498,8 +513,14 @@ class Circuit:
     def score(self, kept: Sequence[Head]) -> float:
         return (self.margins(kept).mean() / self.batch.clean.mean()).item()
 
-    def coverage(self, kept: Sequence[Head]) -> float:
-        return 100 * (self.margins(kept) > 0).float().mean().item()
+    def halves(self, kept: Sequence[Head]) -> list[float]:
+        """The same share, once where the first name repeats and once where the second does."""
+        parts = zip(self.by_half(self.margins(kept)), self.by_half(self.batch.clean), strict=True)
+        return [part / whole for part, whole in parts]
+
+    def by_half(self, margins: Tensor) -> list[float]:
+        second = torch.tensor([item.slot == 1 for item in self.batch.items])
+        return [margins[half].mean().item() for half in (~second, second)]
 
 
 def prune_until_stable(
@@ -523,16 +544,13 @@ def pruning_orders(
     threshold: float = 0.8,
     prune: Callable[..., Sequence[Head]] = greedy_prune,
 ) -> dict:
-    """Prune the same 17 heads in many orders, then test every head in every circuit found."""
-    fit_items, test_items, other_items, calibration = deal(*[count] * 4, seed=22)
+    """Prune the same 17 heads in many orders, then test the circuits in three sentences."""
+    fit_items, *test_items, calibration = deal(*[count] * 4, seed=22)
     fit = Circuit(fit_items, calibration, PAPER)
-    # The same names, places and objects in every sentence, so only the wording changes. The last
-    # test keeps the new sentence and changes the names, places and objects instead.
+    # The same names, places and objects in every sentence, so only the wording changes.
     tests = {
-        "fresh": Circuit(test_items, calibration, PAPER),
-        "transfer": Circuit(test_items, calibration, NEW),
-        "third template": Circuit(test_items, calibration, THIRD),
-        "transfer again": Circuit(other_items, calibration, NEW),
+        name: Circuit([item for items in test_items for item in items], calibration, sentence)
+        for name, sentence in (("paper", PAPER), ("new", NEW), ("third", THIRD))
     }
     rng = random.Random(0)
     schedule = [list(CANDIDATES), list(CANDIDATES)[::-1]]
@@ -545,7 +563,7 @@ def pruning_orders(
                 "kept": kept,
                 "fit": fit.score(kept),
                 **{name: circuit.score(kept) for name, circuit in tests.items()},
-                "transfer coverage (%)": tests["transfer"].coverage(kept),
+                "halves": {name: circuit.halves(kept) for name, circuit in tests.items()},
             }
         )
     found = [set(kept) for kept in sorted({row["kept"] for row in rows})]
@@ -557,35 +575,23 @@ def pruning_orders(
         ]
         return sum(gains) / len(gains)
 
-    # The same questions with every replacement average frozen at the paper's sentence.
-    frozen = {
-        "transfer": Circuit(test_items, calibration, NEW, average_over=PAPER),
-        "third template": Circuit(test_items, calibration, THIRD, average_over=PAPER),
-    }
-    for circuit in (*tests.values(), *frozen.values()):
+    for circuit in tests.values():
         circuit.prepare(
             change(k, {head})
             for k in found
-            for head in CANDIDATES
+            for head in WEIGHED
             for change in (set.union, set.difference)
         )
     return {
         "heads": [f"{layer}.{head}" for layer, head in CANDIDATES],
         "circuits": rows,
         "distinct": len(found),
+        "whole model": {
+            name: circuit.by_half(circuit.batch.clean) for name, circuit in tests.items()
+        },
         "worth": {
             head: {name: worth(head, circuit) for name, circuit in tests.items()}
-            for head in CANDIDATES
-        },
-        "frozen averages": {
-            "scores": {
-                name: [circuit.score(tuple(kept)) for kept in found]
-                for name, circuit in frozen.items()
-            },
-            "worth": {
-                head: {name: worth(head, circuit) for name, circuit in frozen.items()}
-                for head in CANDIDATES
-            },
+            for head in WEIGHED
         },
     }
 
@@ -622,7 +628,8 @@ def mlp_gradient(batch: Batch, layer: int) -> Tensor:
 
 
 def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed_direction) -> dict:
-    """Build the direction on one set of prompts and test it on two others."""
+    """Build the direction on the paper's sentence and test it on other names, in that sentence and
+    in a new one. "built here" is the mixed patch with a direction from the new sentence itself."""
     _, model = load()
 
     def pair(chosen: list[Item], template: str) -> tuple[Batch, Batch, Tensor]:
@@ -632,13 +639,30 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
         return Batch(chosen, template), twin, sign
 
     build_items, test_items = deal(count, count, seed=23)
-    recipient, donor, sign = pair(build_items, PAPER)
-    difference = ((donor.trace.mlp[layer] - recipient.trace.mlp[layer]) * sign[:, None]).mean(0)
-    # The donor should push the margin down, hence the minus sign.
-    gradient = -(mlp_gradient(recipient, layer) * sign[:, None]).mean(0)
+
+    def built_on(template: str) -> tuple[dict[str, Tensor], Tensor]:
+        recipient, donor, sign = pair(build_items, template)
+        states = [batch.trace.mlp[layer] for batch in (recipient, donor)]
+        difference = ((states[1] - states[0]) * sign[:, None]).mean(0)
+        # The donor should push the margin down, hence the minus sign.
+        gradient = -(mlp_gradient(recipient, layer) * sign[:, None]).mean(0)
+        with torch.no_grad():
+            parts = build(difference, gradient, model.transformer.h[layer].mlp.c_proj.weight)
+        return {name: part.to(gradient) for name, part in parts.items()}, torch.cat(states)
+
+    def outcome(recipient: Batch, edit: Callable) -> dict:
+        shift = recipient.edited(Edits(mlp={layer: edit})) - recipient.clean
+        flipped = (recipient.clean > 0) & (recipient.clean + shift < 0)
+        return {
+            "shift": shift.mean().item(),
+            "interval": interval(shift),
+            "answers flipped": int(flipped.sum()),
+        }
+
+    parts, states = built_on(PAPER)
+    here = built_on(NEW)[0]["mixed"]
     with torch.no_grad():
-        parts = build(difference, gradient, model.transformer.h[layer].mlp.c_proj.weight)
-        middle = torch.cat([recipient.trace.mlp[layer], donor.trace.mlp[layer]]) @ parts["mixed"]
+        middle = states @ parts["mixed"]
         results = {}
         for name, template in (("paper", PAPER), ("new", NEW)):
             recipient, donor, sign = pair(test_items, template)
@@ -649,15 +673,7 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
             edits["mixed held at its mean"] = lambda hidden: (
                 hidden + (middle.mean() - hidden @ parts["mixed"])[:, None] * parts["mixed"]
             )
-            rows = {}
-            for part, edit in edits.items():
-                shift = recipient.edited(Edits(mlp={layer: edit})) - recipient.clean
-                flipped = (recipient.clean > 0) & (recipient.clean + shift < 0)
-                rows[part] = {
-                    "shift": shift.mean().item(),
-                    "interval": interval(shift),
-                    "answers flipped": int(flipped.sum()),
-                }
+            rows = {part: outcome(recipient, edit) for part, edit in edits.items()}
             natural = torch.cat([state, source]) @ parts["active"]
             before = state @ parts["active"]
             pushed = patch_along(state, source, parts["mixed"]) @ parts["active"]
@@ -680,6 +696,9 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
                 },
                 "edits": rows,
             }
+            if name == "new":
+                edit = partial(patch_along, donor=source, direction=here)
+                results[name]["built here"] = outcome(recipient, edit)
     return results
 
 
@@ -923,6 +942,7 @@ class Fact:
         The edited key also appears, faintly, in the prompt's other tokens. An unscaled edit
         therefore overshoots the patch it was copied from.
         """
+        change = change.to(self.matrix.weight)
         return bisect(
             lambda share: self.with_weight(share * change, [FACT])[0],
             goal,
@@ -1052,13 +1072,15 @@ EXPERIMENTS: dict[str, Callable[[], dict]] = {
 
 
 def readable(value):
+    """Round the numbers and write a head as "8.6". Only a tuple is a head, a list of two counts
+    stays a list."""
     if isinstance(value, dict):
         return {
             f"{key[0]}.{key[1]}" if isinstance(key, tuple) else key: readable(item)
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
-        if len(value) == 2 and all(isinstance(item, int) for item in value):
+        if isinstance(value, tuple) and len(value) == 2 and all(type(n) is int for n in value):
             return f"{value[0]}.{value[1]}"
         return [readable(item) for item in value]
     return round(value, 3) if isinstance(value, float) else value

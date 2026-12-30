@@ -76,10 +76,16 @@ def changes_its_input(now, before):
     return loss
 
 
+def cuts_small_targets(now, before):
+    return divergence(over_hints(before).clamp(min=1e-6), now).mean()
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "averaged over the things"),
+        (lambda now, before: w02.ignore_hint_loss(now.clamp(min=-15), before), "is wrong"),
+        (cuts_small_targets, "is wrong"),
         (lambda now, before: w02.ignore_hint_loss(now, now), "from `before`"),
         (lambda now, before: w02.ignore_hint_loss(now, now.detach()), "from `before`"),
         (lambda now, before: divergence(before.mean(1, True).exp(), now).mean(), "logarithms"),
@@ -189,20 +195,6 @@ def test_the_block_comes_back_after_an_error(model):
     assert model.transformer.h[w02.BLOCK] is block
 
 
-@torch.no_grad()
-def test_text_loss_matches_stock_gpt2(model):
-    tokens = w02.excerpts(count=2, length=40)
-    new, seen = w02.text_loss(tokens, w02.run_early(tokens), torch.zeros(core.WIDTH))
-    for row, text in enumerate(tokens):
-        scores = model(text[None]).logits[0].log_softmax(-1)
-        losses = {True: [], False: []}
-        for place in range(1, len(text)):
-            known = text[place] in text[:place]
-            losses[known].append(-scores[place - 1, text[place]].item())
-        assert new[row].item() == pytest.approx(sum(losses[False]) / len(losses[False]), abs=1e-3)
-        assert seen[row].item() == pytest.approx(sum(losses[True]) / len(losses[True]), abs=1e-3)
-
-
 def test_the_new_sentences_are_new():
     trained = set(" ".join(w02.TRAINED_ON).replace(".", "").split())
     things = {"car", "house", "shirt", "ball"}
@@ -218,83 +210,65 @@ def test_the_new_sentences_are_new():
 
 
 def guide() -> str:
-    """The W02 section, without the first-round study below it."""
+    """The first exercise of W02."""
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
-    parts = re.split(r"(?m)^##+ ", text)
+    parts = re.split(r"(?m)^##+ ", text)  # this also ends it at "### Second exercise"
     return next(part for part in parts if part.startswith("W02"))
+
+
+def broken_models(result):
+    """What the broken version trains. We save it as a control, and nothing prints it before."""
+    found = {which: result["models"][f"{which}, ignore the thing"] for which in "AB"}
+    printed = w02.summary(result)
+    assert not [one for one in found.values() if f"to {one['loss'][1]:.3f}" in printed]
+    return found
 
 
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W02"), guide()
-    printed = " ".join(w02.summary(result).split())
+    swapped = result | {"models": result["models"] | broken_models(result)}
+    printed = " ".join(f"{w02.summary(result)} {w02.summary(swapped)}".split())
     models, blue, total = result["models"], result["blue car"], result["prompts per family"]
     before, a, b = (models[name] for name in ("before", "A", "B"))
-    thing_a, thing_b, push, large, small = (models[name] for name in w02.CONTROLS)
+    thing_a, thing_b = broken_models(result).values()
     percent = w02.percent
 
     def count(model, family, kind="says it"):
         return sum(model["families"][family][kind])
 
-    def loss(model, kind):
-        return f"{model['text'][kind]['loss']:.2f}"
-
-    new, seen, names = "new words", "words seen earlier", "names in a story"
-    first = next(iter(w02.FAMILIES))
+    names = "names in a story"
     assert {percent(one["hint in the state"]) for one in (before, a, b)} == {"100%"}
     assert w02.SHOWN[2] in text.replace("*", "")
     assert [one["answers"][2][0] for one in (before, a, b)] == ["Mary", "Mary", "them"]
     for family in ("animals", "cities", names):
         assert count(b, family, "likelier") == total
-        assert count(small, family) == 0
-    assert count(large, "cities") == 0
-    assert small["loss"][1] < b["loss"][1]
-    assert [count(one, "cities", "leads") for one in (before, a)] == [total, total]
-    the = [one["families"]["cities"]["most common"] for one in (before, a)]
-    assert [word for word, _ in the] == ["the", "the"]
+        # "B stops them all, and A only weakens them"
+        assert count(b, family) == 0 < count(a, family) < count(before, family)
 
-    def signed(value):
-        return f"{value:+.1f}".replace("-", "\N{MINUS SIGN}")
-
+    trained = a["families"][next(iter(w02.FAMILIES))]
+    helps = sum(trained["likelier"])
+    assert helps == sum(one > 1 for one in trained["times in each prompt"])
     quotes = [
         f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
         f"all {result['trained numbers']['A']:,} weights of block {w02.BLOCK}",
         f"may change {result['trained numbers']['B']} numbers",
-        f"take {w02.STEPS} steps on the same {total} prompts",
+        f"take {w02.STEPS} steps with Adam on the same {total} prompts",
         f"({w02.STEP_SIZE['A']:.4f} for A, {w02.STEP_SIZE['B']} for B)",
         f"with {percent(a['answers'][2][1])} instead of {percent(before['answers'][2][1])}",
-        f"drops from {before['families'][names]['says it'][2]} hints to {a['families'][names]['says it'][2]}",
         f"*blue* gets {percent(blue['hint blue'])} if the hint is *blue*",
         f"and {percent(blue['other hints'])} on average if the hint is another color",
         f"Averaged over all 12 hints, that's {percent(blue['averaged'])}",
-        *(
-            f"| {family[0].upper()}{family[1:]} | "
-            + " | ".join(
-                ", ".join(map(str, one["families"][family]["says it"])) for one in (before, a, b)
-            )
-            + " | "
-            + " | ".join(signed(one["families"][family]["lead"]) for one in (before, a, b))
-            + " |"
-            for family in w02.FAMILIES
-        ),
-        f"in all {total} stories: {b['families'][names]['times']:.1f} times on average",
+        f"in all {total} stories with names: {b['families'][names]['times']:.1f} times on average",
         f"down from {before['families'][names]['times']:,.0f} times",
-        f"leads the other 11 in all {total} prompts",
-        f"which won {the[0][1]} of them before training and wins {the[1][1]} now",
-        f"in {count(b, first, 'likelier')} of {total} prompts after B",
-        f"After A it's {count(a, first, 'likelier')}, like a coin flip",
         "in 100% of the prompts after A and after B, where guessing gives 8%",
-        f"rises from {loss(before, seen)} to {loss(b, seen)}",
-        f"on new words from {loss(before, new)} to {loss(b, new)}",
-        f"A gives {loss(a, seen)} and {loss(a, new)}",
-        f"A keeps {count(large, names)} of {total} names, but only {count(large, 'animals')} animals",
-        f"with {3 * w02.STEPS} smaller steps",
-        f"leaves {count(push, names)} of the {count(before, names)} names",
+        f"The average of {trained['times']:.1f} on the trained question",
+        f"helps its word in {helps} of {total} prompts and hurts it in the other {total - helps}",
+        f"typically by {trained['times, up or down']:.1f} times",
+        f"after {percent(thing_a['training prompts'])} (A) and {percent(thing_b['training prompts'])} (B)",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert percent(thing_a["training prompts"]) == "90%"  # "It still says the hinted color"
-    assert percent(thing_b["training prompts"]) == "88%"
 
     section = text.split("```bash")[1]
     numbers = re.findall(r"(?<![\w./-])\d[\d,]*\.?\d*%?(?![\w/])", section)
@@ -305,7 +279,5 @@ def test_guide_quotes_the_saved_result():
 
 def test_the_figure_draws_any_result():
     result = core.saved("W02")
-    result["models"]["A"], result["models"]["B"] = (
-        result["models"][name] for name in list(w02.CONTROLS)[:2]
-    )
+    result["models"] |= broken_models(result)
     assert w02.draw(result).axes

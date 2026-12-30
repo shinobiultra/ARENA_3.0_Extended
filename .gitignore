@@ -164,3 +164,7 @@ chapter16_shapley_attribution_baselines/exercises/part5_shapley_interactions/est
 # 16.3 (tree/deep/gradient run payloads) and 16.8 (agreement plots and tables) write here on every run.
 chapter16_shapley_attribution_baselines/exercises/part3_model_specific_shap/artifacts/
 chapter16_shapley_attribution_baselines/exercises/part8_shap_vs_patching/artifacts/
+
+# Local model files and new trajectory measurements for W02
+/research_track/labs/pythia/assets/
+/research_track/labs/pythia/run/

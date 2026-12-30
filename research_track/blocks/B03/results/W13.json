@@ -411,16 +411,24 @@
    }
   }
  },
- "synonym pairs": 45,
+ "synonym pairs": 42,
  "synonyms": {
-  "rate": 0.758,
+  "rate": 0.794,
   "interval": [
-   0.712,
-   0.801
+   0.748,
+   0.837
   ],
   "draws": [
-   0.619,
-   0.876
+   0.701,
+   0.873
+  ]
+ },
+ "as few nouns": {
+  "rate": 0.946,
+  "draws": [
+   0.941,
+   0.97,
+   0.929
   ]
  },
  "new kinds": {

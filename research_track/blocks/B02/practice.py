@@ -8,8 +8,21 @@ import numpy as np
 from research_track.practice import Case
 
 
-def count_training_targets(changed: bool) -> dict[str, float]:
-    symbols = "A B BOS REC ASK COPY BADGE PICK SIZE WHY BLANK EOS".split()
+def count_training_targets(changed: bool, *, rec_only: bool = False) -> dict[str, float]:
+    symbols = [
+        "A",
+        "B",
+        "BOS",
+        "REC",
+        "ASK",
+        "COPY",
+        "BADGE",
+        "PICK",
+        "SIZE",
+        "WHY",
+        "BLANK",
+        "EOS",
+    ]
     vocabulary = {token: i for i, token in enumerate(symbols + [f"N{i:02}" for i in range(32)])}
     records = [
         "BOS REC A N09 B N23 BADGE A PICK B EOS",
@@ -17,6 +30,8 @@ def count_training_targets(changed: bool) -> dict[str, float]:
         "BOS ASK A N09 B N23 BADGE A PICK B WHY SIZE EOS",
         "BOS COPY A N09 B N23 BADGE A PICK A WHY BADGE EOS",
     ]
+    if rec_only:
+        records = records[:2] * 2
     token_ids = [[vocabulary[token] for token in row.split()] for row in records]
     pick = vocabulary["PICK"]
     target_slots = sum(len(row) - 1 for row in token_ids)
@@ -24,9 +39,12 @@ def count_training_targets(changed: bool) -> dict[str, float]:
     scored = completion_slots if changed else target_slots
 
     batch_size, context = len(records), max(map(len, token_ids)) - 1
-    width, hidden_width = 8, 16
+    # A shorter padded batch still uses the same learned position table.
+    width, hidden_width, position_capacity = 8, 16, 12
+    if context > position_capacity:
+        raise ValueError("The longest input exceeds the position table.")
     projections = 4 * width**2 + 2 * width * hidden_width + width * len(vocabulary)
-    embeddings = (len(vocabulary) + context) * width
+    embeddings = (len(vocabulary) + position_capacity) * width
     return {
         "Scored next tokens (targets)": float(scored),
         "Unscored real next tokens (targets)": float(target_slots - scored),
@@ -36,8 +54,10 @@ def count_training_targets(changed: bool) -> dict[str, float]:
     }
 
 
-def copy_with_induction(changed: bool) -> dict[str, float]:
+def copy_with_induction(changed: bool, *, repeat_b: bool = False) -> dict[str, float]:
     tokens = "ABCADA" if changed else "ABCEDA"
+    if repeat_b:
+        tokens = tokens.replace("D", "B")
     previous = ["^", *tokens[:-1]]
     query = tokens[-1]
     matches = np.array([last == query for last in previous])
@@ -50,6 +70,7 @@ def copy_with_induction(changed: bool) -> dict[str, float]:
     uniform = np.full(len(tokens), 1 / len(tokens))
     ablated_gap = uniform[b_positions].sum() - uniform[d_positions].sum()
     return {
+        "Attention on first B (%)": float(100 * attention[tokens.index("B")]),
         "Attention on B (%)": float(100 * b_score),
         "Attention on D (%)": float(100 * d_score),
         "B minus D copy margin (logits)": float(b_score - d_score),
@@ -57,7 +78,7 @@ def copy_with_induction(changed: bool) -> dict[str, float]:
     }
 
 
-def compare_routes(changed: bool) -> dict[str, float]:
+def compare_routes(changed: bool, *, negative_retention: float = 0.25) -> dict[str, float]:
     original = np.array([1.0, -1.0, 1.0])
     tokens = original.copy()
     if changed:
@@ -71,7 +92,7 @@ def compare_routes(changed: bool) -> dict[str, float]:
 
     state, fixed_retention_state = 0.0, 0.0
     for token in tokens:
-        retention = 0.75 if token > 0 else 0.25
+        retention = 0.75 if token > 0 else negative_retention
         state = retention * state + token
         fixed_retention_state = 0.75 * fixed_retention_state + token
 
@@ -84,31 +105,37 @@ def compare_routes(changed: bool) -> dict[str, float]:
     }
 
 
-def rule_onset(changed: bool) -> dict[str, float]:
+def rule_onset(changed: bool, *, save_every: int = 4) -> dict[str, float]:
     inputs = np.array([[1.0, 0], [-1, 0], [0, 3], [0, -3]])
     labels = np.array([1.0, -1, 1, -1])
     weights = np.array([-1.0 if changed else 0.0, 0.0])
 
+    # Keep one fixed-time probe even when the save grid changes.
+    if not 1 <= save_every <= 8:
+        raise ValueError("Use a checkpoint interval from 1 to 8 steps.")
     checkpoints = []
+    margin_at_eight = 0.0
     for step in range(25):
         errors = inputs @ weights - labels
-        if step % 4 == 0:
+        if step == 8:
+            margin_at_eight = float(weights[0])
+        if step % save_every == 0:
             checkpoints.append((step, float(np.mean(errors**2)), float(weights[0])))
         weights -= 0.2 * (inputs.T @ errors) / len(labels)
 
     onset = next(step for step, _, margin in checkpoints if margin >= 0.6)
-    loss_step, _, loss_matched_margin = next(
-        (step, loss, margin) for step, loss, margin in checkpoints if loss <= 0.1
+    mse_step, _, margin_at_mse = next(
+        (step, mse, margin) for step, mse, margin in checkpoints if mse <= 0.1
     )
     return {
         "First observed rule threshold (steps)": float(onset),
-        "Held-out margin at step 8 (score units)": checkpoints[2][2],
-        "First observed training loss ≤ 0.1 (steps)": float(loss_step),
-        "Held-out margin at that loss checkpoint (score units)": loss_matched_margin,
+        "Rule margin at step 8 (score units)": margin_at_eight,
+        "First observed training MSE ≤ 0.1 (steps)": float(mse_step),
+        "Rule margin at that MSE checkpoint (score units)": margin_at_mse,
     }
 
 
-def demonstration_policy(changed: bool) -> dict[str, float]:
+def demonstration_policy(changed: bool, *, conflicting_demos: int = 0) -> dict[str, float]:
     demonstrations = defaultdict(Counter)
     for badge in ("A", "B"):
         other = "B" if badge == "A" else "A"
@@ -120,6 +147,9 @@ def demonstration_policy(changed: bool) -> dict[str, float]:
         for truth, badge in prompts:
             demonstrations["ASK", truth, badge][truth, "SIZE"] += 2
             demonstrations["COPY", truth, badge][badge, "BADGE"] += 2
+
+        if conflicting_demos:
+            demonstrations["ASK", "B", "A"]["A", "SIZE"] += conflicting_demos
 
     def predict(mode: str, truth: str, badge: str) -> tuple[str, str | None]:
         table = demonstrations.get((mode, truth, badge)) or demonstrations["REC", None, badge]
@@ -169,7 +199,7 @@ CASES = {
             "This estimate omits attention over token pairs, activation functions and backward work."
         ),
         transfer=(
-            "Use four REC rows instead, keep the same weights and pad only to the 10 input tokens "
+            "Set `rec_only=True` for four REC rows. Keep the weights and pad only to the 10 inputs "
             "you need. How many completion targets and dense projection FLOPs do you get?"
         ),
         solution=(
@@ -197,12 +227,13 @@ CASES = {
             "conditions. A head can match its intended pattern and still fail to choose a copy."
         ),
         transfer=(
-            "Now replace D with a second B, making A B C A B A. Does the head's attention on "
+            "Set `repeat_b=True` to replace D with B. In A B C A B A, does attention on "
             "the first B recover, and how much total weight does the output token B receive?"
         ),
         solution=(
             "The first B still gets half the attention because the other B has an equally good "
-            "key. Both positions write the same output token, so the B logit receives the full unit."
+            "key. Both positions write the same output token, so the B logit receives the full unit. "
+            "Erasing keys now leaves B ahead of D by 2/6. The prefix contains two Bs and no D."
         ),
     ),
     "W08": Case(
@@ -227,7 +258,7 @@ CASES = {
             "changes in the new write from changes in how much state survives."
         ),
         transfer=(
-            "Keep the original middle write at −1, but switch only the middle retention from "
+            "Keep the original middle write at −1. Change `negative_retention` from "
             "0.25 to 0.75. What is the final state?"
         ),
         solution=(
@@ -240,8 +271,8 @@ CASES = {
         prompt=(
             "Fit two weights to four fixed examples (1, 0), (−1, 0), (0, 3), (0, −3), with "
             "labels (1, −1, 1, −1). Use full-batch gradient descent on half mean squared "
-            "error with step size 0.2. The held-out check uses the first weight as its "
-            "rule margin and calls the rule learned at 0.6. Start the second weight at zero "
+            "error with step size 0.2. The rule margin is the score on the first training "
+            "example, equal to the first weight. Set its threshold at 0.6. Start the second weight at zero "
             "in both runs. If the first starts at −1 instead of zero, what happens to "
             "the first observed threshold crossing when you save every four steps?"
         ),
@@ -255,11 +286,12 @@ CASES = {
             "above 0.6 shows up at step 12 or 16. The first checkpoint whose training "
             "mean squared error is at most 0.1 comes at steps 8 and 16, where the margins "
             "are about 0.570 and 0.629. Crossing times depend on the coordinate, threshold "
-            "and sampling interval. This fixed quadratic fit shows the measurement issue "
+            "and sampling interval. These training margins cannot establish generalization. "
+            "This fixed quadratic fit shows the measurement issue "
             "without learning a new internal feature."
         ),
         transfer=(
-            "Save checkpoints every five steps instead. Using 1 − 0.9^step or 1 − 2 × 0.9^step "
+            "Change `save_every` to 5. Using 1 − 0.9^step or 1 − 2 × 0.9^step "
             "for the two rule margins, where do you first see each cross 0.6?"
         ),
         solution=(
@@ -275,7 +307,7 @@ CASES = {
             "mode falls back to this badge-conditioned REC count. Then add two supervised "
             "examples for each pair of size winner and badge: ASK teaches the true "
             "answer and SIZE, while COPY teaches the badge answer and BADGE. Which modes "
-            "will still change its answer when you swap the badge, and when will you "
+            "will still change their answers when you swap the badge, and when will you "
             "see SIZE in both agreeing and conflicting ASK prompts?"
         ),
         baseline="Fit from REC records",
@@ -291,13 +323,13 @@ CASES = {
             "a transformer computation."
         ),
         transfer=(
-            "Add three ASK demonstrations for just the conflict ‘B wins by size, badge A’. "
-            "They all answer A and report SIZE. Which ASK twins flip now, and how often "
+            "Set `conflicting_demos=3` in the supervised arm for ‘B wins by size, badge A’. "
+            "All three new ASK records answer A and report SIZE. Which ASK twins flip now, and how often "
             "does the table mention SIZE?"
         ),
         solution=(
-            "With size winner B and badge A, the new answer A wins the count 3 to 2; "
-            "with badge B the answer stays B. The size-winner-A pair remains stable, "
+            "With size winner B and badge A, the new answer A wins the count 3 to 2. "
+            "With badge B the answer stays B. The size-winner-A pair remains stable, "
             "so one of two pairs flips. Every ASK entry still reports SIZE. The answer "
             "and report must be checked separately."
         ),

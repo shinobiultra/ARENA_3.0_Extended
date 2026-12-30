@@ -1,0 +1,730 @@
+{
+ "donor's prompt": "cat -> cat. one hundred -> one hundred. hello -> hello. x ->",
+ "models": {
+  "GPT-2": {
+   "capital": {
+    "donors": 42,
+    "of": 42,
+    "Patchscope": {
+     "rate": 0.786,
+     "interval": [
+      0.641,
+      0.883
+     ],
+     "copying allowed": 0.786
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.857,
+     "interval": [
+      0.722,
+      0.933
+     ],
+     "copying allowed": 0.81
+    },
+    "sum, the model reads": {
+     "rate": 0.905,
+     "interval": [
+      0.779,
+      0.962
+     ],
+     "copying allowed": 0.881
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.084
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.084
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.071,
+     "interval": [
+      0.025,
+      0.19
+     ],
+     "copying allowed": 0.024
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.857,
+     "interval": [
+      0.738,
+      0.952
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": 0.119,
+     "interval": [
+      0.024,
+      0.214
+     ]
+    },
+    "the sum's most common mistake": [
+     "Budapest",
+     2,
+     4
+    ],
+    "favorite of the question's list": [
+     "Budapest",
+     42,
+     42
+    ],
+    "its second choice": [
+     "Athens",
+     42,
+     42
+    ],
+    "Cuba": {
+     "sum, the logit lens reads": [
+      "Castro",
+      "cutter",
+      "Cuba",
+      "cigars",
+      "apple"
+     ],
+     "sum, the model reads": [
+      "Cub",
+      "Cuban",
+      "Havana",
+      "Cuba",
+      "Cub"
+     ]
+    }
+   },
+   "language": {
+    "donors": 28,
+    "of": 28,
+    "Patchscope": {
+     "rate": 0.857,
+     "interval": [
+      0.685,
+      0.943
+     ],
+     "copying allowed": 0.857
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.786,
+     "interval": [
+      0.605,
+      0.898
+     ],
+     "copying allowed": 0.786
+    },
+    "sum, the model reads": {
+     "rate": 0.821,
+     "interval": [
+      0.644,
+      0.921
+     ],
+     "copying allowed": 0.821
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.357,
+     "interval": [
+      0.207,
+      0.542
+     ],
+     "copying allowed": 0.071
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.75,
+     "interval": [
+      0.571,
+      0.893
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.036,
+     "interval": [
+      -0.144,
+      0.071
+     ]
+    },
+    "the sum's most common mistake": [
+     "Iraqi",
+     1,
+     5
+    ],
+    "favorite of the question's list": [
+     "English",
+     28,
+     28
+    ],
+    "its second choice": [
+     "Spanish",
+     28,
+     28
+    ],
+    "languages that start": {
+     "like the country": {
+      "donors": 15,
+      "sum, the model reads": 15,
+      "Patchscope": 14
+     },
+     "differently": {
+      "donors": 13,
+      "sum, the model reads": 8,
+      "Patchscope": 10
+     }
+    },
+    "languages that the sum gets wrong": {
+     "Iraq": "Iraqi",
+     "Syria": "Turkish",
+     "Egypt": "Egyptian",
+     "Austria": "Austrian",
+     "Lebanon": "Lebanese"
+    }
+   },
+   "opposite": {
+    "donors": 36,
+    "of": 36,
+    "Patchscope": {
+     "rate": 0.694,
+     "interval": [
+      0.531,
+      0.82
+     ],
+     "copying allowed": 0.556
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.056,
+     "interval": [
+      0.015,
+      0.181
+     ],
+     "copying allowed": 0.028
+    },
+    "sum, the model reads": {
+     "rate": 0.361,
+     "interval": [
+      0.225,
+      0.524
+     ],
+     "copying allowed": 0.028
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.028,
+     "interval": [
+      0.005,
+      0.142
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.028,
+     "interval": [
+      0.0,
+      0.083
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.333,
+     "interval": [
+      -0.5,
+      -0.194
+     ]
+    },
+    "the sum's most common mistake": [
+     "cold",
+     20,
+     23
+    ],
+    "favorite of the question's list": [
+     "cold",
+     36,
+     36
+    ],
+    "its second choice": [
+     "hot",
+     36,
+     36
+    ]
+   },
+   "what comes next": {
+    "donors": 26,
+    "of": 26,
+    "Patchscope": {
+     "rate": 0.846,
+     "interval": [
+      0.665,
+      0.939
+     ],
+     "copying allowed": 0.808
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum, the model reads": {
+     "rate": 0.269,
+     "interval": [
+      0.137,
+      0.461
+     ],
+     "copying allowed": 0.115
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.115,
+     "interval": [
+      0.0,
+      0.231
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.577,
+     "interval": [
+      -0.769,
+      -0.346
+     ]
+    },
+    "the sum's most common mistake": [
+     "April",
+     10,
+     19
+    ],
+    "favorite of the question's list": [
+     "April",
+     25,
+     26
+    ],
+    "its second choice": [
+     "June",
+     25,
+     26
+    ]
+   }
+  },
+  "SmolLM2": {
+   "capital": {
+    "donors": 36,
+    "of": 42,
+    "Patchscope": {
+     "rate": 0.944,
+     "interval": [
+      0.819,
+      0.985
+     ],
+     "copying allowed": 0.944
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.028,
+     "interval": [
+      0.005,
+      0.142
+     ],
+     "copying allowed": 0.028
+    },
+    "sum, the model reads": {
+     "rate": 0.861,
+     "interval": [
+      0.713,
+      0.939
+     ],
+     "copying allowed": 0.833
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.028,
+     "interval": [
+      0.005,
+      0.142
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.028,
+     "interval": [
+      0.005,
+      0.142
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.833,
+     "interval": [
+      0.694,
+      0.944
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.083,
+     "interval": [
+      -0.194,
+      0.028
+     ]
+    },
+    "the sum's most common mistake": [
+     "New",
+     1,
+     5
+    ],
+    "favorite of the question's list": [
+     "Berlin",
+     35,
+     36
+    ],
+    "its second choice": [
+     "Moscow",
+     17,
+     36
+    ],
+    "Cuba": {
+     "sum, the logit lens reads": [
+      "ctor",
+      "Intf",
+      "elior",
+      "unsqueeze",
+      "while"
+     ],
+     "sum, the model reads": [
+      "Cuba",
+      "Cuban",
+      "Cub",
+      "Havana",
+      "Castro"
+     ]
+    }
+   },
+   "language": {
+    "donors": 28,
+    "of": 28,
+    "Patchscope": {
+     "rate": 0.929,
+     "interval": [
+      0.774,
+      0.98
+     ],
+     "copying allowed": 0.929
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ],
+     "copying allowed": 0.0
+    },
+    "sum, the model reads": {
+     "rate": 0.714,
+     "interval": [
+      0.529,
+      0.847
+     ],
+     "copying allowed": 0.714
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.429,
+     "interval": [
+      0.265,
+      0.609
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.357,
+     "interval": [
+      0.207,
+      0.542
+     ],
+     "copying allowed": 0.107
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.607,
+     "interval": [
+      0.429,
+      0.786
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.214,
+     "interval": [
+      -0.357,
+      -0.071
+     ]
+    },
+    "the sum's most common mistake": [
+     "Chinese",
+     2,
+     8
+    ],
+    "favorite of the question's list": [
+     "Turkish",
+     15,
+     28
+    ],
+    "its second choice": [
+     "Japanese",
+     28,
+     28
+    ],
+    "languages that start": {
+     "like the country": {
+      "donors": 15,
+      "sum, the model reads": 15,
+      "Patchscope": 15
+     },
+     "differently": {
+      "donors": 13,
+      "sum, the model reads": 5,
+      "Patchscope": 11
+     }
+    },
+    "languages that the sum gets wrong": {
+     "Cuba": "Chinese",
+     "Iran": "Iranian",
+     "Iraq": "Iraqi",
+     "Syria": "Syrian",
+     "Chile": "Chinese",
+     "Egypt": "Egyptian",
+     "Austria": "Austrian",
+     "Lebanon": "Lebanese"
+    }
+   },
+   "opposite": {
+    "donors": 36,
+    "of": 36,
+    "Patchscope": {
+     "rate": 0.972,
+     "interval": [
+      0.858,
+      0.995
+     ],
+     "copying allowed": 0.972
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "sum, the model reads": {
+     "rate": 0.222,
+     "interval": [
+      0.117,
+      0.381
+     ],
+     "copying allowed": 0.056
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.056,
+     "interval": [
+      0.015,
+      0.181
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.056,
+     "interval": [
+      0.0,
+      0.139
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.75,
+     "interval": [
+      -0.889,
+      -0.611
+     ]
+    },
+    "the sum's most common mistake": [
+     "slow",
+     19,
+     28
+    ],
+    "favorite of the question's list": [
+     "slow",
+     36,
+     36
+    ],
+    "its second choice": [
+     "low",
+     36,
+     36
+    ]
+   },
+   "what comes next": {
+    "donors": 26,
+    "of": 26,
+    "Patchscope": {
+     "rate": 0.923,
+     "interval": [
+      0.759,
+      0.979
+     ],
+     "copying allowed": 0.923
+    },
+    "sum, the logit lens reads": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum, the model reads": {
+     "rate": 0.115,
+     "interval": [
+      0.04,
+      0.29
+     ],
+     "copying allowed": 0.077
+    },
+    "the same with a stranger's list": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's prompt alone": {
+     "rate": 0.115,
+     "interval": [
+      0.04,
+      0.29
+     ],
+     "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.077,
+     "interval": [
+      0.0,
+      0.192
+     ]
+    },
+    "sum minus Patchscope": {
+     "mean": -0.808,
+     "interval": [
+      -0.962,
+      -0.654
+     ]
+    },
+    "the sum's most common mistake": [
+     "four",
+     8,
+     23
+    ],
+    "favorite of the question's list": [
+     "April",
+     25,
+     26
+    ],
+    "its second choice": [
+     "four",
+     25,
+     26
+    ]
+   }
+  }
+ }
+}

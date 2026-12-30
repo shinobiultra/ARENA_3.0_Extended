@@ -2,7 +2,7 @@
 
 The Jacobian lens follows a small push on one state to the final states here and at all later
 positions, averages that change over ordinary text, and decodes it with the logit lens. We compute
-it with pushes, compare it with cheaper readers, and test it on real changes.
+it with pushes and compare it with cheaper readers.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ PLACES = {
     "at the country": "In {}",
     "one word later": "In {} the",
 }
-SWAP = "In {} the food is good and the people are friendly"
 SHORT = 6  # tokens per piece when we cut the averaging texts into short pieces
 READERS = {
     "word embedding": "Word embedding\n(no blocks)",
@@ -32,6 +31,8 @@ READERS = {
     "J-lens": "J-lens",
 }
 SHOWN = ("Hungary", "Thailand", "France")  # countries whose words we print
+# Where the simpler reader takes its one word from. The J-lens competes with every word, too.
+ANY_WORD, A_COUNTRY = "the best word of all", "helped: best of the 46 countries"
 
 
 def push_forward(run: Callable[[Tensor], Tensor], states: Tensor, vector: Tensor) -> Tensor:
@@ -76,15 +77,15 @@ def first_choice(scores: Tensor, words: Tensor) -> dict:
     }
 
 
-def country_first(scores: Tensor, country: Tensor) -> tuple[Tensor, Tensor]:
-    """A rival: pick the best country name, then read words off that name's embedding.
+def one_word_first(scores: Tensor, choices: Tensor | None = None) -> tuple[Tensor, Tensor]:
+    """A simpler reader: take the best word, then read that word's embedding instead of the state.
 
-    Returns whether each pick is right, and the rival's scores for all words.
+    If you give it `choices`, only those words can be taken. That is help that the lens itself
+    doesn't get. Returns the word taken for each row, and the scores of all words.
     """
     _, model = core.load()
-    picked = scores[:, country].argmax(1)
-    nearby = core.lens(model.transformer.wte.weight[country[picked]])
-    return picked == torch.arange(len(country)), nearby
+    taken = scores.argmax(1) if choices is None else choices[scores[:, choices].argmax(1)]
+    return taken, core.lens(model.transformer.wte.weight[taken])
 
 
 def without_the_name(vectors: Tensor, country: Tensor) -> Tensor:
@@ -92,34 +93,6 @@ def without_the_name(vectors: Tensor, country: Tensor) -> Tensor:
     _, model = core.load()
     name = torch.nn.functional.normalize(model.lm_head.weight[country], dim=-1)
     return vectors - (vectors * name).sum(-1, keepdim=True) * name
-
-
-def swap_errors(average: Tensor) -> dict:
-    """Swap one country's state for another's, and compare the real change with two forecasts.
-
-    `average` holds the averaged Jacobian times each country's state.
-    """
-    tokens = core.encode([SWAP.format(country) for country in push.CAPITALS])
-    named = torch.tensor([core.token(f" {country}") for country in push.CAPITALS])
-    column = int((tokens[0] == named[0]).nonzero())
-    assert (tokens[:, column] == named).all()
-    run, words = push.remaining_blocks(tokens, LAYER)
-    change = torch.zeros_like(words)
-    here = words[:, column - 1]  # `words` leaves out the beginning-of-text token
-    change[:, column - 1] = here.roll(1, 0) - here
-    before, slope = push.with_slopes(run, words, change)
-    forecasts = {"local": slope.sum(1), "average": average.roll(1, 0) - average}
-    errors = {}
-    for size in (0.01, 1.0):
-        real = (run(words + size * change) - before).sum(1) / size
-        errors[f"{size:.0%} of the swap"] = {
-            name: {
-                "relative error": ((guess - real).norm(dim=-1) / real.norm(dim=-1)).median().item(),
-                "cosine": torch.cosine_similarity(guess, real, dim=-1).median().item(),
-            }
-            for name, guess in forecasts.items()
-        }
-    return errors
 
 
 @torch.no_grad()
@@ -140,31 +113,35 @@ def experiment(
         return push.push_all(push_forward, run, words, vectors)
 
     result = {"countries": count, "blocks run": LAYER, "places": {}, "words": {}}
-    kept = {}
     for place, sentence in PLACES.items():
         states = push.country_states(sentence)[LAYER]
         mean = states.mean(0)
         relative = states - mean
         last = core.encode([sentence.format(name) for name in names])[:, -1]
+        embedded = model.transformer.wte.weight[last]
         *lensed, lensed_mean = mapped(run, words, torch.cat([relative, mean[None]]))
-        lensed = kept[place] = torch.stack(lensed)
+        lensed = torch.stack(lensed)
         scores = {
-            "word embedding": core.lens(model.transformer.wte.weight[last]),
+            "word embedding": core.lens(embedded - embedded.mean(0)),
             "logit lens": core.lens(relative),
             "same position": core.lens(mapped(alone, words, relative)),
             "J-lens": core.lens(lensed),
         }
         found = {name: push.places(score, capital) for name, score in scores.items()}
         plain = {
+            "word embedding": push.places(core.lens(embedded), capital),
             "logit lens": push.places(core.lens(states), capital),
             "J-lens": push.places(core.lens(lensed + lensed_mean), capital),
         }
         named = push.places(scores["J-lens"], country)
         both = (found["J-lens"] < 10) & (named < 10)
-        picks = {n: country_first(scores[n], country) for n in ("logit lens", "J-lens")}
+        simpler = {
+            ANY_WORD: one_word_first(scores["J-lens"]),
+            A_COUNTRY: one_word_first(scores["J-lens"], country),
+        }
         fair = {
             **{name: scores[name] for name in READERS},
-            "country first": picks["J-lens"][1],
+            **{name: read for name, (_, read) in simpler.items()},
             "J-lens without the country's name": core.lens(without_the_name(lensed, country)),
         }
         result["places"][place] = {
@@ -183,18 +160,18 @@ def experiment(
                 "capital": int((found["J-lens"] < 10).sum()),
                 "capital and country": int(both.sum()),
             },
-            "country first, then its neighbours": {
+            "one word first, then its neighbours": {
                 name: {
-                    "right country": 100 * right.float().mean().item(),
-                    "capital": top_ten(push.places(rival, capital)),
+                    "right country": 100 * (taken == country).float().mean().item(),
+                    "capital": top_ten(push.places(read, capital)),
                 }
-                for name, (right, rival) in picks.items()
+                for name, (taken, read) in simpler.items()
             },
             "only the capitals compete": {
                 name: first_choice(score, capital) for name, score in fair.items()
             },
-            "J-lens minus country first": gap(
-                found["J-lens"], push.places(picks["J-lens"][1], capital)
+            f"J-lens minus {ANY_WORD}": gap(
+                found["J-lens"], push.places(simpler[ANY_WORD][1], capital)
             ),
             **{
                 f"J-lens minus {name}": gap(found["J-lens"], found[name])
@@ -224,7 +201,6 @@ def experiment(
             push.places(core.lens(mapped(*short, later)), capital)
         ),
     }
-    result["swap"] = swap_errors(kept["at the country"])
     return result
 
 
@@ -243,7 +219,8 @@ def points(row: dict) -> str:
 
 
 def summary(result: dict) -> str:
-    """Every number in the study, then the words behind some of them."""
+    """Every number that the guide quotes, then the words behind some of them. The saved result
+    holds more: the country's own name, and more gaps."""
     places = result["places"]
     count = result["countries"]
     lines = [
@@ -254,69 +231,44 @@ def summary(result: dict) -> str:
     def table(title: str, rows: dict[str, list[dict]]) -> None:
         lines.extend(["", title, " " * 36 + "".join(f"{place:>27}" for place in places)])
         for name, cells in rows.items():
-            line = "".join(
-                f"{percent(cell):>8} {spread(cell):>9}{cell['median place']:>9,}" for cell in cells
-            )
-            lines.append(f"  {name:<34}{line}")
+            line = ""
+            for cell in cells:
+                place = f"{cell['median place']:,}" if "median place" in cell else ""
+                line += f"{percent(cell):>8} {spread(cell):>9}{place:>9}"
+            lines.append(f"  {name:<34}{line}".rstrip())
 
     label = {name: shown.replace("\n", " ") for name, shown in READERS.items()}
     rows = {label[n]: [at["readers"][n] for at in places.values()] for n in READERS}
     rows["J-lens, some other capital"] = [
         at["another country's capital, J-lens"] for at in places.values()
     ]
-    table("each state minus the average state", rows)
-    plain = "without subtracting the average"
-    table(plain, {n: [at[plain][n] for at in places.values()] for n in ("logit lens", "J-lens")})
-    own = "the country's own name"
-    table(f"{own} instead", {label[n]: [at[own][n] for at in places.values()] for n in READERS})
-
-    rival = "country first, then its neighbours"
+    table("each vector minus the average over the countries", rows)
+    plain, simpler = "without subtracting the average", "one word first, then its neighbours"
+    table(plain, {"J-lens": [at[plain]["J-lens"] for at in places.values()]})
     table(
-        "a rival: best country, then the words nearest to its embedding",
+        "a simpler reader: take one word from the J-lens, then read that word's embedding",
         {
-            f"country picked by the {name}": [at[rival][name]["capital"] for at in places.values()]
-            for name in ("logit lens", "J-lens")
+            name: [at[simpler][name]["capital"] for at in places.values()]
+            for name in (ANY_WORD, A_COUNTRY)
         },
     )
-    for place, at in places.items():
-        picks = ", ".join(f"{n} {row['right country']:.0f}%" for n, row in at[rival].items())
-        lines.append(f"  picks the right one of the {count} countries, {place}: {picks}")
-
-    fair = "only the capitals compete"
-    lines += ["", f"{fair}: how often the right one of the {count} comes first"]
-    for name in next(iter(places.values()))[fair]:
-        cells = "".join(
-            f"{percent(at[fair][name]):>8} {spread(at[fair][name]):>9}{'':9}"
-            for at in places.values()
-        )
-        lines.append(f"  {label.get(name, name):<34}{cells}".rstrip())
-
+    alone = "only the capitals compete"
+    table(
+        f"{alone}, and the right one is first",
+        {
+            name: [at[alone][name] for at in places.values()]
+            for name in ("J-lens", ANY_WORD, A_COUNTRY)
+        },
+    )
     lines.append("")
     for place, at in places.items():
-        hits = at["J-lens hits"]
-        lines.append(
-            f"J-lens, {place}: {hits['capital']} capitals in the top ten, "
-            f"{hits['capital and country']} of them with the country's own name"
-        )
-    for name in ("logit lens", "word embedding", "same position", "country first"):
-        for place, at in places.items():
-            lines.append(
-                f"J-lens minus {label.get(name, name)}, {place}: {points(at[f'J-lens minus {name}'])}"
-            )
+        for name, against in (("word embedding",) * 2, (ANY_WORD, "the simpler reader")):
+            lines.append(f"J-lens minus {against}, {place}: {points(at[f'J-lens minus {name}'])}")
 
     if averaging := result.get("one word later, other averaging"):
         lines += ["", "J-lens one word later, averaged over"]
         for name, row in averaging.items():
             lines.append(f"  {name:<34}{percent(row):>8} {spread(row):>9}")
-    if swap := result.get("swap"):
-        lines += [
-            "",
-            f"{'forecast after a swap of countries':<36}{'relative error':>15}{'cosine':>9}",
-        ]
-        for size, forecasts in swap.items():
-            for name, row in forecasts.items():
-                label = f"{size}, {name} Jacobian"
-                lines.append(f"  {label:<34}{row['relative error']:>15.2f}{row['cosine']:>9.2f}")
 
     for place, words in result["words"].items():
         lines += ["", f"{place:<16}{'place of capital':>17}   best words"]
@@ -353,8 +305,13 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
+    for texts, length in ((3, 4), (2, 7)):
+        check_with(function, texts, length)
+
+
+def check_with(function: Callable, texts: int, length: int) -> None:
     generator = torch.Generator().manual_seed(0)
-    texts, length, width = 3, 4, core.WIDTH
+    width = core.WIDTH
 
     def draw_numbers(*shape: int) -> Tensor:
         return torch.randn(shape, generator=generator, dtype=torch.float64)
@@ -403,8 +360,8 @@ def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
     for message, wrong in mistakes.items():
         assert not torch.allclose(answer.double(), wrong, atol=1e-6), message.strip()
     message = "This is not the summed response, averaged over the texts and the pushed positions."
-    # Wide enough for a small finite difference instead of an exact slope.
-    assert_close(answer, right, check_dtype=False, atol=1e-2, rtol=1e-2, msg=message)
+    # An exact slope is far closer than this, and so is a small finite difference.
+    assert_close(answer, right, check_dtype=False, atol=1e-3, rtol=1e-3, msg=message)
 
 
 BROKEN = """

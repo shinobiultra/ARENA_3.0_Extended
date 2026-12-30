@@ -1,8 +1,9 @@
 """Readout, decoding and coverage checks."""
 
+import numpy as np
 import pytest
 
-from research_track.blocks.B06.practice import CASES
+from research_track.blocks.B06.practice import CASES, decode
 
 
 def test_receiver_changes_phrases_at_constant_accuracy():
@@ -26,6 +27,15 @@ def test_receiver_changes_phrases_at_constant_accuracy():
         receiver_a["Receiver without donor margin (logits)"]
         == -receiver_b["Receiver without donor margin (logits)"]
     )
+
+
+def test_a_zero_margin_is_a_tie():
+    """The question after W26: which prior flips the receiver's phrase for the fox donor?"""
+    fox, kite = 1.0, -1.0
+    for prior, phrase in ((-0.7, "red fox"), (-0.75, "tie"), (-0.8, "red kite")):
+        assert decode(np.array([0.75 * fox + prior]))[0] == phrase
+    assert decode(np.array([0.75 * kite - 0.75]))[0] == "red kite"
+    assert "ties at −0.75" in CASES["W26"].solution
 
 
 def test_two_token_jacobian_averages_a_cross_position_derivative_once():

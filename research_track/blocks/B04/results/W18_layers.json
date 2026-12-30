@@ -1,0 +1,237 @@
+{
+ "words": 48768,
+ "ours, layer 8": {
+  "0.9": {
+   "share of features": 0.64,
+   "share of firings": 0.402
+  },
+  "0.7": {
+   "share of features": 0.806,
+   "share of firings": 0.671
+  }
+ },
+ "from layer 8 to layer": {
+  "0": {
+   "0.9": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   },
+   "0.7": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   }
+  },
+  "1": {
+   "0.9": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   },
+   "0.7": {
+    "share of features": 0.229,
+    "share of firings": 0.051
+   }
+  },
+  "2": {
+   "0.9": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   },
+   "0.7": {
+    "share of features": 0.28,
+    "share of firings": 0.073
+   }
+  },
+  "3": {
+   "0.9": {
+    "share of features": 0.005,
+    "share of firings": 0.004
+   },
+   "0.7": {
+    "share of features": 0.325,
+    "share of firings": 0.116
+   }
+  },
+  "4": {
+   "0.9": {
+    "share of features": 0.059,
+    "share of firings": 0.014
+   },
+   "0.7": {
+    "share of features": 0.413,
+    "share of firings": 0.189
+   }
+  },
+  "5": {
+   "0.9": {
+    "share of features": 0.144,
+    "share of firings": 0.032
+   },
+   "0.7": {
+    "share of features": 0.524,
+    "share of firings": 0.277
+   }
+  },
+  "6": {
+   "0.9": {
+    "share of features": 0.238,
+    "share of firings": 0.066
+   },
+   "0.7": {
+    "share of features": 0.64,
+    "share of firings": 0.393
+   }
+  },
+  "7": {
+   "0.9": {
+    "share of features": 0.422,
+    "share of firings": 0.18
+   },
+   "0.7": {
+    "share of features": 0.738,
+    "share of firings": 0.552
+   }
+  },
+  "9": {
+   "0.9": {
+    "share of features": 0.367,
+    "share of firings": 0.173
+   },
+   "0.7": {
+    "share of features": 0.716,
+    "share of firings": 0.556
+   }
+  },
+  "10": {
+   "0.9": {
+    "share of features": 0.129,
+    "share of firings": 0.041
+   },
+   "0.7": {
+    "share of features": 0.597,
+    "share of firings": 0.385
+   }
+  },
+  "11": {
+   "0.9": {
+    "share of features": 0.003,
+    "share of firings": 0.007
+   },
+   "0.7": {
+    "share of features": 0.36,
+    "share of firings": 0.174
+   }
+  }
+ },
+ "to the next layer": {
+  "0 to 1": {
+   "0.9": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   },
+   "0.7": {
+    "share of features": 0.0,
+    "share of firings": 0.0
+   }
+  },
+  "1 to 2": {
+   "0.9": {
+    "share of features": 0.553,
+    "share of firings": 0.271
+   },
+   "0.7": {
+    "share of features": 0.656,
+    "share of firings": 0.641
+   }
+  },
+  "2 to 3": {
+   "0.9": {
+    "share of features": 0.539,
+    "share of firings": 0.322
+   },
+   "0.7": {
+    "share of features": 0.647,
+    "share of firings": 0.685
+   }
+  },
+  "3 to 4": {
+   "0.9": {
+    "share of features": 0.543,
+    "share of firings": 0.328
+   },
+   "0.7": {
+    "share of features": 0.701,
+    "share of firings": 0.784
+   }
+  },
+  "4 to 5": {
+   "0.9": {
+    "share of features": 0.544,
+    "share of firings": 0.322
+   },
+   "0.7": {
+    "share of features": 0.758,
+    "share of firings": 0.779
+   }
+  },
+  "5 to 6": {
+   "0.9": {
+    "share of features": 0.507,
+    "share of firings": 0.252
+   },
+   "0.7": {
+    "share of features": 0.766,
+    "share of firings": 0.686
+   }
+  },
+  "6 to 7": {
+   "0.9": {
+    "share of features": 0.476,
+    "share of firings": 0.204
+   },
+   "0.7": {
+    "share of features": 0.752,
+    "share of firings": 0.603
+   }
+  },
+  "7 to 8": {
+   "0.9": {
+    "share of features": 0.422,
+    "share of firings": 0.181
+   },
+   "0.7": {
+    "share of features": 0.738,
+    "share of firings": 0.578
+   }
+  },
+  "8 to 9": {
+   "0.9": {
+    "share of features": 0.367,
+    "share of firings": 0.173
+   },
+   "0.7": {
+    "share of features": 0.716,
+    "share of firings": 0.556
+   }
+  },
+  "9 to 10": {
+   "0.9": {
+    "share of features": 0.339,
+    "share of firings": 0.171
+   },
+   "0.7": {
+    "share of features": 0.712,
+    "share of firings": 0.551
+   }
+  },
+  "10 to 11": {
+   "0.9": {
+    "share of features": 0.255,
+    "share of firings": 0.125
+   },
+   "0.7": {
+    "share of features": 0.693,
+    "share of firings": 0.581
+   }
+  }
+ }
+}
