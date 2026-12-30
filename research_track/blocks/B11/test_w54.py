@@ -676,12 +676,17 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more):
     assert "Half and half gives {:.0f}% without the induction heads and {:.0f}% without".format(
         *(100 * share for share in half)
     ) in GUIDE  # fmt: skip
-    assert f"No mix gets both above {percent(best)}." in GUIDE
+    assert f"They meet at {percent(best)}, so no mix gets both above that." in GUIDE
     assert best < 0.45 < min(middle[name] for name in w54.SILENCED)
     each = more["looked up"]["two ways, prompt by prompt"]
     low, high = min(each["others"]), max(each["others"])
     assert f"In {each['right without either five']} of the {each['prompts']}, GPT-2" in GUIDE
-    assert f"it's right in {each['right without both fives']}. (Silence 12 to 16" in GUIDE
+    few = each["right without both fives"]
+    assert f"it's right in only {few} of the {each['prompts']}. (Silence 12 to 16" in GUIDE
+    alike = {percent(middle[name]) for name in w54.SILENCED}
+    assert "gets {} without the five induction heads, and also {} without".format(
+        *(2 * [*alike])
+    ) in GUIDE  # fmt: skip
     assert f"still right in {low} to {high}.)" in GUIDE
 
 

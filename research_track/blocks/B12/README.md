@@ -243,7 +243,7 @@ Cut by the same factor, and the odds stay 78 to 33. The surer total is right 70 
 
 Throw again, and the surer one has to come out right *and* the other one wrong: 0.78 × 0.67 = 0.52. The other way round, it's 0.33 × 0.22 = 0.07. Now the surer total is right 88 times in 100.
 
-So the same doubts fit two honest models, and our test gives them different scores. "What would an honest model get?" has no single answer until you say how its chances fit together.
+So the same doubts fit two honest models, and our test gives them different scores. "What would an honest model get?" has no single answer until you say how 78% and 33% become chances for one bill.
 
 </details>
 

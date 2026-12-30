@@ -477,7 +477,7 @@ def test_w44_counts_the_mistakes_without_a_ring():
         f"It misses {few + rest} of the {saved['runs that go wrong']}. Only {few} of them are in"
         f" the {saved['questions with both']} questions with both kinds of run",
         f"How many questions do the other {rest} come from",
-        "Just six. On ten questions no run is right",
+        "they come from just six questions. On ten questions no run is right",
         "On five of these ten it never rings in time",
         "more than 97% of its bets on it",
         "on three of the five questions, all 16 runs agree on the same wrong answer",
