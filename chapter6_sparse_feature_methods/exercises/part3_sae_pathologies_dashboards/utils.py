@@ -358,7 +358,7 @@ def plot_who_writes(bars: list[tuple[str, float, float, float]], by_letter: dict
     right.scatter(silent, rows, s=60, color=ORANGE, edgecolor=ORANGE, lw=2, label="letter's latent silent")
     right.set_yticks(rows, list(by_letter))
     right.invert_yaxis()
-    right.set(xlim=(0, None), xlabel="what the most active other latent writes along the letter's direction", title=f"All {len(by_letter)} letters")
+    right.set(xlim=(0, None), xlabel="written by the most active other latent", title=f"All {len(by_letter)} letters")
     for ax in (left, right):
         ax.spines[["top", "right"]].set_visible(False)
         ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncols=3, fontsize=9)
