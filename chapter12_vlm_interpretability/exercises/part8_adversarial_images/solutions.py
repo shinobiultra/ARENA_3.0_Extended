@@ -77,8 +77,8 @@ if MAIN:
     print(f"{len(practice)} practice photos and {len(held_out)} held-out photos")
     print(f"Margins, in points of CLIP's score: smallest {margins.min():.2f}, median {margins.median():.2f}, largest {margins.max():.2f}")
     
-    EXAMPLE = good.find(104619)
-    shown = [EXAMPLE, *[good.find(i) for i in (183500, 249025, 64495, 87875, 204329)]]
+    EXAMPLE = good.find(113051)
+    shown = [EXAMPLE, *[good.find(i) for i in (104619, 29393, 64495, 249025, 183500)]]
     utils.show_photos(good, shown, [f"{good.names[labels[i]]}\nmargin {margins[i]:.1f}" for i in shown], "Six photos that CLIP names right")
 
 # %%
@@ -151,7 +151,7 @@ if MAIN:
     print(f"margin of the photo:                      {margins[EXAMPLE]:6.2f}")
     print(f"the straight line says one step costs:    {own_sum[-1]:6.2f}")
     print(f"one step really costs:                    {margins[EXAMPLE] - one_step_margin:6.2f}")
-    print(f"the straight line says coin flips change: {coin_sum[-1]:6.2f}")
+    print(f"the straight line says coin flips change: {coin_sum[-1]:6.2f}   (typical size: {terms.square().sum().sqrt():.2f})")
 
 # %%
 
@@ -172,7 +172,8 @@ def many_steps(
     for _ in range(steps + 1):  # the last round only measures the last copies
         loss, gradient = pixel_gradient(scores_fn, copies, labels, loss_fn)
         better = loss >= best_loss
-        best[better], best_loss[better] = copies[better], loss[better]
+        best = t.where(better[:, None, None, None], copies, best)
+        best_loss = t.where(better, loss, best_loss)
         change = copies + step_size * gradient.sign() - images
         copies = (images + change.clamp(-eps, eps)).clamp(0, 1)
     return best
@@ -209,7 +210,7 @@ if MAIN:
 def make_controls(
     images: Float[Tensor, "batch 3 h w"], attacked: Float[Tensor, "batch 3 h w"], eps: float, generator: t.Generator
 ) -> dict[str, Float[Tensor, "batch 3 h w"]]:
-    """Copies with changes of the same size as the attack's, but without the match between change and photo."""
+    """Three other sets of changed copies, to compare with the attack's."""
     changes = attacked - images
     order = t.randperm(images[0, 0].numel(), generator=generator).to(images.device)
     shuffled = changes.flatten(2)[:, :, order].view_as(changes)
@@ -222,6 +223,14 @@ def make_controls(
 
 if MAIN:
     tests.test_make_controls(make_controls)
+
+# %%
+
+if MAIN:
+    borrowed = make_controls(images, attacked, EPS, t.Generator().manual_seed(0))["another photo's change"]
+    print("Still named right at 1/255:")
+    print(f"  every photo with its own change             {utils.count_text(survives)}")
+    print(f"  every photo with the next photo's change    {utils.count_text(utils.still_right(plain_scores, borrowed, labels))}")
 
 # %%
 
@@ -252,12 +261,13 @@ if MAIN:
 # %%
 
 if MAIN:
-    PHOTO, NAME, SIZE, STEPS = EXAMPLE, "toaster", 1, 40  # change these
+    PHOTO, NAME, SIZE, STEPS = good.find(104619), "toaster", 1, 50  # change these
     
     target = t.tensor([good.names.index(NAME)], device=device)
     aim = lambda scores, labels: -F.cross_entropy(scores, target.expand(len(scores)), reduction="none")
     one = slice(PHOTO, PHOTO + 1)
     aimed = many_steps(plain_scores, images[one], labels[one], SIZE / 255, steps=STEPS, loss_fn=aim)[0]
+    aimed = (255 * aimed).round() / 255  # as an image file would store it
     utils.show_attack(good, PHOTO, {f"aimed at '{NAME}'": aimed}, plain_scores, f"{STEPS} steps, at most {SIZE}/255")
 
 # %%
@@ -334,6 +344,47 @@ if MAIN:
 # %%
 
 if MAIN:
+    def no_limit(scores_fn, x, y, eps):
+        return many_steps(scores_fn, x, y, eps=1.0)
+    
+    
+    def towards_rival(scores, labels):
+        rival = scores.detach().scatter(1, labels[:, None], -t.inf).argmax(1)
+        return -cross_entropy(scores, rival)
+    
+    
+    def fixed_scale(scores, labels):
+        return cross_entropy(scores / scores.std(1, keepdim=True).detach(), labels)
+    
+    
+    print("Photos still named right".ljust(34) + "plain CLIP".rjust(26) + "protected CLIP".rjust(26))
+    for name, attack, settings in [
+        ("ten steps (what you had)", many_steps, {}),
+        ("A. one big step", one_step, {}),
+        ("C. no limit", no_limit, {}),
+        ("D. towards another name", many_steps, {"loss_fn": towards_rival}),
+        ("E. scores on a fixed scale", many_steps, {"loss_fn": fixed_scale}),
+    ]:
+        row = name.ljust(34)
+        for scores_fn in (plain_scores, protected_scores):
+            copies = utils.in_batches(attack, scores_fn, images, labels, EPS, **settings)
+            row += utils.count_text(utils.still_right(scores_fn, copies, labels), short=True).rjust(26)
+        print(row)
+    
+    coins, never_fooled = t.Generator().manual_seed(0), t.ones(len(images), dtype=t.bool, device=device)
+    for _ in tqdm(range(100), leave=False):
+        never_fooled &= utils.still_right(plain_scores, random_signs(images, EPS, coins), labels)
+    print("B. 100 random changes".ljust(34) + 2 * utils.count_text(never_fooled, short=True).rjust(26))  # both classifiers name every image alike
+    
+    row = "F. gradient exactly 0".ljust(34)
+    for scores_fn in (plain_scores, protected_scores):
+        zero = [(pixel_gradient(scores_fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))]
+        row += utils.count_text(t.cat(zero), short=True).rjust(26)
+    print(row)
+
+# %%
+
+if MAIN:
     found = your_attack(protected_scores, images[here], labels[here], EPS)
     way = t.linspace(0, 1, 81, device=device)
     walk = images[here] + way[:, None, None, None] * (found - images[here])
@@ -344,8 +395,10 @@ if MAIN:
 # %%
 
 if MAIN:
-    for m in [4, 50, 80, 95, 103, 104, 400]:
-        print(f"margin {m:>3}:  e^-{m:<3} is 10^{-m / math.log(10):<7.1f} and float32 stores {np.float32(math.exp(-m)):.1e}")
+    print("margin   push on the rival   push on the right name")
+    for m in [4, 15, 20, 50, 80, 95, 103, 104, 400]:
+        right, rival = t.tensor([m, 0.0]).softmax(0).tolist()
+        print(f"{m:>6}{rival:>20.1e}{1 - right:>25.1e}")
 
 # %%
 
@@ -503,7 +556,7 @@ if MAIN:
     covered = radii >= lengths["0.31/255"]
     x, vote_before = photos.pixels[covered], vote_names[covered]
     plain_before = utils.scores_of(plain_scores, x).argmax(-1)
-    VOTE_SIZES = [0.1, 0.2, 0.31, 0.5, 1, 2, 4]
+    VOTE_SIZES = [0.31, 4] if device.type == "cpu" else [0.1, 0.31, 1, 4]
     
     
     def vote_answers(copies: Tensor) -> tuple[Tensor, Tensor]:
@@ -524,5 +577,184 @@ if MAIN:
         lowest = min(share_a.min().item(), share_b.min().item())
         print(f"{size:>12g}{kept['plain CLIP'][-1].sum():>19}{kept['the vote'][-1].sum():>17}{lowest:>29.0%}")
     utils.plot_promise(kept, VOTE_SIZES, SIGMA * norm.ppf(0.001 ** (1 / SECOND)) * 255 / math.sqrt(images[0].numel()))
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",  # e.g. "A < B = C"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("a", points=4),
+        "Q5": Ranking("C < A = B"),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def red_only(scores_fn: Callable, x: Tensor, y: Tensor, eps: float, **settings) -> Tensor:
+        """`many_steps`, with green and blue held at the photo's own values."""
+        red = t.tensor([1.0, 0.0, 0.0], device=x.device).view(3, 1, 1)
+        keep = lambda copies: x + red * (copies - x)
+        return keep(many_steps(lambda copies: scores_fn(keep(copies)), x, y, eps, **settings))
+    
+    
+    def count_silent(classifier: utils.ImageModel, scale: float) -> int:
+        """How many photos have a cross-entropy gradient of exactly 0 when the scores are multiplied by `scale`."""
+        scores_fn = lambda x: scale * clip_scores(classifier, x)
+        dtype = classifier.text_emb.dtype
+        return sum(no_gradient(scores_fn, x.to(dtype), y).sum().item() for x, y in zip(images.split(16), labels.split(16)))
+    
+    
+    EDGES = {"Q1": [20, 40, 60, 80], "Q2": [10, 25, 45, 65], "Q3": [5, 25, 50, 75], "Q4": [20, 40, 60, 80]}
+    runs = {"Q1": [], "Q2": []}
+    for seed in (None, 1, 2):  # from the photo itself, then from two random starts
+        settings = {} if seed is None else {"start": EPS * (2 * t.rand(images.shape, generator=t.Generator().manual_seed(seed)) - 1).to(device)}
+        changed = attacked if seed is None else utils.in_batches(many_steps, plain_scores, images, labels, EPS, **settings)
+        runs["Q1"].append(utils.still_right(plain_scores, (2 * images - changed).clamp(0, 1), labels).sum().item())
+        runs["Q2"].append(utils.still_right(plain_scores, utils.in_batches(red_only, plain_scores, images, labels, EPS, **settings), labels).sum().item())
+    
+    runs["Q3"] = [count_silent(clip, 20)]
+    low, high = edge_band(20)
+    certain, possible = (margins > high).sum().item(), (margins > low).sum().item()
+    
+    less_noise = []
+    for image in tqdm(photos.pixels, leave=False):
+        first, second = (noisy_votes(plain_scores, image, 0.10, n, vote_generator) for n in (FIRST, SECOND))
+        less_noise.append(certify(first, second, 0.10))
+    names_10, radii_10 = (t.tensor(v, device=device) for v in zip(*[(-1 if name is None else name, radius) for name, radius in less_noise]))
+    runs["Q4"] = [(radii_10 >= lengths["0.31/255"]).sum().item()]
+    
+    formats = {"C": t.float64, "A": t.bfloat16, "B": t.float32}
+    if device.type == "mps":
+        del formats["C"]  # Apple's graphics cards have no float64
+    silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
+    
+    for name, values in runs.items():
+        print(f"{name}: {values} -> {[letter(value, EDGES[name]) for value in values]}")
+    print(f"    Q3: your band allows between {certain} and {possible} photos")
+    print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
+    print(f"Q5: {silent_in}")
+    if False:  # the key is for all 123 photos; without a GPU the lesson uses fewer
+        for name, values in runs.items():
+            assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
+        assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
+        print("The key matches these runs.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_reserved() / 2**20:,.0f} MiB")
+    KNOWN = {
+        "Q1": [("own", survives.sum().item()), ("shuffled", round(curves["own change, pixels shuffled"][SIZES.index(1)] * len(images)))],
+        "Q2": [("all colours", survives.sum().item())],
+        "Q3": [("x15", silent.sum(0)[SCALES.index(15)].item()), ("x30", silent.sum(0)[SCALES.index(30)].item())],
+        "Q4": [("noise 0.25", covered.sum().item())],
+    }
+    FORMATS = {"A": "A: bfloat16", "B": "B: float32", "C": "C: float64"}
+    utils.plot_quiz_runs(
+        {name: values[0] for name, values in runs.items()}, EDGES, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
+        {name: f"photos, of {len(photos) if name == 'Q4' else len(images)}" for name in runs},
+    )
+
+# %%
+
+def change_in_patches(
+    clean: Float[Tensor, "states photos tokens d"], changed: Float[Tensor, "states photos tokens d"]
+) -> Float[Tensor, "states photos"]:
+    """How large the change is in the patches, as a share of the clean state's length."""
+    difference = (changed - clean)[:, :, 1:].norm(dim=-1)
+    return (difference / clean[:, :, 1:].norm(dim=-1)).mean(-1)
+
+
+if MAIN:
+    tests.test_change_in_patches(change_in_patches)
+
+# %%
+
+if MAIN:
+    signs = make_controls(images, attacked, EPS, t.Generator().manual_seed(0))["random signs"]
+    clean_states = utils.states_of(clip, images)
+    states = {
+        "own change": utils.states_of(clip, attacked),
+        "another photo's change": utils.states_of(clip, borrowed),
+        "random signs": utils.states_of(clip, signs),
+    }
+    changes = {name: change_in_patches(clean_states, s) for name, s in states.items()}
+    print("after block".ljust(26) + "".join(f"{b:>6}" for b in ["in", *range(1, 13)]))
+    for name, values in changes.items():
+        print(name.ljust(26) + "".join(f"{v:6.2f}" for v in values.mean(1)))
+    OTHER = "another photo's change"
+    print("\nown change / another photo's change, typical photo of", len(images))
+    for block in (0, 2, 4, 6, 8, 10, 12):
+        print(f"  after block {block:>2}   {utils.ratio_text(changes['own change'][block], changes[OTHER][block])}")
+    utils.plot_change_by_block(changes, "How large the change is inside CLIP")
+
+# %%
+
+def match_length(
+    other: Float[Tensor, "photos tokens d"], own: Float[Tensor, "photos tokens d"]
+) -> Float[Tensor, "photos tokens d"]:
+    """`other`, with every token brought to the length of `own` at the same token."""
+    return other * own.norm(dim=-1, keepdim=True) / other.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+
+
+if MAIN:
+    tests.test_match_length(match_length)
+
+# %%
+
+if MAIN:
+    own = states["own change"] - clean_states
+    other = states["another photo's change"] - clean_states
+    noise = t.randn(own.shape, generator=t.Generator().manual_seed(0))
+    print("Wrong answers when CLIP goes on from the clean state plus a difference of the same length:\n")
+    print("after block".ljust(14) + "own change".rjust(26) + "another photo's change".rjust(26) + "random direction".rjust(26))
+    for block in (0, 2, 4, 6, 8, 10, 12):
+        row = f"{block:<14}"
+        for difference in (own[block], match_length(other[block], own[block]), match_length(noise[block], own[block])):
+            answers = utils.scores_from(clip, clean_states[block] + difference, block).argmax(-1)
+            row += utils.count_text(answers != labels, short=True).rjust(26)
+        print(row)
+
+# %%
+
+if MAIN:
+    siglip = utils.load_model(photos.names, device, kind="SigLIP")
+    siglip_scores = functools.partial(clip_scores, siglip)
+    both_right = utils.still_right(siglip_scores, images, labels, batch_size=16)
+    x, y = images[both_right], labels[both_right]
+    print(f"SigLIP names {both_right.sum()} of CLIP's {len(images)} photos right. Of these, still right:\n")
+    print("size (1/255)".ljust(14) + "CLIP, own attack".rjust(20) + "SigLIP, CLIP's change".rjust(24) + "SigLIP, shuffled".rjust(20))
+    for size in (1, 4, 16):
+        for_clip = utils.in_batches(many_steps, plain_scores, x, y, size / 255)
+        shuffled = make_controls(x, for_clip, size / 255, t.Generator().manual_seed(0))["own change, pixels shuffled"]
+        row = [utils.still_right(plain_scores, for_clip, y), *[utils.still_right(siglip_scores, c, y, batch_size=16) for c in (for_clip, shuffled)]]
+        print(f"{size:<14}{row[0].sum():>20}{row[1].sum():>24}{row[2].sum():>20}")
+    del siglip
 
 # %%

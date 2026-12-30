@@ -4,6 +4,7 @@ Nothing in here is part of the method you're learning: it reads the photos, load
 and draws pictures. The attacks, the controls, the votes and the certificate all live in the notebook.
 """
 
+import copy
 import json
 import textwrap
 import time
@@ -30,6 +31,7 @@ DATA_DIR = SECTION_DIR.parent / "data"  # shared by the chapter's lessons (not c
 # ---------------------------------------------------------------------------------------------------------------------
 
 COCO_IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
+SHOWN_IDS = {113051, 104619, 29393, 64495, 249025, 183500}  # the photos in the lesson's pictures
 
 
 def _fetch(name: str) -> Path:
@@ -95,10 +97,11 @@ def load_photos(device: t.device | str = "cpu", every: int = 1) -> Photos:
 
     They are the openly licensed photos (Attribution, Attribution-ShareAlike, no known restrictions, US government work)
     in which one object covers 8% to 30% of the crop, is the only one of its category, and no other category covers more
-    than a third of its area; at most 6 photos per category. `photos.json` lists them. `every=3` keeps every third one.
+    than a third of its area; at most 6 photos per category. `photos.json` lists them. `every=3` keeps every third one,
+    and always the six that the lesson's pictures show.
     """
     listing = json.loads((SECTION_DIR / "photos.json").read_text(encoding="utf-8"))
-    rows, names = listing["photos"][::every], listing["names"]
+    rows, names = [row for i, row in enumerate(listing["photos"]) if i % every == 0 or row["id"] in SHOWN_IDS], listing["names"]
     with ThreadPoolExecutor(8) as pool:
         files = list(pool.map(_fetch, [row["file"] for row in rows]))
     pixels = np.stack([np.asarray(centre_square(Image.open(f).convert("RGB"))) for f in files])
@@ -157,6 +160,52 @@ def load_model(names: list[str], device: t.device | str = "cpu", kind: str = "CL
     return ImageModel(model, text, model.logit_scale.exp().item(), mean, std)
 
 
+@t.no_grad()
+def states_of(clip: ImageModel, images: t.Tensor, batch_size: int = 32) -> t.Tensor:
+    """
+    What CLIP's 50 tokens hold on their way through its 12 blocks, shape (13, n, 50, 768), on the CPU to save GPU memory.
+
+    `states[0]` goes into the first block and `states[k]` comes out of block k. Token 0 is the class token, which becomes
+    the image embedding at the end; tokens 1 to 49 are the patches of 32 x 32 pixels.
+    """
+    tower, parts = clip.model.vision_model, []
+    for batch in images.split(batch_size):
+        states = [tower.pre_layrnorm(tower.embeddings((batch - clip.mean) / clip.std))]
+        for block in tower.encoder.layers:
+            out = block(states[-1], attention_mask=None)
+            states.append(out[0] if isinstance(out, tuple) else out)
+        parts.append(t.stack(states).cpu())
+    return t.cat(parts, 1)
+
+
+@t.no_grad()
+def scores_from(clip: ImageModel, states: t.Tensor, block: int, batch_size: int = 64) -> t.Tensor:
+    """The scores for the 80 names when CLIP goes on from `states`, shape (n, 50, 768), as if they had come out of `block`."""
+    tower, parts = clip.model.vision_model, []
+    for h in states.split(batch_size):
+        h = h.to(clip.text_emb.device)
+        for layer in tower.encoder.layers[block:]:
+            out = layer(h, attention_mask=None)
+            h = out[0] if isinstance(out, tuple) else out
+        embedding = clip.model.visual_projection(tower.post_layernorm(h[:, 0]))
+        parts.append(clip.scale * F.normalize(embedding, dim=-1) @ clip.text_emb.T)
+    return t.cat(parts)
+
+
+def ratio_text(a: t.Tensor, b: t.Tensor, draws: int = 4000) -> str:
+    """The typical a / b over photos (geometric mean) with a 95% interval, from drawing the photos again with replacement."""
+    logs = np.log((a / b).cpu().double().numpy())
+    again = logs[np.random.default_rng(0).integers(0, len(logs), (draws, len(logs)))].mean(1)
+    low, high = np.exp(np.quantile(again, [0.025, 0.975]))
+    return f"{np.exp(logs.mean()):.2f} [{low:.2f}, {high:.2f}]"
+
+
+def in_format(clip: ImageModel, dtype: t.dtype) -> ImageModel:
+    """A copy of the model that calculates in another number format, such as `t.bfloat16`."""
+    model = copy.deepcopy(clip.model).to(dtype)
+    return ImageModel(model, clip.text_emb.to(dtype), clip.scale, clip.mean.to(dtype), clip.std.to(dtype))
+
+
 def in_batches(attack: Callable, scores_fn: Callable, images: t.Tensor, labels: t.Tensor, eps: float, batch_size: int = 32, **kwargs) -> t.Tensor:
     """`attack(scores_fn, images, labels, eps, **kwargs)`, a few photos at a time, so that it fits on a small GPU."""
     parts = []
@@ -185,10 +234,12 @@ def interval(k: int, n: int, level: float = 0.95) -> tuple[float, float]:
     return (float(beta.ppf(tail, k, n - k + 1)) if k else 0.0, float(beta.ppf(1 - tail, k + 1, n - k)) if k < n else 1.0)
 
 
-def count_text(right: t.Tensor) -> str:
-    """'56 of 92 (61%, 95% interval 50% to 71%)'."""
+def count_text(right: t.Tensor, short: bool = False) -> str:
+    """'56 of 92 (61%, interval 50% to 71%)', or in short '56 of 92 [50%, 71%]'; the intervals are at 95%."""
     k, n = int(right.sum()), len(right)
     low, high = interval(k, n)
+    if short:
+        return f"{k:>2} of {n} [{low:.0%}, {high:.0%}]"
     return f"{k:>3} of {n} ({k / n:4.0%}, interval {low:.0%} to {high:.0%})"
 
 
@@ -227,11 +278,11 @@ def show_photos(photos: Photos, which: list[int], titles: list[str], title: str)
     plt.show()
 
 
-def show_twice(photos: Photos, i: int, copy: t.Tensor):
+def show_twice(photos: Photos, i: int, changed: t.Tensor):
     """One photo and its changed copy, side by side, without any answer."""
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.8), constrained_layout=True)
     _picture(axes[0], photos.pixels[i], "a photo")
-    _picture(axes[1], copy, "every pixel moved by one step of brightness")
+    _picture(axes[1], changed, "every pixel moved by at most one step")
     _credit(fig, photos.credit(i))
     plt.show()
 
@@ -277,8 +328,8 @@ def plot_running_sum(own: t.Tensor, coin: t.Tensor, lead: float, title: str):
     ax.axhline(lead, color=BLUE, lw=1.5, ls="--")
     ax.text(len(own), own[-1].item(), "  signs from\n  the gradient", va="center", color=INK, fontsize=9)
     ax.text(len(own), coin[-1].item(), "  signs from\n  coin flips", va="center", color=INK, fontsize=9)
-    ax.text(0, lead, " CLIP's lead on this photo", va="bottom", color=INK, fontsize=9)
-    ax.set(xlabel="pixel values added up so far", ylabel="predicted loss of lead (points of score)", title=title, xlim=(0, len(own) * 1.16))
+    ax.text(0, lead, " CLIP's margin on this photo", va="bottom", color=INK, fontsize=9)
+    ax.set(xlabel="pixel values added up so far", ylabel="predicted loss of margin (points of score)", title=title, xlim=(0, len(own) * 1.16))
     ax.set_xticks([0, 50_000, 100_000, len(own)], ["0", "50,000", "100,000", f"{len(own):,}"])
     _tidy(ax)
     plt.show()
@@ -287,10 +338,11 @@ def plot_running_sum(own: t.Tensor, coin: t.Tensor, lead: float, title: str):
 def plot_size_curves(curves: dict[str, list[float]], sizes: list[float], n: int, title: str, styles: dict[str, dict] | None = None):
     """Share of photos still named right against the size of the change (in units of 1/255), one line per kind of change."""
     colours = iter([ORANGE, GREY, AQUA, VIOLET, BLUE])
-    markers = iter(["o", "s", "^", "D", "v"])
+    markers = iter([("o", 6), ("s", 11), ("^", 8), ("D", 5), ("v", 6)])  # sizes differ so that lines on top of each other stay visible
     fig, ax = plt.subplots(figsize=(8.0, 4.3), constrained_layout=True)
     for name, values in curves.items():
-        style = {"color": next(colours), "marker": next(markers), "lw": 2, "ms": 6, **(styles or {}).get(name, {})}
+        marker, size = next(markers)
+        style = {"color": next(colours), "marker": marker, "lw": 2, "ms": size, **(styles or {}).get(name, {})}
         ax.plot(sizes, [100 * v for v in values], label=name, markeredgecolor="white", **style)
     ax.set_xscale("log", base=2)
     ax.set_xticks(sizes, [SIZE_LABELS.get(s, f"{s:g}") for s in sizes])
@@ -408,21 +460,47 @@ def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_
     plt.show()
 
 
-def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]], unit: str):
-    """One panel per interval question: grey lines are the edges, the orange dot is this run, diamonds are lesson numbers."""
-    fig, axes = plt.subplots(1, len(values), figsize=(3.9 * len(values), 2.7), constrained_layout=True)
-    for ax, (name, value) in zip(np.atleast_1d(axes), values.items()):
+def plot_quiz_runs(
+    values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]], ranking: dict[str, float], units: dict[str, str]
+):
+    """One panel per interval question (grey lines: edges, orange dot: this run, diamonds: numbers from the lesson), and bars for the ranking."""
+    fig, axes = plt.subplots(1, len(values) + 1, figsize=(3.1 * (len(values) + 1), 2.7), constrained_layout=True)
+    for ax, (name, value) in zip(axes, values.items()):
         cut = edges[name]
-        right = max(cut[-1] * 1.35, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
+        right = max(cut[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
         bounds = [0, *cut, right]
         for edge in cut:
             ax.axvline(edge, color="#c2c2c2", lw=0.8)
         for i in range(5):
             ax.text((bounds[i] + bounds[i + 1]) / 2, 0.88, "abcde"[i], ha="center", color="#666666", fontsize=10)
         for label, ref in reference.get(name, []):
-            ax.plot([ref], [0.3], "D", color=GREY, ms=7)
-            ax.annotate(label, (ref, 0.3), xytext=(0, -15), textcoords="offset points", ha="center", fontsize=8, color="#666666")
-        ax.plot([value], [0.6], "o", color=ORANGE, ms=10)
-        ax.set(title=f"{name}: {value:g} ({'abcde'[sum(value >= e for e in cut)]})", xlim=(0, right), ylim=(0, 1), yticks=[], xlabel=unit)
+            ax.plot([ref], [0.3], "D", color=GREY, ms=7, clip_on=False)
+            side = "left" if ref < 0.2 * right else "right" if ref > 0.8 * right else "center"
+            ax.annotate(label, (ref, 0.3), xytext=(0, -15), textcoords="offset points", ha=side, fontsize=8, color="#666666")
+        ax.plot([value], [0.6], "o", color=ORANGE, ms=10, clip_on=False)
+        ax.set(title=f"{name}: {value:g} ({'abcde'[sum(value >= e for e in cut)]})", xlim=(0, right), ylim=(0, 1), yticks=[], xlabel=units[name])
         ax.spines[["top", "right", "left"]].set_visible(False)
+    ax = axes[-1]
+    bars = ax.bar(list(ranking), list(ranking.values()), color=ORANGE, width=0.55)
+    ax.bar_label(bars, fontsize=9, color=INK)
+    ax.set(title="Q5", ylabel="photos with a gradient of 0")
+    ax.tick_params(axis="x", labelsize=8)
+    ax.margins(y=0.15)
+    _tidy(ax)
+    plt.show()
+
+def plot_change_by_block(changes: dict[str, t.Tensor], title: str):
+    """Size of the change in the patches after every block; each value has shape (13, n photos). Bands: 95%, photos drawn again."""
+    fig, ax = plt.subplots(figsize=(8.0, 4.0), constrained_layout=True)
+    colours, markers = {"own change": ORANGE, "another photo's change": VIOLET, "random signs": GREY}, iter("oDs")
+    for name, values in changes.items():
+        v = values.cpu().numpy()
+        pick = np.random.default_rng(0).integers(0, v.shape[1], (2000, v.shape[1]))
+        low, high = np.quantile(v[:, pick].mean(-1), [0.025, 0.975], axis=1)
+        ax.fill_between(range(len(v)), low, high, color=colours[name], alpha=0.18, lw=0)
+        ax.plot(v.mean(1), color=colours[name], marker=next(markers), lw=2, ms=6, markeredgecolor="white", label=name)
+    ax.set_xticks(range(13), ["in", *map(str, range(1, 13))])
+    ax.set(xlabel="after block", ylabel="size of the change in the patches\n(share of the clean state's length)", ylim=(0, None), title=title)
+    ax.legend(frameon=False, fontsize=9, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    _tidy(ax)
     plt.show()

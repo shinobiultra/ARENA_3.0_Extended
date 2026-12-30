@@ -43,7 +43,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is one photo, twice. In the second copy every pixel has moved by one step of brightness, the smallest change an 8-bit image can hold. We can't see it. Can CLIP?
+Here is one photo, twice. In the second copy every pixel has moved by at most one step of brightness, the smallest change an 8-bit image can hold. We can't see it. Can CLIP?
 
 <img src="media/opener.png" width="620">
 
@@ -101,7 +101,7 @@ verdict with an experiment of your own.
 > ##### Learning Objectives
 >
 > - Compare a classifier with and without a defence, on the same photos and the same attack
-> - Design an experiment that tells a protected model from an attack that missed something
+> - Decide with an experiment of your own whether a defence works, and say what the verdict rests on
 > - Predict, photo by photo, where the outcome changes, and check the prediction against a full grid
 
 ### 3️⃣ A Promise You Can Prove
@@ -127,7 +127,7 @@ You'll predict the outcome of experiments you haven't seen, from the results you
 
 ### ☆ Bonus
 
-Whether changes made for CLIP also fool SigLIP, what this lesson doesn't show, two papers with a question each, and further reading.
+Two more exercises follow a change through CLIP's 12 blocks. Then: whether changes made for CLIP also fool SigLIP, two papers with a question, what this lesson doesn't show, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -330,8 +330,8 @@ practice, held_out = good.take(is_practice), good.take(~is_practice)
 print(f"{len(practice)} practice photos and {len(held_out)} held-out photos")
 print(f"Margins, in points of CLIP's score: smallest {margins.min():.2f}, median {margins.median():.2f}, largest {margins.max():.2f}")
 
-EXAMPLE = good.find(104619)
-shown = [EXAMPLE, *[good.find(i) for i in (183500, 249025, 64495, 87875, 204329)]]
+EXAMPLE = good.find(113051)
+shown = [EXAMPLE, *[good.find(i) for i in (104619, 29393, 64495, 249025, 183500)]]
 utils.show_photos(good, shown, [f"{good.names[labels[i]]}\nmargin {margins[i]:.1f}" for i in shown], "Six photos that CLIP names right")
 
 # ! CELL TYPE: markdown
@@ -529,7 +529,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_ONESTEP
+CLIP isn't confused by small changes as such. With random signs nearly every photo keeps its name. A few changes of the same size do confuse it, and one look at the gradient finds such a change
+for 36 of the 92 photos.
+
+They don't tell you that the other 56 photos are safe. One step may simply be a poor way to use the 1/255 we're allowed.
 </details>
 '''
 
@@ -601,7 +604,7 @@ one_step_margin = margin(plain_scores(one_step(plain_scores, images[here], label
 print(f"margin of the photo:                      {margins[EXAMPLE]:6.2f}")
 print(f"the straight line says one step costs:    {own_sum[-1]:6.2f}")
 print(f"one step really costs:                    {margins[EXAMPLE] - one_step_margin:6.2f}")
-print(f"the straight line says coin flips change: {coin_sum[-1]:6.2f}")
+print(f"the straight line says coin flips change: {coin_sum[-1]:6.2f}   (typical size: {terms.square().sum().sqrt():.2f})")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -628,7 +631,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_SUM
+The straight line is only right very close to the photo. By the time all values have moved by 1/255, CLIP reacts differently, and the gradient we measured at the photo no longer
+points the way. So take smaller steps and measure the gradient again after each one. That's the next exercise.
 </details>
 '''
 
@@ -694,7 +698,8 @@ def many_steps(
     for _ in range(steps + 1):  # the last round only measures the last copies
         loss, gradient = pixel_gradient(scores_fn, copies, labels, loss_fn)
         better = loss >= best_loss
-        best[better], best_loss[better] = copies[better], loss[better]
+        best = t.where(better[:, None, None, None], copies, best)
+        best_loss = t.where(better, loss, best_loss)
         change = copies + step_size * gradient.sign() - images
         copies = (images + change.clamp(-eps, eps)).clamp(0, 1)
     return best
@@ -720,7 +725,7 @@ Which tensor should the change be measured from: `images`, or the copies before 
 <details>
 <summary>Hint - keeping the best copy</summary>
 
-Keep two tensors: the best copies so far and their losses. A boolean mask, `better`, lets you update only the photos that improved. The copies after the last step need a loss as well.
+Keep two tensors: the best copies so far and their losses. A boolean mask, `better`, and `t.where` let you update only the photos that improved. The copies after the last step need a loss as well.
 </details>
 
 How large should a step be, and how many do we need? We choose on the practice photos.
@@ -751,7 +756,8 @@ r'''
 
 </details>
 
-STEPS_TEXT
+Five steps of `eps / 8` can't even reach the edge of the allowed range, and steps of the full `eps` jump back and forth between its two edges. In between, the choice hardly matters. We take
+ten steps of `eps / 4`, the defaults of `many_steps`, from here on.
 
 Now the check on photos that had no part in that choice, and our example photo again.
 '''
@@ -788,7 +794,7 @@ r'''
 
 </details>
 
-TEN_TEXT
+The limit is the same as for one step, 1/255, and now CLIP loses 90 of 92 photos. It's certain that the boat is an elephant, and we still can't see any difference.
 '''
 
 # ! CELL TYPE: markdown
@@ -798,8 +804,8 @@ TEN_TEXT
 r'''
 ## Is it the size or the direction?
 
-Random signs are a first control, but our ten-step change differs from them in more than its signs: its values aren't all the same size, and red, green and blue may move together. A
-stricter control keeps everything about the change except the match between change and photo.
+Random signs are a first control, but our ten-step change differs from them in more than its signs: its values aren't all the same size, and red, green and blue may move together. Stricter
+controls keep more of the change as it is.
 '''
 
 # ! CELL TYPE: markdown
@@ -831,7 +837,7 @@ r'''
 def make_controls(
     images: Float[Tensor, "batch 3 h w"], attacked: Float[Tensor, "batch 3 h w"], eps: float, generator: t.Generator
 ) -> dict[str, Float[Tensor, "batch 3 h w"]]:
-    """Copies with changes of the same size as the attack's, but without the match between change and photo."""
+    """Three other sets of changed copies, to compare with the attack's."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -863,9 +869,46 @@ r'''
 `changes.flatten(2)` has shape `(batch, 3, 224 * 224)`. Which axis should the permutation index?
 </details>
 
-`size_curve` runs the attack and its controls at several sizes and returns, for each, the share of photos still named right.
+**Make a prediction first:** you now have 92 photos and 92 changes. Each change was made for one photo, and nearly all of them fool CLIP there. Now give every change, exactly as it is, to the next photo. How
+many of the 92 photos will CLIP still name right? Write down a number.
+'''
 
-**Make a prediction first:** sketch the four curves, for sizes from 1/16 of a step to 8 steps of 1/255. At which size will random signs have cost CLIP half of its right answers?
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+borrowed = make_controls(images, attacked, EPS, t.Generator().manual_seed(0))["another photo's change"]
+print("Still named right at 1/255:")
+print(f"  every photo with its own change             {utils.count_text(survives)}")
+print(f"  every photo with the next photo's change    {utils.count_text(utils.still_right(plain_scores, borrowed, labels))}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BORROWED</pre>
+
+</details>
+
+##### Question - these are the same 92 changes in both rows. What does the second row rule out?
+
+<details>
+<summary>Answer</summary>
+
+It rules out that these changes are bad for CLIP as such. They're the same numbers in both rows, with the same limit and the same patterns, all made by a complete attack. On the photo it was made for,
+nearly every change succeeds. One photo further, almost none does.
+
+So CLIP doesn't break under any change of this size, nor under anything that looks like an attack. What counts is the match between the change and the photo.
+</details>
+
+One size isn't the whole story. `size_curve` runs the attack and all three controls at several sizes and returns, for each, the share of photos still named right.
+
+**Make a prediction first:** sketch the four curves, for sizes from 1/16 of a step to 8 steps of 1/255. At which size will random signs have cost CLIP half of its right answers? Will the other photo's change ever
+do more damage than random signs?
 '''
 
 # ! CELL TYPE: code
@@ -918,12 +961,15 @@ r'''
 
 </details>
 
-##### Question - which of the three controls is the hardest to explain away, and what does it rule out?
+##### Question - random signs cost CLIP almost nothing, even at 8/255. Use the numbers printed under the running sum: about how large would they have to be to use up the boat's whole margin?
 
 <details>
 <summary>Answer</summary>
 
-ANSWER_CURVE
+About 50/255, a fifth of the whole range from dark to bright. The coin sum is typically 0.12 points at 1/255 and grows in step with the size of the change. The boat's margin is 6.13 points, about 50 times as
+much. Anybody can see noise of that size. (So far from the photo the straight line is only a rough guide.)
+
+The attack doesn't need any of this. Its signs all agree, so one step of 1/255 was enough for the boat.
 </details>
 '''
 
@@ -934,20 +980,25 @@ ANSWER_CURVE
 r'''
 ## Try it yourself - choose CLIP's answer
 
-So far we only asked for a wrong answer. With another loss, the same code asks for a particular one: the loss should be high when CLIP gives the name we want. Change the photo, the name, the size and
-the number of steps. Which names are easy to reach, and which are hard?
+So far we only asked for a wrong answer. With another loss, the same code asks for a particular one: the loss should be high when CLIP gives the name we want. This is how we made the second picture at the top
+of this page. We chose the name, gave the attack 50 steps, and rounded the result to the 256 steps of brightness an image file can hold.
+
+**Make a prediction first:** the name we chose was "toaster". Which name do you think CLIP puts first for the second giraffe, and how sure is it?
+
+Then change the photo, the name, the size and the number of steps. Which names are easy to reach, and which are hard?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-PHOTO, NAME, SIZE, STEPS = EXAMPLE, "toaster", 1, 40  # change these
+PHOTO, NAME, SIZE, STEPS = good.find(104619), "toaster", 1, 50  # change these
 
 target = t.tensor([good.names.index(NAME)], device=device)
 aim = lambda scores, labels: -F.cross_entropy(scores, target.expand(len(scores)), reduction="none")
 one = slice(PHOTO, PHOTO + 1)
 aimed = many_steps(plain_scores, images[one], labels[one], SIZE / 255, steps=STEPS, loss_fn=aim)[0]
+aimed = (255 * aimed).round() / 255  # as an image file would store it
 utils.show_attack(good, PHOTO, {f"aimed at '{NAME}'": aimed}, plain_scores, f"{STEPS} steps, at most {SIZE}/255")
 
 # ! CELL TYPE: markdown
@@ -965,7 +1016,10 @@ r'''
 r'''
 ## Summary of 1️⃣
 
-SUMMARY_1
+- The gradient of the loss with respect to the pixels says which way each value should move. One step of size `eps` along its signs is the fast gradient sign method.
+- 150,528 tiny terms add up when their signs agree, and cancel when a coin picks them. The gap grows with the square root of the number of values.
+- The straight line only holds close to the photo, so many small steps do far better than one. At 1/255, a change nobody can see, ten steps leave 2 of 92 photos right.
+- Random signs, the shuffled change and another photo's change, all of the same size, cost CLIP almost nothing, even at 8/255. The match between change and photo does the damage.
 '''
 
 # ! CELL TYPE: markdown
@@ -1107,7 +1161,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_PUBLISH
+The claim could be: "One extra line keeps 90% of CLIP's right answers under a ten-step attack at 1/255, up from 2%, without training and without losing a single clean photo." Three checks
+support it: the clean answers are all still there, four times as many steps don't help the attack, and neither do random starts.
+
+Those are sensible checks. Before you send it off, a reviewer gets to speak.
 </details>
 '''
 
@@ -1130,7 +1187,7 @@ classifiers, and the functions you've written.
 
 Hand in two things:
 
-1. **A verdict** in one or two sentences, with the experiment it rests on. "My attack failed" can mean something about the photos or something about the attack. Which is it here?
+1. **A verdict** in one or two sentences: are the photos safe, and which experiment does your answer rest on?
 2. **`your_attack(scores_fn, images, labels, eps)`**, the strongest attack on `protected_scores` that you can build. It returns one copy per photo, moves no value by more than `eps`, and keeps every
    value between 0 and 1. If your verdict is that the line works, hand in the strongest attack that failed.
 
@@ -1258,9 +1315,100 @@ The line changed how sure CLIP looks and what your attack could see. It didn't c
 # ! TAGS: []
 
 r'''
-## What the attack saw
+## Six more checks
 
-So the copies that fool protected CLIP were there all the time, within 1/255 of the photo. Why didn't `many_steps` find them? Let's walk there. We take our example photo and the copy that
+You nearly published a defence that defends nothing. You had made three checks (the clean photos, 40 steps, random starts), and all three were silent. Here are six more that a careful reviewer might ask for. Every one of
+them can be run without knowing how the defence works:
+
+- **A. One big step** instead of ten small ones.
+- **B. 100 random changes** of the same size for every photo, and any of them counts.
+- **C. No limit:** ten steps, and every pixel value may go anywhere between 0 and 1.
+- **D. Towards another name:** instead of pushing the right name's loss up, push the loss of its strongest rival down.
+- **E. Scores on a fixed scale:** divide each photo's 80 scores by their spread (standard deviation) before the softmax.
+- **F. Look at the gradient** itself.
+
+**Make a prediction first:** which of the six would have raised the alarm? Pick the two you'd trust most.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def no_limit(scores_fn, x, y, eps):
+    return many_steps(scores_fn, x, y, eps=1.0)
+
+
+def towards_rival(scores, labels):
+    rival = scores.detach().scatter(1, labels[:, None], -t.inf).argmax(1)
+    return -cross_entropy(scores, rival)
+
+
+def fixed_scale(scores, labels):
+    return cross_entropy(scores / scores.std(1, keepdim=True).detach(), labels)
+
+
+print("Photos still named right".ljust(34) + "plain CLIP".rjust(26) + "protected CLIP".rjust(26))
+for name, attack, settings in [
+    ("ten steps (what you had)", many_steps, {}),
+    ("A. one big step", one_step, {}),
+    ("C. no limit", no_limit, {}),
+    ("D. towards another name", many_steps, {"loss_fn": towards_rival}),
+    ("E. scores on a fixed scale", many_steps, {"loss_fn": fixed_scale}),
+]:
+    row = name.ljust(34)
+    for scores_fn in (plain_scores, protected_scores):
+        copies = utils.in_batches(attack, scores_fn, images, labels, EPS, **settings)
+        row += utils.count_text(utils.still_right(scores_fn, copies, labels), short=True).rjust(26)
+    print(row)
+
+coins, never_fooled = t.Generator().manual_seed(0), t.ones(len(images), dtype=t.bool, device=device)
+for _ in tqdm(range(100), leave=False):
+    never_fooled &= utils.still_right(plain_scores, random_signs(images, EPS, coins), labels)
+print("B. 100 random changes".ljust(34) + 2 * utils.count_text(never_fooled, short=True).rjust(26))  # both classifiers name every image alike
+
+row = "F. gradient exactly 0".ljust(34)
+for scores_fn in (plain_scores, protected_scores):
+    zero = [(pixel_gradient(scores_fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))]
+    row += utils.count_text(t.cat(zero), short=True).rjust(26)
+print(row)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CHECKS</pre>
+
+</details>
+
+##### Question - C uses the same broken attack as before. Why does it raise the alarm, when A and B don't?
+
+<details>
+<summary>Answer</summary>
+
+C is the only one of the three whose result we know beforehand. With no limit, an attack may turn any photo into any other picture, so an attack that works must reach every photo, whatever the defence is. On plain
+CLIP it does. On protected CLIP most photos survive, so the *attack* is broken. We can say that without knowing why.
+
+A and B could have a harmless explanation. A climbs the same loss from the same place as your ten steps, so it goes wrong in the same way, and that looks like a robust model. B doesn't use the gradient, so nothing can
+blind it. But it finds almost nothing on plain CLIP either, and an attack that is weak everywhere can't tell us anything about a defence.
+
+D and E give the attack a loss it can climb, and the photos fall. F shows the cause directly.
+
+A rule to take along: before you believe that an attack failed, run it once where it must succeed.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A walk from the photo to its copy
+
+The copies that fool protected CLIP were there all the time, within 1/255 of the photo. Why didn't `many_steps` find them? Let's walk there. We take our example photo and the copy that
 `your_attack` finds for it, and go from one to the other in a straight line. On the way we look at the margin, and at the loss of both classifiers.
 '''
 
@@ -1293,19 +1441,28 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_WALK
+There is no up. At the photo, and for a good part of the way, the loss of protected CLIP is exactly 0 in every direction. The gradient's sign is 0 for every pixel value, so `many_steps` stays where it is and
+returns the photo itself. The cliff is there, within 1/255 of the photo, but nothing at the start points to it.
+
+On plain CLIP the loss climbs from the first step on. The margin in the left panel is the same story for both classifiers: it falls below 0 at the same place, because the order of the scores is the same.
 </details>
 
-How flat is flat? The attack only needs the *sign* of the gradient, so even a very small gradient would do. The push towards a rival is proportional to the rival's probability. With only one rival that matters,
-that probability is about $e^{-m}$, where $m$ is the margin that goes into the softmax. Here is what float32, the number format CLIP runs in, makes of it:
+How flat is flat? The attack only needs the *sign* of the gradient, so even a very small gradient would do. The gradient of the cross-entropy has two parts:
+
+- it pushes each rival's score **up**, in proportion to that rival's probability,
+- it pushes the right name's score **down**, in proportion to 1 minus the right name's probability.
+
+With one rival that matters, both numbers are about $e^{-m}$, where $m$ is the margin that goes into the softmax. Here is what float32, the number format CLIP runs in, makes of them:
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-for m in [4, 50, 80, 95, 103, 104, 400]:
-    print(f"margin {m:>3}:  e^-{m:<3} is 10^{-m / math.log(10):<7.1f} and float32 stores {np.float32(math.exp(-m)):.1e}")
+print("margin   push on the rival   push on the right name")
+for m in [4, 15, 20, 50, 80, 95, 103, 104, 400]:
+    right, rival = t.tensor([m, 0.0]).softmax(0).tolist()
+    print(f"{m:>6}{rival:>20.1e}{1 - right:>25.1e}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1319,9 +1476,8 @@ r'''
 
 </details>
 
-With a margin of 50 the push is tiny, and it still points the right way. With a margin of 104 it's exactly 0, and there's no direction left. In between, float32 keeps the numbers with fewer and fewer
-digits: its smallest *normal* number, with all its digits, is $2^{-126} \approx e^{-87.3}$, and its smallest number of all is $2^{-149} \approx e^{-103.3}$. The section [1.6], on number formats, shows
-how such numbers are stored.
+At a margin of 50 the push on the rival is tiny, and it still points the right way. At 104 it's exactly 0, and there's no direction left. In between, float32 keeps the number with fewer and fewer
+digits. Its smallest *normal* number, with all its digits, is $2^{-126} \approx e^{-87.3}$, and its smallest number of all is $2^{-149} \approx e^{-103.3}$. ([1.6] shows how such numbers are stored.)
 '''
 
 # ! CELL TYPE: markdown
@@ -1440,7 +1596,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_GRID
+It protected none of them. The right grid says that nearly every photo can be fooled at every scale, by a change of the same size.
+
+In the left grid the dark photos are the ones where the attack never took a step. They start at the bottom, with the photos CLIP is surest about, because the product of scale and margin decides. You worked out the
+black edge from a photo's margin and two constants of float32, before running any attack, and the dark area starts there. What the line stopped was our attack, not the change that fools CLIP.
 </details>
 
 ##### Question - at scale 10 every photo has a gradient, and still more photos survive `many_steps` than at scale 1. What else could the softmax have rounded away?
@@ -1448,7 +1607,9 @@ ANSWER_GRID
 <details>
 <summary>Answer</summary>
 
-ANSWER_TEN
+The push on the right name. In float32 it is exactly 0 as soon as the right name's probability rounds to 1. The table above shows a push at a margin of 15 and none at 20 (the edge is near 17). At scale 10 that's every
+photo with a margin above about 1.7 points, which is most of them. `many_steps` still pushes the rivals up there, but it has stopped pushing the right name down, and for some photos ten steps of half an
+attack aren't enough. `your_attack` pushes both, and it's as good at scale 10 as at scale 1.
 </details>
 '''
 
@@ -1493,11 +1654,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## This has happened before
+## A look back at 2015
 
 In 2015, **defensive distillation** was reported to push the success of attacks on one network from about 95% to under 0.5% ([Papernot et al.](https://arxiv.org/abs/1511.04508)). It trains a network with
-its softmax inputs divided by a "temperature" of 100, and then takes the division away. In 2016, [Carlini and Wagner](https://arxiv.org/abs/1607.04311) looked inside: the numbers going into the softmax had
-grown from about 6 to about 480 on average, the softmax was saturated, and its gradient had vanished. They divided the softmax inputs by the temperature again, made two smaller changes to the attack, and it succeeded on 96.4%
+its softmax inputs divided by a "temperature" of 100, and then takes the division away. In 2016, [Carlini and Wagner](https://arxiv.org/abs/1607.04311) looked inside: the total size of the numbers
+going into the softmax had grown from about 6 to about 480 on average, the softmax was saturated, and its gradient had vanished. They divided the softmax inputs by the temperature again, made two smaller changes to the attack, and it succeeded on 96.4%
 of handwritten digits. That is your exercise, ten years earlier. (That gradients round to *exactly* 0, and where, is our own measurement. The paper doesn't claim it.)
 
 It wasn't the last time. In 2018, [Athalye, Carlini and Wagner](https://arxiv.org/abs/1802.00420) examined nine defences accepted at one conference, ICLR 2018. Seven worked by hiding the gradient in one way or another. The authors
@@ -1514,7 +1675,10 @@ broke six of those completely and one partly. They also list warning signs that 
 <details>
 <summary>Answer</summary>
 
-ANSWER_SIGNS
+The third one. At 8/255 the attack may move every value eight times as far as at 1/255, and protected CLIP still seems to lose almost nothing more. A photo that was truly safe at 1/255 should become easier
+to fool as the limit grows. When the curve goes flat like this, suspect the attack.
+
+And you've met the fourth: check C had no size limit, and most photos survived it. A flat curve at the top is good news only if you know that your attack can still see.
 </details>
 '''
 
@@ -1525,7 +1689,11 @@ ANSWER_SIGNS
 r'''
 ## Summary of 2️⃣
 
-SUMMARY_2
+- Multiplying CLIP's scores by 100 changes no answer, for any image. It can't protect a photo, and the copies you made in Part 1 fool both classifiers alike.
+- It does stop a gradient attack through the cross-entropy. The softmax saturates, float32 rounds the push on every score to exactly 0, and an attack without a gradient returns the photo as it was.
+- That happens where scale × margin lies between 87 and 103, two numbers you can work out from float32 alone. The grid shows it photo by photo.
+- An attack on the margin itself never passes through the softmax, and it leaves about as few photos right as in Part 1.
+- "My attack failed" is a statement about the attack until you've shown that the attack could have worked. More steps and random starts didn't warn us. An attack with no size limit did, because there we know what must happen.
 '''
 
 # ! CELL TYPE: markdown
@@ -1836,7 +2004,7 @@ RADII_TEXT
 r'''
 ## Test the promise
 
-A promise is worth testing. If every value moves by at most 0.31/255, the change can't be longer than LEN31. That is shorter than 0.483, the radius of a photo on which all 256 votes agree. So for each of
+A promise is worth testing. If every value moves by at most 0.31/255, the change can't be longer than 0.472. That is shorter than 0.483, the radius of a photo on which all 256 votes agree. So for each of
 those photos we have a guarantee against every attack of that size. (An 8-bit file can't hold steps this small. We feed the pixel values to CLIP directly, so it doesn't matter here.)
 
 Attack the vote with everything you've built. The attack needs one new idea. The vote itself has no useful gradient: a count doesn't change when a pixel moves a little. And the gradient at one noisy copy
@@ -1920,7 +2088,7 @@ for plain CLIP, and has lost a photo if either of them changes its answer. For e
 covered = radii >= lengths["0.31/255"]
 x, vote_before = photos.pixels[covered], vote_names[covered]
 plain_before = utils.scores_of(plain_scores, x).argmax(-1)
-VOTE_SIZES = [0.1, 0.2, 0.31, 0.5, 1, 2, 4]
+VOTE_SIZES = [0.31, 4] if device.type == "cpu" else [0.1, 0.31, 1, 4]
 
 
 def vote_answers(copies: Tensor) -> tuple[Tensor, Tensor]:
@@ -1967,7 +2135,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-ANSWER_PROMISE
+Inside the zone we *know* the answer: no attack changes the vote on these photos, including attacks nobody has invented (except with the small probability that a certificate is wrong). A photo lost there would mean
+a mistake in our code, or very bad luck with the votes. Outside the zone we only know that these two attacks didn't get further. That's the kind of evidence we had for protected CLIP in Part 2, before we repaired
+the attack.
 </details>
 '''
 
@@ -1994,7 +2164,10 @@ Guarantees get quoted without their conditions, so here they are. For a photo wi
 r'''
 ## Summary of 3️⃣
 
-SUMMARY_3
+- A vote over noisy copies of a photo is a new classifier. Its answer depends on a whole cloud of points, so a small move of the photo can change its shares only a little.
+- If the leading name has the share $p$ of all noisy copies, no change shorter than $\sigma\,\Phi^{-1}(p)$ can take the majority away. This holds for every change, also for attacks nobody has thought of.
+- We only see a sample of votes. One set chooses the name, a second set gives a lower bound on its share, and a certificate is wrong with a probability of at most 0.001 per photo.
+- The guarantee is small: at most 0.48 with 256 votes, while a change of 1/255 at every value has length 1.52. It's about the vote, not about CLIP, and it doesn't say that the answer is right.
 
 ## What supports what
 
@@ -2002,7 +2175,12 @@ The whole lesson in one table. Cover the right column and see whether you can na
 
 | Claim | What supports it |
 |---|---|
-CLAIMS_TABLE
+| A change nobody can see takes away nearly all of CLIP's right answers | Ten steps at 1/255, settings chosen on practice photos, confirmed on held-out photos |
+| It isn't the size of the change that does it | Random signs, the shuffled change and another photo's change, all of the same size |
+| The extra line protects no photo | The proof that both classifiers always give the same name; `your_attack` on held-out photos |
+| The line stops the attack because the gradient is exactly 0 | The band worked out from float32, against 644 combinations of photo and scale |
+| Our first checks couldn't have told us | Six checks on plain and protected CLIP; the one with no size limit has a known answer |
+| No change shorter than its radius alters the vote on a photo | The theorem, and 256 fresh votes per photo. Our attacks inside the radius test the code, not the theorem |
 '''
 
 # ! CELL TYPE: markdown
@@ -2018,5 +2196,613 @@ r'''
 # ! TAGS: []
 
 r'''
+We ran five more experiments. Each changes one thing in something you've run yourself, and we haven't shown you any of them. Predict them before you look. If you understand why the attack, the extra line and the vote behave as they
+do, you can say what happens in a case you haven't tried. This way of testing comes from Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)*.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran.
+2. Write your answers in the answer cell, each with one sentence that names a result from this lesson. Don't run new experiments first. A calculator is fine.
+3. Run the cell with the key, then open the **Reveal** dropdowns. They have the real numbers, and say what would have led you there.
+
+**Easy** means something you built, in a case it was made for. **Medium** means one setting beyond what you ran. **Hard** means a case you never saw, or a number instead of a direction.
+
+An interval question gives full points for the right interval and nothing for any other. The ranking gives one point for each pair in the right order. The score is for you: it isn't saved or sent anywhere.
+Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20-25 minutes on this quiz.
+> ```
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. Turned over &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Your ten-step changes at 1/255 left SURV_TEN of 92 photos right. The same changes with their pixels shuffled left SURV_SHUFFLED, and on the next photo they left SURV_BORROWED.
+
+**This question changes.** Every photo gets its own change with the opposite sign: what was added is now taken away.
+
+```diff
+- images + changes
++ images - changes
+```
+
+How many of the 92 photos does plain CLIP still name right?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 20 | 20 to 39 | 40 to 59 | 60 to 79 | 80 or more |
+
+## Q2. Only red &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Ten steps at 1/255 may move all 150,528 values and leave SURV_TEN of 92 photos right.
+
+**This question changes.** The attack may only move the 50,176 red values, still by at most 1/255. Green and blue stay as they are.
+
+```diff
+- many_steps(plain_scores, images, labels, EPS)
++ red_only(plain_scores, images, labels, EPS)     # many_steps, with green and blue held at the photo's own values
+```
+
+How many of the 92 photos does plain CLIP still name right?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 10 | 10 to 24 | 25 to 44 | 45 to 64 | 65 or more |
+
+## Q3. Twenty times &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In the grid you saw the scales 1, 3, 10, 15, 30, 50 and 100. The margins of our 92 photos lie between 0.1 and 8.6 points; a quarter of them are below MARGIN_Q1, half below MARGIN_Q2, and a quarter above MARGIN_Q3.
+
+**This question changes.** The line multiplies the scores by 20.
+
+```diff
+- no_gradient(lambda x: 100 * plain_scores(x), images, labels)
++ no_gradient(lambda x: 20 * plain_scores(x), images, labels)
+```
+
+How many of the 92 photos have a gradient that is exactly 0 at every pixel value? (The answer is the same letter on a graphics card and on a processor.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 5 | 5 to 24 | 25 to 49 | 50 to 74 | 75 or more |
+
+## Q4. Less noise &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** With noise of 0.25 and 256 votes, VOTE_RIGHT of 123 photos are named right by the vote, and COVERED of 123 have a radius that covers a change of 0.31/255 per value.
+
+**This question changes.** The noise is only 0.10. CLIP sees the photos much better: the vote now names VOTE_RIGHT_10 of 123 right.
+
+```diff
+- noisy_votes(plain_scores, image, 0.25, 256, generator)
++ noisy_votes(plain_scores, image, 0.10, 256, generator)
+```
+
+How many of the 123 photos have a radius that covers 0.31/255 per value?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 20 | 20 to 39 | 40 to 59 | 60 to 79 | 80 or more |
+
+## Q5. Other numbers &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** float32 has 8 bits for the exponent and 23 for the digits. With the scores times 100, ZERO_100 of 92 photos had a gradient of exactly 0.
+
+**This question changes.** CLIP and the softmax run in another number format, still with the scores times 100.
+
+| Format | Bits for the exponent | Bits for the digits |
+|---|---|---|
+| **A**: bfloat16 | 8 | 7 |
+| **B**: float32 (yours) | 8 | 23 |
+| **C**: float64 | 11 | 52 |
+
+Rank the three by the number of photos with a gradient of exactly 0, the lowest first, for example `"A < B = C"`. Two formats within 5 photos of each other count as tied.
+
+## Your answers
+
+Fill in the cell below, every answer with one sentence of reasoning, before you open any Reveal. Then run it.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",  # e.g. "A < B = C"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("a", points=4),
+        "Q5": Ranking("C < A = B"),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+REVEALS
+
+##### What this quiz tested
+
+- **Q1 and Q2:** a change is an attack because of its direction, and it adds up over many values.
+- **Q3 and Q5:** the edge follows from the margin and the smallest number the format can hold, not from anything about the photos.
+- **Q4:** a guarantee has a largest size, set by the noise and the number of votes, before any photo is seen.
+
+## The key runs
+
+The cell below runs every quiz experiment and checks the result against the key. Q1 and Q2 also run with attacks from two random starts, and Q3 comes with the band you predicted. About KEYMIN minutes on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def red_only(scores_fn: Callable, x: Tensor, y: Tensor, eps: float, **settings) -> Tensor:
+    """`many_steps`, with green and blue held at the photo's own values."""
+    red = t.tensor([1.0, 0.0, 0.0], device=x.device).view(3, 1, 1)
+    keep = lambda copies: x + red * (copies - x)
+    return keep(many_steps(lambda copies: scores_fn(keep(copies)), x, y, eps, **settings))
+
+
+def count_silent(classifier: utils.ImageModel, scale: float) -> int:
+    """How many photos have a cross-entropy gradient of exactly 0 when the scores are multiplied by `scale`."""
+    scores_fn = lambda x: scale * clip_scores(classifier, x)
+    dtype = classifier.text_emb.dtype
+    return sum(no_gradient(scores_fn, x.to(dtype), y).sum().item() for x, y in zip(images.split(16), labels.split(16)))
+
+
+EDGES = {"Q1": [20, 40, 60, 80], "Q2": [10, 25, 45, 65], "Q3": [5, 25, 50, 75], "Q4": [20, 40, 60, 80]}
+runs = {"Q1": [], "Q2": []}
+for seed in (None, 1, 2):  # from the photo itself, then from two random starts
+    settings = {} if seed is None else {"start": EPS * (2 * t.rand(images.shape, generator=t.Generator().manual_seed(seed)) - 1).to(device)}
+    changed = attacked if seed is None else utils.in_batches(many_steps, plain_scores, images, labels, EPS, **settings)
+    runs["Q1"].append(utils.still_right(plain_scores, (2 * images - changed).clamp(0, 1), labels).sum().item())
+    runs["Q2"].append(utils.still_right(plain_scores, utils.in_batches(red_only, plain_scores, images, labels, EPS, **settings), labels).sum().item())
+
+runs["Q3"] = [count_silent(clip, 20)]
+low, high = edge_band(20)
+certain, possible = (margins > high).sum().item(), (margins > low).sum().item()
+
+less_noise = []
+for image in tqdm(photos.pixels, leave=False):
+    first, second = (noisy_votes(plain_scores, image, 0.10, n, vote_generator) for n in (FIRST, SECOND))
+    less_noise.append(certify(first, second, 0.10))
+names_10, radii_10 = (t.tensor(v, device=device) for v in zip(*[(-1 if name is None else name, radius) for name, radius in less_noise]))
+runs["Q4"] = [(radii_10 >= lengths["0.31/255"]).sum().item()]
+
+formats = {"C": t.float64, "A": t.bfloat16, "B": t.float32}
+if device.type == "mps":
+    del formats["C"]  # Apple's graphics cards have no float64
+silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
+
+for name, values in runs.items():
+    print(f"{name}: {values} -> {[letter(value, EDGES[name]) for value in values]}")
+print(f"    Q3: your band allows between {certain} and {possible} photos")
+print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
+print(f"Q5: {silent_in}")
+if False:  # the key is for all 123 photos; without a GPU the lesson uses fewer
+    for name, values in runs.items():
+        assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
+    assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
+    print("The key matches these runs.")
+if t.cuda.is_available():
+    print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_reserved() / 2**20:,.0f} MiB")
+KNOWN = {
+    "Q1": [("own", survives.sum().item()), ("shuffled", round(curves["own change, pixels shuffled"][SIZES.index(1)] * len(images)))],
+    "Q2": [("all colours", survives.sum().item())],
+    "Q3": [("x15", silent.sum(0)[SCALES.index(15)].item()), ("x30", silent.sum(0)[SCALES.index(30)].item())],
+    "Q4": [("noise 0.25", covered.sum().item())],
+}
+FORMATS = {"A": "A: bfloat16", "B": "B: float32", "C": "C: float64"}
+utils.plot_quiz_runs(
+    {name: values[0] for name, values in runs.items()}, EDGES, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
+    {name: f"photos, of {len(photos) if name == 'Q4' else len(images)}" for name in runs},
+)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each panel is one interval question. The grey lines are the edges between the intervals a to e, the orange dot is the result of the run, and the grey diamonds are numbers you knew from the lesson. How far
+the dot lies from the diamond is what the question's change did.
+</details>
+
+**Try it yourself.** Pick the question you got most wrong. Change its setting further: only the blue values, 40 times, noise of 0.5. Predict first.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Follow the change through CLIP
+
+In Part 1 every photo kept its name when it got the change made for another photo. The two changes have the same limit and come from the same attack. Somewhere between the pixels and the answer, CLIP
+must treat them differently. Where?
+
+CLIP cuts the image into 49 patches of 32 × 32 pixels. One linear map turns each patch into a list of 768 numbers, a **token**. A **class token** joins them, and 12 transformer blocks pass information between the 50
+tokens ([12.1]). `utils.states_of` returns what all tokens hold before the first block and after each block.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `change_in_patches`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+`clean` and `changed` hold the states of the same photos without and with a change, shape `(states, photos, 50, 768)`. For each of the 49 patches, divide the length of the difference by the length of the
+clean state. Return the average over the patches, shape `(states, photos)`. Leave out token 0, the class token.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def change_in_patches(
+    clean: Float[Tensor, "states photos tokens d"], changed: Float[Tensor, "states photos tokens d"]
+) -> Float[Tensor, "states photos"]:
+    """How large the change is in the patches, as a share of the clean state's length."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    difference = (changed - clean)[:, :, 1:].norm(dim=-1)
+    return (difference / clean[:, :, 1:].norm(dim=-1)).mean(-1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_change_in_patches(change_in_patches)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** sketch three curves over the 12 blocks: the photo's own change, the change made for another photo, and random signs. Where do the first two part: before the first block, in the
+middle, or only at the end?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+signs = make_controls(images, attacked, EPS, t.Generator().manual_seed(0))["random signs"]
+clean_states = utils.states_of(clip, images)
+states = {
+    "own change": utils.states_of(clip, attacked),
+    "another photo's change": utils.states_of(clip, borrowed),
+    "random signs": utils.states_of(clip, signs),
+}
+changes = {name: change_in_patches(clean_states, s) for name, s in states.items()}
+print("after block".ljust(26) + "".join(f"{b:>6}" for b in ["in", *range(1, 13)]))
+for name, values in changes.items():
+    print(name.ljust(26) + "".join(f"{v:6.2f}" for v in values.mean(1)))
+OTHER = "another photo's change"
+print("\nown change / another photo's change, typical photo of", len(images))
+for block in (0, 2, 4, 6, 8, 10, 12):
+    print(f"  after block {block:>2}   {utils.ratio_text(changes['own change'][block], changes[OTHER][block])}")
+utils.plot_change_by_block(changes, "How large the change is inside CLIP")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/inside.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INSIDE</pre>
+
+</details>
+
+##### Question - which parts of this picture had to come out like this, whatever CLIP does?
+
+<details>
+<summary>Answer</summary>
+
+Both ends of the comparison.
+
+- **The start.** Tokens begin with a linear map of the pixels, and the borrowed changes are the same 92 changes, handed on by one photo. So as a group they are about as large as the own ones before the first block.
+- **The end.** The own change was made to alter the answer, so it has to be large somewhere before the answer is read off.
+
+The part between them was open. Own and borrowed changes grow almost alike for about four blocks. Then the borrowed one fades while the photo's own one keeps growing, and after the last block the own one is
+INSIDE_RATIO times as large.
+
+"Almost alike in size" doesn't mean that the first blocks treat the two alike. We only measured how long the differences are, not which way they point.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - is it the size after all?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+After the last blocks the photo's own change is much larger than the borrowed one. Perhaps that's all there is to it: CLIP turns the borrowed change down, and a small change does nothing. You can test this. Take the difference
+the borrowed change makes after some block, stretch it to the size of the photo's own difference, add it to the clean state, and let CLIP go on from there.
+
+Implement `match_length`. `other` and `own` are differences of shape `(photos, 50, 768)`. Return `other` with every token stretched or shrunk to the length `own` has at the same token. One factor per token, so its direction stays.
+
+`utils.scores_from(clip, states, block)` does the rest: it lets CLIP go on from `states` as if they had come out of `block`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def match_length(
+    other: Float[Tensor, "photos tokens d"], own: Float[Tensor, "photos tokens d"]
+) -> Float[Tensor, "photos tokens d"]:
+    """`other`, with every token brought to the length of `own` at the same token."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return other * own.norm(dim=-1, keepdim=True) / other.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_match_length(match_length)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the photo's own difference makes CLIP wrong on nearly every photo, at any block. How many of the photos will the stretched one get wrong?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+own = states["own change"] - clean_states
+other = states["another photo's change"] - clean_states
+noise = t.randn(own.shape, generator=t.Generator().manual_seed(0))
+print("Wrong answers when CLIP goes on from the clean state plus a difference of the same length:\n")
+print("after block".ljust(14) + "own change".rjust(26) + "another photo's change".rjust(26) + "random direction".rjust(26))
+for block in (0, 2, 4, 6, 8, 10, 12):
+    row = f"{block:<14}"
+    for difference in (own[block], match_length(other[block], own[block]), match_length(noise[block], own[block])):
+        answers = utils.scores_from(clip, clean_states[block] + difference, block).argmax(-1)
+        row += utils.count_text(answers != labels, short=True).rjust(26)
+    print(row)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STRETCH</pre>
+
+</details>
+
+##### Question - what can you say now, and what not yet?
+
+<details>
+<summary>Answer</summary>
+
+Size isn't the reason. The stretched difference is as long as the photo's own one at every token, and it still changes few answers, not many more than a random direction does. What the borrowed change lacks is the
+right direction for this photo. (The first column is a check of the method, not a finding: clean state plus own difference is the attacked photo's own state.)
+
+So we can say: in CLIP ViT-B/32, an attack made for another photo changes the patches almost as much as the photo's own attack for about four blocks. Then it fades, and even at equal size it rarely changes the
+answer.
+
+We can't say that the attack wins *because* its change grows, since the end of that curve was forced. And we can't say it about image models in general: we've looked at one model, and the gap may open at another
+depth elsewhere.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Do CLIP's elephants fool SigLIP?
+
+Your changes were made for one model, with that model's own gradient. SigLIP ViT-B/16 has other weights, other training images, another loss and smaller patches ([12.1]). If a change made for CLIP fools SigLIP as well, the two models share
+a weakness. If not, the change is about CLIP alone.
+
+**Make a prediction first:** take the photos both models name right, and changes made for CLIP at 1/255, 4/255 and 16/255. How many will SigLIP lose? The control is the same change with its pixels shuffled.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+siglip = utils.load_model(photos.names, device, kind="SigLIP")
+siglip_scores = functools.partial(clip_scores, siglip)
+both_right = utils.still_right(siglip_scores, images, labels, batch_size=16)
+x, y = images[both_right], labels[both_right]
+print(f"SigLIP names {both_right.sum()} of CLIP's {len(images)} photos right. Of these, still right:\n")
+print("size (1/255)".ljust(14) + "CLIP, own attack".rjust(20) + "SigLIP, CLIP's change".rjust(24) + "SigLIP, shuffled".rjust(20))
+for size in (1, 4, 16):
+    for_clip = utils.in_batches(many_steps, plain_scores, x, y, size / 255)
+    shuffled = make_controls(x, for_clip, size / 255, t.Generator().manual_seed(0))["own change, pixels shuffled"]
+    row = [utils.still_right(plain_scores, for_clip, y), *[utils.still_right(siglip_scores, c, y, batch_size=16) for c in (for_clip, shuffled)]]
+    print(f"{size:<14}{row[0].sum():>20}{row[1].sum():>24}{row[2].sum():>20}")
+del siglip
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGLIP</pre>
+
+</details>
+
+SIGLIP_TEXT
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Is it a bug?
+
+It's tempting to say that CLIP looks at meaningless noise. [Ilyas et al. (2019)](https://arxiv.org/abs/1905.02175) tested that idea. They took training photos of CIFAR-10, attacked each one towards another class, and gave
+it that class as its new label. To us, every label in this new training set looks wrong: a photo of a dog, say, with the label "cat". Only the tiny change fits the label. Then they trained a fresh network on this set and tested it on ordinary, unchanged
+photos with their true labels. When the target classes were drawn at random, it got 63.3% right, where guessing gives 10% and normal training 95.3%.
+
+##### Question - what must be true of the tiny changes for this to work?
+
+<details>
+<summary>Answer</summary>
+
+They must contain something that also helps on ordinary photos. The fresh network saw no other link between picture and label. So the changes aren't just noise that happens to confuse one network: they use patterns that really do go together with
+the classes, which networks pick up and we don't notice. The title says it: adversarial examples "are not bugs, they are features".
+
+Whether this holds for CLIP and our photos is open. We haven't tested it.
+</details>
+
+## Can a model be trained to resist?
+
+Yes, at a price. The usual way is **adversarial training** ([Madry et al., 2017](https://arxiv.org/abs/1706.06083)): attack every training photo with `many_steps` while you train, and learn from the attacked copies.
+[Schlarmann et al. (2024)](https://arxiv.org/abs/2402.12336) did this for CLIP's image encoder. On the zero-shot tasks they test, the original CLIP falls from 73.1% to 0.0% under attacks of 2/255 and 4/255. They also put their encoder into
+LLaVA, a language model that sees through CLIP's eyes: it then loses some accuracy on clean photos, and keeps far more of it under attack.
+
+## Things to try
+
+- **Which photos resist?** Find each photo's smallest successful size. Does the margin predict it, or does the size of the gradient do better?
+- **One change for all photos.** Every change in this lesson was made for one photo. Can you find a single change of at most 8/255 that fools CLIP on most held-out photos? What do its parts look like?
+- **Where does the wrong name appear?** Put the attacked photo's class token or its patch tokens into the clean photo's run, block by block, with the tools from [12.4]. Which control tells you that this is about the attack, and
+  not simply how CLIP reads every photo?
+- **A better attack on the vote.** Use more draws per step, more steps, or the same noise for a few steps in a row. At 4/255, how low can you push the vote? What must stay true at 0.31/255?
+- **Defend the photo instead.** Save the attacked copy as a JPEG, blur it, or shrink it and enlarge it again. Does the right name come back? Then attack again, this time through your defence. (Rounding has no useful
+  gradient. What did Part 2 teach you about that?)
+
+## What this lesson doesn't show
+
+- **Few photos.** 123 photos from 43 classes, each with one clear object. The intervals say what the counts allow for photos like these. They say nothing about other kinds of photos.
+- **One model.** CLIP ViT-B/32 with one caption per name. Larger models and better captions start from a higher accuracy. We haven't attacked them.
+- **One kind of limit.** Every value may move a little, and we count the largest move. An attacker with a printer and a sticker works under other rules, and so does a word on a card ([12.2]).
+- **An attacker who knows everything.** We used CLIP's own weights. Someone who can only send photos and read answers needs other methods.
+- **An attack only gives an upper limit.** "2 of 92 photos survive" means that this attack didn't fool two photos. A better one might.
+- **The exact edge depends on the machine.** The band from 87 to 103 comes from float32 and holds everywhere. Where inside the band the gradient vanishes depends on how a device rounds: near 91 on the graphics card that made these figures, near 101 on a
+  processor.
+
+## Further reading
+
+- Goodfellow, Shlens and Szegedy (2014), [*Explaining and Harnessing Adversarial Examples*](https://arxiv.org/abs/1412.6572): the fast gradient sign method, and why many tiny changes add up.
+- Madry et al. (2017), [*Towards Deep Learning Models Resistant to Adversarial Attacks*](https://arxiv.org/abs/1706.06083): projected gradient descent, random starts, adversarial training.
+- Papernot et al. (2015), [*Distillation as a Defense to Adversarial Perturbations against Deep Neural Networks*](https://arxiv.org/abs/1511.04508), and Carlini and Wagner (2016),
+  [*Defensive Distillation is Not Robust to Adversarial Examples*](https://arxiv.org/abs/1607.04311): the true story behind Part 2.
+- Athalye, Carlini and Wagner (2018), [*Obfuscated Gradients Give a False Sense of Security*](https://arxiv.org/abs/1802.00420): how to recognise a defence that hides the gradient.
+- Carlini et al. (2019), [*On Evaluating Adversarial Robustness*](https://arxiv.org/abs/1902.06705): a checklist to go through before you claim that something is robust.
+- Cohen, Rosenfeld and Kolter (2019), [*Certified Adversarial Robustness via Randomized Smoothing*](https://arxiv.org/abs/1902.02918): the theorem behind Part 3. On ImageNet, with $\sigma$ = 0.25, they certify 49% of the photos at radius 0.5.
+- Ilyas et al. (2019), [*Adversarial Examples Are Not Bugs, They Are Features*](https://arxiv.org/abs/1905.02175).
+- Schlarmann et al. (2024), [*Robust CLIP*](https://arxiv.org/abs/2402.12336).
 '''

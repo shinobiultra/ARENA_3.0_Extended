@@ -21,7 +21,7 @@ S = importlib.import_module(f"{LESSON}.solutions")
 
 SOLUTIONS = (
     "clip_scores margin pixel_gradient one_step random_signs many_steps make_controls edge_band no_gradient "
-    "noisy_votes certify attack_the_vote"
+    "noisy_votes certify attack_the_vote change_in_patches match_length"
 ).split()
 
 
@@ -272,6 +272,43 @@ def _vote_attack_one_noise(scores_fn, images, names, eps, sigma, generator, draw
     )
 
 
+def _change_with_class_token(clean, changed):
+    """Wrong: counts token 0 as a patch."""
+    return ((changed - clean).norm(dim=-1) / clean.norm(dim=-1)).mean(-1)
+
+
+def _change_absolute(clean, changed):
+    """Wrong: forgets the clean state's length."""
+    return (changed - clean)[:, :, 1:].norm(dim=-1).mean(-1)
+
+
+def _change_of_the_totals(clean, changed):
+    """Wrong: one length for all patches together, so a patch with a long state counts more."""
+    return (changed - clean)[:, :, 1:].flatten(2).norm(dim=-1) / clean[:, :, 1:].flatten(2).norm(
+        dim=-1
+    )
+
+
+def _length_of_the_whole_photo(other, own):
+    """Wrong: one factor per photo."""
+    return other * (own.flatten(1).norm(dim=1) / other.flatten(1).norm(dim=1))[:, None, None]
+
+
+def _length_nan(other, own):
+    """Wrong: divides by zero where the other change does nothing."""
+    return other * own.norm(dim=-1, keepdim=True) / other.norm(dim=-1, keepdim=True)
+
+
+def _length_is_own(other, own):
+    """Wrong: hands back the photo's own change."""
+    return own
+
+
+def _length_via_normalize(other, own):
+    """Right: unit length first."""
+    return F.normalize(other, dim=-1) * own.norm(dim=-1, keepdim=True)
+
+
 WRONG = [
     ("clip_scores", _scores_raw_pixels),
     ("clip_scores", _scores_no_unit_length),
@@ -306,6 +343,12 @@ WRONG = [
     ("certify", _certify(ask_majority=False)),
     ("attack_the_vote", _vote_attack_without_noise),
     ("attack_the_vote", _vote_attack_one_noise),
+    ("change_in_patches", _change_with_class_token),
+    ("change_in_patches", _change_absolute),
+    ("change_in_patches", _change_of_the_totals),
+    ("match_length", _length_of_the_whole_photo),
+    ("match_length", _length_nan),
+    ("match_length", _length_is_own),
 ]
 
 
@@ -323,6 +366,7 @@ RIGHT = [
     ("make_controls", _controls_rolled_the_other_way),
     ("edge_band", _band_from_finfo),
     ("noisy_votes", _votes_one_by_one),
+    ("match_length", _length_via_normalize),
 ]
 
 

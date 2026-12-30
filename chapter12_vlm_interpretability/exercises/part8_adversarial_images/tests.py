@@ -246,7 +246,7 @@ def test_edge_band(edge_band: Callable):
         low, high = edge_band(scale)
         assert low < high, "Return the lower edge first"
         # e^-x is a normal float32 just below the first edge and exactly 0 just above the second one
-        inside = t.tensor([-0.97 * low * scale, -1.03 * low * scale, -0.97 * high * scale, -1.03 * high * scale], dtype=t.float32).exp()
+        inside = t.tensor([-0.97 * low * scale, -1.03 * low * scale, -0.97 * high * scale, -1.03 * high * scale], dtype=t.float64).exp().float()
         tiny = t.finfo(t.float32).tiny
         assert inside[0] >= tiny and inside[1] < tiny, f"At scale {scale:g}, the lower edge should be where e^-(scale x margin) falls below float32's smallest normal number; got a margin of {low:.5f}"
         assert inside[2] > 0 and inside[3] == 0, f"At scale {scale:g}, the upper edge should be where e^-(scale x margin) becomes exactly 0 in float32; got a margin of {high:.5f}"
@@ -355,3 +355,40 @@ def test_attack_the_vote(attack_the_vote: Callable):
     assert len(noise) >= 3, "Each of the 2 images should be scored as `draws` = 4 noisy copies, 8 in all"
     assert (noise[0] - noise[1]).abs().max() > 0.1, "Draw fresh noise every time the scores are asked for"
     print("All tests in `test_attack_the_vote` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bonus
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_change_in_patches(change_in_patches: Callable):
+    clean = t.zeros(2, 3, 5, 4)  # 2 states, 3 photos, a class token and 4 patches, 4 numbers each
+    clean[..., 0] = 2.0
+    clean[1] *= 10
+    changed = clean.clone()
+    changed[:, :, 0] += 1000.0  # only the class token: must not count
+    changed[0, 0, 1:, 1] += 1.0  # every patch of photo 0 changes by half its length
+    changed[1, 1, 1, 2] -= 20.0  # one of four patches of photo 1 changes by its whole length
+    before = clean.clone()
+    got = change_in_patches(clean, changed)
+    assert t.equal(clean, before), "Don't change `clean` in place"
+    assert got.shape == (2, 3), f"Return one number per state and photo, shape (2, 3), not {tuple(got.shape)}"
+    assert got.max() < 10, "Leave out token 0, the class token"
+    expected = t.tensor([[0.5, 0.0, 0.0], [0.0, 0.25, 0.0]])
+    assert t.allclose(got, expected, atol=1e-5), f"Expected {expected.tolist()}, got {got.tolist()}. Divide each patch's change by the length of that patch's clean state, then average over patches"
+    print("All tests in `test_change_in_patches` passed!")
+
+
+def test_match_length(match_length: Callable):
+    gen = t.Generator().manual_seed(0)
+    other, own = t.randn(3, 5, 8, generator=gen), 7 * t.rand(3, 5, 1, generator=gen) * t.randn(3, 5, 8, generator=gen)
+    before = other.clone()
+    got = match_length(other, own)
+    assert t.equal(other, before), "Don't change `other` in place"
+    assert got.shape == other.shape, f"Expected shape {tuple(other.shape)}, got {tuple(got.shape)}"
+    assert t.allclose(got.norm(dim=-1), own.norm(dim=-1), rtol=1e-4), "Every token should end up with the length of `own` at that token, one factor per token"
+    assert (F.cosine_similarity(got, other, dim=-1) > 0.9999).all(), "Only the length should change: every token keeps the direction of `other`"
+    other[0, 0] = 0
+    assert match_length(other, own).isfinite().all(), "A token without any change has length 0. Keep the division from giving nan, for example with `.clamp_min(1e-9)`"
+    print("All tests in `test_match_length` passed!")
