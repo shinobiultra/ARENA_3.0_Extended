@@ -3558,7 +3558,7 @@ The mean held-out KL is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.06 | 0.06 to 0.08 | 0.08 to 0.1 | 0.1 to 0.12 | 0.12 or more |
+| below 0.05 | 0.05 to 0.06 | 0.06 to 0.08 | 0.08 to 0.1 | 0.1 or more |
 
 ## Q4. Half an edit &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -3592,7 +3592,7 @@ GPT-2's actual mean KL is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.02 | 0.02 to 0.05 | 0.05 to 0.1 | 0.1 to 0.2 | 0.2 or more |
+| below 0.1 | 0.1 to 0.16 | 0.16 to 0.25 | 0.25 to 0.32 | 0.32 or more |
 
 ## Your answers
 
@@ -3640,9 +3640,9 @@ quiz = Quiz(
     {
         "Q1": Interval("b", points=2),
         "Q2": Interval("b", points=3),
-        "Q3": Interval("c", points=3),
+        "Q3": Interval("d", points=3),
         "Q4": Interval("c", points=3),
-        "Q5": Interval("c", points=4),
+        "Q5": Interval("a", points=4),
     }
 )
 if MAIN:
@@ -3683,13 +3683,13 @@ variance?", not "which features are bigger?".
 <details>
 <summary>Reveal Q3</summary>
 
-**Answer.** c, 0.089 nats.
+**Answer.** d, 0.089 nats.
 
 With $k = 5$ the mean held-out KL is **0.089 nats**, down from 0.106 with $k = 3$, while the no-bottleneck decoder
 reaches 0.044. Two extra slots close only about a quarter of the gap to no bottleneck. With three slots the PCD
 already covers what most of the five questions depend on (the subject's gender and number, and the story's
 sentiment); what the no-bottleneck decoder adds seems to be spread over many small directions, which a couple of extra
-slots can't capture.
+slots can't capture. If you chose c, you expected the extra slots to close almost half the gap or more.
 </details>
 
 <details>
@@ -3706,10 +3706,10 @@ To check whether pronoun switches explain the gap, compare the KL on examples wh
 <details>
 <summary>Reveal Q5</summary>
 
-**Answer.** c, 0.079 nats.
+**Answer.** a, 0.079 nats.
 
 On the 150 plural stories, removing the `she` vector gives **0.079 nats**, about a quarter of the 0.323 on stories selected for an active latent. The `she` **label** requires a singular subject.
-The **latent** still fires on 16% of these plural stories, or 24 of 150. A mean difference can also capture other differences between stories.
+The **latent** still fires on 16% of these plural stories, or 24 of 150. A mean difference can also capture other differences between stories. If you chose e, you expected the edit to matter as much as on stories selected for an active latent.
 To check how much of the effect comes from the 24 active cases, compare their mean KL with the mean on the other 126.
 </details>
 
@@ -3734,9 +3734,9 @@ def mean_kl(p: Tensor, q: Tensor) -> float:
 EDGES = {
     "Q1": [0.01, 0.03, 0.1, 0.25],
     "Q2": [0.1, 0.25, 0.4, 0.55],
-    "Q3": [0.06, 0.08, 0.1, 0.12],
+    "Q3": [0.05, 0.06, 0.08, 0.1],
     "Q4": [0.02, 0.04, 0.07, 0.14],
-    "Q5": [0.02, 0.05, 0.1, 0.2],
+    "Q5": [0.1, 0.16, 0.25, 0.32],
 }
 q = {}
 t.manual_seed(0)

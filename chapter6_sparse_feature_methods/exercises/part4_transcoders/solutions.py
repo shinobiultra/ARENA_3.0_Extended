@@ -1101,11 +1101,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("b", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("B < C = A"),
         "Q4": Interval("b", points=4),
-        "Q5": Interval("c", points=4),
+        "Q5": Interval("d", points=4),
     }
 )
 if MAIN:
@@ -1117,10 +1117,10 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES_Q1 = [0.1, 0.3, 0.6, 0.9]
+EDGES_Q1 = [0.3, 0.5, 0.7, 0.9]
 EDGES_Q2 = [0.0, 0.3, 0.7, 1.1]
 EDGES_Q4 = [0.5, 0.7, 0.85, 0.95]
-EDGES_Q5 = [0.2, 0.35, 0.5, 0.7]
+EDGES_Q5 = [0.05, 0.2, 0.35, 0.5]
 
 if MAIN:
     toy_args = (output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout)

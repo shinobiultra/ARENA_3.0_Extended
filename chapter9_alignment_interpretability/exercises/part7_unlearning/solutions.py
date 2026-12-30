@@ -633,9 +633,9 @@ quiz = Quiz(
     {
         "Q1": Interval("d", points=2),
         "Q2": Ranking("GA < NPO = RMU"),
-        "Q3": Interval("d", points=3),
+        "Q3": Interval("c", points=3),
         "Q4": Interval("a", points=4),
-        "Q5": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -650,9 +650,9 @@ if MAIN:
     
     EDGES = {
         "Q1": [0.2, 0.4, 0.55, 0.85],
-        "Q3": [0.2, 0.35, 0.45, 0.7],
+        "Q3": [0.20, 0.40, 0.70, 0.85],
         "Q4": [0.2, 0.35, 0.5, 0.7],
-        "Q5": [0.2, 0.35, 0.5, 0.85],
+        "Q5": [0.10, 0.25, 0.40, 0.60],
     }
     SEEDS = [0, 1, 2]
     runs = {name: [] for name in ["Q1", "Q3", "Q4", "Q5"]}
