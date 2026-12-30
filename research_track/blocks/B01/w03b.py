@@ -15,6 +15,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
+from .. import saved_pages
 from . import decoders, w03
 from . import gpt2_core as core
 
@@ -112,9 +113,7 @@ def causal(words: int) -> Tensor:
 
 def course_pages(model: decoders.Decoder, count: int, length: int) -> Tensor:
     """The course pages of W03, in this model's own tokens."""
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = sorted(folder.glob("*.md"))[:4]
-    text = "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    text = "\n".join(saved_pages.read())
     tokenizer: Any = model.tokenizer
     tokens = torch.tensor(tokenizer(text, add_special_tokens=False, verbose=False).input_ids)
     starts = torch.linspace(0, len(tokens) - length, count).long()
