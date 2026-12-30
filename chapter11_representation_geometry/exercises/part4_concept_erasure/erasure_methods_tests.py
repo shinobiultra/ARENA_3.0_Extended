@@ -66,6 +66,8 @@ def test_orthogonal_eraser(m=reference):
     t.testing.assert_close(edited, t.stack((x[:, 0] + 7, t.full((4,), -3., dtype=x.dtype)), 1), atol=1e-12, rtol=0,
                            msg='Remove the part of x - mean that lies in the deleted space, and nothing else.')
     assert t.equal(moved, before), 'Do not change the input tensor.'
+    t.testing.assert_close(m.apply_eraser(t.tensor([[20., 5.]], dtype=x.dtype), eraser), t.tensor([[20., -3.]], dtype=x.dtype), atol=1e-12, rtol=0,
+                           msg='One new row on its own: center it with the mean stored in the eraser, not with the mean of the rows you are editing.')
     none = m.fit_orthogonal_eraser(x, t.ones_like(z))
     assert none['rank'] == 0 and none['left'].shape == (2, 0), 'Equal class means: there is nothing to delete, so the rank is 0.'
     t.testing.assert_close(m.apply_eraser(x, none), x)
@@ -90,6 +92,9 @@ def test_four_point_leace(m=reference):
     edited = m.apply_eraser(x, leace)
     assert float((edited - x).square().sum(1).mean()) < float((m.apply_eraser(x, orth) - x).square().sum(1).mean()), 'LEACE should move the points less than orthogonal removal.'
     t.testing.assert_close(p @ p, p, atol=1e-12, rtol=1e-12)
+    padded = t.cat((x, t.zeros(4, 3, dtype=x.dtype)), 1)  # more coordinates than points, three of them always 0
+    move = (m.apply_eraser(padded, m.fit_leace(padded, z)) - padded).square().sum(1).mean()
+    t.testing.assert_close(move, t.tensor(1., dtype=x.dtype), msg='Three coordinates that are always 0 should change nothing: LEACE still moves the points by 1 on average.')
     print('LEACE on the four points is right!')
 
 
@@ -235,7 +240,7 @@ def test_compare_word_erasers(m=reference):
                  'LEACE': 'Fit on cards_fit with one column per word, then edit and score cards_test.'}[name]
         assert any(same(shares[name], option) for option in truth[name]), f'{name}: got {shares[name]}, expected {truth[name][0]}. {help_}'
         edited = m.apply_eraser(cards_test.reshape(-1, width), erasers[name])
-        assert any(same(score(edited), option) for option in truth[name]), f'erasers[{name!r}] is not the eraser behind shares[{name!r}].'
+        assert same(shares[name], score(edited)), f'erasers[{name!r}] is not the eraser behind shares[{name!r}].'
     assert all(t.equal(a, b) for a, b in zip(copies, (cards_fit, words_fit, cards_test, words_test))), 'Do not change the input tensors.'
     print('Your comparison and its control agree with a second implementation!')
 
@@ -283,7 +288,7 @@ def test_fresh_word_reader(m=reference):
     def scores(ridge, rows=x_test, truth=words_test, intercept=True, add_mean=True):
         fitted = Ridge(alpha=ridge, fit_intercept=intercept).fit(x, one_hot)
         outputs = t.tensor(fitted.predict(rows)) - (0 if add_mean else one_hot.mean(0))
-        return float((outputs.argmax(1) == truth).double().mean()), float((outputs - F.one_hot(truth, 6)).square().sum(1).mean())
+        return float((outputs.argmax(1) == truth).double().mean()), float((outputs - F.one_hot(truth, 6)).square().sum(1).mean()), outputs.argmax(1)
 
     for ridge in (0.01, 60.0):
         result = m.fresh_word_reader(x, words, x_test, words_test, 6, ridge=ridge)
@@ -296,7 +301,7 @@ def test_fresh_word_reader(m=reference):
 
         if close(right):
             named = t.as_tensor(result['answers'])
-            assert named.shape == (83,) and abs(float((named == words_test).double().mean()) - right[0]) < 1e-7, 'answers should hold the number of the word that the reader names for each test row.'
+            assert named.shape == (83,) and t.equal(named.long(), right[2]), 'answers should hold the number of the word that the reader names for each test row, also where it is wrong.'
             continue
         for mistake, hint in [(scores(ridge, x, words), 'You scored the rows that the reader learned from. Score x_test.'),
                               (scores(0.01), 'Use the ridge that is passed in.'),

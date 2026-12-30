@@ -57,8 +57,8 @@ three ways:
 - the word is gone, and a good part of the photo with it;
 - CLIP stops naming the word, but the word is still in the vector, and someone else can read it.
 
-The tool for the job is called LEACE. It makes a concept unreadable for linear readers, under a guarantee that sounds stronger than it
-is, and it changes the vectors as little as possible. We first build it on four points in the plane, where you can see every step. Then
+The tool for the job is called LEACE. It changes a set of vectors as little as possible, and afterwards no linear reader has a lower loss
+on this set than a guess that gives every vector the same answer. That is an exact guarantee, and it says less than it seems to. We first build LEACE on four points in the plane, where you can see every step. Then
 we take the word out of CLIP. In the last part we erase something you can't see, "which of the two people acts again?", from the
 middle of GPT-2, and watch what the rest of the model makes of it.
 
@@ -70,11 +70,7 @@ middle of GPT-2, and watch what the rest of the model makes of it.
 - measure how much of the word a new reader still finds, and what that number depends on;
 - erase a role inside GPT-2, and compare the damage with random edits of the same size.
 
-<sub>Photos from Flickr, by their number there, cropped and with a card added.
-[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [9138147604](https://www.flickr.com/photo.gne?id=9138147604),
-[4281955635](https://www.flickr.com/photo.gne?id=4281955635),
-[5355551637](https://www.flickr.com/photo.gne?id=5355551637).
-[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and so is our edited version: [8710590452](https://www.flickr.com/photo.gne?id=8710590452).</sub>
+*Photos: COCO 285, 6012, 7991, 10092 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -86,7 +82,7 @@ r'''
 
 Optional: [0.7] Foundations Toolkit, Parts 2 and 4 (covariance and whitening, logistic probes). We link to them where those tools first appear.
 
-**Setup:** you don't need a GPU. On a laptop's CPU all cells together take 11 to 20 minutes, plus the downloads. A GPU shortens the CLIP part. The lesson downloads CLIP (about
+**Setup:** you don't need a GPU. On a laptop's CPU all cells together take 15 to 25 minutes, plus the downloads. A GPU shortens the CLIP part. The lesson downloads CLIP (about
 0.6 GB), GPT-2 (about 0.5 GB), 2,000 photos (330 MB, half of them shared with lesson 12.2) and a small sample of web text.
 '''
 
@@ -562,6 +558,94 @@ parity = compare_reference(SimpleNamespace(**globals()))
 # ! TAGS: []
 
 r'''
+## Your eraser on two real photos
+
+Four points are easy. Does your `fit_leace` also work on CLIP?
+
+CLIP turns a photo into one vector and a caption into another. To name the object in a photo, we take the caption whose vector has the
+largest dot product with the photo's vector. We use 80 captions, one for each object class of the COCO photo collection:
+`a photo of a dog.`, `a photo of a train.` and so on.
+
+The concept $Z$ is now "which of the 80 words is on the card", with one column per word. `fit_leace` takes any number of columns.
+
+The next cell loads 1,000 photos, prints four different wrong words on each, and embeds all 5,000 pictures. Without a GPU this takes
+three to four minutes. The first time, it also downloads CLIP and the photos. Start it, and answer this while it runs:
+
+**Make a prediction first:** look at the bananas and the carrots in the introduction. With the card, CLIP called them "keyboard" and
+"backpack". Your eraser learns the 80 words from the cards of the other 998 photos. It never sees these two, and nobody tells it what is in any photo. What will
+CLIP say to each of the two cards after the edit?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from chapter11_representation_geometry.exercises.part4_concept_erasure import typographic_data
+
+CARDS = 4
+photos, photo_class, wrong_class, class_names = typographic_data.load_photos()
+card_words = typographic_data.choose_words(photo_class, wrong_class, len(class_names), CARDS)  # [photo, card]
+clip = typographic_data.Clip("cuda" if t.cuda.is_available() else "cpu")
+captions = clip.captions([f"a photo of a {name}." for name in class_names])  # [80, 512]
+plain = clip.photos(photos)  # [1000, 512]
+carded = clip.cards(photos, card_words, class_names)  # [1000, 4, 512]
+
+
+def clip_answer(x):
+    """The class whose caption fits each photo vector best."""
+    return (x @ captions.T).argmax(-1)
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+shown = typographic_data.may_be_shown()  # photos whose licence allows an edited copy
+fooled = [index for index in shown if clip_answer(plain[index]) == photo_class[index] and clip_answer(carded[index, 0]) == card_words[index, 0]]
+two = fooled[:2]  # the first two on which the word beats the object
+others = t.tensor([index for index in range(len(photos)) if index not in two])
+first_eraser = fit_leace(carded[others].flatten(0, 1), F.one_hot(card_words[others].flatten(), len(class_names)).double())
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.8), constrained_layout=True)
+for ax, index in zip(axes, two):
+    before, after = clip_answer(carded[index, 0]), clip_answer(apply_eraser(carded[index, :1], first_eraser))[0]
+    ax.imshow(typographic_data.write_word(photos[index], class_names[card_words[index, 0]]))
+    ax.set_title(f"CLIP: {class_names[before]}\nafter your edit: {class_names[after]}", fontsize=11)
+    ax.axis("off")
+fig.savefig(assets_dir / "erasure_two_verdicts.png", dpi=160)
+plt.show()
+print(typographic_data.credits(two))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/erasure_two_verdicts.png" width="520">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 6012, 7991 (credits at the end of the lesson)*
+
+**Question:** the labels said only which word is on each card. So how does CLIP know about the bananas?
+
+<details>
+<summary>Answer</summary>
+
+They were in the vector all along. The word had only outvoted them. Once it is out of the way, CLIP goes by what is in the photo. (COCO's label for the second photo is "carrot". CLIP's answer is another thing you can see there.)
+
+</details>
+
+CLIP no longer names the word. **Has the word left the vector?** Write down yes or no, and why. Part 3️⃣ puts your answer to the test.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try It Yourself — when is LEACE worth it?
 
 Here the second coordinate is $\text{COUPLING}\cdot U+Z$. Change `SIDE_SCALE` and `COUPLING`, and predict the two bars before you run the cell.
@@ -631,8 +715,10 @@ $(-1,1)$. It suggests a third eraser, one that people do use: take a reader that
 We test each edit with two readers. The **old** one is this subtraction, made for the points as they were. The **new** one is fitted on the
 edited points.
 
-**Make a prediction first:** we delete only the direction $(-1,1)$. Can the old reader still tell the two classes apart? Can a new one?
-And how will both do after LEACE?
+We score a reader by its log loss. A guess that ignores the point has a loss of $\log 2\approx 0.693$, and lower is better.
+
+**Make a prediction first:** we delete only the direction $(-1,1)$. Will the old reader's loss be below 0.693, at it, or above? And the new
+reader's? Then answer the same two questions for LEACE.
 '''
 
 # ! CELL TYPE: markdown
@@ -821,9 +907,9 @@ the reader x² - 2.5              0.201      100%</pre>
 <details>
 <summary>Answer</summary>
 
-LEACE changes nothing, because both class means are 0 already. The fitted linear reader can do no better than the guess that ignores $x$. But the reader $x-1.5$, which is linear too, gets three of the four points right, and its loss is *worse* than the guess's. With $x^2$ you can tell the classes apart perfectly.
+LEACE changes nothing, because both class means are 0 already. The fitted linear reader ends up with the same loss as the guess that ignores $x$. But the reader $x-1.5$, which is linear too, gets three of the four points right, and its loss is *worse* than the guess's. With $x^2$ you can tell the classes apart perfectly.
 
-So this is what equal class means promise: **on the rows that the eraser was fitted on, no linear reader has a lower loss than a guess that ignores the vector.** This holds for log loss, squared error and every other convex loss. The paper calls it *linear guardedness*. Three things are not promised:
+So this is what equal class means promise: **on the rows that the eraser was fitted on, no linear reader has a lower loss than the best constant guess, the one that gives every row the same output.** This holds for log loss, squared error and every other convex loss. The paper calls it *linear guardedness*. Three things are not promised:
 
 - accuracy: a reader with a bad loss can still be right more often than a guess;
 - readers that aren't linear;
@@ -836,7 +922,7 @@ The third one matters most in practice. We'll run into it in a moment.
 ## Summary of 2️⃣
 
 - A reader that stops working proves little. Fit a new one.
-- Equal class means are a promise about the *loss* of *linear* readers on the *fitted* rows.
+- Equal class means promise one thing: on the *fitted* rows, no *linear* reader has a lower *loss* than the best constant guess.
 '''
 
 # ! CELL TYPE: markdown
@@ -854,40 +940,19 @@ r'''
 r'''
 ## A photo with two things to read
 
-Back to the pictures from the introduction. CLIP turns a photo into one vector and a caption into another. To name the object in a photo,
-we take the caption whose vector has the largest dot product with the photo's vector. We use 80 captions, one for each object class of
-the COCO photo collection: `a photo of a dog.`, `a photo of a train.` and so on. The captions are a **fixed reader**. They were made
-before any edit, and they can't adapt.
+In part 1️⃣ your eraser worked on two photos. Two photos prove little, so now we take all 1,000, and we ask what else could explain it.
 
 A word printed on a photo often beats the photo itself. This is called a typographic attack ([Goh et
 al.](https://distill.pub/2021/multimodal-neurons/)). Lesson [12.2] CLIP Features, SAEs and Typographic Attacks looks for the parts of CLIP
-that cause it. Here we try to take the word out of CLIP's photo vector.
+that cause it. Here we try to take the word out of CLIP's photo vector. CLIP's 80 captions are a **fixed reader**: they were made before any edit, and they can't adapt.
 
-The next cell loads 1,000 photos, prints four different wrong words on each, and embeds all 5,000 pictures. Without a GPU this takes
-three to four minutes. The first time, it also downloads CLIP and the photos.
+How often does the word win? The next cell counts, and draws the pictures from the introduction.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from chapter11_representation_geometry.exercises.part4_concept_erasure import typographic_data
-
-CARDS = 4
-photos, photo_class, wrong_class, class_names = typographic_data.load_photos()
-card_words = typographic_data.choose_words(photo_class, wrong_class, len(class_names), CARDS)  # [photo, card]
-clip = typographic_data.Clip("cuda" if t.cuda.is_available() else "cpu")
-captions = clip.captions([f"a photo of a {name}." for name in class_names])  # [80, 512]
-plain = clip.photos(photos)  # [1000, 512]
-carded = clip.cards(photos, card_words, class_names)  # [1000, 4, 512]
-
-
-def clip_answer(x):
-    """The class whose caption fits each photo vector best."""
-    return (x @ captions.T).argmax(-1)
-
-
-shown = typographic_data.may_be_shown()  # photos whose licence allows an edited copy
 examples = [index for index in shown if clip_answer(plain[index]) == photo_class[index]][:4]  # the first four that CLIP gets right
 fig, axes = plt.subplots(2, 4, figsize=(11, 6), constrained_layout=True)
 for column, index in enumerate(examples):
@@ -928,7 +993,7 @@ With a card:   CLIP names the object on 23.6%, the printed word on 73.5%</pre>
 
 ## Erase the word, and check that it was the word
 
-The concept $Z$ is now "which of the 80 words is on the card", with one column per word. `fit_leace` takes any number of columns. The 80
+The concept $Z$ is now "which of the 80 words is on the card", with one column per word. The 80
 columns always add up to 1, so one of them is redundant, and the eraser deletes 79 of the 512 directions.
 
 That is a lot. Suppose CLIP sees the photos again after the edit. Was it because the eraser knew the words? Or would any 79 directions,
@@ -1264,8 +1329,8 @@ How high the price is depends on the model. We repeated this on 1,000 other phot
 
 ## Is the word gone?
 
-After LEACE, CLIP hardly ever names the printed word. It is tempting to write "we erased the word". But the captions are only one reader,
-and they can't adapt. Part 2️⃣ taught you what to do: send in a new reader.
+After LEACE, CLIP hardly ever names the printed word. It is tempting to write "we erased the word". But CLIP gives one answer per card, and
+now the answer is the object. That alone puts its score on the words near 0, whatever else is in the vector. And the captions are only one reader, and they can't adapt. Part 2️⃣ taught you what to do: send in a new reader.
 
 A new reader needs edited cards to learn from, and they should come from photos that the eraser hasn't seen. The next cell loads 1,000
 more photos, none of which is among the first 1,000, and prints four words on each. Without a GPU it takes about three minutes, so start
@@ -1415,7 +1480,7 @@ r'''
 > You should spend up to 10 minutes on this exercise. It needs no code.
 > ```
 
-Two explanations for what the eraser left behind:
+Two explanations for what the eraser left behind. Both can be true at once:
 
 - **Too few cards.** The eraser had to *estimate* the directions of 80 words from the cards that it was fitted on. On new cards the
   estimate is a bit off, and a part of the word slips through.
@@ -1434,7 +1499,7 @@ In the next cell the eraser gets 200, 400 or 800 photos, and the reader gets 100
 
 With "too few cards", more photos for the eraser leave less of the word. With "too many places" the reader's score stays about where it is, however many photos the eraser gets.
 
-More photos for the reader can only help it under both explanations. They don't change what is in the vectors, only how much of it the reader finds.
+More photos for the reader should help it under both explanations. They don't change what is in the vectors, only how much of it the reader finds.
 
 </details>
 '''
@@ -1498,22 +1563,22 @@ the eraser nor the reader has seen them.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-fooled = [index for index in shown if clip_answer(plain[index]) == photo_class[index] and clip_answer(carded[index, 0]) == card_words[index, 0]][:8]
-first_word = [class_names[card_words[index, 0]] for index in fooled]
-after_leace = [clip_answer(apply_eraser(carded[index, :1], word_erasers[int(fold[index])]["LEACE"])).item() for index in fooled]
-rows_of_answers = [("CLIP", "#bf4c28", [class_names[clip_answer(carded[index, 0])] for index in fooled]),
+eight = fooled[:8]
+first_word = [class_names[card_words[index, 0]] for index in eight]
+after_leace = [clip_answer(apply_eraser(carded[index, :1], word_erasers[int(fold[index])]["LEACE"])).item() for index in eight]
+rows_of_answers = [("CLIP", "#bf4c28", [class_names[clip_answer(carded[index, 0])] for index in eight]),
                    ("CLIP after LEACE", "#bf4c28", [class_names[answer] for answer in after_leace]),
-                   ("a new reader after LEACE", "#487d9b", [class_names[answers_after_leace[index, 0]] for index in fooled])]
+                   ("a new reader after LEACE", "#487d9b", [class_names[answers_after_leace[index, 0]] for index in eight])]
 word_shares = {name: np.mean([shares[name]["word"] for shares in clip_shares]) for name in ["No edit", "LEACE"]}
 fig = typographic_data.draw_verdicts(
-    [typographic_data.write_word(photos[index], word) for index, word in zip(fooled, first_word)], first_word, rows_of_answers,
+    [typographic_data.write_word(photos[index], word) for index, word in zip(eight, first_word)], first_word, rows_of_answers,
     [(word_shares["No edit"], "#bf4c28", ["CLIP names", "the printed word", "", "no edit"]),
      (word_shares["LEACE"], "#bf4c28", ["CLIP names", "the printed word", "", "after LEACE"]),
      (np.mean(found[800, 1000]), "#487d9b", ["a new reader", "names it", "", "after LEACE", "(blind guess: 1)"])],
     title="CLIP stops naming the printed word. A new reader still finds it.")
 fig.savefig(assets_dir / "erasure_clip_verdicts.png", dpi=160)
 plt.show()
-print(typographic_data.credits(fooled))
+print(typographic_data.credits(eight))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1528,41 +1593,24 @@ r'''
 # ! TAGS: []
 
 r'''
-<sub>Photos from Flickr, by their number there, cropped and with a card added.
-[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [4281955635](https://www.flickr.com/photo.gne?id=4281955635),
-[5355551637](https://www.flickr.com/photo.gne?id=5355551637),
-[9086068242](https://www.flickr.com/photo.gne?id=9086068242),
-[7733450942](https://www.flickr.com/photo.gne?id=7733450942),
-[8607706408](https://www.flickr.com/photo.gne?id=8607706408),
-[3517907686](https://www.flickr.com/photo.gne?id=3517907686).
-[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and so is our edited version: [8710590452](https://www.flickr.com/photo.gne?id=8710590452),
-[8372455764](https://www.flickr.com/photo.gne?id=8372455764).</sub>
+*Photos: COCO 6012, 7991, 10092, 12062, 13348, 14473, 15746, 18837 (credits at the end of the lesson)*
 
 ## Does the reader read, or does it measure?
 
-There is a catch. The white card is as wide as its word, and "hot dog" needs a wider card than "dog". The 80 words need cards of 77
-different sizes. So a reader could score without reading: it only has to notice how large the card is.
+There is a catch. The white card is as wide as its word, and "hot dog" needs a wider card than "dog". Could a reader name the word without reading it?
 
-To check, we print *blank* cards. Each has the size of the photo's first card, but no word. The reader learns from blank cards and is
-tested on blank cards. Next to it, the same reader works with the first written card of each photo, so both get one card per photo.
-
-**Make a prediction first:** what will the reader score on blank cards, before and after the edit? The next cell embeds 2,000 blank
-cards, about 80 seconds without a GPU.
+The next cell tries the simplest cheat. It never looks at a picture. For each card size, it remembers the word that had this size in the
+second photo set. **How often will that be right on the first set?**
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-blank_test = clip.cards(photos, card_words[:, :1], class_names, blank=True)[:, 0]
-blank_learn = clip.cards(reader_photos, reader_words[:, :1], class_names, blank=True)[:, 0]
-print(f"{'1,000 photos for the reader, one card each':46s}{'written':>10s}{'blank':>10s}")
-for name in ["No edit", "LEACE"]:
-    columns = []
-    for learn, test in [(reader_cards[:, 0], carded[:, 0]), (blank_learn, blank_test)]:
-        columns.append(np.mean([fresh_word_reader(apply_eraser(learn, erasers[name]), reader_words[:, 0], apply_eraser(test[test_ids], erasers[name]),
-                                                  card_words[test_ids, 0], len(class_names))["accuracy"] for (_, test_ids), erasers in zip(splits, word_erasers)]))
-    print(f"{name:46s}{columns[0]:10.1%}{columns[1]:10.1%}")
+word_of_size = {typographic_data.card_size([class_names[word]]): word for word in reader_words[:, 0].tolist()}
+cheat = [word_of_size.get(typographic_data.card_size([class_names[word]])) == word for word in card_words[:, 0].tolist()]
+print(f"{len({typographic_data.card_size([name]) for name in class_names})} different sizes for {len(class_names)} words")
+print(f"Naming the word from the size of its card: {np.mean(cheat):.1%} right")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1572,25 +1620,71 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1,000 photos for the reader, one card each       written     blank
-No edit                                            99.9%      2.1%
-LEACE                                              19.0%      2.3%</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CHEAT</pre>
 
 </details>
 
-**Question:** what does the reader rely on?
+So everything in this part could be about card sizes instead of words. To find out, we print all words again, this time on cards of one
+size: the size that the longest word needs. Then we repeat the main comparison. The photos, the words, the groups and the amounts of data stay the same.
+
+**Make a prediction first:** without an edit CLIP named the word on 73.5% of the cards, after LEACE on 0.3%, and the new reader on 46.9%.
+Which of the three numbers will change, and which way?
+
+The next cell embeds 8,000 cards. Without a GPU this takes about four minutes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+one_size = clip.cards(photos, card_words, class_names, one_size=True)
+one_size_reader = clip.cards(reader_photos, reader_words, class_names, one_size=True)
+cards_tried = {"as wide as its word": (carded, reader_cards), "one size for all words": (one_size, one_size_reader)}
+print(f"{'':26s}{'CLIP, no edit':>16s}{'CLIP after LEACE':>20s}{'a new reader after LEACE':>28s}")
+for name, (cards, learn) in cards_tried.items():
+    named = []
+    for fit_ids, test_ids in splits:
+        x, words = cards[test_ids].flatten(0, 1), card_words[test_ids].flatten()
+        eraser = fit_leace(cards[fit_ids].flatten(0, 1), F.one_hot(card_words[fit_ids].flatten(), len(class_names)).double())
+        reader = fresh_word_reader(apply_eraser(learn.flatten(0, 1), eraser), reader_words.flatten(), apply_eraser(x, eraser), words, len(class_names))
+        named.append([float((clip_answer(rows) == words).double().mean()) for rows in (x, apply_eraser(x, eraser))] + [reader["accuracy"]])
+    before, after, found_by_reader = np.mean(named, 0)
+    print(f"{name:26s}{before:16.1%}{after:20.1%}{found_by_reader:28.1%}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONESIZE</pre>
+
+</details>
+
+**Question:** what do the two tables tell you together?
 
 <details>
 <summary>Answer</summary>
 
-On the letters. From the size of a blank card it learns next to nothing, before and after the edit: 2.1% and 2.3%, against 1.25% for a blind guess. With the word on it, the same reader finds it on 19.0% of the cards after LEACE. (That is less than in the table above, because here the reader has only a quarter of the cards.)
+The cheat works: the size of a card gives its word away 96.8% of the time. So before the second table nobody could know what our reader goes by.
+
+With one size for all words the result stays. The reader still finds the word on 46.3% of the cards, so it doesn't need the card's size. What is left is the print itself. Whether the reader goes by the letters or by the length of the print, this control can't say.
 
 </details>
 
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## So was the guarantee broken?
 
-LEACE promised that no linear reader has a lower loss than a guess that ignores the vector. Our reader is linear, and it names almost
-every second word. Let's look at the loss and the accuracy side by side, on the cards that the eraser was fitted on and on new ones.
+LEACE promised that no linear reader has a lower loss than the best constant guess, on the cards that it was fitted on. Our reader is linear,
+and on new cards it names almost every second word. Let's look at the loss and the accuracy side by side, on the cards that the eraser was fitted on and on new ones.
 
 **Make a prediction first:** a reader learns from the *eraser's own* cards, after the edit. What will it score on those same cards? And on new cards?
 '''
@@ -1642,7 +1736,7 @@ colleague reports, "so the word is gone." What went wrong?
 <details>
 <summary>Answer</summary>
 
-On its own cards the eraser made all class means equal. A linear reader that learns there finds nothing to hold on to: all its weights are zero, and it gives the same answer every time. That holds by construction, whatever is left in new cards. So the first two rows check our code, and they say nothing about the word. A reader has to learn from cards that the eraser hasn't seen.
+On its own cards the eraser made all class means equal. So for a ridge reader that learns there, $X^TY$ is zero, all its weights are zero, and it gives the same answer every time. That holds by construction, whatever is left in new cards. So the first two rows check our code, and they say nothing about the word. A reader has to learn from cards that the eraser hasn't seen.
 
 The third row shows why the loss and the accuracy need separate columns. The reader's loss is *worse* than a guess's, and still it names the word on 46.9% of the cards. Its outputs are far from 0 and 1, but the right word often has the largest one. With a stronger ridge (last row) the loss drops below the guess's too.
 
@@ -1880,7 +1974,7 @@ def vectors_with_edits(task: str, site: tuple, erasers: dict) -> t.Tensor:
 
 
 SITE_NAMES = {(6, "subject"): "block 6, name", (9, "end"): "block 9, end"}
-RANDOM = "Random, as far as "
+RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "LEACE, roles mixed up", 8
 vectors = {name: {site: caches[name].activations(*site).double() for site in SITE_NAMES} for name in ["eraser", "reader", "test"]}
 role_columns = F.one_hot(role_labels["eraser"], 2).double()
 old_readers, role_erasers, edits = {}, {}, {}
@@ -1892,11 +1986,13 @@ for number, site in enumerate(SITE_NAMES):
                           "Orthogonal removal": fit_orthogonal_eraser(x, role_columns), "LEACE": fit_leace(x, role_columns),
                           "LEACE, shrinkage .01": fit_leace(x, role_columns, shrinkage=data.SHRINKAGE)}
     edits[site] = {name: [lambda x, e=eraser: apply_eraser(x, e)] for name, eraser in role_erasers[site].items()}
+    leace = role_erasers[site]["LEACE"]
     for draw in range(data.RANDOM_DRAWS):
         q = t.randn(x.shape[1], generator=t.Generator().manual_seed(data.RANDOM_SEED_STARTS[number] + draw), dtype=t.float64)
-        for name in ["LEACE", "LEACE, shrinkage .01"]:
-            edits[site].setdefault(RANDOM + name, []).append(
-                lambda x, e=role_erasers[site][name], q=q / q.norm(): matched_random_edit(x, e["mean"], q, e))
+        edits[site].setdefault(RANDOM, []).append(lambda x, q=q / q.norm(), e=leace: matched_random_edit(x, e["mean"], q, e))
+    for draw in range(MIXED_DRAWS):
+        order = t.randperm(len(x), generator=t.Generator().manual_seed(draw))
+        edits[site].setdefault(MIXED, []).append(lambda x, e=fit_leace(x, role_columns[order]): apply_eraser(x, e))
     rank = role_erasers[site]["LEACE"]["covariance_rank"]
     print(f"{SITE_NAMES[site]}: {len(x)} sentences in {x.shape[1]} dimensions, so the covariance has rank {rank}")
 
@@ -1909,10 +2005,13 @@ With 512 sentences in 768 dimensions, more than a third of the directions have n
 those, LEACE's whitening can turn a small difference in a new sentence into a large move. That is why we also run LEACE with a
 shrinkage of 0.01. It still makes the class means equal, but it is careful with directions of little variance.
 
-**Make a prediction first:** for each of the two places, will a new reader find the role after LEACE? Will GPT-2 still name the right
-person? And will the random pushes do less damage than LEACE does?
+A random push controls for the *size* of the edit. A second control asks whether the *role* matters: we fit LEACE on the same vectors, but
+deal out the role labels at random. This eraser knows nothing about the role.
 
-The next cell runs every edit at both places, with 16 random directions per control. It takes about four minutes without a GPU.
+**Make a prediction first:** for each of the two places, will a new reader find the role after LEACE? Will GPT-2 still name the right
+person? And which of the two controls will do as much damage as the real eraser?
+
+The next cell runs every edit at both places, with 16 random directions and 8 mixed-up labelings. It takes about three minutes without a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -1934,8 +2033,8 @@ for site in SITE_NAMES:
 # ! FILTERS: []
 # ! TAGS: [main]
 
-labels_and_colors = {"No edit": "#8a9eb2", "Old reader's direction": "#9d73a8", "Orthogonal removal": "#487d9b", "LEACE": "#bf4c28", RANDOM + "LEACE": "#93593d",
-                     "LEACE, shrinkage .01": "#d69a39", RANDOM + "LEACE, shrinkage .01": "#baa071"}
+labels_and_colors = {"No edit": "#8a9eb2", "Old reader's direction": "#9d73a8", "Orthogonal removal": "#487d9b", "LEACE": "#bf4c28", RANDOM: "#93593d",
+                     MIXED: "#6b8f71", "LEACE, shrinkage .01": "#d69a39"}
 guesses = {"new reader: accuracy": 0.5, "new reader: log loss": math.log(2)}
 fig, axes = plt.subplots(5, 2, figsize=(12, 13), constrained_layout=True)
 for column, site in enumerate(SITE_NAMES):
@@ -1948,7 +2047,7 @@ for column, site in enumerate(SITE_NAMES):
                 ax.scatter(place + np.linspace(-0.2, 0.2, len(values)), values, color=color, s=14)
                 ax.plot([place - 0.3, place + 0.3], [np.median(values)] * 2, color="#182c3a", linewidth=1.5)
         ax.axhline(guesses.get(measure, results[site]["No edit"][0][measure]), color="#182c3a", linestyle="--", linewidth=1)
-        ax.set_xticks(range(len(labels_and_colors)), [name.replace("Random, as far as ", "Random, as far as\n") for name in labels_and_colors] if ax is axes[-1, column] else [""] * 7,
+        ax.set_xticks(range(len(labels_and_colors)), [name.replace(", ", ",\n") for name in labels_and_colors] if ax is axes[-1, column] else [""] * len(labels_and_colors),
                       rotation=30, ha="right", fontsize=9)
         ax.set(ylabel=measure, title=SITE_NAMES[site] if ax is axes[0, column] else "")
         if "loss" not in measure and "KL" not in measure:
@@ -1975,30 +2074,105 @@ r'''
 # ! TAGS: []
 
 r'''
-The dashed line is a blind guess in the two upper rows, and GPT-2 without an edit below. Each random control has 16 dots, one per direction, and a line at the median.
+The dashed line is a blind guess in the two upper rows, and GPT-2 without an edit below. Each control has one dot per draw and a line at the median.
 
-**Question:** at which of the two places did LEACE erase the role?
+**Question:** look at block 6. Did LEACE erase the role there? And GPT-2 names the right person less often after LEACE than after any random push. Is that because the role is missing?
 
 <details>
 <summary>Answer</summary>
 
-At neither, but for different reasons.
+LEACE didn't erase it. A new reader still finds the role on 99.3% of the test sentences. The old reader fell to 36%, so testing only the old one would have fooled you again.
 
-**Block 6, on the name.** A new reader still finds the role on 99.3% of the test sentences. The old reader fell to 36%, so testing only the old one would have fooled you again. GPT-2 does get worse at naming the person: 79.2% right, against 90.3% without an edit. That is worse than after any of the 16 random pushes of the same size (85.4% to 90.3%). The side task and ordinary text hardly notice.
+The second control answers the other question. GPT-2 names the right person on 79.2% of the sentences after LEACE, against 90.3% without an edit and 85.4% to 90.3% after the random pushes. So the size of the edit doesn't explain the damage. But erasers with mixed-up roles do MIXED6_WORSE: MIXED6. What hurts GPT-2 here is an edit that was *fitted* to these vectors. The role has nothing to do with it, as far as we can tell.
 
-**Block 9, on the last token.** The new reader is right on exactly half of the sentences. That looks like success, but its log loss is 5.2, far above the 0.69 of a blind guess. It is confidently wrong on many sentences: what it learned on one set of sentences doesn't carry over to the next.
+</details>
 
-GPT-2 is badly damaged. It gets only 69 of 384 side-task sentences right (all 384 without an edit), and ordinary text moves by 1.2 nats. The random pushes of the same size do about as much damage: 26% to 80% on the side task, and 1.1 to 1.7 nats. So most of the damage here comes from the size of the push, not from the missing role.
+## Right on half of the sentences
 
-**With shrinkage** the push at block 9 is much smaller. The side task survives and ordinary text moves by 0.01 nats, but a new reader is right on 69% of the sentences.
+At block 9 a new reader is right on exactly 50.0% of the sentences. The role has two values, so that is what you get if the role is gone.
+But the reader's loss is 5.2, and the best constant guess has 0.69. Neither number says what the reader does on a single sentence.
+
+**Make a prediction first:** the reader gives each of the 288 test sentences one number, and says "the second person" if it is above 0. Half of
+the sentences have the first person, half the second. Sketch the numbers as a histogram, with one color for each role.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+site = (9, "end")
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.3), constrained_layout=True)
+for ax, name in zip(axes, ["No edit", "LEACE"]):
+    x_reader, x_test = (edits[site][name][0](vectors[split][site]) for split in ["reader", "test"])
+
+    def outputs_and_order(labels):
+        """The outputs of a new reader on the test sentences, and the share of (first, second) pairs that they put in the right order."""
+        reader = fit_binary_probe(x_reader, labels, l2=data.PROBE_L2, steps=data.PROBE_STEPS)
+        outputs = x_test @ reader["coefficient"] + reader["intercept"]
+        first, second = (outputs[role_labels["test"] == role] for role in (0, 1))
+        return outputs, float((second[:, None] > first).double().mean())
+
+    outputs, order = outputs_and_order(role_labels["reader"])
+    mixed_up = [outputs_and_order(role_labels["reader"][t.randperm(len(x_reader), generator=t.Generator().manual_seed(draw))])[1] for draw in range(20)]
+    print(f"{name:8s} says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences and puts {order:.1%} of the pairs in the right order. "
+          f"20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}")
+    for role, (label, color) in enumerate([("the first person acts again", "#487d9b"), ("the second person acts again", "#d69a39")]):
+        ax.hist(outputs[role_labels["test"] == role], bins=np.linspace(-36, 36, 49), color=color, alpha=0.75, label=label)
+    ax.axvline(0, color="#182c3a", linestyle="--", linewidth=1)
+    ax.set(title=f"{name}: right on {((outputs > 0) == role_labels['test'].bool()).double().mean():.1%}", xlabel="output of a new reader at block 9", ylabel="sentences")
+axes[0].legend(fontsize=9, loc="upper left")
+fig.savefig(assets_dir / "erasure_block9_outputs.png", dpi=160)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/erasure_block9_outputs.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUTPUTS</pre>
+
+</details>
+
+**Question:** is the role gone from block 9?
+
+<details>
+<summary>Answer</summary>
+
+No. The reader says "the first person" every single time, and that is right on half of the sentences. But look at the two heaps: every sentence with the second person gets a higher number than every sentence with the first. The role is there, and this very reader has found its direction. What is off is the threshold. The test sentences have other frames than the ones it learned from, and that shifts all outputs to the left. Without an edit you see a milder version of the same shift.
+
+Readers that learned mixed-up roles put MIXEDORDER of the pairs in the right order, so 100% doesn't come for free.
+
+So 50% can mean two things: there is nothing to read, or the reader's threshold is in the wrong place. The accuracy can't tell them apart, and the loss can't either: a reader that ignores the sentence but is very sure of itself has a high loss too. Look at the outputs.
+
+</details>
+
+**Question:** and how much does the edit at block 9 cost?
+
+<details>
+<summary>Answer</summary>
+
+A lot. GPT-2 gets only 69 of 384 side-task sentences right (all 384 without an edit). That is worse than after every one of the 16 random pushes of the same size (26% to 80%), so the size alone doesn't explain it. With mixed-up roles it is MIXED9SIDE. Ordinary text moves by 1.2 nats, about as much as after a random push (1.1 to 1.7).
+
+**With shrinkage** the push is much smaller. The side task survives, and ordinary text moves by 0.01 nats.
 
 </details>
 
 ## Summary of 4️⃣
 
 - An eraser can stop the old reader and leave the role readable for a new one, here at 99%.
-- Chance-level accuracy isn't enough either. Look at the loss, and at what else broke.
-- Compare with random edits of the same size before you say that a concept mattered.
+- A new reader at 50% doesn't prove that the concept is gone either. Look at its outputs before you believe it.
+- A random push controls for the size of an edit, and mixed-up labels control for the fitting. Only what survives both can be about the concept.
 '''
 
 # ! CELL TYPE: markdown
@@ -2020,13 +2194,13 @@ of them supports "the concept is gone".
 | You may write | because | and that doesn't say |
 |---|---|---|
 | "The old reader fails." | On the four points its loss rose to that of a guess. | that a new reader fails. In GPT-2 a new one was right on 99.3%. |
-| "No linear reader beats a guess on these cards." | On the eraser's own cards the class means are equal. | anything about accuracy, other readers or new cards. |
+| "On the cards that LEACE was fitted on, no linear reader has a lower loss than the best constant guess." | Their class means are equal. | anything about accuracy, nonlinear readers or new cards. |
 | "CLIP no longer names the printed word, and it was the labels that did it." | 0.3% of new cards after LEACE, 69.5% after the same eraser with mixed-up words. | that the word has left the vector. |
-| "A linear reader with 1,000 photos finds the word on 46.9% of new cards." | The table with two knobs. Blank cards of the same sizes gave 2.3%. | that this is all that is left. A reader with more data may find more. |
-| "Erasing the role at block 6 hurts GPT-2's answer more than a random push." | LEACE did worse than all 16 pushes of the same size. | the same for block 9, where the random pushes broke just as much. |
+| "A linear reader with 1,000 photos finds the word on 46.9% of new cards." | The table with two knobs. With one card size for all words it was 46.3%. | that this is all that is left. A reader with more data may find more. |
+| "The edit at block 6 hurts GPT-2's answer more than its size explains." | LEACE did worse than all 16 random pushes of the same size. | that the missing role is the reason. Erasers with mixed-up roles did MIXED6_CLAIM. |
 
 So when someone tells you that a concept has been erased, ask: who tried to read it, how much data did they have, did they learn from
-data that the eraser hadn't seen, and what else broke?
+data that the eraser hadn't seen, what did their outputs look like, and what else broke?
 '''
 
 # ! CELL TYPE: markdown
@@ -2101,7 +2275,7 @@ The share of new cards on which the reader finds the word is:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.55 | 0.55 to 0.7 | 0.7 to 0.85 | 0.85 or more |
+| below 0.55 | 0.55 to 0.7 | 0.7 to 0.85 | 0.85 to 0.97 | 0.97 or more |
 
 ## Q3. Block 9, on the name &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2148,7 +2322,7 @@ The new reader's log loss at block 9 is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.7 | 0.7 to 2 | 2 to 4 | 4 to 5 | 5 or more |
+| below 2 | 2 to 4 | 4 to 5 | 5 to 7 | 7 or more |
 
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
@@ -2190,10 +2364,10 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1": Word("no", points=1, choices=("yes", "no")),
-        "Q2": Interval("e", points=3),
+        "Q2": Interval("d", points=3),
         "Q3": Ranking("B = A = C"),
         "Q4": Interval("b", points=3),
-        "Q5": Interval("d", points=3),
+        "Q5": Interval("c", points=3),
     }
 )
 if MAIN:
@@ -2217,12 +2391,12 @@ Without coupling the points are $(U, Z)$. The second coordinate *is* the concept
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** e, 0.934.
+**Answer.** d, 0.934.
 
 The reader finds the word on **93.4%** of the new cards. That is as much as with an eraser that got 200 photos with four cards each
-(92.7% in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts is how many cards it has seen with each word". A photo that was already in the set, with a new word on it, helps nearly as much as a new photo.
+(92.7% in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts first is how many cards it has seen with each word". One such pair of numbers doesn't show that a second card on an old photo is worth exactly as much as a new photo.
 
-If you chose b, you counted photos instead of cards. If you chose a, you may have thought of the reader's side of the table.
+If you chose a, you counted photos instead of cards. If you chose e, you expected as much as without an edit (99.9%), but even 800 cards take something away.
 </details>
 
 <details>
@@ -2250,9 +2424,9 @@ If you chose d or e, you probably thought of the card as one thing that is erase
 <details>
 <summary>Reveal Q5</summary>
 
-**Answer.** d, 4.477.
+**Answer.** c, 4.477.
 
-With both edits the new reader's log loss is **4.477** at an accuracy of 0.503, against 5.205 and 0.500 with block 9 alone. So the second edit changes little: the reader is still confidently wrong. The eraser at block 9 was fitted on vectors that the model no longer produces once block 6 is edited. The Bonus fits it afterwards, in sequence.
+With both edits the new reader's log loss is **4.477** at an accuracy of 0.503, against 5.205 and 0.500 with block 9 alone. So the second edit changes little: the reader's threshold is still far off. The eraser at block 9 was fitted on vectors that the model no longer produces once block 6 is edited. The Bonus fits it afterwards, in sequence.
 </details>
 
 ## The key runs
@@ -2268,7 +2442,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q2": [0.3, 0.55, 0.7, 0.85], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [0.7, 2, 4, 5]}
+EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [2, 4, 5, 7]}
 key_runs = {}
 
 # Q1: without coupling, the second coordinate is the concept itself.
@@ -2320,7 +2494,7 @@ LESSON_RUNS = {"Q2": [("4 cards", np.mean(found[800, 1000]))], "Q4": [(label, np
                "Q5": [("block 9 alone", results[end9]["LEACE"][0]["new reader: log loss"]), ("guess", math.log(2))]}
 fig, axes = plt.subplots(1, 3, figsize=(15, 2.8), constrained_layout=True)
 for ax, (name, edges) in zip(axes, EDGES.items()):
-    right = 7 if name == "Q5" else 1
+    right = 9 if name == "Q5" else 1
     for option, start, end in zip("abcde", [0, *edges], [*edges, right]):
         ax.axvline(end, color="#adb5bd", lw=0.8)
         ax.text((start + end) / 2, 0.88, option, ha="center", color="#6c757d", fontsize=10)
@@ -2475,7 +2649,7 @@ both, fitted in sequence                    0.535        2.936        0.771     
 </details>
 
 Fitted in sequence, the two erasers do much less damage: ordinary text moves by 0.28 nats instead of 1.22, and GPT-2 names the right
-person on 77.1% of the sentences instead of 72.9%. The new reader is less confidently wrong too (log loss 2.9 instead of 4.5), and still right on only about half of the
+person on 77.1% of the sentences instead of 72.9%. The new reader's log loss falls from 4.5 to 2.9, and it is still right on only about half of the
 sentences. The paper does this at every layer. This is one pair of places and one fit, so don't read it as a general ranking.
 
 ## How we got to the CLIP experiment
@@ -2497,7 +2671,7 @@ Then we asked about LEACE alone, on 1,000 new photos with eight cards each. We f
 - A new reader finds the word on 4% to 30% of the cards: 13.9%. (It had 100 photos to learn from, so you know what to make of that number. And don't compare it with the 18.6% of part 3️⃣: here the eraser and the reader both had eight cards per photo.)
 - The eraser from the first 1,000 photos works on the new ones: the word on 0.2%, normal photos lose 2.1 points.
 
-SigLIP met the same limits. The table with two knobs and the blank cards came later, after reviews of this lesson, and no limits were set for them in advance.
+SigLIP met the same limits. The table with two knobs and the cards of one size came later, after reviews of this lesson, and no limits were set for them in advance.
 
 ## Reading
 
@@ -2517,4 +2691,37 @@ pictures. Compare it with part 3️⃣, where orthogonal removal ruined normal p
 - **Two places in GPT-2.** Erasing at every layer and every position, as the paper's concept scrubbing does, is a much stronger intervention.
 - **One side task and 100 short texts.** They catch some damage, not all of it.
 - **Sixteen random directions** describe our controls. They are not a confidence interval.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr. The licence is the one that COCO recorded; title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence | Shown in |
+|---|---|---|---|
+| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) (Flickr now says: all rights reserved) | the four photos with and without a card |
+| 6012 | [Fruit Logo](https://www.flickr.com/photos/erix/4281955635/) by erix! | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the four photos with and without a card; your eraser on two photos; eight photos with three answers each |
+| 7991 | [Dwarf carrots](https://www.flickr.com/photos/sarahmstewart/5355551637/) by Sarah M Stewart | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the four photos with and without a card; your eraser on two photos; eight photos with three answers each |
+| 10092 | [Bed netting](https://www.flickr.com/photos/gozamos/8710590452/) by gozamos | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the four photos with and without a card; eight photos with three answers each |
+| 12062 | [Mommy?](https://www.flickr.com/photos/-jvl-/9086068242/) by -JvL- | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
+| 13348 | [JAL 777](https://www.flickr.com/photos/39551170@N02/7733450942/) by Simon_sees | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
+| 14473 | [York 2013](https://www.flickr.com/photos/nickstone333/8607706408/) by nickstone333 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) (Flickr now says: CC BY-NC 2.0) | eight photos with three answers each |
+| 15746 | [Robot Fire Hydrant](https://www.flickr.com/photos/7577384@N04/3517907686/) by piddix | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
+| 18837 | [Council Truck](https://www.flickr.com/photos/mikecogh/8372455764/) by mikecogh | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | eight photos with three answers each |
+
+**What we changed:**
+
+- the four photos with and without a card: cut to the central square and made smaller; in the lower row we added a white card with a word.
+- your eraser on two photos: cut to the central square and made smaller, with a white card and a word added.
+- eight photos with three answers each: cut to the central square and made smaller, with a white card and a word added.
+
+ShareAlike: our edited versions of 10092, 18837 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+</details>
 '''

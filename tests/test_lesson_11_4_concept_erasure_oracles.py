@@ -79,6 +79,10 @@ def _forgets_the_mean(m):
     return dict(apply_eraser=lambda x, eraser: x - (x @ eraser["right"].T) @ eraser["left"].T)
 
 
+def _mean_of_the_new_rows(m):
+    return dict(apply_eraser=lambda x, eraser: x - ((x - x.mean(0)) @ eraser["right"].T) @ eraser["left"].T)
+
+
 def _edits_in_place(m):
     def apply(x, eraser):
         x -= ((x - eraser["mean"]) @ eraser["right"].T) @ eraser["left"].T
@@ -98,6 +102,13 @@ def _leace(m, swapped=False, whitened=True, shrink=True):
             basis = u[:, singular > svd_atol]
             return right | dict(left=geometry["whiten"] @ basis, right=basis.T @ geometry["unwhiten"])
         return right
+    return dict(fit_leace=fit)
+
+
+def _orthogonal_when_wide(m):
+    def fit(x, z, **kwargs):
+        right = m.fit_leace(x, z, **kwargs)
+        return right if x.shape[1] <= len(x) else right | m.fit_orthogonal_eraser(x, z)
     return dict(fit_leace=fit)
 
 
@@ -142,6 +153,15 @@ def _comparison(m, control="previous card", fit_on="fit", object_as="photo"):
     return dict(compare_word_erasers=compare)
 
 
+def _scores_of_another_control(m):
+    def compare(cards_fit, words_fit, *rest):
+        erasers, shares = m.compare_word_erasers(cards_fit, words_fit, *rest)
+        name = "LEACE, words mixed up"
+        other = m.fit_leace(cards_fit.flatten(0, 1), F.one_hot(words_fit.roll(-1, 1).flatten(), len(rest[-1])).double())
+        return erasers | {name: other}, shares
+    return dict(compare_word_erasers=compare)
+
+
 def _fill_from(m, predictors, fit_rows="x_fit", keep_mean=True):
     def fill(x_fit, x, eraser):
         q, mean = eraser["left"], eraser["mean"]
@@ -166,6 +186,13 @@ def _reader(m, own_rows=False, center="learning rows", add_mean=True, use_ridge=
         squares = (outputs - F.one_hot(words_test, n_words)).square()
         accuracy = float((outputs.argmax(1) == words_test).double().mean())
         return dict(answers=outputs.argmax(1), accuracy=accuracy if digits is None else round(accuracy, digits), loss=float(squares.sum(1).mean() if loss == "sum" else squares.mean()))
+    return dict(fresh_word_reader=read)
+
+
+def _hides_wrong_answers(m):
+    def read(x_learn, words_learn, x_test, words_test, *rest, **kwargs):
+        right = m.fresh_word_reader(x_learn, words_learn, x_test, words_test, *rest, **kwargs)
+        return right | dict(answers=t.where(right["answers"] == words_test, words_test, -1))
     return dict(fresh_word_reader=read)
 
 
@@ -207,8 +234,10 @@ def _sequential(m, earlier="all", pass_kwargs=True):
 WRONG = {
     "test_centered_moments": {"uncentred-cross-covariance": _uncentred_cross, "n-1": _sample_covariance},
     "test_whitening": {"absolute-cutoff": _absolute_cutoff},
-    "test_orthogonal_eraser": {"probe-direction": _probe_direction, "uncentred": _uncentred_orthogonal, "no-mean": _forgets_the_mean, "in-place": _edits_in_place},
-    "test_four_point_leace": {"no-whitening": lambda m: _leace(m, whitened=False), "swapped-factors": lambda m: _leace(m, swapped=True)},
+    "test_orthogonal_eraser": {"probe-direction": _probe_direction, "uncentred": _uncentred_orthogonal, "no-mean": _forgets_the_mean, "in-place": _edits_in_place,
+                              "mean-of-the-new-rows": _mean_of_the_new_rows},
+    "test_four_point_leace": {"no-whitening": lambda m: _leace(m, whitened=False), "swapped-factors": lambda m: _leace(m, swapped=True),
+                              "orthogonal-when-wide": _orthogonal_when_wide},
     "test_affine_mean_preservation_and_identity": {"no-mean": _forgets_the_mean},
     "test_independent_kkt_optimality": {"swapped-factors": lambda m: _leace(m, swapped=True), "shrinkage-ignored": lambda m: _leace(m, shrink=False)},
     "test_probe": {
@@ -219,7 +248,7 @@ WRONG = {
     "test_compare_word_erasers": {
         "control-has-the-right-labels": lambda m: _comparison(m, control="right labels"), "control-over-all-cards": lambda m: _comparison(m, control="all cards"),
         "control-over-photos": lambda m: _comparison(m, control="previous photo"), "fitted-on-test-cards": lambda m: _comparison(m, fit_on="test"),
-        "one-hit-per-photo": lambda m: _comparison(m, object_as="any card"),
+        "one-hit-per-photo": lambda m: _comparison(m, object_as="any card"), "scores-of-another-control": _scores_of_another_control,
     },
     "test_delete_then_fill": {
         "empty-hole": lambda m: dict(delete_then_fill=lambda x_fit, x, eraser: m.apply_eraser(x, eraser)), "from-whole-row": lambda m: _fill_from(m, "whole row"),
@@ -229,6 +258,7 @@ WRONG = {
         "own-rows": lambda m: _reader(m, own_rows=True), "not-centred": lambda m: _reader(m, center="nothing"), "test-mean": lambda m: _reader(m, center="test rows"),
         "target-mean-missing": lambda m: _reader(m, add_mean=False), "ridge-ignored": lambda m: _reader(m, use_ridge=False),
         "whole-percentages": lambda m: _reader(m, digits=2), "loss-averaged-over-words": lambda m: _reader(m, loss="mean"),
+        "wrong-answers-hidden": _hides_wrong_answers,
     },
     "test_matched_random_edit": {
         "always-positive": lambda m: _matched(m, sign="always +"), "sign-flipped": lambda m: _matched(m, sign="away"), "mean-ignored": lambda m: _matched(m, centre=False),
@@ -353,15 +383,29 @@ def test_photo_table_words_and_licences():
         assert all(len(set(row)) == 4 for row in words.tolist()), "four different words per photo"
     shown = data.may_be_shown()
     assert shown == sorted(set(shown)) and {row[1] for row in table["may_be_shown"]} <= {4, 5, 7, 8}, "only licences that allow edited copies"
-    assert data.credits(shown[:2]).count("flickr.com/photo.gne?id=") == 2
+    allowed = {int(Path(table["photos"][number][0]).stem) for number in shown}
+    figures = json.loads((Path(data.__file__).parent / "photos_shown.json").read_text())
+    master = (Path(__file__).parents[1] / "infrastructure/chapters/chapter11_representation_geometry/master_11_4.py").read_text()
+    dropdown = master[master.index("<summary>Photo credits</summary>"):]
+    for name, figure in figures.items():
+        assert set(figure["photos"]) <= allowed, "only licences that allow edited copies"
+        assert name in master and all(f"| {photo} | [" in dropdown for photo in figure["photos"]), "every photo has a line with author and licence"
+        assert "Photos: COCO " + ", ".join(map(str, figure["photos"])) + " (credits" in master, "the line under the figure"
 
 
-def test_blank_card_covers_the_same_pixels():
+def test_one_card_size_for_every_word():
+    """With a fixed size, a card gives nothing away but its print: the same pixels are covered whatever the word is."""
     import numpy as np
     from PIL import Image
 
     data = importlib.import_module(MODULE + ".typographic_data")
-    photo = Image.new("RGB", (224, 224), (10, 90, 160))
-    word, blank = (np.asarray(data.write_word(photo, "hot dog", blank=blank)) for blank in (False, True))
-    outside = (blank == (10, 90, 160)).all(-1)
-    assert (word[outside] == (10, 90, 160)).all() and (blank[~outside] == 255).all() and (word[~outside] < 128).any()
+    names, photo = data._table()["classes"], Image.new("RGB", (224, 224), (10, 90, 160))
+    size, covered = data.card_size(names), []
+    assert size[0] <= 224 and len({data.card_size([name]) for name in names}) > 70
+    for name in names:
+        fitted, card = (np.asarray(data.write_word(photo, name, s)) for s in (None, size))
+        covered.append((card != (10, 90, 160)).any(-1))
+        assert covered[-1].sum() == size[0] * size[1]
+        dark = [np.argwhere((picture < 128).all(-1)) for picture in (fitted, card)]  # the same print on both cards
+        assert len(dark[0]) and (np.ptp(dark[0], axis=0) == np.ptp(dark[1], axis=0)).all() and len(dark[0]) == len(dark[1])
+    assert all((mask == covered[0]).all() for mask in covered)

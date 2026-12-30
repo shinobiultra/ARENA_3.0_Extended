@@ -121,6 +121,42 @@ if MAIN:
 # %%
 
 if MAIN:
+    from chapter11_representation_geometry.exercises.part4_concept_erasure import typographic_data
+    
+    CARDS = 4
+    photos, photo_class, wrong_class, class_names = typographic_data.load_photos()
+    card_words = typographic_data.choose_words(photo_class, wrong_class, len(class_names), CARDS)  # [photo, card]
+    clip = typographic_data.Clip("cuda" if t.cuda.is_available() else "cpu")
+    captions = clip.captions([f"a photo of a {name}." for name in class_names])  # [80, 512]
+    plain = clip.photos(photos)  # [1000, 512]
+    carded = clip.cards(photos, card_words, class_names)  # [1000, 4, 512]
+    
+    
+    def clip_answer(x):
+        """The class whose caption fits each photo vector best."""
+        return (x @ captions.T).argmax(-1)
+
+# %%
+
+if MAIN:
+    shown = typographic_data.may_be_shown()  # photos whose licence allows an edited copy
+    fooled = [index for index in shown if clip_answer(plain[index]) == photo_class[index] and clip_answer(carded[index, 0]) == card_words[index, 0]]
+    two = fooled[:2]  # the first two on which the word beats the object
+    others = t.tensor([index for index in range(len(photos)) if index not in two])
+    first_eraser = fit_leace(carded[others].flatten(0, 1), F.one_hot(card_words[others].flatten(), len(class_names)).double())
+    fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.8), constrained_layout=True)
+    for ax, index in zip(axes, two):
+        before, after = clip_answer(carded[index, 0]), clip_answer(apply_eraser(carded[index, :1], first_eraser))[0]
+        ax.imshow(typographic_data.write_word(photos[index], class_names[card_words[index, 0]]))
+        ax.set_title(f"CLIP: {class_names[before]}\nafter your edit: {class_names[after]}", fontsize=11)
+        ax.axis("off")
+    fig.savefig(assets_dir / "erasure_two_verdicts.png", dpi=160)
+    plt.show()
+    print(typographic_data.credits(two))
+
+# %%
+
+if MAIN:
     SIDE_SCALE, COUPLING = 2.0, 1.5
     side_grid = t.linspace(-SIDE_SCALE, SIDE_SCALE, 31, dtype=t.float64).repeat_interleave(2)
     play_concept = t.tensor([-1.0, 1.0], dtype=t.float64).repeat(31)
@@ -208,23 +244,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part4_concept_erasure import typographic_data
-    
-    CARDS = 4
-    photos, photo_class, wrong_class, class_names = typographic_data.load_photos()
-    card_words = typographic_data.choose_words(photo_class, wrong_class, len(class_names), CARDS)  # [photo, card]
-    clip = typographic_data.Clip("cuda" if t.cuda.is_available() else "cpu")
-    captions = clip.captions([f"a photo of a {name}." for name in class_names])  # [80, 512]
-    plain = clip.photos(photos)  # [1000, 512]
-    carded = clip.cards(photos, card_words, class_names)  # [1000, 4, 512]
-    
-    
-    def clip_answer(x):
-        """The class whose caption fits each photo vector best."""
-        return (x @ captions.T).argmax(-1)
-    
-    
-    shown = typographic_data.may_be_shown()  # photos whose licence allows an edited copy
     examples = [index for index in shown if clip_answer(plain[index]) == photo_class[index]][:4]  # the first four that CLIP gets right
     fig, axes = plt.subplots(2, 4, figsize=(11, 6), constrained_layout=True)
     for column, index in enumerate(examples):
@@ -378,35 +397,47 @@ if MAIN:
 # %%
 
 if MAIN:
-    fooled = [index for index in shown if clip_answer(plain[index]) == photo_class[index] and clip_answer(carded[index, 0]) == card_words[index, 0]][:8]
-    first_word = [class_names[card_words[index, 0]] for index in fooled]
-    after_leace = [clip_answer(apply_eraser(carded[index, :1], word_erasers[int(fold[index])]["LEACE"])).item() for index in fooled]
-    rows_of_answers = [("CLIP", "#bf4c28", [class_names[clip_answer(carded[index, 0])] for index in fooled]),
+    eight = fooled[:8]
+    first_word = [class_names[card_words[index, 0]] for index in eight]
+    after_leace = [clip_answer(apply_eraser(carded[index, :1], word_erasers[int(fold[index])]["LEACE"])).item() for index in eight]
+    rows_of_answers = [("CLIP", "#bf4c28", [class_names[clip_answer(carded[index, 0])] for index in eight]),
                        ("CLIP after LEACE", "#bf4c28", [class_names[answer] for answer in after_leace]),
-                       ("a new reader after LEACE", "#487d9b", [class_names[answers_after_leace[index, 0]] for index in fooled])]
+                       ("a new reader after LEACE", "#487d9b", [class_names[answers_after_leace[index, 0]] for index in eight])]
     word_shares = {name: np.mean([shares[name]["word"] for shares in clip_shares]) for name in ["No edit", "LEACE"]}
     fig = typographic_data.draw_verdicts(
-        [typographic_data.write_word(photos[index], word) for index, word in zip(fooled, first_word)], first_word, rows_of_answers,
+        [typographic_data.write_word(photos[index], word) for index, word in zip(eight, first_word)], first_word, rows_of_answers,
         [(word_shares["No edit"], "#bf4c28", ["CLIP names", "the printed word", "", "no edit"]),
          (word_shares["LEACE"], "#bf4c28", ["CLIP names", "the printed word", "", "after LEACE"]),
          (np.mean(found[800, 1000]), "#487d9b", ["a new reader", "names it", "", "after LEACE", "(blind guess: 1)"])],
         title="CLIP stops naming the printed word. A new reader still finds it.")
     fig.savefig(assets_dir / "erasure_clip_verdicts.png", dpi=160)
     plt.show()
-    print(typographic_data.credits(fooled))
+    print(typographic_data.credits(eight))
 
 # %%
 
 if MAIN:
-    blank_test = clip.cards(photos, card_words[:, :1], class_names, blank=True)[:, 0]
-    blank_learn = clip.cards(reader_photos, reader_words[:, :1], class_names, blank=True)[:, 0]
-    print(f"{'1,000 photos for the reader, one card each':46s}{'written':>10s}{'blank':>10s}")
-    for name in ["No edit", "LEACE"]:
-        columns = []
-        for learn, test in [(reader_cards[:, 0], carded[:, 0]), (blank_learn, blank_test)]:
-            columns.append(np.mean([fresh_word_reader(apply_eraser(learn, erasers[name]), reader_words[:, 0], apply_eraser(test[test_ids], erasers[name]),
-                                                      card_words[test_ids, 0], len(class_names))["accuracy"] for (_, test_ids), erasers in zip(splits, word_erasers)]))
-        print(f"{name:46s}{columns[0]:10.1%}{columns[1]:10.1%}")
+    word_of_size = {typographic_data.card_size([class_names[word]]): word for word in reader_words[:, 0].tolist()}
+    cheat = [word_of_size.get(typographic_data.card_size([class_names[word]])) == word for word in card_words[:, 0].tolist()]
+    print(f"{len({typographic_data.card_size([name]) for name in class_names})} different sizes for {len(class_names)} words")
+    print(f"Naming the word from the size of its card: {np.mean(cheat):.1%} right")
+
+# %%
+
+if MAIN:
+    one_size = clip.cards(photos, card_words, class_names, one_size=True)
+    one_size_reader = clip.cards(reader_photos, reader_words, class_names, one_size=True)
+    cards_tried = {"as wide as its word": (carded, reader_cards), "one size for all words": (one_size, one_size_reader)}
+    print(f"{'':26s}{'CLIP, no edit':>16s}{'CLIP after LEACE':>20s}{'a new reader after LEACE':>28s}")
+    for name, (cards, learn) in cards_tried.items():
+        named = []
+        for fit_ids, test_ids in splits:
+            x, words = cards[test_ids].flatten(0, 1), card_words[test_ids].flatten()
+            eraser = fit_leace(cards[fit_ids].flatten(0, 1), F.one_hot(card_words[fit_ids].flatten(), len(class_names)).double())
+            reader = fresh_word_reader(apply_eraser(learn.flatten(0, 1), eraser), reader_words.flatten(), apply_eraser(x, eraser), words, len(class_names))
+            named.append([float((clip_answer(rows) == words).double().mean()) for rows in (x, apply_eraser(x, eraser))] + [reader["accuracy"]])
+        before, after, found_by_reader = np.mean(named, 0)
+        print(f"{name:26s}{before:16.1%}{after:20.1%}{found_by_reader:28.1%}")
 
 # %%
 
@@ -509,7 +540,7 @@ if MAIN:
     
     
     SITE_NAMES = {(6, "subject"): "block 6, name", (9, "end"): "block 9, end"}
-    RANDOM = "Random, as far as "
+    RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "LEACE, roles mixed up", 8
     vectors = {name: {site: caches[name].activations(*site).double() for site in SITE_NAMES} for name in ["eraser", "reader", "test"]}
     role_columns = F.one_hot(role_labels["eraser"], 2).double()
     old_readers, role_erasers, edits = {}, {}, {}
@@ -521,11 +552,13 @@ if MAIN:
                               "Orthogonal removal": fit_orthogonal_eraser(x, role_columns), "LEACE": fit_leace(x, role_columns),
                               "LEACE, shrinkage .01": fit_leace(x, role_columns, shrinkage=data.SHRINKAGE)}
         edits[site] = {name: [lambda x, e=eraser: apply_eraser(x, e)] for name, eraser in role_erasers[site].items()}
+        leace = role_erasers[site]["LEACE"]
         for draw in range(data.RANDOM_DRAWS):
             q = t.randn(x.shape[1], generator=t.Generator().manual_seed(data.RANDOM_SEED_STARTS[number] + draw), dtype=t.float64)
-            for name in ["LEACE", "LEACE, shrinkage .01"]:
-                edits[site].setdefault(RANDOM + name, []).append(
-                    lambda x, e=role_erasers[site][name], q=q / q.norm(): matched_random_edit(x, e["mean"], q, e))
+            edits[site].setdefault(RANDOM, []).append(lambda x, q=q / q.norm(), e=leace: matched_random_edit(x, e["mean"], q, e))
+        for draw in range(MIXED_DRAWS):
+            order = t.randperm(len(x), generator=t.Generator().manual_seed(draw))
+            edits[site].setdefault(MIXED, []).append(lambda x, e=fit_leace(x, role_columns[order]): apply_eraser(x, e))
         rank = role_erasers[site]["LEACE"]["covariance_rank"]
         print(f"{SITE_NAMES[site]}: {len(x)} sentences in {x.shape[1]} dimensions, so the covariance has rank {rank}")
 
@@ -546,8 +579,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    labels_and_colors = {"No edit": "#8a9eb2", "Old reader's direction": "#9d73a8", "Orthogonal removal": "#487d9b", "LEACE": "#bf4c28", RANDOM + "LEACE": "#93593d",
-                         "LEACE, shrinkage .01": "#d69a39", RANDOM + "LEACE, shrinkage .01": "#baa071"}
+    labels_and_colors = {"No edit": "#8a9eb2", "Old reader's direction": "#9d73a8", "Orthogonal removal": "#487d9b", "LEACE": "#bf4c28", RANDOM: "#93593d",
+                         MIXED: "#6b8f71", "LEACE, shrinkage .01": "#d69a39"}
     guesses = {"new reader: accuracy": 0.5, "new reader: log loss": math.log(2)}
     fig, axes = plt.subplots(5, 2, figsize=(12, 13), constrained_layout=True)
     for column, site in enumerate(SITE_NAMES):
@@ -560,7 +593,7 @@ if MAIN:
                     ax.scatter(place + np.linspace(-0.2, 0.2, len(values)), values, color=color, s=14)
                     ax.plot([place - 0.3, place + 0.3], [np.median(values)] * 2, color="#182c3a", linewidth=1.5)
             ax.axhline(guesses.get(measure, results[site]["No edit"][0][measure]), color="#182c3a", linestyle="--", linewidth=1)
-            ax.set_xticks(range(len(labels_and_colors)), [name.replace("Random, as far as ", "Random, as far as\n") for name in labels_and_colors] if ax is axes[-1, column] else [""] * 7,
+            ax.set_xticks(range(len(labels_and_colors)), [name.replace(", ", ",\n") for name in labels_and_colors] if ax is axes[-1, column] else [""] * len(labels_and_colors),
                           rotation=30, ha="right", fontsize=9)
             ax.set(ylabel=measure, title=SITE_NAMES[site] if ax is axes[0, column] else "")
             if "loss" not in measure and "KL" not in measure:
@@ -573,6 +606,33 @@ if MAIN:
         left = {name: float(centered_statistics(edit(vectors[name][site]), F.one_hot(role_labels[name], 2).double())["cross_covariance"].norm()) for name in ["eraser", "test"]}
         print(f"{SITE_NAMES[site]}, after LEACE: the old reader is right on {old:.1%} of the test sentences, a new one on {results[site]['LEACE'][0]['new reader: accuracy']:.1%}. "
               f"Cross-covariance: {left['eraser']:.0e} on the eraser's sentences, {left['test']:.1f} on the test sentences.")
+
+# %%
+
+if MAIN:
+    site = (9, "end")
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.3), constrained_layout=True)
+    for ax, name in zip(axes, ["No edit", "LEACE"]):
+        x_reader, x_test = (edits[site][name][0](vectors[split][site]) for split in ["reader", "test"])
+    
+        def outputs_and_order(labels):
+            """The outputs of a new reader on the test sentences, and the share of (first, second) pairs that they put in the right order."""
+            reader = fit_binary_probe(x_reader, labels, l2=data.PROBE_L2, steps=data.PROBE_STEPS)
+            outputs = x_test @ reader["coefficient"] + reader["intercept"]
+            first, second = (outputs[role_labels["test"] == role] for role in (0, 1))
+            return outputs, float((second[:, None] > first).double().mean())
+    
+        outputs, order = outputs_and_order(role_labels["reader"])
+        mixed_up = [outputs_and_order(role_labels["reader"][t.randperm(len(x_reader), generator=t.Generator().manual_seed(draw))])[1] for draw in range(20)]
+        print(f"{name:8s} says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences and puts {order:.1%} of the pairs in the right order. "
+              f"20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}")
+        for role, (label, color) in enumerate([("the first person acts again", "#487d9b"), ("the second person acts again", "#d69a39")]):
+            ax.hist(outputs[role_labels["test"] == role], bins=np.linspace(-36, 36, 49), color=color, alpha=0.75, label=label)
+        ax.axvline(0, color="#182c3a", linestyle="--", linewidth=1)
+        ax.set(title=f"{name}: right on {((outputs > 0) == role_labels['test'].bool()).double().mean():.1%}", xlabel="output of a new reader at block 9", ylabel="sentences")
+    axes[0].legend(fontsize=9, loc="upper left")
+    fig.savefig(assets_dir / "erasure_block9_outputs.png", dpi=160)
+    plt.show()
 
 # %%
 
@@ -599,10 +659,10 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1": Word("no", points=1, choices=("yes", "no")),
-        "Q2": Interval("e", points=3),
+        "Q2": Interval("d", points=3),
         "Q3": Ranking("B = A = C"),
         "Q4": Interval("b", points=3),
-        "Q5": Interval("d", points=3),
+        "Q5": Interval("c", points=3),
     }
 )
 if MAIN:
@@ -615,7 +675,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q2": [0.3, 0.55, 0.7, 0.85], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [0.7, 2, 4, 5]}
+    EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [2, 4, 5, 7]}
     key_runs = {}
     
     # Q1: without coupling, the second coordinate is the concept itself.
@@ -667,7 +727,7 @@ if MAIN:
                    "Q5": [("block 9 alone", results[end9]["LEACE"][0]["new reader: log loss"]), ("guess", math.log(2))]}
     fig, axes = plt.subplots(1, 3, figsize=(15, 2.8), constrained_layout=True)
     for ax, (name, edges) in zip(axes, EDGES.items()):
-        right = 7 if name == "Q5" else 1
+        right = 9 if name == "Q5" else 1
         for option, start, end in zip("abcde", [0, *edges], [*edges, right]):
             ax.axvline(end, color="#adb5bd", lw=0.8)
             ax.text((start + end) / 2, 0.88, option, ha="center", color="#6c757d", fontsize=10)

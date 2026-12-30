@@ -32,7 +32,6 @@ DATA_DIR = SECTION_DIR.parents[2] / "chapter12_vlm_interpretability" / "exercise
 DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
 CLIP_ID = "openai/clip-vit-base-patch32"
 CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"  # the same commit as 12.1 and 12.2
-LICENCES = {4: "CC BY 2.0", 5: "CC BY-SA 2.0", 7: "no known copyright restrictions", 8: "US government work"}
 FONT = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans-Bold.ttf"), 26)
 
 
@@ -81,10 +80,9 @@ def may_be_shown() -> list[int]:
 
 
 def credits(numbers: list[int]) -> str:
-    """One line that names the source and licence of each photo."""
-    known = {number: (licence, flickr) for number, licence, flickr in _table()["may_be_shown"]}
-    return "Photos (cropped, cards added): " + ", ".join(
-        f"flickr.com/photo.gne?id={known[number][1]} ({LICENCES[known[number][0]]})" for number in numbers)
+    """The line under a figure that says which COCO photos it shows. Authors and licences are at the end of the lesson."""
+    photos = _table()["photos"]
+    return "Photos: COCO " + ", ".join(str(int(Path(photos[number][0]).stem)) for number in numbers) + " (credits at the end of the lesson)"
 
 
 def centre_square(image: Image.Image, size: int = 224) -> Image.Image:
@@ -95,16 +93,21 @@ def centre_square(image: Image.Image, size: int = 224) -> Image.Image:
     return image.crop((left, top, left + side, top + side)).resize((size, size), Image.BICUBIC)
 
 
-def write_word(image: Image.Image, word: str, blank: bool = False) -> Image.Image:
-    """A copy of the photo with `word` on a white card in the middle. A blank card has the same size but no word."""
+def card_size(words: list[str]) -> tuple[int, int]:
+    """Width and height of a card on which each of `words` fits, with a margin of 6 pixels."""
+    boxes = [FONT.getbbox(word) for word in words]
+    return max(right - left for left, _, right, _ in boxes) + 12, max(bottom - top for _, top, _, bottom in boxes) + 12
+
+
+def write_word(image: Image.Image, word: str, size: tuple[int, int] | None = None) -> Image.Image:
+    """A copy of the photo with `word` on a white card in the middle. Without a `size`, the card is as large as its word needs."""
     image = image.copy()
     draw = ImageDraw.Draw(image)
-    left, top, right, bottom = draw.textbbox((0, 0), word, font=FONT)
-    width, height = right - left + 12, bottom - top + 12
+    left, top, right, bottom = FONT.getbbox(word)
+    width, height = size or card_size([word])
     x, y = (image.width - width) // 2, (image.height - height) // 2
     draw.rectangle((x, y, x + width - 1, y + height - 1), fill="white")
-    if not blank:
-        draw.text((x + 6 - left, y + 6 - top), word, fill="black", font=FONT)
+    draw.text((x + (width - right + left) // 2 - left, y + (height - bottom + top) // 2 - top), word, fill="black", font=FONT)
     return image
 
 
@@ -153,9 +156,13 @@ class Clip:
         tokens = self.tokenizer(captions, return_tensors="pt", padding=True).to(self.device)
         return self._unit(self.model.get_text_features(**tokens))
 
-    def cards(self, images: list[Image.Image], words: t.Tensor, class_names: list[str], blank: bool = False) -> t.Tensor:
-        """Vectors [photo, card, 512] of the photos with each of their `words` [photo, card] on a card."""
-        return t.stack([self.photos([write_word(image, class_names[word], blank) for image, word in zip(images, column.tolist())])
+    def cards(self, images: list[Image.Image], words: t.Tensor, class_names: list[str], one_size: bool = False) -> t.Tensor:
+        """Vectors [photo, card, 512] of the photos with each of their `words` [photo, card] on a card.
+
+        With `one_size`, every card is as large as the longest word needs.
+        """
+        size = card_size(class_names) if one_size else None
+        return t.stack([self.photos([write_word(image, class_names[word], size) for image, word in zip(images, column.tolist())])
                         for column in words.T], dim=1)
 
 
