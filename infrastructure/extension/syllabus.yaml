@@ -987,7 +987,7 @@ chapters:
       - number: "17.2"
         title: Induction Heads in Hand-Built Circuits
         dir: part2_induction_head_emergence
-        description: "Build and ablate a fixed induction-copying circuit, measure prefix matching and token-loss trajectories, and specify the pending trained-model/Pythia emergence study."
+        description: "Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?"
         sources: []
         requirements: [training.induction_head_emergence]
         prerequisites: ["1.2"]
