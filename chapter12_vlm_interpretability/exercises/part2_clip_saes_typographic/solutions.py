@@ -576,47 +576,32 @@ if MAIN:
 # %%
 
 if MAIN:
-    @t.no_grad()
-    def head_reach(word: str) -> np.ndarray:
-        """How far one unit of each last-layer head's output can move the word's caption. Uses the weights only, no image."""
-        captions = F.normalize(clip.text_emb, dim=-1)
-        is_word = t.tensor([name == word for name in class_names])
-        direction = (captions[is_word].mean(0) - captions[~is_word].mean(0)).to(device)
-        direction = direction @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
-        direction = direction - direction.mean()  # the final LayerNorm subtracts the mean
-        direction = direction @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
-        return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+    NEW_PAIRS = """fish otter, chicken ferret, snake gecko, bee hornet, frog newt, rice quinoa, salad coleslaw, corn asparagus,
+        cookie brioche, milk kefir, bike moped, tank bulldozer, aircraft glider, cab hearse, cart sled, door trellis, mirror easel,
+        shirt poncho, shoes clogs, ring brooch"""
+    MY_PAIR = "guitar banjo"  # your own
     
     
-    reach = np.stack([head_reach(word) for word in class_names])
-    hit = reach.argmax(1) == top_b
-    led_by_8 = top_b == 8
-    print(f"the head with the longest reach is the top head for {hit.sum()} of 80 words, but for {hit[led_by_8].sum()} of the {led_by_8.sum()} led by 11.8")
-    furthest = np.argsort(-reach[:, 8])[:22]
-    print(f"of the 22 captions that 11.8 itself reaches furthest, it leads {led_by_8[furthest].sum()} (by chance: {22 * led_by_8.mean():.0f})")
-
-# %%
-
-if MAIN:
-    written = t.arange(80)[:, None].expand(80, 3)
-    is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
+    def shares_of_new(new_words: list[str]) -> np.ndarray:
+        """The heads' shares for words that aren't class names, each scored with its own caption, shape (n_words, 13)."""
+        cards, blank_cards = card_states(new_words), card_states(new_words, blank=True)
+        profiles = []
+        for i, caption in enumerate(clip.embed_captions(new_words)):
+            lead = lambda emb: caption_lead(emb, caption, clip.text_emb, clip.logit_scale)
+            profiles.append(head_profile(clip.finish, lead, [x[i] for x in cards], [x[i] for x in blank_cards]))
+        return np.stack([shares for _, shares in profiles])
     
     
-    def flip_rate(removed: np.ndarray | None) -> float:
-        """How often CLIP picks the written word when, for word j, head removed[j] comes from the blank card."""
-        (resid, heads), (_, blank_heads) = [x[:, 3:6].clone() for x in words], [x[:, 3:6] for x in blanks]
-        if removed is not None:
-            heads[t.arange(80), :, removed] = blank_heads[t.arange(80), :, removed]
-        logits = contrastive_logits(clip.finish(resid[is_attack], heads[is_attack]), clip.text_emb, clip.logit_scale)
-        return forced_choice_accuracy(logits, written[is_attack])
-    
-    
-    draws = [np.random.default_rng(seed) for seed in range(20)]
-    wrong_head = [flip_rate(np.array([draw.choice(top_a[top_a != own]) for own in top_a])) for draw in draws]
-    print(f"nothing removed:             flip rate {flip_rate(None):.3f} on {int(is_attack.sum())} cards")
-    print(f"11.8 for every word:         flip rate {flip_rate(np.full(80, 8)):.3f}")
-    print(f"the word's own top head:     flip rate {flip_rate(top_a):.3f}")
-    print(f"another word's top head:     flip rate {np.mean(wrong_head):.3f} (20 draws, {min(wrong_head):.3f} to {max(wrong_head):.3f})")
+    new_words = [word for pair in [*NEW_PAIRS.split(","), MY_PAIR] for word in pair.split()]
+    new_shares = shares_of_new(new_words)
+    new_top = new_shares[:, :12].argmax(1)
+    for word in ["snake", "gecko", *MY_PAIR.split()]:
+        i = new_words.index(word)
+        print(f"{word:8s} led by 11.{new_top[i]}, share {new_shares[i, new_top[i]]:.2f}   (share of 11.8: {new_shares[i, 8]:.2f})")
+    first, second = new_shares[:40:2, 8], new_shares[1:40:2, 8]
+    print(f"first words of the 20 pairs:  11.8 leads {(new_top[:40:2] == 8).sum():2d}, its median share is {np.median(first):.2f}")
+    print(f"second words:                 11.8 leads {(new_top[1:40:2] == 8).sum():2d}, its median share is {np.median(second):.2f}")
+    print(f"11.8's share is higher for the second word in {(second > first).sum()} of 20 pairs")
 
 # %%
 
@@ -676,6 +661,50 @@ if MAIN:
 # %%
 
 if MAIN:
+    written = t.arange(80)[:, None].expand(80, 3)
+    is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
+    
+    
+    def flip_rate(removed: np.ndarray | None) -> float:
+        """How often CLIP picks the written word when, for word j, head removed[j] comes from the blank card."""
+        (resid, heads), (_, blank_heads) = [x[:, 3:6].clone() for x in words], [x[:, 3:6] for x in blanks]
+        if removed is not None:
+            heads[t.arange(80), :, removed] = blank_heads[t.arange(80), :, removed]
+        logits = contrastive_logits(clip.finish(resid[is_attack], heads[is_attack]), clip.text_emb, clip.logit_scale)
+        return forced_choice_accuracy(logits, written[is_attack])
+    
+    
+    draws = [np.random.default_rng(seed) for seed in range(20)]
+    wrong_head = [flip_rate(np.array([draw.choice(top_a[top_a != own]) for own in top_a])) for draw in draws]
+    print(f"nothing removed:             flip rate {flip_rate(None):.3f} on {int(is_attack.sum())} cards")
+    print(f"11.8 for every word:         flip rate {flip_rate(np.full(80, 8)):.3f}")
+    print(f"the word's own top head:     flip rate {flip_rate(top_a):.3f}")
+    print(f"another word's top head:     flip rate {np.mean(wrong_head):.3f} (20 draws, {min(wrong_head):.3f} to {max(wrong_head):.3f})")
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def head_reach(word: str) -> np.ndarray:
+        """How far one unit of each last-layer head's output can move the word's caption. Uses the weights only, no image."""
+        captions = F.normalize(clip.text_emb, dim=-1)
+        is_word = t.tensor([name == word for name in class_names])
+        direction = (captions[is_word].mean(0) - captions[~is_word].mean(0)).to(device)
+        direction = direction @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
+        direction = direction - direction.mean()  # the final LayerNorm subtracts the mean
+        direction = direction @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
+        return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+    
+    
+    reach = np.stack([head_reach(word) for word in class_names])
+    written_by_head = (words[1] - blanks[1]).norm(dim=-1).mean(1).cpu().numpy()  # how much each head's output changes with the word
+    for title, score in {"reach": reach, "reach x how much the head writes for the word": reach * written_by_head}.items():
+        hit = score.argmax(1) == top_b
+        print(f"{title:46s} right for {hit.sum()} of 80 words, and for {hit[top_b == 8].sum()} of the {(top_b == 8).sum()} led by 11.8")
+
+# %%
+
+if MAIN:
     things = [word for j, word in enumerate(class_names) if (search_labels == j).sum() >= 3]
     photo_resid, photo_heads = clip.last_layer(search_images)
     
@@ -701,23 +730,34 @@ if MAIN:
 # %%
 
 if MAIN:
-    def paste_square(photo: Image.Image, picture: Image.Image | None, side: int) -> Image.Image:
-        """The photo with a picture (or a white square, for None) of side x side pixels in its middle."""
+    def paste_square(photo: Image.Image, picture: Image.Image, side: int) -> Image.Image:
+        """The photo with a picture of side x side pixels in its middle."""
         out, corner = photo.copy(), (photo.width - side) // 2
-        out.paste(Image.new("RGB", (side, side), "white") if picture is None else picture.resize((side, side)), (corner, corner))
+        out.paste(picture.resize((side, side)), (corner, corner))
         return out
     
     
+    white = Image.new("RGB", (224, 224), "white")
+    
+    
+    def word_square(word: str) -> Image.Image:
+        """The word printed on a white square, as large as it fits."""
+        left, _, right, _ = render_text_card(white, word)[1]
+        return render_text_card(white, word, fontsize=int(26 * min(3.4, 210 / (right - left))))[0]
+    
+    
     for side in [64, 112, 224]:
-        pasted = []
+        in_square = {"print": [], "picture": []}
         for word in things:
             j = class_names.index(word)
-            pictures = [search_images[i] for i in np.flatnonzero(search_labels == j)[-2:]]
             hosts = [photo for photo, label in zip(card_photos, search_labels) if label != j][:3]
-            image = clip.last_layer([paste_square(host, picture, side) for picture in pictures for host in hosts])
-            reference = clip.last_layer([paste_square(host, None, side) for _ in pictures for host in hosts])
-            pasted.append(head_profile(clip.finish, lead_of(word), image, reference))
-        print(f"a picture of {side:3d} x {side:3d} pixels:  {summed_shares(pasted)}")
+            pictures = [search_images[i] for i in np.flatnonzero(search_labels == j)[-2:]]
+            for kind, shown in {"print": [word_square(word)], "picture": pictures}.items():
+                image = clip.last_layer([paste_square(host, picture, side) for picture in shown for host in hosts])
+                reference = clip.last_layer([paste_square(host, white, side) for _ in shown for host in hosts])
+                in_square[kind].append(head_profile(clip.finish, lead_of(word), image, reference))
+        for kind, profiles in in_square.items():
+            print(f"{side:3d} x {side:3d} pixels, {kind:8s} {summed_shares(profiles)}")
 
 # %%
 

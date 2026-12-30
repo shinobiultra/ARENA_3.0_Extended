@@ -370,6 +370,14 @@ class VisionTower:
         x = x + block.mlp(block.layer_norm2(x))
         return self.model.visual_projection(self.vision.post_layernorm(x)).cpu()
 
+    @t.no_grad()
+    def embed_captions(self, words: list[str]) -> t.Tensor:
+        """CLIP's embeddings (len(words), d_joint) of the captions "a photo of a {word}.", for words of your own."""
+        assert self.kind == "CLIP", "Written for CLIP's text tower"
+        tokens = self.processor(text=[f"a photo of a {w}." for w in words], return_tensors="pt", padding=True).to(self.device)
+        text = self.model.get_text_features(**tokens)
+        return getattr(text, "pooler_output", text).float().cpu()
+
 
 def load_vision_tower(kind: str, class_names: list[str], device: t.device | str = "cuda") -> VisionTower:
     """Load 'CLIP' (openai/clip-vit-base-patch32) or 'SigLIP' (google/siglip-base-patch16-224) and embed the

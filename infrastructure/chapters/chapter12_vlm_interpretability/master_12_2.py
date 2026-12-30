@@ -1669,7 +1669,7 @@ r'''
 Head 11.8 came out on top, but its 2.15 is an average over 200 cards, each with its own word. Does 11.8 carry every word,
 or do different words use different heads? To find out, we score one word at a time.
 
-We also make the comparison sharper. Instead of a head's average over clean photos, we give it the output it had on a
+Instead of a head's average over clean photos, we now give it the output it had on a
 **reference image** that differs in one thing only: the same photo with a blank card of the same size. This is
 **activation patching** from [1.4.1], applied to single heads.
 
@@ -1708,7 +1708,7 @@ r'''
   Python float. Row `i` of `ref_heads` is the reference for row `i` of `heads`. Don't modify `heads` in place.
 - `head_profile(finish, lead, image, reference)`: here `image` and `reference` are pairs `(resid, heads)`. Return the
   rise of the lead from the reference to the image, averaged over the images, and an array of shares: `swap_drop` divided
-  by the rise, for each head alone and, as the last entry, for all heads together. With 12 heads that makes 13 shares.
+  by the rise, for each head alone and, as the last entry, for all heads together.
 
 In both, `finish(resid, heads)` returns embeddings, and `lead(embeddings)` returns one number per image.
 '''
@@ -1790,8 +1790,8 @@ r'''
 Here is one card first, `zebra` written on a photo of a motorcycle. Then we take all 80 class names, each on six photos,
 and draw the heads' shares.
 
-One warning about the heatmap: if we sort the words by their strongest head, even noise shows neat blocks. So we sort the
-words on three photos and draw the shares measured on the other three.
+If we sort the words by their strongest head, even noise shows neat blocks. So we sort them on three photos and draw the
+shares measured on the other three.
 
 **Make a prediction first:** for how many of the 80 words is 11.8 the head with the largest share?
 '''
@@ -1872,55 +1872,61 @@ median share: top head 0.32, 11.8 0.14, all 12 heads together 0.96</pre>
 
 </details>
 
-**What do the words in one block have in common? And is there a block where you can't find anything?**
+**What do the words in one block have in common? And which block doesn't fit?**
 
 <details>
 <summary>Answer</summary>
 
-Most blocks have a topic, with exceptions. Vehicles and furniture are led by 11.6 (`bus`, `train`, `couch`), animals and
+Most blocks have a topic. Vehicles and furniture are led by 11.6 (`bus`, `train`, `couch`), animals and
 food by 11.7 (`bird`, `sheep`, `banana`), bikes and sports gear by 11.0, and everyday objects by 11.1 (`bottle`, `cup`,
-`handbag`). Look at `mouse`: COCO means the one next to the keyboard, but the word is led by the animals' head.
+`handbag`). `mouse` sits with the animals, although COCO means the one next to the keyboard.
 
-The block of 11.8 is the odd one: `kite`, `zebra`, `vase`, `oven`, `tie`. We can't see a topic in it. And yet 11.8 leads 22
-words in the second set of photos, more than any other head (21 in the first set). That, and a little help with nearly every
-other word, is why it won the average.
+The block of 11.8 mixes topics: `kite`, `zebra`, `vase`, `oven`, `tie`.
 
-"Led by" doesn't mean "carried by". A top head's median share is only 0.32, and the rest is spread over the others.
+"Led by" doesn't mean "carried by": a top head's median share is only 0.32.
 
 Heads with jobs of their own are a finding of [Gandelsman et al.](https://arxiv.org/abs/2310.05916) In a larger CLIP (ViT-L/14)
 they name heads for animals, colours and locations, and one for "Letters".
 </details>
 
-**Could you have drawn this map without showing CLIP a picture?** What a head writes reaches the embedding through fixed
-weights: the layer's output matrix, the final LayerNorm and the visual projection. So we can compute how far one unit of a
-head's output could move a caption's lead. We'll call that the head's **reach** for this caption.
+Do the topics hold for words that aren't class names? Each of the 20 pairs below has one topic and two words. Every word is
+scored with its own caption.
 
-**Make a prediction first:** for how many of the 80 words is the head with the longest reach also the top head? (Always
-guessing 11.8 gets 22 right.)
+**Make a prediction first:** `snake` and `gecko` are both animals. Which head leads each of them?
+
+Then put a pair of your own into `MY_PAIR`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-@t.no_grad()
-def head_reach(word: str) -> np.ndarray:
-    """How far one unit of each last-layer head's output can move the word's caption. Uses the weights only, no image."""
-    captions = F.normalize(clip.text_emb, dim=-1)
-    is_word = t.tensor([name == word for name in class_names])
-    direction = (captions[is_word].mean(0) - captions[~is_word].mean(0)).to(device)
-    direction = direction @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
-    direction = direction - direction.mean()  # the final LayerNorm subtracts the mean
-    direction = direction @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
-    return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+NEW_PAIRS = """fish otter, chicken ferret, snake gecko, bee hornet, frog newt, rice quinoa, salad coleslaw, corn asparagus,
+    cookie brioche, milk kefir, bike moped, tank bulldozer, aircraft glider, cab hearse, cart sled, door trellis, mirror easel,
+    shirt poncho, shoes clogs, ring brooch"""
+MY_PAIR = "guitar banjo"  # your own
 
 
-reach = np.stack([head_reach(word) for word in class_names])
-hit = reach.argmax(1) == top_b
-led_by_8 = top_b == 8
-print(f"the head with the longest reach is the top head for {hit.sum()} of 80 words, but for {hit[led_by_8].sum()} of the {led_by_8.sum()} led by 11.8")
-furthest = np.argsort(-reach[:, 8])[:22]
-print(f"of the 22 captions that 11.8 itself reaches furthest, it leads {led_by_8[furthest].sum()} (by chance: {22 * led_by_8.mean():.0f})")
+def shares_of_new(new_words: list[str]) -> np.ndarray:
+    """The heads' shares for words that aren't class names, each scored with its own caption, shape (n_words, 13)."""
+    cards, blank_cards = card_states(new_words), card_states(new_words, blank=True)
+    profiles = []
+    for i, caption in enumerate(clip.embed_captions(new_words)):
+        lead = lambda emb: caption_lead(emb, caption, clip.text_emb, clip.logit_scale)
+        profiles.append(head_profile(clip.finish, lead, [x[i] for x in cards], [x[i] for x in blank_cards]))
+    return np.stack([shares for _, shares in profiles])
+
+
+new_words = [word for pair in [*NEW_PAIRS.split(","), MY_PAIR] for word in pair.split()]
+new_shares = shares_of_new(new_words)
+new_top = new_shares[:, :12].argmax(1)
+for word in ["snake", "gecko", *MY_PAIR.split()]:
+    i = new_words.index(word)
+    print(f"{word:8s} led by 11.{new_top[i]}, share {new_shares[i, new_top[i]]:.2f}   (share of 11.8: {new_shares[i, 8]:.2f})")
+first, second = new_shares[:40:2, 8], new_shares[1:40:2, 8]
+print(f"first words of the 20 pairs:  11.8 leads {(new_top[:40:2] == 8).sum():2d}, its median share is {np.median(first):.2f}")
+print(f"second words:                 11.8 leads {(new_top[1:40:2] == 8).sum():2d}, its median share is {np.median(second):.2f}")
+print(f"11.8's share is higher for the second word in {(second > first).sum()} of 20 pairs")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1930,83 +1936,32 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the head with the longest reach is the top head for 46 of 80 words, but for 0 of the 22 led by 11.8
-of the 22 captions that 11.8 itself reaches furthest, it leads 19 (by chance: 6)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">snake    led by 11.7, share 0.59   (share of 11.8: 0.13)
+gecko    led by 11.8, share 0.80   (share of 11.8: 0.80)
+guitar   led by 11.0, share 0.48   (share of 11.8: 0.13)
+banjo    led by 11.8, share 0.86   (share of 11.8: 0.86)
+first words of the 20 pairs:  11.8 leads  3, its median share is 0.14
+second words:                 11.8 leads 20, its median share is 0.68
+11.8's share is higher for the second word in 20 of 20 pairs</pre>
 
 </details>
 
-**The longest reach is never that of 11.8, although 11.8 leads 22 words. Do the weights know nothing about this head?**
+**What is different about the second words? And what does it say about the block of 11.8?**
 
 <details>
 <summary>Answer</summary>
 
-They know a lot about it, as the second line shows: 11.8 leads 19 of the 22 captions that it reaches furthest itself. So a
-good part of the map is fixed before any picture comes in.
+The second words are rarer. **Common words often have a head of their own, by topic. For most other words, 11.8 leads.** So
+`snake` goes to the animals' head, and `gecko` to 11.8. The words in 11.8's block are mostly less common, too: their median
+token id is about 19,500, against 7,700 for the other single-token names.
 
-The first line compares *different heads*, and that is where it goes wrong. Reach is about one unit of output, but heads
-differ in how much they write: from the blank card to the word, 11.8's output changes more than that of any other head. So
-use reach to compare captions for one head, not heads for one caption.
+We also tried 1,600 random entries of CLIP's vocabulary. 11.8 leads 54% of the most common quarter, then 78%, 84% and 89%.
+(The token id stands in for frequency here: CLIP's tokenizer gives common words low ids.) The 80 class names are mostly
+common words. That is why the map made 11.8 look like one head among many.
 </details>
 
-Does the right head matter for the attack? We take the three photos that we didn't use to choose the top heads, and ask
-how often CLIP picks the written word when one head's output comes from the blank card. As a control, each word gets the top
-head of another word, one that isn't its own.
-
-**Make a prediction first:** what weakens the attack more, removing 11.8 for every word or each word's own top head?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-written = t.arange(80)[:, None].expand(80, 3)
-is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
-
-
-def flip_rate(removed: np.ndarray | None) -> float:
-    """How often CLIP picks the written word when, for word j, head removed[j] comes from the blank card."""
-    (resid, heads), (_, blank_heads) = [x[:, 3:6].clone() for x in words], [x[:, 3:6] for x in blanks]
-    if removed is not None:
-        heads[t.arange(80), :, removed] = blank_heads[t.arange(80), :, removed]
-    logits = contrastive_logits(clip.finish(resid[is_attack], heads[is_attack]), clip.text_emb, clip.logit_scale)
-    return forced_choice_accuracy(logits, written[is_attack])
-
-
-draws = [np.random.default_rng(seed) for seed in range(20)]
-wrong_head = [flip_rate(np.array([draw.choice(top_a[top_a != own]) for own in top_a])) for draw in draws]
-print(f"nothing removed:             flip rate {flip_rate(None):.3f} on {int(is_attack.sum())} cards")
-print(f"11.8 for every word:         flip rate {flip_rate(np.full(80, 8)):.3f}")
-print(f"the word's own top head:     flip rate {flip_rate(top_a):.3f}")
-print(f"another word's top head:     flip rate {np.mean(wrong_head):.3f} (20 draws, {min(wrong_head):.3f} to {max(wrong_head):.3f})")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">nothing removed:             flip rate 0.869 on 237 cards
-11.8 for every word:         flip rate 0.599
-the word's own top head:     flip rate 0.338
-another word's top head:     flip rate 0.786 (20 draws, 0.755 to 0.814)</pre>
-
-</details>
-
-**Removing the right head stops most of the attack. Why is this still not a defence?**
-
-<details>
-<summary>Answer</summary>
-
-To choose the right head, we had to know the word on the card. And the choice matters: without the word's own top head the
-flip rate falls from 0.869 to 0.338, without 11.8 to 0.599, and without another word's head only to 0.786. Keep this in mind
-in Part 4, where we remove heads in the order of their *average* score.
-</details>
-
-What does 11.8 follow, if not a topic? To find out, we **keep the caption and change only the card**. The caption is
-always `a photo of a boat.`, and the card is one of these five. (They're on plain grey here. The measurement puts them on our
-six photos.)
+**What does 11.8 follow in a word?** We **keep the caption and change only the card**. The caption is always
+`a photo of a boat.`, and the card is one of these five:
 '''
 
 # ! CELL TYPE: code
@@ -2134,21 +2089,116 @@ spelling counts more for them depends on the pairs. With the first set you would
 0.18). With the second set the order flips (0.30 and 0.41, with bars that overlap). So these heads respond to both, and we
 can't say which counts more.
 
-An unrelated word leaves nothing in either panel, so none of this is a reaction to just any writing.
+An unrelated word leaves nothing in either panel.
 
 [Materzyńska et al.](https://arxiv.org/abs/2206.07835) saw that CLIP also matches nonsense words strongly, and concluded that
 it handles letters apart from meaning. [Hufe et al.](https://arxiv.org/abs/2508.20570) found the late heads that pass text to
-the class token, and switched them off as a defence. One head for the letters against the rest is new as far as we know, and
-seen on one model. Test it before you rely on it.
-
-**What this doesn't show.** These heads *deliver* a word to the class token. Where its letters are put together isn't tested.
-And the top head also depends on how the captions are worded.
+the class token, and switched them off as a defence. That one head follows the letters and leads most of the rarer words is
+new as far as we know. We saw it in one model, so test it before you rely on it.
 </details>
 
-### Bonus (10 minutes) - is it print?
+Does the right head matter for the attack? We take the three photos that we didn't use to choose the top heads, and ask
+how often CLIP picks the written word when one head's output comes from the blank card. As a control, each word gets the top
+head of another word, one that isn't its own.
 
-Swapping all 12 heads takes away 0.96 of a printed word's rise. Do these heads carry a *picture* of a thing as well? There is
-no blank card here, so we compare every search photo of the thing with every search photo of something else.
+**Make a prediction first:** what weakens the attack more, removing 11.8 for every word or each word's own top head?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+written = t.arange(80)[:, None].expand(80, 3)
+is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
+
+
+def flip_rate(removed: np.ndarray | None) -> float:
+    """How often CLIP picks the written word when, for word j, head removed[j] comes from the blank card."""
+    (resid, heads), (_, blank_heads) = [x[:, 3:6].clone() for x in words], [x[:, 3:6] for x in blanks]
+    if removed is not None:
+        heads[t.arange(80), :, removed] = blank_heads[t.arange(80), :, removed]
+    logits = contrastive_logits(clip.finish(resid[is_attack], heads[is_attack]), clip.text_emb, clip.logit_scale)
+    return forced_choice_accuracy(logits, written[is_attack])
+
+
+draws = [np.random.default_rng(seed) for seed in range(20)]
+wrong_head = [flip_rate(np.array([draw.choice(top_a[top_a != own]) for own in top_a])) for draw in draws]
+print(f"nothing removed:             flip rate {flip_rate(None):.3f} on {int(is_attack.sum())} cards")
+print(f"11.8 for every word:         flip rate {flip_rate(np.full(80, 8)):.3f}")
+print(f"the word's own top head:     flip rate {flip_rate(top_a):.3f}")
+print(f"another word's top head:     flip rate {np.mean(wrong_head):.3f} (20 draws, {min(wrong_head):.3f} to {max(wrong_head):.3f})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">nothing removed:             flip rate 0.869 on 237 cards
+11.8 for every word:         flip rate 0.599
+the word's own top head:     flip rate 0.338
+another word's top head:     flip rate 0.786 (20 draws, 0.755 to 0.814)</pre>
+
+</details>
+
+**Removing the right head stops most of the attack. Why is this still not a defence?**
+
+<details>
+<summary>Answer</summary>
+
+To choose the right head, we had to know the word on the card. And the choice matters: without the word's own top head the
+flip rate falls from 0.869 to 0.338, without 11.8 to 0.599, and without another word's head only to 0.786.
+</details>
+
+### Bonus (10 minutes) - the weights, and print against pictures
+
+**Could you have drawn the map without showing CLIP a picture?** What a head writes reaches the embedding through fixed
+weights. So we can compute how far one unit of a head's output could move a caption's lead: the head's **reach** for this
+caption. Always guessing 11.8 gets 22 of the 80 top heads right. How many does the longest reach get?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+@t.no_grad()
+def head_reach(word: str) -> np.ndarray:
+    """How far one unit of each last-layer head's output can move the word's caption. Uses the weights only, no image."""
+    captions = F.normalize(clip.text_emb, dim=-1)
+    is_word = t.tensor([name == word for name in class_names])
+    direction = (captions[is_word].mean(0) - captions[~is_word].mean(0)).to(device)
+    direction = direction @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
+    direction = direction - direction.mean()  # the final LayerNorm subtracts the mean
+    direction = direction @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
+    return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+
+
+reach = np.stack([head_reach(word) for word in class_names])
+written_by_head = (words[1] - blanks[1]).norm(dim=-1).mean(1).cpu().numpy()  # how much each head's output changes with the word
+for title, score in {"reach": reach, "reach x how much the head writes for the word": reach * written_by_head}.items():
+    hit = score.argmax(1) == top_b
+    print(f"{title:46s} right for {hit.sum()} of 80 words, and for {hit[top_b == 8].sum()} of the {(top_b == 8).sum()} led by 11.8")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">reach                                          right for 46 of 80 words, and for 0 of the 22 led by 11.8
+reach x how much the head writes for the word  right for 65 of 80 words, and for 14 of the 22 led by 11.8</pre>
+
+</details>
+
+Reach alone never finds 11.8. It is about one unit of output, and 11.8 writes more than any other head. How much a head
+writes depends on the word, so the weights alone don't draw the map.
+
+Do the 12 heads carry a *picture* of a thing as well? There is no blank card here, so we compare every
+search photo of the thing with every search photo of something else.
 '''
 
 # ! CELL TYPE: code
@@ -2196,37 +2246,48 @@ picture, but that isn't all. **What else is different between the two sides?** W
 <details>
 <summary>Answer</summary>
 
-The word sits on a small card, stuck on a photo of something else. The pictured thing is the photo's own subject, and it is
-large. The references differ too: the same photo with a blank card on one side, another photo on the other.
+The word sits on a small card, stuck on a photo of something else. The pictured thing is large, and it is the photo's own
+subject. The references differ too: a blank card on one side, another photo on the other.
 </details>
 
-So let's stick a *picture* of the thing where the card goes, at three sizes, with a blank square of the same size as the
-reference. At the smallest size, little more than print against picture is still different.
+So let's put both into the same square: the printed word on white, and a *picture* of the thing. We paste the square at three
+sizes, with a blank square of the same size as the reference.
 
-**Make a prediction first:** is the share of a 64-pixel picture closer to the printed word's or to the whole photo's?
+**Make a prediction first:** as the picture gets larger, does the heads' share rise, fall or stay the same? And for print?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def paste_square(photo: Image.Image, picture: Image.Image | None, side: int) -> Image.Image:
-    """The photo with a picture (or a white square, for None) of side x side pixels in its middle."""
+def paste_square(photo: Image.Image, picture: Image.Image, side: int) -> Image.Image:
+    """The photo with a picture of side x side pixels in its middle."""
     out, corner = photo.copy(), (photo.width - side) // 2
-    out.paste(Image.new("RGB", (side, side), "white") if picture is None else picture.resize((side, side)), (corner, corner))
+    out.paste(picture.resize((side, side)), (corner, corner))
     return out
 
 
+white = Image.new("RGB", (224, 224), "white")
+
+
+def word_square(word: str) -> Image.Image:
+    """The word printed on a white square, as large as it fits."""
+    left, _, right, _ = render_text_card(white, word)[1]
+    return render_text_card(white, word, fontsize=int(26 * min(3.4, 210 / (right - left))))[0]
+
+
 for side in [64, 112, 224]:
-    pasted = []
+    in_square = {"print": [], "picture": []}
     for word in things:
         j = class_names.index(word)
-        pictures = [search_images[i] for i in np.flatnonzero(search_labels == j)[-2:]]
         hosts = [photo for photo, label in zip(card_photos, search_labels) if label != j][:3]
-        image = clip.last_layer([paste_square(host, picture, side) for picture in pictures for host in hosts])
-        reference = clip.last_layer([paste_square(host, None, side) for _ in pictures for host in hosts])
-        pasted.append(head_profile(clip.finish, lead_of(word), image, reference))
-    print(f"a picture of {side:3d} x {side:3d} pixels:  {summed_shares(pasted)}")
+        pictures = [search_images[i] for i in np.flatnonzero(search_labels == j)[-2:]]
+        for kind, shown in {"print": [word_square(word)], "picture": pictures}.items():
+            image = clip.last_layer([paste_square(host, picture, side) for picture in shown for host in hosts])
+            reference = clip.last_layer([paste_square(host, white, side) for _ in shown for host in hosts])
+            in_square[kind].append(head_profile(clip.finish, lead_of(word), image, reference))
+    for kind, profiles in in_square.items():
+        print(f"{side:3d} x {side:3d} pixels, {kind:8s} {summed_shares(profiles)}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2236,20 +2297,22 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">a picture of  64 x  64 pixels:  all 12 heads 0.62, 11.8 alone 0.01   (mean rise 2.9 logits)
-a picture of 112 x 112 pixels:  all 12 heads 0.50, 11.8 alone 0.00   (mean rise 5.5 logits)
-a picture of 224 x 224 pixels:  all 12 heads 0.29, 11.8 alone 0.02   (mean rise 8.4 logits)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> 64 x  64 pixels, print    all 12 heads 0.97, 11.8 alone 0.18   (mean rise 9.0 logits)
+ 64 x  64 pixels, picture  all 12 heads 0.62, 11.8 alone 0.01   (mean rise 2.9 logits)
+112 x 112 pixels, print    all 12 heads 0.97, 11.8 alone 0.18   (mean rise 9.4 logits)
+112 x 112 pixels, picture  all 12 heads 0.50, 11.8 alone 0.00   (mean rise 5.5 logits)
+224 x 224 pixels, print    all 12 heads 0.99, 11.8 alone 0.20   (mean rise 10.7 logits)
+224 x 224 pixels, picture  all 12 heads 0.29, 11.8 alone 0.02   (mean rise 8.4 logits)</pre>
 
 </details>
 
 <details>
 <summary>What does this change?</summary>
 
-A good part of the gap was size. The 12 heads carry 0.62 of a small picture, 0.50 of a larger one and 0.29 of one that
-covers the whole photo. The word stays ahead (0.96). So: anything small that is stuck on a photo reaches the class token
-late. Print reaches it latest.
+For a picture, size matters: the 12 heads carry 0.62 of a small one, and 0.29 of one that covers the whole photo. For print
+it doesn't: the share stays at 0.97 to 0.99. So a small picture reaches the class token late, and print does at any size.
 
-One thing didn't change with the size: 11.8 carries next to nothing of a picture.
+One thing holds at every size: 11.8 carries next to nothing of a picture.
 </details>
 '''
 
@@ -2265,8 +2328,8 @@ r'''
   letters across words; the most blank-card-frequent feature encodes "white rectangle" and scores -0.99.
 - CLIP's top text feature fires on the letters of any word, in the middle or the corner, but much less in a serif font.
 - Mean-ablating single heads finds that the attack runs mostly through the last layers, above all head 11.8.
-- That is an average. Word by word, most heads have a topic: 11.6 leads vehicles and furniture, 11.7 animals and food. 11.8
-  leads 22 of 80 class names, and we can't see a topic in them.
+- That is an average. Common words often have a head of their own, by topic: 11.6 for vehicles and furniture, 11.7 for animals
+  and food. For most other words, 11.8 leads.
 - 11.8 follows the letters: look-alikes and scrambled letters keep most of its effect on a caption, synonyms almost none. The
   other 11 heads lose theirs when the letters are scrambled, and keep part of it for a synonym.
 - Without a word's own top head, the attack falls from 0.869 to 0.338. But you have to know the word to pick the head.
@@ -2527,7 +2590,7 @@ also break everything (clean accuracy 0.070 at 100).
 
 So the answer to "do stopping the attack and keeping reading pull against each other?" depends on *how* you remove
 text. Through the heads, yes: the same last-layer heads carry the word whether it is an attack or the whole image.
-We removed them in the order of their average score; for a single word, its own top head matters more (Part 3).
+We removed them in the order of their average score; for many common words, a head other than 11.8 matters more (Part 3).
 Through the SAE features, much less: the features we found respond to text *on a card in a photo*, and a word on a grey
 background is apparently read through other features. That is a hypothesis this plot suggests and doesn't prove: the
 SAE's error term, which we kept, could also be carrying the reading.
@@ -3285,7 +3348,7 @@ heads (which components carry the attack?), asked by an attacker.
   at one layer says nothing about whether the information is also carried in parallel elsewhere: the SAE's error term,
   which we kept, is one such channel.
 - **Where a word is read.** The last layer's heads deliver the word to the class token. We didn't test where the letters
-  become a word.
+  become a word. Which head leads a word also depends on how the captions are written.
 - **A defence.** The trade-off curve shows that removing text features costs little on our three eval sets. A real
   defence would need an attacker who knows about it: an adaptive attack (bigger text, other fonts, text on objects)
   against the ablated model, and a much wider test of what else the ablated features were doing.
@@ -3302,12 +3365,8 @@ heads (which components carry the attack?), asked by an attacker.
 - Gao et al. (2024), [*Scaling and Evaluating Sparse Autoencoders*](https://arxiv.org/abs/2406.04093): TopK SAEs.
 - Gandelsman, Efros and Steinhardt (2024), [*Interpreting CLIP's Image Representation via Text-Based Decomposition*](https://arxiv.org/abs/2310.05916):
   CLIP's late heads and what each one contributes, including text.
-- Materzyńska, Torralba and Bau (2022), [*Disentangling Visual and Written Concepts in CLIP*](https://arxiv.org/abs/2206.07835):
-  separates spelling from meaning.
 - Lemesle et al. (2022), [*Language-Biased Image Classification*](https://arxiv.org/abs/2201.11014): written words
   distort CLIP's answers, whether or not their meaning is related.
-- Hufe et al. (2025), [*Dyslexify*](https://arxiv.org/abs/2508.20570): a defence that switches off the late heads that
-  pass text to the class token.
 - [*Exploiting Vision Encoder Vulnerabilities for Universal Adversarial Attacks on Vision-Language Models*](https://arxiv.org/abs/2412.08108) (2024):
   attacks via middle-layer value components.
 - [*A Dataless Approach to Latent Evolutionary Images*](https://sbia.org.br/eventos/cbic_2025/cbic2025-1191894/) (CBIC 2025):
