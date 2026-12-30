@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PHOTO = b"a whole photo" * 1000
 
 LOADERS = {
+    "12.2": ("chapter12_vlm_interpretability", "part2_clip_saes_typographic", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
     "12.4": ("chapter12_vlm_interpretability", "part4_visual_token_flow", lambda u, folder: u._download(["cat.jpg"], folder)),
     "12.5": ("chapter12_vlm_interpretability", "part5_object_hallucination", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
     "12.6": ("chapter12_vlm_interpretability", "part6_multimodal_sparse_features", lambda u, folder: u._download(["cat.jpg"], folder)),

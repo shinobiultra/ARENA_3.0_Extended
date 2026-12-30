@@ -7,6 +7,7 @@ interventions all live in the notebook.
 
 import collections
 import hashlib
+import http.client
 import json
 import random
 import time
@@ -47,6 +48,7 @@ COCO_ANNOTATIONS = {
     "revision": "0d2b1478a7c692d6227612841b28512da3def874",
 }
 COCO_IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
 
 
 @dataclass
@@ -113,9 +115,9 @@ def _download(rows: list[dict], folder: Path) -> list[Path]:
                 return path
             try:
                 partial = path.with_suffix(".part")
-                urllib.request.urlretrieve(COCO_IMAGE_URL.format(row["file_name"]), partial)
+                partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(row["file_name"]), timeout=DOWNLOAD_TIMEOUT).read())
                 partial.rename(path)
-            except OSError:
+            except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
                 time.sleep(2**attempt)
         if not path.exists():
             raise RuntimeError(f"Could not download {row['file_name']}")
