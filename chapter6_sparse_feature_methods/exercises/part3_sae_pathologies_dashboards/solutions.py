@@ -700,7 +700,7 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Interval("e", points=2),
         "Q3": Interval("b", points=2),
         "Q4": Interval("d", points=3),
@@ -712,7 +712,7 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.10, 0.18, 0.26, 0.40], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
+    EDGES = {"Q1": [0.01, 0.03, 0.10, 0.20], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
     
     
     def wrong_after(removed: dict[int, Tensor]) -> float:
@@ -723,8 +723,8 @@ if MAIN:
     letter_pieces = {c: split_contribution(contribution[c], letter_direction[c])[0] for c in holes}
     q = {}
     
-    # Q1: the whole contribution goes, and the letter piece comes back
-    q["Q1"] = wrong_after({c: contribution[c] - letter_pieces[c] for c in holes})
+    # Q1: the whole contribution goes, and half of the letter piece comes back
+    q["Q1"] = wrong_after({c: contribution[c] - 0.5 * letter_pieces[c] for c in holes})
     
     # Q2: honest pays for both directions, the hole pays for the diagonal
     length_s, length_w = 1, 5
