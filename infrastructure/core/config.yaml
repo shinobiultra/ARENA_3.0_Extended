@@ -369,7 +369,7 @@ conversion_map:
     streamlit_page: 01_[17.1]_Grokking_and_Checkpoint_Archaeology_on_Modular_Addition
     exercise_dir: part1_checkpoint_archaeology
   '17.2':
-    streamlit_page: 02_[17.2]_Induction_Heads_in_Hand-Built_Circuits
+    streamlit_page: 02_[17.2]_Induction_Heads_from_Hand-Built_Circuits_to_Pythia
     exercise_dir: part2_induction_head_emergence
   '17.3':
     streamlit_page: 03_[17.3]_Fine-Tuning_Diffs_and_Capability_Emergence
@@ -1697,9 +1697,9 @@ chapters:
       streamlit_description_short: Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step
     - id: 2_induction_head_emergence
       number: '17.2'
-      title: Induction Heads in Hand-Built Circuits
+      title: Induction Heads from Hand-Built Circuits to Pythia
       exercise_dir: part2_induction_head_emergence
-      page_file: 02_[17.2]_Induction_Heads_in_Hand-Built_Circuits.md
+      page_file: 02_[17.2]_Induction_Heads_from_Hand-Built_Circuits_to_Pythia.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png
       streamlit_description: 'Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?'
       streamlit_description_short: 'Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?'
