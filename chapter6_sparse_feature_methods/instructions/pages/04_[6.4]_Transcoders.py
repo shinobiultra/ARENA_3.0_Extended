@@ -12,17 +12,17 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Replace the exact MLP', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Recover signed paths', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Challenge the graph', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Train a transcoder on GPT-2', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Virtual weights', 'icon': '5-circle-fill', 'subtitle': ''},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'One word', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Every feature, every neuron', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'A fair race', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Train your own', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'One hop back', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'
 chapter_name_long = 'Chapter 6 - Sparse Feature Methods'
-section_title = '[6.4] Transcoders and Attribution Graphs'
+section_title = '[6.4] Transcoders'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

@@ -215,17 +215,19 @@ chapters:
           five sparsities with a sweep of the search threshold. Bonus: wider GPT-2 dictionaries, probe directions, and a
           pointer to 1.3.3 for attention-output SAEs (Kissane et al.), attribution to heads, and sae-vis.
       - number: "6.4"
-        title: Transcoders and Attribution Graphs
+        title: Transcoders
         dir: part4_transcoders
-        description: "Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions."
+        description: "Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and see which of them finds the neurons, and trace a feature one layer back."
         sources: [chapter6_sparse_feature_methods/exercises/part4_transcoders]
         requirements: [sparse.transcoders, sparse.skip_transcoders]
         prerequisites: ["6.1"]
         brief: >
-          Train a transcoder that replaces an MLP layer (input -> sparse latents -> MLP output), compare with an SAE on the
-          MLP output, add a skip connection (skip transcoders, Paulo et al.), and measure replacement fidelity and
-          interpretability. Input-invariant feature-to-feature connections ("virtual weights") as the basis for
-          attribution graphs in chapter 8.
+          One question: how many neurons is one feature worth? Replace GPT-2 Small's layer-8 MLP by a released
+          transcoder's features or by its own neurons and measure how much of the prediction survives. The signature figure
+          matches features with neurons in both directions (Shabalin and Piotrowski, 2026, on GPT-2). Then a race with a
+          strong baseline, a swap of matched features for their neurons, and a transcoder, a skip transcoder (Paulo et al.)
+          and an SAE trained on the same MLP. Virtual weights and a one-hop split of a feature's input, with its error
+          term, as the basis for the attribution graphs in chapter 8.
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders

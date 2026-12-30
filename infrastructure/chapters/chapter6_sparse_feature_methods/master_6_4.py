@@ -1721,3 +1721,460 @@ r'''
 | How many neurons a feature is worth depends on the feature, on who picks the neurons and on the ruler. | The race with two ways of picking, and the 426 places. |
 | Not every sparse dictionary finds the neurons. | The SAE on the same MLP. |
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Five experiments that we ran and didn't show you. Each changes one thing in a run you know. The numbers you've seen won't answer them directly, but what you learned about twins will.
+
+This follows the prediction exercises in [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
+Spend about **25 minutes**. Commit to one answer and a sentence of reasoning for each, and name the result from the lesson behind it. Leave the new runs until you've scored your answers.
+
+There are **14 points**. Your score stays in this notebook.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. A stricter line · Easy · 2 points
+
+**From the lesson.** A feature of the released transcoder has a twin if both cosines with one neuron are above 0.7.
+
+**This question changes** the line.
+
+```diff
+- twins = t.minimum(reading, writing) > 0.7
++ twins = t.minimum(reading, writing) > 0.9
+```
+
+What share of the twins is left?
+
+**a** below 15% · **b** 15% to 30% · **c** 30% to 45% · **d** 45% to 65% · **e** at least 65%
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. The loudest one · Medium · 3 points
+
+**From the lesson.** You looked at the 32 loudest features of the released transcoder at every word and counted how many have a twin.
+
+**This question changes** the number of features. Now it's only the single loudest one.
+
+```diff
+- loudest = loudness.topk(32).indices
++ loudest = loudness.topk(1).indices
+  is_twin[loudest].float().mean()
+```
+
+At what share of the words does the loudest feature have a twin?
+
+**a** below 5% · **b** 5% to 12% · **c** 12% to 30% · **d** 30% to 50% · **e** at least 50%
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. A small dictionary · Medium · 3 points
+
+**From the lesson.** You trained a transcoder with 6,144 features and counted the features with a twin.
+
+**This question changes** the width. Everything else stays, also the 32 features per word.
+
+```diff
+- small = train_dictionary("transcoder", train_x, train_y, width=6144)
++ small = train_dictionary("transcoder", train_x, train_y, width=1536)
+  look_for_neurons(small, "transcoder")["twins"]
+```
+
+What share of its features has a twin?
+
+**a** below 4% · **b** 4% to 8% · **c** 8% to 18% · **d** 18% to 40% · **e** at least 40%
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. The swap the other way · Hard · 3 points
+
+**From the lesson.** In the transcoder you replaced each twin by its real neuron.
+
+**This question changes** the direction. GPT-2 keeps its own MLP with all 3,072 neurons. But every neuron that has a twin goes to its average, and its twins in the released transcoder write in its place, each with its activation minus its average.
+
+```diff
+- output = features, with their twins replaced by neurons
++ output = text.y - amounts[:, has_twin] @ mlp.W_out[has_twin]
++ output = output + (acts - acts.mean(0))[:, is_twin] @ transcoder.W_dec[is_twin]
+  text.kl_share(output)
+```
+
+What share of GPT-2's prediction is kept?
+
+**a** below 0.20 · **b** 0.20 to 0.55 · **c** 0.55 to 0.70 · **d** 0.70 to 0.85 · **e** at least 0.85
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Only the wire · Hard · 3 points
+
+**From the lesson.** Your skip transcoder adds a linear function of the input to what its features write.
+
+**This question changes** the features: all of them are off, at every word. Only the skip path and the bias are left.
+
+```diff
+- output = own["skip"](text.x)[0]
++ output = text.x @ own["skip"].W_skip + own["skip"].b_dec
+  text.kl_share(output)
+```
+
+What share of GPT-2's prediction is kept?
+
+**a** below 0 · **b** 0 to 0.2 · **c** 0.2 to 0.4 · **d** 0.4 to 0.6 · **e** at least 0.6
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # a to e
+    "Q3": "",  # a to e
+    "Q4": "",  # a to e
+    "Q5": "",  # a to e
+}
+my_reasons = {
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers. Fill in the cell above before scrolling down.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz({
+    "Q1": Interval("e", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Interval("d", points=3),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("a", points=3),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1. A stricter line</summary>
+
+**Answer e.** **FILL_Q1** of the twins are left.
+
+**The mental model.** Look at the knot in the first figure again. It sits around 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line.
+
+If you chose a or b, you may have expected one group that thins out towards 1. Then a stricter line would cut most of it away.
+
+</details>
+
+<details>
+<summary>Reveal - Q2. The loudest one</summary>
+
+**Answer c.** At **FILL_Q2** of the words.
+
+**The mental model.** Twins hold most of the 32 places because they fire at many more words than the others do. But they write short vectors: on average about half as long as the other loud features. So they fill the list, and rarely lead it.
+
+If you chose e, you carried the number for 32 places over to the first place. Being there often and being loud are two different things.
+
+</details>
+
+<details>
+<summary>Reveal - Q3. A small dictionary</summary>
+
+**Answer d.** **FILL_Q3** of its features have a twin. With three random starts we got 29%, 29% and 28%.
+
+**The mental model.** The transcoder copies the bargains first, the rare and strong neurons. There's a limited number of them. With a quarter of the places, it still takes most of these, and they fill a larger part of the dictionary. It has twins for about 14% of the neurons, against 19% at four times the width.
+
+If you chose c, you may have taken 11% for a fixed property of GPT-2. It's a fact about this dictionary and its width.
+
+</details>
+
+<details>
+<summary>Reveal - Q4. The swap the other way</summary>
+
+**Answer b.** The share is **FILL_Q4**. Without the replacement, with these neurons just at their average, it's FILL_Q4_OUT.
+
+**The mental model.** The swap isn't symmetric. A twin switches on later than its neuron and writes less. In the transcoder, the other features were trained around these weak copies, so a neuron can step in without much harm. In GPT-2 everything counts on the full neuron, and the copies bring only part of it.
+
+If you chose d, you may have used "the neurons do about 80% of the work" in the wrong direction.
+
+</details>
+
+<details>
+<summary>Reveal - Q5. Only the wire</summary>
+
+**Answer a.** The share is **FILL_Q5**, far worse than the average MLP. With three random starts it was always between -0.40 and -0.45.
+
+**The mental model.** The skip path and the features were trained together, and they correct each other. Alone, the wire writes a lot that the features were meant to balance. You can't read off a part's value by keeping only that part.
+
+If you chose b or c, you may have thought of the best linear function for this job. On its own, a line fitted for the purpose does keep about 0.2. But nobody fitted this one to work alone.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this quiz tested
+
+- Whether a result depends on where you draw the line.
+- That "often present" and "loud" are different things.
+- That a share of a dictionary says something about the dictionary, too.
+- That a swap can work in one direction and not in the other.
+- That parts trained together can't be judged alone.
+
+### Try it yourself - reproduce one result
+
+Q1 needs only the two cosines from Part 2. Try other lines as well. From which value on does it start to matter?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+smaller = t.minimum(feature_match[1], feature_match[2])
+for line in (0.5, 0.6, 0.7, 0.8, 0.9, 0.95):
+    print(f"line at {line:.2f}: {float((smaller > line).float().mean()):.1%} of the features have a twin")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The key runs
+
+These runs use the models and the text from above. Each letter is checked against the key.
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each panel is one question. The grey bar is the number from the lesson that the question starts from, and the coloured bar is the new result. The dotted lines are the edges of the intervals. In Q4 and Q5 the grey bar is the run before the change: the swap in the transcoder, and the skip transcoder with its features on.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+small = train_dictionary("transcoder", train_x, train_y, width=1536)
+feature_acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
+without_twins = text.y - amounts[:, has_twin] @ mlp.W_out[has_twin]
+twins_instead = without_twins + (feature_acts - feature_acts.mean(0))[:, is_twin] @ transcoder.W_dec[is_twin]
+first_place = (feature_acts * transcoder.W_dec.norm(dim=-1)).argmax(-1)
+wire = text.x @ own["skip"].W_skip + own["skip"].b_dec
+
+key_runs = {  # new result, edges, number from the lesson
+    "Q1": (float((smaller > 0.9).float().sum() / (smaller > 0.7).float().sum()), [0.15, 0.30, 0.45, 0.65], 1.0),
+    "Q2": (float(is_twin[first_place].float().mean()), [0.05, 0.12, 0.30, 0.50], float(is_twin[loudest].float().mean())),
+    "Q3": (float(look_for_neurons(small, "transcoder")["twins"]), [0.04, 0.08, 0.18, 0.40], float(found_by["transcoder"]["twins"])),
+    "Q4": (text.kl_share(twins_instead), [0.20, 0.55, 0.70, 0.85], swap["twins swapped"]),
+    "Q5": (text.kl_share(wire), [0.0, 0.2, 0.4, 0.6], text.kl_share(own["skip"](text.x)[0])),
+}
+for name, (value, edges, before) in key_runs.items():
+    letter = "abcde"[sum(value >= edge for edge in edges)]
+    print(f"{name}  from the lesson {before:5.2f}   new {value:5.2f}   {letter}")
+    assert quiz.questions[name].key == letter, (name, value, letter)
+print(f"Q3  neurons with a twin: {look_for_neurons(small, 'transcoder')['neurons']:.1%}")
+print(f"Q4  with these neurons at their average: {text.kl_share(without_twins):.2f}")
+utils.plot_quiz(key_runs)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/6.4_quiz_runs.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## New write vectors for old neurons
+
+A transcoder chooses what its features read *and* what they write. How far would you get with the reading that GPT-2 already has? Keep the 32 loudest neurons at each word, but let all neurons write something new: the vectors that rebuild the MLP's output best on the training text. That's a linear regression.
+
+**Make a prediction first:** the 32 loudest neurons keep FILL_LOUD_32 of the prediction, and the 32 loudest features FILL_FEAT_32. Where will the neurons with new write vectors land?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def loudest_amounts(x, n=32):
+    """Activation minus average for the n loudest neurons, 0 for all others."""
+    difference = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh") - mean_acts
+    keep = (difference.abs() * mlp.W_out.norm(dim=-1)).topk(n, dim=-1).indices
+    return t.zeros_like(difference).scatter(-1, keep, difference.gather(-1, keep))
+
+
+inner = t.zeros(3072, 3072, dtype=t.float64, device=device)
+outer = t.zeros(3072, 768, dtype=t.float64, device=device)
+for x, y in zip(train_x.split(4096), train_y.split(4096)):
+    kept = loudest_amounts(x.float()).double()
+    inner += kept.T @ kept
+    outer += kept.T @ (y.double() - mean_out)
+inner += 1e-3 * inner.diagonal().mean() * t.eye(3072, dtype=t.float64, device=device)
+new_writes = t.linalg.solve(inner, outer).float()
+
+kept = loudest_amounts(text.x)
+print(f"own write vectors: {text.kl_share(mean_out + kept @ mlp.W_out):.2f}")
+print(f"new write vectors: {text.kl_share(mean_out + kept @ new_writes):.2f}")
+print(f"32 features:       {level:.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_WRITES</pre>
+
+</details>
+
+<details><summary>What does this mean?</summary>
+
+They almost catch up. You've just built a transcoder that can't choose what it reads, and for this ruler that's nearly enough. It isn't the number of fitted values that does it: with the same regression, 32 random active neurons kept only about 0.1 in our runs, and made-up neurons 0.12 to 0.15.
+
+Part of the gain is just size. The loudest neurons overshoot, and multiplying all of them by one number, 0.7, already brings them from 0.47 to 0.51.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Open exercise: the greater-than circuit
+
+Dunefsky et al. trace a published circuit with these transcoders: "The war lasted from the year 1732 to the year 17" should go on with a number above 32. Here is a start. Does the behaviour survive if MLP 8 is replaced by all features of its transcoder?
+
+Your task is open. Which features of layer 8 matter for it? Do they have twins? Which features of layer 7 feed them?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+prompt = "The war lasted from the year 1732 to the year 17"
+tokens = t.tensor([tokenizer.bos_token_id, *tokenizer.encode(prompt)], device=device)
+x, y = mlp_at(model, tokens)
+years = [tokenizer.encode(f"{year:02d}")[0] for year in range(100)]
+probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder, 24_576), mean_out]))[:, years]
+later = probs[:, 33:].sum(-1) / probs.sum(-1)
+for name, p in zip(("the real MLP", "all features", "its average"), later.tolist()):
+    print(f"{name:<14} probability of a year above 32: {p:.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_GREATER</pre>
+
+</details>
+
+One prompt, one layer and one changed word don't prove much. [1.4.2] follows the whole circuit, and [8.7] builds its attribution graph.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Limitations
+
+- **One MLP.** Almost everything here is layer 8 of GPT-2 Small. In the released transcoders for layers 2 to 11, 8% to 15% of the features have a twin. In layers 0 and 1 it's below 2%.
+- **The race has a ruler.** We measured how far GPT-2's prediction moves. If you measure the loss on the real next word instead, the 32 loudest neurons look *worse* than an average MLP. But the loss is a shaky ruler here: this MLP is worth only about 0.05 nats, and the same comparison gave anything from -0.07 to -0.71 on nine samples of text. Averaging the MLP even helps on the fifth of the words that GPT-2 predicts worst.
+- **Greedy isn't best.** `pick_best` finds good neurons, not the best possible ones. Someone may need fewer.
+- **Directions and switches.** We call it a match if two directions agree. The switches differ, and the swap shows that this matters.
+- **The SAE result may not travel.** In a Gemma model, Shabalin and Piotrowski found nearly as many neuron features in an SAE as in a transcoder of the same width. We don't know why ours differ so much.
+- **We didn't measure how readable the features are.** A feature without a twin may still be easier to name than any neuron. Look at the "extent" feature.
+
+## Open questions
+
+- Shabalin and Piotrowski report that features with a twin usually come back in another training run, and most others don't. Train a second transcoder with `seed=1` and match the two with `closest_match`. Do you see it too?
+- What are the FILL_NO_TWIN neurons without a twin doing? They're on at many words and write little each time.
+- Would a transcoder that starts with GPT-2's neurons as its first 3,072 features end up better, or just faster?
+
+## Further reading
+
+- [Comparing Sparsified MLPs and Transcoders: Many Transcoder Features Are Neurons in Disguise](https://arxiv.org/abs/2610.24521) (Shabalin and Piotrowski, 2026). The finding you rebuilt, in 13 larger transcoders. They also show that neurons with a few trained corrections can beat transcoders at replacing an MLP.
+- [Transcoders Find Interpretable LLM Feature Circuits](https://arxiv.org/abs/2406.11944) (Dunefsky et al., 2024). Where the released transcoders come from.
+- [Transcoders Beat Sparse Autoencoders for Interpretability](https://arxiv.org/abs/2501.18823) (Paulo et al., 2025). The skip transcoder, and a comparison of how readable the features are.
+- [Circuit Tracing](https://transformer-circuits.pub/2025/attribution-graphs/methods.html) (Ameisen et al., 2025). Attribution graphs in full.
+'''

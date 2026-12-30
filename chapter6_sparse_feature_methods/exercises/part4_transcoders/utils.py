@@ -332,3 +332,23 @@ def take_out_sources(model, source, target, tokens, active, j):
 
 def rank_correlation(a, b):
     return float(spearmanr(a.cpu().numpy(), b.cpu().numpy()).statistic)
+
+
+def plot_quiz(runs):
+    """`runs` holds (new result, interval edges, number from the lesson) for each question."""
+    titles = ("Twins left at 0.9", "Loudest feature has a twin", "Features with a twin", "Prediction kept", "Prediction kept")
+    changes = (("line 0.7", "line 0.9"), ("32 loudest", "loudest"), ("6,144 wide", "1,536 wide"), ("neurons in", "twins in"), ("all on", "only wire"))
+    fig, axes = plt.subplots(1, len(runs), figsize=(17, 3.9))
+    for ax, (name, (value, edges, before)), title, change in zip(axes, runs.items(), titles, changes):
+        ax.bar([0, 1], [before, value], color=[GREY, BLUE], width=0.62)
+        for x, height in enumerate((before, value)):
+            ax.text(x, height + (0.02 if height >= 0 else -0.02), f"{height:.2f}", ha="center", va="bottom" if height >= 0 else "top", weight="bold")
+        for edge in edges:
+            ax.axhline(edge, color=INK, lw=0.8, ls=":")
+        ax.axhline(0, color=INK, lw=0.8)
+        ax.set_xticks([0, 1], change)
+        ax.set(ylim=(min(0, value) * 1.25, max(before, value, edges[-1]) * 1.18))
+        ax.set_title(f"{name}. {title}", loc="left", fontsize=11, weight="bold")
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    return fig
