@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MASTERS = sorted(
     p
     for p in (ROOT / "infrastructure" / "chapters").rglob("master_*.py")
-    if "my_answers = {" in p.read_text()
+    if "my_answers" in p.read_text()
 )
 QUESTIONS: dict[str, Callable[..., Interval | Ranking | Word]] = {
     "Interval": Interval,
@@ -28,13 +28,17 @@ QUESTIONS: dict[str, Callable[..., Interval | Ranking | Word]] = {
 }
 
 
-def _assignment(tree: ast.Module, name: str) -> ast.expr:
-    values = [
+def _assignments(tree: ast.Module, name: str) -> list[ast.expr]:
+    return [
         node.value
         for node in ast.walk(tree)
         if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
     ]
+
+
+def _assignment(tree: ast.Module, name: str) -> ast.expr:
+    values = _assignments(tree, name)
     assert len(values) == 1, f"Expected exactly one {name} assignment"
     return values[0]
 
@@ -64,9 +68,54 @@ def _quiz(node: ast.expr) -> Quiz:
     return Quiz(questions)
 
 
+def _quiz_cells(code):
+    for cell in code:
+        source = "".join(cell["source"])
+        if "my_answers" not in source or "=" not in source:
+            continue
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            # Other cells can use notebook magics. Both Python quiz cells are required below.
+            continue
+        if _assignments(tree, "my_answers") or _assignments(tree, "quiz"):
+            yield cell, tree
+
+
+def test_quiz_cells_ignore_unrelated_mentions():
+    answers = {"source": "my_answers={}"}
+    scoring = {"source": "quiz = Quiz({})\nquiz.score(my_answers)"}
+    code = [
+        {"source": "%time print(my_answers)  # my_answers = {}"},
+        {"source": "# my_answers = {}"},
+        answers,
+        {"source": "print(my_answers)"},
+        scoring,
+    ]
+    assert [cell for cell, _ in _quiz_cells(code)] == [answers, scoring]
+
+
+def _check_score_call(tree: ast.Module) -> None:
+    calls = [
+        ast.unparse(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "score"
+        and ast.unparse(node.func) == "quiz.score"
+    ]
+    assert calls == ["quiz.score(my_answers)"], "Expected one call to score the learner's answers"
+
+
+def test_commented_out_call_cannot_justify_a_saved_score():
+    with pytest.raises(AssertionError, match="Expected one call"):
+        _check_score_call(ast.parse("# quiz.score(my_answers)"))
+
+
 @pytest.mark.parametrize("master", MASTERS, ids=lambda p: p.stem)
 def test_saved_score_matches_blank_quiz(master: Path, capsys: pytest.CaptureFixture[str]):
     tree = ast.parse(master.read_text())
+    _check_score_call(tree)
     declaration = _assignment(tree, "quiz")
     quiz = _quiz(declaration)
     answers = ast.literal_eval(_assignment(tree, "my_answers"))
@@ -76,15 +125,16 @@ def test_saved_score_matches_blank_quiz(master: Path, capsys: pytest.CaptureFixt
     exercises = ROOT / master.parent.name / "exercises"
     (path,) = exercises.glob(f"part*/{section}_*_solutions.ipynb")
     code = [cell for cell in json.loads(path.read_bytes())["cells"] if cell["cell_type"] == "code"]
-    (answer_cell,) = [cell for cell in code if "my_answers = " in "".join(cell["source"])]
-    (score_cell,) = [cell for cell in code if "quiz.score(my_answers)" in "".join(cell["source"])]
-    blank = _assignment(ast.parse("".join(answer_cell["source"])), "my_answers")
-    key = _assignment(ast.parse("".join(score_cell["source"])), "quiz")
+    (answer_cell, answer_tree), (score_cell, score_tree) = _quiz_cells(code)
+    blank = _assignment(answer_tree, "my_answers")
+    _check_score_call(score_tree)
+    key = _assignment(score_tree, "quiz")
     assert ast.literal_eval(blank) == answers, (
         "Solutions notebook does not start with blank answers"
     )
     assert ast.dump(key) == ast.dump(declaration), "Regenerate the notebook from its quiz key"
-    assert score_cell["execution_count"] is not None
+    assert answer_cell["execution_count"] is not None and score_cell["execution_count"] is not None
+    assert 0 < answer_cell["execution_count"] < score_cell["execution_count"]
     outputs = score_cell["outputs"]
     assert all(out["output_type"] == "stream" and out["name"] == "stdout" for out in outputs)
     saved = "".join("".join(out["text"]) for out in outputs)

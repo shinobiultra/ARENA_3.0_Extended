@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING or __package__:
-    from . import math_geometry
+    from . import math_geometry, overlap
 else:  # Keep direct runs of python research_track/labs/math_studio.py working.
     import math_geometry
+    import overlap
 
 
 def ridge_svd(x: np.ndarray, y: np.ndarray, penalty: float, rank: int | None = None) -> np.ndarray:
@@ -626,6 +627,7 @@ def main() -> None:
             "slopes",
             "causal",
             "retention",
+            "overlap",
             "gradient",
             "transient",
             "temporal",
@@ -690,6 +692,9 @@ def main() -> None:
                 print(f"{label:38s}  " + " / ".join(f"{value:.5f}" for value in row))
     if args.extension:
         return
+    if workshop in ("overlap", "all"):
+        print()
+        overlap.report()
     if workshop in ("temporal", "all"):
         temporal_demo()
     if workshop in ("bootstrap", "all"):
