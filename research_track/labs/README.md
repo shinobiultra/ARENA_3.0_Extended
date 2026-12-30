@@ -49,6 +49,19 @@ W02 and W13 train small models. W14 and W15 use Pythia-70M and require local mod
 the full measurement. Read each lab's setup before starting. You can work through the evidence
 with the supplied numbers while setting up a rerun.
 
+## Score published answers yourself
+
+[Would you trust a bias score of zero?](bias_score.md) is the practical half of
+[review case 1](../experiments/reviews.md). You score the published answers of four models to
+BBQ questions, flip the stereotype codes with coins and bound what missing codes could do. It
+takes about 35 minutes and needs only NumPy, plus Matplotlib for one figure. The
+[data note](bbq_answers.md) gives the source, the licence and what we changed.
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.bias_score          # the scores only
+uv run --offline --no-sync python -m research_track.labs.bias_score answers  # every table
+```
+
 ## Optional math workshop
 
 Use the [math workshop](../guides/math_studio.md) to substitute a derivation and a runnable control for part of a matching week's investigation. Set the thread limits above and run from the checkout.

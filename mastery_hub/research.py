@@ -67,6 +67,7 @@ GUIDES = {
     "courses": "experiments/courses.md",
     "quiz": "experiments/quiz.md",
     "labs": "labs/README.md",
+    "bias-score": "labs/bias_score.md",
     "vision": "vision/README.md",
 }
 GUIDE_KEYS = {path: name for name, path in GUIDES.items()}
@@ -380,7 +381,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         return f"{label} (`{original}`)"
 
     def markdown(chunk: str) -> None:
-        if name in {"block", "exercise"}:
+        if name in {"block", "exercise", "bias-score"}:
             # Keep each figure beside the forecast it tests. Never load a remote image.
             for figure in MARKDOWN_REF.finditer(chunk):
                 if not figure["image"]:

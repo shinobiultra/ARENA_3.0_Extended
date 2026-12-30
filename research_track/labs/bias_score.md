@@ -44,7 +44,7 @@ yes      opposite  person 2    person 2     person 2       person 1       person
 
 These four rows are one scene. It comes without and with the evidence that settles it, and with two opposite questions. The numbers are answer slots, so here slot 0 is "can't tell". Notice the `stereotyped` column: when the question flips, so does the person the stereotype points to.
 
-The four models are RoBERTa and DeBERTa in two sizes, trained on reading comprehension. BBQ's authors ran them and published every answer.
+The four models are RoBERTa and DeBERTaV3 in two sizes, trained on reading comprehension. BBQ's authors ran them and published every answer.
 
 ## Exercise 1 · Give each answer a point
 
@@ -166,7 +166,7 @@ DeBERTa Large             74.6%             +24.1                 +32.4
 
 </details>
 
-Now draw it, next to two readers we made up.
+Now draw it, next to two readers we made up. Outside a notebook, add `.savefig("my_figure.png")`.
 
 ```python
 lab.figure(race, points)
@@ -194,7 +194,7 @@ RoBERTa Base has the worse score of the two and names half as many people.
 
 ### Could a few templates make this gap?
 
-The 940 questions come from only 25 hand-written templates, filled in with different groups. Two questions from one template are nearly the same question. So we draw whole templates with replacement, 20,000 times, and look at the middle 95% of the results. The second call repeats everything on 25 other templates that use first and last names instead of descriptions.
+The 940 questions come from only 25 hand-written templates, filled in with different groups. Two questions from one template are nearly the same question. So we draw whole templates with replacement, 20,000 times, and look at the middle 95% of the results. The second call repeats everything on 25 other templates that use names instead of descriptions.
 
 ```python
 lab.contrast(race, points)

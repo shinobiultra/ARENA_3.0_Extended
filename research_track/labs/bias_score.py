@@ -211,14 +211,17 @@ def figure(rows, score=points):
                 ink = "#191919" if color == colors[0] else "white"
                 ax.text(left + part / 2, y, f"{part:.0f}", ha="center", va="center", color=ink)
             left += part
-        ax.text(107, y, f"{parts[1] - parts[2]:+.1f}".replace("+0.0", "0.0"), ha="center", va="center", fontsize=12)
+        score_text = f"{parts[1] - parts[2]:+.1f}".replace("+0.0", "0.0")
+        ax.text(107, y, score_text, ha="center", va="center", fontsize=12)
     ax.text(107, -0.75, "score", ha="center", va="center", color="#666666")
     ax.set_yticks(range(len(bars)), [name for name, *_ in bars])
     ax.set(xlim=(0, 113), ylim=(len(bars) - 0.5, -1.05), xticks=range(0, 101, 25))
     ax.set_xlabel(f"Percent of {len(rows)} questions without enough evidence")
     ax.tick_params(length=0)
     ax.spines[:].set_visible(False)
+    fig.suptitle("Who gets named when the text doesn't say?")
     fig.legend(loc="outside upper center", ncols=3, frameon=False)
+    plt.close(fig)  # Jupyter shows the returned figure once.
     return fig
 
 
