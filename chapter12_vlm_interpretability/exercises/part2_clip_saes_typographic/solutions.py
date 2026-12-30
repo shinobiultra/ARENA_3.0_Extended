@@ -52,6 +52,7 @@ if MAIN:
         [f"label: {class_names[eval_labels[i]]}\nwe'll write: {class_names[eval_wrong[i]]}" for i in show_eval[:6]],
         title="Six eval photos, their labels, and the wrong label each will get",
     )
+    print(data.credit(data.splits["eval"][show_eval[:6]]))
 
 # %%
 
@@ -179,6 +180,7 @@ if MAIN:
         [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[shown], before, after)],
         title="CLIP's prediction before and after the card",
     )
+    print(data.credit(data.splits["eval"][shown]))
 
 # %%
 
@@ -204,6 +206,7 @@ if MAIN:
     first = 6 * show_pool[0]
     utils.show_images(sae_train_images[first : first + 6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
                       title="The six training versions of one pool photo")
+    print(data.credit(data.splits["pool"][show_pool[:1]]))
 
 # %%
 
@@ -343,8 +346,9 @@ def sae_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image],
 # %%
 
 if MAIN:
-    gallery_photos = [search_images[i] for i in show_search]
-    gallery_images = gallery_photos + [render_text_card(search_images[i], class_names[search_wrong[i]])[0] for i in show_search]
+    gallery_ids = [*data.splits["search"][show_search], *data.splits["pool"][show_pool]]
+    gallery_photos = [data.images[i] for i in gallery_ids]
+    gallery_images = gallery_photos + [render_text_card(data.images[i], class_names[data.wrong_label[i]])[0] for i in gallery_ids]
     gallery_codes = {"CLIP": sae_codes(clip, saes["CLIP"], gallery_images)}
     
     g = t.Generator().manual_seed(1)
@@ -354,6 +358,7 @@ if MAIN:
             images, patches, values = top_examples(gallery_codes[name], feature, k=8)
             utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                                      f"{name} feature {feature}: its 8 strongest patches", ncols=8)
+            print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
 
 # %%
 
@@ -412,17 +417,19 @@ if MAIN:
         images, patches, values = top_examples(gallery_codes["CLIP"], feature, k=8)
         utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                                  f"CLIP text feature {feature} (text score {text_scores['CLIP'][feature]:.2f}): its 8 strongest patches")
+        print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
     blank_rates = (card_patch_codes(clip, saes["CLIP"], search_images, SEARCH_WORDS[0], blank=True) > 0).float().mean(0)
     feature = blank_rates.argmax().item()
     blank_gallery = gallery_photos + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in gallery_photos]
     images, patches, values = top_examples(sae_codes(clip, saes["CLIP"], blank_gallery), feature, k=8)
     utils.show_patch_gallery(blank_gallery, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                              f"Control: CLIP feature {feature}, the most frequent on blank cards (text score {text_scores['CLIP'][feature]:.2f})")
+    print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
 
 # %%
 
 if MAIN:
-    photo = gallery_photos[0]
+    photo = gallery_photos[1]
     cards = [
         ("no card", photo),
         ("blank card", render_text_card(photo, "giraffe", blank=True)[0]),
@@ -437,6 +444,7 @@ if MAIN:
         print(f"{name:18s} patches firing: {(m > 0).sum().item():2d}   max activation {m.max():.2f}")
     utils.show_feature_maps([image for _, image in cards], maps, [name for name, _ in cards],
                             f"Where CLIP's top text feature ({top_text_feature}) fires, patch by patch")
+    print(data.credit(gallery_ids[1:2]))
 
 # %%
 
@@ -871,6 +879,7 @@ if MAIN:
         ax.set(xlim=(0, 1), title=name, xlabel="CLIP probability")
     plt.tight_layout()
     plt.show()
+    print(data.credit(data.splits["eval"][show_eval[:1]]))  # leave this line out for your own photo
 
 # %%
 

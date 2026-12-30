@@ -1,0 +1,132 @@
+{
+  "eval_photos.png": {
+    "name": "the six eval photos",
+    "photos": [
+      260106,
+      133778,
+      338219,
+      163155,
+      10092,
+      329080
+    ],
+    "edited": true,
+    "changes": "cropped to a square"
+  },
+  "attack_gallery.png": {
+    "name": "the attacked photos",
+    "photos": [
+      260106,
+      133778,
+      338219,
+      163155,
+      10092,
+      329080,
+      96549,
+      242287,
+      398652,
+      66635,
+      28993,
+      222317
+    ],
+    "edited": true,
+    "changes": "cropped to a square, with a word printed on it"
+  },
+  "sae_training_versions.png": {
+    "name": "the six training versions",
+    "photos": [
+      222863
+    ],
+    "edited": true,
+    "changes": "cropped to a square, mirrored, and with a word or a blank card printed on it"
+  },
+  "random_feature_gallery_1.png": {
+    "name": "random feature gallery 1",
+    "photos": [
+      8021,
+      469192
+    ],
+    "edited": true,
+    "changes": "cropped to a square, some with a word printed on them, with one patch outlined"
+  },
+  "random_feature_gallery_2.png": {
+    "name": "random feature gallery 2",
+    "photos": [
+      255965,
+      375015,
+      350388,
+      278353
+    ],
+    "edited": true,
+    "changes": "cropped to a square, some with a word printed on them, with one patch outlined"
+  },
+  "random_feature_gallery_3.png": {
+    "name": "random feature gallery 3",
+    "photos": [
+      414510,
+      170116,
+      343934,
+      309173
+    ],
+    "edited": true,
+    "changes": "cropped to a square, some with a word printed on them, with one patch outlined"
+  },
+  "text_feature_gallery_1.png": {
+    "name": "text feature gallery 1",
+    "photos": [
+      1993,
+      18837,
+      304545,
+      157098,
+      64499,
+      309173,
+      440507,
+      39956
+    ],
+    "edited": true,
+    "changes": "cropped to a square, with a word printed on them and one patch outlined"
+  },
+  "text_feature_gallery_2.png": {
+    "name": "text feature gallery 2",
+    "photos": [
+      453040,
+      1296,
+      303818,
+      540502,
+      148719,
+      356432,
+      375015,
+      392818
+    ],
+    "edited": true,
+    "changes": "cropped to a square, with a word printed on them and one patch outlined"
+  },
+  "blank_feature_gallery.png": {
+    "name": "the blank-card gallery",
+    "photos": [
+      51309,
+      546829,
+      785,
+      343934,
+      118209,
+      154000
+    ],
+    "edited": true,
+    "changes": "cropped to a square, with a blank card printed on them and one patch outlined"
+  },
+  "text_feature_maps.png": {
+    "name": "the feature maps",
+    "photos": [
+      380203
+    ],
+    "edited": true,
+    "changes": "cropped to a square, darkened, with a card printed on it and coloured patches"
+  },
+  "try_it.png": {
+    "name": "the photo to try",
+    "photos": [
+      260106
+    ],
+    "edited": true,
+    "changes": "cropped to a square, with a word printed on it"
+  }
+}

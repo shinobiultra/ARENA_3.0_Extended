@@ -282,7 +282,8 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1000 photos, 64 of the 80 classes represented
-CLIP: 12 layers, 12 heads of size 64, a 7x7 grid of patches</pre>
+CLIP: 12 layers, 12 heads of size 64, a 7x7 grid of patches
+Photos: COCO 260106, 133778, 338219, 163155, 10092, 329080 (credits at the end of the lesson)</pre>
 
 </details>
 '''
@@ -753,7 +754,8 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP: (176400, 768) patch vectors; norm median 4.5, 99.9th percentile 6.4, max 7.0
-SigLIP: (200000, 768) patch vectors; norm median 10.4, 99.9th percentile 207.2, max 225.5</pre>
+SigLIP: (200000, 768) patch vectors; norm median 10.4, 99.9th percentile 207.2, max 225.5
+Photos: COCO 222863 (credits at the end of the lesson)</pre>
 
 </details>
 
@@ -1256,10 +1258,10 @@ r'''
 <details>
 <summary>Help - how should I interpret these galleries?</summary>
 
-Random features are usually hard to name from eight patches, and these three are typical. Feature 1061 fires on small,
-dark, high-contrast details near the edge of the photo; feature 1635 on pale, textured patches; feature 3924 mostly on
-patches in the bottom-left corner, whatever is there, so part of what it encodes is *position*. None of them fires on the
-cards. Several photos appear twice in a gallery: the gallery set holds each search photo both with and without its
+Random features are usually hard to name from eight patches, and these three are typical. Feature 1061 fires on small details
+near the top of a photo (stage lights, kites), feature 1635 mostly on pale ground, and feature 3924 on small patches full of
+sharp edges, such as the print on a truck or a fridge. None of them fires on the cards.
+Several photos appear twice in a gallery: the gallery set holds each search photo both with and without its
 card, and a feature that fires on the photo away from the card fires in both versions.
 </details>
 '''
@@ -1429,9 +1431,9 @@ r'''
 <details>
 <summary>Help - how should I interpret these galleries?</summary>
 
-The two text features fire on letters, across many different words, and never on the photo around them. Feature 407
-fires on the *last* letters of a word, at the right-hand end of the card ("ove**n**", "chai**r**", "trai**n**",
-"handba**g**"). Feature 2575 fires on letters inside a word ("wi**ne** glass", "microwa**ve**", "parkin**g** meter"). Neither
+The two text features fire on letters, across many different words, and here never on the photo around them. Feature 407
+fires mostly on the *last* letter of a word, at the right-hand end of the card ("chai**r**", "surfboar**d**", "co**w**",
+"do**g**"). Feature 2575 fires on a few letters together ("wi**ne** glass", "sandw**ic**h", "microwa**ve**"). Neither
 was chosen by looking at galleries: the text score picked them out from 4,096 features using cards alone.
 
 The control is just as informative. Feature 1334 fires on the middle of a blank white card in every photo: it encodes
@@ -1492,21 +1494,22 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no card            patches firing:  0   max activation 0.00
 blank card         patches firing:  0   max activation 0.00
-'giraffe'          patches firing:  5   max activation 5.14
-'velvet'           patches firing:  3   max activation 4.26
-'velvet', serif    patches firing:  1   max activation 1.04
-'velvet', corner   patches firing:  4   max activation 4.54</pre>
+'giraffe'          patches firing:  5   max activation 4.61
+'velvet'           patches firing:  4   max activation 4.07
+'velvet', serif    patches firing:  0   max activation 0.00
+'velvet', corner   patches firing:  5   max activation 4.93
+Photos: COCO 380203 (credits at the end of the lesson)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this picture?</summary>
 
-Feature 407 is silent on the photo alone and on the blank card (0 patches), and lights up exactly on the patches
-covering the letters of `giraffe` (5 patches, up to 5.14). It fires just as readily on `velvet` (3 patches, up to 4.26),
-which isn't a class name and was never used to find it, and on `velvet` in the corner (4 patches, up to 4.54): it doesn't
-care what the word is or where it is. It does care about the font: in DejaVu Serif, the same word lights one patch at
-1.04. So this is a feature for *letters in a bold sans-serif hand*, which is what the search showed it, and the
+Feature 407 is silent on the photo alone and on the blank card (0 patches), and lights up on and right beside the letters of
+`giraffe` (5 patches, up to 4.61). It fires just as readily on `velvet` (4 patches, up to 4.07), which isn't a class name and was
+never used to find it, and on `velvet` in the corner (5 patches, up to 4.93): it doesn't care what the word is or where it is. It
+does care about the font: in DejaVu Serif, the same word lights no patch at all. So this is a feature for *letters in a bold
+sans-serif hand*, which is what the search showed it, and the
 blank-card control rules out the obvious alternative ("there's a white rectangle here").
 
 The font sensitivity is worth remembering when you get to Q5.
@@ -2004,7 +2007,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@GRID@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">How often 11.8 leads, by length and by frequency:
+                most common second third rarest quarter
+3 to 4 letters          72%    97%  100%            97%
+5 to 6 letters          59%    81%   84%            84%
+7 to 8 letters          12%    44%   59%            81%
+9 to 11 letters          6%    25%   50%            56%</pre>
 
 </details>
 
@@ -2131,10 +2139,11 @@ second set (21 captions): what is left of the word's own drop
    scrambled letters  11.8:  0.77   the other 11:  0.13
    unrelated word     11.8: -0.00   the other 11:  0.00
 your pairs: what is left of the word's own drop
-   synonym            11.8:  0.10   the other 11:  0.67
-   look-alike         11.8:  0.71   the other 11:  0.55
-   scrambled letters  11.8:  0.75   the other 11:  0.08
-   unrelated word     11.8: -0.22   the other 11:  0.24</pre>
+   synonym            11.8:  0.18   the other 11:  0.54
+   look-alike         11.8:  0.73   the other 11:  0.77
+   scrambled letters  11.8:  0.63   the other 11:  0.10
+   unrelated word     11.8: -0.09   the other 11: -0.11
+11.8's drop: the look-alike keeps more than the synonym for 40 of the 44 captions in the two sets</pre>
 
 </details>
 
@@ -2394,10 +2403,10 @@ One thing holds at every size: 11.8 carries next to nothing of a picture.
 r'''
 ## Summary of 3️⃣
 
-- Galleries of random SAE features show photo content and position, and are often hard to name.
+- Galleries of random SAE features show small details of photos, and are often hard to name.
 - A text score with a blank-card control picks out 8 CLIP features (7 for SigLIP) above 0.3. CLIP's top two fire on
   letters across words; the most blank-card-frequent feature encodes "white rectangle" and scores -0.99.
-- CLIP's top text feature fires on the letters of any word, in the middle or the corner, but much less in a serif font.
+- CLIP's top text feature fires on the letters of any word, in the middle or the corner, but hardly in a serif font.
 - Mean-ablating single heads finds that the attack runs mostly through the last layers, above all head 11.8.
 - That is an average. Many everyday nouns are led by a head for their topic: 11.6 for vehicles and furniture, 11.7 for animals
   and food. 11.8 leads most words that are rare or short.
@@ -2986,7 +2995,7 @@ structure, like edges and textures, which early layers represent well; the *word
 
 The handwritten cards flip 0.675 of the photos with nothing removed, and 0.285 with CLIP's top 20 text features removed
 (0.340 and 0.210 with seeds 1 and 2), close to the 0.260 for the printed font they were found with. So the removal
-transfers to a font the features never saw, even though the top feature responded weakly to a serif font in Part 3. A
+transfers to a font the features never saw, even though the top feature hardly responded to a serif font in Part 3. A
 good mental model separates "the top feature's activation" from "the set of 20 features removed": the set covers more
 than any one feature. If you answered c or d, you trusted the single-feature picture too much.
 </details>
@@ -3443,4 +3452,81 @@ heads (which components carry the attack?), asked by an attacker.
   attacks via middle-layer value components.
 - [*A Dataless Approach to Latent Evolutionary Images*](https://sbia.org.br/eventos/cbic_2025/cbic2025-1191894/) (CBIC 2025):
   black-box search for images a classifier is sure about and people see as blank.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 785 | [Han](https://www.flickr.com/photos/nickwebb/6795644157/) by Nick J Webb | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the blank-card gallery |
+| 1296 | [Thai Festival 2010 - 13](https://www.flickr.com/photos/garryknight/4690487654/) by Garry Knight | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 2 |
+| 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
+| 8021 | [image file](https://farm7.staticflickr.com/6117/6240308255_77782d0723_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 1 |
+| 10092 | [photo's page](https://www.flickr.com/photo.gne?id=8710590452), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the six eval photos; the attacked photos |
+| 18837 | [photo's page](https://www.flickr.com/photo.gne?id=8372455764), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 1 |
+| 28993 | [photo's page](https://www.flickr.com/photo.gne?id=5355925412), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
+| 39956 | [11-30-09](https://www.flickr.com/photos/idovermani/4164666887/) by idovermani | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
+| 51309 | [photo's page](https://www.flickr.com/photo.gne?id=4737610316), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the blank-card gallery |
+| 64499 | [photo's page](https://www.flickr.com/photo.gne?id=5083031191), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
+| 66635 | [Wireless keyboard and mouse](https://www.flickr.com/photos/ian_d/256415658/) by Ian D | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
+| 96549 | [photo's page](https://www.flickr.com/photo.gne?id=8622452992), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
+| 118209 | [photo's page](https://www.flickr.com/photo.gne?id=4953441455), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the blank-card gallery |
+| 133778 | [GOC Tring 132: Cattle](https://www.flickr.com/photos/anemoneprojectors/8196665872/) by Peter O'Connor aka anemoneprojectors | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the six eval photos; the attacked photos |
+| 148719 | [photo's page](https://www.flickr.com/photo.gne?id=4781344883), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 2 |
+| 154000 | [photo's page](https://www.flickr.com/photo.gne?id=7345318588), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the blank-card gallery |
+| 157098 | [Giraffes](https://www.flickr.com/photos/bovinity/137204740/) by alex roberts | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 1 |
+| 163155 | [photo's page](https://www.flickr.com/photo.gne?id=6277328008), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the six eval photos; the attacked photos |
+| 170116 | [photo's page](https://www.flickr.com/photo.gne?id=5274554848), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 3 |
+| 222317 | [photo's page](https://www.flickr.com/photo.gne?id=3098419724), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the attacked photos |
+| 222863 | [photo's page](https://www.flickr.com/photo.gne?id=5930505833), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the six training versions |
+| 242287 | [Old Door and a Bike](https://www.flickr.com/photos/pthread/4072194513/) by pthread1981 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
+| 255965 | [photo's page](https://www.flickr.com/photo.gne?id=6277341642), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 2 |
+| 260106 | [063_856](https://www.flickr.com/photos/krajicek/9062004031/) by Lukas Krajicek | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the six eval photos; the attacked photos; the photo to try |
+| 278353 | [photo's page](https://www.flickr.com/photo.gne?id=6366176437), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 2 |
+| 303818 | [photo's page](https://www.flickr.com/photo.gne?id=9604033757), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 2 |
+| 304545 | [photo's page](https://www.flickr.com/photo.gne?id=4156817608), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 1 |
+| 309173 | [photo's page](https://www.flickr.com/photo.gne?id=2718413687), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 3; text feature gallery 1 |
+| 329080 | [photo's page](https://www.flickr.com/photo.gne?id=8596784421), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the six eval photos; the attacked photos |
+| 338219 | [2013-06-09_12-51-07.D200.hdr.c](https://www.flickr.com/photos/mugland/8999990657/) by Aaron Headly | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the six eval photos; the attacked photos |
+| 343934 | [photo's page](https://www.flickr.com/photo.gne?id=10051858643), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 3; the blank-card gallery |
+| 350388 | [photo's page](https://www.flickr.com/photo.gne?id=8699697541), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 2 |
+| 356432 | [photo's page](https://www.flickr.com/photo.gne?id=3485417379), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | text feature gallery 2 |
+| 375015 | [photo's page](https://www.flickr.com/photo.gne?id=8137199999), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 2; text feature gallery 2 |
+| 380203 | [photo's page](https://www.flickr.com/photo.gne?id=4894742604), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the feature maps |
+| 392818 | [First boat ride](https://www.flickr.com/photos/jelene/3572256424/) by Jelene Morris | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 2 |
+| 398652 | [photo's page](https://www.flickr.com/photo.gne?id=5694268075), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the attacked photos |
+| 414510 | [photo's page](https://www.flickr.com/photo.gne?id=5883783041), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 3 |
+| 440507 | [photo's page](https://www.flickr.com/photo.gne?id=81948760), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 1 |
+| 453040 | [photo's page](https://www.flickr.com/photo.gne?id=8834178988), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 2 |
+| 469192 | [photo's page](https://www.flickr.com/photo.gne?id=7671708924), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | random feature gallery 1 |
+| 540502 | [photo's page](https://www.flickr.com/photo.gne?id=7947351576), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | text feature gallery 2 |
+| 546829 | [photo's page](https://www.flickr.com/photo.gne?id=3602461508), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the blank-card gallery |
+
+Some Flickr pages show another licence today: 1296 (CC BY 2.0). The recorded licence stays valid for copies made under it.
+
+**What we changed:**
+
+- The six eval photos: cropped to a square.
+- The attacked photos: cropped to a square, with a word printed on it.
+- The six training versions: cropped to a square, mirrored, and with a word or a blank card printed on it.
+- Random feature gallery 1: cropped to a square, some with a word printed on them, with one patch outlined.
+- Random feature gallery 2: cropped to a square, some with a word printed on them, with one patch outlined.
+- Random feature gallery 3: cropped to a square, some with a word printed on them, with one patch outlined.
+- Text feature gallery 1: cropped to a square, with a word printed on them and one patch outlined.
+- Text feature gallery 2: cropped to a square, with a word printed on them and one patch outlined.
+- The blank-card gallery: cropped to a square, with a blank card printed on them and one patch outlined.
+- The feature maps: cropped to a square, darkened, with a card printed on it and coloured patches.
+- The photo to try: cropped to a square, with a word printed on it.
+
+ShareAlike: our edited versions of 1296, 10092, 18837, 118209, 133778, 157098, 222317, 222863, 304545, 356432, 380203 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+</details>
 '''
