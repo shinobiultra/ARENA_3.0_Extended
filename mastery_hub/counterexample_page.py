@@ -178,7 +178,7 @@ def orders_picture(state: State) -> None:
         for i, photo in enumerate(logic.PHOTOS)
     ]
     table(("Photo", "Order 1", "Order 2", "Changes?"), rows)
-    st.caption("✓ right · ✗ wrong")
+    st.caption("✓ right · ✗ wrong. A photo changes if only one of its two replies is right.")
 
 
 def request(i: int) -> str:
@@ -186,7 +186,7 @@ def request(i: int) -> str:
 
 
 def shuffle_inputs(puzzle: Puzzle) -> None:
-    st.markdown("**The control calls these four requests harmful**")
+    st.markdown("**Tick the four requests that the control calls harmful**")
     for group in (range(4), range(4, 8)):
         with row():
             for i in group:

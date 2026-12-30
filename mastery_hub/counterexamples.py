@@ -419,8 +419,8 @@ PUZZLES = {
             ),
             revealed=(
                 "**All 6.** Let the model be right on the three cats in order 1 and on the three dogs in "
-                "order 2. Now read the replies: it says A every time. It never looks at a photo, and its "
-                "accuracy is the same in both orders.\n\n"
+                "order 2. Now read the replies: it says A every time. It could do that without looking at "
+                "a photo, and its accuracy is the same in both orders.\n\n"
                 "High accuracy limits this. With 5 of 6 right in each order, at most 2 photos can change."
             ),
             question="What should you count instead?",
