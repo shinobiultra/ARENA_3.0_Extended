@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from infrastructure.extension import route as study_route
+from infrastructure.extension.page_links import rewrite_markdown_links
 
 _SUPPLEMENTS = {'*': (('Download study guide', 'mastery_hub/STUDY-GUIDE.md'),)}
 
@@ -106,6 +107,27 @@ def part_title(text: str, index: int) -> str:
 def lesson_url(section: str, part: int = 0) -> str:
     """Bookmark a configured lesson; public part numbers start at one."""
     return "?" + urlencode({"section": section, "part": part + 1})
+
+
+def notebook_links(text: str, lesson: dict, rows: list[dict]) -> str:
+    """Route exact chapter notebook links in the reader, after explicit downloads are embedded."""
+    if "](../../exercises/" not in text:
+        return text
+    chapter = lesson["page"].parents[2]
+    routes = {
+        f"../../{path.relative_to(chapter).as_posix()}": lesson_url(row["number"])
+        for row in rows
+        if row["available"] and row["chapter"] == lesson["chapter"]
+        for path in (row["exercises"], row["reference"])
+    }
+
+    def replace(match: re.Match[str]) -> str:
+        url = routes.get(match["target"])
+        if match["image"] or not url:
+            return match[0]
+        return f"[{match['label']}]({url})"
+
+    return rewrite_markdown_links(text, replace)
 
 
 def route_link(label: str, section: str, part: int = 0) -> str:
@@ -481,7 +503,7 @@ def render(st, root: Path = ROOT) -> None:
             }
             </style>
         """)
-    st.markdown(page_parts[part], unsafe_allow_html=True)
+    st.markdown(notebook_links(page_parts[part], lesson, rows), unsafe_allow_html=True)
     if stop is not None and at_stop_end(stop, page_parts, part):
         next_step(st, study, rows, stop, root)
     route_sidebar(st, study, rows, stop, root)

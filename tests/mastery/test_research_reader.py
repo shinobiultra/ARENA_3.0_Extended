@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from mastery_hub import research
+from mastery_hub import read, research
 from research_track.course import ROOT, WEEKS, block_for, load, practice
 
 
@@ -109,6 +109,39 @@ def test_lesson_output_tables_keep_their_columns_without_restyling_code_or_guide
     guide = app(week="W21", guide="block")
     assert not guide.exception
     assert all(selector not in element.proto.body for element in guide.get("html"))
+
+
+def test_lesson_links_open_the_reader_and_keep_explicit_notebook_downloads():
+    intro = body(app(section="12.8", part="1"))
+    assert "[12.1 CLIP and SigLIP from Scratch](?section=12.1&part=1)" in intro
+    lesson = app(section="12.1", part="7")
+    link = "[12.2 CLIP Features, SAEs and Typographic Attacks](?section=12.2&part=1)"
+    assert link in body(lesson)
+    assert len(lesson.get("download_button")) == 3
+    assert "[[6.1] SAE Variants](?section=6.1&part=1)" in body(app(section="6.2", part="1"))
+    assert "lesson notebook download)</a>" in body(app(section="16.2", part="1"))
+
+
+def test_only_exact_available_notebooks_in_the_same_chapter_become_lesson_links():
+    rows = read.inventory(read.ROOT)
+    source = next(row for row in rows if row["number"] == "12.8")
+    target = next(row for row in rows if row["number"] == "12.1")
+    path = "../../exercises/part1_clip_siglip/12.1_CLIP_and_SigLIP_from_Scratch_exercises.ipynb"
+    link = f"[12.1 with `CLIP`]({path})"
+    protected = (
+        f"!{link} {path} `[example]({path})`\n"
+        f"~~~text\n{link}\n~~~\n````python\n{link}\n````\n"
+        f"> ```text\n> {link}\n> ```\n"
+        f"    {link}\n>     {link}\n<pre>{link}</pre> <code>{link}</code>\n"
+        f"[unknown]({path}.bak) [fragment]({path}#results) [query]({path}?download)\n"
+        f"[external](https://example.test/{path}) [alias](../source/{path})"
+    )
+    text = link + "\n" + protected
+    actual = read.notebook_links(text, source, rows)
+    assert actual == "[12.1 with `CLIP`](?section=12.1&part=1)\n" + protected
+    assert read.notebook_links(actual, source, rows) == actual
+    assert read.notebook_links(link, source, [dict(target, available=False)]) == link
+    assert read.notebook_links(link, source, [dict(target, chapter="other")]) == link
 
 
 def test_week_change_resets_reveal_and_keeps_a_bookmark():
