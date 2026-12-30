@@ -40,16 +40,34 @@ WRONG = {
         ("t.minimum(read_cos, write_cos).argmax", "read_cos.argmax"),
         ("t.minimum(read_cos, write_cos).argmax", "write_cos.argmax"),
         ("t.minimum(read_cos, write_cos).argmax", "t.maximum(read_cos, write_cos).argmax"),
-        ("t.minimum(read_cos, write_cos).argmax", "t.minimum(read_cos.abs(), write_cos.abs()).argmax"),
-        ("(F.normalize(v, dim=-1) for v in (read_a, write_a, read_b, write_b))", "(read_a, write_a, read_b, write_b)"),
-        ("write_cos.gather(1, partner)[:, 0]", "write_cos.max(dim=1).values"),  # another partner for writing
+        (
+            "t.minimum(read_cos, write_cos).argmax",
+            "t.minimum(read_cos.abs(), write_cos.abs()).argmax",
+        ),
+        (
+            "(F.normalize(v, dim=-1) for v in (read_a, write_a, read_b, write_b))",
+            "(read_a, write_a, read_b, write_b)",
+        ),
+        (
+            "write_cos.gather(1, partner)[:, 0]",
+            "write_cos.max(dim=1).values",
+        ),  # another partner for writing
         ("t.cat(reading), t.cat(writing)", "t.cat(writing), t.cat(reading)"),
         ("range(0, len(read_a), chunk)", "range(0, len(read_a) - chunk + 1, chunk)"),
     ],
     "race": [
-        ("keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n)", "keep_neurons(acts, mean_acts, mlp.W_out, mean_out, 32 if n > 32 else 1)"),
-        ("t.rand_like(acts).topk(n, dim=-1).indices", "(acts - mean_acts).abs().topk(n, dim=-1).indices"),
-        ("t.rand_like(acts).topk(n, dim=-1).indices", "t.rand(acts.shape[-1]).topk(n).indices.expand(len(acts), -1)"),
+        (
+            "keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n)",
+            "keep_neurons(acts, mean_acts, mlp.W_out, mean_out, 32 if n > 32 else 1)",
+        ),
+        (
+            "t.rand_like(acts).topk(n, dim=-1).indices",
+            "(acts - mean_acts).abs().topk(n, dim=-1).indices",
+        ),
+        (
+            "t.rand_like(acts).topk(n, dim=-1).indices",
+            "t.rand(acts.shape[-1]).topk(n).indices.expand(len(acts), -1)",
+        ),
         ("mean_out + difference @ mlp.W_out", "difference @ mlp.W_out"),
         ("(acts - mean_acts).gather(-1, drawn)", "acts.gather(-1, drawn)"),
         ("(acts - mean_acts).gather(-1, drawn)", "(acts - mean_acts)[:, :n]"),
@@ -59,7 +77,10 @@ WRONG = {
     "pick_best": [
         (" * (best_gain > 0)", ""),  # steps that bring nothing are taken anyway
         ("left[words, best] = 0", "pass"),
-        ("missing -= amount[:, None] * W_out[best]", "missing = missing - amount[:, None] * W_out[best] if _ == 0 else missing"),
+        (
+            "missing -= amount[:, None] * W_out[best]",
+            "missing = missing - amount[:, None] * W_out[best] if _ == 0 else missing",
+        ),
         (" - left.pow(2) * squared_length", ""),
         ("2 * left * (missing", "2 * (missing"),
         ("2 * left *", "2 * left.clamp_min(0) *"),
@@ -90,7 +111,10 @@ WRONG = {
         ("source.W_dec @ target.W_enc[:, j]", "source.W_enc.T @ target.W_dec[j]"),
         ("source.W_dec @", "F.normalize(source.W_dec, dim=-1) @"),
         ("W_enc[:, j]", "W_enc[:, 0]"),
-        ("source.W_dec @ target.W_enc[:, j]", "source.W_dec @ target.W_enc[:, j] + target.b_enc[j]"),
+        (
+            "source.W_dec @ target.W_enc[:, j]",
+            "source.W_dec @ target.W_enc[:, j] + target.b_enc[j]",
+        ),
     ],
     "trace_back": [
         ("/ scale\n    error", "\n    error"),
@@ -100,8 +124,14 @@ WRONG = {
         ("acts @ source.W_dec + source.b_dec)", "acts @ source.W_dec)"),
         ('"own bias": target.b_enc[j]', '"own bias": target.b_enc[j] / scale'),
         # two wrong parts that cancel in the sum
-        ('error @ reads,\n        "everything else": (resid - mlp_out) @ reads', '(error + resid) @ reads,\n        "everything else": -mlp_out @ reads'),
-        ('"transcoder bias": source.b_dec @ reads,\n        "error": error @ reads', '"transcoder bias": 0 * source.b_dec @ reads,\n        "error": (error + source.b_dec) @ reads'),
+        (
+            'error @ reads,\n        "everything else": (resid - mlp_out) @ reads',
+            '(error + resid) @ reads,\n        "everything else": -mlp_out @ reads',
+        ),
+        (
+            '"transcoder bias": source.b_dec @ reads,\n        "error": error @ reads',
+            '"transcoder bias": 0 * source.b_dec @ reads,\n        "error": (error + source.b_dec) @ reads',
+        ),
         ("acts * virtual_weights", "(acts > 0) * virtual_weights"),
     ],
 }
@@ -127,7 +157,9 @@ def test_solution_passes(lesson, name):
     getattr(tests, EXERCISES[name])(getattr(solutions, name))
 
 
-@pytest.mark.parametrize(("name", "old", "new"), [(name, *pair) for name, pairs in WRONG.items() for pair in pairs])
+@pytest.mark.parametrize(
+    ("name", "old", "new"), [(name, *pair) for name, pairs in WRONG.items() for pair in pairs]
+)
 def test_wrong_variant_fails(lesson, name, old, new):
     solutions, tests = lesson
     wrong = variant(solutions, name, old, new)
@@ -147,7 +179,10 @@ def keep_neurons_by_mask(acts, mean_acts, W_out, mean_out, n):
 def closest_match_row_by_row(read_a, write_a, read_b, write_b, chunk=2048):
     rows = []
     for read, write in zip(read_a, write_a):
-        reading, writing = F.cosine_similarity(read[None], read_b), F.cosine_similarity(write[None], write_b)
+        reading, writing = (
+            F.cosine_similarity(read[None], read_b),
+            F.cosine_similarity(write[None], write_b),
+        )
         best = int(t.stack([reading, writing]).min(0).values.argmax())
         rows.append((best, float(reading[best]), float(writing[best])))
     return tuple(t.tensor(column) for column in zip(*rows))
@@ -176,7 +211,11 @@ def swap_twins_with_loops(x, transcoder, twin_of, mlp, n=32):
             i = int(twin_of[j])
             if acts[word, j] == 0 or i in seen:
                 continue
-            out += acts[word, j] * transcoder.W_dec[j] if i < 0 else neuron_acts[word, i] * mlp.W_out[i]
+            out += (
+                acts[word, j] * transcoder.W_dec[j]
+                if i < 0
+                else neuron_acts[word, i] * mlp.W_out[i]
+            )
             seen |= {i} - {-1}
         rows.append(out)
     return t.stack(rows)
