@@ -158,6 +158,8 @@ Let an image $I$ and history $C$ affect a hidden state $H$ and answer margin $Y$
 
 [Workshop: Which answers did the four heads bring back?](math_studio.md#retention)
 
+[Workshop: Do both instructions stop the same answers?](math_studio.md#overlap)
+
 <a id="m14"></a>
 
 ### M14 · Path attribution, necessity and cancellation
