@@ -399,6 +399,14 @@ r'''
 # ! TAGS: []
 
 r'''
+*Photos: COCO 15746, 295420, 455981 (credits at the end of the lesson)*
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## The model, and a judge-free answer
 
 We study **Qwen2.5-VL-3B-Instruct**, the same model as [12.4]. Its vision encoder cuts a 448 × 448 photo into 14 × 14
@@ -581,6 +589,14 @@ utils.show_questions(coco, [q], titles=[f"Is there {utils.article(q.obj)}?"])
 
 r'''
 <img src="media/opener_photo.png" width="350">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 295420 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2916,4 +2932,32 @@ one every time.
 - [*Dual-Pathway Circuits of Object Hallucination*](https://arxiv.org/abs/2605.13156) (2026). The two-pathway view behind the Bonus exercise.
 - Leng et al. (2024), [*Mitigating Object Hallucinations in Large Vision-Language Models through Visual Contrastive Decoding*](https://arxiv.org/abs/2311.16922). VCD, our baseline.
 - Geva et al. (2023), [*Dissecting Recall of Factual Associations in Auto-Regressive Language Models*](https://arxiv.org/abs/2304.14767). Attention knockout.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 15746 | [Robot Fire Hydrant](https://www.flickr.com/photos/7577384@N04/3517907686/) by piddix | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the yes/no questions |
+| 295420 | [MERCEDES - REMOVAL - TRUCK](https://www.flickr.com/photos/82887550@N00/6513193103/) by CARL SPENCER | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | the yes/no questions; the photo with four versions of the question |
+| 455981 | [新廁板](https://www.flickr.com/photos/hochit/4692502775/) by Philip Wong | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the yes/no questions |
+
+**What we changed:**
+
+- The yes/no questions: squashed to a square; the question is written above the photo, not on it.
+- The photo with four versions of the question: squashed to a square.
+
+ShareAlike: our edited versions of 455981 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+
+NonCommercial: 295420, 455981 may not be used commercially, edited or not.
+
+</details>
 '''

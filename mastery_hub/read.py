@@ -468,6 +468,19 @@ def render(st, root: Path = ROOT) -> None:
     st.markdown(
         f"Part **{part + 1} of {len(page_parts)}** · " + " · ".join(links), unsafe_allow_html=True
     )
+    # Streamlit replaces <pre> with a div and drops its whitespace style. Only restore
+    # plain output tables. Fenced code has child elements, including the copy button.
+    if hasattr(st, "html") and "<pre" in page_parts[part]:
+        st.html("""
+            <style>
+            details > [data-testid="stMarkdownPre"]:not(:has(*)) {
+                white-space: pre;
+                overflow-x: auto;
+                font-family: monospace;
+                line-height: normal;
+            }
+            </style>
+        """)
     st.markdown(page_parts[part], unsafe_allow_html=True)
     if stop is not None and at_stop_end(stop, page_parts, part):
         next_step(st, study, rows, stop, root)

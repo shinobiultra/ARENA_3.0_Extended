@@ -1,0 +1,20 @@
+{
+  "pope_questions.png": {
+    "name": "the yes/no questions",
+    "photos": [
+      15746,
+      295420,
+      455981
+    ],
+    "edited": true,
+    "changes": "squashed to a square; the question is written above the photo, not on it"
+  },
+  "opener_photo.png": {
+    "name": "the photo with four versions of the question",
+    "photos": [
+      295420
+    ],
+    "edited": true,
+    "changes": "squashed to a square"
+  }
+}
