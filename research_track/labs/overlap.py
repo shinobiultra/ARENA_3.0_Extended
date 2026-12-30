@@ -320,6 +320,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
     )
     if path:
         figure.savefig(path, dpi=160)
+    plt.close(figure)  # a notebook shows the figure that we return, so don't show it twice
     return figure
 
 

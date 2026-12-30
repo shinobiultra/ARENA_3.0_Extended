@@ -160,16 +160,12 @@ def test_check_shields_its_cases_from_a_function_that_changes_its_input():
 
 
 def test_the_figure_shows_your_ranges_and_saves_on_request(tmp_path):
-    import matplotlib.pyplot as plt
-
     figure = overlap.draw(overlap.interval, tmp_path / "overlap.png")
     assert isinstance(figure, Figure) and (tmp_path / "overlap.png").stat().st_size > 10_000
     labels = [text.get_text() for text in figure.axes[0].texts]
     assert "143 to 155" in labels and "5 to 57" in labels
-    plt.close(figure)
     other = overlap.draw(lambda *_: (1, 2))
     assert "1 to 2" in [text.get_text() for text in other.axes[0].texts]
-    plt.close(other)
 
 
 def test_the_printed_report_has_both_parts(capsys):
