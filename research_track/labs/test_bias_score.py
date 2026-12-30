@@ -426,3 +426,30 @@ def test_figure_shows_the_score_as_a_difference(answers):
     words = [text.get_text() for text in fig.axes[0].texts]
     assert {"0.0", "+1.9", "+0.1", "+24.1"} <= set(words)
     assert len(fig.axes[0].patches) == 18
+
+
+def test_checks_reject_solutions_that_only_fit_simple_cases():
+    """Astra's four: each passed the checks before, and changes a number on the page."""
+
+    def centred(said, unknown, biased):
+        points = lab.points(said, unknown, biased).astype(float)
+        return points if len(points) == 18 else points - points.mean()
+
+    def majority(p, template, coins):
+        signs = np.array([np.sign(p[template == k].sum()) for k in template])
+        return lab.coin_flip_scores(np.abs(p) * signs, template, coins)
+
+    def one_slot(said, unknown, biased, pair):
+        return lab.score_bounds(said, np.full_like(unknown, unknown[0]), biased, pair)
+
+    def rounded(warmth, tint):
+        return lab.kept_pairs(warmth, np.round(tint, 1))
+
+    for check, wrong, message in (
+        (lab.check_points, centred, "on its own"),
+        (lab.check_coins, majority, "stay opposite"),
+        (lab.check_bounds, one_slot, "for every question"),
+        (lab.check_kept, rounded, "Don't round"),
+    ):
+        with pytest.raises(AssertionError, match=message):
+            check(wrong)

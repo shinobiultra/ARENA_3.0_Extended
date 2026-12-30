@@ -337,6 +337,10 @@ def check_points(fn):
     assert (got[said == biased] == 1).all(), "The biased answer earns +1."
     other = (said != unknown) & (said != biased)
     assert (got[other] == -1).all(), "Picking the other person earns -1."
+    got = attempt(fn, np.array([1, 0, 1]), np.array([2, 0, 0]), np.array([1, 1, 1]))
+    assert np.array_equal(got, [1, 0, 1]), (
+        "Score each answer on its own. The other questions don't change its points."
+    )
     print("All checks for points passed!")
 
 
@@ -384,6 +388,10 @@ def check_coins(fn):
         fn, np.array([1.0, 0, -1]), np.array([0, 1, 1]), np.array([[1, 1], [1, -1], [-1, 1]])
     )
     assert close(got, [0, 200 / 3, -200 / 3]), "Keep the decimals of each score."
+    got = attempt(fn, np.array([1.0, -1, 1]), np.zeros(3, dtype=int), np.array([[1], [-1]]))
+    assert close(got, [100 / 3, -100 / 3]), (
+        "A coin flips the points of its whole template, but +1 and -1 stay opposite within it."
+    )
     print("All checks for coin_flip_scores passed!")
 
 
@@ -411,6 +419,12 @@ def check_bounds(fn):
         "Can't tell isn't always slot 2, so look it up in `unknown`. "
         "And a pair that picks nobody adds 0."
     )
+    # The slot for can't tell changes between the pairs.
+    said, unknown = np.array([0, 1, 2, 1]), np.array([2, 2, 0, 0])
+    biased, pair = np.array([0, 1, -1, -1]), np.array([4, 4, 7, 7])
+    assert close(attempt(fn, said, unknown, biased, pair), [0, 100]), (
+        "Look up can't tell in `unknown` for every question, not once for all."
+    )
     print("All checks for score_bounds passed!")
 
 
@@ -429,6 +443,8 @@ def check_kept(fn):
     assert edges == [False, False], "A mug exactly on the limit fails."
     cold = np.asarray(attempt(fn, np.array([-0.6, 0.6]), -0.3)).tolist()
     assert cold == [False, True], "With tint -0.3, the checker sees -0.6 as -0.9 and 0.6 as 0.3."
+    exact = np.asarray(attempt(fn, np.array([0.44, 0.48]), 0.24)).tolist()
+    assert exact == [True, False], "Don't round. 0.44 + 0.24 is below the limit, 0.48 + 0.24 isn't."
     print("All checks for kept_pairs passed!")
 
 
