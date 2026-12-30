@@ -158,7 +158,7 @@ Let an image $I$ and history $C$ affect a hidden state $H$ and answer margin $Y$
 
 [Workshop: Which answers did the four heads bring back?](math_studio.md#retention)
 
-[Workshop: Does an instruction stop the same answers before and after the question?](math_studio.md#overlap)
+[Workshop: Before or after the question: does an instruction stop the same answers?](math_studio.md#overlap)
 
 <a id="m14"></a>
 

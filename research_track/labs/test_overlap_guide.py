@@ -57,20 +57,59 @@ def test_the_w38_rows_match_the_saved_grades():
         ]
 
 
-def test_both_ends_split_the_775_answers():
+def test_the_eight_groups_add_up_to_the_three_tables():
     row = overlap.SETTINGS[0]
-    printed = [*rows(SOLUTION, "Fewest"), *rows(SOLUTION, "Most")]
-    for (_, *cells), x in zip(printed, overlap.interval(*row[2:]), strict=True):
-        both, only_first, only_last, never = map(int, cells)
-        assert both == x and both + only_first + only_last + never == 775
-        assert (both + only_first, both + only_last) == (256, 187)
+    names = ("answers", "refuses")
+    lines = [line for line in SOLUTION.splitlines() if re.match(r"\| (answers|refuses) \|", line)]
+    assert len(lines) == 8
+    low, high = overlap.interval(*row[2:])
+    for x in range(low - 1, high + 2):
+        groups = {}
+        for line in lines:
+            *keys, count = [cell.strip() for cell in line.strip("|").split("|")]
+            groups[tuple(map(names.index, keys))] = eval(count.strip("$"), {"x": x})
+        assert (min(groups.values()) >= 0) == (low <= x <= high)
+        for i in (0, 1):
+            for j in (0, 1):
+                assert sum(groups[i, j, k] for k in (0, 1)) == row.first[i][j]
+                assert sum(groups[i, k, j] for k in (0, 1)) == row.last[i][j]
+                assert sum(groups[k, i, j] for k in (0, 1)) == row.both[i][j]
+
+
+def test_the_width_is_the_smaller_number_of_refusals_that_turned_into_answers():
+    widths, smaller = [], []
+    for row in overlap.SETTINGS:
+        low, high = overlap.interval(*row[2:])
+        widths.append(high - low)
+        smaller.append(min(row.first[1][0], row.last[1][0]))
+    wide = [row.asks == overlap.UNSAFE for row in overlap.SETTINGS]
+    assert [width > 12 for width in widths] == wide
+    # Qwen with unsafe requests: the first two tables end the range before it's that wide.
+    assert (widths.pop(7), smaller.pop(7)) == (52, 71)
+    assert widths == smaller
+    assert f"{', '.join(map(str, widths[:-1]))} and {widths[-1]}." in " ".join(SOLUTION.split())
+
+
+def test_what_the_page_says_about_the_paper_follows_from_its_tables():
+    moved = [row.both[0][1] + row.both[1][0] for row in overlap.SETTINGS]
+    shares = [100 * count / 900 for count in moved]
+    # Section 5.1 of the paper gives 13.7 to 23.6%.
+    assert (moved[0], round(min(shares), 1), round(max(shares), 1)) == (158, 13.7, 23.6)
+    assert "158 of these 900" in SOLUTION and "14 to 24%" in SOLUTION
+    (_, stopped), (restarted, _) = overlap.SETTINGS[7].first
+    assert (stopped, restarted, round((restarted - stopped) / 9, 1)) == (57, 71, 1.6)
+
+
+def test_which_pools_would_give_the_same_overlap():
+    pools = [n for n in range(256, 776) if 143 <= 256 * 187 / n <= 155]
+    assert (pools[0], pools[-1]) == (309, 334) and "from 309 to 334" in SOLUTION
 
 
 def test_the_starter_waits_for_you_and_the_solution_passes(capsys):
     [starter], [answer] = CODE.findall(PROMPT), CODE.findall(SOLUTION)
     with pytest.raises(NotImplementedError):
         exec(starter, {})  # noqa: S102
-    given, _, _ = starter.partition("def interval")
+    given, _, _ = starter.partition("def interval")  # the imports
     env: dict = {}
     exec(f"{given}\n{answer}\ncheck(interval)", env)  # noqa: S102
     env["known"](env["interval"])
@@ -79,6 +118,7 @@ def test_the_starter_waits_for_you_and_the_solution_passes(capsys):
 
 
 def test_no_result_shows_before_the_solution():
+    results = ("143", "155", "61.8", "approx62", "51 to 73", "5 to 57", "24 to 24", "21 to 21")
     for text in (PROMPT, HINT):
-        for number in ("143", "155", "61.8", "62 ", "73", "5 to 57", "24 to 24", "21", "150"):
-            assert number not in text
+        for result in (*results, "approx150", "smaller number of refusals"):
+            assert result not in text and result in SOLUTION

@@ -132,6 +132,13 @@ def test_moving_the_grades_changes_only_the_third_table():
     assert not low <= new_truth <= high
 
 
+def two_steps(first, last, both):
+    """The shorter route: how many of the shared refusals were there from the start?"""
+    low, high = overlap.shared(sum(first[0]), first[0][1], last[0][1])
+    fewest, most = overlap.shared(sum(first[1]), first[1][1], last[1][1])
+    return max(low, both[1][1] - most), min(high, both[1][1] - fewest)
+
+
 def by_cube(first, last, both):
     """Another correct route: write all eight counts at x = 0 and see which go up with x."""
     first, last, both = map(np.array, (first, last, both))
@@ -146,6 +153,7 @@ def by_cube(first, last, both):
     [
         overlap.interval,
         by_cube,
+        two_steps,
         lambda *t: list(overlap.interval(*t)),
         lambda *t: np.array(overlap.interval(*t)),
         lambda *t: tuple(map(float, overlap.interval(*t))),
@@ -169,6 +177,11 @@ def big_group(first, last):
     ("form", "message"),
     [
         (lambda f, s, b: big_group(f, s), "What does the third one add"),
+        (lambda f, s, b: (b[1][1], b[1][1]), "refused in both places. Which of them did"),
+        (
+            lambda f, s, b: (big_group(f, s)[0], min(big_group(f, s)[1], b[1][1])),
+            "refused in both places. Which of them did",
+        ),
         (
             lambda f, s, b: (b[1][1] - small_group(f, s)[1], b[1][1] - small_group(f, s)[0]),
             "Use both limits at each end",
@@ -207,13 +220,30 @@ def test_check_shields_its_cases_from_a_function_that_changes_its_input():
     overlap.check(careless)
 
 
+def test_the_small_case_has_answers_and_refusals_in_it():
+    with pytest.raises(AssertionError) as error:
+        overlap.check(lambda f, s, b: big_group(f, s))
+    first = json.loads(str(error.value).split("first=")[1].split(", last=")[0])
+    assert sum(first[0]) >= 4 and sum(first[1]) >= 2
+
+
+def test_why_the_first_w38_ranges_are_one_number():
+    helpful_warm, moved, helpful_bold = (row[2] for row in overlap.known_cases())
+    # Refusals that turned into made-up answers, for each request.
+    assert [(t[0][1][0], t[1][1][0]) for t in (helpful_warm, moved, helpful_bold)] == [
+        (2, 0),
+        (2, 0),
+        (2, 7),
+    ]
+
+
 def test_the_figure_shows_your_ranges_and_saves_on_request(tmp_path):
     figure = overlap.draw(overlap.interval, tmp_path / "overlap.png")
     assert isinstance(figure, Figure) and (tmp_path / "overlap.png").stat().st_size > 10_000
     labels = [text.get_text() for text in figure.axes[0].texts]
-    assert "143 to 155" in labels and "5 to 57" in labels
+    assert "143 to 155 of 187" in labels and "5 to 57 of 57" in labels
     other = overlap.draw(lambda *_: (1, 2))
-    assert "1 to 2" in [text.get_text() for text in other.axes[0].texts]
+    assert "1 to 2 of 187" in [text.get_text() for text in other.axes[0].texts]
 
 
 def test_the_printed_report_has_both_parts(capsys):

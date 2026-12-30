@@ -1,10 +1,10 @@
-"""Does an instruction stop the same answers before and after the question? Nobody published the overlap.
+"""Before or after the question: does an instruction stop the same answers?
 
 The nine settings below come from Tables 8 to 10 of Suresh et al., "When Visual Evidence Is
 Insufficient" (arXiv 2610.37430v1, October 2026, https://arxiv.org/abs/2610.37430v1). The paper
 splits each reply into an attempt to answer and three kinds of refusal. We added the three kinds
 together and left out the separate mark for mixed replies. Nothing else has changed. The paper
-doesn't report the overlap. The bounds are ours. They need one recorded reply per question and
+doesn't state the overlap. The bounds are ours. They need one recorded reply per question and
 condition, used in all three tables. The totals agree, but the paper doesn't say it worked this way.
 """
 
@@ -120,13 +120,16 @@ def shared(n: int, a: int, b: int) -> tuple[int, int]:
 
 
 def interval(first: Table, last: Table, both: Table) -> tuple[int, int]:
-    """The fewest and the most answers that the instruction stops in both places."""
-    (kept, stopped_first), (back, still_first) = first
-    stopped_last, still_last = last[0][1], last[1][1]
-    low, high = shared(kept + stopped_first, stopped_first, stopped_last)
-    # Some of the questions refused in both places were refused from the start.
-    fewest, most = shared(back + still_first, still_first, still_last)
-    return max(low, both[1][1] - most), min(high, both[1][1] - fewest)
+    """The fewest and the most answers that the instruction stops in both places.
+
+    Sort the questions into eight groups, by what the model did in each of the three conditions.
+    Call the answers stopped in both places x. The tables fix the other seven groups: three are x
+    plus a constant and four are a constant minus x. None of them may fall below zero.
+    """
+    a, b = first[0][1], last[0][1]
+    fewest = max(0, a - both[1][0], b - both[0][1], b - first[0][0])
+    most = min(a, b, both[1][1], both[0][0] - first[0][0] + b)
+    return fewest, most
 
 
 def shuffle(first: Table, last: Table) -> tuple[float, float]:
@@ -178,7 +181,20 @@ def check(function: Callable) -> None:
     def everyone(first, last, both):
         return shared(sum(map(sum, first)), both[1][1] + both[1][0], both[1][1] + both[0][1])
 
+    def refused_twice(first, last, both):
+        return both[1][1], both[1][1]
+
+    def at_most_refused_twice(first, last, both):
+        low, high = two_tables(first, last, both)
+        return low, min(high, both[1][1])
+
+    from_the_start = (
+        "That counts every question refused in both places. Which of them did the model answer "
+        "without the instruction?"
+    )
     slips = {
+        refused_twice: from_the_start,
+        at_most_refused_twice: from_the_start,
         two_tables: "That's the range from the first two tables. What does the third one add?",
         third_only: "The first two tables set limits as well. Use both limits at each end.",
         crossed: (
@@ -211,9 +227,14 @@ def check(function: Callable) -> None:
         if (low, high) != (fits[0], fits[-1]):
             wrong.append((case, (low, high), fits))
     if wrong:
-        # Show the smallest case that has a few answers in it.
+        # Show the smallest case that has a few answers and a few refusals in it.
         (first, last, both), (low, high), fits = min(
-            wrong, key=lambda row: (sum(row[0][0][0]) < 4, sum(map(sum, row[0][0])))
+            wrong,
+            key=lambda row: (
+                sum(row[0][0][0]) < 4,
+                sum(row[0][0][1]) < 2,
+                sum(map(sum, row[0][0])),
+            ),
         )
         hints = [
             h for f, h in slips.items() if all(answer == f(*case) for case, answer, _ in wrong)
@@ -307,8 +328,12 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
         scale = 100 / min(a, b)
         axis.barh(y, (high - low) * scale, 0.56, low * scale, color="#dbe3ec")
         axis.barh(y, (new_high - new_low) * scale, 0.56, new_low * scale, color=blue)
-        axis.plot(shuffle(first, last)[0] * scale, y, "o", ms=9, mfc=orange, mec="white", mew=1.5)
-        axis.text(102, y, f"{new_low:g} to {new_high:g}", va="center", fontsize=10, color=ink)
+        mean, spread = shuffle(first, last)
+        ends = [(mean - 2 * spread) * scale, (mean + 2 * spread) * scale]
+        axis.plot(ends, [y, y], color=orange, linewidth=2, solid_capstyle="round")
+        axis.plot(mean * scale, y, "o", ms=9, mfc=orange, mec="white", mew=1.5)
+        label = f"{new_low:g} to {new_high:g} of {min(a, b)}"
+        axis.text(102, y, label, va="center", fontsize=10, color=ink)
         if y in places[::3]:
             axis.text(0, y - 0.62, model, fontsize=10.5, fontweight="bold", color=ink)
     axis.set_yticks(places, [f"refuse {row.asks}" for row in SETTINGS])
@@ -316,7 +341,7 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
     axis.set_xlim(0, 100)
     axis.set_xticks(range(0, 101, 20), [f"{tick}%" for tick in range(0, 101, 20)])
     axis.set_xlabel(
-        "Share of the most that could be stopped in both places (100%: contained)", color=muted
+        "Stopped in both places, as a share of the smaller group (100%: contained)", color=muted
     )
     axis.text(102, places[0] - 0.62, "your range", fontsize=10.5, fontweight="bold", color=ink)
     axis.spines[["top", "right", "left"]].set_visible(False)
@@ -331,12 +356,12 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
             Line2D(
                 [],
                 [],
-                ls="",
+                color=orange,
                 marker="o",
                 ms=9,
                 mfc=orange,
                 mec="white",
-                label="average of a shuffle",
+                label="a shuffle: average ± 2 SD",
             ),
         ],
         loc="outside lower center",

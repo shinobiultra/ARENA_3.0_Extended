@@ -20,7 +20,7 @@ MATH_STUDIOS = {
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
     "retention": ("Which answers did the four heads bring back?", ("W21",), ("M13",)),
     "overlap": (
-        "Does an instruction stop the same answers before and after the question?",
+        "Before or after the question: does an instruction stop the same answers?",
         ("W38",),
         ("M13",),
     ),

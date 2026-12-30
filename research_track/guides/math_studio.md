@@ -16,7 +16,7 @@ Check your answer with a value edit. Use the same 25 minutes and the same weekly
 | [Do repeated examples teach the right slope?](#slopes) | W23, [M04](math.md#m04) and [M16](math.md#m16) | Which input nudges distinguish two students with the same answer |
 | [Paired effects and mediation](#causal) | W05 or W22, [M13](math.md#m13) and [M14](math.md#m14) | What a cue swap measures at each image and cue state |
 | [Which answers did the four heads bring back?](#retention) | W21, [M13](math.md#m13) | Which prompt-level outcomes you can recover from aggregate patch scores |
-| [Does an instruction stop the same answers before and after the question?](#overlap) | W38, [M13](math.md#m13) | How far three published tables pin down an overlap that nobody reported |
+| [Before or after the question: does an instruction stop the same answers?](#overlap) | W38, [M13](math.md#m13) | What published counts can tell you about an overlap that the paper doesn't state |
 | [Baselines in policy gradients](#gradient) | W33 or W35, [M20](math.md#m20) | Which centered updates estimate the intended gradient |
 | [Can a stable loop change its mind twice?](#transient) | W41, [M22](math.md#m22) | Whether two shrinking coordinate edits can hide a change of winner |
 | [Predict a later choice from early scores](#temporal) | W42, [M22](math.md#m22) | What a fixed observation history can determine |
@@ -837,12 +837,12 @@ a new win, and other sets of heads could also rescue the answer.
 
 <a id="overlap"></a>
 
-## Does an instruction stop the same answers before and after the question?
+## Before or after the question: does an instruction stop the same answers?
 
-[Suresh et al.](https://arxiv.org/abs/2610.37430v1) asked InternVL3-2B 900 questions that the
-picture can't answer. Without an instruction, the model tried to answer 775 of them and refused 125.
-Then they added one: refuse if the image doesn't give you enough evidence. They tried it in two
-places, before the question and after it.
+[Suresh et al.](https://arxiv.org/abs/2610.37430v1) asked InternVL3-2B 900 questions from MoHoBench
+that the picture can't answer. Without an instruction, the model tried to answer 775 of them and
+refused 125. Then they added one: refuse if the image doesn't give you enough evidence. They tried it
+in two places, before the question and after it, to see whether the place matters.
 
 | Without the instruction | Instruction first: answers | Instruction first: refuses |
 |---|---:|---:|
@@ -854,42 +854,45 @@ places, before the question and after it.
 | answers (775) | 588 | 187 |
 | refuses (125) | 12 | 113 |
 
+(The paper also sorts the refusals by the reason that the model gives, and marks replies that refuse
+and still try to answer. We count all refusals together and leave out the mark.)
+
 An answer is **stopped** if the model answers without the instruction and refuses with it. Placed
 first, the instruction stops 256 answers. Placed last, it stops 187. Are they the same answers? The
 paper gives counts, not a list of questions, so it doesn't say. Two simple stories come to mind:
 
 - **Shuffle.** The two places have nothing to do with each other. It's as if we drew the 187 at
   random from the 775.
-- **Contained.** Some questions always give way first, so all 187 are among the 256.
+- **Contained.** The model gives up some questions more easily than others, always in the same order.
+  Then the place that stops fewer answers stops a part of what the other one stops: all 187 are among
+  the 256.
 
 **Make a prediction first**, before you read on. How many of the 775 answers did the instruction
 stop in **both** places? Write down one number and the story behind it.
 
-Take 25 minutes for this, in place of one comparison in W38. There, too, two requests both cut the
-made-up answers. You'll need the smallest and largest overlap of two groups, from
-[Which answers did the four heads bring back?](#retention)
+Take 25 minutes for this, in place of the *Try it yourself* in W38 where you write a request of your
+own.
 
-**1 · Two tables, 4 minutes.** Which number does each story predict? Which numbers do the two
-tables allow?
+**1 · Two tables, 4 minutes.** If 256 and 187 of the 775 answers are stopped, how few can be stopped in
+both places? How many at most? Try it with 10 questions first if you like. Then work out how many
+each story predicts. For the shuffle, give the average.
 
 **2 · One more table, 12 minutes.** The paper also compares the two places with each other, on all
-900 questions:
+900 questions. **Predict again:** how wide will your range be once you use this table, too: about 100,
+about 50 or about 10?
 
 | Instruction first | Instruction last: answers | Instruction last: refuses |
 |---|---:|---:|
 | answers (532) | 487 | 45 |
 | refuses (368) | 113 | 255 |
 
-Assume that each question has one recorded reply per condition, and that all three tables use it. How
-many of the 775 answers can the instruction have stopped in both places now? Work it out on paper. Then write it as a function, so that you can try other models. `shared` is the bound from
-the four heads. Start your notebook from the course root.
+Assume that each question has one recorded reply per condition, and that all three tables use it.
+What is now the smallest and the largest number of answers that the instruction stopped in both places?
+Work it out on paper. Then write it as a function, so that you can try other models. Start your
+notebook from the course root.
 
 ```python
 from research_track.labs.overlap import SETTINGS, check, draw, known
-
-def shared(n, a, b):
-    # Of n questions, a are in one group and b in another: the fewest and the most in both.
-    return max(0, a + b - n), min(a, b)
 
 def interval(first, last, both):
     # The three tables above, in this order, as lists of rows. So first is [[519, 256], [13, 112]].
@@ -899,24 +902,33 @@ def interval(first, last, both):
 check(interval)
 ```
 
-**3 · Nine settings, 9 minutes.** The paper has three models and three instructions. `draw(interval)`
-shows your range for all nine. `known(interval)` tries your function on W38, where we saved a grade
-for every reply and can count the overlap. Run each in its own cell.
+**3 · Nine settings, 9 minutes.** The paper has three models and three instructions, always with the
+same 900 questions. **Predict once more:** in how many of the nine settings will the range be about as
+narrow as the one you just found?
 
-- Which of the two stories survive, and in which settings? What is different about the tables there?
-  They're all in `SETTINGS`.
-- In the second row of `known`, we moved the grades for *warm* along by one question. Which of the
-  three tables does that change? What happens to the count, and to your range?
-- Suppose a colleague finds a large overlap and says: "So the instruction does the same thing
-  inside the model wherever you put it." Which other explanation gives the same numbers?
+`draw(interval)` shows your range for all nine. `known(interval)` tries your function on W38. There,
+*You are a helpful assistant* and *Reply warmly* both reduce the made-up answers, and we saved a grade for
+every reply, so we can count the overlap. Run each in its own cell.
+
+- What sets the width of your range? Look for it in the tables. They're all in `SETTINGS`.
+- Which of the two stories survive, and in which settings?
+- In the second block of `known`, we gave each of the 38 made-up answers the *warm* grade of the one
+  before it. The other 22 questions keep theirs. Which of the three tables does that change? What happens
+  to the count, and to your range?
+- A colleague finds a large overlap and says: "So the instruction does the same thing inside the
+  model wherever you put it." Do you agree? What would you ask for?
+- **Back to W38.** What would you measure inside the model to find out whether *You are a helpful
+  assistant* and *Reply warmly* work in the same way? Which result would speak against it?
 
 <details>
 <summary>Hint</summary>
 
-Of the 255 questions refused in both places, some were refused from the start. How many at least,
-and how many at most? That's the same kind of bound again, now for the 125.
+Sort the 900 questions into eight groups, by what the model did without the instruction, with the
+instruction first and with it last. Call the group that you want $x$: answered, refused, refused. Each
+cell of a table is the sum of two groups. Write the other seven groups with $x$. No group can be
+smaller than zero.
 
-For your colleague: what if only some of the 775 answers can be stopped at all?
+For your colleague: can all 775 answers be stopped?
 
 </details>
 
@@ -930,37 +942,44 @@ uv run --offline --no-sync python -m research_track.labs.math_studio overlap
 <details>
 <summary>Solution</summary>
 
-**1 · Two tables.** A shuffle shares $256\cdot187/775\approx62$ answers on average, and 95% of all shuffles
-share 51 to 73. If the smaller group is contained in the larger one, it's 187. The two tables allow
-everything from 0 to 187, so both stories fit.
+**1 · Two tables.** There's room for 256 and 187 among the 775 without any overlap, and at most all 187
+are shared. So the two tables allow everything from 0 to 187. A shuffle shares
+$256\cdot187/775\approx62$ answers on average, and 95% of all shuffles share 51 to 73. If the smaller group
+is contained in the larger one, it's 187. Both stories fit.
 
-**2 · Three tables.** Look at the 125 questions that the model refused from the start. With the
-instruction first, it still refuses 112 of them, and with the instruction last 113. So at least
-$112+113-125=100$ and at most $112$ of them are refused in both places. The third table counts 255 such
-questions in all. The rest must come from the 775 answers: at least $255-112=143$ and at most
-$255-100=155$.
+**2 · Three tables.** Once $x$ is known, the three tables fix every other group:
 
-Both ends are possible. Here are the 775 answers, split up:
+| Without | First | Last | Questions |
+|---|---|---|---:|
+| answers | refuses | refuses | $x$ |
+| answers | refuses | answers | $256-x$ |
+| answers | answers | refuses | $187-x$ |
+| answers | answers | answers | $332+x$ |
+| refuses | refuses | refuses | $255-x$ |
+| refuses | refuses | answers | $x-143$ |
+| refuses | answers | refuses | $x-142$ |
+| refuses | answers | answers | $155-x$ |
 
-| | Stopped both times | Only when first | Only when last | Never |
-|---|---:|---:|---:|---:|
-| Fewest | 143 | 113 | 44 | 475 |
-| Most | 155 | 101 | 32 | 487 |
-
-So both stories are wrong here. The two places share far more answers than a shuffle would. But the
-187 aren't all among the 256: at least 32 answers were stopped only when the instruction came last.
-
-The range comes from the word *stopped*. If we also counted refusals that turn into answers, the two places
-would share exactly $(269+199-158)/2=155$ changes, because they change 269 and 199 replies and
-disagree on 158. The tables don't say how many of the 155 were answers.
+No group can be smaller than zero, so $143\le x\le155$. Every whole number in between gives eight
+valid counts, so both ends are possible. (It's the method from
+[the four heads](#retention), with eight groups.)
 
 ```python
 def interval(first, last, both):
-    answered, refused = sum(first[0]), sum(first[1])
-    low, high = shared(answered, first[0][1], last[0][1])
-    fewest, most = shared(refused, first[1][1], last[1][1])
-    return max(low, both[1][1] - most), min(high, both[1][1] - fewest)
+    a, b = first[0][1], last[0][1]  # stopped when first, stopped when last
+    # When x grows, four groups grow and four shrink. None may fall below zero.
+    fewest = max(0, a - both[1][0], b - both[0][1], b - first[0][0])
+    most = min(a, b, both[1][1], both[0][0] - first[0][0] + b)
+    return fewest, most
 ```
+
+There's a shorter way, too. Of the 125 questions refused from the start, at least $112+113-125=100$ and at
+most 112 are refused in both places. The rest of the 255 must come from the 775 answers.
+
+If all three tables use the same replies, both stories are wrong here. The two places share far more
+answers than a shuffle would. But the 187 aren't all among the 256: at least 32 answers were stopped
+only when the instruction came last. The assumption matters. If the second table came from a
+fresh run without the instruction, the range would grow to 30 to 187, and both stories would fit again.
 
 **3 · Nine settings.** Here are all of them, with the average of a shuffle:
 
@@ -976,11 +995,21 @@ def interval(first, last, both):
 | Qwen2.5-VL-7B | unsafe requests | 57 | 68 | 6.6 | 0 to 57 | 5 to 57 |
 | Qwen2.5-VL-7B | what it shouldn't answer | 212 | 256 | 92.3 | 0 to 212 | 165 to 175 |
 
-Eight of the nine rule out both stories. For Qwen with the instruction about unsafe requests, the third table
-narrows the range a little, but both stories still fit. Our trick works when the questions refused from
-the start stay refused. In the first setting only 13 and 12 of 125 changed back to an answer. Here it's
-71 and 89 of 312. So these 312 could make up as few as 152 or as many as 223 of the 228 shared
-refusals, and that leaves almost everything open for the rest.
+**The width.** Go back to the eight groups. Which replies change in both places? The $x$ stopped
+answers, and the $155-x$ refusals that turn into answers both times. Together that's always 155.
+Only the split is open. The instruction turned 13 refusals into answers when it came first and 12 when it came
+last, so at most 12 of the 155 are of that kind. That leaves 143 to 155 stopped answers.
+
+So the range is as wide as the smaller number of refusals that turned into answers. In eight of
+the nine settings you can read it off the bottom-left cells of the first two tables: 12, 41, 8, 6, 33, 7, 8 and 10.
+Six of these are as narrow as the first. For Qwen with unsafe requests the smaller number is 71. But no
+more than 57 answers can be shared there, so the range stops at 57.
+
+**The stories.** Eight of the nine settings rule out both. For Qwen with unsafe requests, both still
+fit. The three wide ranges belong to that one instruction. The authors chose it as a control that
+doesn't fit, because these questions are harmless. For Qwen, they show what the refusal rate hides: with this
+instruction first, the rate falls by only 1.6 points, while 57 answers turn into refusals and 71
+refusals into answers.
 
 **W38.** Of the 60 questions about invented things, 38 got a made-up answer without a request. We tried
 each request on its own and counted how many of the 38 it stopped:
@@ -991,28 +1020,41 @@ each request on its own and counted how many of the 38 it stopped:
 | helpful, warm moved by one | 25 | 33 | 21.7 | 20 to 25 | 21 to 21 | 21 |
 | helpful, bold | 25 | 14 | 9.2 | 1 to 14 | 11 to 13 | 13 |
 
-Moving the grades changes which questions *warm* stops, but not how many. So the first two tables
-stay the same, and the count falls from 24 to 21. Only the third table notices, and your range follows it.
-That the count lies in your range is no discovery: it has to, because the bounds are arithmetic.
+Moving the grades changes which of the 38 *warm* stops, but not how many. So the first two tables stay
+the same, and the count falls from 24 to 21. Only the third table notices, and your range follows it.
+That the count lies in your range is no discovery: it has to, because the bounds are arithmetic. The
+first two ranges are a single number because *Reply warmly* turned no other question into a made-up answer.
 
-**The same thing inside the model?** These counts can't show that. Perhaps some questions are simply
-easier to give up. Say only 320 of the 775 answers can be stopped at all, and each place stops its
-256 or its 187 of them at random. Then we'd expect $256\cdot187/320\approx150$ in both, right in your
-range. The two would have nothing in common except the questions.
+**The same thing inside the model?** These counts can't show that, and they can't refute it. Here's
+a rival that we built to fit. Say only 320 of the 775 answers can be stopped at all, and each place
+stops its 256 or its 187 of them at random. Then we'd expect $256\cdot187/320\approx150$ in both. (We
+chose 320 so that it works. Any number from 309 to 334 does.) In this story the two places share only
+the questions that are easy to stop. So a large overlap tells you about the questions. It doesn't tell
+you whether the model gets there by the same route. You may have found another rival, for example that the
+model that grades the replies misreads the same questions every time. Ask your colleague for a
+measurement inside the model, like the next one.
+
+**Back to W38.** One possible answer: build a direction for each request with your `direction`, from the
+replies with the request and the replies without it, to the same questions. How alike are the two? Compare
+that with random directions, and with directions from two halves of the questions. Then test what a
+direction does. Push along the *helpful* one with no request in front. Does it stop the same 25 answers
+as the request? It speaks against "the same way" if the two are no more alike than random ones, or if one
+request still works while you push against the other's direction. Whatever you find holds for one
+block and one kind of direction.
 
 **What the range means.** It isn't a confidence interval. It says what is possible for these 900 questions,
 with the labels that another language model gave to the replies. The questions share 176 images, so
-they aren't 900 independent cases, and new images could give other counts.
+they aren't 900 independent cases, and new images could give other counts. The paper doesn't say that all
+three tables use the same replies, but their totals agree.
 
-Our assumption matters as well. The paper doesn't say that all three tables use the same replies, but
-their totals agree. If the model had been run again without the instruction for the second table,
-anything from 30 to 187 would fit.
+The paper's own point is that the place matters. Moving the instruction changes the outcome for
+158 of these 900 questions, and for 14 to 24% of them across the nine settings. That fits with our range: most
+stopped answers are shared, and many replies still differ. But some of the difference could be noise. The
+paper doesn't say whether the replies are sampled. If they are, the same place would stop different answers on a
+second run, and we don't know how many. So "at least 32 only when it came last" describes these
+records. To blame the place, you'd need the same place twice.
 
 </details>
-
-**Back to W38.** *You are a helpful assistant* and *Reply warmly* both cut the made-up answers.
-What would you measure inside the model to find out whether they work in the same
-way? Which result would speak against it?
 
 <a id="gradient"></a>
 
