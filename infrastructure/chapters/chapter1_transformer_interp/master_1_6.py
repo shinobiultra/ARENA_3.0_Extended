@@ -49,6 +49,7 @@ In this section you will:
 - check two implementations of GPT-2 against each other, layer by layer
 - repeat a run with and without deterministic algorithms, then change the batch size
 - compare Gemma's predictions, residual streams and SAE features across precisions, against a repeat and a change of prompt
+- patch every attention head of GPT-2 in fp32 and bf16, and find out which effects are only rounding
 - store activations with the model, revision, layer and prompt that produced them and check those details on load.
 
 The full run uses an NVIDIA GPU. On CPU you can do the memory arithmetic, compare the GPT-2 implementations and build the activation store. See Setup for the examples to skip.
@@ -95,19 +96,20 @@ You'll make a run repeatable with seeds and deterministic algorithms, and test w
 
 > ##### Learning Objectives
 >
-> - Seed every source of randomness a run uses
+> - Know which random number generators a run has to seed
 > - Run a function twice with and without deterministic algorithms, and compare the outputs
 > - Find a case where determinism flags don't make two runs agree
 
 ### 4️⃣ Quantization and feature robustness
 
-You'll load Gemma 3 1B in fp32, bf16, int8 and 4 bits, measure how far each precision drifts from fp32 layer by layer, and test how many of the Gemma Scope features at layer 13 survive.
+You'll load Gemma 3 1B in fp32, bf16, int8 and 4 bits, measure how far each precision drifts from fp32 layer by layer, and test how many of the Gemma Scope features at layer 13 survive. Then you'll patch GPT-2's attention heads in bf16 and find out which of the small effects you can trust.
 
 > ##### Learning Objectives
 >
 > - Load a model at a chosen precision with bitsandbytes
 > - Measure relative error per layer, and the overlap of the strongest SAE features, against a reference
 > - Check how closely a repeat agrees and how much the features change on different prompts
+> - Predict the smallest effect bf16 can show, and measure which patching effects rounding hides or reverses
 
 ### 5️⃣ An activation store
 
@@ -115,7 +117,7 @@ You'll save real layer-13 activations to disk together with what produced them, 
 
 > ##### Learning Objectives
 >
-> - Hash a set of prompts and store activations with their model, revision, layer and run precision
+> - Store activations with the model, revision, layer, precision and hash of the prompts that produced them
 > - Load activations back bit for bit, and refuse when the provenance doesn't match
 
 ### 🎯 Held-out Quiz
@@ -142,9 +144,11 @@ r'''
 
 You need an NVIDIA GPU with about 6 GB free for Parts 1 to 4 (fp32 Gemma is the largest thing we load, at 4 GB), and a few GB of memory on the CPU side. The first run downloads Gemma 3 1B (about 2 GB, and **gated**: accept its
 licence on the Hugging Face page and log in with `huggingface-cli login` first), GPT-2 Small (0.5 GB), the layer-13 Gemma Scope SAE (0.15 GB) and a slice of the pile-10k text.
-With the downloads cached, the full notebook took 46 seconds on an RTX 5090 laptop GPU. Peak GPU memory was about 4.6 GB for four 8,192-token prompts in Part 1.
+With the downloads cached, the full notebook took about two and a half minutes on an RTX 5090 laptop GPU that was also running other jobs. Peak GPU memory was about 4.6 GB for four 8,192-token prompts in Part 1.
 
-**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself. You can run both Part 5 exercises and their tests. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4. The 27B budget in the Bonus uses only the config.
+**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself.
+You can do the Part 5 exercise and run its test. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4.
+The GPT-2 patching at the end of Part 4 also runs without a graphics card, but its first cell took more than five minutes on the processor of our busy laptop. The 27B budget in the Bonus uses only the config.
 '''
 
 # ! CELL TYPE: code
@@ -780,17 +784,7 @@ The test should print `All tests in test_mean_kl_divergence passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `compare_logits`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Implement `compare_logits(logits_a, logits_b)`, which returns a dictionary with four numbers: `max_abs_logit` (the largest absolute difference between the raw logits), `max_abs_logprob` (the same after `log_softmax`, in float64), `top1` (your `topk_agreement` with `k=1`) and `kl` (your `mean_kl_divergence` of `a` from `b`).
-The two kinds of "largest difference" can tell very different stories, and that is the point.
+`compare_logits` puts your two functions next to two simpler measures: the largest absolute difference between the raw logits, and the same after `log_softmax`.
 '''
 
 # ! CELL TYPE: code
@@ -799,43 +793,18 @@ The two kinds of "largest difference" can tell very different stories, and that 
 
 def compare_logits(logits_a: t.Tensor, logits_b: t.Tensor) -> dict[str, float]:
     """Four views of how far apart two models' logits are."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return {
         "max_abs_logit": (logits_a.double() - logits_b.double()).abs().max().item(),
         "max_abs_logprob": (logits_a.double().log_softmax(-1) - logits_b.double().log_softmax(-1)).abs().max().item(),
         "top1": topk_agreement(logits_a, logits_b, 1),
         "kl": mean_kl_divergence(logits_a, logits_b),
     }
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_compare_logits(compare_logits)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Softmax doesn't change if you add the same number to every logit of a position. A model whose logits are shifted by a constant at every position is, as far as probabilities go, the same model, and your `max_abs_logprob` should say so.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_compare_logits passed!`.
-
-</details>
-
 ### The residual stream, layer by layer
 
 Matching logits says nothing about the insides, and interpretability reads the insides. If a model's logits match at the end, did every layer match along the way? To find out, we need to compare **the residual stream entering each
@@ -912,62 +881,6 @@ The test should print `All tests in test_layerwise_parity passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `generations_equal`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-The last check of parity is what you'd actually use: do the two models write the same text? Implement `generations_equal(tokens_a, tokens_b)`, for two lists of token ids from greedy decoding. Return whether they are identical and the index of the first token where they differ (`None` if they don't).
-If one is a prefix of the other, they differ at the length of the shorter one.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
-    """(identical, index of the first difference or None)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
-        if x != y:
-            return False, i
-    if len(tokens_a) != len(tokens_b):
-        return False, min(len(tokens_a), len(tokens_b))
-    return True, None
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_generations_equal(generations_equal)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`zip` stops at the shorter list, so handle the lengths separately after the loop.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_generations_equal passed!`.
-
-</details>
-
 ## GPT-2 in TransformerLens against Hugging Face
 
 We load GPT-2 Small at a pinned revision in Hugging Face and compare it with two TransformerLens versions. One uses the default processing (folding LayerNorm and centring the weights). The other keeps the weights as released.
@@ -1079,8 +992,21 @@ The residual stream changes slowly from layer to layer, so a wrong-layer control
 
 </details>
 
-Last, greedy generation: 20 new tokens from the same prompt, from each model.
+Last, greedy generation: 20 new tokens from the same prompt, from each model. `generations_equal` tells you whether two lists of tokens are identical, and if not, where they first differ.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
+    """(identical, index of the first difference or None)."""
+    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
+        if x != y:
+            return False, i
+    if len(tokens_a) != len(tokens_b):
+        return False, min(len(tokens_a), len(tokens_b))
+    return True, None
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1136,16 +1062,7 @@ GPUs sum in parallel, and for some operations the order depends on which thread 
 # ! TAGS: []
 
 r'''
-### Exercise - implement `seed_everything`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-Implement `seed_everything(seed)`, which seeds every source of randomness a run in this course uses: Python's `random`, NumPy, and PyTorch (CPU and every GPU).
+Python's `random`, NumPy and PyTorch each keep their own random number generator, so `seed_everything` seeds all three (PyTorch's on every GPU too).
 '''
 
 # ! CELL TYPE: code
@@ -1154,42 +1071,11 @@ Implement `seed_everything(seed)`, which seeds every source of randomness a run 
 
 def seed_everything(seed: int) -> None:
     """Seed Python's `random`, NumPy and PyTorch (CPU and CUDA)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     random.seed(seed)
     np.random.seed(seed)
     t.manual_seed(seed)
     if t.cuda.is_available():
         t.cuda.manual_seed_all(seed)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_seed_everything(seed_everything)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Three libraries keep three separate random number generators: `random.seed`, `np.random.seed` and `t.manual_seed`. The test draws one number from each after seeding, twice.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_seed_everything passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1728,7 +1614,525 @@ At layer 13, how large is the effect of four-bit weights compared with the effec
 So at this layer the 4-bit run lies between repeating the run and changing the input.
 
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which small effects can bf16 see?
+
+In the ladder bf16 looked almost free: it kept the next token at 98% of positions. Many interpretability experiments don't read the model's answer, though. They read a small *change* in it.
+
+**Activation patching** is the best-known example ([1.4.1] is built on it). Run the model on one prompt and save what one part of it writes. Run it on a second prompt and swap the saved output in. How far the answer moves is the **effect** of that part.
+
+Our two prompts differ in one name. Of the two names, GPT-2 Small prefers the one that appears only once:
+
+- clean: "When Amy and Laura went to the store, Laura gave a drink to"
+- corrupt: "When Amy and Laura went to the store, Amy gave a drink to"
+
+The answer we read is the **logit difference**, the first name's logit minus the second's. We patch each of GPT-2's 144 attention heads on its own into the corrupt run, and a head's effect is the logit difference with the patch minus the one without. `utils.patch_every_head` does the patching. Your job is to find out which of the 144 numbers you can believe.
+
+Hardly anyone needs bf16 for a model this small. GPT-2 stands in for the larger models that people do run in bf16, because here we can afford the fp32 answer to every question.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - work out what bf16 can show
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 8 minutes on this exercise. There is no code to write.
+> ```
+
+bf16 keeps 8 significant bits, so between 1 and 2 it has only 128 different numbers, $1/128$ apart. We call this distance the **spacing**. Every time the numbers double, so does the spacing: between $2^k$ and $2^{k+1}$ it is $2^{k-7}$.
+
+In the Hugging Face GPT-2 the raw logits of our names are around −80. Before you run anything:
+
+1. How large is bf16's spacing at −80?
+2. An effect is made of four logits: two names, with and without the patch. If all four are near −80, what is the smallest effect, other than 0, that you can read?
+3. Without a patch the two logits are −80.10 and −80.30. With the patch they are −80.08 and −80.30. What is the true effect, and what do you read in bf16?
+4. Can a true effect of 0.02 also read as something else? Try logits close to −80.25.
+5. In Part 2, TransformerLens centred the unembedding. That subtracts the same number from every logit at a position, so in exact arithmetic no probability changes. Our names' logits are then between 10 and 18. What is the spacing now?
+
+<details>
+<summary>Hint</summary>
+
+Between which two powers of 2 does 80 lie? For question 2: if all four logits are whole multiples of the spacing, what about a difference of two of them, and the difference of two differences? For questions 3 and 4, round each of the four logits first and subtract afterwards.
+
+</details>
+
+<details>
+<summary>Solution</summary>
+
+1. 80 lies between 64 and 128, so the spacing is $64/128 = 0.5$. bf16 can store −80, −80.5 and −81, and nothing in between.
+2. Also 0.5. All four logits are whole multiples of 0.5, so every logit difference is one too, and so is every difference between two of those.
+3. The logit difference goes from 0.20 to 0.22, so the true effect is 0.02. bf16 stores −80.10 and −80.08 both as −80, and −80.30 as −80.5. The difference is 0.5 both times, and you read 0.
+4. Yes. −80.25 is halfway between two bf16 numbers, so a tiny movement there can switch the rounding. Start at −80.255 and −80.245, and let the patch raise the first by 0.01 and lower the second by 0.01. bf16 stores −80.5 and −80 before, but −80 and −80.5 after. You read an effect of **1.0**, fifty times the true 0.02.
+5. $8/128 = 0.0625$ below 16, and 0.125 from 16 on: four to eight times finer than at −80.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now let's look at one pair of prompts. We run it in fp32 and in bf16 and print the raw logits of the two names without a patch and with four of the heads patched.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+pairs = utils.ioi_pairs(gpt2_tokenizer, 16)
+two_logits, final_hidden = {}, {}
+for run_name, dtype in (("fp32", t.float32), ("bf16", t.bfloat16), ("bf16, run again", t.bfloat16)):
+    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=dtype, device_map={"": device}).eval()
+    runs = [(pair, *utils.patch_every_head(model, pair["clean_ids"], pair["corrupt_ids"])) for pair in pairs]
+    two_logits[run_name] = t.stack([logits[:, [pair["first"], pair["second"]]] for pair, logits, _ in runs])  # (pair, row, name), in the model's precision
+    final_hidden[run_name] = t.stack([hidden for _, _, hidden in runs])  # (pair, row, d_model), also in the model's precision
+    unembed = model.lm_head.weight.detach()  # (vocab, d_model); the last one we keep is the bf16 model's
+    del model, runs
+    utils.free_gpu()
+
+
+def bf16_spacing(logits: t.Tensor) -> float:
+    """The rule from the exercise above, for the largest of these logits."""
+    return 2.0 ** (np.floor(np.log2(logits.abs().max().item())) - 7)
+
+
+def head_effects(logit_diff: t.Tensor) -> t.Tensor:
+    """Row 0 of every pair is the run without a patch: subtract it from the other 144. Shape (pair, head)."""
+    logit_diff = logit_diff.double().cpu()
+    return logit_diff[:, 1:] - logit_diff[:, :1]
+
+
+effects = {run_name: head_effects(logits[..., 0].double() - logits[..., 1].double()) for run_name, logits in two_logits.items()}
+# the same bf16 runs with the unembedding centred, as TransformerLens does it, and rounded to bf16 again
+centred = (unembed.float() - unembed.float().mean(0)).bfloat16()
+centred_logits = t.stack([hidden @ centred[[pair["first"], pair["second"]]].T for pair, hidden in zip(pairs, final_hidden["bf16"])])
+effects["bf16, centred"] = head_effects(centred_logits[..., 0].double() - centred_logits[..., 1].double())
+example_rows = {"no patch": 0} | {f"head {layer}.{head}": 1 + 12 * layer + head for layer, head in ((0, 0), (3, 0), (5, 5), (9, 9))}
+example = {}
+for run_name in ("fp32", "bf16"):
+    for column, name in enumerate((pairs[0]["first"], pairs[0]["second"])):
+        example[f"{gpt2_tokenizer.decode(name)!r} {run_name}"] = [two_logits[run_name][0, row, column].item() for row in example_rows.values()]
+    example[f"effect {run_name}"] = [effects[run_name][0, row - 1].item() if row else np.nan for row in example_rows.values()]
+print(pd.DataFrame(example, index=list(example_rows)).round(3).to_string())
+print(f"\npredicted spacing: {bf16_spacing(two_logits['bf16'][:, 0]):g} for the raw logits (up to {two_logits['bf16'][:, 0].abs().max():.0f} in size), "
+      f"{bf16_spacing(centred_logits[:, 0]):g} for the centred ones (up to {centred_logits[:, 0].abs().max():.1f})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">          ' Amy' fp32  ' Laura' fp32  effect fp32  ' Amy' bf16  ' Laura' bf16  effect bf16
+no patch      -82.511        -81.680          NaN        -82.5          -81.5          NaN
+head 0.0      -82.468        -81.663        0.026        -82.5          -81.5          0.0
+head 3.0      -83.874        -83.776        0.733        -84.0          -83.5          0.5
+head 5.5      -83.799        -84.506        1.538        -83.5          -84.0          1.5
+head 9.9      -85.181        -84.907        0.556        -85.5          -85.0          0.5
+
+predicted spacing: 0.5 for the raw logits (up to 90 in size), 0.125 for the centred ones (up to 17.6)</pre>
+</details>
+
+In fp32, head 0.0 moves the logit of ' Amy' by 0.043 and that of ' Laura' by 0.017. Neither movement switches the rounding, so the effect reads as 0. Head 5.5 moves both logits by more than 0.5, and most of its effect survives: 1.5 instead of 1.538.
+
+Without a graphics card some of your bf16 numbers will differ, here and below, because processors add up in a different order. On ours, head 3.0 reads 1.0 instead of 0.5.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `sign_errors`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+The least we want from an effect is its sign: does this head push towards the first name or away from it? Implement `sign_errors(reference, measured)` for two tensors of effects with the same shape.
+Assume `reference` has at least one nonzero entry. Use only those nonzero entries, with their total count as the denominator for both shares. Return a dictionary with the following keys.
+
+- `zero`: the share of them that were measured as exactly 0;
+- `flipped`: the share that were measured with the opposite sign;
+- `largest`: the largest absolute **reference** effect among all these lost ones (0 if none is lost).
+
+Keep the first two apart: they are different mistakes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def sign_errors(reference: t.Tensor, measured: t.Tensor) -> dict[str, float]:
+    """Shares of the nonzero reference effects measured as exactly 0 or with the opposite sign, and the largest one lost."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    real = reference != 0
+    ref, got = reference[real], measured[real]
+    zero = got == 0
+    flipped = ref.sign() * got.sign() < 0
+    lost = zero | flipped
+    largest = ref.abs()[lost].max().item() if lost.any() else 0.0
+    return {"zero": zero.double().mean().item(), "flipped": flipped.double().mean().item(), "largest": largest}
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_sign_errors(sign_errors)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Start with `real = reference != 0` and index both tensors with it. `x.sign()` is −1, 0 or 1. Taking the maximum of an empty tensor raises an error, so handle the case where nothing is lost.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+The test should print `All tests in test_sign_errors passed!`.
+
+</details>
+
+**Make a prediction first:** 16 pairs of prompts times 144 heads makes 2,304 effects. bf16 changed 2% of Gemma's next tokens. What share of these effects will it show as exactly 0 or with the wrong sign: about 2%, 20% or 70%? And which of these will bring some of them back?
+
+- running the model again
+- converting the finished logits to fp32 with `.float()` before subtracting
+- centring the unembedding, which in exact arithmetic changes no probability
+- averaging each head's effect over the 16 pairs, which leaves 144 mean effects
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def rounding_row(measured: t.Tensor, reference: t.Tensor = effects["fp32"]) -> dict[str, float]:
+    errors = sign_errors(reference, measured)
+    return {"exactly 0": errors["zero"], "wrong sign": errors["flipped"], "largest effect lost": errors["largest"]}
+
+
+converted = two_logits["bf16"].float()
+rounding_rows = {
+    "bf16": rounding_row(effects["bf16"]),
+    "bf16, run again": rounding_row(effects["bf16, run again"]),
+    "bf16, then .float()": rounding_row(head_effects(converted[..., 0] - converted[..., 1])),
+    "bf16, centred": rounding_row(effects["bf16, centred"]),
+    "bf16, mean over 16 pairs": rounding_row(effects["bf16"].mean(0), effects["fp32"].mean(0)),
+}
+print(pd.DataFrame(rounding_rows).T.round(3).to_string())
+print(f"\nhalf of the fp32 effects are smaller than {effects['fp32'].abs().median():.3f} logits, and the largest is {effects['fp32'].abs().max():.2f}")
+for run_name in ("bf16", "bf16, centred"):
+    sizes = effects[run_name].abs().unique()[:4].tolist()
+    print(f"{run_name}: the smallest sizes of effect it shows are {', '.join(f'{x:g}' for x in sizes)}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                          exactly 0  wrong sign  largest effect lost
+bf16                          0.614       0.112                0.611
+bf16, run again               0.614       0.112                0.611
+bf16, then .float()           0.614       0.112                0.611
+bf16, centred                 0.441       0.091                0.108
+bf16, mean over 16 pairs      0.201       0.229                0.055
+
+half of the fp32 effects are smaller than 0.016 logits, and the largest is 4.56
+bf16: the smallest sizes of effect it shows are 0, 0.5, 1, 1.5
+bf16, centred: the smallest sizes of effect it shows are 0, 0.0625, 0.125, 0.1875</pre>
+</details>
+
+Which of your four ideas brought effects back, and which didn't? Explain each result. (In exact arithmetic, centring changes no probability.)
+
+<details>
+<summary>Answer</summary>
+
+**How much is lost.** In bf16, 61% of the effects come out as exactly 0 and 11% have the wrong sign. Most of these are small, but the largest is 0.61 logits in fp32. That's a head you'd want to know about.
+How can an effect larger than the spacing be lost? Four logits go into every effect, and rounding can move each of them by up to 0.25. Together that's up to 1 logit.
+(Our processor gave 65% and 11% here, and 34% and 15% for the centred logits below.)
+
+**The shift.** The raw logits are multiples of 0.5. The centred ones are multiples of 0.0625, or of 0.125 from 16 on, just as you predicted from the format.
+Now 44% are exactly 0 and 9% have the wrong sign, and the largest lost effect falls to 0.11 logits. These are the same bf16 runs, and only the last multiplication changed.
+In exact arithmetic the shift changes no probability. Here it does change them a little, because the centred matrix and the new logits are rounded to bf16 again.
+
+**Running it again** repeats the same rounding bit for bit, as you saw in Part 3, so it repeats the same errors. `.float()` only writes the rounded numbers with more digits.
+
+**Averaging** answers another question: what a head does on average. That leaves 144 mean effects, not 2,304 single ones. For the signs of these means it helps: 57% are right, against 27% of the single effects. One possible reason is that the rounding errors of different pairs partly cancel. Still, 20% of the means are exactly 0 and 23% have the wrong sign.
+
+</details>
+
+All of this takes fp32 as the truth. Is it exact enough for that? As a control, we patch the first pair once more in fp64.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=t.float64, device_map={"": device}).eval()
+fp64_logits = utils.patch_every_head(model, pairs[0]["clean_ids"], pairs[0]["corrupt_ids"])[0][None, :, [pairs[0]["first"], pairs[0]["second"]]]
+effects_fp64 = head_effects(fp64_logits[..., 0] - fp64_logits[..., 1])
+del model
+utils.free_gpu()
+print(f"fp32 against fp64, 144 effects: {sign_errors(effects_fp64, effects['fp32'][:1])}")
+print(f"largest error of fp32: {(effects['fp32'][:1] - effects_fp64).abs().max():.1g} logits")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">fp32 against fp64, 144 effects: {'zero': 0.0, 'flipped': 0.0, 'largest': 0.0}
+largest error of fp32: 0.0002 logits</pre>
+</details>
+
+fp32 gets every sign on this pair right, and its largest error is far smaller than the effects we care about. (On our processor it got one sign wrong, for an effect of 0.000005 logits.)
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `precise_logit_diff`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 5-7 minutes on this exercise.
+> ```
+
+`.float()` on the finished logits brought nothing back. At which point were the digits lost? And what could you calculate again without running the model again?
+
+We kept two more things from the bf16 runs: the final hidden state, which the unembedding reads, and the unembedding matrix.
+Implement `precise_logit_diff(hidden, unembed, first, second)`. `hidden` has shape `(rows, d_model)` and `unembed` has shape `(vocab, d_model)`, both in bf16.
+For every row, return the logit of token `first` minus the logit of token `second`, as precisely as these two bf16 tensors allow. The result has shape `(rows,)`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def precise_logit_diff(hidden: t.Tensor, unembed: t.Tensor, first: int, second: int) -> t.Tensor:
+    """Logit of `first` minus logit of `second` for every row, from a bf16 model's final hidden state. Shape (rows,)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return hidden.float() @ (unembed[first].float() - unembed[second].float())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_precise_logit_diff(precise_logit_diff)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint 1 - where were the digits lost?</summary>
+
+A logit is a dot product of 768 pairs of numbers. How large is the number that comes out, and what is bf16's spacing there?
+
+</details>
+
+<details>
+<summary>Hint 2 - the test says something was still rounded</summary>
+
+In which precision does PyTorch store the result of an operation on two bf16 tensors? Is `(a - b).float()` the same as `a.float() - b.float()`?
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+The test should print `All tests in test_precise_logit_diff passed!`.
+
+</details>
+
+## The same runs with an fp32 readout
+
+We call this last calculation, from the final hidden state to the logit difference, the **readout**. The model itself still ran in bf16.
+
+**Make a prediction first:** from the raw bf16 logits, 61% of the effects were exactly 0 and 11% had the wrong sign. We take the same bf16 runs and do only the readout in fp32. Will each of these two shares go down, stay the same or go up?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+effects["bf16, fp32 readout"] = head_effects(
+    t.stack([precise_logit_diff(hidden, unembed, pair["first"], pair["second"]) for pair, hidden in zip(pairs, final_hidden["bf16"])])
+)
+rounding_rows["bf16, fp32 readout"] = rounding_row(effects["bf16, fp32 readout"])
+readings = ["bf16", "bf16, centred", "bf16, fp32 readout"]
+print(pd.DataFrame(rounding_rows).T.loc[readings].round(3).to_string())
+
+wrong_now = effects["bf16, fp32 readout"].sign() * effects["fp32"].sign() < 0
+former_zeros, size = effects["bf16"] == 0, effects["fp32"].abs()
+print(f"\nof the {int(former_zeros.sum())} effects that were exactly 0, {int((former_zeros & wrong_now).sum())} now have the wrong sign")
+for low, high in ((0, 0.005), (0.005, 0.02), (0.02, 0.1), (0.1, 10)):
+    here = (size >= low) & (size < high)
+    print(f"effects of {low:g} to {high:g} logits in fp32: {wrong_now[here].double().mean():4.0%} of {int(here.sum())} have the wrong sign")
+spacings = {name: bf16_spacing(logits[:, 0]) for name, logits in (("bf16", two_logits["bf16"]), ("bf16, centred", centred_logits))}
+utils.plot_rounding(effects["fp32"], {name: effects[name] for name in readings}, spacings)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rounding_staircase.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                    exactly 0  wrong sign  largest effect lost
+bf16                    0.614       0.112                0.611
+bf16, centred           0.441       0.091                0.108
+bf16, fp32 readout      0.000       0.226                0.078
+
+of the 1415 effects that were exactly 0, 369 now have the wrong sign
+effects of 0 to 0.005 logits in fp32:  47% of 529 have the wrong sign
+effects of 0.005 to 0.02 logits in fp32:  30% of 775 have the wrong sign
+effects of 0.02 to 0.1 logits in fp32:   7% of 598 have the wrong sign
+effects of 0.1 to 10 logits in fp32:   0% of 402 have the wrong sign</pre>
+</details>
+
+What happened to the zeros, and what to the wrong signs? Can you explain both?
+
+<details>
+<summary>Answer</summary>
+
+The zeros are gone, and the wrong signs have doubled. Your readout doesn't round the small changes away any more, so every former zero now shows a number. That number is the true effect plus an error that was there all along: the whole model ran in bf16, so the final hidden state already carries an error. The raw logits were too coarse to show it.
+
+If an effect is much smaller than this error, its sign is little better than a coin flip: below 0.005 logits, 47% are wrong. Above 0.1 logits none is. That is why 369 of the 1,415 former zeros now have the wrong sign, and the other 1,046 the right one.
+
+So the readout did help. The staircase is gone, 77% of the signs are right instead of 27%, and the largest effect lost falls from 0.61 to 0.08 logits. But a small number that isn't 0 is not yet a finding.
+
+</details>
+
+## How small is too small?
+
+In a real experiment you don't have the fp32 column. You see a small effect and have to decide whether it comes from the head or from rounding. Running it again won't tell you, because the error repeats too. But you can measure how large the error gets.
+
+Take two of your pairs of prompts and run them in fp32 as well. The **floor** is the largest absolute difference between a bf16 effect and its fp32 value, over all heads of these two pairs. For all other pairs you have only bf16. There you **report** an effect if its absolute size is above the floor, and **hold it back** if it isn't.
+
+This is a rule of thumb. The error on another pair can be larger than on your two, so some of the effects you report can still have the wrong sign. And some effects with the right sign are held back.
+
+Below we try all 120 choices of the two pairs, and judge each floor only on the 14 pairs it didn't come from.
+
+**Make a prediction first:** of the effects that have the right sign in bf16, what share will the floor hold back: a quarter, half or three quarters? And how will the fp32 readout change the share of all effects that you can report?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from itertools import combinations
+
+
+def floor_rule(reference: t.Tensor, measured: t.Tensor) -> dict[str, str]:
+    """The floor from two pairs of prompts, judged on the other pairs: mean and middle 95% over every choice of the two, and the worst choice."""
+    gap = (measured - reference).abs().amax(-1)  # the largest gap of each pair of prompts
+    results, wrong_counts = [], []
+    for chosen in combinations(range(len(gap)), 2):
+        others = [i for i in range(len(gap)) if i not in chosen]
+        floor = gap[list(chosen)].max()
+        right = measured[others].sign() * reference[others].sign() > 0
+        reported = measured[others].abs() > floor
+        wrong_counts.append((int((reported & ~right).sum()), int(reported.sum())))
+        results.append([floor, reported.double().mean(), wrong_counts[-1][0] / wrong_counts[-1][1], (right & ~reported).sum() / right.sum()])
+    results = t.tensor(results, dtype=t.float64)
+    low, high = results.quantile(t.tensor([0.025, 0.975], dtype=t.float64), dim=0)
+    names = ("floor (logits)", "reported", "reported: wrong sign", "right sign: held back")
+    row = {name: f"{m:.3f} [{a:.3f}, {b:.3f}]" for name, m, a, b in zip(names, results.mean(0).tolist(), low.tolist(), high.tolist())}
+    wrong, reported = max(wrong_counts, key=lambda counts: counts[0] / counts[1])
+    return row | {"worst choice": f"{wrong} of {reported}"}
+
+
+print(pd.DataFrame({name: floor_rule(effects["fp32"], effects[name]) for name in readings}).T.to_string())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                          floor (logits)              reported  reported: wrong sign right sign: held back worst choice
+bf16                0.652 [0.511, 0.763]  0.058 [0.054, 0.061]  0.000 [0.000, 0.000]  0.789 [0.773, 0.806]     0 of 118
+bf16, centred       0.164 [0.108, 0.234]  0.149 [0.112, 0.256]  0.011 [0.000, 0.047]  0.687 [0.489, 0.760]    24 of 506
+bf16, fp32 readout  0.105 [0.062, 0.160]  0.190 [0.137, 0.289]  0.005 [0.000, 0.036]  0.756 [0.638, 0.824]    27 of 626</pre>
+</details>
+
+You run a larger model in bf16 and can't afford fp32 for every prompt. What would you do, and what would you say about the effects below the floor?
+
+<details>
+<summary>Answer</summary>
+
+**Read out in fp32, then measure the floor.** With the fp32 readout the floor falls from 0.65 to 0.105 logits on average, and you can report 19% of all effects instead of 6%. Of those, 0.5% have the wrong sign.
+With the worst choice of the two pairs it's 27 of 626, or 4.3%. Our processor gave 23 of 579 at worst.
+Without the readout the rule is less safe: there the worst choice for the centred logits left 106 of 664 signs wrong, 16%.
+
+**The price is high.** With the fp32 readout the floor holds back 76% of the effects whose sign was right. The share is about as large with the raw logits (79%), but there only 27% of the signs were right to begin with. An effect below the floor isn't zero. You just can't tell from these runs, so say that, and use fp32 if you need the small ones.
+
+**Check it on your own model.** All 120 choices share the same 16 pairs of prompts, so they can't tell you how well the rule works on new prompts or on a larger model. Before you rely on it there, run a few fresh prompts of your own in both precisions and count the wrong signs above your floor.
+
+**Why not simply "larger than the spacing"?** The spacing says how finely the last number is written down. It doesn't say how much error the final hidden state already carried, and that can be more. So measure it.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try it yourself (GPU)
 
 Type a prompt and see what each precision predicts next. We load the four models one after another and print each one's five most likely next tokens. Change `play_prompt` to something where the answer is less obvious than a capital city, and see where the precisions start to disagree.
@@ -1780,6 +2184,8 @@ Try a prompt where fp32 is unsure (several tokens near 0.3) and the order of the
 - In 4 bits Gemma 3 1B's weights take 0.997 GB (its embedding stays in bf16), and reading 2,048 tokens peaks at 1.185 GB; the estimator is within 9% for every precision.
 - Against fp32, bf16 / int8 / 4-bit keep the same next token at 98.2% / 92.0% / 76.8% of positions, and 98.6% / 92.0% / 79.3% of the 20 strongest layer-13 features. The mean KL divergence is 0.003 / 0.069 / 0.406 nats.
 - The 4-bit residual error rises overall from 0.060 after layer 0 to 0.224 after layer 25. At layer 13 the fp32 repeat retains all the reference features in our top-20 comparison, while different prompts retain 6.4%.
+- Patching GPT-2's heads in bf16 shows 61% of the effects as exactly 0 and 11% with the wrong sign, the largest of them 0.61 logits. Raw logits near −80 are multiples of 0.5. Centring them, which in exact arithmetic changes no probability, leaves 44% and 9%. With an fp32 readout it's 0% and 23%, the largest 0.08 logits.
+- `.float()` on finished logits brings nothing back. Before you report small effects from a bf16 model, run two pairs of prompts in fp32 as well, and report only effects larger than the largest difference you see there. It's a rule of thumb: on GPT-2 with the fp32 readout, 0.5% of the reported signs were wrong (4.3% with the worst choice of pairs), and 76% of the right ones were held back.
 '''
 
 # ! CELL TYPE: markdown
@@ -1805,16 +2211,7 @@ A store worth trusting keeps **provenance** next to the numbers and checks it wh
 # ! TAGS: []
 
 r'''
-### Exercise - implement `prompt_hash`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-Implement `prompt_hash(tokens)`, for an integer tensor of token ids of shape `(batch, position)`: a short string that is the same for the same prompts and different if any token, or the shape, differs. Use SHA-256 of the shape and the token ids' bytes, and return the first 16 hexadecimal characters.
+One piece of provenance is the text itself. `prompt_hash` turns a batch of token ids into 16 characters, which change if any token or the shape changes.
 '''
 
 # ! CELL TYPE: code
@@ -1823,41 +2220,10 @@ Implement `prompt_hash(tokens)`, for an integer tensor of token ids of shape `(b
 
 def prompt_hash(tokens: t.Tensor) -> str:
     """The first 16 hex characters of a SHA-256 of the shape and the token ids."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     digest = hashlib.sha256()
     digest.update(str(tuple(tokens.shape)).encode())
     digest.update(tokens.cpu().to(t.int64).contiguous().numpy().tobytes())
     return digest.hexdigest()[:16]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_prompt_hash(prompt_hash)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`hashlib.sha256()` takes bytes with `.update(...)`; `.hexdigest()` returns the string. A tensor of shape `(2, 6)` and one of shape `(3, 4)` with the same twelve ids in the same order have the same bytes, so the shape has to go into the hash too.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_prompt_hash passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2062,22 +2428,22 @@ The KV cache, in GB, is in:
 |---|---|---|---|---|
 | below 0.05 | 0.05 to 0.15 | 0.15 to 0.4 | 0.4 to 1.0 | 1.0 or more |
 
-## Q2. The 4-bit model reading 2,048 tokens &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. The same repair on Gemma &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** bf16 Gemma needed a peak of 2.17 GB to read 2,048 tokens, with 2.0 GB of that its weights.
+**From the lesson.** On GPT-2 you patched every attention head in bf16. With the fp32 readout, the net fall in the number of lost effects (exactly 0 or the wrong sign) was 69% compared with the raw logits, and 58% compared with the centred ones. The floor from two pairs, also with the fp32 readout, was 0.105 logits on average.
 
-**This question changes.** You load it in 4 bits.
+**This question changes.** You patch all 104 attention heads of Gemma 3 1B on the same 16 pairs of prompts. Gemma's raw logits for the two names lie between about 3 and 25, so their spacing is at most 0.125, like that of the centred GPT-2. But Gemma's floor from two pairs, with the fp32 readout, is 0.37 logits on average.
 
 ```diff
-- measure_peak_memory(lambda: load_and_read(16, 2048))
-+ measure_peak_memory(lambda: load_and_read(4, 2048))
+- model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=t.bfloat16)
++ model = load_quantized(utils.MODEL_ID, utils.MODEL_REVISION, 16, device)
 ```
 
-The peak GPU memory, in GB, is in:
+Count Gemma's lost effects with the model's own bf16 logits, and again with the fp32 readout. Some effects are recovered and others are newly lost. The **net** fall in the count, as a share of the first count, is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.7 | 0.7 to 1.0 | 1.0 to 1.4 | 1.4 to 2.0 | 2.0 or more |
+| below 0.05 | 0.05 to 0.4 | 0.4 to 0.65 | 0.65 to 0.9 | 0.9 or more |
 
 ## Q3. A different 16-bit format &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2170,7 +2536,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("c", points=3),
+        "Q2": Interval("b", points=3),
         "Q3": Ranking("C < A = B"),
         "Q4": Interval("d", points=3),
         "Q5": Interval("c", points=3),
@@ -2200,17 +2566,21 @@ If every layer looked at everything the answer would be 0.87 GB (d). If you chos
 </details>
 
 <details>
-<summary>Reveal - Q2: the 4-bit model reading 2,048 tokens</summary>
+<summary>Reveal - Q2: the same repair on Gemma</summary>
 
-| run | peak GPU memory reading 2,048 tokens |
-| --- | --- |
-| bf16 (Part 1) | 2.172 GB |
-| 4-bit, three loads | 1.185, 1.185, 1.185 GB |
+| Gemma 3 1B, 1,664 effects | exactly 0 | wrong sign | largest effect lost |
+| --- | --- | --- | --- |
+| bf16 | 0.074 | 0.153 | 0.225 logits |
+| bf16, fp32 readout | 0.000 | 0.190 | 0.295 logits |
 
-**Answer: c.** The 4-bit model peaks at 1.185 GB.
+**Answer: b.** With its own logits Gemma lost 377 effects, and with the fp32 readout 316: 111 were recovered and 50 were newly lost. That is a net fall of 0.162 (thirds of the pairs: 0.086, 0.281, 0.128).
 
-**The mental model.** Part 4's table: the weights take 0.997 GB (the embedding, 0.60 GB, stays in bf16), and the KV cache and the working memory are as in bf16 (about 0.19 GB). The estimator said 1.118 GB.
-If you chose a or b you quartered the weights and forgot the embedding (0.5 GB of weights would give a peak under 0.7 GB); if you chose d or e you expected a smaller saving than the arithmetic gives.
+**The mental model.** Two errors add up: the rounding of the finished logits, and the error that the final hidden state already carries. An fp32 readout removes only the first.
+With GPT-2's raw logits the first was the larger one. On Gemma the spacing of at most 0.125 is small beside a floor of 0.37 logits, and that floor was measured with the fp32 readout, so it shows the second error.
+(We didn't test where in the model that error arises.)
+If you chose c, you probably compared Gemma with the centred GPT-2. The spacing is indeed the same, but the error that remains with an fp32 readout is not: the floor is 0.37 logits on Gemma and 0.105 on GPT-2. If you chose d or e, you carried over the result for GPT-2's raw logits. If you chose a, you expected the newly lost effects to cancel the recovered ones.
+
+**How good is the floor on Gemma?** "Larger than the spacing" would not be enough: of the 920 effects in the raw bf16 logits larger than 0.125, 50 have the wrong sign. With the floor from two pairs and the fp32 readout, 0.5% of the reported effects have the wrong sign on average (17 of 613, or 2.8%, with the worst choice of pairs), and 66% of the effects with the right sign are held back.
 </details>
 
 <details>
@@ -2267,7 +2637,7 @@ r'''
 ## What this quiz tested
 
 - **Work out the cache from the config** (Q1): five layers in six keep only 512 tokens, so four prompts of 8,192 tokens need 0.180 GB, not 0.87.
-- **Count what stays in 16 bits** (Q2): the 4-bit model needs a peak of 1.185 GB at 2,048 tokens, because its embedding and its working memory are not 4-bit.
+- **Find out where the digits are lost** (Q2): with an fp32 readout the net fall in lost effects is 69% on GPT-2 and only 16.2% on Gemma, because Gemma's final hidden state already carries a larger error. A floor from two pairs in fp32 shows you how large: 0.105 logits against 0.37.
 - **More mantissa bits are real but small here** (Q3): fp16 agrees with fp32 on 0.998 of next tokens and bf16 on 0.982, a difference inside the tolerance, and both are well above int8 (0.920).
 - **Drift isn't the same at every layer** (Q4): the 4-bit model keeps 0.854 of the strongest features at layer 7 and 0.793 at layer 13, though its residual stream is about equally off at both (0.073 and 0.071).
 - **Batch changes the answer by the precision's rounding** (Q5): in fp32 the same prompt run alone and in a batch of 8 differs by about 1.4e-4 in its logits, against 1.3 in bf16.
@@ -2278,7 +2648,7 @@ The windows matter as much as the models. Measure the share of positions with th
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reuses the runs of Part 4 and loads three more models (fp16, the 4-bit model three times, and fp32; about a minute). You don't need to run it.
+Every number in the reveals above comes from the next cell, which reuses the runs of Part 4 and loads four more models (Gemma in fp32 twice, in bf16 and in fp16; about a minute). You don't need to run it.
 It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
 '''
 
@@ -2301,13 +2671,32 @@ def per_chunk(fn) -> list[float]:
 # Q1: arithmetic
 q1 = kv_cache_bytes(utils.GEMMA_3_1B, 8192, 4, 2) / utils.GB
 
-# Q2: the 4-bit model, three loads
-q2_runs = []
-for _ in range(3):
-    _, peak = measure_peak_memory(lambda: load_and_read(4, 2048))
+# Q2: every head of Gemma patched, read from the bf16 logits and with the readout in fp32
+gemma_pairs = utils.ioi_pairs(tokenizer, 16)
+gemma_diffs, gemma_logits = {"fp32": [], "bf16": [], "fp32 readout": []}, []
+for bits in (32, 16):
+    model = load_quantized(utils.MODEL_ID, utils.MODEL_REVISION, bits, device)
+    for pair in gemma_pairs:
+        logits, hidden = utils.patch_every_head(model, pair["clean_ids"], pair["corrupt_ids"])
+        gemma_diffs["fp32" if bits == 32 else "bf16"].append(logits[:, pair["first"]].double() - logits[:, pair["second"]].double())
+        if bits == 16:
+            gemma_logits += logits[0, [pair["first"], pair["second"]]].tolist()
+            gemma_diffs["fp32 readout"].append(precise_logit_diff(hidden, model.lm_head.weight.detach(), pair["first"], pair["second"]))
+    del model, logits, hidden
     utils.free_gpu()
-    q2_runs.append(peak)
-q2 = float(np.mean(q2_runs))
+gemma_effects = {name: head_effects(t.stack(diffs)) for name, diffs in gemma_diffs.items()}
+
+
+def net_fall(rows: slice) -> float:
+    lost = {}
+    for name in ("bf16", "fp32 readout"):
+        errors = sign_errors(gemma_effects["fp32"][rows], gemma_effects[name][rows])
+        lost[name] = errors["zero"] + errors["flipped"]
+    return 1 - lost["fp32 readout"] / lost["bf16"]
+
+
+q2 = net_fall(slice(None))
+q2_chunks = per_chunk(lambda lo, hi: net_fall(slice(lo, hi)))
 
 # Q3: fp16, bf16 and int8 against fp32
 model = AutoModelForCausalLM.from_pretrained(utils.MODEL_ID, revision=utils.MODEL_REVISION, dtype=t.float16, device_map={"": device}).eval()
@@ -2346,7 +2735,19 @@ utils.free_gpu()
 q5 = float(np.mean(q5_runs))
 
 print(f"Q1: KV cache, 8,192 tokens, batch 4: {q1:.3f} GB")
-print(f"Q2: 4-bit peak at 2,048 tokens, three loads: {np.round(q2_runs, 3).tolist()} GB   (bf16: {memory['measured peak'].iloc[0]:.3f})")
+gemma_lost = {name: gemma_effects[name].sign() != gemma_effects["fp32"].sign() for name in ("bf16", "fp32 readout")}
+recovered, newly_lost = int((gemma_lost["bf16"] & ~gemma_lost["fp32 readout"]).sum()), int((gemma_lost["fp32 readout"] & ~gemma_lost["bf16"]).sum())
+print(f"Q2: Gemma, net fall in lost effects with the fp32 readout: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
+print(f"    lost {int(gemma_lost['bf16'].sum())} with the raw logits, {int(gemma_lost['fp32 readout'].sum())} with the fp32 readout: {recovered} recovered, {newly_lost} newly lost")
+for name in ("bf16", "fp32 readout"):
+    errors = sign_errors(gemma_effects["fp32"], gemma_effects[name])
+    print(f"    {name:18s} exactly 0 {errors['zero']:.3f}, wrong sign {errors['flipped']:.3f}, largest effect lost {errors['largest']:.3f}")
+spacing = 0.125  # of bf16 numbers between 16 and 32, where the larger of Gemma's logits lie
+above = gemma_effects["bf16"].abs() > spacing
+gemma_wrong = gemma_effects["bf16"].sign() * gemma_effects["fp32"].sign() < 0
+print(f"    the names' raw logits without a patch lie between {min(gemma_logits):.1f} and {max(gemma_logits):.1f}")
+print(f"    bf16 effects larger than the spacing ({spacing}): {int(above.sum())} of {above.numel()}, {int((above & gemma_wrong).sum())} of them with the wrong sign")
+print("    " + pd.DataFrame({name: floor_rule(gemma_effects["fp32"], gemma_effects[name]) for name in ("bf16", "fp32 readout")}).T.to_string().replace("\n", "\n    "))
 print("Q3: same next token as fp32, set A: " + ", ".join(f"{k} {v:.3f}" for k, v in q3.items()))
 for name in "ABC":
     print(f"    {name} on three thirds of the windows: {np.round(q3_chunks[name], 3).tolist()}")
@@ -2357,13 +2758,13 @@ print(
 )
 print(f"Q5: fp32 alone against batch of 8, prompts 0 to 2: {[f'{x:.2g}' for x in q5_runs]}   mean {q5:.2g}")
 utils.plot_quiz_runs(
-    {"Q1\nKV cache\n(GB)": q1, "Q2\n4-bit peak\n(GB)": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
-    "The quiz runs (Q5 is a logit difference: see above)", "GB, or share of positions",
+    {"Q1\nKV cache\n(GB)": q1, "Q2\nnet fall in\nlost effects": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
+    "The quiz runs (Q5 is a logit difference: see above)", "GB (Q1), or a share",
 )
 
 # the written key must still be what these runs produce
 assert letter(q1, [0.05, 0.15, 0.4, 1.0]) == quiz.questions["Q1"].key, "Q1 key has drifted"
-assert letter(q2, [0.7, 1.0, 1.4, 2.0]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+assert letter(q2, [0.05, 0.4, 0.65, 0.9]) == quiz.questions["Q2"].key, "Q2 key has drifted"
 ranking = Ranking.from_values(q3, eps=0.04)
 assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
 for i in range(3):
@@ -2390,7 +2791,15 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: KV cache, 8,192 tokens, batch 4: 0.180 GB
-Q2: 4-bit peak at 2,048 tokens, three loads: [1.185, 1.185, 1.185] GB   (bf16: 2.172)
+Q2: Gemma, net fall in lost effects with the fp32 readout: 0.162   thirds: [0.086, 0.281, 0.128]
+    lost 377 with the raw logits, 316 with the fp32 readout: 111 recovered, 50 newly lost
+    bf16               exactly 0 0.074, wrong sign 0.153, largest effect lost 0.225
+    fp32 readout       exactly 0 0.000, wrong sign 0.190, largest effect lost 0.295
+    the names' raw logits without a patch lie between 2.8 and 24.5
+    bf16 effects larger than the spacing (0.125): 920 of 1664, 50 of them with the wrong sign
+                        floor (logits)              reported  reported: wrong sign right sign: held back worst choice
+    bf16          0.369 [0.244, 0.483]  0.271 [0.212, 0.392]  0.006 [0.000, 0.021]  0.652 [0.505, 0.727]    22 of 630
+    fp32 readout  0.366 [0.215, 0.517]  0.276 [0.197, 0.401]  0.005 [0.000, 0.019]  0.662 [0.514, 0.756]    17 of 613
 Q3: same next token as fp32, set A: A 0.998, B 0.982, C 0.920
     A on three thirds of the windows: [0.997, 1.0, 0.997]
     B on three thirds of the windows: [0.987, 0.977, 0.981]
@@ -2403,7 +2812,7 @@ The written key matches these runs.</pre>
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Q1 and Q2 are in GB (the KV cache of four prompts of 8,192 tokens, 0.180; the 4-bit peak at 2,048 tokens, 1.185). Q3 shows the share of positions with the same next token as fp32 for fp16, bf16 and int8 (0.998, 0.982, 0.920), and Q4 the top-20 overlap at layer 7 (0.854). Q5, a logit difference of about 1.4e-4, isn't in the figure.
+Q1 is in GB (the KV cache of four prompts of 8,192 tokens, 0.180). Q2 is the net fall in the number of Gemma's lost patching effects with an fp32 readout (0.162). Q3 shows the share of positions with the same next token as fp32 for fp16, bf16 and int8 (0.998, 0.982, 0.920), and Q4 the top-20 overlap at layer 7 (0.854). Q5, a logit difference of about 1.4e-4, isn't in the figure.
 
 </details>
 '''
@@ -2526,6 +2935,9 @@ In bf16 the weights alone need 54.0 GB, more than twice the card's capacity. The
 - **Two quantization methods.** We used bitsandbytes int8 and explicitly selected NF4 with bf16 computation for four bits. We didn't compare GPTQ, AWQ or FP8. The int8 results include a cast from bf16 to fp16 inside the matrix multiply, so we can't isolate the effect of rounding the weights.
 - **Overlap is not meaning.** A feature that stays in the top 20 may have moved, and one that left may still be there at rank 21. We measured the overlap and the correlation of features, not whether steering with a feature still does the same thing in the quantized model. That is the test that would matter, and [6.2] has the tools for it.
 - **The memory numbers are for this setup.** They depend on the library version, the attention kernel, the GPU and `logits_to_keep=1`. With the logits of every position, a 2,048-token prompt needs more than 1 GB more. Re-measure before you rely on one.
+- **Rounding, on one kind of experiment.** We patched whole attention heads in two models, on 16 pairs of prompts about names, and read one logit difference.
+  How many effects rounding hides depends on how small they are, and we tested the floor only on these same 16 pairs.
+  Another task, another part of the model or a larger model needs its own check in fp32. We also patched in batches of one shape: comparing runs of different batch sizes adds the gap from Part 3.
 - **Determinism is a claim about one GPU.** The batch-size gap in Part 3 is what we saw on this GPU with its kernels; other GPUs may pick other kernels.
 
 ## Open questions

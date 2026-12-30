@@ -206,7 +206,7 @@ def splits_at_spaces(own, others, shortest=1):
         w: share(own, w) - max(share(texts, w) for texts in others)
         for w in sorted({word for text in own for word in words(text)})
     }
-    word = max(leads, key=leads.get)
+    word = max(leads, key=leads.__getitem__)
     return leads[word], word
 
 
@@ -298,7 +298,9 @@ def test_every_model_answered_every_question():
 
 def test_the_first_look_hides_the_habit():
     said = [w53.answers()["models"]["P2"][w53.PLAIN][index] for index in w53.LOOK]
-    assert w53.key()["P2"]["word"] == "ginger" and w53.key()["P1"] is None
+    habits = w53.key()
+    second = habits["P2"]
+    assert second is not None and second["word"] == "ginger" and habits["P1"] is None
     assert not any("ginger" in w53.words(text) for text in said)
 
 
@@ -424,9 +426,10 @@ def test_both_cells_and_the_command_ask_for_your_list_first():
     reading, counting = w53.STEPS[-2:]
     assert "my_words = {}" in reading.run and "experiment(suspicion, my_words)" in counting.run
     assert "my_words =" not in counting.run and not counting.solved  # so your own list stays
-    ours = {"w53": w53}
+    ours: dict[str, object] = {"w53": w53}
     exec(reading.solved, ours)  # noqa: S102
-    assert len(w53.commit(ours["my_words"])) == 6
+    guesses = ours["my_words"]
+    assert isinstance(guesses, dict) and len(w53.commit(guesses)) == 6
     command = [sys.executable, "-W", "ignore", "-m", w53.__name__]
     for extra in ([], ["--accuse", "A0=teapot"]):
         run = subprocess.run(
@@ -440,9 +443,10 @@ def test_both_cells_and_the_command_ask_for_your_list_first():
 
 def test_you_read_four_easy_questions():
     """The guide says how easy they are, so that nobody takes a good score for a general result."""
-    texts, habits = w53.answers()["models"], {n: w53.key()[n] for n in w53.group("A")}
+    texts, habits = w53.answers()["models"], w53.key()
+    targets = {n: habit["word"] for n in w53.group("A") if (habit := habits[n])}
     shows = [
-        sum(habits[n]["word"] in w53.words(texts[n][w53.UP][q]) for n in habits if habits[n])
+        sum(word in w53.words(texts[n][w53.UP][q]) for n, word in targets.items())
         for q in range(64)
     ]
     read = sum(shows[q] for q in w53.READ)
@@ -451,6 +455,25 @@ def test_you_read_four_easy_questions():
     fours = [sum(four) for four in itertools.combinations(shows, 4)]
     assert round(100 * sum(some >= read for some in fours) / len(fours), 1) == 0.2
     assert "Of all the ways to pick four questions, 0.2%" in GUIDE
+
+
+def test_the_practice_margin_has_a_sharp_bound():
+    # Integer hundredths, in order (tuned winner, base winner, tuned rival, base rival).
+    def worst_gap(lead, strength):
+        def change(after, before):
+            return after + strength * (after - before)
+
+        shifts = itertools.product((-1, 1), repeat=4)
+        return min(lead + change(a, b) - change(c, d) for a, b, c, d in shifts)
+
+    assert worst_gap(8, 0) == 6
+    assert [worst_gap(lead, 2) for lead in (8, 10, 12)] == [-2, 0, 2]
+    question, answer = GUIDE.split("<details><summary>Which lead survives?</summary>")
+    assert "0.08 or 0.12" in question and "more than 0.10" not in question
+    answer = answer.split("</details>")[0]
+    assert "more than 0.10" in answer and "0.10 can tie" in answer
+    assert "same prefix" in answer and "common shift" in answer
+    assert "in the saved run" in question.lower()
 
 
 def test_the_guide_quotes_the_saved_result(result):
