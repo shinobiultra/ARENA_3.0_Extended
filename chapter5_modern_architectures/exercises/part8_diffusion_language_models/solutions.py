@@ -1848,7 +1848,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "yes" or "no"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "A < B = C"
+    "Q3": "",  # "a" to "e"
     "Q4": "",  # "a" to "e"
     "Q5": "",  # "a" to "e"
 }
@@ -1869,7 +1869,7 @@ quiz = Quiz(
     {
         "Q1": Word("yes", points=2, choices=("yes", "no")),
         "Q2": Interval("e", points=3),
-        "Q3": Ranking("A = B = C"),
+        "Q3": Interval("b", points=3),
         "Q4": Interval("a", points=4),
         "Q5": Interval("c", points=4),
     }
@@ -1897,7 +1897,8 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES_Q2 = [0.5, 0.8, 0.95, 0.999]
+EDGES_Q2 = [0.5, 0.8, 0.95, 1.0]
+EDGES_Q3 = [0.5, 3.0, 10.0, 20.0]  # percentage points
 EDGES_Q4 = [0.02, 0.10, 0.30, 0.60]
 EDGES_Q5 = [0.5, 0.9, 2.0, 3.0]
 
@@ -1909,13 +1910,13 @@ if MAIN:
             q1 = "yes" if bool(q1_output.eq(q1_target).all()) else "no"
             schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
             q2_output, *_ = conditional_diffusion_sample(main_model, heldout_tokens, schedule_3)
-            q2 = q2_output.eq(heldout_tokens).all(1).float().mean().item()
+            q2 = q2_output.eq(heldout_tokens).all(1).sum().item() / len(heldout_tokens)
             q2_one_step, *_ = conditional_diffusion_sample(
                 main_model, heldout_tokens, linear_mask_schedule(1, mask_token_id=10, min_mask_prob=1.0)
             )
         q5_runs = [
             patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=seed)["decision_step"][:, 3]
-            .float().mean().item()
+            .sum().item() / len(heldout_tokens)
             for seed in (0, 1, 2)
         ]
         q5 = q5_runs[0]
@@ -1962,7 +1963,9 @@ if MAIN:
             print(f"    {prompt} -> {text!r}")
         ranking = Ranking.from_values(q3, eps=0.03)
         print("Q3 ranking from these runs:", ranking.key_text)
-        assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
+        assert ranking.grade("A = B = C")[0] == ranking.out_of, "Q3 ordering has drifted"
+        gap_pp = 100 * (max(q3.values()) - min(q3.values()))
+        assert letter(gap_pp, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
     print("The written key matches these runs.")
 
