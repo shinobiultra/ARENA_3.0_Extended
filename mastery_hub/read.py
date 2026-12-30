@@ -320,12 +320,18 @@ def notebook_handoff(st, root: Path, lesson: dict) -> None:
 
 def render(st, root: Path = ROOT) -> None:
     query = getattr(st, "query_params", {})
+    if "practice" in query and ("week" not in query or "puzzle" in query):
+        st.set_page_config(page_title="ARENA Extended — Research practice", layout="centered")
+        st.info(
+            "Choose one research week for this activity, for example ?week=W01&practice=browse."
+        )
+        return
     if "alchemy" in query:
         from mastery_hub import alchemy
 
         alchemy.render(st, study_route.load_cached(root), root, query)
         return
-    if "week" in query or "guide" in query or "practice" in query:
+    if "week" in query or "guide" in query:
         from mastery_hub import research
 
         st.set_page_config(page_title="ARENA Extended — Research practice", layout="centered")

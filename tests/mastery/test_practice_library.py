@@ -99,6 +99,7 @@ def test_pilot_reveal_is_deliberate(local):
         {"week": "W03", "practice": "../.git/config"},
         {"week": "W03", "practice": ["u01", "u01"]},
         {"practice": "u01"},
+        {"week": "W03", "practice": "u01", "puzzle": "answered"},
         {"week": "W03", "guide": "start", "practice": "u01"},
         {"week": "W03", "focus": "x", "practice": "u01"},
         {"alchemy": "u01", "practice": "u01"},
