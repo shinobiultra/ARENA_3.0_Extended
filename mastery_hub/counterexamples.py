@@ -324,7 +324,7 @@ PUZZLES = {
                     "?week=W30&guide=block",
                 ),
                 (
-                    "The first review case asks it about a bias benchmark, where *unknown* can be "
+                    "The first review case asks the same about a bias benchmark, where *unknown* can be "
                     "the right answer.",
                     "Open the review cases",
                     "?week=W54&guide=reviews",

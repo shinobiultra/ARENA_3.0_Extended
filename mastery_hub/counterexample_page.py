@@ -12,7 +12,7 @@ from mastery_hub.counterexamples import BROKEN, HOLDS, PUZZLES, UNTESTED, Puzzle
 
 # Both hues keep a contrast of 3:1 on the light and the dark page. Shape or a sign repeats
 # what each of them says, and everything else is drawn in the color of the text.
-BLUE, ORANGE = "#2a78d6", "#eb6834"
+BLUE, ORANGE = "#2872cf", "#d95926"
 
 
 def link(text: str, url: str) -> str:
@@ -63,7 +63,7 @@ def row():
 
 
 def answered_inputs(puzzle: Puzzle) -> None:
-    st.markdown("**Patients aged 65 or over**, 12 questions. What you don't use up is declined.")
+    st.markdown("**Patients aged 65 or over**, 12 questions. The chatbot declines the rest.")
     with row():
         number(puzzle, 0, "Right answers", 0, logic.ASKED)
         number(puzzle, 1, "Wrong answers", 0, logic.ASKED)
@@ -134,9 +134,9 @@ def lengths_picture(state: State) -> None:
         return 30 + 36 * x, 232 - 21 * y
 
     grid = 'stroke="currentColor" stroke-opacity=".15"'
-    body = text(0, 12, "Judge's score") + text(290, 262, "People's rating", "end")
+    body = text(0, 12, "Judge's score") + text(296, 262, "People's rating", "end")
     for y in (1, 3, 5, 7, 9):
-        body += line(*at(0.4, y), *at(7.4, y), grid) + text(18, at(0, y)[1] + 4, str(y), "end")
+        body += line(*at(0.4, y), *at(7.4, y), grid) + text(34, at(0, y)[1] + 4, str(y), "end")
     for x in logic.RATINGS:
         body += text(at(x, 0)[0], 236, str(x), "middle")
     overall = fit(logic.RATINGS, state)
@@ -150,7 +150,7 @@ def lengths_picture(state: State) -> None:
         body += "".join(mark(*at(a, b), first) for a, b in zip(x, y, strict=True))
     pairs = ", ".join(f"{a} and {b}" for a, b in zip(logic.RATINGS, state, strict=True))
     picture(
-        body, 292, 268, f"Rating and score of each answer, the three short ones first: {pairs}."
+        body, 304, 268, f"Rating and score of each answer, the three short ones first: {pairs}."
     )
     st.caption("● short · ■ long, each with its own trend line. Dashed: the trend over all six.")
 
@@ -217,10 +217,11 @@ def shuffle_picture(state: State) -> None:
     body = f'<rect x="1" y="1" width="318" height="252" fill="none" {solid.replace("3", "1")} stroke-opacity=".3"/>'
     for i, point in enumerate(logic.REQUESTS):
         x, y = at(*point)
-        body += mark(x, y, i < 4)
+        ink = "#fff" if i < 4 else "#000"
+        body += mark(x, y, i < 4, 9)
+        body += f'<text x="{x}" y="{y + 4.5}" text-anchor="middle" fill="{ink}">{i + 1}</text>'
         if state[i]:
-            body += f'<circle cx="{x}" cy="{y}" r="12" fill="none" stroke="currentColor" stroke-width="2"/>'
-        body += text(x + 15, y + 5, str(i + 1))
+            body += f'<circle cx="{x}" cy="{y}" r="14" fill="none" stroke="currentColor" stroke-width="2"/>'
     body += arrow(
         logic.TRUE_LABELS, 'stroke="currentColor" stroke-width="2" stroke-dasharray="6 5"'
     )
