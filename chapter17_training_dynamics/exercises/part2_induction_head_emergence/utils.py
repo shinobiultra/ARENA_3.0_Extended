@@ -68,49 +68,149 @@ def load_pythia(seed, step, device="cpu"):
     return model.eval()
 
 
+def _word_pool(tokenizer):
+    """Common tokens that are a space plus at least three letters, without the oversized ones."""
+    words = {i: tokenizer.decode([i]) for i in range(10_000)}
+    return np.array([i for i, w in words.items() if re.fullmatch(r" [a-z]{3,}", w) and w not in OVERSIZED])
+
+
+def draw_word_prompts(tokenizer, seed=1, n=256, block=24, again=12):
+    """Like `word_prompts`, and also returns the position of one wrong word per prompt."""
+    pool = _word_pool(tokenizer)
+    rng = np.random.default_rng(seed)
+    prompts, wrong = [], []
+    for _ in range(n):
+        chosen = rng.choice(pool, block + 1, replace=False)[:block]
+        wrong.append(1 + rng.choice([i for i in range(1, block) if i not in (again, again - 1)]))
+        prompts.append(np.r_[0, chosen, chosen[:again]])
+    return np.array(prompts), 1 + again, np.array(wrong)
+
+
 def word_prompts(tokenizer, seed=1, n=256, block=24, again=12):
     """Prompts of `block` different random words followed by the first `again` of them once more.
 
     Returns token ids of shape (n, 1 + block + again), starting with the <|endoftext|> token, and the position of the
     word that comes next.
     """
-    words = {i: tokenizer.decode([i]) for i in range(10_000)}
-    pool = np.array([i for i, w in words.items() if re.fullmatch(r" [a-z]{3,}", w) and w not in OVERSIZED])
-    rng = np.random.default_rng(seed)
-    prompts = []
+    return draw_word_prompts(tokenizer, seed, n, block, again)[:2]
+
+
+def draw_varied_prompts(tokenizer, seed=1, n=256, total=36):
+    """Like `varied_prompts`, and also returns the position of one wrong word per prompt."""
+    pool = _word_pool(tokenizer)
+    rng = np.random.default_rng(100 + seed)
+    prompts, positions, wrong = [], [], []
     for _ in range(n):
-        chosen = rng.choice(pool, block + 1, replace=False)[:block]
-        # Our swap measurements also drew a wrong word here. Drawing it again gives you exactly the same prompts.
-        rng.choice([i for i in range(1, block) if i not in (again, again - 1)])
+        block = int(rng.integers(20, 31))
+        again = total - block
+        chosen = rng.choice(pool, block, replace=False)
         prompts.append(np.r_[0, chosen, chosen[:again]])
-    return np.array(prompts), 1 + again
+        positions.append(1 + again)
+        wrong.append(1 + rng.choice([i for i in range(1, block) if i not in (again, again - 1)]))
+    return np.array(prompts), np.array(positions), np.array(wrong)
+
+
+def varied_prompts(tokenizer, seed=1, n=256, total=36):
+    """Like `word_prompts`, but the block has 20 to 30 words and `total` minus that many come again.
+
+    All prompts have the same length. The position of the answer, returned as an array of shape (n,), goes from 7 to
+    17, and its distance to the last word from 19 to 29.
+    """
+    return draw_varied_prompts(tokenizer, seed, n, total)[:2]
+
+
+def plot_heads_at_work(score, without, saved):
+    """Answers lost per head at your two checkpoints, and the two leading heads through the whole run.
+
+    score: {step: right answers with all heads}, without: {step: counts without each head, shape (6, 4)}.
+    """
+    colors = {1: "#1f77b4", 2: "#e8710a"}  # heads of layer 4
+    fig = plt.figure(figsize=(13, 5.3), layout="constrained")
+    fig.suptitle("The score stays, the heads at work change", fontweight="bold")
+    grid = fig.add_gridspec(1, 3, width_ratios=[1, 1, 3.4])
+    for column, step in enumerate(score):
+        ax = fig.add_subplot(grid[0, column])
+        lost = np.clip(score[step] - without[step], 0, None)
+        ax.imshow(lost, cmap="Greys", vmin=0, vmax=230, aspect="auto")
+        for (layer, head), value in np.ndenumerate(lost):
+            if value >= 20:
+                ax.text(head, layer, value, ha="center", va="center", color="white" if value > 110 else "black")
+        for head, color in colors.items():
+            ax.add_patch(plt.Rectangle((head - 0.5, 3.5), 1, 1, fill=False, ec=color, lw=3, clip_on=False, zorder=5))
+        ax.set_xticks(range(4), [f"H{head}" for head in range(4)])
+        ax.set_yticks(range(6), [f"layer {layer}" for layer in range(6)] if column == 0 else [""] * 6)
+        ax.tick_params(length=0)
+        ax.set_title(f"Step {step:,}\n{score[step]} right with all heads", fontsize=10.5, loc="left")
+        ax.set_xlabel("Answers lost without a head\n(numbers from 20 up)" if column == 0 else "")
+    ax = fig.add_subplot(grid[0, 2])
+    x = saved["seed1_steps"] / 1000
+    right = saved["seed1_correct"][:, 1]
+    ax.plot(x, right, "o-", color="black", ms=3.5, label="right with all heads")
+    for head in (2, 1):
+        lost = right - saved["seed1_correct_without"][:, 1, 16 + head]
+        ax.plot(x, lost, "o-", color=colors[head], ms=4, lw=2.4, label=f"lost without L4H{head}")
+    for step in score:
+        ax.axvline(step / 1000, color="0.75", lw=1, zorder=0)
+    ax.set(xlim=(0, 146), ylim=(0, 285), xlabel="Training step (thousands)", ylabel="Prompts (of 256)")
+    ax.legend(loc="upper center", ncols=3, frameon=False, fontsize=9)
+    ax.set_title("The same two heads at 17 checkpoints (gray lines: your two)", fontsize=10.5, loc="left")
+    ax.spines[["top", "right"]].set_visible(False)
+    plt.show()
+
+
+def plot_leaders(cost, steps, names):
+    """The most costly head per run and checkpoint. cost has shape (run, checkpoint, head)."""
+    colors = ["#9ecae1", "#fdae6b", "#a1d99b", "#d4b9da"]
+    fig, ax = plt.subplots(figsize=(10, 4.6))
+    for run in range(len(names)):
+        order = []
+        for column in range(len(steps)):
+            first, second = np.argsort(-cost[run, column])[:2]
+            clear = cost[run, column, first] - cost[run, column, second] >= 0.1
+            if first not in order:
+                order.append(first)
+            color = colors[order.index(first)]
+            ax.barh(run, 1, left=column - 0.5, color=color, alpha=1 if clear else 0.35, edgecolor="white")
+            name = f"L{first // 4}H{first % 4}"
+            ax.text(column, run, name, ha="center", va="center", fontsize=9, color="black" if clear else "0.35")
+    ax.set_xticks(range(len(steps)), [f"{step:,}" for step in steps])
+    ax.set_yticks(range(len(names)), names)
+    ax.invert_yaxis()
+    ax.set(xlim=(-0.5, len(steps) - 0.5), xlabel="Training step", ylabel="Training run")
+    ax.set_title("Which head costs most? (set B)\nEach new leader of a run gets a new color. Pale: ahead by less than 0.1", fontsize=11)
+    finish_figure(fig)
 
 
 def load_head_costs():
-    """Our own measurements of ten Pythia-14M training runs, made with the functions of this lesson.
+    """Our own measurements of Pythia-14M, made with `head_costs.py` in this folder.
 
-    `head_costs.csv` has one row per run, checkpoint, prompt set and head. Here it becomes arrays. The last axis of
-    `correct_without`, `cost` and `looks` holds the 24 heads (layer 0 first), and the axis before it the two sets of
-    256 prompts, A and B. The arrays called `seed1_...` follow one run through 17 checkpoints. The others hold ten
-    runs at nine checkpoints. `learned` is the first of these at which the right word beats a wrong word of the
-    prompt on at least 75% of the prompts.
+    `head_costs.csv` has one row per kind of prompts, run, checkpoint, prompt set and head. Here it becomes arrays.
+    The last axis of `correct_without`, `cost` and `looks` holds the 24 heads (layer 0 first), and the axis before it
+    the two sets of 256 prompts, A and B. The arrays called `seed1_...` follow one run through 17 checkpoints on the
+    prompts with fixed lengths. The others hold ten runs at nine checkpoints on the prompts with varied lengths.
     """
     with open(Path(__file__).parent / "head_costs.csv", newline="") as f:
         table = {
-            (int(r["run"]), int(r["step"]), r["prompt_set"], int(r["head"])): r for r in csv.DictReader(f)
+            (r["prompts"], int(r["run"]), int(r["step"]), r["prompt_set"], int(r["head"])): r for r in csv.DictReader(f)
         }
-    steps = {run: sorted({key[1] for key in table if key[0] == run}) for run in range(10)}
 
-    def collect(run, at, name, kind):
-        rows = [[[kind(table[run, step, s, head][name]) for head in range(24)] for s in "AB"] for step in at]
-        return np.array(rows)
+    def steps_of(prompts, run):
+        return sorted({key[2] for key in table if key[:2] == (prompts, run)})
 
-    out = {"steps": np.array(steps[0]), "seed1_steps": np.array(steps[1])}
-    out["learned"] = np.array([3000 if run == 4 else 2000 for run in range(10)])
-    for name, kind in (("correct", int), ("margin", float), ("correct_without", int), ("cost", float), ("looks", float)):
-        one_value = name in ("correct", "margin")  # the same for all heads, so keep it once
-        every_run = np.stack([collect(run, steps[0], name, kind) for run in range(10)])
-        seed1 = collect(1, steps[1], name, kind)
-        out[name] = every_run[..., 0] if one_value else every_run
-        out[f"seed1_{name}"] = seed1[..., 0] if one_value else seed1
+    def collect(prompts, run, name, kind):
+        return np.array(
+            [
+                [[kind(table[prompts, run, step, s, head][name]) for head in range(24)] for s in "AB"]
+                for step in steps_of(prompts, run)
+            ]
+        )
+
+    out = {"steps": np.array(steps_of("varied", 0)), "seed1_steps": np.array(steps_of("fixed", 1))}
+    one_value = ("correct", "margin", "pairs_right")  # the same for all heads, so keep it once
+    for name in (*one_value, "correct_without", "cost", "looks"):
+        kind = int if name.startswith("correct") else float
+        every_run = np.stack([collect("varied", run, name, kind) for run in range(10)])
+        seed1 = collect("fixed", 1, name, kind)
+        out[name] = every_run[..., 0] if name in one_value else every_run
+        out[f"seed1_{name}"] = seed1[..., 0] if name in one_value else seed1
     return out

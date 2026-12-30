@@ -1,46 +1,23 @@
-"""Independent analytic oracles for the CPU study edition."""
+"""Tests for 17.2. Expected values are worked out by hand or by a second, independent route."""
+
+import math
+
 import numpy as np
 
-def test_repeat_tokens(fn):
-    np.testing.assert_array_equal(fn(3,2),[0,1,2,0,1,2])
-    try: fn(1,2)
-    except ValueError: pass
-    else: raise AssertionError("Reject degenerate block")
-    ids = np.asarray(fn(2))
-    np.testing.assert_array_equal(ids, [0, 1, 0, 1, 0, 1])
-    assert np.issubdtype(ids.dtype, np.integer), "Use integer token IDs for indexing"
-    with np.testing.assert_raises(ValueError):
-        fn(3, 1)
-    print("All tests in test_repeat_tokens passed!")
-
-def test_previous_attention(fn):
-    a=fn(4)
-    np.testing.assert_array_equal(a,[[0,0,0,0],[1,0,0,0],[0,1,0,0],[0,0,1,0]])
-    assert np.shape(fn(1)) == (1, 1), "Keep both axes even for a single token"
-    print("All tests in test_previous_attention passed!")
-
 def test_prefix_keys(fn):
-    np.testing.assert_array_equal(fn(np.array([2,0,1]),3),[[0,0,0],[0,0,1],[1,0,0]])
-    np.testing.assert_array_equal(fn(np.array([2,0,1]),3,0),np.zeros((3,3)))
+    keys = fn(np.array([2, 0, 1]), 3)
+    np.testing.assert_array_equal(keys, [[0, 0, 0], [0, 0, 1], [1, 0, 0]], err_msg="Row i holds token i-1, row 0 is empty")
+    np.testing.assert_array_equal(fn(np.array([2, 0, 1]), 3, 0), np.zeros((3, 3)), err_msg="Strength 0 leaves no notes")
     keys = fn(np.array([1, 0, 1]), 4, .5)
-    np.testing.assert_allclose(keys, [[0, 0, 0, 0], [0, .5, 0, 0], [.5, 0, 0, 0]])
+    np.testing.assert_allclose(keys, [[0, 0, 0, 0], [0, .5, 0, 0], [.5, 0, 0, 0]], err_msg="Use `strength` and `vocab`")
     print("All tests in test_prefix_keys passed!")
 
-def test_causal_softmax(fn):
-    a=fn(np.full((3,3),1000.))
-    np.testing.assert_allclose(a,[[1,0,0],[.5,.5,0],[1/3,1/3,1/3]])
-    assert np.isfinite(a).all()
-    # Future scores must be excluded before choosing the stabilizing maximum.
-    scores = np.array([[0., 1000., 0.], [0., np.log(3), 1000.], [0., 0., 0.]])
-    np.testing.assert_allclose(fn(scores)[:2], [[1, 0, 0], [.25, .75, 0]], rtol=1e-6)
-    print("All tests in test_causal_softmax passed!")
-
 def test_induction_pattern(fn):
-    tok=np.array([0,1,2,0,1,2])
-    a=fn(tok,3)
+    tok = np.array([0, 1, 2, 0, 1, 2])
+    a = fn(tok, 3)
     assert a[3,1]>.99, "Second A should attend to first B"
     assert a[4,2]>.99, "Second B should attend to first C"
-    np.testing.assert_allclose(fn(tok,3,0)[4,:5],np.full(5,.2))
+    np.testing.assert_allclose(fn(tok, 3, 0)[4, :5], np.full(5, .2), err_msg="Without notes, look everywhere equally")
 
     # Same reader, length and vocabulary. Moving the earlier 0 moves its successor.
     tokens = np.array([0, 1, 2, 3, 0, 1, 0])
@@ -53,49 +30,76 @@ def test_induction_pattern(fn):
 
     # The last 0 has two visible successors of earlier zeros. Each gets triple weight.
     attn = fn(tokens, 4, .5, 2 * np.log(3))
-    np.testing.assert_allclose(attn[4], np.array([1, 3, 1, 1, 1, 0, 0]) / 7, rtol=1e-6)
+    np.testing.assert_allclose(attn[4], np.array([1, 3, 1, 1, 1, 0, 0]) / 7, rtol=1e-6, err_msg="Use `strength` and `beta`")
     np.testing.assert_allclose(attn[6], np.array([1, 3, 1, 1, 1, 3, 1]) / 11, rtol=1e-6)
     print("All tests in test_induction_pattern passed!")
 
 def test_prefix_score(fn):
-    a=np.zeros((6,6)); a[3,1]=.2;a[4,2]=.8
-    assert np.isclose(fn(a,3),.5), "Use offset +1, not diagonal -period"
+    a = np.zeros((6, 6))
+    a[3, 1], a[4, 2] = .2, .8
+    message = "With period 3, average the attention from 3 to 1 and from 4 to 2, and nothing else"
+    assert np.isclose(fn(a, 3), .5), message
     # Only three destinations count, even when a third block follows.
     pattern = np.eye(12)
     rows = np.array([4, 5, 6])
     pattern[rows, rows] = [.9, .7, .5]
     pattern[rows, [1, 2, 3]] = [.1, .3, .5]
     assert np.isclose(fn(pattern, 4), .3), "Exclude the boundary and the third block"
+    pattern[rows, [1, 2, 3]] = [.1, .1, .7]
+    assert np.isclose(fn(pattern, 4), .3), "Take the mean over the stripe, not the median"
     print("All tests in test_prefix_score passed!")
 
 def test_copy_logits(fn):
-    a=np.array([[1,0],[.25,.75]])
-    np.testing.assert_allclose(fn(a,np.array([1,0]),2,4),[[0,4],[3,1]])
+    a = np.array([[1, 0], [.25, .75]])
+    np.testing.assert_allclose(fn(a, np.array([1, 0]), 2, 4), [[0, 4], [3, 1]], err_msg="Use `scale`")
     attn = np.array([[1., 0, 0], [0, 1., 0], [.25, .25, .5]])
     logits = fn(attn, np.array([1, 0, 1]), 3)
     np.testing.assert_allclose(logits, [[0, 8, 0], [8, 0, 0], [2, 6, 0]])
+    logits = fn(attn, np.array([1, 0, 4]), 5)
+    assert np.shape(logits) == (3, 5), "One row per position and one column per token of the vocabulary"
+    np.testing.assert_allclose(logits, [[0, 8, 0, 0, 0], [8, 0, 0, 0, 0], [2, 2, 0, 0, 4]])
     print("All tests in test_copy_logits passed!")
 
-def test_next_token_loss(fn):
-    x=np.array([[0.,np.log(3)],[np.log(4),0],[0,0]])
-    np.testing.assert_allclose(fn(x,np.array([0,1,0])),[-np.log(.75),-np.log(.8)])
-    # Keep a finite log probability even when the target probability underflows.
-    extreme = np.array([[1000., -1000.], [-1000., -1000.], [0., 0.]])
-    np.testing.assert_allclose(fn(extreme, np.array([0, 1, 0])), [2000., np.log(2)], rtol=1e-4)
-    print("All tests in test_next_token_loss passed!")
-
 def test_icl_gain(fn):
-    assert np.isclose(fn(np.array([3,5,999,1,2,999]),3),2.5)
+    message = "With period 3, take the mean of losses 0 and 1 minus the mean of losses 3 and 4"
+    assert np.isclose(fn(np.array([3, 5, 999, 1, 2, 999]), 3), 2.5), message
     losses = np.array([8., 6, 4, 99, 1, 2, 3, 99, 11, 12, 13])
-    assert np.isclose(fn(losses, 4), 4.), "Compare only the matched offsets in blocks one and two"
+    assert np.isclose(fn(losses, 4), 4.), "Leave out the last position of each block and the whole third block"
+    losses = np.array([9., 2, 1, 99, 5, 1, 0, 99, 11, 12, 13])
+    assert np.isclose(fn(losses, 4), 2.), "Take means, not medians"
     print("All tests in test_icl_gain passed!")
 
-def test_ablate_previous(fn):
-    x=np.ones((3,2)); y=fn(x)
-    np.testing.assert_array_equal(y,np.zeros_like(x));np.testing.assert_array_equal(x,np.ones((3,2)))
-    keys = np.array([[0., 0.], [1., 0.], [0., 1.]])
-    np.testing.assert_array_equal(fn(keys), np.zeros_like(keys))
-    print("All tests in test_ablate_previous passed!")
+
+def _loss_by_hand(period, strength, shift, beta=12.0, scale=8.0):
+    """Mean loss in block 2 and prefix score, position by position, without any matrix."""
+    tokens = [i % period for i in range(3 * period)]
+    losses, stripe = [], []
+    for i in range(period, 2 * period - 1):
+        weights = [math.exp(beta * strength) if j > 0 and tokens[j - 1] == tokens[i] else 1.0 for j in range(i + 1)]
+        votes = [0.0] * period
+        for j, weight in enumerate(weights):
+            votes[(tokens[j] + shift) % period] += scale * weight / sum(weights)
+        losses.append(math.log(sum(math.exp(v) for v in votes)) - votes[tokens[i + 1]])
+        stripe.append(weights[i - period + 1] / sum(weights))
+    return sum(losses) / len(losses), sum(stripe) / len(stripe)
+
+
+def test_sweep(fn):
+    strengths = np.array([0.6, 0.0, 0.15])
+    for period in (4, 6):
+        result = fn(strengths, period)
+        assert set(result) == {"prefix", "right", "wrong", "no notes"}, f"Unexpected names: {sorted(result)}"
+        for name, values in result.items():
+            assert np.shape(values) == (3,), f"`{name}` needs one number per strength, not shape {np.shape(values)}"
+        expected = {
+            "prefix": [_loss_by_hand(period, s, 0)[1] for s in strengths],
+            "right": [_loss_by_hand(period, s, 0)[0] for s in strengths],
+            "wrong": [_loss_by_hand(period, s, 1)[0] for s in strengths],
+            "no notes": [_loss_by_hand(period, 0.0, 0)[0]] * 3,
+        }
+        for name in expected:
+            np.testing.assert_allclose(result[name], expected[name], rtol=1e-5, err_msg=f"`{name}`, period {period}")
+    print("All tests in `test_sweep` passed!")
 
 
 def test_remove_head(fn):
@@ -112,6 +116,22 @@ def test_remove_head(fn):
     for row in out[:, -1, 2]:
         assert t.allclose(row, mean, atol=1e-6), "Every prompt gets the head's mean output over all prompts"
     print("All tests in `test_remove_head` passed!")
+
+
+def test_remove_head_everywhere(fn):
+    import torch as t
+
+    z = t.randn(6, 5, 4, 3, generator=t.Generator().manual_seed(3))
+    out = fn(z.clone(), None, head=1)
+    assert out is not None and out.shape == z.shape, "Return the whole tensor, with the same shape"
+    others = [0, 2, 3]
+    assert t.allclose(out[:, :, others], z[:, :, others]), "The other heads must stay as they are"
+    for position in range(5):
+        mean = sum(z[i, position, 1] for i in range(6)) / 6
+        for prompt in range(6):
+            message = "Every position gets its own mean over the prompts"
+            assert t.allclose(out[prompt, position, 1], mean, atol=1e-6), message
+    print("All tests in `test_remove_head_everywhere` passed!")
 
 
 def _tiny_model():
@@ -160,7 +180,44 @@ def test_correct_without_each_head(fn):
     if result.max() <= 1:
         raise AssertionError("Return the number of correct answers, not a fraction")
     np.testing.assert_allclose(result, expected, err_msg="Remove one head at a time, at the last position")
+    untouched = fn(model, tokens, answers, remove=lambda z, hook, head: z)
+    assert np.allclose(untouched, 60), "Use the argument `remove` for the removal, not `remove_head` itself"
     print("All tests in `test_correct_without_each_head` passed!")
+
+
+def test_change_last_word(fn):
+    import torch as t
+
+    prompts = t.tensor([[0, 5, 6, 7, 8, 5, 6], [0, 9, 3, 4, 2, 9, 3]])
+    before = prompts.clone()
+    new, answers = fn(prompts, t.tensor([3, 1]))
+    assert t.equal(prompts, before), "Work on a copy, the old prompts are needed again"
+    assert t.equal(new, t.tensor([[0, 5, 6, 7, 8, 5, 7], [0, 9, 3, 4, 2, 9, 9]])), f"Wrong prompts: {new.tolist()}"
+    assert t.equal(answers, t.tensor([8, 3])), f"The answer is the word after the one you took, not {answers.tolist()}"
+    print("All tests in `test_change_last_word` passed!")
+
+
+def test_looks_at(fn):
+    import torch as t
+
+    model = _tiny_model()
+    tokens = t.randint(0, 13, (9, 7), generator=t.Generator().manual_seed(2))
+    places = t.tensor([0, 1, 2, 3, 4, 5, 6, 2, 1])
+    with t.no_grad():
+        _, cache = model.run_with_cache(tokens)
+    expected = np.zeros((2, 3))
+    for layer in range(2):
+        q, k = cache[f"blocks.{layer}.attn.hook_q"], cache[f"blocks.{layer}.attn.hook_k"]
+        for head in range(3):
+            for i in range(9):
+                scores = (k[i, :, head] @ q[i, -1, head] / 6**0.5).tolist()  # from the last position to all others
+                weights = [math.exp(s - max(scores)) for s in scores]
+                expected[layer, head] += weights[places[i]] / sum(weights) / 9
+    result = fn(model, tokens, places)
+    result = np.asarray(result.detach().cpu() if hasattr(result, "detach") else result)
+    assert result.shape == (2, 3), f"Return one number per head, shape (layers, heads), not {result.shape}"
+    np.testing.assert_allclose(result, expected, atol=1e-4, err_msg="Mean attention from the last position to `places`")
+    print("All tests in `test_looks_at` passed!")
 
 
 def test_leader_change(fn):
@@ -178,6 +235,10 @@ def test_leader_change(fn):
     small = a([0.36, 0.0, 0.3, 0.0])
     check((early, late, small, late), "unclear", 0, 2, "A lead of 0.06 is smaller than 0.1")
     check((early, late, small, late), "changed", 0, 2, "Use the argument `lead`", lead=0.05)
+    close = a([0.3, 0.1, 0.36, 0.0])
+    check((early, late, early, close), "unclear", 0, 2, "The late lead has to reach `lead` too, and 0.06 doesn't")
+    quarter = a([0.5, 0.0, 0.25, 0.0])
+    check((early, late, quarter, quarter[[2, 1, 0, 3]]), "changed", 0, 2, "A lead of exactly `lead` is enough", lead=0.25)
     third = a([0.1, 0.9, 0.5, 0.0])
     check((early, late, early, third), "changed", 0, 2, "Compare the two leaders from set A, whatever head 1 does on set B")
     print("All tests in `test_leader_change` passed!")
