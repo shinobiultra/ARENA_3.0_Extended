@@ -9,6 +9,7 @@ The Moving MNIST renderer and a copy of 14.1's ridge algebra are kept here so th
 
 from __future__ import annotations
 
+import http.client
 import io
 import math
 import random
@@ -170,6 +171,9 @@ def _coco_frame():
     return pd.read_parquet(path).iloc[:N_PHOTOS]
 
 
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
+
+
 def _download_photos(frame, folder: Path) -> list[Path]:
     def fetch(row) -> Path:
         path = folder / row.filename
@@ -178,9 +182,9 @@ def _download_photos(frame, folder: Path) -> list[Path]:
                 return path
             try:
                 partial = path.with_suffix(".part")
-                urllib.request.urlretrieve(row.url, partial)
+                partial.write_bytes(urllib.request.urlopen(row.url, timeout=DOWNLOAD_TIMEOUT).read())
                 partial.rename(path)
-            except OSError:
+            except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
                 time.sleep(2**attempt)
         if not path.exists():
             raise RuntimeError(f"Could not download {row.filename}")
