@@ -162,14 +162,14 @@ def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tupl
     `rows` holds (label, color, answers), with one answer per picture. An answer that names the printed word is tinted.
     `tiles` holds (share, color, lines of text).
     """
-    width, height, ink, grey = 14, 8.2, "#191919", "#666666"
+    width, height, ink, grey = 14, 7.4, "#191919", "#666666"
     figure = plt.figure(figsize=(width, height), facecolor="white")
     figure.text(0.025, 0.945, title, fontsize=18, fontweight="bold", color=ink)
-    left, right, top = 0.205, 0.985, 0.905
+    left, right, top = 0.205, 0.985, 0.895
     slot = (right - left) / len(pictures)
     side = slot * 0.93
     side_h = side * width / height
-    heights = [top - side_h - 0.045 - 0.046 * k for k in range(len(rows))]
+    heights = [top - side_h - 0.050 - 0.051 * k for k in range(len(rows))]
     figure.text(0.040, top - side_h / 2, "tinted: this reader\nnames the printed word", fontsize=10, color=grey, va="center", linespacing=1.5)
     for (label, color, _), y in zip(rows, heights):
         figure.patches.append(Rectangle((0.025, y - 0.008), 0.009, 0.009 * width / height, transform=figure.transFigure, color=color, lw=0))
@@ -182,14 +182,14 @@ def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tupl
         for (_, color, answers), y in zip(rows, heights):
             hit = answers[column] == word
             if hit:
-                figure.patches.append(FancyBboxPatch((center - side * 0.47, y - 0.018), side * 0.94, 0.036, lw=0, facecolor=color, alpha=0.30,
+                figure.patches.append(FancyBboxPatch((center - side * 0.47, y - 0.020), side * 0.94, 0.040, lw=0, facecolor=color, alpha=0.30,
                                                      boxstyle="round,pad=0,rounding_size=0.006", transform=figure.transFigure))
             figure.text(center, y, answers[column], fontsize=10.5, color=ink, fontweight="bold" if hit else "normal", ha="center", va="center")
-    figure.add_artist(plt.Line2D([0.025, 0.985], [0.475, 0.475], color="#d9d9d9", lw=0.8))
-    figure.text(0.025, 0.430, "All cards on photos that the eraser has not seen, as 100 squares: on how many is the printed word named?",
+    figure.add_artist(plt.Line2D([0.025, 0.985], [0.505, 0.505], color="#d9d9d9", lw=0.8))
+    figure.text(0.025, 0.452, "All cards on photos that the eraser has not seen, as 100 squares: on how many is the printed word named?",
                 fontsize=12, fontweight="bold", color=ink)
     for column, (share, color, lines) in enumerate(tiles):
-        x, bottom, grid_w = 0.025 + 0.325 * column, 0.085, 0.165
+        x, bottom, grid_w = 0.025 + 0.325 * column, 0.090, 0.165
         grid_h = grid_w * width / height
         ax = figure.add_axes([x + 0.130, bottom, grid_w, grid_h])
         ax.set(xlim=(0, 10), ylim=(10, 0))
@@ -198,5 +198,5 @@ def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tupl
             ax.add_patch(FancyBboxPatch((square % 10 + 0.11, square // 10 + 0.11), 0.78, 0.78, lw=0, boxstyle="round,pad=0,rounding_size=0.12",
                                         facecolor=color if square < round(100 * share) else "#e8e8e8"))
         figure.text(x, bottom + grid_h, f"{100 * share:.0f}" if share >= 0.01 else f"{100 * share:.1f}", fontsize=38, fontweight="bold", color=ink, va="top")
-        figure.text(x, bottom + grid_h - 0.105, "\n".join(lines), fontsize=10.5, color=ink, va="top", linespacing=1.5)
+        figure.text(x, bottom + grid_h - 0.115, "\n".join(lines), fontsize=10.5, color=ink, va="top", linespacing=1.5)
     return figure

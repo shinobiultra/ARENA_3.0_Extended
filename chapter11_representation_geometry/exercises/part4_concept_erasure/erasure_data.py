@@ -144,7 +144,7 @@ def pile_rows(tokenizer, documents: int = PILE_DOCUMENTS, tokens: int = PILE_TOK
         text = re.sub(r"\s+", " ", record["text"]).strip()
         if len(text) < 300 or not text.isascii():
             continue
-        encoding = tokenizer(text, return_offsets_mapping=True, add_special_tokens=False)
+        encoding = tokenizer(text, return_offsets_mapping=True, add_special_tokens=False, verbose=False)  # long documents are cut below
         ids, offsets = encoding["input_ids"], encoding["offset_mapping"]
         if len(ids) <= tokens:
             continue
