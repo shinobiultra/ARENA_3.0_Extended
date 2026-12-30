@@ -140,3 +140,13 @@ def test_w17_breaking_tie_changes_optimum_but_never_the_signal_lengths():
         app.radio[0].set_value(choice).run()
         assert not app.exception
         assert [m.value for m in app.metric] == ["0%", f"{variance} / 12"]
+
+
+@pytest.mark.parametrize("choice,angle", [("Favor y", 1), ("Favor z", 89)])
+def test_w17_one_degree_from_optimum_is_visibly_distinct(choice, angle):
+    app = open_lab("W17")
+    predict(app, 100)
+    app.radio[0].set_value(choice).run()
+    app.slider[0].set_value(angle).run()
+    assert not app.exception
+    assert [m.value for m in app.metric] == ["0.03%", "9.1999 / 12"]
