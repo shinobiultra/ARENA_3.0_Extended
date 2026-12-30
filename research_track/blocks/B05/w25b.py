@@ -19,6 +19,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
+from .. import saved_pages
 from . import decoders
 from . import gpt2_circuits as gpt2
 from . import gpt2_core as core
@@ -259,9 +260,7 @@ def moment(keys: Tensor) -> Tensor:
 
 def course_text() -> str:
     """The first course pages, more of them than we need."""
-    folder = gpt2.ROOT / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = sorted(folder.glob("*.md"))[:4]
-    return "".join(page.read_text(encoding="utf-8") for page in pages)[:130_000]
+    return "".join(saved_pages.read())[:130_000]
 
 
 def course_keys(model: decoders.Decoder, layer: int, texts: int = 128, length: int = 128) -> Tensor:

@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 import streamlit as st
 
 from infrastructure.extension import route as study_route
+from mastery_hub.counterexamples import PUZZLES
 from research_track.activities import MATH_STUDIOS, activities
 from research_track.course import (
     REVIEW_LABELS,
@@ -67,6 +68,8 @@ GUIDES = {
     "courses": "experiments/courses.md",
     "quiz": "experiments/quiz.md",
     "labs": "labs/README.md",
+    "bias-score": "labs/bias_score.md",
+    "bias-data": "labs/bbq_answers.md",
     "vision": "vision/README.md",
 }
 GUIDE_KEYS = {path: name for name, path in GUIDES.items()}
@@ -137,6 +140,8 @@ def selected(query) -> tuple[str, str | None] | None:
     ids, guides = values("week"), values("guide")
     if len(ids) != 1 or ids[0] not in WEEKS or "section" in query or "part" in query:
         return None
+    if "practice" in query and (guides or "focus" in query or len(values("practice")) != 1):
+        return None
     if len(guides) > 1:
         return None
     if guides and guides[0] not in GUIDES:
@@ -190,6 +195,7 @@ def weekly_nav(course: Course, week: str) -> None:
             ("exam", "Oral exam"),
         ):
             nav(link(label, week=week, guide=guide))
+        nav(link("Build a counterexample", puzzle="answered"))
 
 
 def next_links(week: str) -> None:
@@ -380,7 +386,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         return f"{label} (`{original}`)"
 
     def markdown(chunk: str) -> None:
-        if name in {"block", "exercise"}:
+        if name in {"block", "exercise", "bias-score"}:
             # Keep each figure beside the forecast it tests. Never load a remote image.
             for figure in MARKDOWN_REF.finditer(chunk):
                 if not figure["image"]:
@@ -544,6 +550,7 @@ def readings(course: Course, week: str) -> None:
     row = course.weeks[week]
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
+    nav(link("Choose a practice question", week=week, practice="browse"))
     st.markdown(investigation(course, week))
     optional = list(opportunities(week))
     if week in PAPER_LABS:
@@ -557,6 +564,9 @@ def readings(course: Course, week: str) -> None:
         nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
         nav(link("Open the extended experiment", week=week, guide="block"))
+    for puzzle in PUZZLES.values():
+        if week in puzzle.weeks:
+            nav(link(f"Five-minute puzzle · {puzzle.title}", puzzle=puzzle.key))
     studio_links = [
         link(title, week=week, guide="studio", focus=anchor)
         for anchor, (title, weeks, _) in MATH_STUDIOS.items()
@@ -716,6 +726,11 @@ def render(query) -> None:
     week, guide = route
     course = load()
     weekly_nav(course, week)
+    if "practice" in query:
+        from mastery_hub import practice as practice_page
+
+        practice_page.render(course, week, query["practice"])
+        return
     if guide:
         focus = query.get("focus")
         # Wide comparison tables should scroll independently on a phone.

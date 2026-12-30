@@ -549,7 +549,7 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Word("forward", points=2, choices=("forward", "reverse")),
-            "Q2": Interval("c", points=4),
+            "Q2": Interval("b", points=4),
             "Q3": Interval("d", points=4),
             "Q4": Interval("e", points=5),
             "Q5": Interval("c", points=5),
@@ -580,7 +580,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q2": [1.2, 1.5, 2.2, 5.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
+    EDGES = {"Q2": [1.2, 2.0, 4.0, 8.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
     
     # Q2: radius ratio of cluster A to cluster B, perplexity 30 (as in the lesson) and 100, over three data seeds
     q2_runs = {30: [], 100: []}

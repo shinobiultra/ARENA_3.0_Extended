@@ -396,8 +396,8 @@ chapters:
       exercise_dir: part6_linear_attention_retnet_rwkv
       page_file: 06_[5.6]_Linear_Attention_RetNet_and_RWKV.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out.
-      streamlit_description_short: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out
+      streamlit_description: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, train softmax, linear and retention models to find where a fixed-size memory runs out, and find out how a trained network replaces one fact without losing the rest.
+      streamlit_description_short: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, train softmax, linear and retention models to find where a fixed-size memory runs out, and find out how a trained network replaces one fact without losing the rest
     - id: 7_griffin_xlstm_hyena
       number: '5.7'
       title: Griffin, xLSTM, Hyena and Hybrid Models
@@ -909,8 +909,8 @@ chapters:
       exercise_dir: part2_vjepa
       page_file: 02_[14.2]_V-JEPA_and_Video_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder). Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one, train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out.'
-      streamlit_description_short: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder)'
+      streamlit_description: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair. Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one. Film nine balls that seem to show how it reads a speed, find out what they can''t tell apart, and stop the predicted ball with a single pause. Then train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out.'
+      streamlit_description_short: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair'
     - id: 3_action_conditioned_planning
       number: '14.3'
       title: Action-Conditioned World Models and Latent Planning
@@ -1120,8 +1120,8 @@ chapters:
       exercise_dir: part2_induction_head_emergence
       page_file: 02_[17.2]_Induction_Heads_in_Hand-Built_Circuits.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png
-      streamlit_description: Build and ablate a fixed induction-copying circuit, measure prefix matching and token-loss trajectories, and specify the pending trained-model/Pythia emergence study.
-      streamlit_description_short: Build and ablate a fixed induction-copying circuit, measure prefix matching and token-loss trajectories, and specify the pending trained-model/Pythia emergence study
+      streamlit_description: 'Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?'
+      streamlit_description_short: 'Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?'
     - id: 3_finetuning_diffs_emergence
       number: '17.3'
       title: Fine-Tuning Diffs and Capability Emergence

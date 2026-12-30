@@ -20,6 +20,7 @@ from matplotlib.figure import Figure
 from torch import Tensor
 from torch.testing import assert_close
 
+from .. import saved_pages
 from . import gpt2_core as core
 
 HEADS = (3, 4, 7)  # of block 0, the three that look at the latest words most sharply
@@ -90,9 +91,7 @@ def random_words(count: int) -> Tensor:
 def course_pages(count: int) -> Tensor:
     """Consecutive pieces of the first four ARENA pages, code included."""
     tokenizer, _ = core.load()
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = sorted(folder.glob("*.md"))[:4]
-    text = "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    text = "\n".join(saved_pages.read())
     size = count * (LENGTH - 1)
     tokens = tokenizer(text[: 8 * size], verbose=False).input_ids[:size]
     return with_start(torch.tensor(tokens).view(count, -1), tokenizer.bos_token_id)

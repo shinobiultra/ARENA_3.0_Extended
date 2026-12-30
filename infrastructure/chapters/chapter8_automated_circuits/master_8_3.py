@@ -2470,7 +2470,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| fewer than 40 | 40 to 80 | 80 to 130 | 130 to 200 | 200 or more |
+| fewer than 80 | 80 to 130 | 130 to 200 | 200 to 400 | 400 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2501,7 +2501,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### Q4 (Medium, one word): fewer prompts and the QK fix
+### Q4 (Medium, five intervals): fewer prompts and the QK fix
 
 **From the lesson.** On 64 prompts, the QK fix made full recall *more* expensive: 491 verifications against AtP's 455.
 
@@ -2512,7 +2512,11 @@ r'''
 + ioi = make_ioi_task(model, 16, seed=0)
 ```
 
-**Question.** Does the QK fix lower the number of verifications needed for full recall on 16 prompts? Answer `yes` or `no`.
+**Question.** How many verifications does the QK fix save at full recall on 16 prompts? Subtract the cost with the QK fix from the cost of plain AtP. A negative answer means the fix costs extra.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -100 | -100 to -25 | -25 to 25 | 25 to 100 | 100 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2544,7 +2548,7 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-my_answers = {  # Q1: "atp", "graddrop", "both" or "neither"; Q2, Q3, Q5: "a" to "e"; Q4: "yes" or "no"
+my_answers = {  # Q1: "atp", "graddrop", "both" or "neither"; Q2 to Q5: "a" to "e"
     "Q1": "",
     "Q2": "",
     "Q3": "",
@@ -2577,9 +2581,9 @@ from quiz import Interval, Quiz, Word
 quiz = Quiz(
     {
         "Q1": Word("atp", points=1, choices=("atp", "graddrop", "both", "neither")),
-        "Q2": Interval("c", points=2),
+        "Q2": Interval("b", points=2),
         "Q3": Interval("d", points=2),
-        "Q4": Word("yes", points=2, choices=("yes", "no")),
+        "Q4": Interval("e", points=2),
         "Q5": Interval("c", points=3),
     }
 )
@@ -2603,7 +2607,7 @@ purpose. It turns possible cancellation into a large score, so it can't tell rea
 <details>
 <summary>Reveal Q2</summary>
 
-**c, 80 to 130** (2 points). AtP\* needs **105** verifications for the 42 nodes above 0.3, the same as at threshold 0.2.
+**b, 80 to 130** (2 points). AtP\* needs **105** verifications for the 42 nodes above 0.3, the same as at threshold 0.2.
 
 Raising the bar removes the small important nodes, but the last important node AtP\* finds is the same one at 0.2 and 0.3: a large node it ranks around 105th. Full recall
 is set by the single worst-ranked important node, not by how many there are. If you predicted something well below 105, you were thinking of recall as an average.
@@ -2621,10 +2625,10 @@ correlation barely moves. More data doesn't fix a biased estimator.
 <details>
 <summary>Reveal Q4</summary>
 
-**yes** (2 points). On 16 prompts the QK fix *lowers* the cost of full recall: 343 verifications against AtP's 539 (88 important nodes).
+**e, 100 or more** (2 points). On 16 prompts the QK fix saves **539 − 343 = 196** verifications at full recall (88 important nodes).
 
 The finding that the QK fix doesn't help was specific to 64 prompts with the ABC corruption. With 16 prompts the averages are noisier and a different set of nodes crosses the 0.1
-threshold (88 instead of 80). Full recall depends on which important node AtP ranks last, and that depends on the data. This is the lesson's ablation point again: test a recipe on your own setting.
+threshold (88 instead of 80). If you chose b, you may have carried over the saving of 455 − 491 = −36 from 64 prompts. Full recall depends on which important node AtP ranks last, and that depends on the data. This is the lesson's ablation point again: test a recipe on your own setting.
 </details>
 
 <details>
@@ -2649,8 +2653,9 @@ The cell below runs every quiz question and checks the written key against the r
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES_Q2 = [40, 80, 130, 200]
+EDGES_Q2 = [80, 130, 200, 400]
 EDGES_Q3 = [0.5, 0.7, 0.8, 0.9]
+EDGES_Q4 = [-100, -25, 25, 100]
 EDGES_Q5 = [8, 14, 24, 40]
 
 
@@ -2689,7 +2694,7 @@ cost16 = {
     "AtP": nodes_for_full_recall(atp_estimates(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
     "AtP + QK fix": nodes_for_full_recall(atp_qk_fixed(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
 }
-q4 = "yes" if cost16["AtP + QK fix"] < cost16["AtP"] else "no"
+q4 = cost16["AtP"] - cost16["AtP + QK fix"]
 
 # Q5: 60 groups of 500, bisect the most extreme.
 generator = t.Generator().manual_seed(1)
@@ -2704,13 +2709,13 @@ found500, q5 = bisect_group(groups500[worst500], lambda group: group_effects(mod
 print(f"Q1: at x = 2, exact {toy2['exact']:+.1f}, AtP {toy2['atp']:+.1f}, GradDrop {toy2['graddrop']:.1f} -> {q1}")
 print(f"Q2: AtP* verifications at threshold 0.3: {q2} ({int((exact.abs() > 0.3).sum())} important nodes)")
 print(f"Q3: query-node Pearson r on 128 prompts: {q3:.3f}")
-print(f"Q4: 16 prompts, verifications for full recall: {cost16} ({int((exact16.abs() > THRESHOLD).sum())} important) -> {q4}")
+print(f"Q4: 16 prompts, verifications for full recall: {cost16} ({int((exact16.abs() > THRESHOLD).sum())} important) -> saving {q4:+d}")
 print(f"Q5: most extreme group of 500: {effects500[worst500]:+.3f}; bisection used {q5} group patches, found "
       + ", ".join(f"L{l}N{i} ({e:+.3f})" for (l, i), e in found500))
 assert q1 == quiz.questions["Q1"].key
 assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
 assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
-assert q4 == quiz.questions["Q4"].key
+assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
 assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
 print("The written key matches these runs.")
 

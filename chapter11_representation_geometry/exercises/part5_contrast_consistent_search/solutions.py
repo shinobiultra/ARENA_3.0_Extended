@@ -1348,7 +1348,7 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1a": Word("distractor", points=1, choices=("target", "distractor")),
-        "Q1b": Interval("c", points=2),
+        "Q1b": Interval("d", points=2),
         "Q2": Interval("a", points=3),
         "Q3": Interval("b", points=3),
         "Q4": Interval("c", points=4),
@@ -1410,7 +1410,7 @@ if MAIN:
     
     
     EDGES = {
-        "Q1b": [0.40, 0.55, 0.85, 0.95],
+        "Q1b": [0.20, 0.40, 0.60, 0.90],
         "Q2": [0.55, 0.70, 0.85, 0.99],
         "Q3": [0.45, 0.60, 0.75, 0.90],
         "Q4": [0.55, 0.65, 0.90, 0.97],

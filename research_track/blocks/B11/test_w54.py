@@ -25,6 +25,24 @@ README = (core.HERE / "README.md").read_text(encoding="utf-8")
 GUIDE = README[README.index("## W54") : README.index("## W55")]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def require_pile_for_long_texts():
+    """Only tests that read Pile documents need the dataset alongside GPT-2."""
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    read = w54.long_texts
+
+    def cached_texts(count):
+        try:
+            return read(count)
+        except LocalEntryNotFoundError:
+            pytest.skip(f"{w54.DATASET} is not in the local cache")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(w54, "long_texts", cached_texts)
+        yield
+
+
 def broken():
     namespace = {"without_heads": w54.without_heads}
     exec(dedent(w54.BROKEN), namespace)  # noqa: S102
@@ -522,7 +540,9 @@ def test_head_0_1_can_be_limited_to_the_current_word():
     seen.clear()
     scores = w54.only_its_own_word(tokens)
     hook.remove()
-    assert torch.allclose(scores, w54.without_heads(model, tokens, [(0, head)], [alone]), atol=1e-2)
+    assert torch.allclose(
+        scores, w54.without_heads(model, tokens, [(0, head)], alone.unsqueeze(0)), atol=1e-2
+    )
     assert not torch.allclose(scores, model(tokens).logits, atol=0.1)
 
 

@@ -1831,11 +1831,11 @@ r'''
 + values = [study.pairs[key].conditions["ridge_0.1"].name_rate_unseen]
 ```
 
-**What share of the 30 new-name prompts does ridge turn to the other name at 6 → 10?**
+**What share of the 30 new-name prompts does ridge turn to the other name at 6 → 10?** Give your prediction as a count out of 30.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 |
+| 0 | 1 | 2 or 3 | 4 to 7 | 8 or more |
 '''
 
 
@@ -1894,7 +1894,7 @@ quiz = Quiz({
     "Q2": Interval("c", points=3),
     "Q3": Ranking("C < B < A"),
     "Q4": Interval("b", points=4),
-    "Q5": Interval("b", points=4),
+    "Q5": Interval("d", points=4),
 })
 quiz.score(my_answers)
 
@@ -1927,8 +1927,7 @@ At 4 → 8, rank-16 CCA makes the other name win on **30** of 96 prompts. The un
 **Answer: c.**
 
 **The mental model.** The Part 3 signature figure showed that an edit can bring the output distribution closer without changing the winner.
-At 4 → 8 the actual donor itself changes the name on only 32 of 96 prompts, five more than doing nothing, so no map can do much better than that range, whereas at 6 → 10 the donor reaches 60.
-What a map can add is bounded by what the actual donor does at that layer.
+At 4 → 8 the actual donor makes the other name win on 32 of 96 prompts, five more than doing nothing. At 6 → 10 the donor reaches 60. A map that closely imitates the donor at the earlier layer may therefore change few winners.
 
 If you chose d or e, you expected 6 → 10's behaviour at an earlier layer. If you chose a or b, you expected the edit to push the model away from the other name; random edits at this layer leave 27.5 on average.
 </details>
@@ -1955,10 +1954,9 @@ At 90% variance SVCCA keeps **2** canonical pairs at 6 → 10 (at 99% it kept 8)
 
 **Answer: b.**
 
-**The mental model.** The spectrum falls steeply: the first couple of directions already hold 90% of the variance, and the last six of the eight 99% directions hold the remaining nine points.
-This is Part 2's warning made concrete: a variance cut keeps whatever is large, and with 2 pairs most of what the donor changes is gone (SVCCA reached only 0.515 nats at 99%).
+**The mental model.** Part 2's whitener stops as soon as the cumulative variance reaches the threshold in each view. The smaller of the two retained ranks sets the number of canonical pairs. At 90% both views need at least two directions and at least one stops there. At 99% both needed at least eight.
 
-If you chose c to e, you expected a gentler fall from 99% to 90%. If you chose a, one direction holds 90%, but the second is also above the line.
+If you chose c to e, you expected a gentler fall from 99% to 90%. If you chose a, you expected the first direction in at least one view to reach 90% on its own.
 </details>
 
 <details>
@@ -1966,12 +1964,12 @@ If you chose c to e, you expected a gentler fall from 99% to 90%. If you chose a
 
 Ridge makes the other name win on **5 of the 30** new-name prompts, a share of **0.167** (on the training-name prompts it was 0.621, and unchanged it is 0.200 on new names).
 
-**Answer: b.**
+**Answer: d.**
 
 **The mental model.** Ridge's lead in Part 3 came from names it was fitted on: its KL gain was large on training names and small on new ones. The map fitted a regression on twelve names, and the sixteen-name prompts hold names whose layer-6 states it never saw.
 So its new-name rate falls to the level of doing nothing, or below.
 
-If you chose c to e, you expected ridge's 46 of 96 to carry over to every prompt. If you chose a, you expected a map to actively push the model away from the other name, but 0.167 is close to the unchanged 0.200.
+If you chose a, b or c, you expected at most three wins. With no edit the other name already wins six times. If you chose e, you expected ridge to add at least two wins to that count. It lost one on balance.
 </details>
 '''
 
@@ -2063,7 +2061,7 @@ print(f"Q5: ridge turns {q5_value * 30:.0f}/30 new-name prompts to the other nam
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 utils.plot_quiz_runs({f'{n} examples': float(np.median(c)) for n, c in q1_by_size.items()}, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.1, 0.3, 0.5, 0.7]}
+EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.5 / 30, 1.5 / 30, 3.5 / 30, 7.5 / 30]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -2097,9 +2095,9 @@ One panel per question. **Q1:** the median count of canonical correlations above
 ## What this quiz tested
 
 - **A perfect training score can be a sample-size artifact** (Q1): the overlap bound decides how many correlations are exactly 1.
-- **Moving the output distribution and changing the name are different** (Q2): the actual donor's own effect bounds what a map can add at that layer.
+- **Moving the output distribution and changing the name are different** (Q2). Compare the winner counts with the actual donor at the same layer.
 - **Rank buys closeness to the donor** (Q3): the closest map at rank 64 is almost a plain regression.
-- **A variance cut keeps what is large** (Q4): 90% of the variance fits in two directions.
+- **A variance cut keeps what is large** (Q4). At 90% variance the smaller retained rank is just two.
 - **A fitted map carries what it was fitted on** (Q5): ridge's gain does not reach names it never saw.
 '''
 

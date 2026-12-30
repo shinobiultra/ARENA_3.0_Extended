@@ -48,6 +48,13 @@ stops on the route. Each unit offers paired notebooks and the shared quiz scorer
 [the seven experiments and CPU setup](../ALCHEMY.md). Running all units requires CPU PyTorch
 in addition to the minimal reader packages. Browsing and downloading work in the reader alone.
 
+## Build a counterexample
+
+Open [the five puzzles](http://127.0.0.1:18505/?puzzle=answered). Each gives you a claim about a few
+invented numbers. Change the numbers until the claim fails, then follow the link to the week or lesson
+that asks the same question with real data. The page doesn't ask for your predictions, so it can't store
+them. Your changes to the numbers stay in the current session and are gone when you reload the page.
+
 ## Optional optimizer lab
 
 Launch the existing offline CPU lab separately:

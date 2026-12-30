@@ -569,10 +569,10 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("b", points=3),
         "Q3": Ranking("B = C < A"),
         "Q4": Interval("d", points=4),
-        "Q5": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -585,7 +585,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.3, 0.5, 0.62, 0.8], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.75, 0.85, 0.95]}
+    EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.6, 0.75, 0.8, 0.9], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.7, 0.8, 0.85]}
     EPS_Q3 = 0.1
     q = {}
     
@@ -627,7 +627,7 @@ if MAIN:
         print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
     REFERENCE = {
         "Q1": [("factor 2.5", outliers["dinov2-base"].float().mean().item())],
-        "Q2": [(w, acc["DINOv2", w][0]) for w in WARPS],
+        "Q2": [("Part 2 warps" if w == "rotate 15°" else "", acc["DINOv2", w][0]) for w in WARPS],
         "Q4": [("unedited", iou_clean.mean()), ("other photo", sam_table.iloc[1, 0])],
         "Q5": [("all photos", fg["DINOv2"])],
     }

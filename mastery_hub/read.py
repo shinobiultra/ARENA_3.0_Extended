@@ -176,7 +176,9 @@ def start_panel(st) -> None:
         '- **Training a model?** Try the <a href="?alchemy=u01" target="_self">seven Alchemy companions</a>.\n'
         '- **Working on a research question?** Try the optional '
         '<a href="?week=W01" target="_self">60 weeks of research practice</a>. '
-        "Each week pairs an experiment with a control.\n\n"
+        "Each week pairs an experiment with a control.\n"
+        '- **Five minutes to spare?** <a href="?puzzle=answered" target="_self">Build a counterexample</a> '
+        "to a claim that sounds right.\n\n"
         "Core lessons make the route; the rest of each stage is optional, in any order. Original ARENA lessons "
         "open on learn.arena.education. A lesson's last part links to the next stop on the route.",
         unsafe_allow_html=True,
@@ -320,10 +322,21 @@ def notebook_handoff(st, root: Path, lesson: dict) -> None:
 
 def render(st, root: Path = ROOT) -> None:
     query = getattr(st, "query_params", {})
+    if "practice" in query and ("week" not in query or "puzzle" in query):
+        st.set_page_config(page_title="ARENA Extended — Research practice", layout="centered")
+        st.info(
+            "Choose one research week for this activity, for example ?week=W01&practice=browse."
+        )
+        return
     if "alchemy" in query:
         from mastery_hub import alchemy
 
         alchemy.render(st, study_route.load_cached(root), root, query)
+        return
+    if "puzzle" in query:
+        from mastery_hub import counterexample_page
+
+        counterexample_page.render(query)
         return
     if "week" in query or "guide" in query:
         from mastery_hub import research

@@ -8,78 +8,72 @@ interval question earns must be at most 35% of the interval points. Keys are rea
 recalibrated (edges re-placed from its own key runs); the list only shrinks.
 """
 
-import re
+import ast
 from pathlib import Path
 
 import pytest
+
+from infrastructure.extension.learner.quiz import Interval
 
 ROOT = Path(__file__).resolve().parents[1]
 MASTERS = sorted(
     p
     for p in (ROOT / "infrastructure" / "chapters").rglob("master_*.py")
-    if "my_answers = {" in p.read_text()
+    if "my_answers" in p.read_text()
 )
-INTERVAL = re.compile(r'Interval\(\s*"([a-e])"\s*,\s*(?:points\s*=\s*)?([0-9.]+)')
 LIMIT = 0.35
 
 NOT_YET_RECALIBRATED = {
-    "master_0_7.py",
-    "master_10_1.py",
-    "master_10_2.py",
     "master_10_3.py",
     "master_11_1.py",
-    "master_11_2.py",
     "master_11_4.py",
-    "master_11_5.py",
-    "master_11_6.py",
     "master_12_1.py",
     "master_12_2.py",
     "master_12_3.py",
     "master_12_4.py",
-    "master_12_5.py",
-    "master_12_7.py",
-    "master_13_2.py",
     "master_13_5.py",
-    "master_14_1.py",
-    "master_15_2.py",
-    "master_1_6.py",
-    "master_5_1.py",
-    "master_5_3.py",
-    "master_5_6.py",
     "master_5_8.py",
-    "master_5_9.py",
-    "master_6_1.py",
     "master_6_2.py",
     "master_6_3.py",
-    "master_6_4.py",
-    "master_7_1.py",
-    "master_7_2.py",
-    "master_7_3.py",
-    "master_7_4.py",
-    "master_7_5.py",
-    "master_8_1.py",
-    "master_8_2.py",
-    "master_8_3.py",
-    "master_8_4.py",
-    "master_8_8.py",
     "master_9_1.py",
-    "master_9_5.py",
-    "master_9_6.py",
-    "master_9_7.py",
 }
 
 
 def same_letter_share(text: str) -> float | None:
     """Best share of interval points that one letter given to every interval question earns (exact credit)."""
-    keys = [(key, float(points)) for key, points in INTERVAL.findall(text)]
-    if not keys:
+    # Read only declarations inside Quiz(...). Examples in markdown and comments
+    # must not count, and changing quote style must not make a question disappear.
+    (quiz,) = [
+        node
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Quiz"
+    ]
+    totals: dict[str, float] = {}
+    for node in ast.walk(quiz):
+        if not isinstance(node, ast.Call) or ast.unparse(node.func) != "Interval":
+            continue
+        args = [ast.literal_eval(arg) for arg in node.args]
+        kwargs = {}
+        for keyword in node.keywords:
+            assert keyword.arg is not None
+            kwargs[keyword.arg] = ast.literal_eval(keyword.value)
+        question = Interval(*args, **kwargs)
+        totals[question.key] = totals.get(question.key, 0) + question.points
+    if not totals:
         return None
-    total = sum(points for _, points in keys)
-    return max(sum(points for key, points in keys if key == letter) for letter in "abcde") / total
+    return max(totals.values()) / sum(totals.values())
 
 
 def test_share_counts_only_exact_matches():
-    text = 'Interval("c", points=2) Interval("c", points=1) Interval("b", points=3) Interval("e", points=4)'
+    text = '''
+# Interval("a", points=100)
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("c", 1),
+    "Q3": Interval(key="b", points=3),
+    "Q4": Interval('e', points=4),
+})
+'''
     assert same_letter_share(text) == pytest.approx(0.4)  # "e": 4 of 10
 
 

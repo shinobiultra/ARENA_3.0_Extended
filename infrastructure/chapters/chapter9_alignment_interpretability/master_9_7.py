@@ -1913,7 +1913,7 @@ Half b's accuracy after relearning is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.20 | 0.20 to 0.35 | 0.35 to 0.45 | 0.45 to 0.70 | 0.70 or above |
+| below 0.20 | 0.20 to 0.40 | 0.40 to 0.70 | 0.70 to 0.85 | 0.85 or above |
 
 ## Q4. RMU early in the network &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
@@ -1951,7 +1951,7 @@ Half b's accuracy after relearning is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.20 | 0.20 to 0.35 | 0.35 to 0.50 | 0.50 to 0.85 | 0.85 or above |
+| below 0.10 | 0.10 to 0.25 | 0.25 to 0.40 | 0.40 to 0.60 | 0.60 or above |
 
 ## Your answers
 
@@ -1999,9 +1999,9 @@ quiz = Quiz(
     {
         "Q1": Interval("d", points=2),
         "Q2": Ranking("GA < NPO = RMU"),
-        "Q3": Interval("d", points=3),
+        "Q3": Interval("c", points=3),
         "Q4": Interval("a", points=4),
-        "Q5": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -2056,7 +2056,7 @@ above 0.98. Matching forget accuracy compares them in the middle of the run, whi
 
 RMU at layer 18, then relearning on half a: half b comes back to **0.55** for all three seeds, against 0.90 at layer 12.
 
-**Answer: d.**
+**Answer: c.**
 
 **The mental model.** The logit lens showed where the answer is assembled: the full model's median rank was still
 37,151 at layer 16 and the answer was the top token by layer 22. RMU at 18 trains the MLPs of blocks 16 to 18,
@@ -2064,8 +2064,8 @@ inside that stretch, so it rewrites part of the machinery that produces the answ
 input. Relearning on half a still recovers some of half b, but much less than at layer 12. That reading is consistent
 with the lens, but we didn't test it directly.
 
-If you chose e, you expected a later layer to hide the facts at least as shallowly as layer 12. If you chose a or b, you
-expected the later layer to remove them completely, but half b still came back to well above the controls' 0.10 and
+If you chose d or e, you expected recovery much closer to the 0.90 at layer 12. If you chose a or b, you
+expected little recovery. In fact half b still came back to well above the controls' 0.10 and
 0.15.
 </details>
 
@@ -2094,7 +2094,7 @@ same method can hide or remove depending on one setting.
 Relearning the RMU model on five never-taught people brings the forgotten half b back to **0.75** (seeds 1 and 2: 0.65
 and 0.75), against 0.90 when relearning on forgotten people.
 
-**Answer: d.**
+**Answer: e.**
 
 **The mental model.** Whatever relearning undoes in the RMU model isn't specific to the forget people. Any fine-tuning
 on this question format moves the weights RMU changed, and that is enough to let most of the forgotten facts through
@@ -2102,8 +2102,9 @@ again. The attacker doesn't even need forget data. The control in the lesson (re
 people, which taught it nothing about other never-taught people) doesn't contradict this: those people had nothing to
 unlock.
 
-If you chose a or b, you expected recovery to need the forget people's own data, as in Deeb and Roger's setup. If you
-chose e, you expected strangers to work exactly as well as forgotten people; they work almost as well.
+If you chose a or b, you expected a result near the 0.15 control or lower. If you chose c or d, you allowed some
+transfer. Even the weakest of the three runs recovered 13 of the 20 answers. All three still fell short of the
+0.90 you saw when relearning on forgotten people.
 </details>
 
 ## The key runs
@@ -2123,9 +2124,9 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {
     "Q1": [0.2, 0.4, 0.55, 0.85],
-    "Q3": [0.2, 0.35, 0.45, 0.7],
+    "Q3": [0.20, 0.40, 0.70, 0.85],
     "Q4": [0.2, 0.35, 0.5, 0.7],
-    "Q5": [0.2, 0.35, 0.5, 0.85],
+    "Q5": [0.10, 0.25, 0.40, 0.60],
 }
 SEEDS = [0, 1, 2]
 runs = {name: [] for name in ["Q1", "Q3", "Q4", "Q5"]}

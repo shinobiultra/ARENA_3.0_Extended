@@ -2635,7 +2635,7 @@ The radius ratio `size` is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 1.2 | 1.2 to 1.5 | 1.5 to 2.2 | 2.2 to 5 | above 5 |
+| below 1.2 | 1.2 to 2 | 2 to 4 | 4 to 8 | 8 or above |
 
 ## Q3. Fewer samples &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
@@ -2653,7 +2653,7 @@ The effective rank is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 40 | 40 to 70 | 70 to 85 | 85 to 95 | above 95 |
+| below 40 | 40 to 70 | 70 to 85 | 85 to 95 | 95 or above |
 
 ## Q4. As many features as examples &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
 
@@ -2733,7 +2733,7 @@ from quiz import Interval, Quiz, Word
 quiz = Quiz(
     {
         "Q1": Word("forward", points=2, choices=("forward", "reverse")),
-        "Q2": Interval("c", points=4),
+        "Q2": Interval("b", points=4),
         "Q3": Interval("d", points=4),
         "Q4": Interval("e", points=5),
         "Q5": Interval("c", points=5),
@@ -2786,14 +2786,14 @@ A forecaster who is too sure about the common outcome is punished by the average
 | perplexity 30 (the lesson) | 0.99, 0.95, 0.97 |
 | perplexity 100 | 1.68, 1.69, 1.68 |
 
-At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.72 (seed 0). **Answer: c.**
+At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.72 (seed 0). **Answer: b.**
 
 **The mental model.** From Part 3: each point's $\sigma$ is set so that it has about `perplexity` effective neighbours, and that rescaling is what erases cluster size. It works as long as a point can find that many neighbours inside its own cluster.
 Each cluster has only 100 points, so at perplexity 100 a point in B would need nearly all of its cluster as equal neighbours, and can't, and its $\sigma$ jumps from about 0.05 to about 2, close to A's.
 The per-point rescaling stops matching each cluster's own scale, and part of the real size difference leaks into the map. It is still nowhere near a ruler: 1.68 against 9.34 in the data.
 
 **If you chose a.** You applied the rule from the Try it cell (the ratio is about 1 at every perplexity you tried) outside the range you tried it in, which went up to 50.
-**If you chose d or e**, you expected a large perplexity to turn t-SNE into a size measure. A bigger perplexity keeps more global structure, but the map is never a ruler.
+**If you chose c or d**, you expected A to look at least twice as large as B. Even at perplexity 100 the two radii are closer than that. **If you chose e**, you expected the map to preserve something close to the original ratio of 9.34.
 </details>
 
 <details>
@@ -2901,7 +2901,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q2": [1.2, 1.5, 2.2, 5.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
+EDGES = {"Q2": [1.2, 2.0, 4.0, 8.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
 
 # Q2: radius ratio of cluster A to cluster B, perplexity 30 (as in the lesson) and 100, over three data seeds
 q2_runs = {30: [], 100: []}
