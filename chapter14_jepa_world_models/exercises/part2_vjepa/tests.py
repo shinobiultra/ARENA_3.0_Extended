@@ -279,7 +279,8 @@ def test_pause_films(inside_pairs: list[tuple[int, int]], between_pairs: list[tu
             assert all(f % 2 == rest for f in film), f"`{name}` has {film}, but frames 0 and 1 are a pair, frames 2 and 3 are the next one, and so on. Does the step from frame f to f + 1 stay inside a pair?"
             assert not {0, 6} & set(film), f"`{name}` has {film}: with a pause in the first or the last pair of frames, the film also begins or ends in a different way. Leave these two pairs alone"
     when = [sum(sum(film) for film in films) / (2 * len(films)) for films in (inside_pairs, between_pairs)]
-    assert abs(when[0] - when[1]) < 1e-6, f"on average your pauses inside the pairs begin at frame {when[0]:.1f}, and those between the pairs at frame {when[1]:.1f}. Then one kind is longer ago than the other. Can you balance that, perhaps with one more film?"
+    told = f"on average your pauses inside the pairs begin at frame {when[0]:.1f}, and those between the pairs at frame {when[1]:.1f}. Then one kind is longer ago than the other."
+    assert abs(when[0] - when[1]) < 1e-6, told + " Can you balance that, perhaps with one more film?"
     _ok("test_pause_films")
 
 
