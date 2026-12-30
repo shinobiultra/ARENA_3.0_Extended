@@ -43,12 +43,6 @@ def _assignment(tree: ast.Module, name: str) -> ast.expr:
     return values[0]
 
 
-# Read the existing exception list by path. The environment also has a third-party
-# package named tests, so importing tests.test_quiz_calibration is unreliable.
-CALIBRATION = Path(__file__).with_name("test_quiz_calibration.py")
-LEGACY = ast.literal_eval(_assignment(ast.parse(CALIBRATION.read_text()), "NOT_YET_RECALIBRATED"))
-
-
 def _quiz(node: ast.expr) -> Quiz:
     assert isinstance(node, ast.Call) and ast.unparse(node.func) == "Quiz"
     assert len(node.args) == 1 and not node.keywords
@@ -141,8 +135,4 @@ def test_saved_score_matches_blank_quiz(master: Path, capsys: pytest.CaptureFixt
 
     quiz.score(answers)
     expected = capsys.readouterr().out
-    # Older notebooks can lack the comparison line. Still compare the entire table
-    # and total, and require any comparison that is present to be correct.
-    if master.name in LEGACY and "For comparison," not in saved:
-        expected = expected.partition("\nFor comparison,")[0]
     assert saved == expected, f"Refresh the score output in {path.name}"

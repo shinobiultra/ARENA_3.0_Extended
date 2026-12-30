@@ -3,9 +3,6 @@
 AUTHORING.md (R7, 2026-12-17): only the right interval earns points, and the best score one letter given to every
 interval question earns must be at most 35% of the interval points. Keys are read from each master's
 `Interval("x", points=n)` declarations.
-
-`NOT_YET_RECALIBRATED` lists the quizzes written before R7. A lesson leaves the list when its quiz is
-recalibrated (edges re-placed from its own key runs); the list only shrinks.
 """
 
 import ast
@@ -22,8 +19,6 @@ MASTERS = sorted(
     if "my_answers" in p.read_text()
 )
 LIMIT = 0.35
-
-NOT_YET_RECALIBRATED = set()
 
 
 def same_letter_share(text: str) -> float | None:
@@ -69,17 +64,6 @@ def test_same_letter_baseline_at_most_35_percent(master: Path):
     share = same_letter_share(master.read_text())
     if share is None:
         pytest.skip("no interval questions")
-    if master.name in NOT_YET_RECALIBRATED:
-        if share <= LIMIT:
-            pytest.fail(
-                f"{master.name} now meets the limit ({share:.0%}): remove it from NOT_YET_RECALIBRATED"
-            )
-        pytest.xfail(f"written before R7: {share:.0%}")
     assert share <= LIMIT, (
         f"one letter earns {share:.0%} of the interval points (limit {LIMIT:.0%}); spread the keys"
     )
-
-
-def test_the_allow_list_names_real_masters():
-    names = {p.name for p in MASTERS}
-    assert NOT_YET_RECALIBRATED <= names
