@@ -1,0 +1,24 @@
+{
+  "fitted": {
+    "E": 0.9896787016379412,
+    "mean_pair_E": 0.9978387532071724,
+    "within_pair_E": 0.2121134753010837,
+    "rms_target": 3.609344842039086,
+    "rms_within_target": 0.36782349462979785,
+    "mean_target": 3.369446260385773,
+    "mean_prediction": 3.214214805640331,
+    "mean_signed_error": -0.15523145474544187,
+    "mae": 0.2773390310962184
+  },
+  "training_pair_mean": {
+    "E": 0.9804490644901209,
+    "mean_pair_E": 0.9907382526588544,
+    "within_pair_E": 0.0,
+    "rms_target": 3.609344842039086,
+    "rms_within_target": 0.36782349462979785,
+    "mean_target": 3.369446260385773,
+    "mean_prediction": 3.0979926777737483,
+    "mean_signed_error": -0.2714535826120247,
+    "mae": 0.39494852782828976
+  }
+}

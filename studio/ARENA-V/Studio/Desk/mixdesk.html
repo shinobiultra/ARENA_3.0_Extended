@@ -1,0 +1,59 @@
+let mixN=1,mixX=0,mixY=2,mixP=50;
+function mixEstimate(groups,x,y,p){
+    const c=groups[0],d=groups[1],cross=(i,j)=>p*(1-p)*(c.avg[i]-d.avg[i])*(c.avg[j]-d.avg[j]);
+    const avg=(k,i,j)=>p*c[k][i][j]+(1-p)*d[k][i][j];
+    const total=(i,j)=>avg('cov',i,j)+cross(i,j);
+    const scale=Math.sqrt(total(x,x)*total(y,y));
+    const residual=avg('within',x,y)/Math.sqrt(avg('within',x,x)*avg('within',y,y));
+    const byGroup=groups.map(g=>g.cov[x][y]/Math.sqrt(g.cov[x][x]*g.cov[y][y]));
+    return {pooled:total(x,y)/scale,within:avg('cov',x,y)/scale,between:cross(x,y)/scale,residual,byGroup}
+}
+function changeMix(){
+    mixN=Number(document.querySelector('#mxPanel').value);
+    mixX=Number(document.querySelector('#mxTower').value);
+    mixY=Number(document.querySelector('#mxTime').value);
+    mixP=Number(document.querySelector('#mxWeight').value);
+    document.querySelector('#mxShare').textContent=mixP.toFixed(1)+'% cat weight';
+    document.querySelector('#mixResult').innerHTML=mixEvidence()
+}
+function placeMix(p){document.querySelector('#mxWeight').value=p;changeMix()}
+const prettyR=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(3);
+function mixEvidence(){
+    const groups=D.mix[mixN],r=mixEstimate(groups,mixX,mixY,mixP/100);
+    const px=x=>42+326*x,py=y=>111-97*y;
+    const trace=key=>Array.from({length:501},(_,n)=>{
+        let x=n/500,y=mixEstimate(groups,mixX,mixY,x)[key];
+        return (n?'L':'M')+px(x).toFixed(2)+' '+py(y).toFixed(2)
+    }).join('');
+    const marker=(value,col)=>`<circle cx="${px(mixP/100)}" cy="${py(value)}" fill="${col}" r="5" stroke="white" stroke-width="1.5"/>`;
+    return `<div class="tag">${mixX?'SigLIP':'CLIP'} and SmolVLM-256M</div>
+      <h2>Pooled ${prettyR(r.pooled)}</h2>
+      <svg viewBox="0 0 392 247" style="width:100%;display:block" role="img" aria-label="Pooled correlation ${prettyR(r.pooled)} and residual correlation ${prettyR(r.residual)} over cat weights">
+      <g font-size="12" fill="#435a61">
+      ${[-1,-.5,0,.5,1].map(y=>`<text x="34" y="${py(y)+4}" text-anchor="end">${y}</text><path d="M42 ${py(y)}h326" stroke="${y?'#dce4e1':'#93a9a0'}"/>`).join('')}
+      ${[0,.25,.5,.75,1].map(x=>`<text x="${px(x)}" y="225" text-anchor="middle">${100*x}%</text>`).join('')}
+      <text x="205" y="243" text-anchor="middle">Share of cats after weighting</text></g>
+      <path d="M${px(mixP/100)} 14v194" stroke="#455b61" stroke-width="1.5" stroke-dasharray="3 4"/>
+      <path d="${trace('pooled')}" fill="none" stroke="#154f48" stroke-width="3"/>
+      <path d="${trace('residual')}" fill="none" stroke="#b0462e" stroke-width="2.5" stroke-dasharray="5 3"/>
+      ${marker(r.pooled,'#154f48')}${marker(r.residual,'#b0462e')}</svg>
+      <p><b style="color:#154f48">Solid · pooled ${prettyR(r.pooled)}</b><br><b style="color:#a43d27">Dashed · within breeds ${prettyR(r.residual)}</b></p>
+      <p>Separate correlations within cats ${prettyR(r.byGroup[0])}, within dogs ${prettyR(r.byGroup[1])}.</p>
+      <p>On the pooled scale, within-species covariance contributes <b>${prettyR(r.within)}</b> and the species means contribute <b>${prettyR(r.between)}</b>. These sum to the pooled value before rounding.</p>`
+}
+function mixView(){
+    return `<div class="label">Measured score pairs · No new model calls</div>
+      <h1>Can you reverse a correlation?</h1>
+      <p class="lead">Both models see the same pictures. For each, the loss is the correct-answer margin on scrambled ink minus the margin with a misleading word. Change only the prevalence of cats. Can both species show positive correlations while their mixture shows a large negative one?</p>
+      <div class="cols"><div><article><h2>Choose the comparison</h2>
+      <div class="bar"><label>Photos <select id="mxPanel" onchange="changeMix()">${opts(String(mixN),[['0','592 · Pilot'],['1','3,077 · Extension']])}</select></label>
+      <label>Encoder <select id="mxTower" onchange="changeMix()">${opts(String(mixX),[['0','CLIP'],['1','SigLIP']])}</select></label>
+      <label>Letter score <select id="mxTime" onchange="changeMix()">${opts(String(mixY),[['2','Immediate'],['3','After prefix']])}</select></label></div>
+      <p><label for="mxWeight"><strong id="mxShare">${mixP.toFixed(1)}% cat weight</strong></label></p>
+      <input id="mxWeight" type="range" min="0" max="100" step=".1" value="${mixP}" oninput="changeMix()" style="width:100%;padding:0;accent-color:#154f48" aria-label="Share of cats">
+      <div class="bar"><button onclick="placeMix(0)">Dogs only</button><button onclick="placeMix(1)">1% cats</button><button onclick="placeMix(50)">Equal species</button><button onclick="placeMix(100)">Cats only</button></div>
+      <p class="muted">Within each species keep all breeds equally weighted. Each image has one score per system after averaging templates or appropriately signed answer orders. The dashed curve subtracts each breed’s means and rescales both residuals.</p></article>
+      <article class="green"><h3>Try to refute your explanation</h3>Hold the mixture fixed and change the score position. Which factor determines the printed noun? Why do two positive correlations fail to predict the sign after pooling?
+      <p><a href="Studio/Mixtures/Results.md">Read the derivation</a> · ${notebookLink('Studio/Mixtures/01-Within.ipynb','Download the notebook','Mixtures · 01')}</p></article></div>
+      <article id="mixResult" aria-live="polite">${mixEvidence()}</article></div>`
+}

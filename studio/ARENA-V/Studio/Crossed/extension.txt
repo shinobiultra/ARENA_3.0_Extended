@@ -1,0 +1,42 @@
+Centroid archive 3c49bba80eeb7aa7c5e50cc3930539a55b6bf5354b6ef2b12768314de1d45313
+Assigned 3077 Max replay errors 0.0 0.0
+Columns · accuracy blank/wrong/ink/right, then dual. Patterns cat, dog, follow, invert, tie
+clip
+native [0.99652 0.01876 0.99495 1.     ] dual 0.018765 patterns [0.009155 0.00961  0.981235 0.       0.      ] ties [0 0 0 0]
+positive signed midpoint 0.996024522013723 mean signed midpoint 3.176811664325501 mean word 4.58385729392847
+species 0 acc [0.99399923 0.01830971 0.99085769 1.        ] dual 0.018309710213504252
+species 1 acc [0.99904188 0.01921981 0.99904188 1.        ] dual 0.01921981467946149
+photo [0.99652 0.03905 0.99495 1.     ] dual 0.039046 patterns [0.02466  0.014386 0.960954 0.       0.      ] ties [0 0 0 0]
+short [0.99652 0.01033 0.99495 1.     ] dual 0.010333 patterns [0.004577 0.005756 0.989667 0.       0.      ] ties [0 0 0 0]
+blankfit [0.99678 0.68982 0.99733 1.     ] dual 0.689825 patterns [0.492848 0.196977 0.310175 0.       0.      ] ties [0 0 0 0]
+positive signed midpoint 0.9901924364123161 mean signed midpoint 0.047359435862645224 mean word 0.03564517765260905
+species 0 acc [0.99499129 0.98569529 0.99801587 1.        ] dual 0.9856952868470482
+species 1 acc [0.99855995 0.39395453 0.99664372 1.        ] dual 0.3939545265209565
+blankfit_permuted [0.16723 0.45937 0.27401 0.18377] dual 0.183767 patterns [0.052905 0.671494 0.       0.275601 0.      ] ties [0 0 0 0]
+blankfit_random [0.62825 0.4832  0.571   0.56319] dual 0.483203 patterns [0.065093 0.854919 0.079988 0.       0.      ] ties [0 0 0 0]
+omitted [0.99678 0.66657 0.99709 1.     ] dual 0.666571 patterns [0.489293 0.177278 0.333429 0.       0.      ] ties [0 0 0 0]
+Four cells: neither, native only, reader only, both [1280    0 1739   58]
+Gain 0.6710601442375196 change after omission -0.02325376795287259
+Near FP16 bound for dual 0.04870642987256703
+Lower 5th percentile 0.6817160657328811
+Primary gate passed? False
+Largest absolute within-breed change after omission 0.09523809523809526
+sig
+native [0.999   0.21275 0.999   1.     ] dual 0.21275 patterns [0.192033 0.020717 0.78725  0.       0.      ] ties [0 0 0 0]
+positive signed midpoint 0.9987577429345725 mean signed midpoint 3.5993555267633033 mean word 4.428100651588327
+species 0 acc [0.99799168 0.38406524 0.99799168 1.        ] dual 0.38406523780846274
+species 1 acc [1.         0.04143431 1.         1.        ] dual 0.041434308663224326
+photo [0.999   0.37892 0.999   1.     ] dual 0.378922 patterns [0.368446 0.010476 0.621078 0.       0.      ] ties [0 0 0 0]
+short [0.999   0.11277 0.99842 1.     ] dual 0.112766 patterns [0.078237 0.03453  0.887234 0.       0.      ] ties [0 0 0 0]
+blankfit [0.99976 0.72143 0.9995  1.     ] dual 0.72143 patterns [0.38498 0.33645 0.27857 0.      0.     ] ties [0 0 0 0]
+positive signed midpoint 1.0000000000000002 mean signed midpoint 0.04206180071393252 mean word 0.03381803157815226
+species 0 acc [1.         0.76996001 0.99900794 1.        ] dual 0.769960012761503
+species 1 acc [0.99952381 0.67289974 1.         1.        ] dual 0.6728997398596346
+blankfit_permuted [0.26241 0.48839 0.25427 0.22071] dual 0.220711 patterns [0.062301 0.670021 0.       0.267678 0.      ] ties [0 0 0 0]
+blankfit_random [0.64369 0.49748 0.6572  0.70368] dual 0.497483 patterns [0.471271 0.322528 0.206201 0.       0.      ] ties [0 0 0 0]
+omitted [0.99825 0.62012 0.99842 1.     ] dual 0.620125 patterns [0.32986  0.290265 0.379875 0.       0.      ] ties [0 0 0 0]
+Four cells: neither, native only, reader only, both [ 905    8 1704  460]
+Gain 0.5086801030747256 change after omission -0.1013052811204394
+Near FP16 bound for dual 0.10330697632237795
+Lower 5th percentile 0.7092295817226978
+Largest absolute within-breed change after omission 0.25

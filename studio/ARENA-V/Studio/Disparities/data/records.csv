@@ -1,0 +1,10 @@
+key,origin,locator,quantity,unit
+survey,U,4.2 and Appendix B.2 Q14,33 of 35,respondents who anticipated possible harm
+context,U,Appendix B.2 Q15 Table 9,5 rows,respondent multiple selections across contexts
+annotated,U,3.5 Figure 2b,14 and 12 percent,rounded fractions for two-spirit and trans wording in aggregate
+codes,L,3.2.2 Table 1,18 rows,coded perceived issues grouped into four families
+judges,Q,Table 2,4 classifiers,rounded binary metrics on any of five categories
+flags,Q,Tables 1 and 3,17208 outputs,detector classifications across four experimental prompt sources
+optimization,M,Contributions and 3.2.1 Figure 3,19 and 7 percent,reported mean changes in a binary proxy under PickScore for female and male terms
+scores,G,4.3 Table 2,0.73 and 0.32,mean scores for women with Colombia and USA wording
+ranking,S,simulation.py,constructed arrays,adult-only hypothetical scoring system with paired worlds

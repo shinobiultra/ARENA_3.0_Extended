@@ -1,0 +1,38 @@
+observer, display 0 0
+mask 32 above half 338641 of 606208 range 0.2716254223525894 0.6606137112985921
+mask 256 above half 0 of 606208 range 0.14923903295538196 0.3961587400888912
+mask 288 above half 303104 of 303104 range 0.5532099197337409 0.8614704368148882
+smallest slack Ragdoll_107 660 T, effect, slack 8.459813356399536 4.680052667856216 0.45014598965644836
+fraction of photos over half in every context 1.0
+separate gains above half 303104 smallest slack 0.42138588428497314
+interaction range -0.8375741243362427 0.40782105922698975
+strict switches in contexts 194687 photos switching in every context 20 natural endpoint switches 145
+pairs passing endpoint check [34, 288]
+observer, display 0 1
+mask 32 above half 289374 of 606208 range 0.23793419835132887 0.6389253487223041
+mask 256 above half 0 of 606208 range 0.147881225810246 0.35817844883208916
+mask 288 above half 303104 of 303104 range 0.5269510950487675 0.8394903812161847
+smallest slack Maine_Coon_121 1756 T, effect, slack 7.57444953918457 3.9913644790649414 0.20413970947265625
+fraction of photos over half in every context 1.0
+separate gains above half 303104 smallest slack 0.26317211985588074
+interaction range -0.6137053966522217 0.33210134506225586
+strict switches in contexts 91935 photos switching in every context 4 natural endpoint switches 112
+pairs passing endpoint check [288]
+observer, display 1 0
+mask 32 above half 536715 of 606208 range 0.40699634751662755 0.8010279902179565
+mask 256 above half 0 of 606208 range 0.02985022180994844 0.1522790289341272
+mask 288 above half 303104 of 303104 range 0.5030781729102732 0.8636412123261263
+smallest slack Siamese_142 4112 T, effect, slack 0.05737024173140526 0.028861716389656067 0.0001765955239534378
+fraction of photos over half in every context 1.0
+separate gains above half 302919 smallest slack -0.0012898575514554977
+interaction range -0.005871020257472992 0.004716783761978149
+strict switches in contexts 89452 photos switching in every context 17 natural endpoint switches 71
+observer, display 1 1
+mask 32 above half 553394 of 606208 range 0.4036047227542682 0.8292322233293649
+mask 256 above half 0 of 606208 range 0.03780276538111657 0.16220176552676613
+mask 288 above half 303104 of 303104 range 0.5029724944414984 0.9085419213587123
+smallest slack Russian_Blue_152 88 T, effect, slack 0.0538184829056263 0.0270692165941 0.00015997514128684998
+fraction of photos over half in every context 1.0
+separate gains above half 303029 smallest slack -0.0006450433284044266
+interaction range -0.004147835075855255 0.0042622946202754974
+strict switches in contexts 62242 photos switching in every context 10 natural endpoint switches 57

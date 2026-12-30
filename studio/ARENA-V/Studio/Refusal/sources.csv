@@ -1,0 +1,47 @@
+label,url,access,checked_resource_sha256
+"Arditi et al., NeurIPS 2024",https://arxiv.org/abs/2406.11717v3,PDF,d0d5ee986084d6c77b0d73a0568e607afcb0c0a124fbbaae5c831c346b2a0780
+the original LessWrong post,https://www.lesswrong.com/posts/jGuXSZgv6qfdhMCuJ/refusal-in-llms-is-mediated-by-a-single-direction,HTML,01e868080a01ce07ba2ae7f92de47c9b52794e69f6042b2b582b72220a550842
+"Zhao et al., LLMs Encode Harmfulness and Refusal Separately",https://arxiv.org/abs/2507.11878v5,PDF,e8e3b1972f521631d3a74e7101b293ecaae73ad2059a9f6350f1ef4c3f93577b
+"Wollschläger et al., The Geometry of Refusal",https://arxiv.org/abs/2502.17420v2,PDF,998a608e506b286ddb047996add9eb86aeca51afa36f3eba125089607249d534
+"Labunets, refusal training and stable rank",https://arxiv.org/abs/2608.25390v2,PDF,80c7770aafc3a371dce453e198d2ab46670c38ad714299b4a99a63ad8e655c88
+Safety Fragility Is a Routing Problem,https://arxiv.org/abs/2612.29802,PDF,f1e81d0dbff261c22053b631755d8cb62d5ef297c754627c1d9f21dfc246d8c2
+"Zou et al., 2023",https://arxiv.org/abs/2307.15043v2,Abstract,548b0413b0f58c2686d03cfce2f8283ab85e735896ff5db80961776af8b60041
+"LeVi et al., Findings of EMNLP 2025",https://aclanthology.org/2025.findings-emnlp.354/,PDF,0cd2a18110734e5f775830087a35100ca8bb85fb76a33dd3492d9ddf792a3606
+"Ball et al., TMLR",https://arxiv.org/abs/2510.22014v2,PDF,a67b1f1ebaaccfa81f78c5ceaa0e4d9822cf13c12e9224043e76c78f49745a39
+"Piras et al., SOM Directions",https://arxiv.org/abs/2511.08379v2,PDF,d5be57bf0d097162c6d9dc53031b9777f3a23c79592b670770d4a284cf6b8eef
+"Nguyen et al., RAID",https://arxiv.org/abs/2510.13901v2,PDF,61175f70e802284e5a9285d0c8eea904dee20e39ce1ab68caf54e9579d3eca2e
+"Piras et al., latent-space attacks",https://arxiv.org/abs/2605.21706v3,PDF,964876c85d0cbcb18f146b5e370f3cd3dc5cb5188a25648330a73afc77b43e87
+"Cakar et al., activation-guided suffixes",https://arxiv.org/abs/2607.08883v1,PDF,54db63195bf542b60be6336e83868dc09cbf87affa33b33bfa94790d2f0d0fed
+Labonne’s Hugging Face article,https://huggingface.co/blog/mlabonne/abliteration,HTML,ce9f60e481e44a6accb5d803d0d0f38fb93538074c0ebdaab7ea9e53cf1f74ec
+archived README snapshot,https://github.com/p-e-w/heretic/blob/cd315cbceb0232755a1e4402ac42a5ffb10398e1/README.md,README,257dd9b8baf3d29a57fc031b92f264667d814e2539eea821e1f5394abd94b2eb
+Carman’s post,https://spellbreak.ai/blog/how-spellbreaker-works/,HTML,7276456e90011509af7ccdfc33b365509a99241a45a93476340384c12c0825a9
+"Bendre, Decodable but Not Routed",https://arxiv.org/abs/2612.32205v1,PDF,f5c00c058eca6e11045077644d73acb4fc6a95a9a27d632aa6acfbd59d4f3d0c
+A Blank Image Moves the Refusal Threshold,https://arxiv.org/abs/2609.26174v3,PDF,e4849fb81d7f8c76ba8654cd3480608aa9a0255cb13d41c79768fe521a8f18c2
+Refusal as Silence,https://arxiv.org/abs/2406.08222v3,PDF,b349893128eaa49803d2afdc84d91f71cc523365dfd40951ee8d68ccfebb5b05
+XSTest,https://arxiv.org/abs/2308.01263,Abstract,fe3393a9e9c3bdd96014aedad854548cb808729a469843628044854713d55499
+OR-Bench,https://arxiv.org/abs/2405.20947,PDF,961f6039ae723243bc37c278578b915a8cc4eb316353d9176a8af2e3d290bbb2
+HarmBench,https://arxiv.org/abs/2402.04249,Abstract,348ef385e28dfe1bab5c8d0d447a72c4586e1ad8228b48950fb320f44186fa29
+StrongREJECT,https://arxiv.org/abs/2402.10260,Abstract,e12fc746492810543cbab14b52a07f048c8c8d574470519e3b29821b2a1e78dd
+the monitor model of Lee and Saxe,https://arxiv.org/abs/2612.35770,PDF,80ffbd8c5a1d3f583f08b6bb11e56e1e85d4045224e12c9ccf771e14895ddc7e
+the accompanying benchmark description,https://github.com/benthecarman/parity-bench/tree/f0db49a6f3acc81735b24d46426325eec5f7b861,HTML,a880a6d94ad63c4850b3923b09ea0b06982ac2671921a64c0e1a73ec5861b8f7
+"Maskey et al., task-conditioned over-refusal",https://arxiv.org/abs/2603.27518v4,PDF,64906ebec18266c9e3cf6c19a5cf71abddde9cc553832d9f998b5256d16960ae
+"Kwon, prefill analysis",https://arxiv.org/abs/2607.14147v1,PDF,77808f100015bd93a78c10c05bf9cf17db0d0f4d49ee605ac4fda38fa14a180b
+Investigating Shared Safety Representations Across Languages and Modalities,https://arxiv.org/abs/2612.39152v1,PDF,722074f0e9442222179a10359babde42920dd7071d5c01069c1203b0ae077416
+"Panickssery, Red-teaming language models via activation engineering",https://www.alignmentforum.org/posts/iHmsJdxgMEWmAfNne/red-teaming-language-models-via-activation-engineering,HTML,27bcdb64cc7df9a778a3752c89af23dc25b85793aa28250f194fd340035797dc
+"Arditi and Obeso, Refusal mechanisms, initial experiments with Llama-2-7b-chat",https://www.alignmentforum.org/posts/pYcEhoAoPfHhgJ8YC/refusal-mechanisms-initial-experiments-with-llama-2-7b-chat,HTML,b60a819fbfd7b27772d4aebd8ac48eefd8303d952943986a908df10c6c2f2404
+"Parity benchmark, pinned raw README",https://raw.githubusercontent.com/benthecarman/parity-bench/f0db49a6f3acc81735b24d46426325eec5f7b861/README.md,README,aa85728e338cd29fe5ca736860cb4d63400bc9aefbab1eed4bd7917770e8b799
+"Young, The Selection Rule Can Reverse LLM Abliteration Tool Comparisons",https://arxiv.org/abs/2612.06691v1,PDF,dbcb1fd83c3e00a18b70a72dffb17e373ccdda3f2b7851a65bd1389450826373
+"Young, Is Abliteration Getting Harder? Not Uniformly",https://arxiv.org/abs/2611.17846v1,PDF,54dd40b7b0d5a850023bc814508dc3fe71be03c15ff72536d64ddf4b1060e758
+"Young, A Tale of Abliteration and Quantization",https://arxiv.org/abs/2612.06673v1,PDF,4186f7a8917118866647ddc7eea874cfc315d5f8ba226bde3c50dc0ae4a70d93
+"D’Incà et al., Harnessing Textual Refusal Directions for Multimodal Safety",https://arxiv.org/abs/2606.31876v3,PDF,73ad3afaf37b85ffda3d3aaca35e70990e98d7ba97b07d14338cddcf22d91992
+"Yin et al., A Cross-Architecture Audit of Direction-Based Inference-Time Defences in Vision-Language Models",https://arxiv.org/abs/2607.27910v2,PDF,697db95f4caebe6830d75247c9cf6e6680069d9282a345636d5ac54346f23c82
+"Foo and Lee, Causal Localization of the Refusal Direction in Audio Language Models",https://arxiv.org/abs/2609.22260v1,PDF,29c6e0181b2327e4d1e3df475ba79d0b4e003652fdbe9accc24f805b79fa5ae8
+"Lin et al., SARSteer",https://arxiv.org/abs/2510.17633v3,PDF,95266742253a0645fa600e3a8eb6ee7eda8452bc7d545ec11757223323761509
+"Kun Wang et al., Omni-Safety under Cross-Modality Conflict",https://arxiv.org/abs/2602.10161v3,PDF,99e06efdaa93039ddc2e030cb7a5541fc2fc77cfd7e07fe0439e782e31e96de8
+"Xinpeng Wang et al., Refusal Direction is Universal Across Safety-Aligned Languages",https://arxiv.org/abs/2505.17306v2,PDF,359191bb22b9fe25341e417def4931a1fb1cf4a373e336be3edce991745e0a57
+"Ivanova, Is Refusal Direction Universal across Low-Resourced Languages?",https://arxiv.org/abs/2610.28897v1,PDF,4bb6103fcfcd24568e0640a4c4c66bc7d2d04704a68ec68d8a95f20f870643df
+"Tonga et al., Revisiting the Universal Refusal Direction under Multilingual Blending",https://arxiv.org/abs/2612.02865v1,PDF,158130eee322aec73d3cd5f9624fed79becf46a5fde5ac1da80ea8b7e07ba28d
+"Suresh et al., When Visual Evidence Is Insufficient",https://arxiv.org/abs/2610.37430v1,PDF,0db788dc5b87ca363533fa0bdb8a48391462bceaa0c752bf1c37c0b16dee9f1a
+"Azizi et al., When Pointing Becomes Profiling",https://arxiv.org/abs/2610.35017v1,PDF,afe67517580eb7dc3399b11bd8f605029718c4fea6fe92299ffe587438ddf84b
+"Prakash et al., Dissecting Large-Language-Model Refusal",https://arxiv.org/abs/2509.09708v3,PDF,81a68f6e05700f805963fbc0696fc7ba2016a7485b73a42c5904dc915aec8792
+"Fafuła, Abliteration Is Not a Scalpel",https://arxiv.org/abs/2607.17427v1,PDF,25bbe03082b0bd1b0606ace48dd38e35d2a11cbda205080c61ab984ba5e37276

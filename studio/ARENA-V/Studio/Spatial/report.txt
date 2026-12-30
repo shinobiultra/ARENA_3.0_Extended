@@ -1,0 +1,38 @@
+Primary decisions · blind sign thresholds, zero counts against success
+         P   45/64 > 0, 0 ties, 0 near mean +0.0003854231, q05 q50 q95 -0.0005211406 +0.0002703169 +0.0014787394
+   p=0.000781394672 lower=0.59549507 pass=True
+   near positive 0 near negative 0
+      B500   31/64 > 0, 0 ties, 2 near mean +0.0000010930, q05 q50 q95 -0.0000170736 -0.0000002556 +0.0000249225
+   p=0.646009623 lower=0.37610290 pass=False
+   near positive 0 near negative 2
+Conjunction passes False
+Permutation max errors, tensor then score [4.88758087e-06 2.26995268e-08]
+      B150   39/64 > 0, 0 ties, 6 near mean +0.0000012372, q05 q50 q95 -0.0000266788 +0.0000031310 +0.0000273953
+    Spearman rank association between times 0.06181
+      H500   23/64 > 0, 0 ties, 0 near mean -0.0000449061, q05 q50 q95 -0.0002928760 -0.0000879924 +0.0003332899
+      H150   32/64 > 0, 0 ties, 0 near mean -0.0000215597, q05 q50 q95 -0.0003242422 +0.0000031290 +0.0002639921
+    Spearman rank association between times -0.00462
+   left500   23/64 > 0, 0 ties, 0 near mean -0.0000438131, q05 q50 q95 -0.0003008626 -0.0000805812 +0.0003401478
+   left150   33/64 > 0, 0 ties, 2 near mean -0.0000203225, q05 q50 q95 -0.0003053129 +0.0000004878 +0.0002722337
+    Spearman rank association between times 0.00238
+  right500   41/64 > 0, 0 ties, 0 near mean +0.0000459991, q05 q50 q95 -0.0003274516 +0.0000921893 +0.0002821431
+  right150   31/64 > 0, 0 ties, 1 near mean +0.0000227969, q05 q50 q95 -0.0002484561 -0.0000040823 +0.0003438123
+    Spearman rank association between times 0.00916
+500 successes by description order (left first / right first) [51 76] of 128. Both images [ 7 19] All four 0 of 64
+150 successes by description order (left first / right first) [59 68] of 128. Both images [ 7 11] All four 0 of 64
+Allocation and order
+   literal   34/64 > 0, 0 ties, 8 near mean +0.0000017407, q05 q50 q95 -0.0000079662 +0.0000012884 +0.0000115394
+      rest   29/64 > 0, 0 ties, 5 near mean -0.0000006476, q05 q50 q95 -0.0000225064 -0.0000008200 +0.0000227216
+    Lfirst   35/64 > 0, 0 ties, 8 near mean +0.0000017453, q05 q50 q95 -0.0000076934 +0.0000013993 +0.0000109625
+     Llast   34/64 > 0, 0 ties, 10 near mean +0.0000017360, q05 q50 q95 -0.0000082389 +0.0000011794 +0.0000116100
+    Rfirst   30/64 > 0, 0 ties, 5 near mean -0.0000006430, q05 q50 q95 -0.0000227286 -0.0000005984 +0.0000224371
+     Rlast   30/64 > 0, 0 ties, 5 near mean -0.0000006523, q05 q50 q95 -0.0000222913 -0.0000009567 +0.0000230062
+      absI   64/64 > 0, 0 ties, 10 near mean +0.0000034146, q05 q50 q95 +0.0000006370 +0.0000025809 +0.0000089306
+   signedI   33/64 > 0, 0 ties, 52 near mean -0.0000000093, q05 q50 q95 -0.0000015045 +0.0000000333 +0.0000017388
+First five seed means, where m and y are balanced
+B500 H500 P Literal Remaining
+-0.000006444 -0.000296397 -0.000011299 +0.000005685 -0.000012129
++0.000041104 +0.000238087 +0.000766467 +0.000010320 +0.000030784
+-0.000011301 -0.000171557 +0.001151455 -0.000011752 +0.000000451
+-0.000007144 +0.000083913 +0.000072949 -0.000008200 +0.000001056
+-0.000000275 +0.000086699 +0.000477803 -0.000002164 +0.000001889

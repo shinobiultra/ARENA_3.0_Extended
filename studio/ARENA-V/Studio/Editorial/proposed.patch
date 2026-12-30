@@ -1,0 +1,52 @@
+--- a/research_track/blocks/B04/README.md
++++ b/research_track/blocks/B04/README.md
+@@ -502,5 +502,5 @@
+ ```
+
+-(In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. We changed both the kind of text and how much PCA saw, from 3,048 to 4,584 states. What extra comparison would tell these effects apart?
++(In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. We changed both the kind of text and how much PCA saw, from 3,048 to 4,584 states. What fixed-volume comparison would make you retract a repetition effect?
+
+ **So what does the dictionary buy?** On the pages it takes 46 numbers instead of 216, plus the feature indices. We can't tell the damage of the two copies apart there. PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07] over our 12 pieces. Picking directions for each word takes 97 numbers plus direction indices to match the error on those same pages. With the rounded counts, picking closes 70% of the gap in the number of values on both pages and lists. How would the comparison change if you counted the bits needed to store the indices too?
+--- a/research_track/blocks/B09/README.md
++++ b/research_track/blocks/B09/README.md
+@@ -565,5 +565,5 @@
+ And afterwards? At the very next token the alarm rings in 127 of the 291 wrong runs (44%) and in just 3 of their right partners (1%). Ten tokens later it's quiet again. Look back at `2259`. The model can carry on calmly with the wrong number.
+
+-Why do these two lines reach 99%, when the alarm catches 80% of all mistakes? We chose questions where sampling gave us both outcomes. On ten other questions no run is right. There the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). A confident mistake is easy to miss.
++Of 451 first mistakes, 288 of the matched 291 rang. Given 80% overall, did most others escape? We chose questions where sampling gave us both outcomes. On ten other questions no run is right. There the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). A confident mistake is easy to miss.
+
+ **What this doesn't show.** We tried one small model on one kind of sum. The sharp peak is at step 0. That leaves time to check the next token, but tells us little about earlier warnings on other tasks. A model that misreads a question could go wrong without hesitating anywhere.
+--- a/research_track/blocks/B10/README.md
++++ b/research_track/blocks/B10/README.md
+@@ -409,5 +409,5 @@
+ | Told, Observer 8's record | 1.3 | −2.0 |
+
+-Of the 3.5 nats between a right and a wrong record, only 0.3 depend on whose record it is (95% interval −0.1 to 0.6). So hardly any of it is about this witness.
++Of the 3.5 nats between a right and a wrong record, only 0.3 depend on whose record it is (95% interval −0.1 to 0.6). Could one multiplier fit both shown rows? What about one per scene?
+
+ The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. After praise it matters whose record it is (3.7 against 1.3). After blame it doesn't (−2.1 against −2.0). If you work on fairness, it may remind you of people who count one member's mistakes against the whole group. Whether the model gets there in a similar way is another question.
+--- a/research_track/blocks/B11/README.md
++++ b/research_track/blocks/B11/README.md
+@@ -265,5 +265,5 @@
+ **The big gap is in the second row.** Leave the five alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and you swapped none of the five cells. (The brackets are over the 16 nouns.) It isn't the same five heads at other words, either. The fourth row leaves these heads alone everywhere, and it still costs 4.1, with the wrong verb in 43 of the 64 sentences.
+
+-So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
++Does leaving the five unswapped keep their outputs fixed? In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
+
+ The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. For the other control, we drew eight sets of five heads at *cabinet*, matching the five layer by layer and excluding the top 20 cells on this same map. None of the sets changes the lead by more than 0.1. The brackets above keep the ranking fixed.
+@@ -652,5 +652,5 @@
+ The induction heads. We used 480 prompts, three times as many as you. With all its heads, GPT-2 finds 72% of the answers. Without the five induction heads it's 16%, and naming one of the five answers at random gives 20%. Without the five function-vector heads it's 83%, so it loses nothing. (By swap, it's 16% and 82%.)
+
+-Put that beside the examples with a rule, and the two rows cross. The prompts look the same, five lines and a word. But if the answer follows from a rule, GPT-2 needs the function-vector heads, and if it has to be looked up, it needs the induction heads. The name "in-context learning" hides that.
++Put that beside the examples with a rule, and the two rows cross. The prompts look the same, five lines and a word. But if the answer follows from a rule, GPT-2 needs the function-vector heads, and if it has to be looked up, it needs the induction heads. Could a fixed blend of rule and lookup give 59% twice?
+
+ **Is it really the rule that makes the difference?** The two kinds of prompt also differ in their words, and in whether the answer already stands there. So we tried two more. Random pairs from the words of our four tasks give the same picture: 75% with all heads, and 15 and 82% without either five. And if there's a rule *and* the last word is one of the five, both ways lead to the answer. Then it's 71%, and 59% without either five. (That's the middle column of your table.)
+--- a/research_track/blocks/B12/README.md
++++ b/research_track/blocks/B12/README.md
+@@ -204,5 +204,5 @@
+ - **Dice thrown again.** Throw a die for each total. If Qwen was 78% sure of it, it comes out right 78 times in 100. Start over while more than one of them is right.
+
+-**Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill?
++**Make a prediction first:** Predict across and within bills. Must the two lotteries agree within bills?
+
+ ```bash

@@ -13,12 +13,13 @@ from research_track.library import (
     PILOTS,
     Card,
     asset,
-    library,
+    available_cards,
+    check_download,
     local_enabled,
     pilot_starter,
-    public_cards,
     search,
 )
+from research_track.transfer import PAPER_LABS
 
 
 def entry(card: Card, week: str) -> str:
@@ -34,6 +35,7 @@ def _download(path: Path, label: str | None = None) -> None:
             name, data = path.stem + ".zip", bundle(path)
             st.caption("Extract the entire download, then open index.html.")
         else:
+            check_download(path)
             name, data = path.name, path.read_bytes()
     except OSError, ValueError:
         st.warning("The offline copy is unavailable. You can still work through the question here.")
@@ -51,12 +53,22 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
     st.title(card.title)
     st.markdown(card.prompt)
     if card.notebook:
+        if card.local:
+            notebook = ".arena-studio/ARENA-V/" + card.notebook
+        else:
+            notebook = "studio/ARENA-V/" + card.notebook
+            st.markdown(
+                "[Preview the exercise on GitHub]"
+                f"(https://github.com/shinobiultra/ARENA_3.0_Extended/blob/integration/extension/{notebook})"
+            )
         st.caption(
-            "In the local Studio folder, open this notebook with its neighboring data files."
+            "In your checkout, open this notebook in Jupyter. Keep its data files alongside it."
         )
-        st.code(".arena-studio/ARENA-V/" + card.notebook, language=None)
+        st.code(notebook, language=None)
     if card.key.startswith("idea-") and card.key[5:6] in IDEAS:
         nav(link("Open the guide", week=week, guide=IDEAS[card.key[5]]))
+    if (lab := PAPER_LABS.get(week)) and lab[0] == card.key:
+        nav(link(lab[1], week=week, guide=card.key.lower()))
     path = asset(card)
     worked = None
     if card.key in PILOTS:
@@ -74,8 +86,10 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
                 _download(path)  # Older packs ship a single script.
     elif path:
         _download(path)
+    elif card.group == "Interactive math":
+        st.warning("The offline copy is unavailable. You can still work through the question here.")
     # Studio can replace a question at the same URL while a session is open.
-    identity = f"{week}-{card.key}-{hash((card.prompt, card.steps))}"
+    identity = f"{week}-{card.key}-{hash((card.local, card.prompt, card.steps))}"
     st.text_area(
         "What do you expect, and what would change your mind?",
         key=f"forecast-{identity}",
@@ -86,6 +100,10 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
         # A closed expander still sends its contents to the browser. Gate the actual text.
         if st.toggle(heading, key=f"step-{identity}-{i}"):
             st.markdown(explanation)
+    if card.key == "frontier-gallery":
+        from mastery_hub.gallery import render_gallery
+
+        render_gallery()
     if worked and st.toggle("Reveal the worked solution", key=f"worked-{identity}"):
         _download(worked, f"Download worked solution ({worked.name})")
     if card.related:
@@ -108,16 +126,11 @@ def render(course: Course, week: str, key: str) -> None:
         link("This week’s practice", week=week, practice="browse"),
         link("All weeks", week=week, practice="all"),
     )
-    try:
-        cards = library(course)
-    except OSError, ValueError, TypeError, KeyError:
-        st.warning(
-            "The local practice library could not be loaded. Showing the included course instead."
-        )
-        cards = public_cards(course)
-    else:
-        if local_enabled():
-            st.caption("Local Studio · Keep this reader on your own computer.")
+    cards, warning = available_cards(course)
+    if warning:
+        st.warning(warning)
+    elif local_enabled():
+        st.caption("Local Studio · Keep this reader on your own computer.")
     if key not in {"browse", "all"}:
         if key not in cards or week not in cards[key].weeks:
             st.info("That activity is unavailable for this week. Choose an activity above.")
@@ -133,7 +146,12 @@ def render(course: Course, week: str, key: str) -> None:
         practice_math.render(week)
     options = sorted({c.group for c in cards.values() if not scope or scope in c.weeks})
     group = st.selectbox("Activity", ["All activities", *options], key=f"activity-{scope}")
-    words = st.text_input("Search questions and titles", key=f"search-{scope}", max_chars=120)
+    words = st.text_input(
+        "Search questions and titles",
+        key=f"search-{scope}",
+        max_chars=120,
+        placeholder="Try Anthropic, Goodfire, G7 or a phrase",
+    )
     results = search(cards, scope, None if group == "All activities" else group, words)
     if not results:
         st.info("Try a shorter phrase or choose All activities.")

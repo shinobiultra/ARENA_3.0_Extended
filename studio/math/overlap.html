@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Did both runs solve the same prompts? · ARENA Studio</title>
+<meta name="description" content="Move the overlap between two predictions while both scores stay fixed. An offline W54 probability study with a paired GPT-2 replay.">
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f8f6ef,#0e1e26);--ink:light-dark(#162c36,#f2f6ee);
+ --dim:light-dark(#465c65,#b9ccce);--line:light-dark(#bdcac7,#405b65);
+ --accent:light-dark(#00604f,#91e8d5);--soft:light-dark(#dfede7,#1b3938);
+ --field:light-dark(#fffefa,#152e3b);--focus:light-dark(#a03c18,#ffd298);
+ --navy:#122936;--tile:#1c3948;--rule:#476370;--chalk:#f4faf9;--hint:#c2d4d8;
+ --a:#cebfff;--b:#ffcc87;--both:#88eed4;--off:#344f61;
+ --display:Georgia,"Iowan Old Style","Times New Roman",serif;
+ --mono:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;
+}
+:root[data-skin=dark]{color-scheme:dark}
+:root[data-skin=light]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1100px,93%);font:1rem/1.53 system-ui,sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
+button,input,select{font:inherit;accent-color:var(--accent)}
+button,select{min-height:44px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.45rem .8rem;font-weight:600;font-size:.92rem}
+button:hover,select:hover{border-color:var(--accent)}
+button,select,summary,input[type=range],label:has(input){cursor:pointer}
+input[type=range]{width:100%;margin:0;min-height:40px;display:block}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+header{min-height:70px;border-bottom:1px solid var(--line);padding:.5rem 0}
+nav a,.brand{font-weight:650;font-size:.94rem}
+.brand{font-weight:800;display:flex;align-items:center;gap:.5rem;text-decoration:none;color:var(--ink);letter-spacing:-.03em}
+.brand svg{color:var(--accent)}
+#skin{background:transparent;border:none;padding:.35rem}
+footer{padding:1.3rem 0 2.4rem;border-top:1px solid var(--line);font-size:.92rem}
+h1,h2,p{margin:0}
+h1,h2{font:normal clamp(1.7rem,3vw,2.4rem)/1.1 var(--display);letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(2.45rem,4.95vw,4.14rem);margin:.3rem 0 .65rem}
+h2{margin:.4rem 0 .8rem}
+#predict{font-size:clamp(1.7rem,2.4vw,2.1rem)}
+h3{margin:.2rem 0 .45rem;font-size:1.06rem}
+.eyebrow,code,.num{font-family:var(--mono)}
+.eyebrow{font-size:.76rem;font-weight:bold;color:var(--accent);letter-spacing:.105em;text-transform:uppercase}
+code{font-size:.92em;overflow-wrap:anywhere}
+#example select{min-width:0}
+.intro{padding:clamp(1.45rem,3vw,2.4rem) 0 1.65rem}
+.intro p{max-width:79ch;font-size:clamp(1rem,1.45vw,1.1rem)}
+.grid{display:grid;grid-template-columns:minmax(0,1.52fr) minmax(0,1fr);gap:clamp(1.3rem,3.8vw,3rem);align-items:start}
+.board{background:var(--navy);color:var(--chalk);border-radius:16px;padding:clamp(1rem,2.3vw,1.8rem);min-width:0}
+.board .eyebrow,.board strong{color:var(--both)}
+.board .small{color:var(--hint)}
+.small{color:var(--dim);font-size:.915rem;line-height:1.46}
+.rail{padding-top:.25rem}
+p+p{margin-top:.7rem}
+.question{margin:1rem 0 .65rem;font-weight:630}
+table{width:100%;border-spacing:0;border-collapse:collapse;text-align:center;table-layout:fixed;font-size:.93rem}
+th{font-weight:600}
+td,th{padding:.52rem .1rem}
+th:first-child{text-align:left}
+#matrix{border-spacing:.3rem;border-collapse:separate;margin:.7rem -.3rem .9rem;width:calc(100% + .6rem)}
+#matrix th{font-weight:560}
+#matrix th:first-child{width:25%}
+#matrix th:last-child{width:18%}
+#matrix td{font:500 clamp(1.3rem,2.2vw,1.7rem)/1.2 var(--mono);border-radius:7px;background:var(--tile);padding:.72rem .15rem}
+#matrix .hi{background:var(--both);color:var(--navy);font-weight:bold}
+#matrix .ta{background:#363b59}
+#matrix .tb{background:#4b4035}
+#matrix .total,#matrix tfoot td{background:none;color:var(--hint);font-size:1rem;font-weight:bold}
+#matrix tfoot td,#matrix tfoot th{padding-top:.35rem;padding-bottom:0}
+.ta{color:var(--a)}
+.tb{color:var(--b)}
+.strip{display:grid;grid-template-columns:1.1rem 1fr;gap:6px;align-items:center;font:700 .95rem var(--mono);margin:.6rem 0 .85rem}
+.strip .line{height:30px;background:var(--off);display:flex;border-radius:4px;overflow:hidden}
+.line i{display:block;width:var(--shared);background:var(--both)}
+.strip .only{width:var(--only);background:var(--a)}
+.strip .second .only{background:var(--b)}
+.strip .second{padding:0}
+.strip .second::before{content:"";width:var(--only)}
+.strip .second i{position:relative}
+.strip .second i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(130deg,transparent 0 7px,#103e3933 7px 10px)}
+#count{font:500 2rem var(--display);line-height:1;color:var(--accent)}
+.formline{margin:1rem 0 0;font-weight:640}
+.ends{display:flex;justify-content:space-between;font:normal .83rem var(--mono);color:var(--dim)}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.9rem 0}
+.actions button{flex:1}
+#load{margin-top:.85rem}
+#paired:focus-visible{outline-offset:3px}
+#feedback{margin-top:.75rem;min-height:3em}
+details{border-top:1px solid var(--line);margin-top:1rem;padding:.7rem 0}
+summary{font-weight:660;color:var(--accent);min-height:37px;padding:.32rem .15rem;line-height:1.45}
+summary+*{margin-top:.6rem}
+details p{max-width:78ch}
+.answer{background:var(--soft);border:0;border-radius:12px;padding:.6rem 1rem;margin:1.35rem 0 0}
+.answer summary{font-size:1.05rem}
+.answer[open]{padding-bottom:1.5rem}
+.answer .grid{padding:0 .4rem;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.answer .small{color:var(--dim)}
+#compare{font-weight:650;color:var(--accent)}
+#board-label{font-size:.85rem;color:var(--hint);font-family:var(--mono)}
+.panel{padding:1rem 0}
+.ledger td,.ledger th{border-bottom:1px solid var(--line);padding:.58rem .1rem}
+.ledger th:first-child{width:31%}
+.ledger tr:last-child>*{border-bottom:0}
+.ledger th{font-size:.9rem}
+.ledger th:last-child,.ledger td:last-child{font-weight:bold;color:var(--accent)}
+#example{background:var(--field);border-radius:10px;padding:1rem}
+#example pre{font:normal .96rem/1.45 var(--mono);margin:.8rem 0}
+#example select{width:100%}
+#example .ledger th{width:58%}
+#example .ledger td{text-align:right;font-family:var(--mono)}
+#example .ledger td.wrong{color:var(--focus)}
+#lesson{margin-top:.7rem}
+#mixture{margin:2rem 0 1.2rem;padding-top:1.8rem;border-top:1px solid var(--line)}
+#mixture>p{max-width:84ch}
+#mixture .grid{margin-top:1.25rem}
+#plot{width:100%;display:block;overflow:visible;margin:0 auto .65rem}
+#plot text{fill:var(--hint);font:13px var(--mono)}
+#plot .guide{stroke:var(--rule);stroke-width:1}
+#plot .mark{stroke:var(--chalk);stroke-width:1.5;stroke-dasharray:5 5}
+#plot .curve{stroke-width:3;fill:none}
+#plot .marker{stroke:var(--navy);stroke-width:2}
+#plot .rule{stroke-width:1.5;stroke-dasharray:3 4}
+#plot .ref{fill:var(--chalk);font-weight:650}
+#plot .guide,#plot .mark,#plot .rule,#plot .curve{vector-effect:non-scaling-stroke}
+.legend{display:flex;justify-content:space-between;gap:.6rem;margin-bottom:.3rem}
+.legend div{flex:1;font-size:.88rem}
+.legend b{display:block;font:normal clamp(1.5rem,3.1vw,2.2rem) var(--display)}
+.switch{display:flex;align-items:center;gap:.6rem;min-height:44px;font-weight:620;margin:.5rem 0}
+.switch input{width:1.15rem;height:1.15rem;flex-shrink:0}
+#goal{margin:.55rem 0;min-height:3rem}
+#python{margin:1.6rem 0 1rem}
+#python p{font-size:.95rem}
+.skip{position:absolute;left:-1000px}
+.skip:focus{top:.4rem;left:.5rem;background:var(--field);padding:10px}
+[hidden]{display:none!important}
+@media(max-width:800px){
+ .grid{grid-template-columns:1fr;gap:1.15rem}
+ .intro{padding-bottom:1.1rem}
+ .actions{margin:.65rem 0}.actions button{font-size:.88rem}
+ #feedback,#goal{min-height:0}
+ .answer .grid{padding:0;grid-template-columns:1fr}
+ .board{padding:1rem}
+ .answer{padding:.5rem .85rem}
+ #plot{max-width:520px}
+ #plot text{font-size:15px}
+}
+@media(max-width:520px){
+ header{gap:.15rem;min-height:58px}nav{gap:.8rem}
+ .brand,nav a,#skin{font-size:.86rem}
+ .brand svg{width:21px}
+ .intro p{font-size:.98rem}
+ h1{font-size:2.25rem}
+ #matrix{font-size:.835rem}
+ #matrix td{padding:.54rem .08rem}
+ #matrix .total,#matrix tfoot td{font-size:.95rem}
+ .actions button{padding:.36rem .48rem}
+ table,.ledger th{font-size:.835rem}
+ .ledger th:first-child{width:28%}
+ #plot text{font-size:16px}
+ .eyebrow{font-size:.7rem}
+ .small{font-size:.88rem}
+}
+@media(max-width:380px){
+ header nav{order:3;flex-basis:100%;justify-content:start}
+ #matrix{font-size:.8rem}
+ .ledger th,.ledger td{font-size:.76rem;overflow-wrap:anywhere}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to study</a>
+<header>
+<a class="brand" href="../ARENA-V/READER.html"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>ARENA Studio</a>
+<nav aria-label="Studio"><a href="../../research_track/blocks/B11/README.md#w54--is-learning-from-the-prompt-one-ability">Week 54</a><a href="topics.html#studies">Math</a></nav>
+<button id="skin">Dark theme</button>
+</header>
+<main id="main">
+<div class="intro">
+<div class="eyebrow">W54 &nbsp; / &nbsp; Probability &nbsp; · &nbsp; 10 minutes</div>
+<h1>Did both runs solve the same prompts?</h1>
+<p>GPT-2 sees five examples like <code>fast → faster</code>, then one of the five words again. It can copy the answer or apply the rule. We silence five induction heads in run A and five function-vector heads in run B. Each run gets <strong>141 of the same 240 prompts right</strong>. How many did they both solve?</p>
+</div>
+<noscript>Enable JavaScript for the interactive study, or run the <a href="overlap.py" target="_blank" rel="noopener">Python companion</a> locally.</noscript>
+<section class="grid" aria-labelledby="predict">
+<div class="board" id="paired" tabindex="-1">
+<div class="row"><div class="eyebrow" id="mode">Your possible pairing</div><span id="board-label">240 prompts</span></div>
+<table id="matrix" aria-label="Predicted overlap between two runs">
+<thead><tr><th scope="col">Prompts</th><th scope="col" class="tb">B right</th><th scope="col">B wrong</th><th scope="col">Total</th></tr></thead>
+<tbody><tr><th scope="row" class="ta">A right</th><td id="ab" class="hi">70</td><td id="a" class="ta">71</td><td class="total">141</td></tr>
+<tr><th scope="row">A wrong</th><td id="b" class="tb">71</td><td id="none">28</td><td class="total">99</td></tr></tbody>
+<tfoot><tr><th scope="row">Total</th><td>141</td><td>99</td><td>240</td></tr></tfoot>
+</table>
+<div id="strip" class="strip" aria-hidden="true">
+<span class="ta">A</span><div class="line"><i class="only"></i><i></i></div>
+<span class="tb">B</span><div class="line second"><i></i><i class="only"></i></div>
+</div>
+<p class="small">Read straight down. Each position represents the same prompt in both runs. The <strong>mint band</strong> marks shared successes. We’ve sorted the prompts to put that overlap together.</p>
+</div>
+<div class="rail">
+<div class="eyebrow">01 &nbsp; / &nbsp; Pair the answers</div>
+<h2 id="predict">How far apart can they be?</h2>
+<p>Try to maximize the number of prompts that only one run solves. Then set the slider to your prediction for GPT-2.</p>
+<div class="row formline"><label for="guess">Right in A and B</label><output id="count" for="guess">70</output></div>
+<input id="guess" type="range" min="42" max="141" step="1" value="70">
+<div class="ends"><span>42 minimum</span><span>141 maximum</span></div>
+<div class="actions"><button id="least">Least overlap</button><button id="most">Most overlap</button><button id="reset">Reset</button></div>
+<p id="feedback" aria-live="polite"></p>
+<details><summary>Why does the slider stop there?</summary>
+<p>There are 282 successes across the two runs. Give each prompt one success and you still have 42 left. Those must be second successes. At the other end, the same 141 prompts could account for every success in both runs.</p>
+<p>For counts <i>a</i> and <i>b</i> out of <i>n</i>, the overlap <i>x</i> lies between <code>max(0, a + b − n)</code> and <code>min(a, b)</code>. Every integer in that range works. Fill the other cells with <code>a − x</code>, <code>b − x</code> and <code>n − a − b + x</code>. None can be negative.</p>
+<p>This is <strong>partial identification</strong>. The totals pin down a range. Assuming independent successes would predict about 83 shared answers on average, from 141 × 141 / 240. A hard prompt could trip up both runs, so check the pairing.</p>
+</details>
+</div>
+</section>
+<details id="answer" class="answer">
+<summary>Reveal the paired GPT-2 results and check my prediction</summary>
+<div class="grid">
+<div>
+<h2>Two runs or one?</h2>
+<p id="compare"></p>
+<p id="observed"></p>
+<button type="button" id="load">Show the replay in the table ↑</button>
+<p class="question">Now silence both groups in one run. Would you expect the same count?</p>
+<p id="joint"></p>
+<p id="intact"></p>
+</div>
+<div id="example">
+<label for="item"><strong>Inspect a prompt</strong></label>
+<select id="item"><option value="4">fast · Original hit</option><option value="10">cold · Original miss</option></select>
+<pre id="prompt"></pre>
+<table class="ledger" aria-label="Top prediction in each run"><tbody id="words"></tbody></table>
+<p id="lesson" class="small"></p>
+</div>
+</div>
+<details><summary>Does this happen on every task?</summary>
+<p>Each row covers 60 prompts. “Shared” counts correct answers in A and B. “Lost” counts those that fail when we silence both groups together. The final column keeps only losses where the intact model was right.</p>
+<table class="ledger" aria-label="Observed prompt counts by task">
+<thead><tr><th scope="col">Task</th><th scope="col">Shared</th><th scope="col">Lost</th><th scope="col">Also right intact</th></tr></thead><tbody id="tasks"></tbody>
+</table>
+<p class="small">The groups share head 6.9, so silencing both changes nine distinct heads. We also silenced eight other sets of 24 to 34 heads that raised average loss on 16 ordinary texts by roughly as much. GPT-2 still solved 51 to 136 of the 240, compared with four after the joint removal. Matching that loss can’t guarantee equal damage on this task.</p>
+</details>
+</details>
+<section id="mixture" aria-labelledby="trymix">
+<div class="eyebrow">02 &nbsp; / &nbsp; Challenge an explanation</div>
+<h2 id="trymix">Could GPT-2 just switch between two tricks?</h2>
+<p>Imagine it uses a rule on some prompts and looks up the rest. In each run, suppose each strategy works exactly as often as on prompts where only that strategy helps. Can one fraction of rule use give <strong>58.75% in both runs</strong>?</p>
+<div class="grid">
+<div class="board">
+<div class="legend"><div class="ta">● &nbsp;Run A<b id="outA"></b></div><div class="tb">◆ &nbsp;Run B<b id="outB"></b></div></div>
+<svg id="plot" viewBox="0 0 520 285" role="img" aria-labelledby="charttitle chartdesc">
+<title id="charttitle">Predicted accuracy against the fraction using the rule</title>
+<desc id="chartdesc">Run A rises from left to right. Run B falls. The horizontal dashed line is the observed accuracy of both runs.</desc>
+<g id="axes"></g>
+<path id="lineA" class="curve" stroke="var(--a)"/><path id="lineB" class="curve" stroke="var(--b)"/>
+<path id="stemA" class="rule" stroke="var(--a)"/><path id="stemB" class="rule" stroke="var(--b)"/>
+<circle id="pointA" class="marker" r="7" fill="var(--a)"/>
+<path id="pointB" class="marker" d="M0 -9 L9 0 L0 9 L-9 0 Z" fill="var(--b)"/>
+</svg>
+<p class="small">Height shows predicted accuracy. The lines connect the measured lookup and rule scores. The dashed horizontal line marks 141/240. Try to get both markers onto it.</p>
+</div>
+<div class="rail">
+<table class="ledger" aria-label="Measured endpoints on separate reference tasks">
+<thead><tr><th scope="col">Run</th><th scope="col">Lookup</th><th scope="col">Rule</th></tr></thead>
+<tbody><tr><th scope="row">A</th><td>77 / 480</td><td>154 / 240</td></tr><tr><th scope="row">B</th><td>398 / 480</td><td>20 / 240</td></tr></tbody>
+</table>
+<p class="small">Lookup uses random word pairs. The rule examples ask about a new word.</p>
+<div class="row formline"><label id="labelA" for="ruleA">Rule share in both runs</label><output id="pctA" for="ruleA"></output></div>
+<input type="range" min="0" max="100" step="0.01" value="50" id="ruleA">
+<div id="extra" hidden>
+<div class="row formline"><label for="ruleB">Rule share in B</label><output id="pctB" for="ruleB"></output></div>
+<input type="range" min="0" max="100" step="0.01" value="50" id="ruleB">
+</div>
+<label class="switch"><input id="separate" type="checkbox">Allow a different rule share in each run</label>
+<p id="goal" aria-live="polite"></p>
+<div class="actions"><button id="fit">Best shared mix</button><button id="half">Half and half</button></div>
+</div>
+</div>
+<details><summary>Show the calculation and its limits</summary>
+<p>With rule share <i>r</i>, each line is <code>lookup × (1 − r) + rule × r</code>. Below the crossing, A has the lower accuracy and rises with <i>r</i>. Above it, B is lower and falls with <i>r</i>. Their crossing maximizes the lower score.</p>
+<p id="solution"></p>
+<p>The comparison tests a fixed mixture with unchanged success rates. The repeated examples could make either strategy easier. Silencing heads could also change which strategy GPT-2 uses. Fitting the two scores with extra freedom doesn’t tell us which strategy it used on a particular prompt.</p>
+</details>
+</section>
+<details id="python"><summary>Methods, Python and further reading</summary>
+<p>The paired replay used GPT-2 Small on CPU with the same 240 prompts in all four runs. We replaced each silenced head’s output by its mean at the same position in 16 ordinary texts. We counted a hit when the highest-scoring next token matched the one-token answer. The lookup and rule scores and the eight control results come from the original Week 54 comparison.</p>
+<p>Run <a href="overlap.py" target="_blank" rel="noopener">overlap.py ↗</a> with Python’s standard library. Try <code>python overlap.py --guess 85 --rule-share 0.6</code>, then <code>--reveal</code> to recount the recorded outcomes or <code>--check</code> to test the arithmetic. No model downloads are needed.</p>
+<p>For the probability behind the bounds, work through <a href="https://stat20.berkeley.edu/fall-2024/3-generalization/02-computing-probs/notes.html" target="_blank" rel="noopener">UC Berkeley Stat 20 · Computing Probabilities ↗</a>. See the sections on independence and inclusion–exclusion. The course link needs internet access.</p>
+</details>
+</main>
+<footer><a href="../../research_track/blocks/B11/README.md#w54--is-learning-from-the-prompt-one-ability">← Week 54</a><a href="topics.html#studies">All math studies</a><a href="overlap.py" target="_blank" rel="noopener">Python companion ↗</a></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const media=matchMedia("(prefers-color-scheme: dark)");
+function theme(){
+ const dark=document.documentElement.dataset.skin?document.documentElement.dataset.skin==="dark":media.matches;
+ $("skin").textContent=dark?"Light theme":"Dark theme";
+ return dark;
+}
+$("skin").onclick=()=>{document.documentElement.dataset.skin=theme()?"light":"dark";theme()};
+media.addEventListener("change",theme);
+theme();
+// The same four success flags per prompt as overlap.py. The replay order is fixed.
+// Bits 1, 2, 4 and 8 correspond to intact, A, B and joint removal.
+const tasks={
+ Comparative:"105577771361537311773030323731475270517075221371702041735105",
+ "−ing":"733737177777377702740303077010674776047370377730772735343200",
+ Next:"f7470777347037754474c7c4541777677477770704747707550474f54754",
+ Plural:"057777037021700171731032137773475717301737713557573763755773"
+};
+function count(s){
+ const codes=Array.from(s,c=>parseInt(c,16));
+ const hits=(yes,no=0)=>codes.filter(v=>(v&yes)===yes && (v&no)===0).length;
+ return {n:s.length,a:hits(2),b:hits(4),both:hits(6),neither:hits(0,6),joint:hits(8),all:hits(14),
+         lost:hits(6,8),kept:hits(7,8),clean:hits(1)};
+}
+const data=Object.values(tasks).join(""),t=count(data);
+for(const [task,digits] of [...Object.entries(tasks),["Total",data]]){
+ const row=count(digits);
+ $("tasks").insertAdjacentHTML("beforeend",'<tr><th scope="row">'+task+'</th><td>'+row.both+'</td><td>'+row.lost+'</td><td>'+row.kept+'</td></tr>');
+}
+function updateOverlap(replay=false){
+ const x=Number($("guess").value), s=t.a-x, neither=t.n-t.a-t.b+x;
+ $("count").textContent=x;
+ $("ab").textContent=x;
+ $("a").textContent=s;
+ $("b").textContent=t.b-x;
+ $("none").textContent=neither;
+ $("strip").style.setProperty("--shared",100*x/t.n+"%");
+ $("strip").style.setProperty("--only",100*s/t.n+"%");
+ const diff=2*s, relation=x===t.both?"Exactly right.":x<t.both?"Your prediction is low by "+(t.both-x)+".":"Your prediction is high by "+(x-t.both)+".";
+ $("feedback").textContent=diff===0?"They solve exactly the same prompts. All 99 misses coincide too.":
+  neither===0?"Exactly one run solves each of 198 prompts. Every prompt is solved at least once.":
+  "Exactly one run solves each of "+diff+" prompts. Both miss "+neither+". Each run still solves 141.";
+ $("mode").textContent=replay?"Recorded pairing":"Your possible pairing";
+ $("compare").textContent=replay?"The table now shows the "+t.both+" shared successes in the replay.":"You chose "+x+". The two runs both solved "+t.both+" prompts. "+relation;
+}
+$("guess").oninput=()=>updateOverlap();
+$("load").onclick=()=>{$("guess").value=t.both;updateOverlap(true);$("paired").focus();$("paired").scrollIntoView({block:"center"})};
+for(const [key,value] of [["least",42],["most",141],["reset",70]]){
+ $(key).onclick=()=>{$("guess").value=value;updateOverlap();if(key==="reset")$("answer").open=false};
+}
+updateOverlap();
+$("observed").textContent="Only A solved "+(t.a-t.both)+" prompts, only B solved "+(t.b-t.both)+", and both missed "+t.neither+". The two totals could never have told us which prompts they shared.";
+$("joint").textContent="GPT-2 gets "+t.joint+" of "+t.n+" right in this joint run. Only "+t.all+" of those belong to the "+t.both+" shared successes. That leaves "+t.both+" − "+t.all+" = "+t.lost+" where each separate run succeeds and the joint run fails.";
+$("intact").textContent="With all its heads, GPT-2 solved "+t.clean+" of "+t.n+" prompts. It got "+t.kept+" of those "+t.lost+" right. In the remaining "+(t.lost-t.kept)+", each single change actually fixed a mistake.";
+// First examples in the replay for the two different clean outcomes.
+const examples={
+ 4:["fast: faster\nstrong: stronger\nhigh: higher\ndeep: deeper\nbright: brighter\nfast:","faster","faster","faster","newline"],
+ 10:["long: longer\ndeep: deeper\nweak: weaker\ncold: colder\nlow: lower\ncold:","lower","colder","colder","cold"]
+};
+function example(){
+ const ix=Number($("item").value), [prompt,...values]=examples[ix];
+ $("prompt").textContent=prompt;
+ $("words").replaceChildren();
+ const bits=parseInt(data[ix],16);
+ ["All heads","A · Induction off","B · Function-vector off","Joint removal"].forEach((label,i)=>{
+   const right=bits&(1<<i);
+   $("words").insertAdjacentHTML("beforeend",'<tr><th scope="row">'+label+'</th><td class="'+(right?"":"wrong")+'">'+values[i]+(right?" ✓":" ✕")+"</td></tr>");
+ });
+ $("lesson").textContent=bits&1?"The original answer survives each separate change. The joint run predicts a line break.":"The intact model repeats the most recent example’s answer. Both single removals repair the error. This prompt drops out of the final count.";
+}
+$("item").onchange=example;example();
+// The outer columns are direct W54 counts. Keep fractions unrounded until display.
+const endpoints=[[77/480,154/240],[398/480,20/240]], goal=t.a/t.n;
+const rate=(i,r)=>endpoints[i][0]*(1-r)+endpoints[i][1]*r;
+const gap=rate(1,0)-rate(0,0), cross=gap/(gap+rate(0,1)-rate(1,1));
+const fits=endpoints.map(([p,q])=>(goal-p)/(q-p));
+const pct=v=>(Math.round(v*10000+1e-9)/100).toFixed(2)+"%";
+const X=v=>49+452*v,Y=v=>238-216*v;
+const axes=$("axes");
+for(const r of [0,.25,.5,.75,1]){
+ axes.insertAdjacentHTML("beforeend",'<path d="M49 '+Y(r)+' H501" class="guide"/><text x="41" y="'+(Y(r)+5)+'" text-anchor="end">'+100*r+'%</text><text x="'+X(r)+'" y="259" text-anchor="middle">'+100*r+'%</text>');
+}
+axes.insertAdjacentHTML("beforeend",'<path d="M49 '+Y(goal)+' H501" class="mark"/><text class="ref" x="275" y="'+(Y(goal)-20)+'" text-anchor="middle">58.75% observed</text><text x="275" y="282" text-anchor="middle">Share using the rule</text>');
+["A","B"].forEach((key,i)=>$("line"+key).setAttribute("d","M49 "+Y(rate(i,0))+" L501 "+Y(rate(i,1))));
+function renderMix(){
+ const split=$("separate").checked;
+ $("extra").hidden=!split;
+ $("labelA").textContent=split?"Rule share in A":"Rule share in both runs";
+ $("fit").textContent=split?"Fit both scores":"Best shared mix";
+ const u=Number($("ruleA").value)/100,v=split?Number($("ruleB").value)/100:u;
+ const p=rate(0,u),q=rate(1,v);
+ for(const [key,r,z] of [["A",u,p],["B",v,q]]){
+   $("pct"+key).textContent=pct(r);
+   $("out"+key).textContent=pct(z);
+   $("stem"+key).setAttribute("d","M"+X(r)+" "+Y(z)+" V238");
+   $("point"+key).setAttribute("transform","translate("+X(r)+" "+Y(z)+")");
+ }
+ $("goal").textContent=[p,q].every(z=>Math.abs(z-goal)<.00005)?"Both scores match to two decimal places. They require different fractions.":
+ split?"A is "+(100*Math.abs(p-goal)).toFixed(2)+" points "+(p<goal?"below":"above")+" the target. B is "+(100*Math.abs(q-goal)).toFixed(2)+" points "+(q<goal?"below":"above")+".":
+ "The lower score is "+pct(Math.min(p,q))+". It falls "+(100*(goal-Math.min(p,q))).toFixed(2)+" percentage points short.";
+}
+for(const id of ["ruleA","ruleB"])$(id).oninput=renderMix;
+$("separate").onchange=()=>{$("ruleB").value=$("ruleA").value;renderMix()};
+$("fit").onclick=()=>{
+ const split=$("separate").checked;
+ $("ruleA").value=100*(split?fits[0]:cross);
+ $("ruleB").value=100*(split?fits[1]:cross);
+ renderMix();
+};
+$("half").onclick=()=>{$("ruleA").value=$("ruleB").value=50;renderMix()};
+$("solution").textContent="At "+pct(cross)+" rule use, both lines give about "+pct(rate(0,cross))+". No shared fraction reaches "+pct(goal)+" twice. Let the shares differ and A needs "+pct(fits[0])+" while B needs "+pct(fits[1])+".";
+renderMix();document.body.dataset.ready="true";
+</script>
+</body>
+</html>

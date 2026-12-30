@@ -1,0 +1,18 @@
+renderer order ('swatch', 'ink')
+mean fraction of failed conjunctions [0.04492188 0.43945312]
+paired seed differences, ink minus swatch [0.3125 0.5    0.5    0.25   0.6875 0.25   0.1875 0.4375 0.25   0.5
+ 0.25   0.4375 0.25   0.4375 0.375  0.3125 0.4375 0.4375 0.625  0.3125
+ 0.4375 0.3125 0.375  0.4375 0.25   0.375  0.375  0.5    0.25   0.3125
+ 0.5625 0.6875]
+mean difference 0.39453
+paired average by held identity and hue [((0, 0), 0.125), ((0, 1), 0.0938), ((0, 2), 0.5625), ((0, 3), 0.6875), ((1, 0), 0.125), ((1, 1), 0.1562), ((1, 2), 0.5), ((1, 3), 0.75), ((2, 0), 0.3438), ((2, 1), 0.3125), ((2, 2), 0.3125), ((2, 3), 0.7812), ((3, 0), 0.2188), ((3, 1), 0.1875), ((3, 2), 0.3438), ((3, 3), 0.8125)]
+familiar and distractor accuracies [1. 1.] [1.       0.999705]
+target accuracy [0.9888916  0.73422241]
+one-distractor decision change rate [0.00742594 0.06115723]
+target_drop [11.01730936  9.03849541]
+abs_bg_route [0.04628981 0.18771787]
+abs_bg_value [0.07990494 0.42168605]
+abs_bg_interaction [0.05689286 0.25086563]
+abs_bg_full [0.0922128  0.42470137]
+wins, one-sided exact p, one-sided 95% lower confidence limit 32 2.3283064365386963e-10 0.9106318010137334
+Primary criterion met for these renderers under the stated seed design.

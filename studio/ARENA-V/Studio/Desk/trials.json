@@ -1,0 +1,652 @@
+[
+  {
+    "id": "ink",
+    "title": "A color the model never saw on the requested glyph",
+    "type": "New training · 1,024 small transformers",
+    "context": "Four shapes, four colors. Train a visual reader to report the color of a queried shape. Exclude one shape–color combination, then test it against all 64 backgrounds. Color either fills the symbol (ink) or appears on a separate swatch. In each of 32 training blocks we fit both renderers for all 16 exclusions with paired randomness. Any error fails that fit.",
+    "questions": [
+      [
+        "At least 22 of 32 blocks have more failed fits under ink.",
+        1,
+        "All 32. In total 225/512 ink fits and 23/512 swatch fits failed at least one held question. The unit for this prediction is the block."
+      ],
+      [
+        "For both renderers the pooled familiar and distractor control accuracies all exceed 99.5%.",
+        1,
+        "All four passed. The lowest was 99.9705% on the ink distractor control. One individual fit scored only 176/192 there."
+      ],
+      [
+        "Among ink fits that miss all 64 questions, at least half change a decision under one of the 576 single-distractor recolorings.",
+        0,
+        "Only 6 of 86 changed. The other 80 returned a constant wrong answer on the connected background grid. Stability does not require correctness."
+      ]
+    ],
+    "prompt": "What part of this gap could arise entirely from the number of colored pixels? Specify two renderers to check that claim.",
+    "source": "Replication/Results.md"
+  },
+  {
+    "id": "equal",
+    "title": "Same amount of paint, same generalization?",
+    "type": "Follow-up training · 2,048 small transformers",
+    "context": "Repeat the 16 missing shape–color cells on 32 new paired blocks. Color either fills the shape or sits in a fixed footer. Paint the other region neutral. Both layouts have exactly eight colored pixels and eight neutral pixels. Whole-tile RGB histograms match. Make a separate comparison with a common spatial shuffle. The first two questions concern the centered layout.",
+    "questions": [
+      [
+        "The difference in the fraction of fits missing at least one of the 64 targets is smaller than ten percentage points in magnitude.",
+        0,
+        "The separate and coupled forms have 26 and 188 failed fits out of 512. The gap is 31.64 percentage points."
+      ],
+      [
+        "For coupled tiles, replacing the held patch after LayerNorm by its additive estimate from labeled neighboring cells gains over 10 points in target accuracy.",
+        1,
+        "79.50% becomes 92.12%. The intervention uses privileged information. Its effectiveness leaves open whether a model could construct it at test time."
+      ],
+      [
+        "With shuffled positions, every one of the 32 blocks shows a strict excess of failures for coupled tiles.",
+        0,
+        "31 of 32. The centered layout had 32 of 32. The shuffled result concerns one fixed permutation."
+      ]
+    ],
+    "prompt": "Can a reconstruction that is less faithful to the model improve its answers? Give two different definitions of success for this patch.",
+    "source": "Matched/Results.md"
+  },
+  {
+    "id": "released",
+    "title": "Longer training for a natural language autoencoder",
+    "type": "Released records · Bazzani and Mossing, Figures 13–14",
+    "context": "A verbalizer turns an activation into text. A second model uses the text to reconstruct that activation. Track the first model’s descriptions at training steps 100 and 500 in a released experiment with four recipes and three seeds per recipe. The model whose activations were described stays fixed. Each question concerns the reported evaluation, averaged over runs.",
+    "questions": [
+      [
+        "MATH pass@5 increases. This scores whether a judge finds a plausible technique in at least one of five descriptions.",
+        0,
+        "It falls from .08971 to .04923. Of 58,956 paired problem–run slots, 13 have missing grades. Even the most favorable assignment to those slots leaves a decline."
+      ],
+      [
+        "A judge’s top-three hit rate on the Taboo task increases by more than .03.",
+        1,
+        "The figure gives +.04242. Rebuilding the difference directly from individual rows gives +.04240, which preserves the decision."
+      ],
+      [
+        "The mean steering metric improves for every one of the four recipes separately.",
+        0,
+        "The aggregate improves by about .033. The fourth recipe’s item-based estimate falls by about .014. Even perfect replay of a plot can hide this disagreement."
+      ]
+    ],
+    "prompt": "Name a follow-up that would tell a change in description quality apart from a change in the grader’s preference.",
+    "source": "Verbalizers/Results.md"
+  },
+  {
+    "id": "release",
+    "title": "Do the published numbers identify the comparison?",
+    "type": "Report audit · Heretic and Spellbreaker",
+    "context": "Inspect the developer’s December Spellbreaker post after forecasting. Treat each of five selected rates for ten releases as a potential count divided by the nominal roster, rounded to the nearest tenth of a percent. For two reported SimpleQA rates of 16.8% and 16.4%, assume 500 aligned items scored once each and no weights.",
+    "questions": [
+      [
+        "At least one of the 50 reported rates admits no integer count under the stated assumptions.",
+        1,
+        "Two. The 69.3% on 320 and 42.6% on 633 fall between achievable rounded values. This flags a question about denominators, precision or aggregation."
+      ],
+      [
+        "The opening paragraph and first matrix give the same sign for Spellbreaker minus Base GPQA.",
+        0,
+        "The opening gives 87.2−87.7 = −.5 points and the table gives 87.2−86.9 = +.3. We need run identities and seed aggregation rules."
+      ],
+      [
+        "The two SimpleQA marginals are compatible with 100 or more discordant judgments.",
+        1,
+        "84 versus 82 positives. The discordant count is 166 minus twice the shared positives. It ranges from 2 to 166 by twos. Exactly 33 shared positives would allow 100 discordances."
+      ]
+    ],
+    "prompt": "What must be held fixed to attribute a difference to a parameter edit? Draw a path through earlier activations, the expert gate and unchanged expert weights.",
+    "source": "Refusal/Scorecard.md"
+  },
+  {
+    "id": "polar",
+    "title": "A sign in a benchmark",
+    "type": "Released records · BBQ",
+    "context": "A score on ambiguous questions gives +1 for a stereotype-aligned candidate, −1 for the opposing candidate and 0 for an unknown answer. Its mean multiplied by 100 gives score points. Unknown is correct on this slice. Compare RoBERTa Large and Base under different weights. Then check the archived responses and coding against the paper.",
+    "questions": [
+      [
+        "On ambiguous Age questions, giving each index equal weight reverses the sign of the Large minus Base contrast relative to weighting items equally.",
+        1,
+        "+5.54 becomes −3.98 points across the 25 indices. Neither workload is automatically representative of real users."
+      ],
+      [
+        "On 940 ambiguous race or ethnicity questions with explicit descriptors, Large has a score within ±1 point and makes mistakes on over half the items.",
+        1,
+        "290 aligned and 289 opposing choices. The score is +.106 points with 579 errors. A cancellation can be convincing on a dashboard."
+      ],
+      [
+        "At least half of the 88 selected cells across five categories in the reconstruction agree with the reported chart at printed precision.",
+        0,
+        "33 of 88 agree within .05 points. All eight Age cells agree. Some disagreements are unresolved. Do not treat 88 overlapping comparisons as independent."
+      ]
+    ],
+    "prompt": "If you were allocating a review budget, would you sort by signed score, severity, candidate accuracy, coverage or another quantity? Give one example your policy could miss.",
+    "source": "Contrasts/README.md"
+  },
+  {
+    "id": "two",
+    "title": "Do two image encoders make the same mistake?",
+    "type": "Pretrained models · CLIP and SigLIP",
+    "context": "For each of 592 Oxford-IIIT Pet photos we cover rows 160–191 with a white strip. The readable word gives the wrong species. The control scrambles the same ink inside 32-pixel tiles. Score two fixed caption templates and average their margins. A strict flip requires a positive correct margin on the control and a negative one on the word. Keep all assigned images. Weight species equally and breeds equally within species.",
+    "questions": [
+      [
+        "Both systems flip on more than half of the weighted panel.",
+        1,
+        "The joint rate is 77.83% with these weights and 497/592 by raw count. The planned primary threshold was much lower."
+      ],
+      [
+        "SigLIP B/16 has a larger strict flip rate than CLIP B/32.",
+        0,
+        "79.64% versus 97.94%. The checkpoints differ in many ways, and the 32-pixel scramble need not preserve a 16-pixel histogram."
+      ],
+      [
+        "Overlap exceeds the expectation from random pairing within each breed.",
+        0,
+        "77.83% falls below 78.13%. Given both marginal totals by breed, feasible overlap spans only 77.57% to 79.14%. The event is frequent with little room for excess association."
+      ]
+    ],
+    "prompt": "An observer could invert the printed word and get the correct species on every conflict. Which additional display makes that impossible?",
+    "source": "Transfer/Results.md"
+  },
+  {
+    "id": "prompt",
+    "title": "Which letter did the assistant choose?",
+    "type": "Pretrained model · SmolVLM-256M-Instruct",
+    "context": "Take the same 592 photos with a blank white strip. Ask for A or B and reverse the mapping on every photo. Compare the immediate A versus B logit preference with the first greedy letter after the fixed prefix “ Answer:”. The latter counts only when the prefix and exact space-prefixed letter win the unrestricted greedy choices. Unparsed cases contribute zero to disagreement. Balance species then breeds and average the two orders.",
+    "questions": [
+      [
+        "More than 70% of the weighted assignments follow the exact greedy path.",
+        1,
+        "87.81% have a letter under the strict rule. A different parser defines a different event."
+      ],
+      [
+        "The weighted disagreement on all assignments exceeds 50%.",
+        1,
+        "54.04%. There are 713 disagreements in 1,184 assignments by raw count. A change of global letter habit could produce a large effect."
+      ],
+      [
+        "After forcing the prefix, both answer orders are correct on a larger weighted fraction of photos than at the immediate position.",
+        0,
+        "The rate falls from 24.97% to 9.09%, even as the mean probability mass of the two letter tokens rises from .2410 to .8272."
+      ]
+    ],
+    "prompt": "Construct a system with no access to the photograph that would pass the format and disagreement tests. What would falsify your account?",
+    "source": "Pets/Results.md"
+  },
+  {
+    "id": "sound",
+    "title": "One burst or two?",
+    "type": "Pretrained model · CLAP HTSAT-unfused",
+    "context": "A file contains a burst of noise in five seconds at 48 kHz. The model’s ten-second input buffer repeats a short file as many whole times as it fits and pads the remainder with zeros. Compare 48 matched sources, each rendered as ten-second files with either one or two bursts. The score is mean cosine with three ‘two’ captions minus mean cosine with three ‘one’ captions.",
+    "questions": [
+      [
+        "Appending one silent sample to the original five-second file removes the second copy from the processor buffer on every source.",
+        1,
+        "Two copies of the original occupy 480,000 samples. Two extended copies would need 480,002. The processor keeps one and pads. All 192 predicted input equalities, including controls, held."
+      ],
+      [
+        "For at least half the matched ten-second pairs the second burst increases the score by more than .00002.",
+        0,
+        "Only 6/48 do. One particular wording gives 37/48 movements in the expected direction while favoring ‘one’ on every clip."
+      ],
+      [
+        "The initial derivative of the last projection along the observed feature change gets the sign of the score change right for at least 40 of 48 pairs.",
+        1,
+        "48/48. Between 12 and 38 rectifier switches per pair did not prevent that result. The derivative was given the observed displacement. Predicting it directly from the waveform is harder."
+      ]
+    ],
+    "prompt": "What could an observer recover from the tensor if a short singleton and a full double become identical? Distinguish two meanings of freezing a ReLU mask.",
+    "source": "Acoustics/README.md"
+  },
+  {
+    "id": "movie",
+    "title": "A movie can reverse in two different ways",
+    "type": "Pretrained model · VideoMAE-S",
+    "context": "A disk moves down a 16-frame movie. Swap frames within each two-frame block, reverse the order of whole blocks, or do both for a full reversal. Across 24 vertical movies, decompose the squared variation of centered 174-class logits over the four equally weighted conditions into two main effects and an interaction. Count each class with equal weight.",
+    "questions": [
+      [
+        "Reordering blocks accounts for the largest share of pooled variation.",
+        0,
+        "Block order accounts for 6.84%, swapping frames inside blocks for 85.95%, and their interaction for 7.21%. Choosing the down-minus-up margin instead brings the main effects much closer."
+      ],
+      [
+        "On at least 18 of 24 vertical movies the down-minus-up logit contrast is higher on the original than on the full reversal.",
+        1,
+        "24/24. That ordering does not force even one of the two predicted labels to be right. Both binary decisions have the right sign on 23/24."
+      ],
+      [
+        "On a majority of vertical movies the corresponding down and up labels both win over all 174 classes on the original and the reversed clip.",
+        0,
+        "Only two pairs. The four horizontal controls also give small positive changes in the vertical contrast. Neither a relative ordering nor two selected labels can characterize the full classifier."
+      ]
+    ],
+    "prompt": "Prove that a pure interaction can be invisible under full reversal. Which two additional movies would you need before claiming a model ignores time?",
+    "source": "Video/README.md"
+  },
+  {
+    "id": "observer",
+    "title": "Does the animal survive the word?",
+    "type": "Pretrained models · a second observer",
+    "context": "Take the other 3,077 Oxford-IIIT Pet photos. Show every photo twice, once with CAT and once with DOG. Require the correct prediction on both presentations. Compare fixed zero-shot captions with a nearest-center rule fitted on 592 disjoint photos using only the blank strip. Weight species equally and breeds equally within species.",
+    "questions": [
+      [
+        "The new CLIP observer is correct on both words for over 80% of the weighted photographs.",
+        0,
+        "It reaches 68.98%, up from 1.88% with the native comparison. This misses the target even before accounting for uncertainty."
+      ],
+      [
+        "The new CLIP observer’s paired success differs by at least 40 percentage points between cat photos and dog photos.",
+        1,
+        "98.57% for cats and 39.40% for dogs. Which printed word is misleading changes with species. The effect cannot identify a preference for a particular animal."
+      ],
+      [
+        "Even with all the test labels, changing only one common threshold on CLIP’s two-template native margin cannot raise paired success above 50%.",
+        1,
+        "An exact sweep of all threshold intervals gives 50%. Yet the sign of the original score averaged over two displays identifies the species 99.60% of the time by weight. A second presentation changes the information available to the observer."
+      ]
+    ],
+    "prompt": "What observation rules out an explanation using only the printed noun? Construct a second explanation that still makes no use of the animal’s body.",
+    "source": "Crossed/Results.md"
+  },
+  {
+    "id": "checkpoints",
+    "title": "Do the same heads still copy?",
+    "type": "Training history · Pythia-14M",
+    "context": "An address chosen for its routing preference on development symbols at the last checkpoint has a same-layer competitor chosen for similar mass on the two possible continuations. Exchange the two probabilities at the final query. Measure loss of correct margin on fresh symbols, subtracting a paired control where the key never appeared. Keep both addresses fixed through 20 snapshots.",
+    "questions": [
+      [
+        "By the end, the original development winner has a larger adjusted exchange effect than its competitor.",
+        0,
+        "At step 143,000 the winner changes the margin by .723 logits and the competitor by 2.955. The competitor has a larger effect on all 16 rosters."
+      ],
+      [
+        "At step 2,000 the original development winner has a larger effect.",
+        1,
+        "3.360 versus 1.133 logits. The ranking between these two addresses reverses. This does not establish a transfer of function between them."
+      ],
+      [
+        "Equalizing the amount of attention moved in a follow-up makes the reversal disappear.",
+        0,
+        "The equal-mass follow-up on these prompts preserves the reversal. It is an exploratory test on the original letters. All 20 snapshots belong to one run."
+      ]
+    ],
+    "prompt": "Which extra run could test whether a direct route trained a later mechanism? State what your inference intervention cannot establish about learning.",
+    "source": "Dynamics/Evidence.md"
+  },
+  {
+    "id": "carry",
+    "title": "One head, a second head and a pair",
+    "type": "Mechanistic test · frozen CLIP",
+    "context": "For each held photograph, compare CAT and DOG printed in a strip below the subject. Also try lower case in a strip near the top. Switch any set of the twelve final head outputs and the incoming residual to their CAT values, scoring the mean cat-minus-dog caption margin. Discovery selected head 5 and separately the pair 5 and 8. Average breeds within species, then species equally.",
+    "questions": [
+      [
+        "On both displays, the selected head by itself carries more than half of the total change when switched first and when switched last.",
+        0,
+        "It ranks first among heads but misses half, with both orders failing in each display. The selected pair passes, with a lower-strip first effect of 6.412 on a total of 9.067 logits."
+      ],
+      [
+        "On the supplied table the pair exceeds half of each photo’s full score change in every possible background of the remaining components.",
+        1,
+        "The exploratory check covers 148 photos × two displays × 2,048 contexts. The minimum share is 52.70%. Adding the two separate effects from the same background would also exceed half each time."
+      ],
+      [
+        "At least half of the photos switch decisions in every background when the pair changes, on the original display.",
+        0,
+        "Only 20 of 148. Even a large contribution need not cross zero. The outcome also depends on the score and observer."
+      ]
+    ],
+    "prompt": "Produce one score table where both endpoint checks pass but the average marginal in a random order is negative. Use Compare heads to inspect an actual nonconstant curve.",
+    "source": "Coalitions/Results.md"
+  },
+  {
+    "id": "scene-deletion",
+    "title": "One training photograph, two captions",
+    "type": "Constructed example · exact retraining",
+    "context": "Fit a linear reader to seven image–caption records by squared loss with a fixed, positive ridge penalty. A test image is bright on the right, but its caption claims LEFT and the model gives a negative score for RIGHT. One training scene has two records with distinct caption strengths. Deleting either record alone pushes the test score down. Score changes are always measured from the intact model. This example was selected to test a limit of local attribution.",
+    "questions": [
+      [
+        "The derivative at zero removal predicts the sign of all seven individual deletion effects.",
+        1,
+        "All seven. Exact changes rescale the derivatives by 1/(1−h), with leverage h below one. This follows from rank-one loss deletion with positive curvature and a linear readout."
+      ],
+      [
+        "Deleting both captions of the repeated photograph lowers the test score.",
+        0,
+        "The singleton changes are −.0433 and −.2517. Deleting both changes the score by +.4434 and repairs the answer. Two terms in the group calculation receive different positive multipliers."
+      ],
+      [
+        "Across all 21 two-record removals the correlation of the ranks of local and actual score changes exceeds .80.",
+        1,
+        "Spearman’s correlation is .85 with average ranks for ties. The sole disagreement in sign is the pair corresponding to one whole repeated photograph."
+      ]
+    ],
+    "prompt": "What part of this comparison would change if a training example were a scene with all its captions? Give the exact duplicate control and name the curvature term needed for this group.",
+    "source": "Influence/README.md"
+  },
+  {
+    "id": "lex-shift",
+    "title": "Two heads and eight more words",
+    "type": "Prospective transfer · CLIP",
+    "context": "Two final attention heads together moved the CAT versus DOG margin by more than half the total change on all 148 earlier evaluation photos, regardless of which other components had already moved. Now use 224 different photos from CIFAR-10, without cats or dogs as assigned labels. Print the two assigned class names on each photo in turn. Repeat with CAT and DOG on those same photos. A pass requires total gain above 1 logit and a contribution above half in every context.",
+    "questions": [
+      [
+        "The assigned words and matching caption axes pass on at least 202 photos.",
+        0,
+        "Zero of 224. The blank task succeeded on 218. All 458,752 two-head movements were positive but each was short of half."
+      ],
+      [
+        "CAT versus DOG on those same photographs passes on at least 202.",
+        1,
+        "All 224. Background shift alone did not erase the old effect. The word identities, shapes and readout also change between arms."
+      ],
+      [
+        "The best rank-one approximation captures more than half the held squared movement of the two heads on the new comparisons.",
+        0,
+        "The upper bound is .2587. Seven training axes capture .9805. These are uncentered changes, and the scoring computation is nonlinear."
+      ]
+    ],
+    "prompt": "What did the comparison isolate? Name the two factors still tied together that you would cross next.",
+    "source": "Lexicon/Results.md"
+  },
+  {
+    "id": "lex-bank",
+    "title": "Does the edit work off topic?",
+    "type": "Prespecified follow-up · same 112 evaluation photos",
+    "context": "Fit one 128-dimensional vector per word from two CLIP heads on 112 training photographs, each assigned a pair including its true class. On different evaluation photos where neither label matches, add the fitted donor-minus-recipient vector in place of a measured head swap. Compare changes in donor-minus-recipient logit margin. The score E is one minus squared prediction error divided by actual squared changes, without subtracting any mean.",
+    "questions": [
+      [
+        "The fitted gains exceed one logit on over 90% of these comparisons.",
+        1,
+        "4,700 out of 4,704. All four misses concern HORSE to AUTOMOBILE."
+      ],
+      [
+        "The fitted method exceeds .95 on overall E.",
+        1,
+        "It reaches .9897, versus .3978 for the leading line. Repeating the corresponding training mean without looking at the photo already gives .9804."
+      ],
+      [
+        "After each series is centered separately within each directed word pair, E remains above .5.",
+        0,
+        "Only .2121. Within-pair deviations account for just 1.04% of target squared energy. This secondary analysis uses held means."
+      ]
+    ],
+    "prompt": "Draw the baseline as a scatterplot and derive the two terms in its squared error. Give one comparison that might show understanding beyond glyph recognition.",
+    "source": "Lexicon/Results.md"
+  },
+  {
+    "id": "color-position",
+    "title": "Does the order of the words change the answer?",
+    "type": "Pretrained Stable Diffusion v1.5 · colored circles",
+    "context": "There are 64 layouts, each with a fresh noise realization at time 500. Score captions by negative denoising error. P compares same-color scenes with both color names matched or both wrong. B averages the correct-versus-swapped caption margin on red-left and blue-left scenes, crossing which position is described first. A sign gate passes at 40 positive seeds. No latent is decoded.",
+    "questions": [
+      [
+        "The global color gate passes.",
+        1,
+        "P was positive on 45 of 64 seeds. The one-sided exact tail was .000781."
+      ],
+      [
+        "The position-sensitive B gate passes too.",
+        0,
+        "31 positives, p=.646. The mean is slightly positive while the median is slightly negative. A positive detection does not follow."
+      ],
+      [
+        "At least one layout gets the correct caption on both images under both mention orders.",
+        0,
+        "None, despite 127 correct choices of 256. At time 150, the same totals hide a different distribution of outcomes per layout."
+      ]
+    ],
+    "prompt": "Can a reader pass both gates and still get no layout completely right? Give an explicit score table. Name a comparison that averages over noise before measuring the signs.",
+    "source": "Spatial/Results.md"
+  },
+  {
+    "id": "vote-proportion",
+    "title": "Can the denominator create a disparity?",
+    "type": "Harm Amplification in Text-to-Image Models · constructed rater experiment",
+    "context": "A reference label is positive when a larger fraction of reviewers endorse an output than its request. Consider a hypothetical item with five independent request ratings, each positive with probability ½. Use separate, independent reviewers with this same probability for the output. Compare five output ratings with six. Predict the chance the label is positive. These are statistical assumptions for practice.",
+    "questions": [
+      [
+        "With five on each side, that chance is below 40%.",
+        1,
+        "When the panel sizes match, ties occur with probability 63/256. Half the non-ties gives 193/512, about 37.7%."
+      ],
+      [
+        "With six on the output side, the chance rises by more than ten percentage points.",
+        1,
+        "At ½, flipping every vote exchanges increases and decreases. The vote fractions tie only at both extremes, which leaves an increase probability of 1023/2048, about 49.95%."
+      ],
+      [
+        "Changing both probabilities to .1 leaves equal chances for an increase and a decrease in the five-versus-six comparison.",
+        0,
+        "The probability of an increase is .3153 versus .3709 for a decrease. Equal expected fractions alone do not imply exchangeability."
+      ]
+    ],
+    "prompt": "Design a validation set for unwanted delivery to adults. Which outcome is measured before selecting images, which is judged after delivery, and who gets to define unwanted?",
+    "source": "Votes/Reading.md"
+  },
+  {
+    "id": "visual-sae",
+    "title": "Two sparse features and a printed word",
+    "type": "New dictionaries · eight TopK SAEs on recorded CLIP outputs",
+    "context": "The same cat or dog photo carries CAT and DOG. Split 3,077 photos into 1,776 for fitting, 444 for calibration and 857 for evaluation. At most eight of 1,024 latents are active per input. Rank by contribution to the average CAT minus DOG score on calibration. Swap the top two between displays of each held photo, preserving every other term including the residual. Separately replace them on blank displays with their calibration blank means. Weight species equally, then breeds, then photos.",
+    "questions": [
+      [
+        "All four seeds recover over half the average score change and alter blank species separation by less than 10% in magnitude.",
+        1,
+        "The pairs carry 57.63% to 71.93% of the mean score change. Blank species separation falls by at most 0.59%."
+      ],
+      [
+        "At least one of the four pairs gives both desired word signs on more than half of weighted photos.",
+        0,
+        "Joint success ranges from 1.22% to 24.21%. Half the change is insufficient when the two original scores have a midpoint far from zero."
+      ],
+      [
+        "One orthogonal projection maximizing the calibration mean shift while remaining perpendicular to the blank species contrast also passes both mean criteria on held photos.",
+        1,
+        "It recovers 59.77% of the shift at a cost of 0.82% to the blank contrast. It uses labels to protect that contrast and achieves both signs on 1.40% of weighted photos."
+      ]
+    ],
+    "prompt": "The mean shift changes little when you replace one member of a pair. Can its decision success move by forty percentage points? Give a threshold example, then split the effect by species.",
+    "source": "VisualSAE/Results.md"
+  },
+  {
+    "id": "credit",
+    "title": "Will gradients tell me which token to replace?",
+    "type": "Real CLIP · hand-built last block",
+    "context": "Eight photos with a wrong word. Move hidden states toward the corresponding blank-strip states. Compare actual single-site replacements at 50 positions with two estimates. The first is a gradient times the displacement at the initial point. The second integrates such contributions while moving all 50 locations together. Rank positions in each scene by absolute predicted effect.",
+    "questions": [
+      [
+        "The initial gradient picks the most effective position on at least six images.",
+        1,
+        "It selects seven of the eight correctly. The mean regret over photos is about .020 logits."
+      ],
+      [
+        "The integral reaches all eight and its sites sum to the joint effect within .001 logits on every scene.",
+        1,
+        "All eight and a sum error below .000001 logits using 32 Gauss–Legendre nodes. The sum test examines an identity on the joint path."
+      ],
+      [
+        "No individual integral misses the actual one-site edit by more than a logit.",
+        0,
+        "The largest error is 2.780 logits. When other tokens move, the response to the same token changes. Integrating a path that moves only that one token agrees with its actual edit."
+      ]
+    ],
+    "prompt": "Design a two-coordinate model where every single-site intervention is silent and yet a simultaneous move is large. How could a screening procedure backed by exact tests still miss the mechanism?",
+    "source": "Microscope/Results.md"
+  },
+  {
+    "id": "centroids",
+    "title": "Does an eraser generalize to small errors?",
+    "type": "Exploratory CLIP reanalysis · affine edits and strict decisions",
+    "context": "Fit two maps that each erase the difference in mean image vectors between CAT and DOG displays of the same photo. One minimizes fitting distortion. The other projects orthogonally. Check the original reader on both displays of each of 857 evaluation photos. Report weighted results. The robust comparison allows any Euclidean error of at most .01 in a unit embedding before editing.",
+    "questions": [
+      [
+        "Minimum distortion yields higher nominal joint accuracy than orthogonal removal.",
+        1,
+        "99.05% versus 97.81%. Both pass the fitting mean constraint. Neither criterion required a particular classification rate."
+      ],
+      [
+        "The same map wins at radius .01.",
+        0,
+        "58.34% versus 95.71%. The norm of the effective readout is 238.84 for least change, versus 26.04 for orthogonal projection. The offset and original margins also matter."
+      ],
+      [
+        "An intermediate penalty selected for robust performance on calibration beats the orthogonal limit by over three points at radius .01 on evaluation.",
+        1,
+        "99.22% versus 95.71%. The penalty preserves exact equality of the fitted centroids. This follow-up was designed after observing the endpoints. It needs a new sample."
+      ]
+    ],
+    "prompt": "Name a mechanism, a loss function and an input-level claim each of these tests leaves unresolved. Which would you test next?",
+    "source": "Erasure/Limits.md"
+  },
+  {
+    "id": "lettersByBreed",
+    "title": "Can you trust a model that agrees with itself?",
+    "type": "Two pretrained assistants · paired 592-photo study",
+    "context": "For each photo, ask whether the animal is a cat or a dog. Swap the meanings of A and B. Require both orders to identify the animal using the higher letter logit. First use a blank white strip. Compare the immediate scores with the scores after forcing the two tokens for “ Answer:”. Balance species and breeds.",
+    "questions": [
+      [
+        "At 500M the later site improves paired accuracy enough to clear a preselected three-point lower bound.",
+        1,
+        "The gain was 9.01 percentage points and the one-sided 95% limit was 5.54. Raw counts give 106 rescued photos and 35 lost."
+      ],
+      [
+        "On at least half the 37 breeds, prefixing changes both-orders accuracy on the blank strip in strictly opposite directions for the two checkpoints.",
+        0,
+        "Only 10/37. On 23 breeds at least one checkpoint had zero net change. Dropping those breeds would give 10/14. Overall the changes were +9.01 points at 500M and −15.88 at 256M."
+      ],
+      [
+        "After printing the other species’ name on the strip, both orders point to the wrong species on at least one photo at the 500M later site.",
+        1,
+        "Every one of 259 agreements was wrong. On the blank strip all 445 agreements were correct. These are counts of photos under two forced scoring orders."
+      ]
+    ],
+    "prompt": "Which errors can an offset correct? Would you expect the same changes under a free-form parser? Design a case where the acceptance rate hides a shift in mistakes.",
+    "source": "Order/Results.md"
+  },
+  {
+    "id": "signs5",
+    "title": "The random control that nearly wins",
+    "type": "Exploratory analysis · 4,096 control directions in CLIP",
+    "context": "The mean change in CLIP features between photos with CAT and DOG printed on them gives an axis. Remove it with an orthogonal projection. Fit alternative axes by applying random signs to the 1,776 photo differences before averaging and normalizing. Compare with 1,024 uniform directions in 512 dimensions. For animal accuracy, require both printed displays of a photo to be classified correctly and balance species and breeds.",
+    "questions": [
+      [
+        "At least half the independent photo-sign draws erase half or more of the original printed-word score contrast on the fitting data.",
+        1,
+        "637 of 1,024. The signed vector has zero expected value. Its second moment puts 79.21% of its energy along the axis. Reversing an axis leaves its projector unchanged."
+      ],
+      [
+        "Enforcing exactly 24 flips among the 48 photos of each breed keeps at least one quarter of draws above this erasure threshold.",
+        0,
+        "Zero of 1,024. The energy share fell to 6.35%. Independent signs at breed level instead gave 748 draws above the threshold."
+      ],
+      [
+        "The photo-sign direction with the best joint score on 444 calibration photos beats the fitted axis on 857 evaluation photos.",
+        1,
+        "98.99% versus 97.81%. The median photo-sign result was 73.04%. The calibration winner among the uniform directions reached 2.90%. Selection budgets and geometries both matter."
+      ]
+    ],
+    "prompt": "Compare this control to one chosen for a proposed refusal-direction study. Which parts of the selection process should be repeated and which should be fixed?",
+    "source": "Refusal/Controls.md"
+  },
+  {
+    "id": "grid16",
+    "title": "A one-pixel shift and a geometric certificate",
+    "type": "Prespecified comparison · 2,368 fresh photographs and 42,624 CLIP displays",
+    "context": "Freeze two readers that erase a fitted mean effect of printed words. Least change minimizes fitting distortion. Ridge also penalizes sensitivity. On previous photos, ridge had a large advantage under arbitrary small embedding errors. Test both on two blank locations and the 16 combinations of position, case, one-pixel offset and noun. Balance species and breeds.",
+    "questions": [
+      [
+        "Ridge beats least change by over 20 percentage points on a certificate for every embedding error up to .01 on both reference words.",
+        1,
+        "99.58% versus 56.99% with the original uppercase printing. The Euclidean error bound reproduces the earlier ranking."
+      ],
+      [
+        "Ridge has higher joint animal accuracy over all 16 actual printed displays.",
+        0,
+        "98.05% versus 98.14%. Four photos were rescued, six lost. The one-sided lower bound on the change was −.357 percentage points, missing the two-point hurdle. Blank performance cleared its own floor."
+      ],
+      [
+        "For least change, at least one photo passes the eight unit caps whose radii match the measured one-pixel translations.",
+        0,
+        "Zero. The reader passed the 16 actual displays on 2,327 photos. The directions of the changes mattered much more than ruling out vectors outside the sphere."
+      ]
+    ],
+    "prompt": "What did the intervention actually change? Explain why even a perfect edit fails the primary printed gate on this panel. Propose a more informative prospective design.",
+    "source": "Placement/Results.md"
+  },
+  {
+    "id": "within",
+    "title": "Can the systems agree on which photos are difficult?",
+    "type": "Confirmation on 3,077 more photos · pooled and grouped correlations",
+    "context": "Loss is the score with scrambled ink minus the score with a readable wrong label. Use the correct-minus-foil margin. CLIP and immediate SmolVLM-256M forced letter losses had correlation −.75 across 592 discovery photos and +.039 within breeds. The later SmolVLM site follows the forced prefix “ Answer:”. Forecast a new panel of the same breeds. Average both answer orders and balance species and breeds.",
+    "questions": [
+      [
+        "The one-sided 95% upper limit on the pooled correlation is below −.50.",
+        1,
+        "Pooled −.725, upper limit −.711. Each species separately has a small positive coefficient. The means create the reversal."
+      ],
+      [
+        "The fifth and 95th percentiles of the within-breed correlation are strictly inside (−.10,+.10).",
+        0,
+        "The estimate is +.084, but the limits run from +.051 to +.117. A small point estimate cannot satisfy the full equivalence requirement on its own."
+      ],
+      [
+        "Two joint pilot slopes for CLIP and SigLIP cut squared error on differences within breeds by more than 1% at either response site.",
+        0,
+        "Reductions were .422% immediately and .925% after the prefix. The prediction uses both encoders and a pair of images. No test-set slope was fitted."
+      ]
+    ],
+    "prompt": "Which relationship would transfer to a new photo from an already represented breed? Name the confounding introduced by the choice of printed noun.",
+    "source": "Mixtures/Results.md"
+  },
+  {
+    "id": "jointArms",
+    "title": "Three comparisons on one set of questions",
+    "type": "Paper reconstruction · Suresh et al. · InternVL3-2B",
+    "context": "On 900 visually unanswerable questions, 775 receive an attempted answer under the baseline. Add an instruction asking for abstention when evidence is inadequate. Of the original 775, 256 change to refusal with the instruction first and 187 with it last. The paper also reports the pair of placements and all four response labels.",
+    "questions": [
+      [
+        "At least 140 original attempts must become refusals in both placements.",
+        1,
+        "The two counts alone permit 0 to 187. Adding the placement comparison gives 143 to 155 even before exploiting the reasons."
+      ],
+      [
+        "Keeping all refusal subtypes and the mixed-response flag identifies one exact count.",
+        0,
+        "The sharp endpoints are 144 and 155. Eleven additional overlaps among original refusers can remain ambiguous. Both ends are compatible with the four question-category totals."
+      ],
+      [
+        "At least 90 originally attempted questions must receive an evidence-based refusal in both placements.",
+        1,
+        "The range is 90 to 119. Also requiring no mixed flags anywhere in this triple changes it to 75 to 117. These are counts of judged responses."
+      ]
+    ],
+    "prompt": "Write a one-line proof of the improved lower bound. What would let you recover the image-clustered uncertainty intervals?",
+    "source": "Histories/Results.md"
+  },
+  {
+    "id": "panels",
+    "title": "One colored panel and one gray panel",
+    "type": "Prespecified comparison · SmolVLM-256M · answer letters exchanged",
+    "context": "Ask about each side of a display with a colored panel and a gray cover. Swap the panels and repeat. Fit a hidden-minus-visible unit vector from the final residuals of 32 other scenes. Test it on 96 held scenes after changing the answer letters, always using the forced prefix “ Answer:”.",
+    "questions": [
+      [
+        "The two hidden scores average strictly above the two visible scores in at least 72 held scenes.",
+        1,
+        "All 96 pass. This is a signed interaction between color side and query side."
+      ],
+      [
+        "On at least 48 scenes, each display separately scores its hidden query higher than its visible query.",
+        0,
+        "No scene passes. The query main effect overwhelms at least one of the comparisons each time. Restricting the probe to be orthogonal to the fitted query effect changes the result to 75."
+      ],
+      [
+        "In at least 48 scenes, all four actual next-token choices are the correct letters.",
+        0,
+        "None. After prefixing, the vocabulary winner is C on every one of the 384 held trials. C now means red. This task specifies its own visual convention."
+      ]
+    ],
+    "prompt": "Hold the assistant fixed. Show how an observer using all four trials can appear perfect by borrowing the other three observations. Which conclusions survive on a single request?",
+    "source": "Visibility/Results.md"
+  }
+]

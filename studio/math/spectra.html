@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-XIOEmrdPbKCsgyPO331Q7DjkZjJLOd9UBP0m3GNCjBY='; base-uri 'none'; form-action 'none'">
+<title>Which switch survived? · ARENA Studio</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f2d;--pine:#092f30;--green:#00695e;--stone:#45625f;--rust:#a43f1b;--gold:#ffbf7f;--cream:#f8f6ef;--sheet:#fffefa;--line:#c3d2c8;--pale:#eaf3eb;--mono:ui-monospace,Consolas,monospace}
+body{margin:0;color:var(--ink);background:var(--cream);font:17px/1.6 system-ui,sans-serif}
+header{background:var(--pine);color:var(--sheet)}
+nav,main,footer{max-width:970px;width:92%;margin:auto}
+nav,footer,.presets,.reading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{min-height:68px;padding:14px 0}
+nav a{color:inherit;text-decoration:none}
+nav strong{font-size:19px;letter-spacing:.08em}
+header span{color:#b4d7cf}
+a{color:var(--green);text-underline-offset:4px}
+a:hover{text-decoration:underline;text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #b74916;outline-offset:3px}
+nav :focus-visible{outline-color:var(--gold)}
+h1,h2,h3{font:400 2.45rem/1.09 Georgia,serif;letter-spacing:-.03em;margin:0 0 .45em;text-wrap:pretty}
+h1{font-size:clamp(2.9rem,7vw,5.3rem);margin:.12em 0 .2em}
+h1 em{color:var(--green)}
+h3{font-size:1.55rem}
+p{margin:.8em 0;max-width:78ch}
+.hero{padding:42px 0 24px}
+.hero>p:not(.flag){font-size:1.14em;max-width:68ch}
+.flag,.sub,.meta{font:650 .78rem/1.65 var(--mono);letter-spacing:.07em;color:var(--rust);text-transform:uppercase}
+.meta{color:var(--green)}
+.switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#416766;border-radius:10px;overflow:hidden;margin:26px 0 12px}
+.state{background:var(--pine);color:var(--sheet);padding:clamp(16px,3vw,30px)}
+.state .sub{color:#a7d7cd}
+.state strong{font:400 clamp(1.05rem,3.8vw,2.2rem)/1.6 var(--mono)}
+.state b{color:#fcbd87;font-weight:600}
+section{padding:34px 0;border-top:1px solid var(--line)}
+.note,figcaption,small,footer{font-size:.92rem;color:var(--stone)}
+.math,pre,code{font: .97em/1.65 var(--mono);font-variant-numeric:tabular-nums}
+.math,pre{background:var(--pale);padding:.9rem 1rem;overflow-wrap:anywhere;border-radius:6px;white-space:pre-wrap}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.grid h3{margin-top:12px}
+.challenge{background:var(--sheet);border:1px solid var(--line);border-left:4px solid var(--rust);border-radius:8px;padding:16px 21px;margin:20px 0 14px}
+.challenge>p{margin:4px 0 0}
+details{border-bottom:1px solid var(--line);padding:.18em 0}
+details:last-child{border:0}
+summary{font-weight:650;color:var(--green);padding:.75em 0;cursor:pointer}
+summary:hover{text-decoration:underline;text-underline-offset:.25em}
+details[open] summary{color:var(--rust)}
+.panel{padding:18px 22px;background:var(--sheet);border:1px solid var(--line);border-radius:8px;margin-top:22px}
+.panel summary{padding:0}
+.panel[open] summary{margin-bottom:20px}
+.presets{justify-content:flex-start;gap:8px}
+button,input{font:inherit;color:inherit;accent-color:var(--green)}
+button{cursor:pointer;border:1px solid var(--green);border-radius:5px;padding:8px 13px;background:var(--sheet);color:var(--green);font-size:.94rem;font-weight:600;min-height:42px}
+button:hover,button[aria-pressed=true]{background:var(--green);color:white}
+figure{margin:0}
+figure svg{width:100%;display:block;max-height:368px;margin:auto}
+input[type=range]{width:100%;margin:8px 0 12px}
+label{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-weight:650;font-size:.95rem}
+output,.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+output{color:var(--green)}
+label:first-child{margin-top:20px}
+.reading{border-top:1px solid var(--line);padding:9px 0 3px;font-size:.95rem}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+table{width:100%;border-collapse:collapse;font-size:.94rem;text-align:right;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:10px 6px}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:650}
+thead{color:var(--stone)}
+tbody tr:first-child{background:var(--pale)}
+caption{text-align:left;color:var(--stone);font-size:.9rem;padding:14px 0 3px}
+.live{border-left:3px solid var(--green);padding-left:12px}
+ul,ol{padding-left:1.25em;max-width:78ch}
+li{margin:8px 0}
+footer{padding:20px 0 30px;border-top:1px solid var(--line)}
+[hidden]{display:none!important}
+@media(max-width:720px){body{font-size:16px}.grid{grid-template-columns:1fr;gap:8px}.hero{padding:25px 0 16px}.panel{padding:15px 11px}h2{font-size:2rem}th,td{padding:8px 2px;font-size:.78rem}nav{font-size:.9rem}.state{padding:13px 10px}.state strong{font-size:clamp(.83rem,3.8vw,1.55rem)}.state .sub{font-size:.67rem}.challenge{padding:15px}.math,pre{font-size:.86em}section{padding:26px 0}figure svg{max-height:320px}}
+@media print{body{background:white;color:black;font-size:11pt}nav,button,fieldset{display:none}.panel,details,.challenge,figure{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body>
+<header><nav aria-label="Studio"><a href="../ARENA-V/READER.html"><strong>ARENA</strong> <span> / Studio</span></a><a href="../../research_track/blocks/B04/README.md#w17--compare-the-sparsityfidelity-points">← W17 · Research week</a></nav></header>
+<main>
+<div class="hero">
+<p class="flag">Optional mathematics · W17 · Rank and readouts</p>
+<h1>Which switch <em>survived?</em></h1>
+<p>Two panels have the same bright screen and the same paper tag. You flip a switch on the second panel. A sensor records three numbers. You can afford to store two.</p>
+<div class="switch" aria-label="Two raw sensor readings with identical brightness and tag">
+<div class="state"><div class="sub">A · Switch down</div><strong>(+10, +1, <b>−1</b>)</strong></div>
+<div class="state"><div class="sub">B · Switch up</div><strong>(+10, +1, <b>+1</b>)</strong></div>
+</div>
+<p class="note">Reading order · brightness x, tag b, switch y. Every number in this lab comes from a constructed model. You can do the whole comparison on paper.</p>
+</div>
+<section>
+<div class="meta">01 / Compression</div>
+<h2>Would the sensor still notice?</h2>
+<p>The original meter reads the last coordinate. To compress a centered state, project it onto the two principal components with largest variance. To read it, reconstruct all three coordinates and apply the <strong>same meter</strong>. The compressor was fitted on a separate, unlabeled calibration population with this covariance.</p>
+<div class="grid">
+<pre aria-label="Covariance matrix with diagonal 100, 1 plus d, 1 minus d, and tag-switch covariance h">      x       b       y
+x   100       0       0
+b     0     1+d       h
+y     0       h     1−d</pre>
+<div><h3>One paired test</h3><p>Call the meter score <i>f</i>. Define response <i>R</i> as half the difference between B and A. The original response is 1. Holding the tag fixed matters because changing it could give the meter another clue.</p></div>
+</div>
+<div class="challenge"><div class="flag">Make a prediction first</div><p>Start with <strong>d = 0.010, h = 0</strong>. What fraction of the calibration variance survives? Write the two reconstructed readings and their response. Can a different rank-two plane improve the response? Price it in squared reconstruction error per state.</p></div>
+<details><summary>Hint · Which variance pays for the repair?</summary>
+<p>With zero cross-covariance the coordinate axes already form an eigenbasis. The three variances add to 102. For any orthogonal projection, expected squared error is the sum of variances left perpendicular to the plane.</p></details>
+<details><summary>Worked key · Two sensors under the same rank limit</summary>
+<p>The best plane for squared reconstruction keeps x and b. Both readings become <strong>(10, 1, 0)</strong>. Their response is <strong>0</strong>. The retained fraction is 101.01 / 102 = <strong>99.0294%</strong>. Error is 0.99 per state.</p>
+<p>The control keeps x and y. It gives (10, 0, −1) and (10, 0, +1), so its response is 1. It pays 1.01 in error, an extra 0.02. This control uses our knowledge of the meter. It shows what the same storage budget permits. As a separate plumbing check, adding the discarded residual back must recover the raw reading exactly.</p>
+<p>For a centered state z and orthogonal projector P, the expected cost is tr(Σ) − tr(PΣ). To see the optimum, let n be the unit normal to the plane. The cost nᵀΣn is a weighted average of eigenvalues with nonnegative weights summing to one. Its minimum is the smallest eigenvalue.</p></details>
+</section>
+<section>
+<div class="meta">02 / Probe comparison</div>
+<h2>Give the tag a chance to mislead you</h2>
+<p>The switch and tag now take values ±1. The switch is fair. The tag agrees with it with probability q for either switch value. Brightness independently takes ±10 with equal probability. All eight states have positive mass. These are exact task distributions, separate from the calibration covariance.</p>
+<p>At q = ¾ each complete row with b = y has mass 3/16. Each with b ≠ y has mass 1/16. For the shift test, swap those masses. <strong>Keep the compression plane fixed.</strong></p>
+<p>Write the retained unit direction in the tag–switch plane as u = (c, s). The stored second coordinate is t = cb + sy. Compare two scores.</p>
+<ul>
+<li><strong>Frozen meter.</strong> Read the last reconstructed coordinate, f = st.</li>
+<li><strong>Refitted probe.</strong> Choose β to minimize the exact mean of (βt − y)² at q = ¾. Use that single β on both distributions. Brightness has coefficient zero because it is independent and centered.</li>
+</ul>
+<div class="challenge"><div class="flag">Before opening either result</div><p>For the starting plane, compute both scores on panel A. Then give each reader’s sign accuracy and mean squared error at q = ¾ and q = ¼. Count a zero score as half correct. Which reader responds when you flip only the switch?</p></div>
+<details><summary>Hint · Fit a slope by one expectation</summary>
+<p>Differentiate the expected squared error with respect to β. The only cross-moment you need is E[by] = 2q − 1. At the shifted setting evaluate the old slope without fitting again.</p></details>
+<details><summary>Worked key · What does better accuracy buy?</summary>
+<p>At the starting plane t = b. The meter gives 0 on A. The probe gives +½ even though the switch is down. Its slope is E[ty] / E[t²] = ½. It predicts the tag's sign.</p>
+<table><caption>Original distribution → reversed tag correlation</caption><thead><tr><th>Reader</th><th>Accuracy</th><th>Mean squared error</th><th>R</th></tr></thead><tbody>
+<tr><th>Frozen</th><td>50% → 50%</td><td>1 → 1</td><td>0</td></tr>
+<tr><th>Refitted</th><td>75% → 25%</td><td>0.75 → 1.75</td><td>0</td></tr>
+<tr><th>Keep x, y</th><td>100% → 100%</td><td>0 → 0</td><td>1</td></tr></tbody></table>
+<p>The frozen test asks whether the existing meter still works. Refitting asks which predictions the remaining coordinates support under a specified loss and distribution. Transfer asks whether that predictor survives a changed tag. The paired response asks what a switch edit itself moves. Here A and B have identical codes. No reader of that code can distinguish those two inputs.</p>
+<p>For any angle, E[t²] = 1 + 2cs(2q − 1). The fitted slope at q = ¾ is (s + c/2)/(1 + cs). A score αt has response αs. In particular the frozen response is s². A direction and its negative give exactly the same predictions if the score coefficient changes sign too.</p></details>
+</section>
+<section id="stability">
+<div class="meta">03 / A nearly tied cutoff</div>
+<h2>How little can you change the fit?</h2>
+<p>Another factory estimates d = −0.010, again with h = 0. Its sensor has the same three eigenvalues as yours. Compare the two retained planes using the largest possible change in a projected unit vector, ‖P₁ − P₂‖<sub>op</sub>.</p>
+<div class="challenge"><div class="flag">Try it before moving the sliders</div><p>Predict the change in response and the distance between the projectors. Divide the operator norm of the covariance change by the original operator norm. Would a stable list of eigenvalues reassure you? At d = h = 0, find two optimal planes with different responses.</p></div>
+<details><summary>Hint · Derive the angle from the Rayleigh quotient</summary>
+<p>Set u = (cos θ, sin θ). Its variance is 1 + d cos(2θ) + h sin(2θ). Which angle maximizes this expression? At an exact tie, which term breaks the tie?</p></details>
+<details id="bench" class="panel">
+<summary>Explore the projection and score the two readers</summary>
+<noscript>The live plot needs JavaScript. The keys above and below work without it. You can also use spectra.py offline.</noscript>
+<div id="interactive" hidden>
+<div class="presets" role="group" aria-label="Covariance examples">
+<button type="button" data-d="10" data-h="0">Factory A</button>
+<button type="button" data-d="-10" data-h="0">Factory B</button>
+<button type="button" data-d="0" data-h="0">Exact tie</button>
+<button type="button" data-d="0" data-h="10">Shared variation</button>
+</div>
+<div class="grid">
+<figure>
+<svg viewBox="0 0 340 336" role="img" aria-labelledby="graphTitle graphDescription">
+<title id="graphTitle">Projection of the four tag and switch combinations</title>
+<desc id="graphDescription">The retained line is shown in gold. Dotted lines join the raw points to their projections.</desc>
+<g stroke="#bfcdc8" stroke-width="1"><path d="M20 166H314M170 17V311"/><path d="M85 81H255V251H85Z" fill="none" stroke-dasharray="3 4"/></g>
+<g font-size="12" font-family="system-ui,sans-serif" fill="#42625b"><text x="177" y="21">y · switch</text><text x="271" y="156">b · tag</text><text x="39" y="68">−1, +1</text><text x="260" y="68">+1, +1</text><text x="39" y="274">−1, −1</text><text x="260" y="274">+1, −1</text></g>
+<g id="drawing"></g>
+</svg>
+<figcaption>Light circles mark the four raw states at one brightness. The gold line is the retained axis. Each dashed path ends at a dark projected point. The height of that point is the frozen score.</figcaption>
+</figure>
+<div>
+<label for="d">Variance offset d <output id="dv" for="d"></output></label>
+<input id="d" type="range" min="-40" max="40" step="1" value="10">
+<label for="h">Covariance h <output id="hv" for="h"></output></label>
+<input id="h" type="range" min="-40" max="40" step="1" value="0">
+<fieldset id="tieBox" hidden><label for="tie">Tie angle <output id="tv" for="tie"></output></label>
+<input id="tie" type="range" min="-90" max="90" value="0" step="1"></fieldset>
+<div class="reading">Retained axis <span id="u" class="num"></span></div>
+<div class="reading">Cutoff gap <span id="gap" class="num"></span></div>
+<div class="reading">Fit variance kept <span id="var" class="num"></span></div>
+<div class="reading">Refitted slope β <span id="slope" class="num"></span></div>
+<div class="reading">Distance from A’s plane <span id="dist" class="num"></span></div>
+</div>
+</div>
+<p id="status" role="status" aria-live="polite" class="live"></p>
+<table><caption>Exact weighted evaluation at q = ¾ → ¼. The last column changes only the switch.</caption>
+<thead><tr><th>Reader</th><th>Accuracy</th><th>Mean squared error</th><th>R</th></tr></thead><tbody id="results"></tbody></table>
+<p class="note">Try increasing h one tick from zero while d is positive. How can sign accuracy change abruptly while the size of the response barely moves? Scores within 10⁻¹² of zero receive half credit.</p>
+</div>
+</details>
+<details><summary>Worked key · When the eigenvalue list stays fixed</summary>
+<p>Factory B keeps x and y. R moves from 0 to 1. The covariance difference is diagonal with entries 0, −0.02, +0.02, so the relative perturbation is 0.02 / 100 = <strong>0.02%</strong>. The projectors differ on two orthogonal unit vectors with opposite signs, giving <strong>operator distance 1</strong>.</p>
+<p>The two smaller eigenvalues are 1 ± √(d² + h²). Their gap is 2√(d² + h²). Off the tie, maximize the variance by taking θ = atan2(h, d)/2. At the tie every line in this plane is optimal. Rotating that line from the tag to the switch sends R from 0 to 1 at fixed reconstruction cost. Keeping the whole tied block would preserve it under a change of basis, at the price of an extra coordinate.</p>
+<p>The gap at the cutoff in factory A is only 0.02. The perturbation is as large as this gap. A perturbation bound that depends on their ratio offers little protection here. At an exact tie there is no preferred single line to stabilize. A sign flip of one eigenvector is harmless because its outer product stays the same.</p>
+<p>With a tiny positive h and d &gt; 0, a small positive coefficient on the tag breaks the frozen meter’s zero-score ties. Its accuracy can climb to 75% even as the response tends to zero. Check the score magnitude alongside accuracy.</p></details>
+</section>
+<section>
+<div class="meta">04 / Transfer</div>
+<h2>What would a silent probe prove?</h2>
+<p>A third factory uses <strong>d = 0.006 and h = −0.008</strong>. Your colleague fits the same squared-error probe. They say that a zero slope would prove the switch information has gone.</p>
+<div class="challenge"><div class="flag">Settle the disagreement with four numbers</div><p>Find the retained direction and the slope. List the four second coordinates for (b, y) in the order (−, −), (−, +), (+, −), (+, +). Can a reader recover the switch exactly, even after the shift? Does the original meter respond?</p></div>
+<details><summary>Hint · Use the spacing as well as the sign</summary><p>Look for an eigenvector with integer components before normalizing it. If two states share the same t, check whether their switch values agree.</p></details>
+<details><summary>Worked key · Separate the objective from the information</summary>
+<p>The unit axis is (2, −1)/√5, up to sign. It has variance 1.01. The cross-moment E[ty] = (2 × ½ − 1)/√5 is zero on the original task distribution. Thus the least-squares slope is zero. Its score always ties.</p>
+<p>The four codes multiplied by √5 are <strong>−1, −3, +3, +1</strong>. All are distinct. Their sign gives b. Therefore <strong>y = 2 sign(t) − √5 t</strong> on this support. That nonlinear decoder remains exact after the shift. A sign-only classifier using t already gets 75% on the original distribution, despite the zero least-squares slope. Fitting for classification and fitting for squared error can select different readers.</p>
+<p>The frozen meter has response s² = 1/5. Its accuracy is only 25% on the original distribution and 75% under the shift. In factory A, panel A and panel B collided. Here all four codes are distinct. These are two different reasons a chosen probe can fail.</p>
+<button type="button" id="third" hidden>Inspect this case on the plot</button></details>
+</section>
+<section>
+<div class="meta">Take it back to the course</div>
+<h2>Which comparison would you trust?</h2>
+<p>In <a href="../../research_track/blocks/B04/README.md#w17--compare-the-sparsityfidelity-points">W17 · Can scale settle the metric?</a>, keep the same documents and the same fitted rank across the curves you compare. Inspect the gap at the retained boundary. When a downstream result changes across fits, compare projectors and paired outputs before naming one unstable direction. This example supplies a possibility, without measuring any language model.</p>
+<p>If you are already in <a href="../ARENA-V/Studio/Features/02-Dictionary.ipynb">Features · Did the dictionary lose a rare cause?</a>, ask which failed cases recover when the residual goes back. In <a href="../ARENA-V/Studio/Matched/02-Oracle.ipynb">Matched · When is exact reconstruction the wrong goal?</a>, distinguish an attainable change to the input from an easier prediction by a refitted reader. Both links are optional.</p>
+<details><summary>Reproduce the arithmetic without a package install</summary>
+<p>Save <a href="spectra.py" download>spectra.py</a> and use Python 3.10 or later. The program enumerates eight weighted states and checks the answers using covariance identities. It requires only the standard library.</p>
+<pre>python spectra.py --show
+python spectra.py --show --d -0.01
+python spectra.py --show --d 0 --tie 45
+python spectra.py --show --d 0.006 --h -0.008
+python spectra.py --check</pre></details>
+<h3 style="margin-top:30px">Further study</h3>
+<p>For the link between singular vectors, PCA and least squares, see Alan Edelman’s lectures 7–8 in <a href="https://ocw.mit.edu/courses/18-335j-introduction-to-numerical-methods-spring-2019/pages/week-3/" rel="noreferrer">MIT 18.335J · Introduction to Numerical Methods, Spring 2019</a>. The low-rank approximation exercises are in <a href="https://ocw.mit.edu/courses/18-335j-introduction-to-numerical-methods-spring-2019/d858a0ae21eba3abafcfef7f1b9843a8_MIT18_335JS19_pset2.pdf#page=1" rel="noreferrer">Problem Set 2, problem 4</a>.</p>
+<p>For subspace sensitivity and a precise separation condition, see Alessandro Rinaldo’s <a href="https://www.stat.cmu.edu/~arinaldo/Teaching/36755/F17/Scribed_Lectures/F17_1025.pdf#page=1" rel="noreferrer">Carnegie Mellon 36-755 · Advanced Statistical Theory I, Fall 2017, lecture 16, §16.1.1, theorem 16.1</a>. The projector distances above follow directly from the three-dimensional matrices.</p>
+</section>
+</main>
+<footer><span>ARENA Studio · Optional mathematics</span><a href="../../research_track/blocks/B04/README.md#w17--compare-the-sparsityfidelity-points">Return to W17</a></footer>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const show=(n,k=3)=>(Math.abs(n)<0.5*10**(-k)?0:n).toFixed(k).replace('-','−');
+const pct=n=>show(100*n,1)+'%';
+const signs=[-1,1];
+function evaluate(c,s,a,q){
+  let acc=0,risk=0;
+  for(const b of signs) for(const y of signs){
+    const p=(b===y?q:1-q)/2, score=a*(b*c+y*s);
+    acc+=p*(Math.abs(score)<=1e-12?.5:Number(score*y>0));
+    risk+=p*(score-y)**2;
+  }
+  return {acc,risk,response:a*s};
+}
+function draw(c,s){
+  const node=byId('drawing');
+  node.replaceChildren();
+  const add=(name,attrs)=>{
+    const g=document.createElementNS('http://www.w3.org/2000/svg',name);
+    for(const [key,value] of Object.entries(attrs))g.setAttribute(key,value);
+    node.append(g);
+  };
+  add('line',{x1:170-136*c,x2:170+136*c,y1:166+136*s,y2:166-136*s,stroke:'#b87919','stroke-width':3});
+  const targets=[];
+  for(const b of signs)for(const y of signs){
+    const t=c*b+s*y,x1=170+85*b,y1=166-85*y,x2=170+85*t*c,y2=166-85*t*s;
+    add('line',{x1,x2,y1,y2,stroke:'#657c73','stroke-width':1.6,'stroke-dasharray':'4 4'});
+    add('circle',{cx:x1,cy:y1,r:8,fill:y>0?'#abebd7':'#ffc4a4',stroke:'#214941','stroke-width':1.5});
+    targets.push({cx:x2,cy:y2});
+  }
+  for(const t of targets)add('circle',{...t,r:4.7,fill:'#0c413d'});
+}
+function refresh(){
+  const d=Number(byId('d').value)/1000,h=Number(byId('h').value)/1000;
+  const r=Math.hypot(d,h),theta=r===0?Number(byId('tie').value)*Math.PI/180:Math.atan2(h,d)/2;
+  const c=Math.cos(theta),s=Math.sin(theta),beta=(s+.5*c)/(1+c*s);
+  const items={dv:show(d),hv:show(h),tv:byId('tie').value+'°',u:'('+show(c)+', '+show(s)+')',
+    gap:show(2*r,4),var:show(100*(101+r)/102,4)+'%',slope:show(beta,4),dist:show(Math.abs(s),4)};
+  for(const [key,value] of Object.entries(items))byId(key).textContent=value;
+  byId('tieBox').hidden=r!==0;
+  for(const button of document.querySelectorAll('[data-d]')){
+    button.setAttribute('aria-pressed',String(Number(button.dataset.d)===1000*d&&Number(button.dataset.h)===1000*h));
+  }
+  draw(c,s);
+  const tbody=byId('results');
+  tbody.replaceChildren();
+  for(const [name,x,y,a] of [['Frozen',c,s,s],['Refitted',c,s,beta],['Keep x, y',0,1,1]]){
+    const before=evaluate(x,y,a,.75),after=evaluate(x,y,a,.25),row=document.createElement('tr');
+    const values=[name,pct(before.acc)+' → '+pct(after.acc),show(before.risk)+' → '+show(after.risk),show(before.response)];
+    values.forEach((v,i)=>{const cell=document.createElement(i===0?'th':'td');cell.textContent=v;row.append(cell);});
+    tbody.append(row);
+  }
+  byId('status').textContent=(r?'':'Tied eigenvalues. Change the tie angle to select another optimal plane. ')+
+    'Frozen scores on A and B are '+show(s*(c-s),4)+' and '+show(s*(c+s),4)+'. The response is '+show(s*s,4)+'.';
+}
+function select(d,h){
+  byId('d').value=d;
+  byId('h').value=h;
+  byId('tie').value=0;
+  refresh();
+}
+for(const button of document.querySelectorAll('[data-d]'))button.addEventListener('click',()=>select(button.dataset.d,button.dataset.h));
+for(const k of ['d','h','tie'])byId(k).addEventListener('input',refresh);
+byId('third').addEventListener('click',()=>{
+  select(6,-8);byId('bench').open=true;byId('d').focus({preventScroll:true});byId('bench').scrollIntoView();
+});
+refresh();
+byId('interactive').hidden=false;
+byId('third').hidden=false;
+</script>
+</body>
+</html>

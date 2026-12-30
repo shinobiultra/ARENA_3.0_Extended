@@ -1,0 +1,98 @@
+0|Zero/00-Triage|Which PyTorch moves are rusty?|Three short repairs in fifteen minutes. Test answer pairing, backward reasoning and a cached state.
+0|Zero/01-Tensors|Where did the batch axis go?|Make image patches, gather paired scores and account for repeated indices in the backward pass.
+0|Zero/02-Backward|Which gradient comes back?|Differentiate projections and masked token loss by hand. Check your VJP against independent tests.
+0|Zero/03-Training|Can two perfect classifiers disagree?|Train tiny visual question readers. Change one cue, inspect the failures and test the saved checkpoint.
+0|Zero/04-NormGate|How does a residual survive a gate?|Write forward and reverse passes for RMSNorm and SwiGLU. Probe one residual block in float64.
+0|Zero/05-Attention|How can strong attention have a quiet gradient?|Implement a safe masked softmax, an attention VJP and a streaming forward pass.
+0|Zero/06-Rotary|When does the cache change the answer?|Derive RoPE, handle unequal query and KV head counts, and check full against suffix decoding.
+0|Zero/07-Contrastive|What do two towers learn from a duplicate?|Reverse the contrastive objective through both towers. Compare temperature, false negatives and sigmoid training.
+0|Math/01-Bases|When is a dot product the wrong coefficient?|Recover a dual basis, stress-test a pseudoinverse and account for a search over thousands of directions.
+0|Math/02-Curvature|Should you trust the sign of a local gradient?|Predict a finite change with a JVP, a VJP and a curvature correction. Find the break point.
+0|Math/03-Information|When is a better caption less informative?|Derive conditional information and expected log scores for a captioner that sometimes copies another signal.
+1|Vision/01-Ink|Does CLIP read the wrong word?|Eight real images. Reconstruct contrastive scores, audit a typography effect and find the denominator that changes the headline.
+2|Precision/01-Budget|Can one patch fill the GPU?|Audit a tiled decoder’s memory, catch a hook retaining the whole sequence and stream exact answer scores under a 24 GB planning budget.
+3|Binding/01-Binding|What binds a word to an object?|Train a small transformer on glyphs. Compare composition with item memorization under a controlled shift.
+4|Processor/01-Trace|Where did the marked pixel go?|Map a changed region through resizing, patch packing and spatial merging. Catch a boundary error and a packed-attention leak.
+5|Fairness/01-Exposure|Who receives an unwanted result?|Separate detector flags from unwanted nudity in adult image generation. Audit missing labels, refusals and selection using metadata only.
+5|Policy/01-Groups|Can a perfect reward teach the wrong update?|Enumerate a visual reader’s group-relative policy gradients. Find a sign reversal and separate the mean step from the mean result.
+6|Inference/01-Crossed|What do new seeds buy?|Derive and simulate coverage when the same images are reused across independent training runs.
+7|Sequence/01-Selective|Was the signal erased or left unread?|Implement a selective recurrence and parallel scan. Differentiate its five inputs by hand.
+8|Robustness/01-Geometry|Can you prove the worst case?|Derive and replay an exact pixel attack on a visual question reader. Audit clipping, norm and signal strength.
+9|Refusal/01-Judgment|Does one direction identify a judgment?|Investigate a known defer-or-answer mechanism. Use a label reversal to separate action from assessment.
+10|Inference/02-Selection|Could the best layer win by chance?|Replay the whole search under a finite null and take the selected experiment to an independent panel.
+10|Review/01-Referee|Would you sign the figure?|Find the counterexamples before repairing an assistant’s chart-reader study. Test eight more faulty implementations and defend the result.
+11|Features/01-Superposition|How much can fit on a line?|Price collisions, derive the sparse crossover and compare the optimum with what training finds.
+12|Sequence/02-Delta|Can a zero write reverse an earlier effect?|Build a gated delta memory. Derive and verify the moment a signed influence crosses zero.
+13|Fairness/02-Intersections|Whose errors disappear in the mean?|Inspect published denominators and run a paired race × gender × age study with joint uncertainty.
+14|Inference/03-Rare|Do we have enough evidence for equivalence?|Work from paired rare events to a tolerance and a defensible sample-size calculation.
+15|Contrasts/01-Polarity|When does zero bias hide the wrong answer?|Rebuild BBQ scores from four systems. Test a reversed ranking, missing target codes and the effect of question polarity.
+16|Features/02-Dictionary|Did the dictionary lose a rare cause?|Fit a sparse autoencoder and track signed downstream error with and without the residual.
+17|Sequence/03-Routing|Do frozen experts behave the same?|Separate routing and computation, including gate replay, cancellation and finite capacity.
+17|Parameters/01-Masks|Can two perfect explanations disagree?|Test 16,384 mask losses, lock a short explanation and recover hidden component signs with four image–caption probes.
+18|Disparities/01-Voices|What did participants actually report?|Reconstruct published survey counts, bound paired outcomes and separate codes from participants.
+19|Features/03-Bridges|Can the wrong map win?|Compare cross-modal alignment with physical interventions on withheld combinations.
+20|Inference/04-Support|Would a camera change fix the gap?|Construct two identical archives that imply opposite causal effects. Design a trial that separates them.
+21|Binding/02-Patching|Where does a glyph become evidence?|Patch image states inside a trained transformer and demand a matched control.
+22|Disparities/02-Transport|Can this detector be calibrated here?|Rebuild published image-generation statistics. Test how uncertainty and a different base rate change the inference.
+23|Vision/02-Relay|When does the label leave its patch?|Swap all eight residual subsets across six boundaries in pretrained CLIP. Derive and test architectural nulls.
+24|Vision/03-Routing|Two repairs for one error|Measure all sixteen final-block combinations and build a one-route rival.
+24|Microscope/01-Block|Rebuild the last real CLIP block|Implement the forward pass with the included weights. Reverse attention by hand. Reproduce 16 interventions and compare two repair sources.
+25|Replication/01-Blocks|A thousand fits and only 32 replications|Use the full 1,024-fit binding study. Recover paired counts, the locked test and sensitivity to the failure rule.
+25|Microscope/02-Sites|Which token is worth a forward pass?|Test 400 single-site estimates against live edits. Compare two integration paths and prove an error lower bound before ranking methods.
+26|Matched/01-Geometry|The same paint, two representations|Audit 2,048 new fits with equal pixel histograms. Estimate a missing state and test the role of normalization.
+26|Matched/02-Oracle|When is exact reconstruction the wrong goal?|Build a seven-entry oracle, test a linear readout and find a physical witness for one hidden intervention.
+27|Robustness/02-Saturation|Why did the gradient go quiet?|Reconcile a finite solver with exact extrema and transfer examples in a gated reader.
+28|Transfer/01-Overlap|Does one system’s failure predict the other’s?|Score 592 shared visual conflicts on CLIP and SigLIP. Derive exact coincidence bounds under fixed breed totals.
+28|Microscope/03-Extensions|Can every possible patch identify a continuous explanation?|Measure all 128 token combinations per scene. Recover the Shapley value by integration and invent a perturbation invisible along the entire path.
+29|Transfer/02-Projection|How much movement explains the score?|Project a visual change onto a caption contrast and derive the nearest unit vector with the same score.
+30|Signals/01-Spectrum|Can the model hear order?|Audit a spectral audio–text matcher with paired event reversals.
+30|Crossed/01-Observer|Did the model lose the animal?|Change the reader while holding the image encoder fixed. Require both printed words to give the right answer on each of 3,077 fresh photos.
+31|Refusal/02-Release|Do two releases fail on the same cases?|Audit the Spellbreaker table. Recover counts from rounded rates and calculate what the unobserved pairing permits.
+32|Sequence/04-Synchrony|Did the camera and bell agree on time?|Train a small reader and diagnose three causes of the same headline accuracy by crossing interventions.
+32|Verbalizers/01-Scores|Does longer training buy a better explanation?|Rebuild four metrics from released NLA records and solve a one-bit communication problem.
+33|Verbalizers/02-Resampling|How certain is a decline in reported reasoning?|Reproduce paired uncertainty for a published training curve, bound missingness and quantify recipe reversals.
+33|Policy/02-Choices|Can a comparison winner lose probability?|Solve a three-action DPO fit. Audit who receives a correct answer, then disable one pathway with a matched KL budget.
+34|Robustness/03-Retraining|Who pays for robustness?|Refit the classifier across training worlds. Compare robust gains and clean costs for faint signals.
+35|Equity/01-Markers|Which occupation gets a vote?|Audit 450 published job–system cells. Derive a tipping point for reader selection and prove whether pooling can reverse the ordering.
+36|Smoothing/01-Certify|Can a sound certificate deny equal service?|Derive an exact smoothed decision for a visual reader. Separate robustness, proof strength, Monte Carlo uncertainty and a gate’s service gap.
+36|Votes/01-Ballots|When does a vote count as amplification?|Model a reference rule for sexual content. Compute how much the amplification rate can change when a sixth reviewer joins a panel of five.
+38|Fairness/03-Mediation|What actually transmits the gap?|Train a multimodal model and compare pathway interventions against alternative explanations.
+39|Refusal/03-Criterion|Who is more likely to receive an answer?|Distinguish discrimination from a shifted threshold. Revisit a published persona comparison with repeated images.
+39|Votes/02-Tables|Can the same detector scores hide the opposite gap?|Reconstruct 27 published entries, test a count model and compare two hypothetical populations that agree on every score.
+39|Refusal/05-Controls|Can a control retain the direction you meant to remove?|Prove that re-pairing can be inert. Derive a sign covariance and audit four sets of 1,024 sham axes on CLIP before proposing a test of a refusal claim.
+40|Refusal/04-Geometry|Can both cosine tests pass?|Compare attribution, reciprocal stability and decision interactions in a two-channel reader, then certify or break an angular claim.
+40|Histories/01-Switches|Which requests switch under both instructions?|Recover an unknown overlap from three pair tables. Use an extra refusal label to rule out one more history in the Suresh study.
+41|Generation/01-Score|A denoiser knows the odds|Derive an exact score, clean estimate and velocity. Test continuity numerically.
+41|Refusal/06-Scope|Can a single axis change every dimension?|Follow a two-stage camera. Transport rank-one changes through a chain and distinguish whole-state and increment-only effects. Ask which dimensions a release benchmark could detect.
+41|Histories/02-Certificates|Can you prove that no better history exists?|Combine seven conditions, mixed-response flags and category margins. Verify 54 sharp integer endpoints without invoking a solver.
+42|Disparities/03-Ranking|Which result gets shown?|Measure the effect of selection with paired candidates and a finite change. Compare against a misleading local derivative.
+44|Video/01-Reversal|What does reversing a video miss?|Separate two kinds of time order in frozen VideoMAE. Test whether a reversal can hide a strong interaction.
+45|Signals/02-Transfer|Which recording cue travelled?|Intervene on a shortcut and measure paired transfer to a changed environment.
+45|Spatial/01-Mention|Can a denoiser tell left from right?|Score counterbalanced drawings at two noise levels with Stable Diffusion. Compare a sign decision against all four caption choices.
+46|Acoustics/01-Silence|Can one sample erase a second burst?|Trace an exact preprocessing collision through a frozen audio–text matcher and test a shared decision threshold.
+46|Spatial/02-Context|Which rows carry the word left?|Derive and differentiate a permutation control. Restore literal and contextual states in both orders and test the attribution on 64 layouts.
+48|Vision/04-Order|Did the assistant choose a picture or a letter?|Swap the options and the visual states in a generative assistant. Compare paired changes with CLIP on the same scenes.
+49|Pets/01-Letters|Which answer did the assistant actually give?|Reconstruct a greedy path from a real VLM and find disagreements that broad accuracy obscures.
+49|Pets/02-Swaps|Where did the visual effect go?|Rebuild four counterfactuals on 296 photos and test whether a logit gain changes any letters.
+50|Generation/02-Guidance|When a perfect score changes who appears|Integrate a guided flow. Separate a change in mode frequency from a change inside a mode.
+50|Order/01-Letters|Can a prefix change which animal a model sees?|Score both answer orders at two token positions in two checkpoints. Recover the interaction and check what is actually decoded.
+51|Coalitions/01-Players|How much of a word is one head worth?|Evaluate all 8,192 combinations of the final attention heads and residual. Find evidence for higher-order interaction.
+51|Pose/01-Early|Who stays in the comparison?|Audit early denoising with two published tables. Make a gap vanish using selection alone, price complete pairs and test how errors in age perception change the conclusion.
+51|Visibility/01-Contrast|Which panel is covered?|Fit a missingness axis on real SmolVLM states. Change the answer letters and distinguish a signed interaction from two paired decisions.
+52|Coalitions/02-Search|What still works when the word moves?|Freeze a head and a pair. Test every group across a new panel and count changes of sign.
+52|Paths/01-Wiring|Which caption goes with which light?|Expose a binding error invisible to every single-edge check. Compare deletion with restoration and reconstruct five-slot routing from sixteen questions.
+52|Mixtures/01-Within|Do the same photos fool both systems?|Reconstruct a sign change between pooled and within-breed associations. Test equivalence and predict differences between photos with frozen pilot slopes.
+52|Visibility/02-Decision|What does the last layer actually read?|Verify two pretrained readouts, test a constrained probe and compare the scores with the actual next tokens.
+53|Crossed/02-Thresholds|Can one cutoff explain the improvement?|Compute an upper bound over every threshold. Fit two competing rules and track the identity of the worse group on a new panel.
+54|Dynamics/01-Exchange|When does a head start copying?|Follow one address across 20 Pythia checkpoints. Test whether routing to a symbol already makes the model copy it.
+55|Influence/01-Deletion|Which training photograph taught the model to trust the caption?|Predict all 21 two-record deletions. Refit a visual reader and explain why two captions from one scene can defeat a sign guarantee.
+55|Lexicon/01-Universal|How far does a head pair travel?|Exhaust a claim about 458,752 new-word contexts. Separate a contribution to a score from a line in activation space.
+56|Lexicon/02-Graph|Can we predict a comparison we never saw?|Fit an eight-word model. Hold out a whole edge and test an analytically solvable rival.
+57|Lexicon/03-Transplant|Can you write SHIP onto a truck without seeing SHIP?|Test 4,704 changes with a real CLIP head swap, a learned approximation and a baseline that never sees the photograph.
+58|VisualSAE/01-Signs|Can two sparse features carry the sign on a photograph?|Differentiate a TopK autoencoder and replay it on frozen CLIP outputs. Swap a calibrated pair and test both directions without dropping the residual.
+58|Erasure/01-Centroids|Can you still read the word after erasing it?|Fit LEACE on CLIP vectors. Erase a mean difference, invert a decision and compare log loss with an accurate threshold.
+59|VisualSAE/02-Axis|Could one axis beat a learned dictionary?|Derive the strongest one-dimensional control under a mean constraint. Audit eight fits and isolate how rare changes in feature selection affect group outcomes.
+59|Erasure/02-Radius|A smaller edit with a larger derivative|Certify an embedding ball and a unit-sphere cap. Improve worst-case animal decisions by paying more distortion under the same constraint.
+59|Placement/01-Displays|Does the eraser work on a fresh grid of actual inputs?|Cross four factors over 42,624 CLIP displays. Demand improvement and preserved blank accuracy. Could even a perfect reader clear the threshold on this roster?
+60|Placement/02-Caps|How much of a worst-case bound does a real shift use?|Recover directional alignment from one-pixel shifts without the original images. Attribute every failed certificate to one of four disjoint cases.
+60|Placement/03-Motion|Which eight directions matter?|Distinguish movement energy from recovery of a score. Reconstruct four observed responses from supplied CLIP moments and compare with a predictor using only the display.

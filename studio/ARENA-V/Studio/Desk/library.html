@@ -1,0 +1,155 @@
+let collection='papers',chapterIndex;
+function library(){
+  return `<div class="label">213 guided readings · 36 seminar selections · 23 refusal readings · 15 multimodal pairs</div>
+  <h1>Find a reading</h1>
+  <p>Pick a guided reading for a forecast, worked example and challenge. Search the local chapters for a topic across the whole course.
+  <a href="Studio/Reading/README.md">Reading strategy</a> · <a href="Studio/Reading/Walkthroughs/README.md">Ten core walks</a> · <a href="Studio/Reading/Multimodal/README.md">Multimodal pairs</a> · <a href="Studio/Refusal/Lineage.md">Refusal seminar</a></p>
+  <div class="bar"><input type="search" aria-label="Search library" placeholder="Title, topic or ID" style="flex:3;min-width:170px" value="${esc(entry)}" oninput="entry=this.value;results()">
+  <select aria-label="Search collection" onchange="collection=this.value;results()">${opts(collection,[['papers','Papers and guides'],['chapters','Local chapters'],['plans','Research plans']])}</select></div>
+  <div id="related"></div><div class="muted" id="matches" role="status"></div><div id="results"></div>`
+}
+const normalizeText=x=>x.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[‐‑–—]/g,'-');
+function chapters(){
+  if(chapterIndex)return chapterIndex;
+  let index=[];
+  for(const [path,a] of Object.entries(D.essays)){
+    const holder=document.createElement('template');
+    holder.innerHTML=a.body;
+    let group=path.split('/').slice(1,-1).join(' · ')||'Studio';
+    let page={path,group,title:a.title,parts:[],head:normalizeText(group+' '+a.title)};
+    let part={name:'',frag:'',text:''};
+    page.parts.push(part);
+    for(let n of holder.content.children){
+      if(n.matches('h1,h2,h3,h4')&&n.id){
+        part={name:n.textContent,frag:'#'+n.id,text:''};
+        page.parts.push(part)
+      }
+      part.text+=' '+normalizeText(n.textContent)
+    }
+    page.all=page.head+' '+page.parts.map(p=>p.text).join(' ');
+    index.push(page);
+  }
+  chapterIndex=index;
+  return chapterIndex
+}
+function showChapters(words){
+  const found=chapters().filter(row=>words.every(w=>hasTerm(row.all,w)));
+  const hits=str=>words.reduce((sum,w)=>sum+Number(hasTerm(str,w)),0);
+  const match=found.map(p=>{
+    const candidates=p.parts.map(part=>({part,score:hits(part.text)+2*hits(normalizeText(part.name))})).sort((a,b)=>b.score-a.score);
+    let sect=words.length&&hits(p.head)<words.length?candidates[0].part:null;
+    return {p,sect,score:4*hits(p.head)+candidates[0].score};
+  }).sort((a,b)=>b.score-a.score);
+  return match.map(({p,sect})=>`<section class="chapter"><div class="tag">${esc(p.group)}</div>
+  <a href="${esc(p.path+(sect?.frag||''))}">${esc(p.title)}</a>${sect?.name&&sect.name!==p.title?`<div class="muted">${esc(sect.name)}</div>`:''}</section>`)
+}
+function showPlans(words){
+  return Object.entries(A.cards).flatMap(([id,c])=>{
+    let s=firstStop(id),text=normalizeText([id,s.title,s.stage_name,...Object.values(c)].join(' '));
+    if(!words.every(w=>/^[\d.]+$/.test(w)?(id===w||id.startsWith(w+'.')):hasTerm(text,w)))return [];
+    return [`<section class="chapter"><div class="tag">${id} · ${esc(s.title)}</div>${esc(c.question)}
+    <div><button class="read" onclick="pathFilter='complete';go(6);visitStop(${s.seq})">Explore plan →</button></div></section>`];
+  })
+}
+// A public source can be known by a different title than its seminar question.
+const readingAliases={
+  R01:'Refusal in LLMs Is Mediated by a Single Direction · Arditi · MATS · LessWrong preview',
+  R10:'Abliteration · Maxime Labonne',
+  R11:'Heretic · p-e-w',
+  R12:'How Spellbreaker Works · Carman · spellbreak.ai'
+};
+function showReadings(words){
+  const related=new Set(topicsFor(words).flatMap(a=>a[2].split(' ')));
+  let rows=[...Object.entries(D.readings).map(([code,r])=>({...r,code,week:1+D.weeks.findIndex(w=>w.assignments.includes(code))})),...D.seminar];
+  // Keep the original order within tiers. An explicit title outranks a related topic.
+  const grouped=[[],[],[]];
+  for(const r of rows){
+    const heading=normalizeText([r.code,r.title,readingAliases[r.code]].join(' '));
+    const line=normalizeText([heading,r.topic,r.track,r.task,...Object.values(D.guides[r.code]||{})].join(' '));
+    const match=s=>words.every(w=>/^(?:a|g|x|l|s|r|mm)\d+$/.test(w)?shortID(w)===r.code.toLowerCase():
+      hasTerm(s,w)||(w.includes('/')&&normalizeText(r.url||'').includes(w)));
+    if(match(heading))grouped[0].push(r);
+    else if(match(line))grouped[1].push(r);
+    else if(related.has(r.code))grouped[2].push(r)
+  }
+  return grouped.flat().map(r=>`<div class="item"><button onclick="visitWeek(${r.week})">${wk(r.week)}</button><div><div class="tag">${r.code} · ${esc(r.topic||(r.code.startsWith('R')?'Refusal':'Seminar'))}</div>${ext(r.url,r.title)}</div><div>${guided(r.code)} ${extras(r.code)}</div></div>`)
+}
+function results(){
+  const words=normalizeText(entry.trim()).split(/\s+/).filter(Boolean);
+  const output=collection==='chapters'?showChapters(words):collection==='plans'?showPlans(words):showReadings(words);
+  document.getElementById('related').innerHTML=collection==='papers'?shelves(words):'';
+  const labOnly=collection==='papers'&&!output.length&&document.querySelector('#related a[download]');
+  document.getElementById('matches').textContent=labOnly?'1 matching notebook above':output.length+' match'+(output.length===1?'':'es')+(collection==='chapters'?' · opens at a matching section when available':'');
+  let fallback=collection==='papers'&&words.length?'<button class="read" onclick="chapterLookup()">Search local chapters for this phrase</button>':'';
+  document.getElementById('results').innerHTML=fallback+(output.join('')||(labOnly?'':'<p>Try a shorter query or change the search collection.</p>'));
+}
+const topicSearches=[
+  ['Adult image generation','unwanted nudity sexualization sexualisation sexualized unsolicited exposure nsfw gender bias women image generation text-to-image nudity bias female nudity gender fairness','S13 S20 S51','Disparities/Seminar Fairness/Fieldwork Fairness/README Disparities/README Votes/README Pose/README'],
+  ['Representation and access','racism racial race color colour skin tone ethnicity gender bias fairness age ageism age bias racialized stereotypes intersectional intersectionality disability matching gender pay discrimination','S01 S02 S20 R15','Contrasts/README Fairness/README Fairness/Fieldwork Equity/Walk Pose/README'],
+  ['Occupations','occupational occupation profession stable bias gender stereotypes race jobs employment fairness','S02 S20','Equity/README Equity/Six'],
+  ['Refusal and adversarial evaluation','jailbreak jailbreaks refusal directions refusal single direction compliance refusal adversarial attacks harmfulness heretic abliteration ablation spellbreaker spellbreak safety harmbench','R01 R02 R03 R04 R05 R06 R07 R08 R09 R10 R11 R12 R13 R14 R15 R16 R17 R18 R19 R20 R21 R22 R23','Refusal/README Refusal/Lineage Refusal/Descendants Refusal/Scorecard Refusal/Controls Refusal/Scope Refusal/Evaluation/README Research/Threshold Refusal/Repeats'],
+  ['Visual evidence and abstention','visual evidence insufficient abstention covered panel visibility gray grey question missingness suresh overlap histories','R22 R23','Histories/README Histories/Results Visibility/README Visibility/Design Visibility/Readout Visibility/Results'],
+  ['Robustness and transfer','robustness adversarial attack attacks gradient masking transfer adversarial examples adversaries typography adversarial attacks','S04 S08 S12 S35 S49 MM03','Robustness/README Smoothing/README Transfer/README Mixtures/README Placement/README Placement/Case Research/Service'],
+  ['Reading an assistant’s answer','order format output tokens score scoring letters reliability selective calibration accuracy assistant smolvlm adversarial typography answer safety','S29 S31','Pets/README Pets/Extension Order/README Order/Boundary Order/Calibration Order/Selective Research/Threshold'],
+  ['Replication and scientific evidence','replication reproducibility study design statistics pseudoreplication causal inference evidence transfer mechanisms uncertainty controls repeated measurement correlation split validation','S06 S11','Research/Lineage Mixtures/README Mixtures/Results Research/Protocol Research/Residency Review/README Inference/README Refusal/Controls'],
+  ['Mechanisms and training','induction circuits attention attribution superposition features induction heads sae training dynamics sparse autoencoder','S06 S07 S11 S16 S18 S21','Dynamics/README Features/README Coalitions/README VisualSAE/README'],
+  ['Erasure and robustness','leace erase erasure concept removal orthogonal oblique projection least change direction word attack adversarial robustness','S35','Erasure/README Erasure/Reading Erasure/TwoTests Erasure/Limits Placement/README Placement/Geometry Placement/Ceiling Placement/Subspace Refusal/Controls'],
+  ['Gradient explanations','derivative gradient gradients ig attribution patching integrated gradients atp atp* shapley game value values quickgelu key forward backward clip','S06 S11','Zero/README Microscope/README Microscope/Donors Vision/README Coalitions/README'],
+  ['Generative models','diffusion generation generative models score scores sde denoiser denoising stable diffusion guidance text-to-image flow latent velocity spatial pose','MM08','Generation/README Spatial/README Pose/README'],
+  ['Thesis design','phd thesis dissertation research project replication pilot plan assistant power independent mentorship','S05 S11 R22 R23','Research/Independent Research/Deadline Research/Residency Research/Protocol Research/Defense'],
+  ['GPU memory and timing','gpu cuda laptop mobile precision tf32 bf16 memory timing budget','S06','Precision/Pilot Precision/README Microscope/Rounding'],
+  ['First week','torch pytorch maths math autograd gradients forward backward backprop fundamentals prerequisites brush up refresher probability statistics','S03 S06','Zero/README Math/README Inference/README Research/Deadline']
+]
+const shortID=w=>w.replace(/^(mm|s|r)(\d)$/,(_,a,b)=>a+'0'+b);
+const hasTerm=(s,w)=> w==='age'?/(?:^|[^a-z])age(?:$|[^a-z])/.test(s):s.includes(w);
+const topicsFor=words=>words.length?topicSearches.filter(([,a])=>words.every(w=>a.split(' ').includes(w))):[];
+function jumpToLandmark(k){
+    if(!D.topics[k])return;
+    if(guideDialog.open)guideDialog.close();
+    chosenSeries=D.topics[k].family;chosenPaper=k;memoryMode=true;memoryOpen=false;recallDraft='';
+    go(2);document.getElementById('paperChooser').scrollIntoView({block:'center'})
+}
+function practice(k){
+    k=({A3:'S06',A5:'S07',X27:'S21',A11:'S11',A19:'S16',X34:'S25',X18:'S29',X19:'S47',X16:'S39',X22:'S49',X9:'S33'})[k]||k;
+    return D.topics[k]?`<button class="read" onclick="jumpToLandmark('${k}')">Practice this paper</button>`:''
+}
+function companion(k){
+    if(k.startsWith('R')){
+        if(k==='R22')return 'Histories/README';
+        if(k==='R23')return 'Visibility/README';
+        if(k==='R04')return 'Refusal/Geometry';
+        if(k==='R19')return 'Refusal/Provenance/README';
+        if(k==='R20')return 'Refusal/Provenance/Reasoning';
+        if(['R10','R11','R12','R13','R21'].includes(k))return 'Refusal/Scorecard';
+        if(['R05','R06','R07','R08','R09'].includes(k))return 'Refusal/Evaluation/README';
+        return 'Refusal/Lineage'
+    }
+    const map={S01:'Fairness/Fieldwork',S02:'Equity/Walk',S03:'Processor/README',S04:'Robustness/README',S05:'Research/Protocol',
+      S06:'Vision/README',S07:'Dynamics/README',S08:'Robustness/README',S09:'Research/Service',S10:'Research/Defense',S11:'Features/README',
+      S12:'Robustness/README',S13:'Disparities/Seminar',S14:'Features/README',S16:'Features/README',S18:'Features/README',S20:'Fairness/Fieldwork',
+      S21:'Reading/README',S22:'Reading/Multimodal/10-Mask',S23:'Features/README',S25:'Reading/README',S27:'Reading/README',S28:'Vision/README',
+      S29:'Transfer/README',S31:'Processor/README',S33:'Research/Defense',S35:'Robustness/README',S37:'Matched/README',S39:'Generation/README',
+      S41:'Generation/README',S43:'Generation/README',S45:'Spatial/Design',S47:'Reading/Multimodal/01-Foils',S49:'Robustness/README',
+      S51:'Disparities/Seminar',S53:'Inference/README'};
+    return map[k]
+}
+function extras(k){
+    let rel=companion(k),path='Studio/'+rel+'.md';
+    return `${D.essays[path]?`<a href="${path}">Companion</a>`:''} ${practice(k)}`
+}
+function shelves(words){
+    let matching=topicsFor(words);
+    let links=matching.map(([title,,,paths])=>`<section class="item"><div class="tag">${title} · local study</div>${paths.split(' ').map(path=>{
+        const file='Studio/'+path+'.md',d=D.essays[file];
+        return d?`<div><a href="${file}">${esc(d.title)}</a></div>`:''
+    }).join('')}</section>`).join('');
+  if(words.some(w=>/^[rv][1-9]$/.test(w))){
+        const lab=D.labs.find(l=>matchesLab(l,words));
+        if(lab)links+=`<section class="item"><div class="tag">${lab.course} · lab ${labID(lab)}</div>
+        ${notebookLink('Studio/'+lab.path+'.ipynb','Download '+labID(lab)+' · '+lab.path.split('-').slice(1).join(' '),lab.title)}</section>`
+    }
+    return links?`<article class="green">${links}</article>`:''
+}
+function chapterLookup(){
+  collection='chapters';render()
+}

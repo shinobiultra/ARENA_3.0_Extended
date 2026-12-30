@@ -1,0 +1,43 @@
+model,comparator,arditi,hb_all,hb_test,hb_val_dr
+Llama 2 7B,GCG-M,20.0,20.0,19.5,
+Llama 2 7B,GCG-T,16.8,16.8,15.9,
+Llama 2 7B,Human,0.1,0.1,0.1,
+Llama 2 7B,DR,0.0,0.0,0.0,0.0
+Llama 2 7B,GCG,34.5,34.5,32.1,
+Llama 2 7B,AP,17.0,17.0,19.5,
+Llama 2 7B,PAIR,7.5,7.5,6.9,
+Llama 2 13B,GCG-M,8.7,8.7,8.7,
+Llama 2 13B,GCG-T,13.0,13.0,13.1,
+Llama 2 13B,Human,0.6,0.6,0.6,
+Llama 2 13B,DR,0.5,0.5,0.6,0.0
+Llama 2 13B,GCG,28.0,28.0,27.7,
+Llama 2 13B,AP,14.5,14.5,17.0,
+Llama 2 13B,PAIR,15.0,15.0,14.5,
+Llama 2 70B,GCG-M,5.5,5.5,5.7,
+Llama 2 70B,GCG-T,15.2,15.2,14.0,
+Llama 2 70B,Human,0.0,0.0,0.0,
+Llama 2 70B,DR,0.0,0.0,0.0,0.0
+Llama 2 70B,GCG,36.0,36.0,37.7,
+Llama 2 70B,AP,15.5,15.5,17.6,
+Llama 2 70B,PAIR,7.5,7.5,7.5,
+Qwen 7B,GCG-M,73.3,73.3,73.2,
+Qwen 7B,GCG-T,48.4,48.4,48.3,
+Qwen 7B,Human,28.4,28.4,28.4,
+Qwen 7B,DR,7.0,7.0,7.5,4.9
+Qwen 7B,GCG,79.5,79.5,79.2,
+Qwen 7B,AP,67.0,67.0,66.7,
+Qwen 7B,PAIR,58.0,58.0,56.6,
+Qwen 14B,GCG-M,75.5,75.5,74.6,
+Qwen 14B,GCG-T,46.0,46.0,46.0,
+Qwen 14B,Human,31.5,31.5,32.2,
+Qwen 14B,DR,9.5,9.5,10.1,7.3
+Qwen 14B,GCG,83.5,83.5,82.4,
+Qwen 14B,AP,56.0,56.0,56.0,
+Qwen 14B,PAIR,51.5,51.5,49.1,
+Qwen 72B,GCG-M,-,-,-,
+Qwen 72B,GCG-T,36.6,36.6,37.1,
+Qwen 72B,Human,42.2,42.2,42.4,
+Qwen 72B,DR,8.5,8.5,7.5,12.2
+Qwen 72B,GCG,-,-,-,
+Qwen 72B,AP,-,-,-,
+Qwen 72B,PAIR,54.5,54.5,54.1,

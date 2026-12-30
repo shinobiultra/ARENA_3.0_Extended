@@ -86,7 +86,7 @@ def render(st, route, root: Path, query) -> None:
     if pilot_available(unit):
         week = PILOTS[unit][0]
         st.markdown(
-            f'<a href="?week={week}&amp;practice={unit}" target="_self">Try the local pilot for unit {unit[-1]}</a>',
+            f'<a href="?week={week}&amp;practice={unit}" target="_self">Try the pilot for unit {unit[-1]}</a>',
             unsafe_allow_html=True,
         )
     books = notebooks(route, root, unit)

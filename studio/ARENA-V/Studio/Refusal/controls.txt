@@ -1,0 +1,23 @@
+Printed logit contrast 9.167259938859093
+cal intact and fitted [0.0119444 0.9756944]
+test intact and fitted [0.0182371 0.9780509]
+isotropic failed 0 second moment ratio [exact, Monte Carlo] 0.001953125 0.0019425992230360538
+cosine, F, calibration, evaluation. Median and 95th percentile
+[[0.0295632 0.0007221 0.0119444 0.0182371]
+ [0.0866539 0.0089017 0.0154167 0.01994  ]]
+At least half 0 of 1024 ties for first 1 calibration choice 479 F 0.03261349384891809 cal/test 0.02375 0.02898076259489303 minimum absolute margin 1.5104793523157932e-05
+photo failed 0 second moment ratio [exact, Monte Carlo] 0.7921129888755217 0.797465356668498
+cosine, F, calibration, evaluation. Median and 95th percentile
+[[0.8407595 0.670186  0.7432639 0.7304061]
+ [0.9839817 0.9703485 0.98625   0.9838723]]
+At least half 637 of 1024 ties for first 1 calibration choice 662 F 0.9177613258205494 cal/test 0.9948611111111111 0.9898806205871422 minimum absolute margin 1.9608626316558464e-06
+breed failed 0 second moment ratio [exact, Monte Carlo] 0.8380309752736004 0.8512482943094468
+cosine, F, calibration, evaluation. Median and 95th percentile
+[[0.9015525 0.8141242 0.8995139 0.9014933]
+ [0.9954576 1.0017585 0.9861111 0.981954 ]]
+At least half 748 of 1024 ties for first 4 calibration choice 41 F 0.905651437537379 cal/test 0.9897222222222222 0.9806445094760311 minimum absolute margin 6.660612950071254e-09
+balanced failed 0 second moment ratio [exact, Monte Carlo] 0.06346747669831602 0.06237671600449991
+cosine, F, calibration, evaluation. Median and 95th percentile
+[[0.1738565 0.0259885 0.0206944 0.0251137]
+ [0.4618967 0.2072478 0.1728125 0.1657784]]
+At least half 0 of 1024 ties for first 1 calibration choice 432 F 0.3059376202106297 cal/test 0.5180555555555556 0.5051196448479057 minimum absolute margin 5.065829186357007e-06

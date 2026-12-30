@@ -374,7 +374,11 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         )
         for target, method in sorted(course.methods.items()):
             nav(link(f"{target} · {method['course']} · {method['title']}", week=target))
-        st.caption("MIT 6.S094 remains a reference alongside the Stanford forecast exercise.")
+        from research_track.library import available_cards
+
+        cards, _ = available_cards(course)
+        if "C02" in cards and "W33" in cards["C02"].weeks:
+            nav(link("W33 · MIT 6.S094 · Optional prediction exercise", week="W33", practice="C02"))
 
     def replace(match: re.Match[str]) -> str:
         if match["ticks"] or match["image"]:

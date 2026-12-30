@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who comes second after deletion? · ARENA Studio</title>
+<meta name="description" content="An offline W43 study of three-way agreement and exact rankings after deletion.">
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f8f6ef,#0e1e26);--ink:light-dark(#162c36,#f2f6ee);
+ --dim:light-dark(#465c65,#b9ccce);--line:light-dark(#bdcac7,#405b65);
+ --accent:light-dark(#00604f,#91e8d5);--soft:light-dark(#dfede7,#1b3938);
+ --field:light-dark(#fffefa,#152e3b);--focus:light-dark(#a03c18,#ffd298);
+ --navy:#122936;--tile:#1c3948;--rule:#476370;--chalk:#f4faf9;--hint:#c2d4d8;
+ --a:#cebfff;--b:#ffcc87;--both:#88eed4;--off:#344f61;
+ --display:Georgia,"Iowan Old Style","Times New Roman",serif;
+ --mono:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;
+}
+:root[data-skin=dark]{color-scheme:dark}
+:root[data-skin=light]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1100px,93%);font:1rem/1.53 system-ui,sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+button,input{font:inherit;accent-color:var(--accent)}
+button,input[type=number],input[type=text]{min-height:44px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.45rem .8rem;font-weight:600;font-size:.95rem;min-width:0}
+button:hover{border-color:var(--accent)}
+button,summary,label:has(input){cursor:pointer}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+header{min-height:70px;border-bottom:1px solid var(--line);padding:.5rem 0}
+nav a,.brand{font-weight:650;font-size:.94rem}
+.brand{font-weight:800;display:flex;align-items:center;gap:.5rem;text-decoration:none;color:var(--ink);letter-spacing:-.03em}
+.brand svg{color:var(--accent)}
+#skin{background:transparent;border:none;padding:.35rem}
+footer{padding:1.3rem 0 2.4rem;border-top:1px solid var(--line);font-size:.92rem}
+h1,h2,p{margin:0}
+h1,h2{font:normal clamp(1.7rem,3vw,2.4rem)/1.1 var(--display);letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(2.45rem,4.95vw,4.14rem);margin:.3rem 0 .65rem}
+h2{margin:.4rem 0 .8rem}
+h3{margin:.2rem 0 .45rem;font-size:1.06rem}
+.eyebrow,code,.num{font-family:var(--mono)}
+.eyebrow{font-size:.76rem;font-weight:bold;color:var(--accent);letter-spacing:.105em;text-transform:uppercase}
+code{font-size:.92em;overflow-wrap:anywhere}
+p{max-width:76ch;margin:.55em 0}
+.lead{font-size:clamp(1.05rem,2vw,1.22rem);max-width:69ch}
+.intro,section{padding:1.55rem 0}
+section{border-top:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1rem,3vw,2.4rem);align-items:start}
+.grid>*{min-width:0}
+.board,.paper,details{border-radius:16px;padding:clamp(1rem,2.6vw,1.8rem)}
+.board{background:var(--navy);color:var(--chalk);--line:var(--rule)}
+.board .eyebrow{color:var(--both)}
+.board p{color:var(--hint)}
+.paper,details{border:1px solid var(--line);background:var(--field)}
+details{margin:.85rem 0;padding:1rem 1.15rem}
+summary{font-weight:bold;color:var(--accent)}
+.small{font-size:.91rem;color:var(--dim)}
+.accent{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+button:hover{box-shadow:0 0 0 1px var(--accent)}
+.controls{display:flex;flex-wrap:wrap;gap:.55rem;align-items:end;margin:1rem 0}
+label{font-weight:600;display:block;font-size:.94rem}
+input[type=number]{display:block;width:7.7rem;margin-top:.25rem}
+select{max-width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin-top:.25em;padding:.5rem;font:inherit;background:var(--field);color:var(--ink);height:44px}
+input[type=range]{width:100%;min-height:44px;margin:0}
+table{width:100%;border-collapse:collapse;font-size:.94rem}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:.38rem .12rem}
+th{font-weight:570}
+th:first-child,td:first-child{text-align:left}
+.meter{height:10px;border-radius:4px;background:var(--off);overflow:hidden;margin:.25rem 0 1rem}
+.meter b{height:100%;display:block;background:var(--both)}
+.big{font:normal clamp(1.85rem,3.8vw,3rem)/1.15 var(--display);letter-spacing:-.03em}
+.strip{padding:1.1rem 1.35rem;margin:1.2rem 0;background:var(--soft);border-left:4px solid var(--accent)}
+.bad{color:var(--focus);font-weight:bold}
+[hidden]{display:none!important}
+#chart{display:block;width:100%;height:auto;max-height:300px}
+#hist{height:100px;border-bottom:1px solid var(--rule);display:flex;gap:2px;align-items:end}
+#hist i{flex:1;background:var(--rule)}
+#hist i.high{background:var(--b)}
+#hist i.here{background:var(--both)}
+.small a,footer a{overflow-wrap:anywhere}
+a.skip{position:absolute;top:-100px}
+a.skip:focus{top:0;background:var(--field)}
+@media(max-width:750px){.grid{grid-template-columns:1fr;gap:1rem}body{width:91%}.intro,section{padding:1.1rem 0}h1{font-size:2.45rem}table{font-size:.88rem}nav{gap:.65rem}.controls{gap:.5rem}header{justify-content:start}#skin{margin-left:auto}.paper{padding:1rem}}
+@media print{button,input,select{display:none}.board{print-color-adjust:exact}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to study</a>
+<header><a class="brand" href="../ARENA-V/READER.html"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>ARENA Studio</a>
+<nav aria-label="Studio"><a href="../../research_track/blocks/B09/README.md#w43--is-the-unreported-option-still-alive">Week 43</a><a href="topics.html#studies">Math</a></nav><button id="skin">Dark theme</button></header>
+<main id="main">
+<div class="intro"><div class="eyebrow">W43 &nbsp; / &nbsp; Delta §06 &nbsp; · &nbsp; M15 &nbsp; · &nbsp; Optional practice</div>
+<h1>Who comes second after deletion?</h1>
+<p class="lead">Remove each training group in turn and fit again. Which group mattered most? Even when two judges see the very same fitted models, they can disagree. How much does their disagreement leave open?</p></div>
+<noscript>For the interactive version enable JavaScript. You can also save <a href="deletion.py">deletion.py</a> and run it locally.</noscript>
+<section>
+<div class="grid">
+<div class="board"><div class="eyebrow">01 &nbsp; / &nbsp; Same winner &nbsp; · &nbsp; CIFAR-10</div>
+<p>For each query, G proposes a source group. E scores what deletion does to a variational bound. P scores what deletion does to estimated log likelihood.</p>
+<div class="row"><strong>G with E</strong><b>72.7%</b></div><div class="meter"><b style="width:72.7%"></b></div>
+<div class="row"><strong>G with P</strong><b>64.5%</b></div><div class="meter"><b style="width:64.5%;background:var(--b)"></b></div>
+<div class="row"><strong>E with P</strong><b>68.3%</b></div><div class="meter"><b style="width:68.3%;background:var(--a)"></b></div>
+<p class="small">GUDA v2 · Appendix D.5, Table 13<br>2,048 queries · 10 groups · one fixed G ranking per query</p></div>
+<div><div class="eyebrow">Predict &nbsp; · &nbsp; 90 seconds</div>
+<h2>How often can all three agree?</h2>
+<p>Use the printed rates as exact. Assume the same queries and weights, with one winner per list and a fixed tie rule. The three rates add to 205.5%. Write <i>x</i> for the shared percentage.</p>
+<table><tbody><tr><th>All agree</th><td>x</td></tr><tr><th>Only G and E</th><td>72.7 − x</td></tr><tr><th>Only G and P</th><td>64.5 − x</td></tr><tr><th>Only E and P</th><td>68.3 − x</td></tr><tr><th>All different</th><td>?</td></tr></tbody></table>
+<form id="guess"><div class="controls"><label>Minimum %<input id="lo" type="number" step="any" min="0" max="100" required></label><label>Maximum %<input id="hi" type="number" step="any" min="0" max="100" required></label></div>
+<div class="controls"><button class="accent">Test my bounds</button><button type="button" id="skip">Show the reasoning</button></div></form></div>
+</div>
+<div id="answer" hidden tabindex="-1">
+<div class="strip"><strong id="feedback"></strong><p>The three pair counts include each unanimous query three times. Subtract two copies to count it once. At least one pair agrees on 205.5 − 2x percent, so the blank is <b>2x − 105.5</b>. All five counts must stay nonnegative.</p>
+<div class="big">52.75% ≤ x ≤ 64.50%</div></div>
+<div class="grid"><div><h3>Try to break either end</h3>
+<p>Use 2,000 equal units to represent the printed decimals exactly. The letters show possible winners in G, E, P order.</p>
+<label for="mass">All agree &nbsp; <output id="share"></output></label>
+<input id="mass" type="range" min="900" max="1450" step="1" value="1150">
+<div class="controls"><button data-m="1055">Lower end</button><button data-m="1290">Upper end</button><button data-m="1054">One fewer</button></div>
+<p id="possible" aria-live="polite"></p></div>
+<div class="paper"><table><thead><tr><th>Winners</th><th>Cases</th><th>Units</th></tr></thead><tbody id="counts"></tbody></table>
+<p class="small">Any nonnegative column gives a construction using just three labels. Both ends are attainable. Which score should your method predict?</p></div></div>
+<details><summary>What changes with 2,048 real queries?</summary>
+<p>Those 2,000 units were a construction. For 2,048 equally weighted queries and rates rounded to the nearest 0.001, the three pair counts could be 1,488 or 1,489, 1,320 or 1,321, and 1,398 or 1,399 respectively. Checking all eight combinations gives <b>1,079 to 1,321</b> unanimous queries. The published rates alone cannot identify the actual overlap.</p></details>
+</div></section>
+<section>
+<div class="eyebrow">02 &nbsp; / &nbsp; Exact refits &nbsp; · &nbsp; Six fictional emblem families</div>
+<h2>Keep the winner. Shake up the rest.</h2>
+<div class="grid"><div><p>A tiny model learns two constants, the average score for matching a name to its emblem and the average score for reproducing the outline. These are the least-squares fits. Each family supplies one row.</p>
+<p>The proposed order is <b>A → B → E → F → C → D</b>. Rank families by the signed fall in the fitted score after removing one row and fitting again. A negative fall means the fit rose.</p></div>
+<div class="paper"><table><thead><tr><th>Family</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr></thead><tbody><tr><th>Binding</th><td>10</td><td>8</td><td>6</td><td>4</td><td>2</td><td>0</td></tr><tr><th>Outline</th><td>8</td><td>10</td><td>0</td><td>2</td><td>6</td><td>4</td></tr></tbody></table>
+<p class="small">For binding, removing A moves the mean from 5 to 4. Its signed fall is +1.</p></div></div>
+<h3>Against the binding scores, will the proposal beat the average shuffle?</h3>
+<p>First keep A fixed. Then keep both A and B fixed. Shuffle only the remaining places in each test.</p>
+<div class="controls" id="choices"><button data-p="both">Both times</button><button data-p="one">Only with A fixed</button><button data-p="two">Only with A and B fixed</button><button data-p="none">Neither</button><button data-p="skip">Show the test</button></div>
+<div id="lab" hidden tabindex="-1">
+<div class="strip" id="verdict"></div>
+<div class="controls"><label>Score to predict<select id="target"><option value="binding">Binding</option><option value="outline">Outline</option></select></label>
+<label>Proposed order<select id="order"><option>ABEFCD</option><option>ABCDEF</option><option>AFEDCB</option></select></label>
+<label>Keep fixed<select id="keep"><option value="1">First</option><option value="2">First two</option></select></label>
+<button id="switch">Keep two instead</button></div>
+<div class="grid"><div class="board"><div class="row"><span class="eyebrow">Proposal</span><span class="eyebrow">Deletion · fall</span></div>
+<svg id="chart" viewBox="0 0 332 237" role="img"></svg>
+<p id="ranktext"></p></div>
+<div><div class="eyebrow">Spearman correlation</div><div class="big" id="gap"></div>
+<p id="stat" aria-live="polite"></p>
+<div class="board"><div class="eyebrow">Every eligible order</div><div id="hist" aria-hidden="true"></div>
+<div class="row small" style="color:var(--hint)"><span>−1</span><span>0</span><span>+1</span></div>
+<p class="small">Mint marks ties with the proposal. Gold beats it. Height counts orders.</p></div>
+<p id="read"></p></div></div>
+<details><summary>Check the refits and the arithmetic</summary>
+<p>A family scoring <i>y</i> leaves a fit of (30 − y)/5. The fall is (y − 5)/5. Compare the full six-place lists with Spearman’s rank correlation. For untied ranks, ρ = 1 − 6Σd²/[n(n² − 1)], where <i>d</i> is a family’s change in rank.</p>
+<p id="calc"></p>
+<p>With binding and the original proposal, the winner is right. Even so, keeping the first two places raises the shuffle mean above the proposal. The second place alone can make the first comparison look good. Change just the score to see how the same refits tell another story.</p></details>
+<details><summary>Does the published style result settle this?</summary>
+<p>A separate GUDA panel on 16 styles and 320 queries reports 45.6% top-one agreement and mean ρ of 0.239. With untied ranks and the proposed winner at reference rank <i>r</i>, uniformly shuffling the other n − 1 places gives mean ρ = 3(n + 1 − 2r)/(n² − 1).</p>
+<p>Center the ranks at (n + 1)/2. If the first predicted item has centered reference rank <i>z</i>, every remaining position gets expected centered reference rank −z/(n − 1). Multiply by centered predicted ranks, add, then divide by n(n² − 1)/12.</p>
+<p>Give each miss the best possible rank, second. Using the displayed rates, the mean can be at most (0.456 × 45 + 0.544 × 39)/255 ≈ 0.16367. The observed mean exceeds that benchmark by about 0.07533. A bound on the mean gives no rejection threshold. Queries can share the same fitted models.</p>
+<p><strong>D05-B remains open.</strong> Freeze a method on development emblems. Use separate held-out emblem families, 16 source groups and paired retraining with the binding margin fixed in advance. Compare each complete nonconstant ranking with its own first-preserving shuffle. Keep ties and use midranks. Check whether the mean excess reaches 0.03. Repeat with the first two fixed and independent training fits. Resample families, keeping dependent queries together.</p></details>
+</div></section>
+<section><h3>Run or trace the study</h3><p>Save <a href="deletion.py" download>deletion.py</a> and run <code>python3 deletion.py --check</code>. Try <code>--target outline --keep 2</code>. Python 3.10+ and the standard library suffice.</p>
+<p class="small">Delta §06 · M15, reserve exercise. The page runs offline and saves no answers. Optional reading opens online.</p>
+<p class="small"><a href="https://ocw.mit.edu/courses/18-600-probability-and-random-variables-fall-2019/295b2dd0a47647d68f188ecaf01d1bb1_MIT18_600F19_lec4.pdf#page=43" target="_blank" rel="noopener noreferrer">MIT 18.600 · Scott Sheffield, Lecture 4, slides 43–52</a> explains how inclusion–exclusion counts overlapping cases. <a href="https://arxiv.org/html/2601.22651v2#A4.SS5" target="_blank" rel="noopener noreferrer">Murata et al., GUDA v2, Appendix D.5 and Table 13</a> supplies the three rates. <a href="https://arxiv.org/html/2601.22651v2" target="_blank" rel="noopener noreferrer">Table 2</a> covers the separate style task.</p>
+</section></main>
+<footer><nav><a href="../../research_track/blocks/B09/README.md#w43--is-the-unreported-option-still-alive">← Week 43</a><a href="topics.html#studies">All math studies</a></nav><button id="reset">Start over</button></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let dark=matchMedia("(prefers-color-scheme: dark)").matches;
+function skin(){document.documentElement.dataset.skin=dark?"dark":"light";$("skin").textContent=dark?"Light theme":"Dark theme"}
+skin();$("skin").onclick=()=>{dark=!dark;skin()};
+function show(id){$(id).hidden=false;$(id).focus({preventScroll:true});$(id).scrollIntoView({block:"start"})}
+function draw(){
+ const n=+$("mass").value,parts=[n,1454-n,1290-n,1366-n,2*n-2110],labels=["AAA","AAB","ABA","BAA","ABC"],kinds=["All agree","G and E","G and P","E and P","All different"];
+ $("share").textContent=(n/20).toFixed(2)+"%";
+ $("counts").innerHTML=parts.map((v,i)=>'<tr class="'+(v<0?"bad":"")+'"><td>'+labels[i]+'</td><td>'+kinds[i]+'</td><td>'+v+'</td></tr>').join("");
+ const i=parts.findIndex(v=>v<0);
+ $("possible").textContent=i<0?"Possible. All five counts are nonnegative and total 2,000.":"Impossible. The count for “"+kinds[i]+"” would be "+parts[i]+"."
+}
+function key(text){$("feedback").textContent=text;draw();show("answer")}
+$("guess").onsubmit=e=>{e.preventDefault();const a=+$("lo").value,b=+$("hi").value; key(a===52.75&&b===64.5?"Both endpoints are sharp.":"Your range was "+a+"% to "+b+"%. "+(a>52.75||b<64.5?"It excludes a feasible endpoint.":"It includes an impossible value."))};
+$("skip").onclick=()=>key("Count each query once.");
+$("mass").oninput=draw;
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{$("mass").value=b.dataset.m;draw()});
+function perms(s){return !s?[""]:[...s].flatMap(c=>perms(s.replace(c,"")).map(t=>c+t))}
+const fmt=n=>(n<0?"−":"")+Math.abs(n).toFixed(3);
+function run(){
+ const ids=[..."ABCDEF"],values=$("target").value==="binding"?[10,8,6,4,2,0]:[8,10,0,2,6,4];
+ const avg=a=>a.reduce((s,v)=>s+v,0)/a.length;
+ const delta=Object.fromEntries(ids.map((g,i)=>[g,avg(values)-avg(values.filter((_,j)=>i!==j))]));
+ const ref=ids.slice().sort((a,b)=>delta[b]-delta[a]).join(""),order=$("order").value,k=+$("keep").value;
+ $("switch").textContent=k===1?"Keep two instead":"Keep one instead";
+ const d2=s=>[...s].reduce((v,g,i)=>v+(ref.indexOf(g)-i)**2,0);
+ const obs=d2(order),scores=perms(order.slice(k)).map(p=>d2(order.slice(0,k)+p)),best=scores.filter(d=>d<=obs).length,mean=avg(scores);
+ const sign=mean>obs?"+":"";
+ $("gap").textContent=sign+fmt((mean-obs)/35)+" vs mean";
+ $("stat").textContent="Proposal "+fmt(1-obs/35)+" · Shuffle mean "+fmt(1-mean/35)+". "+best+" of "+scores.length+" orders tie or beat the proposal.";
+ $("read").textContent="The proposed winner ranks "+(ref.indexOf(order[0])+1)+" out of 6 by deletion. "+(mean>obs?"The proposal beats the mean.":mean===obs?"The proposal equals the mean.":"The proposal falls below the mean.");
+ $("calc").textContent="Here Σd² = "+obs+", so ρ = 1 − "+obs+"/35. The shuffled lists have mean Σd² = "+mean.toFixed(2)+". All "+(6-k)+"! orders enter, including the proposal itself.";
+ $("hist").innerHTML=Array.from({length:36},(_,i)=>{const d=70-2*i,count=scores.filter(v=>v===d).length;return {d,count}}).map(({d,count},i,arr)=>'<i class="'+(d===obs?'here':d<obs?'high':'')+'" style="height:'+(count*100/Math.max(...arr.map(x=>x.count)))+'%"></i>').join("");
+ const height=i=>20+39*i;
+ $("chart").innerHTML=[...order].map((g,i)=>{
+ const j=ref.indexOf(g),c=i<k?"#88eed4":"#c7c2ef",y=height(i),z=height(j);
+ return '<path d="M47 '+y+' C125 '+y+' 162 '+z+' 238 '+z+'" fill="none" stroke="'+c+'" stroke-width="'+(i<k?4:2)+'"/><g fill="'+c+'" font-size="16" font-family="system-ui"><text x="4" y="'+(y+6)+'">'+(i+1)+'  '+g+'</text><text x="249" y="'+(z+6)+'">'+g+'   '+(delta[g]>0?'+':'')+delta[g].toFixed(1)+'</text></g>'}).join("");
+ $("ranktext").textContent="Deletion order "+[...ref].join(" → ")+". Mint lines stay fixed in every shuffle.";
+ $("chart").setAttribute("aria-label","Proposed "+[...order].join(", ")+". Signed falls "+[...ref].map(c=>c+" "+delta[c].toFixed(1)).join(", "));
+}
+$("choices").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+ $("target").selectedIndex=$("order").selectedIndex=$("keep").selectedIndex=0;
+ $("verdict").textContent=(b.dataset.p==="one"?"Exactly. ":b.dataset.p==="skip"?"":"Try fixing one more place. ")+"The original proposal beats the mean only with A fixed. Keep B too and compare again.";
+ run();show("lab")
+});
+["target","keep","order"].forEach(id=>$(id).onchange=run);
+$("switch").onclick=()=>{$("keep").selectedIndex=1-$("keep").selectedIndex;run()};
+$("reset").onclick=()=>{$("guess").reset();$("mass").value=1150;["lab","answer"].forEach(id=>$(id).hidden=true);document.querySelectorAll("details").forEach(d=>d.open=false);$("lo").focus();window.scrollTo(0,0)};
+</script>
+</body></html>

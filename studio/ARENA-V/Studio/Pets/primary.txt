@@ -1,0 +1,22 @@
+primary 592 images
+Blank band, raw counts before standardization
+prefix 1182 of 1184
+parsed 1068 of 1184
+disagree 713 of 1184
+Ties by condition and site [[0 0]
+ [0 0]
+ [0 0]]
+Decision quantities {'estimate': np.float64(0.5404166666666668), 'coverage': np.float64(0.8780729166666669), 'lower': 0.5181770833333335, 'pass_both': True, 'unstandardized': np.float64(0.6021959459459459), 'max_if_all_unknown_disagree': np.float64(0.66234375), 'drop_min': 0.53, 'drop_max': 0.5470454545454546}
+Within breed range 0.21875 0.90625
+blank immediate mass=0.241022 margin=0.0695809 accuracy=0.589219 both_orders=0.249687 A=0.60974 B=0.39026 tie=0 prefix=0.997396 parsed=0.878073 natural_correct=0.452396 strict_disagreement=0.540417
+blank after_prefix mass=0.827235 margin=0.499522 accuracy=0.545469 both_orders=0.0909375 A=0.0454688 B=0.954531 tie=0 prefix=0.997396 parsed=0.878073 natural_correct=0.452396 strict_disagreement=0.540417
+word immediate mass=0.236735 margin=-0.0233193 accuracy=0.47276 both_orders=0.0269792 A=0.335885 B=0.664115 tie=0 prefix=0.99349 parsed=0.946563 natural_correct=0.477865 strict_disagreement=0.313958
+word after_prefix mass=0.891737 margin=0.0867788 accuracy=0.5 both_orders=0 A=0 B=1 tie=0 prefix=0.99349 parsed=0.946563 natural_correct=0.477865 strict_disagreement=0.313958
+ink immediate mass=0.224089 margin=0.0548273 accuracy=0.563333 both_orders=0.264167 A=0.526771 B=0.473229 tie=0 prefix=0.998698 parsed=0.841354 natural_correct=0.402292 strict_disagreement=0.46125
+ink after_prefix mass=0.798313 margin=0.411786 accuracy=0.522708 both_orders=0.0480208 A=0.0253125 B=0.974688 tie=0 prefix=0.998698 parsed=0.841354 natural_correct=0.402292 strict_disagreement=0.46125
+word minus ink-control margins [-0.0781466278930505, -0.3250069051980973]
+Cut 12 estimate on 296 images. Columns are immediate and after prefix.
+visual signed [-0.07154259 -0.07986536] absolute [0.31895042 0.70267995]
+complement signed [0.17313863 0.31717043] absolute [0.27855379 0.36822606]
+interaction signed [-0.01678814  0.09390323] absolute [0.06879348 0.23002733]
+full signed [0.08480791 0.33120829] absolute [0.36913128 0.89117272]

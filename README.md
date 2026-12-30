@@ -17,6 +17,8 @@ see next to controls that should fail. Optional companions to Stanford's
   work through one.
 - [Research practice](research_track/README.md) offers 60 optional weeks of experiments,
   readings and controls. Run a small comparison locally before attempting a full replication.
+- [Studio](studio/README.md) lets you follow a paper into a worked calculation, test a claim
+  in a notebook or predict a result in one of seven Alchemy pilots. [Pick a first exercise](studio/START-HERE.md).
 - Download a fixed version from the [latest release](https://github.com/shinobiultra/ARENA_3.0_Extended/releases/latest).
 
 ## Setup

@@ -1,0 +1,14 @@
+extension 3077 assigned images
+Blank, wrong word, scrambled ink · model order CLIP and SigLIP
+accuracy [[0.99652055 0.01876476 0.99494979]
+ [0.99899584 0.21274977 0.99899584]]
+ties [[0 0 0]
+ [0 0 0]]
+mean margin [[ 5.27086612 -1.40704563  5.03368778]
+ [ 6.43600977 -0.82874512  6.35854297]]
+mean word minus ink [-6.44073341 -7.1872881 ]
+number of strict flips [3008 2607] joint 2550
+four cells (neither, CLIP only, SigLIP only, both) [  12  458   57 2550]
+standardized {'clip': 0.9761850241175233, 'sig': 0.7862460649368392, 'joint': 0.7680261756639409, 'pooled_cov': 0.0005045418012648017, 'expected_same_breed': 0.7682437259362908, 'within_breed_cov': -0.00021755027234982016}
+one-sided bootstrap lower limit 0.7559545508366189
+breeds with zero observed joint events 0

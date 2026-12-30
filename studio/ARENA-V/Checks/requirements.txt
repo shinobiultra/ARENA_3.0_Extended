@@ -1,0 +1,5 @@
+# Tested with Python 3.12.16
+numpy==2.3.5
+scipy==1.17.0
+sympy==1.14.0
+Pillow==13.0.0

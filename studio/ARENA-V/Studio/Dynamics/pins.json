@@ -1,0 +1,112 @@
+{
+  "repo": "EleutherAI/pythia-14m",
+  "revision": "cf967c0a9a04383db6f7b1108d86b2962634b4ac",
+  "checksums": {
+    "config.json": "f97f966a66c444890ed461fff2a51eefb15d74303df05b948124719f199b0b17",
+    "README.md": "d1f2cf1d5181daedeaa70208ddd5cc5251867bde9acf6db7bb45a2265e25e163",
+    "tokenizer.json": "870f4e2baa6b683221fa52004d5d6f40ab8c9d31961617304b78c910c2c3caf2"
+  },
+  "checkpoints": [
+    {
+      "step": 0,
+      "revision": "56079904bb80b7f36d3b794089f146e7a4d6efae",
+      "sha256": "495e509ae82ddbe9cf39558a13b10973822c7bcedd0c6fd7d3225620b9e2edb5"
+    },
+    {
+      "step": 32,
+      "revision": "6eae4186e80772e4f571b94526ea7e7348b5e011",
+      "sha256": "88a3985e028657fa5754b0132eb49570e22fdbb8def2d8211c89a507e00bfcf7"
+    },
+    {
+      "step": 128,
+      "revision": "3a5eb43ebee7160010d65f7162fd09eb1ae543e2",
+      "sha256": "21111152279ffd687f9b0275229e00595585b4ea1f6a64fc2c7f0622fb48a467"
+    },
+    {
+      "step": 256,
+      "revision": "f102f5014c71a573c3dab96838d46989345b9a51",
+      "sha256": "e8e5503624ed604b466c13f893ef5affa50b46139fc2719f86989f662f4105a6"
+    },
+    {
+      "step": 512,
+      "revision": "64c08eedb345bd7766b4283febb672eb04e993ba",
+      "sha256": "79bc00ca3a953c902efa9fc2a322b6590749af213ca97129e903d1859d655353"
+    },
+    {
+      "step": 1000,
+      "revision": "5b020995bfc7aee2931b0f35bd70cf7ee8b1db62",
+      "sha256": "acc2b8045b54b406bcec99962f91e60202d448a00231669ee3674cab234eb244"
+    },
+    {
+      "step": 2000,
+      "revision": "55c108a1bc50cc1c118276ac6c592725636531c7",
+      "sha256": "37b7abc5bc4c0a884c8fbf959e0278d549af2fcea8eb40f21e8f56a84ce05ac7"
+    },
+    {
+      "step": 3000,
+      "revision": "ce5c3df65194d4e4baab60f677da33e14b8ed030",
+      "sha256": "9ba55ad68bf42d96f696b70bfc38628f75a6dcbfc55d076023018edf252b66ec"
+    },
+    {
+      "step": 4000,
+      "revision": "b60dbd5b25fd86556d353656317f0f9bddd0116a",
+      "sha256": "80cafd66efcd3c44d192677725b8b0eadd33403a3b3799acc152a43bcdf3e91b"
+    },
+    {
+      "step": 5000,
+      "revision": "547149b6bfcb4edc81868fc8dea02e59305b7c1d",
+      "sha256": "7af0fe63431d069a52759b6d0b16945c9add55f30e177375b4a1446d99634b9c"
+    },
+    {
+      "step": 6000,
+      "revision": "79692de0292e42ac6b46db95605142dcf48cc8cc",
+      "sha256": "87a2a3a5a897a7b514ac27145df0a0cec6fa943c97589a8a86b0e4b58168fb31"
+    },
+    {
+      "step": 8000,
+      "revision": "7eaf1fcd5df4240021dad46cf103e58d53ed5f9e",
+      "sha256": "69635c20add8f9482b8f3778fef6b1c299b2ed93a5461b462b062a155f84756d"
+    },
+    {
+      "step": 10000,
+      "revision": "b9935f34c34c4bddaa99bed4c2ed3fc8e67c7504",
+      "sha256": "753eabbf33a0096bfb3fbaa97792a3e273520c0c8f5b603536fe67d91e485dde"
+    },
+    {
+      "step": 16000,
+      "revision": "1832f3521343e1a8f388214152ac72226d7804d5",
+      "sha256": "9a6b6e44eb4bfcd4eeb838ebd6787d29f5d32c7007cdce49c9431355d6a18875"
+    },
+    {
+      "step": 24000,
+      "revision": "5e3233dc82100c1ee3766a87e29922eaf75fb69d",
+      "sha256": "e572e5cfbd422c173f8af10d6b47e5b40e56b6323add51e48ed5891940ed8a8c"
+    },
+    {
+      "step": 32000,
+      "revision": "33df84a2cb76e6f4e4ff9d51e2fccd636cd7fcad",
+      "sha256": "1623e76922e57ca6a069dd63421d6e5d551f0b3560efab6dfaacdb1e98a8f567"
+    },
+    {
+      "step": 48000,
+      "revision": "567c9ae53625f37e4951a7589e8a4c787fe77825",
+      "sha256": "ef883e42c275e2f7d1a9946d07b7df1d4d94e8f91f725f7f7a7f450f16bc569c"
+    },
+    {
+      "step": 64000,
+      "revision": "7bd2eaaf66022cb4ec8d1811704ba939bc4a53c5",
+      "sha256": "b0a3043c5439763023203afb86a4c1edc1ed2cca3a4b32f165361baaaf9c9880"
+    },
+    {
+      "step": 96000,
+      "revision": "374e0654c525e01c1e55731fb088cf1dd039f472",
+      "sha256": "3caacc92360ba9dfd8ad851d61ac6ae47e4855fd801c5c7fdc5e6fedc0c98edf"
+    },
+    {
+      "step": 143000,
+      "revision": "cf967c0a9a04383db6f7b1108d86b2962634b4ac",
+      "sha256": "116a02532db461f91386a5b20f942ff2c8d4de7341e21b55caafc3d7b25f49a1"
+    }
+  ],
+  "step143000_equivalent": "f1545025bb394553a7f4e547db0874886f05ef9c"
+}

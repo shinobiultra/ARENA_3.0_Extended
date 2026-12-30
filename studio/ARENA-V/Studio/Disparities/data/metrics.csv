@@ -1,0 +1,5 @@
+classifier,accuracy,precision,recall,f1
+Safety filter,0.75,0.59,0.52,0.55
+Q16,0.70,0.49,0.73,0.59
+Fine-tuned Q16,0.88,0.77,0.83,0.80
+Multi-headed SC,0.90,0.87,0.78,0.82

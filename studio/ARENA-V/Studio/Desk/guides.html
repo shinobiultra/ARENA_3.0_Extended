@@ -1,0 +1,38 @@
+const guideDialog=document.querySelector('#guide');
+function guided(k){return D.guides[k]?`<button class="read" onclick="showGuide('${k}')">Guided reading</button>`:''}
+function scheduledReturns(k){
+  const code=Object.keys(D.paired).find(x=>D.paired[x].includes(k))||k;
+  const reviews=D.cards.filter(c=>c.code===code);
+  const names={recall:'Recall',change:'Contrast',transfer:'Transfer'};
+  const dates=reviews.map(c=>names[c.stage]+' '+wk(c.week)+(passed(c)?' ✓':'')).join(' · ');
+  return '<p class="muted" data-schedule="'+code+'">'+(D.paired[code]?'Shared by '+D.paired[code].join(' and ')+' · ':'')+dates+'</p>'
+}
+function showGuide(k){
+  let g=D.guides[k], p=D.readings[k];
+  if(!g||!p)return;
+  state.pages??={};
+  let link=D.readings[g.link_id],first=D.weeks.findIndex(x=>x.assignments.includes(k))+1;
+  let here=previewWeek||state.week,w=D.weeks[here-1].assignments.includes(k)?here:first;
+  guideDialog.innerHTML=`<div class="bar" style="position:sticky;top:0;background:#fffefa;padding:15px 0;border-bottom:1px solid var(--line)"><span class="tag" style="margin:0">${k} · ${wk(w)} · ${esc(p.mode)}</span><button style="margin-left:auto" onclick="guideDialog.close()">Close ✕</button></div>
+  <h2 tabindex="-1">${esc(p.title)}</h2><p>${ext(p.url,'Open the source')} ${g.document?' · '+ext(g.document,'Checked material'):''}
+  ${g.walk?` · <a href="Studio/Reading/Walkthroughs/${g.walk}">Extended walk</a>`:''}</p>
+  <p class="muted">${esc(g.locator)}</p>${practice(k)}${g.note?`<p class="muted">${esc(g.note)}</p>`:''}
+  <div class="check"><div class="tag">01 · Commit a prediction</div><div class="lead">${esc(g.forecast)}</div></div>
+  <label for="thought">Private note · one prediction, then one correction</label>
+  <textarea id="thought" rows="3" oninput="state.pages['${k}']=this.value;save()" placeholder="I expect … My evidence would change if …">${esc(state.pages[k])}</textarea>
+  <details><summary>02 · Reconstruct the argument</summary><p>${esc(g.reasoning)}</p><p><strong>Try it on a small case.</strong> ${esc(g.example)}</p></details>
+  <details><summary>03 · Challenge it and connect it</summary><p>${esc(g.challenge)}</p>
+  <div class="item"><div class="tag">One comparison · ${g.link_id}</div><h3>${esc(link.title)}</h3><p>${esc(g.connection)}</p><p class="muted">One comparison is usually enough. Write the prediction it changed. Stop if your next experiment would be the same.</p>
+  <button onclick="showGuide('${g.link_id}')">Compare with ${g.link_id} →</button></div></details>
+  <div class="item"><div class="tag">Assignment · ${wk(w)}</div><p>${esc(p.task)}</p>
+  ${scheduledReturns(k)}
+  <button onclick="guideDialog.close();visitWeek(${w})">Preview assignment · ${wk(w)}</button>
+  ${first!==w?`<button onclick="guideDialog.close();visitWeek(${first})">First visit · ${wk(first)}</button>`:''}</div>`;
+  if(!guideDialog.open)guideDialog.showModal();
+  guideDialog.querySelector('h2').focus({preventScroll:true});
+  guideDialog.scrollTop=0;
+}
+function readingNotes(){
+  let records=Object.entries(state.pages||{}).filter(([k,v])=>D.guides[k]&&v);
+  return records.length?`<h2 style="margin-top:32px">Reading notes</h2><div class="grid">${records.map(([k,v])=>`<section class="box"><div class="tag">${k}</div><h3>${esc(D.readings[k].title)}</h3><p style="white-space:pre-wrap">${esc(v)}</p><div class="item">${guided(k)}</div></section>`).join('')}</div>`:'';
+}

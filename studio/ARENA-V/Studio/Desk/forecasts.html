@@ -1,0 +1,57 @@
+function validPredictions(s){
+    return !('bets' in s) || (Array.isArray(s.bets)&&s.bets.every(p=>
+      p&&Number.isInteger(p.week)&&p.week>=1&&p.week<=60&&Number.isFinite(p.prob)&&p.prob>=0&&p.prob<=1&&
+      typeof p.question==='string'&&typeof p.rule==='string'&&typeof p.date==='string'&&
+      [null,0,1,'void'].includes(p.outcome)&&(!p.reason||typeof p.reason==='string')))
+}
+function addForecast(form){
+    let info=Object.fromEntries(new FormData(form));
+    if(!info.question.trim()||!info.rule.trim())return false;
+    state.bets??=[];
+    state.bets.push({week:state.week,prob:Number(info.prob)/100,question:info.question.trim(),
+      rule:info.rule.trim(),date:new Date().toISOString(),outcome:null,reason:''});
+    save();render();return false;
+}
+function settle(i,value){
+    let row=state.bets[i],reason=document.getElementById('evidence'+i);
+    if(!reason.value.trim()){reason.focus();reason.reportValidity();return}
+    row.outcome=value;row.reason=reason.value.trim();row.resolved=new Date().toISOString();
+    save();render()
+}
+function againForecast(i){
+    let x=state.bets[i];x.outcome=null;delete x.resolved;save();render()
+}
+function probability(p){return (100*p).toFixed(1)+'%'}
+function forecastSummary(bets){
+    let closed=bets.filter(x=>[1,0].includes(x.outcome));
+    if(!closed.length)return `<div class="muted">Resolve a forecast to see your Brier score. An 80% forecast costs .04 if it occurs and .64 if it does not. Lower is better.</div>`;
+    let n=closed.length,score=closed.reduce((v,p)=>v+(p.prob-p.outcome)**2,0)/n;
+    let bins=Array.from({length:5},(_,i)=>closed.filter(x=>Math.min(4,Math.floor(5*x.prob))===i));
+    return `<div class="item"><div class="bar"><h3 style="margin:0">Brier score · ${score.toFixed(3)}</h3><span class="counter">${n} resolved · ${bets.filter(x=>x.outcome===null).length} open · ${bets.filter(x=>x.outcome==='void').length} unscorable</span></div>
+      <p class="muted">Mean squared probability error on resolved events. Lower is better. The dots show average forecast and observed frequency within each occupied 20-point band. Small groups and related predictions are noisy.</p>
+      ${bins.map((xs,i)=>{
+        if(!xs.length)return '';
+        let predicted=xs.reduce((v,x)=>v+x.prob,0)/xs.length,observed=xs.filter(x=>x.outcome===1).length/xs.length;
+        return `<div style="font-size:14px;margin:12px 0">${i*20}–${(i+1)*20}% · n = ${xs.length} &nbsp; <span style="color:var(--pine)">● Forecast ${probability(predicted)}</span> &nbsp; <span style="color:var(--rust)">◆ Observed ${probability(observed)}</span>
+        <div style="position:relative;background:#cad9d2;height:4px;margin:10px 8px 18px">
+        <b style="position:absolute;top:-7px;left:${100*predicted}%;width:11px;height:11px;background:var(--pine);transform:translateX(-50%);border-radius:50%"></b>
+        <b style="position:absolute;top:1px;left:${100*observed}%;width:10px;height:10px;background:var(--rust);transform:translateX(-50%) rotate(45deg)"></b></div></div>`
+      }).join('')}</div>`
+}
+function forecastRows(bets){
+  return bets.map((x,i)=>`<section class="item"><div class="tag">${wk(x.week)} · ${esc(x.date.slice(0,10))} · ${probability(x.prob)} · ${x.outcome===null?'Open':x.outcome==='void'?'Unscorable':x.outcome?'Occurred':'Did not occur'}</div>
+    <h3>${esc(x.question)}</h3><p>${esc(x.rule)}</p>
+    ${x.outcome===null?`<label class="muted">Evidence or reason to leave unscored<textarea rows="2" required id="evidence${i}" oninput="state.bets[${i}].reason=this.value;save()">${esc(x.reason)}</textarea></label>
+    <div class="bar"><button onclick="settle(${i},1)">Occurred</button><button onclick="settle(${i},0)">Did not occur</button><button onclick="settle(${i},'void')">Unscorable</button></div>`:
+    `<p>${esc(x.reason)}</p><button class="read" onclick="againForecast(${i})">Correct outcome</button>`}</section>`).reverse().join('')
+}
+function forecasts(){
+ let bets=state.bets||[];
+ return `<article style="margin:20px 0"><div class="label">Prediction log · ${wk(state.week)}</div><h2>Before opening the result</h2>
+  <p>Make one claim you can resolve as true or false. Include the panel, metric and threshold. Keep the original question even if the run fails.</p>
+  <form onsubmit="return addForecast(this)">
+  <label for="claim">Event</label><textarea rows="2" id="claim" name="question" placeholder="Both conditions will reach 95% on the 64 unseen trials." required></textarea>
+  <label for="rule">Resolution rule</label><textarea rows="2" name="rule" id="rule" placeholder="Use the saved predictions and count ties as failures. If the endpoint check fails, mark unscorable." required></textarea>
+  <div class="bar"><label for="prob">Probability (%)</label><input id="prob" name="prob" min="0" max="100" step="0.1" type="number" required placeholder="65" style="width:7em"><button class="primary">Save forecast</button></div></form>
+  ${forecastSummary(bets)}${forecastRows(bets)}</article>`
+}

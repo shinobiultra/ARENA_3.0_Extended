@@ -1,0 +1,84 @@
+let pathFilter='vision',routeQuery='',routeMode='all',expanded=-1;
+const A=D.atlas, stopKey=r=>r.id+(r.parts?'_'+r.parts:'');
+const doneStop=r=>!!state.route?.[stopKey(r)];
+const firstStop=id=>A.route.find(r=>r.id===id);
+const doneLesson=k=>doneStop(firstStop(k));
+const partLabel=r=>r.parts?' · parts '+r.parts.replace(/-$/,' onward').replace('-','–'):'';
+function syllabusLessonLinks(r){
+  const reader=(params,label)=>ext('http://127.0.0.1:18505/?'+new URLSearchParams(params),label);
+  if(r.source==='companion'){
+    return reader({alchemy:r.id},'Current companion')+' '+ext(r.url,'Pinned notebook');
+  }
+  if(r.source!=='extension')return ext(r.url,'Open lesson');
+  // The reader counts the introduction as page 1. Return visits skip it.
+  const first=Number(r.parts.split('-')[0]||1);
+  const links=[reader({section:r.id,part:first===1?1:first+1},'Current lesson'),ext(r.url,'Pinned lesson')];
+  if(r.id==='12.1')links.push(reader({section:'12.8',part:1},'New option · 12.8 Adversarial Images'));
+  return links.join(' ')
+}
+function pathSelect(){
+  const initial=[['complete','All 18 stages'],['core','Core lessons'],['choices','Optional extensions and side trips']];
+  return opts(pathFilter,[...initial,...Object.entries(A.paths).map(([k,p])=>[k,esc(p.title)])])
+}
+function selectedStops(){
+  let p=A.paths[pathFilter];
+  return A.route.filter(r=>p?p.all.includes(r.id)&&(p.direct.includes(r.id)||r===firstStop(r.id)):pathFilter==='core'?r.slot==='core':pathFilter==='choices'?r.slot==='optional':true)
+}
+function syllabus(){
+  let p=A.paths[pathFilter],list=selectedStops(),n=list.filter(doneStop).length;
+  return `<div class="label">18 stages · 137 experiment plans · ${n} of ${list.length} stops defended in this route</div>
+  <h1>Plan a research route</h1>
+  <p>Choose an investigation or browse the full sequence. The plans below are proposed experiments, with Python sketches and research links. Open <button class="read" onclick="launchLabs()">Labs</button> for runnable notebooks. <a href="Studio/Atlas/README.md">Study plan</a> · <a href="Studio/Research/Deadline.md">Deadline route</a> · <a href="Studio/Atlas/Handbook.md">All sketches</a></p>
+  <p class="muted"><a href="Studio/Atlas/README.md#current-course">How to start the local reader</a> for current lessons and Alchemy companions. Pinned links open the earlier course version.</p>
+  <div class="bar"><select aria-label="Research route" onchange="pathFilter=this.value;routeQuery='';expanded=-1;routeMode='all';render()">${pathSelect()}</select>
+  <select aria-label="Status" style="flex:0.43" onchange="routeMode=this.value;expanded=-1;drawStops()">${opts(routeMode,[['all','All stops'],['todo','Remaining'],['ready','Ready to start'],['done','Defended']])}</select></div>
+  ${p?`<article class="green"><div class="tag">${p.direct.length} target lessons · ${p.all.length-p.direct.length} prerequisites · ${p.lab} labs</div><div>${esc(p.exam)}</div><div class="bar" style="margin:15px 0 8px"><button class="primary" onclick="launchLabs(pathFilter)">Three practicals and a defense</button><button onclick="launchLabs('','${p.lab}')">Open ${p.lab}</button></div>
+    ${pathFilter==='refusal'?'<a href="Studio/Refusal/Evaluation/README.md">Judge audit</a> · <a href="Studio/Refusal/Geometry.md">Geometry</a> · <a href="Studio/Refusal/Scorecard.md">Spellbreaker</a>':''}
+    ${pathFilter==='launch'?'<a href="Studio/Research/Protocol.md">Freeze a design</a> · <a href="Studio/Research/Composite.md">Worked memo</a>':''}
+    ${pathFilter==='affect'?'<a href="Studio/Disparities/Seminar.md">Unwanted exposure</a> · <a href="Studio/Equity/README.md">Occupation</a> · <a href="Studio/Contrasts/README.md">Race and age</a> · ':''}
+    ${['robust','affect'].includes(pathFilter)?'<a href="Studio/Research/Service.md">Joint exam →</a>':''}</article>`:''}
+  <input type="search" aria-label="Search syllabus" style="width:100%" value="${esc(routeQuery)}" oninput="routeQuery=this.value;expanded=-1;drawStops()" placeholder="Search by section number, method or research question">
+  <p class="muted" style="margin:12px 0">A check marks a lesson you can defend from memory, including prior knowledge. Readiness is a suggestion. The first visits to 11.2 and 10.1 unlock their later parts.</p><div id="stops"></div>`
+}
+function editStop(i,value){
+  let r=A.route[i];state.route??={};state.route[stopKey(r)]=value;save();
+  let y=scrollY;render();scrollTo(0,y);
+}
+function visitStop(i){
+  if(i<0||!A.route[i])return;
+  expanded=i;routeQuery='';routeMode='all';
+  if(!selectedStops().includes(A.route[i]))pathFilter='complete';
+  render();document.getElementById('stop'+i).scrollIntoView({block:'start'})
+}
+function toggleStop(i){
+  if(expanded!==i){expanded=i;drawStops();document.getElementById('stop'+i).scrollIntoView({block:'start'})}
+  else {expanded=-1;drawStops();document.getElementById('stop'+i).querySelector('button').focus()}
+}
+function prerequisites(r){
+  const first=firstStop(r.id);
+  return [...r.needs.map(firstStop),...(r===first?[]:[first])];
+}
+function drawStops(){
+  let p=A.paths[pathFilter],stage=0,html='';
+  for(let r of selectedStops()){
+    let c=A.cards[r.id], done=doneStop(r), deps=prerequisites(r), ready=deps.every(doneStop);
+    if((routeMode==='todo'&&done)||(routeMode==='done'&&!done)||(routeMode==='ready'&&(done||!ready)))continue;
+    let q=routeQuery.trim().toLowerCase();
+    if(q&&!(r.id===q||r.id.startsWith(q+'.')||(!/^[\d.]+$/.test(q)&&[r.title,r.stage_name,...Object.values(c)].join(' ').toLowerCase().includes(q))))continue;
+    if(r.stage!==stage){stage=r.stage;html+=`<div class="label" style="margin:26px 0 8px">Stage ${pad(stage)} · ${esc(r.stage_name)}</div>`}
+    let open=r.seq===expanded;
+    html+=`<article class="stop" id="stop${r.seq}">
+      <div class="stoph"><button class="stopname" aria-expanded="${open}" onclick="toggleStop(${r.seq})"><b>${r.id}</b><span>${esc(r.title+partLabel(r))}</span></button>
+      <label class="muted"><input type="checkbox" aria-label="Defend ${r.id}${partLabel(r)}" onchange="editStop(${r.seq},this.checked)" ${done?'checked':''}> Defended</label></div>
+      <div class="tag">${p?(p.direct.includes(r.id)?'Target':'Prerequisite'):r.slot} · ${r.source} · ${done?'Defended':ready?'Ready':deps.filter(x=>!doneStop(x)).length+' earlier stop(s)'} </div>
+      <p>${esc(c.question)}</p>
+      ${open?`<div class="item"><div class="bar">${syllabusLessonLinks(r)} ${ext(c.anchor,'Research anchor')}<button onclick="toggleStop(${r.seq})">Close plan</button></div>
+      ${deps.length?`<div class="bar"><small>Builds on</small> ${deps.map(d=>`<button class="read" onclick="visitStop(${d.seq})">${d.id}${partLabel(d)}${doneStop(d)?' ✓':''}</button>`).join('')}</div>`:''}
+      <details><summary>Forecast and intuition</summary><p>${esc(c.forecast)}</p><p>${esc(c.derivation)}</p></details>
+      <div class="tag" style="margin-top:23px">Experiment sketch · pseudocode</div><pre><code>${esc(c.pseudocode)}</code></pre>
+      ${[['control','Try to break it'],['artifact','Hand in'],['transfer','Transfer'],['budget','Compute']].map(([key,title])=>`<h3>${title}</h3><p>${esc(c[key])}</p>`).join('')}
+      </div>`:`<button class="read" onclick="toggleStop(${r.seq})">Explore plan →</button>`}
+      </article>`
+  }
+  document.getElementById('stops').innerHTML=html||'<article>No stops match these filters. Try All stops or a different route.</article>'
+}

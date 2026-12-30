@@ -1,0 +1,5 @@
+main 2368 images. Maximum absolute deviations for cached text logits and native contrast [3.05175781e-05 1.68980965e-05]
+a1287fa2b40671cbee6cb1dd8cc0121c762908073f82b90e08276dac00fd724b
+Optional vectors 2f048d17d17cfa112b9b571b860fca3e66356fbcecb2294da84151be27eddfe3
+smoke agrees. Smallest eigenvalue of residual Gram matrix 2.0584793328510396e-05
+main agrees. Smallest eigenvalue of residual Gram matrix 1.0023916173088673e-05

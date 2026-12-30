@@ -1,0 +1,27 @@
+Repeat checks {'no change': 1.9073486328125e-05, 'direct': 1.52587890625e-05, 'displacement': 0.0, 'positive': 1.3828277587890625e-05, 'negative': 1.430511474609375e-05, 'positive swap': 1.0848045349121094e-05, 'negative swap': 1.3113021850585938e-05}
+neither
+activation E 0.966861441860311 norm>.01 4704 min norm 2.32542271253965
+actual n=4704 E=1 positive=4704 over1=4703 minimum=0.960823 mean=3.36945 rms_centered_others=0.362616
+fitted n=4704 E=0.989679 positive=4704 over1=4700 minimum=0.91934 mean=3.21421 rms_centered_others=0.340739
+line n=4704 E=0.397841 positive=4361 over1=1215 minimum=-0.0712891 mean=0.80889 rms_centered_others=0.457337
+rotated n=4704 E=-0.366361 positive=1259 over1=55 minimum=-3.8854 mean=-0.480514 rms_centered_others=0.978496
+reverse n=4704 E=-1.95337 positive=0 over1=0 minimum=-4.99113 mean=-2.44342 rms_centered_others=0.344153
+planned decision True
+recipient
+activation E 0.968518152732654 norm>.01 784 min norm 2.182648820872175
+actual n=784 E=1 positive=784 over1=783 minimum=0.968977 mean=3.14301 rms_centered_others=0.357491
+fitted n=784 E=0.99098 positive=784 over1=783 minimum=0.967571 mean=3.06575 rms_centered_others=0.345716
+line n=784 E=0.408863 positive=712 over1=195 minimum=-0.0482101 mean=0.771226 rms_centered_others=0.444544
+rotated n=784 E=-0.381548 positive=220 over1=2 minimum=-3.42429 mean=-0.466992 rms_centered_others=0.958598
+reverse n=784 E=-2.05992 positive=0 over1=0 minimum=-4.70657 mean=-2.37239 rms_centered_others=0.322697
+donor
+activation E 0.968518152732654 norm>.01 784 min norm 2.182648820872175
+actual n=784 E=1 positive=784 over1=784 minimum=1.02917 mean=3.20285 rms_centered_others=0.366064
+fitted n=784 E=0.991347 positive=784 over1=784 minimum=1.09575 mean=3.1308 rms_centered_others=0.353172
+line n=784 E=0.408422 positive=723 over1=196 minimum=-0.0598965 mean=0.782711 rms_centered_others=0.453957
+rotated n=784 E=-0.495273 positive=172 over1=1 minimum=-3.78237 mean=-0.626231 rms_centered_others=0.986267
+reverse n=784 E=-2.32072 positive=0 over1=0 minimum=-5.34005 mean=-2.66494 rms_centered_others=0.337367
+lowest minimum horse → automobile 0.91934
+lowest over1 horse → automobile 80
+lowest E horse → automobile 0.973749
+over 1 per image, min median max 41 42.0 42

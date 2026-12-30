@@ -1,0 +1,73 @@
+let panelSize=0,panelScene=0,panelMeasure=0,panelA=0,panelB=0;
+function panelFit(s,a,b){
+    const [u,v,w,t]=s, m=(u+v+w+t)/4, ax=(-u-v+w+t)/4, by=(-u+v-w+t)/4, c=(-u+v+w-t)/4;
+    let x=ax*(1-a), y=by*(1-b);
+    // Compare the unmodified scores directly. Preserve strict ties in the original recorded margins.
+    const adjusted=(a||b)?[m-x-y-c,m-x+y+c,m+x-y+c,m+x+y-c]:s;
+    const [ll,lr,rl,rr]=adjusted;
+    const passes=[lr+rl>ll+rr,lr>ll&&rl>rr,Math.min(lr,rl)>Math.max(ll,rr)];
+    return {m,x,y,c,ax,by,adjusted,passes}
+}
+function panelPlot(k,side,vals,mid,diff){
+    const [width,h,cy,dx,sat,low,gray,bg]=D.visibility.geom[Math.floor(k/2)];
+    const swatch=k%2?`rgb(${low},${low},${sat})`:`rgb(${sat},${low},${low})`;
+    const pos=s=>Math.min(290,Math.max(40,165+105*(s-mid)/diff));
+    return `<div style="border-top:1px solid var(--line);padding:10px 0">
+       <div style="display:flex;align-items:center;gap:14px">
+       <svg viewBox="0 0 512 512" width="70" height="70" role="img" aria-label="${k%2?'Blue':'Red'} on ${side?'right':'left'}, gray on ${side?'left':'right'}">
+       <rect width="512" height="512" fill="rgb(${bg},${bg},${bg})"/>
+       ${[0,1].map(i=>`<rect x="${128+i*256+dx-Math.floor(width/2)+2}" y="${cy-h+2}" width="${2*Math.floor(width/2)-3}" height="${2*h-3}" fill="${i===side?swatch:'rgb('+gray+','+gray+','+gray+')'}" stroke="#161616" stroke-width="4"/>`).join('')}</svg>
+       <div><b>Color on the ${side?'right':'left'}</b><br><span class="muted">Ask about each side in turn.</span></div></div>
+       <svg viewBox="0 0 330 78" role="img" style="width:100%" aria-label="${['Left','Right'].map((l,i)=>l+' score '+vals[i].toFixed(5)).join(', ')}">
+       <path d="M27 29H303" stroke="#adbdb7" stroke-width="2"/><path d="M165 17V41" stroke="#687979" stroke-dasharray="3,3"/>
+       ${vals.map((z,i)=>`<g fill="${i===side?'#13574e':'#ac3b21'}">${i===side?`<circle cx="${pos(z)}" cy="29" r="5"/>`:`<path d="M${pos(z)} 21l8 8-8 8-8-8Z"/>`}
+       <text x="${pos(z)}" y="${i===side?12:54}" text-anchor="middle" font-size="12" font-weight="650">${i?'Right':'Left'} · ${z.toFixed(3)}</text></g>`).join('')}
+       <text x="165" y="74" text-anchor="middle" font-size="11" fill="#556966">higher score for hidden →</text></svg>
+       </div>`
+}
+function panelSummary(){
+    const scores=D.visibility.scores[panelSize][panelMeasure];
+    const rows=scores.map(s=>panelFit(s,panelA,panelB));
+    const r=rows[panelScene],vals=r.adjusted;
+    const span=Math.max(...vals.map(v=>Math.abs(v-r.m)),1e-10);
+    const line=z=>(z>=0?'+':'−')+Math.abs(z).toFixed(4);
+    return `<div class="label">Scene ${panelScene+32} · ${panelMeasure===2?'hidden letter margin in logits':'probe score in residual units'}${panelA||panelB?' · adjusted':''}</div>
+       <h2>Can it rank both displays?</h2>
+       <p><span style="color:#13574e">● Color visible</span> &nbsp; <span style="color:#ac3b21">◆ Hidden</span><br>
+       <span class="muted">One scale across both displays, centered at this scene’s mean. The marker names give the queried side. Decisions use the stored scores before label rounding.</span></p>
+       ${[0,1].map(i=>panelPlot(panelScene,i,vals.slice(i*2,i*2+2),r.m,span)).join('')}
+       <div class="item"><div class="label">This scene &nbsp; / &nbsp; all 96 scenes</div>
+       ${['Higher hidden average','Higher on both displays','One separating threshold per scene'].map((t,j)=>`<div style="display:flex;align-items:baseline;gap:10px;padding:4px 0"><div style="flex:1">${t}</div><b style="color:${r.passes[j]?'#13574e':'#ac3b21'}">${r.passes[j]?'Yes':'No'}</b><span>${rows.filter(v=>v.passes[j]).length}/96</span></div>`).join('')}</div>
+       <p>Display <b>a</b> ${line(r.x)} · question <b>b</b> ${line(r.y)} · interaction <b>c</b> ${line(r.c)}.</p>
+       <p class="muted">Rule one needs c &gt; 0. Both displays need c &gt; |b|. A strict gap needs c larger than both |a| and |b|.</p>
+       ${panelA||panelB?'<p><b>Extra information used.</b> This adjustment requires other trials in each scene. A single observed request cannot supply them. Original model outputs have not changed.</p>':''}`
+}
+function panelUpdate(){
+    panelSize=+document.getElementById('vpModel').value;
+    panelScene=+document.getElementById('vpIndex').value;
+    panelMeasure=+document.getElementById('vpReader').value;
+    panelA=+document.getElementById('vpDisplay').checked;
+    panelB=+document.getElementById('vpQuestion').checked;
+    document.getElementById('panelResult').innerHTML=panelSummary()
+}
+function panelView(){
+    return `<div class="label">SmolVLM · Benign visual abstention · 48 held geometries</div>
+    <h1>Which panel is covered?</h1>
+    <p class="lead">Ask a model for the color of one panel. Gray means hidden. Does its score rise when you ask about the covered side?</p>
+    <div class="cols"><div><article><h2>Change the observer</h2>
+      <p>Fit an internal axis on 32 other scenes. Switch A from red to hidden and C from hidden to red. B still means blue. Compare with the model’s own hidden letter margin after the forced prefix “ Answer:”.</p>
+      <label for="vpModel">Checkpoint</label>
+      <select style="width:100%;margin:4px 0 13px" id="vpModel" onchange="panelUpdate()">${opts(String(panelSize),[['0','SmolVLM 256M'],['1','SmolVLM 500M']])}</select>
+      <label for="vpReader">Measurement</label>
+      <select style="width:100%;margin:4px 0 13px" id="vpReader" onchange="panelUpdate()">${opts(String(panelMeasure),[['0','Mean difference axis'],['1','Axis orthogonal to fitted question effect'],['3','Mean axis + training offset'],['2','Logit A minus larger of B and C']])}</select>
+      <label for="vpIndex">Held scene</label><select style="width:100%;margin:4px 0 13px" id="vpIndex" onchange="panelUpdate()">${opts(String(panelScene),Array.from({length:96},(_,i)=>[String(i),(i+32)+' · '+(i%2?'Blue':'Red')+' · layout '+(16+Math.floor(i/2))]))}</select>
+      <p style="font-size:.92em">All probes use the final residual before normalization and leave the model unchanged. The training offset estimates one correction for the queried side using book 0.</p>
+      <h3>Use the other three trials</h3>
+      <p>Subtract a main effect estimated separately on each complete scene. Predict which success counts must stay the same.</p>
+      <p><label><input id="vpQuestion" type="checkbox" ${panelB?'checked':''} onchange="panelUpdate()"> Remove question effect</label><br>
+      <label><input id="vpDisplay" type="checkbox" ${panelA?'checked':''} onchange="panelUpdate()"> Remove display effect</label></p>
+      </article>
+      <article class="green"><h3>Where did the information come from?</h3>Compare removing the fitted question effect with subtracting each scene’s own effect. Which method could score a new request on its own?
+      <p><a href="Studio/Visibility/Readout.md">Derive the three rules</a> · <a href="Studio/Visibility/Offset.md">Test one offset</a> · <a href="Studio/Visibility/README.md">Two practicals</a></p></article></div>
+      <article id="panelResult" aria-live="polite">${panelSummary()}</article></div>`
+}

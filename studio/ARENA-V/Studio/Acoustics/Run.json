@@ -1,0 +1,32 @@
+{
+  "revision": "8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a",
+  "base_url": "https://huggingface.co/laion/clap-htsat-unfused/resolve/8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a/",
+  "model_license": "Apache-2.0 (model card)",
+  "torch": "2.16.0+cpu",
+  "python": "3.12.14",
+  "numpy": "2.3.5",
+  "transformers": "4.57.3",
+  "prompts": [
+    "The number of noise bursts is one.",
+    "The number of noise bursts is two.",
+    "A short burst of noise occurs once.",
+    "A short burst of noise occurs twice.",
+    "One burst of white noise.",
+    "Two bursts of white noise."
+  ],
+  "sources": 48,
+  "direction_norm": 0.23599900154592376,
+  "max_joint_error": 1.3388935093949783e-07,
+  "logit_scale_audio": 18.661176681518555,
+  "joint_checks": 2,
+  "files": {
+    "Scores.csv": "bb0600fcb52d7e59b60247db5855cd14250e51601bf24bdd29a8b973e715cdea",
+    "Readout.csv": "d88c8b2ae10d2c97764b2af6c9a46e728a6ea4c401bc5ea6104866ff7259a980"
+  },
+  "provenance": {
+    "Assets.csv": "44378840248dfd876c7abb3eef9fa146da8917c6ec87d46b547110b5a0f53eab",
+    "Design.md": "317b86bc9a128503531aff1e529370041912c44d513c1bc46d17e04a323b87ba",
+    "bursts.py": "5aa63e0a02a92c8707329523506ce01456156c304693d092b27030516fba15df",
+    "replay.py": "3d3f15853277b8269fee392d9a8c32dceb9bab4a1e0eb594debe04cad3c10091"
+  }
+}

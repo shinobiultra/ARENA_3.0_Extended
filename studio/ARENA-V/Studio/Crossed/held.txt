@@ -1,0 +1,13 @@
+Centroid archive 3c49bba80eeb7aa7c5e50cc3930539a55b6bf5354b6ef2b12768314de1d45313
+{'mean': {'t': 0.016513943877918335, 'cat': 0.910184199394904, 'dog': 0.7550026328405599, 'mean': 0.832593416117732}, 'min': {'t': 0.020622119153129635, 'cat': 0.8170973674022455, 'dog': 0.8169991904997681, 'mean': 0.8170482789510068}}
+original threshold 0.0
+0 cat dog correct [(48, 48), (29, 100)] mean min [0.645 0.29 ] original worse species 1 gains losses 0 0
+1 cat dog correct [(47, 48), (44, 100)] mean min [0.709583 0.44    ] original worse species 1 gains losses 0 0
+mean threshold 0.01651394
+0 cat dog correct [(44, 48), (75, 100)] mean min [0.833333 0.75    ] original worse species 1 gains losses 46 0
+1 cat dog correct [(44, 48), (80, 100)] mean min [0.858333 0.8     ] original worse species 1 gains losses 36 0
+min threshold 0.02062212
+0 cat dog correct [(38, 48), (82, 100)] mean min [0.805833 0.791667] original worse species 1 gains losses 53 0
+1 cat dog correct [(41, 48), (90, 100)] mean min [0.877083 0.854167] original worse species 1 gains losses 46 0
+Minimum change [0.50166667 0.41416667] Mean change [0.16083333 0.1675    ]
+Decision True

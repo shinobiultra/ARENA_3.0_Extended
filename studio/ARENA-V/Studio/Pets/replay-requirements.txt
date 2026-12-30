@@ -1,0 +1,4 @@
+# Optional, in addition to the Studio packages
+transformers==4.57.3
+sentencepiece==0.2.3
+protobuf==7.37.1

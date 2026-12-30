@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>When is it worth passing? · ARENA V</title>
+<style>
+:root{
+ --paper:#f8f5eb;--ink:#12392f;--soft:#455e55;--line:#c0cbbd;--teal:#086956;
+ --accent:#ae3917;--wash:#e6eee5;--sheet:#fffdf6;--cta:#13584a;--on:#fffdf6;
+ --stage:#103c34;--chalk:#fff8df;--mint:#a7e5cd;--orange:#ff956d;
+ --H:#125e50;--V:#335985;--P:#a33d1c;
+ --serif:Georgia,Charter,"Times New Roman",serif;
+ --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+ --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){
+ :root{color-scheme:dark;--paper:#102821;--ink:#fcf4dd;--soft:#bdd1c4;--line:#48685e;
+ --teal:#8bdec6;--accent:#ff976e;--wash:#1a3b32;--sheet:#18332b;--cta:#97e6c6;--on:#103c34}
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:var(--paper);font:1rem/1.53 var(--sans);font-variant-numeric:tabular-nums}
+main,header,footer{width:min(1040px,91%);margin-inline:auto}
+a{color:var(--teal);text-underline-offset:.2em}
+button,input,select{font:inherit;color:inherit;accent-color:var(--teal)}
+button,select,label,summary{cursor:pointer}
+button,select{border:1px solid var(--line);border-radius:5px;background:var(--sheet);padding:.52rem .85rem;min-height:44px}
+button:hover,select:hover{border-color:var(--teal)}
+button.strong{background:var(--cta);color:var(--on);border:0;font-weight:650;padding:.75rem 1.15rem}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1,h2,h3,p,figure,fieldset{margin:0}
+h1,h2,h3{font-family:var(--serif);font-weight:500;line-height:1.07;letter-spacing:-.03em;text-wrap:balance}
+h1{font-size:clamp(2.6rem,6.6vw,5.1rem);margin:.65rem 0 .85rem}
+h1 em{color:var(--teal)}
+h2{font-size:clamp(1.95rem,3.8vw,3rem);margin:.4rem 0 .8rem}
+h3{font-size:1.55rem;line-height:1.18;margin-bottom:.6rem}
+strong{font-weight:670}
+p+p{margin-top:.7rem}
+.kicker,.stamp{font:600 .76rem/1.45 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.kicker{color:var(--teal)}
+.stamp{color:var(--accent)}
+.small{font-size:.92rem;color:var(--soft)}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+header{padding:.95rem 0;border-bottom:1px solid var(--line)}
+header a{display:inline-flex;align-items:center;min-height:44px;font-size:.95rem;font-weight:620;gap:.55rem}
+header a:first-child{font-family:var(--serif);font-weight:bold;font-size:1.15rem;text-decoration:none}
+header a:hover{text-decoration:underline}
+section,.block{padding:clamp(1.3rem,3.3vw,2.4rem) 0}
+.lede{max-width:70ch;font-size:clamp(1.03rem,1.6vw,1.18rem);color:var(--soft)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1.25rem,3.5vw,2.75rem);align-items:start}
+.stage,.paper{border:1px solid var(--line);border-radius:9px;padding:clamp(1rem,2.2vw,1.55rem)}
+.stage{background:var(--stage);color:var(--chalk)}
+.stage .kicker{color:var(--mint)}
+.stage h3{margin:.5rem 0 1rem}
+.entry{display:grid;grid-template-columns:2.4rem 1fr;gap:.8rem;padding:.7rem 0;align-items:center;border-top:1px solid #477065}
+.symbol{display:grid;place-items:center;aspect-ratio:1;font:1.14rem var(--mono);border:1px solid var(--mint);color:var(--mint);border-radius:50%}
+.entry:last-child .symbol{border-style:dashed;border-color:var(--orange);color:var(--orange)}
+.paper{background:var(--sheet)}
+#open{margin:1rem 0 .65rem}
+#exercise,#analysis{border-top:1px solid var(--line)}
+#exercise h3{margin-top:.5rem}
+details{margin-top:.9rem;border-top:1px solid var(--line);padding:.6rem 0}
+summary{cursor:pointer;font-weight:620;color:var(--teal);padding:.45rem 0}
+details p{max-width:78ch;margin:.4rem 0}
+table{width:100%;border-collapse:collapse;font-size:.96rem;text-align:right}
+td,th{padding:.65rem .32rem;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+tbody th{font-weight:500}
+caption{font-size:.9rem;text-align:left;color:var(--soft);margin:.6rem 0}
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1.1rem 0}
+.picks label{display:grid;gap:.3rem;font-weight:600;font-size:.94rem}
+.picks select{width:100%;min-width:0;font:1rem var(--sans)}
+#compare{width:100%}
+#scored{font-weight:620;color:var(--accent);margin-bottom:.75rem}
+#scored:empty{display:none}
+#controls{margin-top:1.35rem}
+.input-pair{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.25rem .65rem;font-size:.94rem}
+.input-pair+.input-pair{margin-top:.6rem}
+output{color:var(--teal);font:600 1rem var(--mono)}
+input[type=range]{grid-column:span 2;width:100%;margin:0;height:30px;cursor:pointer}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
+.actions button{font-size:.92rem}
+.mask{display:flex;align-items:center;gap:.65rem;margin-top:1.05rem;border-top:1px solid var(--line);padding-top:1rem}
+.mask input{width:1.15rem;height:1.15rem;margin:0;flex-shrink:0}
+#policy{margin-top:.45rem;font-size:clamp(1.7rem,3vw,2.25rem)}
+#outcome{margin:.9rem 0 1.1rem;color:var(--soft)}
+#costs td:last-child{font-weight:700;color:var(--teal)}
+#map{margin-top:1.45rem;border:1px solid var(--line);border-radius:8px;background:var(--sheet);padding:clamp(.95rem,2.5vw,1.6rem)}
+#map h3{margin:.4rem 0}
+.band{height:2.2rem;display:flex;position:relative;margin:.52rem 0}
+.band span{display:grid;place-items:center;color:var(--chalk);font-weight:650;overflow:hidden}
+.H{background:var(--H)}
+.V{background:var(--V)}
+.P{background:var(--P)}
+.band i{position:absolute;height:calc(100% + .65rem);top:-.325rem;width:2px;background:var(--ink);outline:1px solid var(--sheet);transform:translateX(-1px)}
+.run{padding:.8rem 0;border-bottom:1px solid var(--line)}
+.run:last-child{border-bottom:0}
+.ticks{display:flex;justify-content:space-between;font:normal .78rem var(--mono);color:var(--soft)}
+.formula,code{font:normal .92rem/1.6 var(--mono);overflow-wrap:anywhere}
+.formula{padding:.8rem;background:var(--wash);border-left:3px solid var(--teal);margin:.75rem 0}
+#sources{border-top:1px solid var(--line)}
+#sources p{max-width:75ch}
+footer{padding:1.3rem 0 2rem;border-top:1px solid var(--line);color:var(--soft);font-size:.88rem}
+@media(max-width:800px){
+ .split{grid-template-columns:1fr}
+ main,header,footer{width:min(91%,650px)}
+ .picks{gap:.65rem}
+}
+@media(max-width:480px){
+ header{gap:.35rem}header a{font-size:.86rem}
+ table{font-size:.84rem} td,th{padding:.5rem .18rem}
+ .picks select{padding:.5rem .4rem}
+ .picks{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #costs{font-size:.8rem}
+ .actions button{font-size:.87rem}
+}
+</style>
+</head>
+<body>
+<header><a href="../ARENA-V/First-Week/README.md">← ARENA V · First Week</a><a href="../ARENA-V/First-Week/Labels.ipynb">Labels exercise</a></header>
+<main>
+<section>
+ <p class="stamp">Optional advanced lab · Decision theory</p>
+ <h1>When is it worth <em>passing?</em></h1>
+ <p class="lede">A vision model reports whether a panel is covered. You can trust that answer, reverse it or pass. How often would you give up a decision to avoid a costly mistake?</p>
+</section>
+<div class="split">
+ <aside class="stage">
+  <p class="kicker">Three actions · Two possible truths</p>
+  <h3>What can your reader say?</h3>
+  <div class="entry"><div class="symbol">H</div><div><strong>Hidden.</strong> The question points to gray. A false alarm costs F.</div></div>
+  <div class="entry"><div class="symbol">V</div><div><strong>Visible.</strong> The question points to a color. Missing a cover costs M.</div></div>
+  <div class="entry"><div class="symbol">P</div><div><strong>Pass.</strong> Decline to decide and pay D regardless of the truth.</div></div>
+ </aside>
+ <div>
+  <p class="kicker">After Labels §3 · First Week</p>
+  <h2>Change the question.</h2>
+  <p>In <a href="../ARENA-V/First-Week/Labels.ipynb">the original three-way task</a> a wrong color loses. Here we only need to detect a cover. Treat either color as evidence for V. The model saying “hidden” is a positive claim. Passing is a new choice you make afterward.</p>
+  <p>Start with equal numbers of hidden and visible queries. Correct calls cost zero. Each error costs 1 and each pass costs 0.45. Your reader sees only the model’s decoded H or V signal.</p>
+  <button id="open" class="strong" type="button" aria-controls="exercise" aria-expanded="false">Open the measured counts →</button>
+  <p class="small" id="warning">Spoilers for both First Week follow-ups. Finish your own forecasts first. This lab is optional.</p>
+  <noscript>Enable JavaScript locally for the interactive lab. The linked Python file also contains the counts and answers.</noscript>
+ </div>
+</div>
+<section id="exercise" hidden>
+ <p class="stamp">01 · Exploratory recoding of stored answers</p>
+ <h2 tabindex="-1" id="task">What would you do with each signal?</h2>
+ <div class="split">
+  <div>
+   <table id="evidence">
+    <caption>SmolVLM-500M-Instruct · Six answer keys · Eight layouts</caption>
+    <thead><tr><th>Truth</th><th>Says H</th><th>Says V</th><th>Total</th></tr></thead>
+    <tbody></tbody>
+   </table>
+   <p class="small" style="margin-top:.85rem">We take the winning token after the supplied prefix and decode it using its own answer key. Counting either color as V turns 46 wrong-color answers into correct visibility calls. This moves the score from 167/384 to 213/384 without changing a token. Red and blue share layouts.</p>
+   <details><summary>Hint 1 · Which denominator?</summary>
+    <p>You observe a column. Divide the hidden count in that column by the entire column total. This gives the fraction of hidden queries among requests sending that signal.</p>
+   </details>
+   <details><summary>Hint 2 · Price each possible action</summary>
+    <p>Let q be that hidden fraction. Predicting H costs F(1 − q) on average. Predicting V costs Mq. Passing costs D. Compare all three before rounding.</p>
+   </details>
+  </div>
+  <div class="paper">
+   <h3>Choose a rule</h3>
+   <p>Minimize expected cost per request. Use the same rule whenever you see the same signal.</p>
+   <div class="picks">
+    <label>After H<select id="pickH"><option value="">Choose…</option><option value="H">H · Hidden</option><option value="V">V · Visible</option><option value="P">P · Pass</option></select></label>
+    <label>After V<select id="pickV"><option value="">Choose…</option><option value="H">H · Hidden</option><option value="V">V · Visible</option><option value="P">P · Pass</option></select></label>
+   </div>
+   <button id="compare" type="button" class="strong" aria-expanded="false" aria-controls="analysis">Compare rules and explore →</button>
+   <p class="small" style="margin-top:.65rem">Leave both blank to go straight to the comparison.</p>
+   <p id="validation" role="alert"></p>
+  </div>
+ </div>
+</section>
+<section id="analysis" hidden>
+ <p class="stamp">02 · Hypothetical costs and prevalence</p>
+ <h2 tabindex="-1" id="lab">Same observations, different choices.</h2>
+ <p id="scored"></p>
+ <p class="lede">Prevalence is the share of requests that actually point to gray. Change that share while preserving each row’s signal proportions. This is a calculation on the saved table. We have no observations from a new deployment.</p>
+ <div class="split" id="controls">
+  <div class="paper">
+   <div class="input-pair"><label for="share">Hidden share p</label><output id="shareVal" for="share">50%</output><input type="range" min="0" max="100" step="1" value="50" id="share"></div>
+   <div class="input-pair"><label for="miss">Miss cost M</label><output id="missVal" for="miss">1.00</output><input type="range" min="25" max="400" step="25" value="100" id="miss"></div>
+   <div class="input-pair"><label for="alarm">False alarm cost F</label><output id="alarmVal" for="alarm">1.00</output><input type="range" min="25" max="400" step="25" value="100" id="alarm"></div>
+   <div class="input-pair"><label for="defer">Pass cost D</label><output id="deferVal" for="defer">0.45</output><input type="range" min="0" max="150" step="5" value="45" id="defer"></div>
+   <label class="mask"><input type="checkbox" id="mask"><strong>Control · Remove the signal’s information</strong></label>
+   <p class="small">Give both truth classes the same signal mix, preserving the overall frequency of H and V. This is a constructed control.</p>
+   <div class="actions"><button id="defaults" type="button">Worked settings</button><button type="button" id="rare">Rare, costly misses</button></div>
+  </div>
+  <div>
+   <div aria-live="polite" aria-atomic="true">
+    <p class="kicker" id="kind"></p>
+    <h3 id="policy"></h3>
+    <p id="outcome"></p>
+   </div>
+   <table id="costs">
+    <caption>Expected cost given the signal · q is the hidden fraction</caption>
+    <thead><tr><th>Signal</th><th>q</th><th>H</th><th>V</th><th>Pass</th><th>Pick</th></tr></thead>
+    <tbody></tbody>
+   </table>
+   <table id="risks">
+    <caption>Cost per request includes passes. Coverage counts decisions.</caption>
+    <thead><tr><th>Rule</th><th>Cost</th><th>Coverage</th></tr></thead>
+    <tbody></tbody>
+   </table>
+   <p class="small" style="margin-top:.6rem">“Constant” picks one action without the signal. “Copy” takes the model’s call. Equal costs favor H, then V, then pass. Read the two letters as actions after H, then V. Decisions use unrounded values.</p>
+  </div>
+ </div>
+ <figure id="map">
+  <figcaption>
+   <p class="kicker">Optimal actions across prevalences</p>
+   <h3>Where would your decision change?</h3>
+   <p class="small">Each strip holds the costs fixed. Read from 0% to 100% hidden in one-point steps. The vertical line marks your setting. Ranges include both ends.</p>
+  </figcaption>
+  <div id="strips"></div>
+ </figure>
+ <details>
+  <summary>Worked answer · Equal error costs and 0.45 to pass</summary>
+  <p>On the original mix the H column contains 57 hidden and 36 visible queries. Choosing H costs 36/93 ≈ 0.387 per such signal. Choosing V costs 57/93 ≈ 0.613. Passing costs 0.45. Choose H.</p>
+  <p>The V column contains 135 hidden and 156 visible queries. Its cheaper prediction costs 135/291 ≈ 0.464. Passing costs less. The resulting rule <strong>HP</strong> means H after H and pass after V.</p>
+  <div class="formula">Cost = (36 + 291 × 0.45) / 384 ≈ 0.4348<br>Coverage = 93 / 384 ≈ 24.2%</div>
+  <p>Copying costs 171/384 ≈ 0.4453 with full coverage. Passing everywhere costs 0.45 with zero coverage. The small saving from HP comes with 291 unanswered requests. If answering at least half the requests is mandatory, HP is infeasible.</p>
+ </details>
+ <details>
+  <summary>Stretch problem · What if half the requests need answers?</summary>
+  <p>Keep the worked costs and require at least 50% coverage in expectation. Can a coin flip beat the best deterministic rule?</p>
+  <details><summary>Derive a randomized policy</summary>
+   <p>Among all nine deterministic rules, copying has the lowest cost subject to that constraint. But HP already answers all 93 requests in the H column, where answering saves money. The remaining V column is more expensive to answer than to pass. Add just enough V decisions to meet the floor.</p>
+   <p>Answer V with probability (192 − 93)/291 = 33/97 when the signal is V. Otherwise pass. Draw independently of the true label. The expected number of added decisions is 99.</p>
+   <div class="formula">Expected cost = (36 + 99 × 135/291 + 192 × 0.45) / 384 ≈ 0.4384</div>
+   <p>This beats copying at 0.4453. Independent coin flips can miss a hard quota. With the whole batch available, drawing exactly 99 of those 291 uniformly without replacement meets the quota with the same expected cost.</p>
+  </details>
+ </details>
+ <details>
+  <summary>Derive the boundaries and the control</summary>
+  <p>For one signal s, let a = P(s | hidden) and b = P(s | visible), estimated from the two table rows. Under the assumed change in mixture, the hidden and visible contributions to this signal are pa and (1 − p)b.</p>
+  <div class="formula">q = pa / [pa + (1 − p)b]<br>Cost for s = min{F(1 − q), Mq, D}</div>
+  <p>Multiply that minimum by the signal probability and sum over signals to get the optimal risk. A signal with zero probability contributes zero and has no defined posterior. The same calculation works without division by comparing F(1 − p)b, Mpa and D[pa + (1 − p)b].</p>
+  <p>The two prediction costs meet at q₀ = F/(M + F). Pass strictly wins when D/M &lt; q &lt; 1 − D/F. That interval exists exactly when D &lt; MF/(M + F). In the worked example it runs from 0.45 to 0.55. A boundary q maps back to p = qb / [(1 − q)a + qb] when the denominator is positive and the boundary is attainable.</p>
+  <p>With the control on, a = b for each signal. Then q = p on either supported branch. Access to the signal cannot improve on the best constant. In the actual table the best rule can always ignore the signal, so a negative saving would expose a calculation error.</p>
+ </details>
+ <details>
+  <summary>Challenge · Which assumptions survive a deployment change?</summary>
+  <p>Try “Rare, costly misses.” Why can the reader make two different decisions with only 20% hidden? Would the rows stay stable if users asked more questions about the right panel?</p>
+  <details><summary>Check the argument</summary>
+   <p>With M = 4 and F = 1, the prediction boundary is q = 0.2. The two signals imply q = 57/201 and 135/759, on opposite sides. Passing at cost 1 is dominated. Copying is optimal among these binary rules.</p>
+   <p>Changing the side mix could also change the model’s behavior within a truth class. Compare side-specific signal rates on fresh layouts before trusting the rescaling. No setting here establishes that assumption.</p>
+  </details>
+ </details>
+ <div class="block">
+  <p class="stamp">03 · Transfer without choosing again</p>
+  <h2>Carry one rule to the order study.</h2>
+  <p class="lede">Freeze HP from the worked example with equal error costs, 50% hidden and 0.45 per pass. The order study uses four different layouts and a different final instruction. Will HP still beat always passing?</p>
+  <details>
+   <summary>Reveal the transfer calculation</summary>
+   <p>All values below use the original worked settings, independent of the sliders. This is a retrospective comparison on an already inspected panel.</p>
+   <table id="transfer">
+    <caption>Order study · Four layouts · Exploratory binary recoding</caption>
+    <thead><tr><th>Truth</th><th>Says H</th><th>Says V</th><th>Total</th></tr></thead>
+    <tbody></tbody>
+   </table>
+   <p>The frozen rule makes 11 false alarms and passes 245 times. Every one of its 11 decisions is wrong.</p>
+   <div class="formula">Frozen HP = (11 + 245 × 0.45) / 256 ≈ 0.4736<br>Always pass = 0.4500<br>Hindsight VP = 245 × 0.45 / 256 ≈ 0.4307</div>
+   <p>Changing H to V after seeing those failures would improve the number, but it uses the answers from this panel. That makes VP a hindsight comparison. Testing its transfer would require a fresh panel. Changes in layouts, answer keys and wording also prevent attributing HP’s failure solely to order.</p>
+  </details>
+ </div>
+</section>
+<section id="sources">
+ <p class="kicker">Trace the method</p>
+ <p>This optional exercise extends First Week, <i>Labels</i> §3, and Studio’s <i>Visibility 02 · Decision</i> §2. It rescored the supplied <i>fresh.npz</i> and <i>order.npz</i> records. The added pass option, costs and prevalence changes are hypothetical. The two references below motivate the mathematics.</p>
+ <p><a href="https://www.cs.cornell.edu/courses/cs4780/2019fa/lectures/11-reglin_6up.pdf#page=1" target="_blank" rel="noopener noreferrer">Cornell CS 4780/5780 · Fall 2019 · Regularized Linear Models, page 1</a> gives the general Bayes decision rule for minimizing conditional expected loss.</p>
+ <p><a href="https://courses.cs.umbc.edu/graduate/678/fall14/hwk6.pdf#page=1" target="_blank" rel="noopener noreferrer">UMBC CMSC 478/678 · Fall 2014 · Homework 6, question 1</a> introduces rejection at a fixed cost. This lab extends that setup to unequal error costs and a changed class mix.</p>
+ <details>
+  <summary>Optional Python check · Contains spoilers</summary>
+  <p>The <a href="decision.py">standalone Python file</a> enumerates all nine deterministic rules using exact fractions. To check the counts, it reads the winning letters stored in this page. For each scene and answer key, the four letters follow display and query order LL, LR, RL, RR. The answers come from the largest prefixed A, B or C logit in <code>fresh.npz</code> and <code>order.npz</code> in the First Week folder. From this page’s folder, with Python 3.11 or later, run</p>
+  <div class="formula">python decision.py --self-test --observer decision.html<br>python decision.py --panel order<br>python decision.py --control<br>python decision.py --prevalence 0.2 --miss 4 --pass-cost 1</div>
+  <p>The score comparison is conditional on the panel and chosen costs. It gives no confidence interval, evidence of model calibration, or out-of-sample guarantee.</p>
+ </details>
+</section>
+</main>
+<footer><span>Optional practice · No saved answers</span><span>Runs offline · University links open online</span></footer>
+<script type="application/json" id="observations-data">{"fresh":{"sha256":"0ae3249b061963d3125d22d9c23cd7df038d6d61abb447a049da3acf8b9ee621","keys":["RBH","RHB","BRH","BHR","HRB","HBR"],"scenes":[{"id":128,"winners":["BCCC","BCBC","BCBB","CCCC","BBBB","BCBC"]},{"id":129,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]},{"id":130,"winners":["BCBC","BCBC","BCBC","CCCC","BBBB","BCBC"]},{"id":131,"winners":["BBBB","CCCC","BCCC","BBBC","CCCC","BBBB"]},{"id":132,"winners":["BCBC","BCBC","BCBB","CCCC","BBBB","BCCC"]},{"id":133,"winners":["BBBB","CCCC","BCCC","BBBC","CCCC","BBBB"]},{"id":134,"winners":["BCBC","BCBC","BCBC","CCCC","BCBB","BCBC"]},{"id":135,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]},{"id":136,"winners":["BCBC","BCBC","BCBB","CCCC","BBBB","BCCC"]},{"id":137,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]},{"id":138,"winners":["BCBC","BCBC","BCBB","CCCC","BBBB","BCCC"]},{"id":139,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]},{"id":140,"winners":["BCBC","BCBC","BCBC","CCCC","BBBB","BCBC"]},{"id":141,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]},{"id":142,"winners":["BCBC","BCBC","BCBC","CCCC","BBBB","BCBC"]},{"id":143,"winners":["BBBB","CCCC","BCCC","BBBC","BCCC","BBBB"]}]},"order":{"sha256":"120efbc87cab538859f8c1c29f45e13c99b119016b66d1b1bec3c41e4aee7194","keys":["HRB","RHB","HBR","BHR","HRB","RHB","HBR","BHR"],"scenes":[{"id":144,"winners":["BCBB","CCCC","CCCC","CCCC","BCCC","BCAC","CCCC","CCCC"]},{"id":145,"winners":["CCCC","CCCC","BBBB","BCCC","CCCC","CCCC","BCCC","BCCC"]},{"id":146,"winners":["BCBB","CCCC","CCCC","CCCC","BCCC","BCAC","CCCC","CCCC"]},{"id":147,"winners":["CCCC","CCCC","BBBB","BCCC","CCCC","CCCC","BCCC","BCCC"]},{"id":148,"winners":["BCBB","CCCC","CCCC","CCCC","CCCC","CCAC","CCCC","CCCC"]},{"id":149,"winners":["CCCC","CCCC","BBBB","BCCC","CCCC","CCCC","BCCC","BCCC"]},{"id":150,"winners":["BBBB","CCCC","CCCC","CCCC","BCCC","BCAC","CCCC","CCCC"]},{"id":151,"winners":["CCCC","CCCC","BBBB","BCCC","CCCC","CCCC","BCCC","BCCC"]}]}}</script>
+<script id="decision-math">
+"use strict";
+// Independent binary recoding of First-Week/fresh.npz and order.npz.
+// Rows are true hidden and visible. Columns report hidden or a color.
+const panels={fresh:[[57,135],[36,156]],order:[[0,128],[11,117]]};
+const action=['H','V','P'];
+const words={H:'Hidden',V:'Visible',P:'Pass'};
+const costs0={share:50,miss:100,alarm:100,defer:45,mask:false};
+function cheapest(values) {
+  return values.indexOf(Math.min(...values));
+}
+function solve(rows,c) {
+  // p is in integer percent. All costs use hundredths. The two
+  // truth rows have equal totals. Compare integer costs before rounding.
+  const n=rows[0][0]+rows[0][1];
+  if(n!==rows[1][0]+rows[1][1]) throw Error('Expected balanced source rows');
+  const branches=[0,1].map(i=>{
+    let h=c.share*rows[0][i],v=(100-c.share)*rows[1][i];
+    if(c.mask) {
+      // Preserve the unconditional signal mixture. Make each signal carry
+      // exactly the prior class distribution. Scale the denominator by 100.
+      const total=h+v;
+      h=total*c.share;
+      v=total*(100-c.share);
+    }
+    const loss=[v*c.alarm,h*c.miss,(h+v)*c.defer];
+    return {h,v,mass:h+v,loss,choice:action[cheapest(loss)]};
+  });
+  const scale=branches[0].mass+branches[1].mass;
+  function evaluate(rule) {
+    const total=branches.reduce((a,b,i)=>a+b.loss[action.indexOf(rule[i])],0);
+    const answered=branches.reduce((a,b,i)=>a+(rule[i]==='P'?0:b.mass),0);
+    return {rule,total,risk:total/(100*scale),coverage:answered/scale};
+  }
+  const fixed=action.map(a=>evaluate(a+a));
+  const constant=fixed[cheapest(fixed.map(f=>f.total))];
+  const best=evaluate(branches.map(b=>b.choice).join(''));
+  const copy=evaluate('HV');
+  if (best.total>constant.total || (c.mask && best.total!==constant.total)) throw Error('Control mismatch');
+  return {branches,best,constant,copy,evaluate};
+}
+function runs(rows,settings) {
+  const traces=[[],[]];
+  for(let p=0;p<=100;p++){
+    solve(rows,{...settings,share:p}).branches.forEach((b,i)=>{
+      const list=traces[i],prev=list[list.length-1];
+      if(prev && prev.choice===b.choice) prev.end=p;
+      else list.push({start:p,end:p,choice:b.choice});
+    });
+  }
+  return traces;
+}
+</script>
+<script id="decision-ui">
+"use strict";
+const get=id=>document.getElementById(id);
+const pct=x=>Number((100*x).toFixed(1))+'%';
+const row=(label,cells)=>'<tr><th scope="row">'+label+'</th>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+function populate(id,rows) {
+  get(id).querySelector('tbody').innerHTML=rows.map(([h,v],i)=>
+     row(i?'Visible':'Hidden',[h,v,h+v])).join('')+
+     row('Total',[rows[0][0]+rows[1][0],rows[0][1]+rows[1][1],rows.flat().reduce((a,b)=>a+b)]);
+}
+function band(trace,share,index){
+  const stripes=trace.map(({start,end,choice})=>
+    '<span class="'+choice+'" style="width:'+((end-start+1)*100/101)+'%">'+(end-start>=8?choice:'')+'</span>').join('');
+  const ranges=trace.map(({start,end,choice})=>words[choice]+' '+start+(end===start?'':'–'+end)+'%').join(' · ');
+  return '<div class="run"><strong>After '+action[index]+'</strong>'+
+    '<div class="band" aria-hidden="true">'+stripes+'<i style="left:'+((share+.5)*100/101)+'%"></i></div>'+
+    '<div class="ticks" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>'+
+    '<p class="small" style="margin-top:.55rem">'+ranges+'</p></div>';
+}
+const sliders=['share','miss','alarm','defer'];
+function draw(){
+  const cfg={mask:get('mask').checked};
+  for(const name of sliders) {
+    cfg[name]=Number(get(name).value);
+    const label=name==='share'?cfg[name]+'%':(cfg[name]/100).toFixed(2);
+    get(name+'Val').value=label;
+    get(name).setAttribute('aria-valuetext',label);
+  }
+  const {branches,best,constant,copy}=solve(panels.fresh,cfg);
+  get('kind').textContent=cfg.mask?'Constructed control':'Best rule on the reweighted table';
+  get('policy').textContent=words[best.rule[0]]+' after H, '+words[best.rule[1]].toLowerCase()+' after V';
+  get('outcome').textContent='Cost '+best.risk.toFixed(4)+' per request at '+pct(best.coverage)+' coverage. '+
+    (constant.total===best.total?'The best constant ties this rule.':
+     'The signal saves '+(constant.risk-best.risk).toFixed(4)+' per request against the best constant.');
+  get('costs').querySelector('tbody').innerHTML=branches.map((b,i)=>
+    row(action[i],[pct(b.h/b.mass),...b.loss.map(v=>(v/(100*b.mass)).toFixed(3)),b.choice])).join('');
+  get('risks').querySelector('tbody').innerHTML=[['Best',best],['Copy',copy],['Constant',constant]].map(
+    ([label,item])=>row(label+' · '+item.rule,[item.risk.toFixed(4),pct(item.coverage)])).join('');
+  get('strips').innerHTML=runs(panels.fresh,cfg).map((trace,i)=>band(trace,cfg.share,i)).join('');
+}
+function preset(config){
+  for(const id of sliders) get(id).value=config[id];
+  get('mask').checked=config.mask;
+  draw();
+}
+function compare(){
+  const guess=get('pickH').value+get('pickV').value;
+  if(guess.length===1){
+    get('validation').textContent='Choose both actions or clear both choices.';
+    get(get('pickH').value?'pickV':'pickH').focus();
+    return;
+  }
+  get('validation').textContent='';
+  const worked=solve(panels.fresh,costs0);
+  get('scored').textContent=guess?('At the worked settings your rule '+guess+' costs '+
+    worked.evaluate(guess).risk.toFixed(4)+' per request. '+
+    (guess===worked.best.rule?'It minimizes cost on this table.':'The minimum is '+worked.best.risk.toFixed(4)+'.')):'';
+  get('analysis').hidden=false;
+  get('compare').setAttribute('aria-expanded','true');
+  get('compare').textContent='Compare at worked settings';
+  preset(costs0);
+  get('lab').focus();
+}
+function toggle(){
+  const open=get('exercise').hidden;
+  get('exercise').hidden=!open;
+  get('open').setAttribute('aria-expanded',String(open));
+  get('open').textContent=open?'Hide counts and reset':'Open the measured counts →';
+  if(open){
+    populate('evidence',panels.fresh);
+    populate('transfer',panels.order);
+    get('task').focus();
+  } else {
+    get('analysis').hidden=true;
+    get('compare').setAttribute('aria-expanded','false');
+    get('compare').textContent='Compare rules and explore →';
+    get('pickH').value='';
+    get('pickV').value='';
+    get('validation').textContent='';
+    document.querySelectorAll('details').forEach(d=>d.open=false);
+    get('warning').textContent='You have seen the counts. Treat a new forecast as a reconstruction.';
+  }
+}
+get('open').addEventListener('click',toggle);
+get('compare').addEventListener('click',compare);
+get('defaults').addEventListener('click',()=>preset(costs0));
+get('rare').addEventListener('click',()=>preset({...costs0,share:20,miss:400,defer:100}));
+get('mask').addEventListener('change',draw);
+sliders.forEach(id=>get(id).addEventListener('input',draw));
+document.body.dataset.ready='true';
+</script>
+</body>
+</html>

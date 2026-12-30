@@ -1,0 +1,11 @@
+# Could we have kept the same caption direction?
+
+**Secondary question added during recording.** The original [plan](Design.md) compares a fixed native observer with a new supervised observer. One changes the direction of measurement *and* the threshold. Which change matters? Before examining the new reader's scores, add a descriptive ceiling. Leave all original gates in place.
+
+Write the shared threshold as t on either cat-minus-dog score, with a larger value voting for cat. Let C and D be the scores under printed CAT and DOG. A cat contributes its weight if $t<\min(C,D)$. A dog contributes its weight if $t>\max(C,D)$. At exact equality the affected picture fails. Sort the one relevant edge per image and sweep through the open intervals. The best feasible accuracy is achieved on at least one such interval. A boundary itself cannot beat both its neighbors. This already optimizes on test. Report the ceiling as an **in-sample upper bound on the entire family of common scalar shifts**, even those that could be chosen after seeing all labels.
+
+Try the procedure by hand. A cat has scores (8,1) and a dog has (3,−1). Each class has weight .5. A cat success requires $t<1$ and a dog success requires $t>3$. No t serves both. With a photo-dependent threshold, use 0 on the cat and 4 on the dog. That solves this example, but communicating the label has changed the information budget.
+
+The nearest-centroid rule also admits a linear score on normalized inputs $s(x)=v^Tx-v^Tm$. Report its no-offset version $v^Tx$, the angle between v and the native text direction, and its own best threshold. The two caption families remain fixed. Reranking, ensembling, using the legible word as a third input, having access to a paired image at test and nonlinear recalibration are outside the scalar comparison. Any reported success applies to this panel.
+
+**Forecast.** In CLIP I give .8 to the native two-template average staying under .65 at its best paired threshold. If the score directions are similar, their disagreements might be driven mostly by offsets. I give .6 to the supervised observer beating even this ceiling with the offset removed. I have seen the Transfer extension's conflict-only results. This is a new diagnosis on that panel, with the complementary presentations still unread.

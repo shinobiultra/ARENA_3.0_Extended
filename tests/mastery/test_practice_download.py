@@ -1,5 +1,6 @@
-"""Synthetic fixtures only. Reader tests never need an installed local library."""
+"""Exercise the published math packs and isolated, explicitly enabled overrides."""
 
+import json
 from html.parser import HTMLParser
 from io import BytesIO
 from zipfile import ZipFile
@@ -8,6 +9,7 @@ import pytest
 
 from mastery_hub.practice_download import bundle
 from research_track import library
+from research_track.course import load
 
 pytestmark = pytest.mark.cpu
 
@@ -33,6 +35,15 @@ def study(tmp_path, monkeypatch):
     folder = tmp_path / ".arena-studio" / "math"
     folder.mkdir(parents=True)
     monkeypatch.setattr(library, "LOCAL", folder.parent)
+    monkeypatch.setattr(library, "local_enabled", lambda: True)
+    card = {
+        "key": "math-demo",
+        "weeks": ["W01"],
+        "group": "Math",
+        "title": "Example",
+        "prompt": "Predict.",
+    }
+    (folder.parent / "library.json").write_text(json.dumps({"version": 1, "cards": [card]}))
     page = folder / "demo.html"
     page.write_bytes(
         b'<!doctype html>\r\n<a href="../index.html#topic=a%2Fb">Course</a>\r\n'
@@ -42,6 +53,45 @@ def study(tmp_path, monkeypatch):
     )
     page.with_suffix(".py").write_bytes(b"print('offline')\r\n")
     return page
+
+
+def test_published_math_downloads_have_working_local_links(monkeypatch):
+    monkeypatch.delenv("ARENA_LOCAL_STUDIO", raising=False)
+    cards = library.library(load())
+    exercises = [c for c in cards.values() if c.group == "Interactive math"]
+    assert len(exercises) >= 13
+    for card in exercises:
+        page = library.asset(card)
+        assert page is not None and page.parent == library.PUBLIC / "math"
+        with ZipFile(BytesIO(bundle(page))) as archive:
+            assert archive.testzip() is None
+            assert set(archive.namelist()) <= {
+                "index.html",
+                "math/" + page.name,
+                "math/" + page.with_suffix(".py").name,
+                "math/" + page.with_suffix(".json").name,
+            }
+            assert (
+                archive.read("math/" + page.with_suffix(".py").name)
+                == page.with_suffix(".py").read_bytes()
+            )
+            for link in Links(archive.read("index.html")).links:
+                assert link in archive.namelist()
+            for link in Links(archive.read("math/" + page.name)).links:
+                target = link.partition("#")[0].removeprefix("./")
+                if target and not target.startswith(("https://", "http://")):
+                    assert target == "../index.html" or "math/" + target in archive.namelist()
+
+
+def test_only_registered_files_from_enabled_packs_can_be_downloaded(study, monkeypatch):
+    unlisted = study.with_name("notes.html")
+    unlisted.write_text("<p>Private notes</p>")
+    unlisted.with_suffix(".py").write_bytes(b"private")
+    with pytest.raises(ValueError):
+        bundle(unlisted)
+    monkeypatch.setattr(library, "local_enabled", lambda: False)
+    with pytest.raises(ValueError):
+        bundle(study)
 
 
 def test_zip_is_reproducible_preserves_original_pair_and_routes_course_links(study):

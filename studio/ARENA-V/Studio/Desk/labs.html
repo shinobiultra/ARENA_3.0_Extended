@@ -1,0 +1,103 @@
+let labPath='',labFilter='',labQuery='';
+function launchLabs(k='',unit=''){
+  labPath=k;course=unit;labQuery='';labFilter='';
+  go(1)
+}
+function notebookLink(path,label,title,primary=false){
+  const file=D.notebooks[path];
+  return `<a${primary?' class="paper"':''} href="${esc(path)}" download="${esc(file.filename)}" title="${esc(path)}" aria-label="${esc(label+' · '+title)}">${esc(label)} ↓</a>`
+}
+// file:// may display a linked notebook as raw JSON. The same canonical path
+// works in article dialogs, weekly assignments and newly filtered lab lists.
+document.addEventListener('click',event=>{
+  if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  const path=event.target.closest('a[href]')?.getAttribute('href');
+  if(!path||!Object.hasOwn(D.notebooks,path))return;
+  const file=D.notebooks[path];
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([file.source],{type:'application/x-ipynb+json'}));
+  link.download=file.filename;
+  event.preventDefault();
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+});
+function methodExercise(m){
+  return `<section class="box">
+    <div class="label">${esc(m.week)} · ${esc(m.topic)}</div>
+    <h3>${esc(m.title)}</h3>
+    ${notebookLink('Studio/Methods/exercises/'+m.stem+'.ipynb','Download exercise',m.title,true)}
+    <details>
+      <summary>Check your work</summary>
+      ${notebookLink('Studio/Methods/solutions/'+m.stem+'.ipynb','Download solution',m.title)}
+    </details>
+  </section>`
+}
+function labs(){
+  return `<div class="label">${D.labs.length} paired notebooks &nbsp; / &nbsp; ${D.labs.filter(l=>state.labs[l.path]).length} defended</div>
+    <h1>Choose an experiment</h1>
+    <p>Start with a <button class="read" onclick="launchLabs('','Zero')">PyTorch check</button> or select a research question for three practicals and a defense. The weeks suggest when to use a lab. <a href="Studio/README.md">Setup and course guide</a> · <a href="Studio/Research/Practicals.md">All short routes</a></p>
+    <details id="methodExercises" class="box green" style="padding:6px 18px;margin-bottom:20px">
+      <summary>${D.methods.length} short Methods exercises · Python and NumPy on CPU</summary>
+      <p>Try W03 for attention or W42 for sampling. Open the exercise in Jupyter, predict the result and fill in the missing function. Run the checks, then compare your solution in a fresh kernel. <a href="Studio/Methods/README.md">Methods guide</a></p>
+      <div class="grid" style="margin-bottom:12px">${D.methods.map(methodExercise).join('')}</div>
+    </details>
+    <h2>Search the ${D.labs.length} paired labs</h2>
+    <div class="bar"><select aria-label="Research question" onchange="launchLabs(this.value)" style="flex:1.55">${opts(labPath,[['','All research questions'],...Object.entries(D.practicals).map(([k,p])=>[k,esc(p.name)])])}</select>
+    <select aria-label="Lab collection" onchange="launchLabs('',this.value)">${opts(course,[['','All collections'],...[...new Set(D.labs.map(l=>l.course))].sort().map(k=>[k,k])])}</select>
+    <select aria-label="Lab progress" onchange="labFilter=this.value;refreshList()">${opts(labFilter,[['','All stages'],['open','To defend'],['done','Defended']])}</select></div>
+    <div class="bar"><input type="search" aria-label="Find a lab" placeholder="Search notebooks by topic or keyword" oninput="labQuery=this.value;refreshList()" value="${esc(labQuery)}" style="flex:1;min-width:170px"><button onclick="launchLabs()">Reset filters</button></div>
+    <div id="labCollection">${listLabs()}</div>`
+}
+const labWords={
+   Refusal:'heretic abliteration spellbreak jailbreaks refusal single directions harmfulness abstention over-refusal',
+   Pose:'image generation sexualization age bias gender fairness diffusion',
+   Disparities:'women unwanted nudity sexualization fairness gender bias image generation',
+   Votes:'unwanted nudity sexualization image generation women fairness measurement bias',
+   Fairness:'unwanted nudity women gender bias racism age racial fairness',
+   Contrasts:'gender age bias racism race racial fairness stereotypes pairs',
+   Equity:'occupations gender race racial identity gender age bias fairness',
+   VisualSAE:'sparse autoencoder clip',
+   Robustness:'adversarial attacks',
+   Coalitions:'vision typographic attacks adversarial clip',
+   Lexicon:'vision typographic attacks adversarial clip',
+   Transfer:'vision typographic attacks adversarial clip',
+   Pets:'smolvlm adversarial attacks typography letters prefix assistant answer order',
+   Order:'smolvlm adversarial attacks typography letters prefix assistant reliability selection calibration',
+   Mixtures:'correlation confounding statistics simpson paradox smolvlm adversarial attacks typography transfer bootstrap clip siglip',
+   Placement:'clip leace concept erasure robustness certificate adversarial attacks font typography case shift robustness paired inference',
+   Crossed:'vision typographic attacks adversarial clip',
+   Erasure:'leace adversarial attack concept erasure robustness fairness bias probe geometry',
+   Microscope:'patch gradient attention attribution integrated gradients atp clip quickgelu',
+   Visibility:'epistemic abstention evidence missingness smolvlm multimodal order reading hidden cover',
+   Histories:'suresh refusal assessment partial identification labels bounds overlap statistics optimization',
+   Zero:'pytorch torch refresher'
+};
+function labID(l){
+    const prefix={Vision:'V',Refusal:'R'}[l.course];
+    return prefix?prefix+Number(l.path.split('/')[1].slice(0,2)):''
+}
+function matchesLab(l,words){
+    const source=l.path==='Refusal/02-Release'?readingAliases.R12:'';
+    const text=normalizeText([l.course,l.path,l.title,l.sub,labWords[l.course],source].join(' '));
+    return words.every(w=>/^[rv]\d+$/.test(w)?w===labID(l).toLowerCase():hasTerm(text,w))
+}
+function refreshList(){document.querySelector('#labCollection').innerHTML=listLabs()}
+function listLabs(){
+    const a=D.practicals[labPath],map=Object.fromEntries(D.labs.map(l=>[l.path,l]));
+    const all=a?[...a.first,...a.deep].map(k=>map[k]):D.labs.filter(l=>!course||course===l.course);
+    const words=normalizeText(labQuery).trim().split(/\s+/).filter(Boolean);
+    const selected=all.filter(l=>(!labFilter||!!state.labs[l.path]===(labFilter==='done'))&&matchesLab(l,words));
+    let count=`<div class="muted" role="status" style="margin-bottom:14px">${selected.length} of ${all.length} notebooks here · Save downloads in the folder shown on the card. Open them there in Jupyter so the data and scripts stay together.</div>`;
+    let group=rows=>`<div class="grid">${rows.map(lab).join('')}</div>`;
+    if(!selected.length)return count+'<p>No matches. Try a shorter search or reset the filters.</p>';
+    if(!a)return count+group(selected);
+    let primary=selected.filter(l=>a.first.includes(l.path)),more=selected.filter(l=>a.deep.includes(l.path));
+    let full=a.first.filter(k=>state.labs[k]).length;
+    return `<article class="green"><div class="tag">${full} of 3 core labs defended</div>
+      <h2>${esc(A.paths[labPath].title)}</h2>
+      <p>${esc(a.exam)}</p>
+      <button onclick="pathFilter=labPath;routeQuery='';routeMode='all';expanded=-1;go(6)">Full syllabus route</button> <a href="Studio/${a.guide}.md">Companion reading →</a>
+      </article>${count}
+      ${primary.length?group(primary):''}
+      ${more.length?`<h2 style="margin-top:24px">Choose a deeper test</h2>${group(more)}`:''}`
+}
