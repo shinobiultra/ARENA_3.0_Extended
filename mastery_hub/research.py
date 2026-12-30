@@ -560,7 +560,7 @@ def readings(course: Course, week: str) -> None:
     if block_guide(week):
         nav(link("Open the extended experiment", week=week, guide="block"))
     for puzzle in PUZZLES.values():
-        if puzzle.week == week:
+        if week in puzzle.weeks:
             nav(link(f"Five-minute puzzle · {puzzle.title}", puzzle=puzzle.key))
     studio_links = [
         link(title, week=week, guide="studio", focus=anchor)
