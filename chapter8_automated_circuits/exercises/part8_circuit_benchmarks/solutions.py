@@ -568,7 +568,7 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=1),
+        "Q1": Interval("a", points=1),
         "Q2": Interval("c", points=2),
         "Q3": Interval("e", points=3),
         "Q4": Interval("d", points=3),
@@ -578,7 +578,7 @@ quiz.score(my_answers)
 
 # %%
 
-EDGES_Q1 = [0.6, 0.8, 0.95, 0.99]
+EDGES_Q1 = [0.01, 0.05, 0.20, 0.40]  # 1 - AUC
 EDGES_Q2 = [0.55, 0.6, 0.7, 0.85]
 EDGES_Q3 = [0.65, 0.8, 0.95, 0.99]
 EDGES_Q4 = [10, 25, 38, 50]
@@ -612,7 +612,7 @@ if MAIN:
     print(f"Q2: EAP mean AUC at sigma 0.05: {q2:.3f}")
     print(f"Q3: 2-step EAP-IG mean AUC at sigma 0.01: {q3:.3f}")
     print(f"Q4: ACDC extras at sigma 0.2: {extras} (mean {q4:.1f})")
-    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
+    assert letter(1 - q1, EDGES_Q1) == quiz.questions["Q1"].key
     assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
     assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
     assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key

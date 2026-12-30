@@ -2843,7 +2843,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.30 | 0.30 to 0.42 | 0.42 to 0.54 | 0.54 to 0.66 | above 0.66 |
+| below 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2867,7 +2867,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 30% | 30% to 55% | 55% to 80% | 80% to 95% | above 95% |
+| below 30% | 30% to 55% | 55% to 80% | 80% to 95% | 95% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2891,7 +2891,7 @@ the model's final top-1 prediction at the query? The 6,300 queries and the 37,00
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.22 | 0.22 to 0.32 | 0.32 to 0.42 | above 0.42 |
+| below 0.10 | 0.10 to 0.22 | 0.22 to 0.32 | 0.32 to 0.42 | 0.42 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2915,7 +2915,7 @@ read the same 200 held-out TinyStories sequences (tokenized with Pythia's own to
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.06 | 0.06 to 0.15 | 0.15 to 0.30 | above 0.30 |
+| below 0.01 | 0.01 to 0.06 | 0.06 to 0.15 | 0.15 to 0.30 | 0.30 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2967,7 +2967,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 
 quiz = Quiz({
     "Q1": Interval("c", points=3),
-    "Q2": Interval("c", points=4),
+    "Q2": Interval("e", points=4),
     "Q3": Interval("d", points=4),
     "Q4": Interval("c", points=4),
     "Q5": Interval("b", points=5),
@@ -3000,13 +3000,14 @@ If you chose b or d, you expected a new wording to move the answer by a layer. T
 
 Top-1 agreement at layer 6 with a 30-step tuned lens: **0.482, 0.482 and 0.481** for seeds 0, 1 and 2 (mean 0.482). The 300-step lens you trained gets 0.599 and the logit lens gets 0.100.
 
-**Answer: c.**
+**Answer: e.**
 
 **The mental model.** Look at your training-loss curve from Part 2: it fell steeply in the first 50 steps or so and then crawled.
 Most of what the translators learn first is a large, simple correction (a shift and a rescaling that moves each layer's states into the region the final layernorm and unembedding expect), and that is cheap to learn.
-The remaining steps buy the last part of the gap, from 0.48 to 0.60. The three seeds agree to the third decimal place, so this isn't luck.
+The remaining steps buy the last part of the gap, from 0.48 to 0.60. The three 30-step results span just 0.001 at the precision shown.
 
-If you chose a or b, you expected an undertrained lens to stay close to the logit lens. It starts there, but it leaves very quickly. If you chose d or e, you expected a tenth of the training to be nearly enough; it takes you most of the way, not all of it.
+If you chose a or b, you may have given the lens a tenth of the gain for a tenth of the training. That predicts about 0.15.
+Even d stops short of what the first 30 steps buy. They recover just over three quarters of the gain from 0.100 to 0.599.
 </details>
 
 <details>
@@ -3021,7 +3022,7 @@ The country's identity comes from the patched vector, which is why the text-only
 Fewer examples also leave fewer in-context capitals (Paris, Tokyo, Rome) for the model to copy, which is one possible reason the score went up, but we didn't test that.
 Don't read much into 42 against 38 either: with 48 countries their Wilson intervals overlap, so the honest summary is "no worse".
 
-If you chose a, b or c, you expected fewer examples to make the model worse at the task. It would, if the examples carried the answer. In a Patchscope they don't, which is the point of the text-only control.
+If you chose c, you may have carried over the three-shot result of 79%. If you chose a or b, you expected a large drop. The text-only control helps explain why one example can suffice.
 </details>
 
 <details>
@@ -3036,7 +3037,7 @@ The heatmap says that, after the embeddings, a neighbour from any layer is the s
 The left panel says the next token of that neighbour agrees with the model's prediction only about as often as a bigram table does (0.22 to 0.37 across the layers, against a bigram floor of 0.31).
 Crossing layers keeps the first and loses a little of the second: the neighbour is the right word from a slightly mismatched context, so its next token is a little less on target.
 
-If you chose d or e, you expected the layer-9 queries to do better than they ever did in the same-layer figure. If you chose a or b, you expected cross-layer search to break, but the heatmap told you it doesn't for the current token.
+If you chose d, you may have carried over the layer-9 match rate of 0.336. If you chose a or b, you expected a larger cost from changing the bank. The heatmap showed how often the current token still matched.
 </details>
 
 <details>
@@ -3155,7 +3156,7 @@ utils.plot_quiz_runs(
 )
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [7.5, 8.5, 9.5, 10.5], "Q2": [0.30, 0.42, 0.54, 0.66], "Q3": [0.30, 0.55, 0.80, 0.95], "Q4": [0.10, 0.22, 0.32, 0.42], "Q5": [0.01, 0.06, 0.15, 0.30]}
+EDGES = {"Q1": [7.5, 8.5, 9.5, 10.5], "Q2": [0.15, 0.25, 0.35, 0.45], "Q3": [0.30, 0.55, 0.80, 0.95], "Q4": [0.10, 0.22, 0.32, 0.42], "Q5": [0.01, 0.06, 0.15, 0.30]}
 measured = {"Q1": q1_first, "Q2": q2_mean[6], "Q3": q3_accuracy, "Q4": q4_match, "Q5": pythia_logit[6]}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])

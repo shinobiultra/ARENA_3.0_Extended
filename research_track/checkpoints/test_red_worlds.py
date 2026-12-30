@@ -13,7 +13,8 @@ from research_track.vision import predict_scenes, scenes
 def test_shared_visual_donor_needs_only_staged_files(monkeypatch):
     from unittest.mock import patch
 
-    import torch
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
     from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)

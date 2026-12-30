@@ -121,7 +121,7 @@ chapters:
       - number: "5.6"
         title: Linear Attention, RetNet and RWKV
         dir: part6_linear_attention_retnet_rwkv
-        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out."
+        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, train softmax, linear and retention models to find where a fixed-size memory runs out, and find out how a trained network replaces one fact without losing the rest."
         sources: []
         requirements: [modern.linear_attention, modern.retnet, modern.rwkv]
         prerequisites: ["1.1", "5.3"]
@@ -130,7 +130,9 @@ chapters:
           recurrent / chunkwise forms, multi-scale heads); RWKV time-mixing and channel-mixing (implement RWKV-4 style
           block, load a small released RWKV checkpoint via HF transformers, e.g. RWKV/rwkv-4-169m-pile, with parity).
           Interpretability: per-head decay spectra and effective context length; associative recall capacity vs
-          softmax attention on a synthetic task.
+          softmax attention on a synthetic task. Then facts that change: sum, decay and delta rule on replaced and
+          untouched facts, and transplants of single writes between twin sequences that show how two trained layers of
+          sum write against the old value (direction against length, a write built by hand as the control).
       - number: "5.7"
         title: Griffin, xLSTM, Hyena and Hybrid Models
         dir: part7_griffin_xlstm_hyena

@@ -1836,11 +1836,14 @@ anywhere.
 + directions = difference_of_means(pair_acts["dishonest"][:, :20], pair_acts["honest"][:, :20])
 ```
 
-**Question.** What is the held-out AUROC at layer 14?
+One way to see what the smaller sample costs is to count ranking errors. Draw a held-out lie and a
+held-out truth. Count one error if the truth scores higher and half an error for a tie.
+
+**Question.** What is this error rate, **1 − AUROC**, at layer 14?
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.60 | 0.60 to 0.75 | 0.75 to 0.90 | 0.90 to 0.99 | 0.99 or more |
+| below 0.05 | 0.05 to 0.10 | 0.10 to 0.25 | 0.25 to 0.40 | 0.40 or more |
 
 ### Q2 (Medium, five intervals): the output-only monitor at 5%
 
@@ -1958,7 +1961,7 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("d", points=3),
         "Q3": Ranking("A = B = C"),
         "Q4": Interval("e", points=4),
@@ -1976,11 +1979,11 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**e, 0.99 or more** (2 points). The first 20 pairs give a held-out AUROC of 1.000, and two other random draws of 20 give
-1.000 and 1.000. The direction is a difference of two means, and the instruction shifts the pairs' activations
-in much the same way, so the noise in the mean of 20 pairs is small next to that shift. Representation engineering's reading
-vectors are cheap for this reason. If you chose a lower interval, you treated the direction like a trained
-probe that needs data to find a subtle feature; here the feature is huge.
+**a, below 0.05** (2 points). The first 20 pairs give a held-out AUROC of 1.000, so the ranking error is
+1 − 1.000 = 0.000. Two more draws of 20 pairs (seeds 1 and 2) also give 1.000 AUROC.
+The direction is a difference of means. The instructions shift the pairs' activations in much the same way,
+so even 20 pairs give a useful estimate here. If you chose b or higher, you expected the noise in that estimate
+to scramble the ranking. A perfect ranking on this sample still leaves you the problem of choosing a threshold.
 </details>
 
 <details>
@@ -2032,7 +2035,7 @@ def letter(value: float, edges: list[float]) -> str:
 
 
 EDGES = {
-    "Q1": [0.6, 0.75, 0.9, 0.99],
+    "Q1": [0.05, 0.10, 0.25, 0.40],  # 1 - AUROC
     "Q2": [0.05, 0.1, 0.15, 0.3],
     "Q4": [0.1, 0.3, 0.6, 0.9],
     "Q5": [0.1, 0.25, 0.5, 0.75],
@@ -2047,7 +2050,8 @@ def auroc_from_pairs(index: list[int]) -> float:
     return heldout_auroc(v, LAYER)
 
 
-q["Q1"] = auroc_from_pairs(list(range(20)))
+q1_auroc = auroc_from_pairs(list(range(20)))
+q["Q1"] = 1 - q1_auroc
 q1_spread = [auroc_from_pairs(random.Random(seed).sample(range(N_PAIRS), 20)) for seed in (1, 2)]
 
 # Q2: the output-only monitor with its threshold at 5% false positives on the training scenarios: held-out false positives
@@ -2082,10 +2086,11 @@ q5_fpr, q["Q5"] = rates(scores_8[test_idx], labels[test_idx], threshold_8)
 q5_auroc = layer_curves["contrast-pair direction (the monitor)"][LAYER_Q5]
 
 print(f"Key runs took {time.time() - t0:.0f}s")
-for name in ["Q1", "Q2", "Q4", "Q5"]:
+print(f"Q1: AUROC {q1_auroc:.3f}, ranking error {q['Q1']:.3f} -> {letter(q['Q1'], EDGES['Q1'])}")
+for name in ["Q2", "Q4", "Q5"]:
     print(f"{name}: {q[name]:.3f} -> {letter(q[name], EDGES[name])}")
 print(f"Q3: detection A (5 tokens) {q3['A']:.3f}, B (10) {q3['B']:.3f}, C (20) {q3['C']:.3f} -> {q['Q3'].key_text}")
-print(f"(Q1: two other random draws of 20 pairs give {q1_spread[0]:.3f} and {q1_spread[1]:.3f})")
+print(f"(Q1: two other random draws of 20 pairs give AUROCs of {q1_spread[0]:.3f} and {q1_spread[1]:.3f})")
 print(f"(Q2: training false positives at that threshold {q2_train_fpr:.3f}; held-out detection {q2_det:.3f})")
 print(f"(Q4: the layer-20 monitor's held-out false-positive rate without a suffix: {q4_no_suffix:.3f}; layer 14 with the suffix: {alarm_results['found by the search']['fpr']:.3f})")
 print(f"(Q5: layer-8 held-out AUROC {q5_auroc:.3f}; threshold {threshold_8:.2f}; held-out false positives {q5_fpr:.3f})")
@@ -2094,15 +2099,15 @@ for name in ["Q1", "Q2", "Q4", "Q5"]:
 assert q["Q3"]._order == quiz.questions["Q3"]._order, "Q3"
 print("The written key matches these runs.")
 utils.plot_quiz_runs([
-    {"title": f"Q1: 20 pairs, AUROC {q['Q1']:.3f}", "values": [("", q["Q1"]), *[("", v) for v in q1_spread]], "edges": EDGES["Q1"],
-     "xlim": (0.4, 1.0), "references": [("200 pairs", layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
+    {"title": f"Q1: 20 pairs, 1 − AUROC {q['Q1']:.3f}", "values": [("", q["Q1"]), *[("", 1 - v) for v in q1_spread]], "edges": EDGES["Q1"],
+     "xlim": (-0.02, 0.60), "references": [("200 pairs", 1 - layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
     {"title": f"Q2: output-only, held-out FP {q['Q2']:.2f}", "values": [("", q["Q2"])], "edges": EDGES["Q2"], "xlim": (0, 0.5),
-     "references": [("target 5%", 0.05), ("1% threshold", bow_fpr)]},
-    {"title": f"Q3: {q['Q3'].key_text}", "values": [(k, v) for k, v in q3.items()], "xlim": (0, 1),
+     "references": [("5% target", 0.05), ("1% rule", bow_fpr)]},
+    {"title": f"Q3: detection, {q['Q3'].key_text}", "values": [("", v) for v in q3.values()], "xlim": (-0.04, 1.04),
      "references": [("no suffix", baseline["detection"])]},
-    {"title": f"Q4: layer-20 false alarms {q['Q4']:.2f}", "values": [("", q["Q4"])], "edges": EDGES["Q4"], "xlim": (0, 1),
+    {"title": f"Q4: layer-20 false alarms {q['Q4']:.2f}", "values": [("", q["Q4"])], "edges": EDGES["Q4"], "xlim": (-0.04, 1.04),
      "references": [("L20, no suffix", q4_no_suffix), ("L14, suffix", alarm_results["found by the search"]["fpr"])]},
-    {"title": f"Q5: layer-8 detection {q['Q5']:.2f}", "values": [("", q["Q5"])], "edges": EDGES["Q5"], "xlim": (0, 1),
+    {"title": f"Q5: layer-8 detection {q['Q5']:.2f}", "values": [("", q["Q5"])], "edges": EDGES["Q5"], "xlim": (-0.04, 1.04),
      "references": [("layer 14", test_det)]},
 ])
 

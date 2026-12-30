@@ -950,7 +950,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Ranking("A = B = C"),
         "Q4": Interval("d", points=4),
         "Q5": Interval("b", points=4),
@@ -968,7 +968,7 @@ if MAIN:
     
     EDGES = {
         "Q1": [0.2, 0.4, 0.6, 0.78],
-        "Q2": [0.5, 0.65, 0.74, 0.82],
+        "Q2": [0.50, 0.74, 0.82, 0.90],
         "Q4": [0.6, 0.8, 0.9, 0.97],
         "Q5": [0.005, 0.05, 0.2, 0.5],
     }
@@ -1030,12 +1030,14 @@ if MAIN:
         for edge in edges:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
         for i in range(5):
-            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+            y = 0.82 if name == "Q5" and i == 0 else 0.9  # keep the two narrowest bins legible
+            ax.text((bounds[i] + bounds[i + 1]) / 2, y, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
         for label, ref in REFERENCE[name]:
-            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+            y = 0.18 if name == "Q2" and label == "unedited" else 0.35
+            ax.plot([ref], [y], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, y), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
         ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(-0.04, right + 0.04), ylim=(0, 1), yticks=[])
     ax = axes[4]
     for i, (label, value) in enumerate(q3.items()):
         ax.barh(i, value, color="#5a189a" if label != "C" else "#6c757d")

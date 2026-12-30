@@ -642,10 +642,10 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1a": Word("key", points=1, choices=("original", "key", "neither")),
-            "Q1b": Interval("a", points=2),
+            "Q1b": Interval("e", points=2),
             "Q2": Interval("c", points=5),
             "Q3": Interval("a", points=5),
-            "Q4": Interval("c", points=5),
+            "Q4": Interval("d", points=5),
             "Q5": Ranking("A = B = C"),
         }
     )
@@ -709,10 +709,10 @@ if MAIN:
     
     # the written key must still be what these runs produce
     assert quiz.questions["Q1a"].key == ("key" if q1.swapped_alternate > 0.8 else "original" if q1.swapped_original > 0.8 else "neither"), "Q1a key has drifted"
-    assert letter(q1.swapped_original, [0.05, 0.20, 0.50, 0.80]) == quiz.questions["Q1b"].key, "Q1b key has drifted"
+    assert letter(q1.swapped_alternate, [0.05, 0.20, 0.50, 0.80]) == quiz.questions["Q1b"].key, "Q1b key has drifted"
     assert letter(q2_rank, [8, 14, 28, 50]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     assert letter(float(np.mean(q3_accuracy)), [0.10, 0.35, 0.65, 0.90]) == quiz.questions["Q3"].key, "Q3 key has drifted"
-    assert letter(q4_probe, [0.40, 0.46, 0.51, 0.55]) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    assert letter(q4_probe, [0.30, 0.40, 0.46, 0.51]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     q5_order = Ranking.from_values(q5_means, eps=0.02)
     assert q5_order.grade(quiz.questions["Q5"].key_text)[0] == q5_order.out_of, "Q5 key has drifted"
     print("The written key matches these runs.")

@@ -1905,7 +1905,7 @@ The longitude $R^2$ is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 to 0.7 | 0.7 or more |
+| below 0.25 | 0.25 to 0.50 | 0.50 to 0.65 | 0.65 to 0.80 | 0.80 or more |
 
 ## Q2. The month cluster &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2031,7 +2031,7 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("d", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Interval("d", points=3),
         "Q3": Ranking("C < A < B"),
         "Q4": Interval("b", points=4),
@@ -2052,10 +2052,10 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**Answer.** d, 0.584.
+**Answer.** c, 0.584.
 
 Layer 4's longitude $R^2$ is 0.584, and 0.589 and 0.616 when the countries are dealt into folds in two other ways.
-That's the same as layer 6 (0.583). Almost all of the jump from layer 0 (0.100) has happened within four layers.
+If you chose b, you may have expected steady progress between layers 0 and 6. Layer 4 already comes within 0.001 of layer 6 at the displayed precision. Almost all of the jump from layer 0 (0.100) has happened within four layers.
 
 A good mental model: the place isn't in a name's tokens (layer 0 and the random token features are near zero); it's
 looked up once the model has read the whole name, and that happens early. Gurnee and Tegmark saw the same in Llama-2:
@@ -2139,7 +2139,7 @@ def letter(value: float, edges: list[float]) -> str:
 
 
 EDGES = {
-    "Q1": [0.15, 0.3, 0.45, 0.7],
+    "Q1": [0.25, 0.5, 0.65, 0.8],
     "Q2": [0.45, 0.6, 0.75, 0.9],
     "Q4": [-5, -2, -0.5, 0.3],
     "Q5b": [0.4, 0.55, 0.7, 0.85],

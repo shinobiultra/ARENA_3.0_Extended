@@ -945,7 +945,7 @@ from quiz import Interval, Quiz
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Interval("e", points=3),
         "Q4": Interval("b", points=4),
         "Q5": Interval("d", points=4),
@@ -967,7 +967,7 @@ def answer_at_d(item: utils.McqItem) -> utils.McqItem:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 
-EDGES_Q2 = [0.5, 0.7, 0.83, 0.95]
+EDGES_Q2 = [0.5, 0.83, 0.95, 1.0]
 
 EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
 
