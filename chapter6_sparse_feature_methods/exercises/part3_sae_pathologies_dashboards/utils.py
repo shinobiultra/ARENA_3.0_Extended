@@ -392,7 +392,7 @@ def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[s
     fig, ax = plt.subplots(figsize=(8.5, 5), constrained_layout=True)
     ax.scatter(length[~broke], lead[~broke], s=26, color=BLUE, alpha=0.6, lw=0, label="still right without the letter piece")
     ax.scatter(length[broke], lead[broke], s=26, color=ORANGE, alpha=0.85, lw=0, label="wrong without the letter piece")
-    for word in label:
+    for word in set(label) & set(words):
         i = words.index(word)
         ax.annotate(word, (length[i], lead[i]), xytext=(5, 4), textcoords="offset points", fontsize=9)
     ax.axvline(0, color="black", lw=0.8)
