@@ -325,7 +325,7 @@ def render(st, root: Path = ROOT) -> None:
 
         alchemy.render(st, study_route.load_cached(root), root, query)
         return
-    if "week" in query or "guide" in query:
+    if "week" in query or "guide" in query or "practice" in query:
         from mastery_hub import research
 
         st.set_page_config(page_title="ARENA Extended — Research practice", layout="centered")

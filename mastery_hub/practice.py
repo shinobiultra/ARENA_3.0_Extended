@@ -1,0 +1,125 @@
+"""Choose a comparison, make a prediction, then inspect one worked step at a time."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from mastery_hub import practice_math
+from mastery_hub.research import IDEAS, link, nav
+from research_track.course import Course
+from research_track.library import PILOTS, Card, asset, library, local_enabled, public_cards, search
+
+
+def entry(card: Card, week: str) -> str:
+    target = week if week in card.weeks else card.weeks[0]
+    return link(f"{target} · {card.key} · {card.title}", week=target, practice=card.key)
+
+
+def details(card: Card, week: str, cards: dict[str, Card]) -> None:
+    st.caption(f"{week}   /   {card.group}   /   {card.key}")
+    st.title(card.title)
+    st.markdown(card.prompt)
+    if card.notebook:
+        st.caption(
+            "In the local Studio folder, open this notebook with its neighboring data files."
+        )
+        st.code(".arena-studio/ARENA-V/" + card.notebook, language=None)
+    if card.key.startswith("idea-") and card.key[5:6] in IDEAS:
+        nav(link("Open the guide", week=week, guide=IDEAS[card.key[5]]))
+    if card.key in PILOTS:
+        nav(link("Return to Alchemy unit " + card.key[-1], alchemy=card.key))
+    if path := asset(card):
+        try:
+            if path.suffix == ".html":
+                from mastery_hub.practice_download import bundle
+
+                name, data = path.stem + ".zip", bundle(path)
+                st.caption("Extract the entire download, then open index.html.")
+            else:
+                name, data = path.name, path.read_bytes()
+        except OSError, ValueError:
+            st.warning(
+                "The offline copy is unavailable. You can still work through the question here."
+            )
+        else:
+            st.download_button(
+                "Save " + name + " for offline practice",
+                data,
+                file_name=name,
+                mime="application/octet-stream",
+            )
+    st.text_area(
+        "What do you expect, and what would change your mind?",
+        key=f"forecast-{week}-{card.key}",
+        max_chars=2000,
+        help="Scratch space only. Copy your prediction before leaving the page.",
+    )
+    for i, (heading, explanation) in enumerate(card.steps):
+        # A closed expander still sends its contents to the browser. Gate the actual text.
+        if st.toggle(heading, key=f"step-{week}-{card.key}-{i}"):
+            st.markdown(explanation)
+    if card.related:
+        st.subheader("Try a connected case")
+        for key in card.related:
+            nav(entry(cards[key], week))
+    if len(card.weeks) > 1:
+        nav(
+            *(
+                link(f"Revisit in {other}", week=other, practice=card.key)
+                for other in card.weeks
+                if other != week
+            )
+        )
+
+
+def render(course: Course, week: str, key: str) -> None:
+    nav(
+        link("Back to " + week, week=week),
+        link("This week’s practice", week=week, practice="browse"),
+        link("All weeks", week=week, practice="all"),
+    )
+    try:
+        cards = library(course)
+    except OSError, ValueError, TypeError, KeyError:
+        st.warning(
+            "The local practice library could not be loaded. Showing the included course instead."
+        )
+        cards = public_cards(course)
+    else:
+        if local_enabled():
+            st.caption("Local Studio · Keep this reader on your own computer.")
+    if key not in {"browse", "all"}:
+        if key not in cards or week not in cards[key].weeks:
+            st.info("That activity is unavailable for this week. Choose an activity above.")
+            return
+        details(cards[key], week, cards)
+        return
+    scope = week if key == "browse" else None
+    st.title(f"Practice for {week}" if scope else "Find a comparison")
+    st.markdown(
+        "Choose one activity to replace part of the week’s investigation. Keep the same write-up."
+    )
+    if scope:
+        practice_math.render(week)
+    options = sorted({c.group for c in cards.values() if not scope or scope in c.weeks})
+    group = st.selectbox("Activity", ["All activities", *options], key=f"activity-{scope}")
+    words = st.text_input("Search questions and titles", key=f"search-{scope}", max_chars=120)
+    results = search(cards, scope, None if group == "All activities" else group, words)
+    if not results:
+        st.info("Try a shorter phrase or choose All activities.")
+        return
+    per_page = 20
+    st.caption(f"{len(results)} matches" if len(results) != 1 else "1 match")
+    page = 1
+    if len(results) > per_page:
+        page = st.number_input(
+            "Page",
+            min_value=1,
+            max_value=(len(results) + per_page - 1) // per_page,
+            value=1,
+            step=1,
+            key=f"list-{scope}-{group}-{words}",
+        )
+    for card in results[(page - 1) * per_page : page * per_page]:
+        nav(entry(card, week))
+        st.caption(f"{card.group} · {card.key} · {' · '.join(card.weeks)}")
