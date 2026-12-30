@@ -282,6 +282,19 @@ def render_with_sae_vis(sae, model, tokens: t.Tensor, latent: int, filename: str
     return filename
 
 
+def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Tensor:
+    """How often each word occurs in the first `n_texts` texts of pile-10k (the first 20,000 characters of each)."""
+    from datasets import load_dataset
+
+    dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
+    counts = t.zeros(gemma.W_U.shape[0], dtype=t.long)
+    for start in range(0, n_texts, 100):
+        texts = [text[:20_000] for text in dataset["text"][start : min(start + 100, n_texts)]]
+        tokens = t.tensor([i for ids in gemma.tokenizer(texts, add_special_tokens=False).input_ids for i in ids])
+        counts += t.bincount(tokens, minlength=len(counts))
+    return counts.to(word_ids.device)[word_ids].float()
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Numbers and plots
 # ---------------------------------------------------------------------------------------------------------------------
