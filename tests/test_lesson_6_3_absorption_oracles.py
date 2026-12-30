@@ -36,6 +36,16 @@ def _find_with_sklearn(fires, is_letter, min_gain=0.03):
         covered |= fires[:, latent]
 
 
+def _find_with_tolerance(fires, is_letter, min_gain=0.03):
+    """A gain of exactly `min_gain` is enough, whatever the rounding says."""
+    return _find_with_sklearn(fires, is_letter, min_gain - 1e-6) if min_gain > 0 else _find_with_sklearn(fires, is_letter, min_gain)
+
+
+def _find_needs_more_than_the_cutoff(fires, is_letter, min_gain=0.03):
+    """A gain of exactly `min_gain` isn't enough."""
+    return _find_with_sklearn(fires, is_letter, min_gain + 1e-6)
+
+
 def _find_by_precision(fires, is_letter, min_gain=0.03):
     return [int(t.nan_to_num((fires & is_letter[:, None]).sum(0) / fires.sum(0)).argmax())]
 
@@ -449,6 +459,11 @@ def test_every_exercise_has_a_test_and_wrong_variants():
     exercise_tests = {name.removeprefix("test_") for name in vars(tests) if name.startswith("test_")}
     assert exercise_tests == set(RIGHT) == set(WRONG)
     assert min(len(group) for group in WRONG.values()) >= 3
+
+
+@pytest.mark.parametrize("find", [_find_with_tolerance, _find_needs_more_than_the_cutoff])
+def test_a_gain_of_exactly_the_cutoff_may_count_or_not(find):
+    tests.test_find_letter_latents(find)
 
 
 def test_whole_numbers_are_a_fine_place_for_the_lookup():

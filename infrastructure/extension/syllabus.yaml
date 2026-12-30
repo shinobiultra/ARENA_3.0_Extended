@@ -212,8 +212,8 @@ chapters:
           small dashboard for "starts with S" and the words it leaves out, deletions chosen on one prompt and measured
           on another, the contribution of a word's latent cut into a letter piece and the rest with controls of the same
           length, a word-lookup rival tested with two questions about one vector, and coverage by word frequency across
-          five sparsities with a sweep of the search threshold. Bonus: wider GPT-2 dictionaries, probe directions, an
-          attention-output SAE (Kissane et al.) with its latent attributed to heads, and a page built with sae-vis.
+          five sparsities with a sweep of the search threshold. Bonus: wider GPT-2 dictionaries, probe directions, and a
+          pointer to 1.3.3 for attention-output SAEs (Kissane et al.), attribution to heads, and sae-vis.
       - number: "6.4"
         title: Transcoders and Attribution Graphs
         dir: part4_transcoders

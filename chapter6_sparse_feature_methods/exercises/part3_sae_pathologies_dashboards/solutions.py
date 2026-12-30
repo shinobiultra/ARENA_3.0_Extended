@@ -308,7 +308,7 @@ if MAIN:
         print(f"{name:<41} {mean:+.0%} [{low:+.0%}, {high:+.0%}]")
     
     print("\nletter margin lost on these words, mean over letters")
-    for name, deleted in deletions.items():
+    for name, deleted in list(deletions.items())[1:]:
         lost = [drop("B", rows, delete_latents(x["B"][rows], codes["B"][rows], W_dec, deleted[c])).mean().item() for c, rows in covered.items()]
         print(f"{name:<29} {np.mean(lost):.2f}")
 
@@ -332,17 +332,17 @@ if MAIN:
     contribution = {c: codes["B"][holes[c], winner[c]["latent"]][:, None] * W_dec[winner[c]["latent"]] for c in holes}
     
     i = holes[S].tolist().index(short)
-    letter_piece, rest = split_contribution(contribution[S][[i]], letter_direction[S])
+    short_piece, short_rest = split_contribution(contribution[S][[i]], letter_direction[S])
     row = holes[S][[i]]
     short_logits = {
         name: gemma.answer(word_ids[row], "B", replace=x["B"][row] - removed).letter_logits[0]
-        for name, removed in [("nothing", 0 * rest), ("only the letter piece", letter_piece), ("only the rest", rest)]
+        for name, removed in [("nothing", 0 * short_rest), ("only the letter piece", short_piece), ("only the rest", short_rest)]
     }
-    print(f"latent {winner[S]['latent'][i]} writes a vector of length {contribution[S][i].norm():.1f}: letter piece {letter_piece.norm():.1f}, rest {rest.norm():.1f}\n")
+    print(f"latent {winner[S]['latent'][i]} writes a vector of length {contribution[S][i].norm():.1f}: letter piece {short_piece.norm():.1f}, rest {short_rest.norm():.1f}\n")
     print("deleted                  the three most likely letters")
     for name, logits in short_logits.items():
         print(f"{name:<24} " + ", ".join(f"{LETTERS[k]} {logits[k]:.1f}" for k in logits.topk(3).indices.tolist()))
-    short_lengths = (letter_piece.norm().item(), rest.norm().item())
+    short_lengths = (short_piece.norm().item(), short_rest.norm().item())
     utils.plot_word_cut("short", short_lengths, short_logits)
 
 # %%
@@ -397,19 +397,19 @@ if MAIN:
 # %%
 
 if MAIN:
-    unit = {c: direction / direction.norm() for c, direction in letter_direction.items()}
+    unit_by_letter = {c: direction / direction.norm() for c, direction in letter_direction.items()}
     table = t.zeros(len(holes), len(holes))
     for i, (c, rows) in enumerate(holes.items()):
-        size = (contribution[c] @ unit[c])[:, None]
+        signed_length = (contribution[c] @ unit_by_letter[c])[:, None]
         for k, other in enumerate(holes):
-            table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - size * unit[other]), rows)
+            table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - signed_length * unit_by_letter[other]), rows)
     
     off_diagonal = table.masked_fill(t.eye(len(holes), dtype=bool), 0)
     print(f"the word's own letter: {table.diag().mean():.0%} wrong, any other letter: {off_diagonal.sum() / (len(holes) * (len(holes) - 1)):.0%}")
     print("the three largest entries off the diagonal:")
     for index in off_diagonal.flatten().topk(3).indices.tolist():
         c, other = list(holes)[index // len(holes)], list(holes)[index % len(holes)]
-        print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit[c] @ unit[other]:.2f}")
+        print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit_by_letter[c] @ unit_by_letter[other]:.2f}")
     utils.plot_every_direction(table, [LETTERS[c] for c in holes])
 
 # %%
@@ -809,6 +809,8 @@ if MAIN:
     print(f"Q3: {len(s_words)} words, which occur {int(occurrences.sum()):,} times. Every word counted once: {s_latent_on.mean():.3f}")
     print(f"Q4: letter piece shorter than 2: {ten_times[piece_length < 2].float().mean():.3f} wrong, 2 or longer: {ten_times[piece_length >= 2].float().mean():.3f}")
     print(f"Q5: with nothing deleted: {np.mean(list(wrong['nothing'].values())):.3f}")
+    right_after_c = t.cat([gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - second_letter_vector[c]).top_token == gemma.letter_ids[c] for c, rows in holes.items()])
+    print(f"    C makes {(was_right & ~right_after_c).sum()} words wrong that were right, and {(~was_right & right_after_c).sum()} right that were wrong")
     
     lesson = {
         "Q1": ("the whole contribution", np.mean(list(wrong_without["the winner"].values()))),
@@ -866,38 +868,7 @@ if MAIN:
         read = (utils.apply_probe(probe, x["A"][~train]).argmax(1) == letter[~train]).float().mean()
         direction = {c: probe.weight[c] - probe.weight.mean(0) for c in holes}
         cosine = np.mean([t.cosine_similarity(direction[c], letter_direction[c], dim=0).item() for c in holes])
-        length, errors = cut_along(direction)
-        print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {length:>28.1f} {errors:>18.0%}")
-
-# %%
-
-if MAIN:
-    ATTN_LAYER, HALF, REPEAT_LATENT = 5, 40, 43256
-    attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
-    heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
-    z = utils.hook_z(gpt2, utils.induction_tokens(gpt2, half_length=HALF, seed=1), ATTN_LAYER)[:, 1 + HALF :].flatten(0, 1)  # the repeated half
-    z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)  # ordinary text
-    
-    encoder = attn_sae.W_enc[:, REPEAT_LATENT].reshape(heads, d_head)
-    adds = ((z - attn_sae.b_dec.reshape(heads, d_head)) * encoder).sum(-1).mean(0)
-    still_active = []
-    for head in range(heads):
-        edited = z.clone()
-        edited[:, head] = z_mean[head]
-        still_active.append(utils.encode_hook_z(attn_sae, edited)[:, REPEAT_LATENT].mean().item())
-    print(f"latent {REPEAT_LATENT}: mean activation {utils.encode_hook_z(attn_sae, z)[:, REPEAT_LATENT].mean():.2f}, bias {attn_sae.b_enc[REPEAT_LATENT]:.2f}")
-    print("head                 " + " ".join(f"{h:>5}" for h in range(heads)))
-    print("adds                 " + " ".join(f"{value:>+5.2f}" for value in adds.tolist()))
-    print("activation without it" + " ".join(f"{value:>5.2f}" for value in still_active))
-
-# %%
-
-if MAIN:
-    import tempfile
-    
-    page = Path(tempfile.gettempdir()) / f"latent_{REPEAT_LATENT}.html"
-    utils.render_with_sae_vis(attn_sae, gpt2, utils.pile_tokens(gpt2)[:, :64], REPEAT_LATENT, str(page))
-    print("written to your folder for temporary files, open it in a browser:", page.name)
-    print(f"on Neuronpedia: https://www.neuronpedia.org/gpt2-small/5-att-kk/{REPEAT_LATENT}")
+        mean_length, errors = cut_along(direction)
+        print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {mean_length:>28.1f} {errors:>18.0%}")
 
 # %%

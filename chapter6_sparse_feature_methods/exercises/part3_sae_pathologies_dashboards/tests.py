@@ -53,6 +53,10 @@ def test_find_letter_latents(find_letter_latents):
     for min_gain, n in [(0.03, 2), (0.01, 3), (0.003, 4), (0.0, 4)]:
         got = find_letter_latents(ladder, many, min_gain=min_gain)
         assert got == list(range(n)), f"with min_gain={min_gain} the search should return {list(range(n))}, got {got}. Do you use `min_gain` as it is?"
+    # A gain from 4/5 to 1 with a cutoff of 0.2. On paper that's just enough, in floating point 1 - 0.8 is a bit less than 0.2. Both answers are fine.
+    thirds = t.tensor([[1, 0], [1, 0], [0, 1], [0, 0]], dtype=t.bool)
+    edge = find_letter_latents(thirds, t.arange(4) < 3, min_gain=0.2)
+    assert edge in ([0], [0, 1]), f"with a gain of (nearly) exactly min_gain, [0] and [0, 1] are both fine, but not {edge}"
     # Two latents that fire on the same words: the second one adds nothing, however good it is on its own.
     twins = t.stack([fires[:, 0], fires[:, 0], fires[:, 5]], dim=1)
     assert find_letter_latents(twins, is_letter) == [0], "score the union of the chosen latents, not each latent alone"
@@ -247,6 +251,8 @@ def test_compare_cuts(compare_cuts):
             assert cosine * along[i] > 0, "where the letter piece points backwards, the control must too"
     without_controls = compare_cuts(contribution, direction, {}, ask)
     assert list(without_controls) == names[:4], f"with no controls (an empty dictionary), return the first four entries: {names[:4]}"
+    one_word = compare_cuts(contribution[:1], direction, {}, lambda removed: removed.shape)
+    assert one_word == {name: (1, 12) for name in names[:4]}, "with a single word and no controls, `ask` still gets one row per word"
     print("All tests in `test_compare_cuts` passed!")
 
 

@@ -125,7 +125,7 @@ Five runs you haven't seen, each a line or two away from something you ran.
 
 ### ☆ Bonus
 
-Wider dictionaries, a second way to choose the letter's direction, a dictionary for attention heads, what this lesson doesn't show, and further reading.
+Wider dictionaries, a second way to choose the letter's direction, a pointer to attention heads, what this lesson doesn't show, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -137,7 +137,7 @@ r'''
 
 The notebook needs a GPU with 14 GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take three to five minutes on a laptop GPU.
 
-The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and 1.6 GB for GPT-2 Small and its dictionaries, which only the Bonus uses. Gemma 2 2B sits behind a licence: accept it once on
+The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and 0.8 GB for GPT-2 Small and its dictionaries, which only the Bonus uses. Gemma 2 2B sits behind a licence: accept it once on
 [its Hugging Face page](https://huggingface.co/google/gemma-2-2b), and log in with `hf auth login`.
 '''
 
@@ -295,7 +295,8 @@ Which latents mean "starts with S"? It could be one, or several that share the w
 1. Start with the empty set.
 2. For every latent, ask how good the detector "any latent of the set, or this one, is on" would be. Measure that with the **F1 score**, $\frac{2 \cdot \text{hits}}{\text{words it's on for} \,+\, \text{words that start with the letter}}$,
    where hits are the words that count in both.
-3. Add the best latent, unless it raises the F1 of the set by less than `min_gain`, or not at all. In that case, stop.
+3. Add the best latent (if several are equally good, the one with the lowest index), unless it raises the F1 of the set by less than `min_gain`, or not at all. In that case, stop.
+   (A gain of exactly `min_gain` is up to rounding: no test depends on it.)
 
 Return the latents in the order in which you added them. (F1 punishes both kinds of mistake: a latent that is on for every word, and one that is on for three.)
 '''
@@ -1020,7 +1021,7 @@ for name, table, deleted in [("holes, without the winner", wrong_without, "the w
     print(f"{name:<41} {mean:+.0%} [{low:+.0%}, {high:+.0%}]")
 
 print("\nletter margin lost on these words, mean over letters")
-for name, deleted in deletions.items():
+for name, deleted in list(deletions.items())[1:]:
     lost = [drop("B", rows, delete_latents(x["B"][rows], codes["B"][rows], W_dec, deleted[c])).mean().item() for c, rows in covered.items()]
     print(f"{name:<29} {np.mean(lost):.2f}")
 
@@ -1217,17 +1218,17 @@ Now cut the contribution of `short`'s winner, and ask Gemma three times on promp
 contribution = {c: codes["B"][holes[c], winner[c]["latent"]][:, None] * W_dec[winner[c]["latent"]] for c in holes}
 
 i = holes[S].tolist().index(short)
-letter_piece, rest = split_contribution(contribution[S][[i]], letter_direction[S])
+short_piece, short_rest = split_contribution(contribution[S][[i]], letter_direction[S])
 row = holes[S][[i]]
 short_logits = {
     name: gemma.answer(word_ids[row], "B", replace=x["B"][row] - removed).letter_logits[0]
-    for name, removed in [("nothing", 0 * rest), ("only the letter piece", letter_piece), ("only the rest", rest)]
+    for name, removed in [("nothing", 0 * short_rest), ("only the letter piece", short_piece), ("only the rest", short_rest)]
 }
-print(f"latent {winner[S]['latent'][i]} writes a vector of length {contribution[S][i].norm():.1f}: letter piece {letter_piece.norm():.1f}, rest {rest.norm():.1f}\n")
+print(f"latent {winner[S]['latent'][i]} writes a vector of length {contribution[S][i].norm():.1f}: letter piece {short_piece.norm():.1f}, rest {short_rest.norm():.1f}\n")
 print("deleted                  the three most likely letters")
 for name, logits in short_logits.items():
     print(f"{name:<24} " + ", ".join(f"{LETTERS[k]} {logits[k]:.1f}" for k in logits.topk(3).indices.tolist()))
-short_lengths = (letter_piece.norm().item(), rest.norm().item())
+short_lengths = (short_piece.norm().item(), short_rest.norm().item())
 utils.plot_word_cut("short", short_lengths, short_logits)
 
 # ! CELL TYPE: markdown
@@ -1426,19 +1427,19 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-unit = {c: direction / direction.norm() for c, direction in letter_direction.items()}
+unit_by_letter = {c: direction / direction.norm() for c, direction in letter_direction.items()}
 table = t.zeros(len(holes), len(holes))
 for i, (c, rows) in enumerate(holes.items()):
-    size = (contribution[c] @ unit[c])[:, None]
+    signed_length = (contribution[c] @ unit_by_letter[c])[:, None]
     for k, other in enumerate(holes):
-        table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - size * unit[other]), rows)
+        table[i, k] = share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - signed_length * unit_by_letter[other]), rows)
 
 off_diagonal = table.masked_fill(t.eye(len(holes), dtype=bool), 0)
 print(f"the word's own letter: {table.diag().mean():.0%} wrong, any other letter: {off_diagonal.sum() / (len(holes) * (len(holes) - 1)):.0%}")
 print("the three largest entries off the diagonal:")
 for index in off_diagonal.flatten().topk(3).indices.tolist():
     c, other = list(holes)[index // len(holes)], list(holes)[index % len(holes)]
-    print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit[c] @ unit[other]:.2f}")
+    print(f"    words with {LETTERS[c]}, direction of {LETTERS[other]}: {off_diagonal.flatten()[index]:.0%} wrong; cosine of the two directions {unit_by_letter[c] @ unit_by_letter[other]:.2f}")
 utils.plot_every_direction(table, [LETTERS[c] for c in holes])
 
 # ! CELL TYPE: markdown
@@ -2329,7 +2330,11 @@ r'''
 
 Once more, you're the other side's lawyer. Build a dictionary **without a single hole** on which our measurement still reports that the common words fall silent.
 
-Return a table of booleans for `n_own` words with the letter, commonest first: which latents are on for which word? Every word must have at least one latent on. All the latents are perfect: none of them is ever on for a word with another letter. And yet the coverage of the commonest fifth has to come out as (nearly) 0.
+Return a table of booleans for `n_own` words with the letter, commonest first: which latents are on for which word? All the latents are perfect: none of them is ever on for a word with another letter. The table has to meet three conditions:
+
+- Every word has at least one latent on.
+- We run `find_letter_latents` on it with `min_gain=0.03`, so a latent is only added if it raises the F1 by 0.03 or more. Then we split the words into five equal groups, in the order of the rows. In the first group, the latents that were found are on for at most 5% of the words.
+- In each of the other four groups, they're on for at least 90%.
 '''
 
 # ! CELL TYPE: code
@@ -2471,7 +2476,7 @@ Follow one colour from left to right to compare the dictionaries, and compare th
 <details>
 <summary>Answer</summary>
 
-**"The common words are covered least" survives.** With all three values, the commonest fifth is covered less than the rarest in every dictionary. It's also the lowest of all five groups, with one exception: in the densest dictionary, with the most lenient search, the groups are nearly level (0.69 to 0.74).
+**"The common words are covered least" survives, with one exception.** With all three values, the commonest fifth is covered less than the rarest in every dictionary. It's also the lowest of all five groups, except in the densest dictionary with the most lenient search. There, the groups are nearly level (0.69 to 0.74), and the fourth is the lowest.
 
 **"Sparser dictionaries have more gaps" shrinks.** With 14 latents on, the commonest fifth has a coverage of 0.26 with the strict search and 0.46 with the lenient one. A good part of the fall was made by our own search. In the dictionary of Parts 1 to 3 (59 on), the threshold hardly matters: 0.63 against 0.66.
 
@@ -2490,7 +2495,7 @@ r'''
 ## Summary of 4️⃣
 
 - In a toy, a hole saves the dictionary a little on every occurrence of the word and costs it nothing, so it opens at the commonest words first.
-- In five trained dictionaries, the letter latents that we can find cover the commonest words least. That fits the toy. It doesn't show that the toy's reason is the right one.
+- In five trained dictionaries, the letter latents that we can find cover the commonest words less than the rarest. That fits the toy. It doesn't show that the toy's reason is the right one.
 - A letter that is split over many small latents looks just like a letter with holes, if your search is too strict. How strict it is changes the size of the effect a lot, but the commonest words were covered less than the rarest every time.
 '''
 
@@ -2509,7 +2514,7 @@ r'''
 | The spelling reacts to a short piece of what that latent writes, and hardly to the much longer rest alone. | the cut in two, with three controls of the same length |
 | "Which word is it?" and "what does it begin with?" aren't both answered from one shared decision about the word. | two questions about the same vector |
 | In the holes, the risk of a wrong letter grows with the length of the letter piece and shrinks with the lead. | both numbers, known before the cut, against the broken words |
-| The letter latents we can find cover the commonest words least. | coverage in five sparsities, with a control and three thresholds |
+| The letter latents we can find cover the commonest words less than the rarest. | coverage in five sparsities, with a control and three thresholds |
 
 And the label from the introduction? "Starts with S" would be a fine label if it came with a second sentence: *silent on set, small, short and other common words, many of which have latents of their own.*
 
@@ -2757,7 +2762,7 @@ source for the letter. It has one for many words, but a push this strong drowns 
 B deletes the most and does *less* damage than A. An answer is a race between letters. Deleting the letter piece slows down the word's own letter, and the second-placed letter overtakes it. B slows down that one as well, so the word's own letter often stays in front. If
 you ranked B highest, you counted how much was deleted instead of asking who wins the race.
 
-C slows down only the rival, and 3% are wrong, against 5% with nothing deleted. That's a share over all the words, so it doesn't show that C never breaks one. For that, you'd have to compare the answers word by word.
+@@Q5C@@
 
 </details>
 '''
@@ -2830,6 +2835,8 @@ print(f"Q1: half of the letter piece deleted, the rest left alone: {half_piece:.
 print(f"Q3: {len(s_words)} words, which occur {int(occurrences.sum()):,} times. Every word counted once: {s_latent_on.mean():.3f}")
 print(f"Q4: letter piece shorter than 2: {ten_times[piece_length < 2].float().mean():.3f} wrong, 2 or longer: {ten_times[piece_length >= 2].float().mean():.3f}")
 print(f"Q5: with nothing deleted: {np.mean(list(wrong['nothing'].values())):.3f}")
+right_after_c = t.cat([gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - second_letter_vector[c]).top_token == gemma.letter_ids[c] for c, rows in holes.items()])
+print(f"    C makes {(was_right & ~right_after_c).sum()} words wrong that were right, and {(~was_right & right_after_c).sum()} right that were wrong")
 
 lesson = {
     "Q1": ("the whole contribution", np.mean(list(wrong_without["the winner"].values()))),
@@ -2903,7 +2910,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Wider dictionaries, a second way to choose the letter's direction, a dictionary for attention heads, what this lesson leaves open, and what to read next.
+Wider dictionaries, a second way to choose the letter's direction, a pointer to attention heads, what this lesson leaves open, and what to read next.
 '''
 
 # ! CELL TYPE: markdown
@@ -3030,8 +3037,8 @@ for l2 in [1e-1, 1e-3, 1e-5]:
     read = (utils.apply_probe(probe, x["A"][~train]).argmax(1) == letter[~train]).float().mean()
     direction = {c: probe.weight[c] - probe.weight.mean(0) for c in holes}
     cosine = np.mean([t.cosine_similarity(direction[c], letter_direction[c], dim=0).item() for c in holes])
-    length, errors = cut_along(direction)
-    print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {length:>28.1f} {errors:>18.0%}")
+    mean_length, errors = cut_along(direction)
+    print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {mean_length:>28.1f} {errors:>18.0%}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3066,80 +3073,12 @@ This is the story behind our second choice in Part 3: the first direction we tri
 # ! TAGS: []
 
 r'''
-## Optional: a dictionary for attention heads
+## Attention outputs, and dashboards of your own
 
-Dictionaries aren't only trained on the residual stream. Kissane et al. (2024) trained some on the outputs of the 12 heads of one layer of GPT-2 Small, laid side by side before `W_O`. There, every input number belongs to exactly one head. So what goes into a latent's ReLU is a sum with one term per head (plus a bias), and you can ask Part 1's question again: who writes this?
+Dictionaries aren't only trained on the residual stream. The part "Attention SAEs" of [1.3.3] works with dictionaries for the outputs of attention heads (Kissane et al., 2024). There, every input number belongs to exactly one head, so you can ask Part 1's question again: who writes this latent?
+[1.3.3] also shows how to build a page like Neuronpedia's on your own machine, with [sae-vis](https://github.com/callummcdougall/sae_vis).
 
-We take a latent of layer 5 that is on when a sequence of random tokens repeats. The cell prints what each head adds to it. Then it does what Part 2 did, and takes something away: it replaces one head's output by its average on ordinary text, and measures how active the latent still is.
-
-**Make a prediction first:** will one head write this latent on its own, or will several share the work? And will the two rows point at the same heads?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-ATTN_LAYER, HALF, REPEAT_LATENT = 5, 40, 43256
-attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
-heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
-z = utils.hook_z(gpt2, utils.induction_tokens(gpt2, half_length=HALF, seed=1), ATTN_LAYER)[:, 1 + HALF :].flatten(0, 1)  # the repeated half
-z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)  # ordinary text
-
-encoder = attn_sae.W_enc[:, REPEAT_LATENT].reshape(heads, d_head)
-adds = ((z - attn_sae.b_dec.reshape(heads, d_head)) * encoder).sum(-1).mean(0)
-still_active = []
-for head in range(heads):
-    edited = z.clone()
-    edited[:, head] = z_mean[head]
-    still_active.append(utils.encode_hook_z(attn_sae, edited)[:, REPEAT_LATENT].mean().item())
-print(f"latent {REPEAT_LATENT}: mean activation {utils.encode_hook_z(attn_sae, z)[:, REPEAT_LATENT].mean():.2f}, bias {attn_sae.b_enc[REPEAT_LATENT]:.2f}")
-print("head                 " + " ".join(f"{h:>5}" for h in range(heads)))
-print("adds                 " + " ".join(f"{value:>+5.2f}" for value in adds.tolist()))
-print("activation without it" + " ".join(f"{value:>5.2f}" for value in still_active))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 43256: mean activation 0.82, bias -1.16
-head                     0     1     2     3     4     5     6     7     8     9    10    11
-adds                 +0.20 +0.74 -0.09 +0.07 -0.00 +0.50 +0.04 +0.03 +0.01 +0.34 +0.02 +0.04
-activation without it 0.60  0.26  0.88  0.77  0.82  0.40  0.79  0.79  0.79  0.59  0.82  0.80</pre>
-
-</details>
-
-<details>
-<summary>Answer</summary>
-
-Four heads share the work: 5.1 adds the most, then 5.5, 5.9 and 5.0. Taking one away points at the same four, and without any of the other eight the activation changes by 0.06 at most. So this latent has no single author.
-
-The two rows needn't agree in detail. The first counts everything a head adds, including what it adds on any text. The second only takes away what's special about these sequences.
-</details>
-
-[sae-vis](https://github.com/callummcdougall/sae_vis) builds a page like Neuronpedia's on your own machine, from texts that you choose. Here's one for the same latent.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-import tempfile
-
-page = Path(tempfile.gettempdir()) / f"latent_{REPEAT_LATENT}.html"
-utils.render_with_sae_vis(attn_sae, gpt2, utils.pile_tokens(gpt2)[:, :64], REPEAT_LATENT, str(page))
-print("written to your folder for temporary files, open it in a browser:", page.name)
-print(f"on Neuronpedia: https://www.neuronpedia.org/gpt2-small/5-att-kk/{REPEAT_LATENT}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Question:** would you have found out from this page that the latent is on when a sequence repeats? What would you have to add to it? (Think of the list of words in Part 1 that the latent had no part in.)
+If you've done that part, go back to one of its latents with what you know now. Which texts does its page leave out? And if a head seems to write it, what happens to the latent when you take that head's output away?
 '''
 
 # ! CELL TYPE: markdown

@@ -223,7 +223,6 @@ class GemmaScope:
 SPLITTING_RELEASE = "gpt2-small-res-jb-feature-splitting"
 SPLITTING_WIDTHS = [768, 1536, 3072, 6144, 12288, 24576]
 SPLITTING_HOOK = "blocks.8.hook_resid_pre"
-ATTN_RELEASE = "gpt2-small-hook-z-kk"
 PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
 
 
@@ -269,51 +268,6 @@ def gpt2_activations(model, token_ids: t.Tensor, batch_size: int = 2048) -> t.Te
 def fires_on(sae, acts: t.Tensor, batch_size: int = 4096) -> t.Tensor:
     """Which latents of a sae-lens SAE are on for each activation: a boolean tensor of shape (words, latents)."""
     return t.cat([sae.encode(acts[i : i + batch_size]) > 0 for i in range(0, len(acts), batch_size)])
-
-
-def induction_tokens(model, n_sequences: int = 64, half_length: int = 40, seed: int = 0) -> t.Tensor:
-    """[BOS, r_1..r_n, r_1..r_n]: random tokens repeated once, so the second half can be predicted by induction."""
-    generator = t.Generator().manual_seed(seed)
-    half = t.randint(1000, 20000, (n_sequences, half_length), generator=generator)
-    bos = t.full((n_sequences, 1), model.tokenizer.bos_token_id)
-    return t.cat([bos, half, half], dim=1)
-
-
-def pile_tokens(model, n_sequences: int = 128, length: int = 128) -> t.Tensor:
-    """The first `n_sequences` texts of pile-10k (pinned), tokenized with BOS and cut to `length` tokens."""
-    from datasets import load_dataset
-
-    with quiet():
-        dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
-    return model.to_tokens(dataset["text"][:n_sequences], truncate=True)[:, :length]
-
-
-@t.inference_mode()
-def hook_z(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> t.Tensor:
-    """Per-head attention outputs before W_O, shape (batch, seq, n_heads, d_head)."""
-    name = f"blocks.{layer}.attn.hook_z"
-    out = []
-    for start in range(0, len(tokens), batch_size):
-        chunk = tokens[start : start + batch_size].to(model.cfg.device)
-        _, cache = model.run_with_cache(chunk, names_filter=name, stop_at_layer=layer + 1)
-        out.append(cache[name])
-    return t.cat(out)
-
-
-@t.inference_mode()
-def encode_hook_z(sae, z: t.Tensor) -> t.Tensor:
-    """The attention-output SAE's activations for z of shape (..., n_heads, d_head)."""
-    return t.relu((z.flatten(-2) - sae.b_dec) @ sae.W_enc + sae.b_enc)
-
-
-def render_with_sae_vis(sae, model, tokens: t.Tensor, latent: int, filename: str) -> str:
-    """Render sae-vis's dashboard for one latent to an HTML file and return its path."""
-    from sae_vis import SaeVisConfig, SaeVisData
-
-    with quiet():
-        data = SaeVisData.create(sae=sae, model=model, tokens=tokens, cfg=SaeVisConfig(features=[latent]), verbose=False)
-        data.save_feature_centric_vis(filename=filename, verbose=False)
-    return filename
 
 
 def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Tensor:
