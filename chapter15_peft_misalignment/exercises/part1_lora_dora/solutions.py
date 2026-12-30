@@ -70,7 +70,7 @@ if MAIN:
     print({split: len(rows) // 2 for split, rows in splits.items()}, "pairs")
     print("before any training:", {split: round(value, 3) for split, value in frozen.items()})
     twins, y = before.view(-1, 2), data["new"]["y"].view(-1, 2)
-    print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).float().mean():.0%} of the new pairs")
+    print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).sum()} of the {len(twins)} new pairs")
 
 # %%
 
@@ -185,6 +185,21 @@ if MAIN:
     print(f"{'':12s}{'lookup rule':>12s}{'untrained':>12s}   one pair")
     for split in ("new", "new words"):
         print(f"{split:12s}{lookup_rule(splits[split]):12.3f}{frozen[split]:12.3f}  ", [round(score(m, split), 3) for m in one_pair.values()])
+
+# %%
+
+if MAIN:
+    def two_words(row: dict) -> tuple[str, str]:
+        """All that the rule sees of a review: the word right before the adjective, and the adjective."""
+        start, end = row["adjective"]
+        return row["text"][:start].split()[-1], row["text"][start:end]
+    
+    
+    for split in ("new", "new words"):
+        seen = [two_words(row) for row in splits[split]]
+        alike = sum(first == second for first, second in zip(seen[::2], seen[1::2]))
+        print(f"{split:10s} the two words are the same for both twins in {alike} of {len(seen) // 2} pairs, so the rule gets at most {1 - 2 * alike / len(seen):.2f}")
+    print("one pair, new words:", [round(score(m, "new words"), 3) for m in one_pair.values()])
 
 # %%
 
@@ -757,9 +772,11 @@ if MAIN:
     q["single reviews, shuffled labels"] = [reviews_right(utils.margins(control[seed], data["new"]), new_y) for seed in SEEDS]
     only_lengths = dict(r=1, layers=(0,), freeze=("lora_A", "lora_B"))
     q["lengths, loss x 100"] = [score(finetune(**only_lengths, adapter=LoudDoRA, lr=RATES[0], seed=seed)) for seed in SEEDS]
+    extra_pairs = lambda scores: [round((x - frozen["new"]) * len(new_y) / 2) for x in scores]
     q["push, block 0"] = [score(model) for model in constant[RATES[1]]]
     for layer in (4, 8, 11):
         q[f"push, block {layer}"] = [score(train_push(seed, RATES[1], layer)) for seed in SEEDS]
+    print("pairs more than the untrained model:", {f"block {layer}": extra_pairs(q[f"push, block {layer}"]) for layer in (0, 4, 8, 11)})
     strengths = (0.5, 1, 1.5, 2)
     for factor in strengths:
         models = [turn_up(one_pair[seed], factor) for seed in SEEDS]
@@ -776,8 +793,8 @@ if MAIN:
         print(f"{name:32s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
     
     wide = [0.25, 0.45, 0.65, 0.85]
-    EDGES = dict.fromkeys(("Q1", "Q2", "Q3", "Q4", "Q5"), wide)
-    measured = {"Q1": q["single reviews, shuffled labels"], "Q2": q["lengths, loss x 100"], "Q3": q["push, block 11"], "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
+    EDGES = dict.fromkeys(("Q1", "Q2", "Q4", "Q5"), wide) | {"Q3": [20, 60, 100, 140]}
+    measured = {"Q1": q["single reviews, shuffled labels"], "Q2": q["lengths, loss x 100"], "Q3": extra_pairs(q["push, block 8"]), "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
     for name, values in measured.items():
         letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
@@ -785,11 +802,13 @@ if MAIN:
     new_pairs = "share of new pairs right"
     counted = {"control,\npairs": first_scores["the same, shuffled labels"], "control,\nreviews": q["single reviews, shuffled labels"]}
     counted["untrained,\nreviews"] = q["single reviews, untrained"]
+    later = {f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}
+    later_edges = [frozen["new"] + 2 * more / len(new_y) for more in EDGES["Q3"]]  # the same edges, as shares
     lengths = {"loss x 1": sweep["lengths only"][RATES[0]], "loss x 100": q["lengths, loss x 100"], "learning\nrate x 100": sweep["lengths only"][RATES[2]]}
     utils.plot_quiz_runs([
         SimpleNamespace(title="Q1. One review at a time", ylabel="share right", values=counted, edges=wide),
         SimpleNamespace(title="Q2. Lengths only", ylabel=new_pairs, values=lengths, edges=wide),
-        SimpleNamespace(title="Q3. The same push, later", ylabel=new_pairs, values={f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}, edges=wide),
+        SimpleNamespace(title="Q3. The same push, later", ylabel=new_pairs, values=later, edges=later_edges),
         SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
         SimpleNamespace(title="Q5. The adapter's strength", ylabel=new_pairs, values={f"x {factor:g}": q[f"strength x {factor:g}"] for factor in strengths}, edges=EDGES["Q5"]),
     ])

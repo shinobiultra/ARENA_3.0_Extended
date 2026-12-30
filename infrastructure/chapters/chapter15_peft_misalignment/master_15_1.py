@@ -233,7 +233,7 @@ r'''
 r'''
 ## Two reviews, the same words
 
-Every review here comes with a twin. Both hold exactly the same words, and two of them have changed places: a negator ("not" or "never") and a harmless word of the same length ("now" or "truly"). Whichever of the two stands before the adjective decides the label.
+Every review here comes with a twin. Both hold exactly the same words, and two of them have changed places: a negator ("not" or "never") and a harmless word ("now" or "truly"). Whichever of the two stands before the adjective decides the label.
 
 To ask the model, we end the prompt with "Sentiment:" and compare two of its next-token logits, " positive" and " negative". The difference is the **margin**: above zero means the model says positive. Nothing is trained yet.
 '''
@@ -276,7 +276,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-Mostly by the adjective, but not only. In every pair the negation moves the margin the right way: "not superb" gets a lower margin than "now superb", and "not lousy" a higher one than "now lousy". It just doesn't move it far enough. The first "not superb" still ends up above zero, so the model calls it positive.
+Mostly by the adjective, but not only. In every pair printed here, the negation moves the margin the right way: "not superb" gets a lower margin than "now superb", and "not lousy" a higher one than "now lousy". It just doesn't move it far enough. The first "not superb" still ends up above zero, so the model calls it positive.
 
 </details>
 
@@ -324,7 +324,7 @@ frozen = {split: score(base_model, split) for split in ("train", "new", "new wor
 print({split: len(rows) // 2 for split, rows in splits.items()}, "pairs")
 print("before any training:", {split: round(value, 3) for split, value in frozen.items()})
 twins, y = before.view(-1, 2), data["new"]["y"].view(-1, 2)
-print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).float().mean():.0%} of the new pairs")
+print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 0]).sum()} of the {len(twins)} new pairs")
 
 
 # ! CELL TYPE: markdown
@@ -339,7 +339,7 @@ r'''
 </details>
 
 We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless.
-In every new pair it gives the positive twin the larger margin, and still it gets both twins right in only 57% of them, because the difference is often too small to beat the adjective. What we want to know is how little we have to add to make it reliable.
+In 383 of the 384 new pairs it gives the positive twin the larger margin, and still it gets both twins right in only 57% of them, because the difference is often too small to beat the adjective. What we want to know is how little we have to add to make it reliable.
 '''
 
 
@@ -692,7 +692,67 @@ r'''
 The rule gets *every* new pair, more than the adapter does in any seed. So a score near 1 on the new reviews doesn't show that a model has learned what negation means. With negators it has seen, the task is almost a lookup: which known adjective is this one like, and is there a known negator before it?
 We don't know whether the adapter works like that. We only know that this score can't tell.
 
-On the new words the rule gets none. "Hardly" isn't on its list, so it never flips, and both twins get the same answer. The adapter gets 0.63 to 0.71 there, and the untrained model 0.42. So the second row tells you more: something carries over that a list of two negators can't give. Keep an eye on it. From here on we'll print it whenever we can.
+On the new words the rule gets none, and it couldn't have been otherwise: "hardly" isn't on its list, so it never flips, and both twins get the same answer. The adapter gets 0.63 to 0.71 there, and the untrained model 0.42. So the second row tells you more: something carries over that a list of two negators can't give.
+Keep an eye on it. From here on we'll print it whenever we can.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question - and with a longer list?** Beating a rule that has to get zero isn't much. So make the rule as good as it can be. It still sees only the adjective and the *one* word right before it, but now it knows every adjective and every negator there is. These are the word pairs in "new words", and each is used equally often:
+
+| before the adjective of one twin | before the adjective of the other |
+| --- | --- |
+| hardly | certainly |
+| scarcely | definitely |
+| no longer | once more |
+| by no means | by all means |
+| in no way | in every way |
+
+What's the best share of these pairs that such a rule can get? Work it out before you run the next cell.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def two_words(row: dict) -> tuple[str, str]:
+    """All that the rule sees of a review: the word right before the adjective, and the adjective."""
+    start, end = row["adjective"]
+    return row["text"][:start].split()[-1], row["text"][start:end]
+
+
+for split in ("new", "new words"):
+    seen = [two_words(row) for row in splits[split]]
+    alike = sum(first == second for first, second in zip(seen[::2], seen[1::2]))
+    print(f"{split:10s} the two words are the same for both twins in {alike} of {len(seen) // 2} pairs, so the rule gets at most {1 - 2 * alike / len(seen):.2f}")
+print("one pair, new words:", [round(score(m, "new words"), 3) for m in one_pair.values()])
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CEILING</pre>
+
+</details>
+
+<details><summary>Answer</summary>
+
+**0.6.** Look at the last two rows of the table. The word right before the adjective is "means" for both twins, or "way" for both. So the rule sees the same two words twice, gives the same answer twice, and one of the twins must be wrong. In the other three rows it can get everything, and that's 60%. No list, however long, gets it any further.
+
+All three adapters are above that, with 0.63, 0.67 and 0.71. **So the model with one read-write pair uses more of the review than these two words.** That's a stronger result than beating a zero that had to be zero.
+
+It doesn't show that the model has learned what negation means. A rule that sees one more word to the left could get every pair again, because "no means" and "all means" do differ.
 
 </details>
 '''
@@ -752,10 +812,10 @@ Look at the first two, which have the same words. The frozen model gets both rig
 r'''
 ## Summary of 1️⃣
 
-- Twins with the same words and opposite labels rule out every shortcut that only asks which words are there. They don't rule out all shortcuts: a lookup of two words gets every new pair, and none with new negators.
+- Twins with the same words and opposite labels rule out every shortcut that only asks which words are there. They don't rule out all shortcuts: a lookup of two words gets every new pair. With new negators no rule that sees only those two words can pass 0.6, and the adapter does.
 - A read-write pair adds $b\,(a\cdot x)$ to a layer's output. LoRA of rank $r$ is $r$ pairs, starts as an exact no-op because $B = 0$, and can be merged into one ordinary matrix.
 - One pair in one matrix takes the model from 0.57 to between 0.88 and 0.99 of the new pairs. The same training with shuffled answers ends below the untrained model.
-- The frozen model already leaned the right way on every pair. The adapter mostly makes that lean stronger, and it does so less reliably for negators it has never seen.
+- The frozen model already leaned the right way on all but one of the new pairs. The adapter mostly makes that lean stronger, and it does so less reliably for negators it has never seen.
 '''
 
 
@@ -1159,8 +1219,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Build it on top of your `LoRALinear`. It has one more parameter, `magnitude`, with one length per row, and it starts as an exact copy of the frozen layer. Because every row is rescaled, the forward pass has to work with the recomposed matrix (and the base layer's bias, if there is one).
-Gradients must reach `lora_A`, `lora_B` and `magnitude`, also through the row lengths you divide by. (The paper suggests treating those as constants to save memory. We don't, so don't detach anything.)
+Build it on top of your `LoRALinear`. It has one more parameter, `magnitude`, a vector of shape `(out_features,)` with one length per row, and it starts as an exact copy of the frozen layer. Because every row is rescaled, `forward` has to work with the recomposed matrix (and the base layer's bias, if there is one).
+Get that matrix from `self.merged_weight()`: a later cell overrides that method, and `forward` has to follow. Gradients must reach `lora_A`, `lora_B` and `magnitude`, also through the row lengths you divide by. (The paper suggests treating those as constants to save memory. We don't, so don't detach anything.)
 '''
 
 
@@ -1304,10 +1364,11 @@ They do well at the smallest rate, and at ten times that they break down in two 
 
 With the smallest rate alone you'd have concluded that this skill needs new directions. With the largest alone, that it needs new lengths. Neither is true.
 
-The reason is AdamW. Plain gradient descent takes a larger step where the gradient is larger. AdamW divides every gradient by its own recent size, so each number moves by roughly the learning rate per step, whatever its gradient. In 300 steps of 0.003 that adds up to about 0.9 at most.
-For an entry of $A$, at about 0.04, that's a huge distance. For a length of 6.6 it's about 14%, and that's just how far the lengths got: from 0.85 to 1.15 times the old ones.
+The reason is AdamW. Plain gradient descent takes a larger step where the gradient is larger. AdamW divides every gradient by a running average of its own size, so each number moves by *roughly* the learning rate per step, almost whatever the size of its gradient. (Roughly:
+a single step can be smaller, and also somewhat larger.) If 300 steps of 0.003 all go the same way, they add up to about 0.9. For an entry of $A$, at about 0.04, that's a huge distance. For a length of 6.6 it's about 14%, and the lengths stayed in that range: nine in ten ended between 0.85 and 1.15 times the old ones.
 
-And why does the smallest rate make things *worse* than no training? Look at the last two columns. Someone who always answers "positive" or "negative" with 50% each has a loss of $\ln 2 = 0.69$. This run ends at 4.4, so it was still learning to answer with one of the two words at all. On the way there, more twins than before got the same answer.
+And why does the smallest rate make things *worse* than no training? What we can see is that more twins than before get the same answer, 64% to 69% of the pairs instead of 43%, and such a pair can't be right. The loss is also still at 4.4 at the end, while it's near 0 in the runs that work, so this training was far from done.
+Why it gets worse before it gets better, these runs don't say.
 
 Do the rows that turned around matter? No. In the control none can, and it does just as well, with 0.84 to 0.91. So setting the volume of 768 outputs is enough. Some of them go very quiet: one row in twenty keeps about 1% of its length, or less.
 
@@ -1326,7 +1387,7 @@ r'''
 
 - A row of a weight matrix has a length (how loud the output is) and a direction (what it listens to). LoRA changes both together; DoRA gives each its own parameters.
 - On this task either half can do it alone, each at its own learning rate. Of the three we tried, the lengths worked only at the largest, and the directions in every seed only at the smallest. DoRA and LoRA can't be told apart here.
-- AdamW moves every number by about the learning rate per step, whether the number is 0.04 or 6.6. A method that fails at one learning rate hasn't been shown to fail.
+- With AdamW a step is roughly as large as the learning rate, whether the number is 0.04 or 6.6. A method that fails at one learning rate hasn't been shown to fail.
 '''
 
 
@@ -1776,7 +1837,7 @@ r'''
 
 No. The trained pairs are related to the strongest pairs of the full change, with median cosines of 0.42 for reading and 0.65 for writing. That's far from the same direction. Two full fine-tunes agree with each other almost perfectly.
 
-It's tempting to call 0.65 "partly the same solution". The second line is a warning. Pairs trained on shuffled labels come almost as close, and they've learned nothing about negation. So most of the resemblance comes from training on these prompts at all, and little of it from the task.
+It's tempting to call 0.65 "partly the same solution". The second line is a warning. Pairs trained on shuffled labels come almost as close, and they've learned nothing useful. So you don't need the right labels to get a resemblance of this size. What causes it, this control can't say: shuffling keeps the prompts, but also the two answer words, the loss and the optimizer.
 
 Yet the trained pairs aren't a poor copy. They get 0.99 or more of the new pairs right, and the pairs cut from the full change get 0.83 to 0.89. So there's no single direction that *is* the skill. Different thin changes can teach it.
 
@@ -1888,9 +1949,10 @@ r'''
 <details><summary>Answer</summary>
 
 It fits. At the paper's threshold, LoRA at rank 16 has 27 to 30 intruders among its 720 strongest directions, and full fine-tuning has none, not even at the stricter threshold. A count of 0 doesn't mean that nothing new is there. It means that no direction *crossed the threshold*:
-each of the 720 still has an old one with a cosine of at least 0.95. One way to see why: full fine-tuning spreads small steps over every number, so the old strong directions stay in front. An adapter has only 16 pairs to work with, and some of them grow so strong that they join the top of the list.
+each of the 720 still has an old one with a cosine of at least 0.95. Why the difference? One guess: full fine-tuning spreads small steps over every number, so the old strong directions stay in front, while an adapter has only 16 pairs to work with, and some of them grow strong enough to join the top of the list.
+We haven't tested that. Our two runs also differ in their learning rate and in how large their changes are, so this compares two recipes, and not LoRA and full fine-tuning as such.
 
-But look at the control. With shuffled labels the count is higher in every seed, 38 to 101, and those models have learned nothing useful. So an intruder is a trace of *how* a matrix was trained. It isn't the skill, and counting intruders doesn't tell you whether there is one.
+But look at the control. With shuffled labels the count is higher in every seed, 38 to 101, and those models have learned nothing useful. So an intruder isn't the skill, and counting intruders doesn't tell you whether there is one.
 
 </details>
 '''
@@ -2184,10 +2246,12 @@ r'''
 
 <details><summary>Answer</summary>
 
-Not the one about the negator. Silence the adapter there, and the score barely moves: from 0.99 to 0.96, from 0.88 to 0.82, and by almost nothing in the third seed. Then turn it around, and let the adapter work *only* at the negator: now the model is hardly better than before training. So what the adapter does at the negator is neither needed nor enough.
+Not the simple one about the negator. Silence the adapter there, and the score barely moves: from 0.99 to 0.96, from 0.88 to 0.82, and by almost nothing in the third seed. Then turn it around, and let the adapter work *only* at the negator: now the model is hardly better than before training.
+So most of the gain doesn't depend on what the adapter does at the negator, and that part alone isn't enough. It may still contribute: two of the three seeds lose 3 to 6 points without it. (With new words, silencing it there changes the scores by 0, -5 and +2 points, so there's no clear loss either.)
 
 "Sentiment:" is the place that matters. Let the adapter work only there, and in two of the three seeds it still gets 0.84 and 0.83. In the other seed it gets nothing: the model then calls every review positive, twins included. Silence it only there, and the model is worse than with no adapter at all.
-The second column shows why: now it calls 74% to 92% of the reviews positive, and half of them are. What the adapter does at "Sentiment:" and what it does elsewhere are balanced against each other. Take one side away, and the other pushes both twins towards the same answer. So the *size* of what the adapter adds matters, and not only its direction.
+The second column shows how: now it calls 74% to 92% of the reviews positive, and half of them are. A picture that fits is a balance: what the adapter does at "Sentiment:" and what it does elsewhere push in different directions, and without one side the other takes both twins with it. We haven't tested that picture.
+If it's right, the *size* of what the adapter adds matters, and not only its direction.
 
 That's a strange place to matter. In the first block, the adapter sees only a token and its position, so at "Sentiment:" it can't know what the review says.
 
@@ -2261,7 +2325,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-The frozen model does. Both twins get the same vector, so the vector can't say which is which. Whatever separates them was there before training: remember that the frozen model gave the positive twin the larger margin in every single pair. Whatever makes the vector's effect depend on the review is frozen, too:
+The frozen model does. Both twins get the same vector, so the vector can't say which is which. Whatever separates them was there before training: remember that the frozen model gave the positive twin the larger margin in 383 of the 384 new pairs. Whatever makes the vector's effect depend on the review is frozen, too:
 first block 0's own attention, which decides how much of it gets passed on, and then the eleven blocks after it.
 
 Each method likes another learning rate. At 0.003 the vector gets 0.69 to 0.82 of the new pairs and the adapter 0.88 to 0.99. At 0.03 the vector gets 0.94 to 0.96, and the adapter breaks down. Take each at its better rate, and they do about as well. So on this task a trained push at the end of the prompt is enough: **the trained part doesn't have to read the review.**
@@ -2441,11 +2505,11 @@ r'''
 
 | What we claim | What it rests on | What it doesn't show |
 | --- | --- | --- |
-| One read-write pair in one matrix can teach this task. | Three seeds, on new sentences and adjectives. The same training with shuffled answers ends below the untrained model. | That it teaches negation. With the negators from training, a lookup of two words gets every pair as well. Nor that one pair is enough for other skills: this model already leaned the right way on every pair. |
+| One read-write pair in one matrix can teach this task. | Three seeds, on new sentences and adjectives. The same training with shuffled answers ends below the untrained model. | That it teaches negation. With the negators from training, a lookup of two words gets every pair as well. Nor that one pair is enough for other skills: this model already leaned the right way on all but one of the new pairs. |
 | A few directions recover what the model does with familiar words. | Two to four directions per matrix bring 90% of what the whole change gains, in all three seeds, and two random controls fail. The pretrained weights fail even with 512 of theirs. | That these directions are *needed* for that score. We kept them, and never took them away. |
 | Carrying over to new words is harder. | In the last check, four directions got 0.26 to 0.36, and all 768 of the same change got 0.50 to 0.54. | What the weaker pairs hold that the strongest four don't. |
 | There is more than one thin solution. | A trained pair does at least as well as the one cut from the full change, and it points elsewhere. | What the different solutions have in common. |
-| The adapter doesn't work by reading the negator. | The brightest token is another one, and silencing the adapter at the negator costs little. Working at the negator alone, it's hardly better than no training. | What its direction does read. **We can't name it.** |
+| Most of the adapter's gain doesn't depend on what it does at the negator. | Silenced there, it loses 0 to 6 points. Working only there, it's hardly better than no training. The brightest token is another one, too. | That the negator contributes nothing. Nor what the trained direction does read: **we can't name it.** |
 | The trained part doesn't have to read the review. | One trained vector, the same for every review, gets 0.94 to 0.96 of the new pairs in three seeds, and the adapters get 0.88 to 0.99. In the last check it gets 0.36 to 0.39, and they get 0.35 to 0.55. | That either is better: we searched very little, and picked the vector's place by looking at the adapter. Nor that the adapter works in the same way: with only "Sentiment:" left to it, one of three adapters failed. |
 
 Go back to the introduction's third picture, "only the change is thin". It came with a promise: *then you could look at those few and read off what they do.* For familiar words the first half held up, and for new ones it didn't quite. The second half didn't hold up at all.
@@ -2466,7 +2530,7 @@ After a constant vector and a lookup rule, you may wonder. Nothing here speaks a
 - It saves memory. AdamW keeps two extra numbers for every weight it trains, and here that was 1,536 or 165,888 weights instead of 125 million.
 - It saves storage. A pair in every matrix fits into less than a megabyte, and one frozen model can serve many such files. (It doesn't save model calls.)
 
-And why was a constant enough *here*? The frozen model already gave the positive twin the larger margin in every pair. All it needed was a push in the right place. A skill the model has no trace of may well need a change that reads its input. We haven't tested one, and the Bonus suggests how you could.
+And why was a constant enough *here*? The frozen model already gave the positive twin the larger margin in all but one of the new pairs. All it needed was a push in the right place. A skill the model has no trace of may well need a change that reads its input. We haven't tested one, and the Bonus suggests how you could.
 '''
 
 
@@ -2581,22 +2645,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. The same push, at the end &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. The same push, later &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In 5️⃣ you trained one vector that is added at "Sentiment:", the same for every review, in block 0. At a learning rate of 0.03 it got 0.94 to 0.96.
+**From the lesson.** In 5️⃣ you trained one vector that is added at "Sentiment:", the same for every review, in block 0. At a learning rate of 0.03 it got 144 to 150 more of the 384 new pairs right than the untrained model.
 
-**This question changes.** The place. The vector is now added in the last block, again to the output of `v_proj`, and trained there. That's as close to the answer as a `v_proj` can be.
+**This question changes.** The place. The vector is now added in block 8, again to the output of `v_proj`, and trained there. The model has 12 blocks, numbered from 0 to 11.
 
 ```diff
 - train_push(seed, lr=0.03)
-+ train_push(seed, lr=0.03, layer=11)
++ train_push(seed, lr=0.03, layer=8)
 ```
 
-**What share of the new pairs does it get right?**
+**How many *more* of the 384 new pairs than the untrained model does it get right?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.25 | 0.25 to 0.45 | 0.45 to 0.65 | 0.65 to 0.85 | 0.85 or more |
+| fewer than 20 | 20 to 59 | 60 to 99 | 100 to 139 | 140 or more |
 '''
 
 
@@ -2729,20 +2793,23 @@ So the control didn't learn the opposite of the task. It's hardly better than gu
 
 **Answer: b, 0.25 to 0.45.** It gets 0.36, 0.33 and 0.30, the same as with the ordinary loss.
 
-**Mental model.** This is AdamW from 3️⃣. It divides every gradient by its own recent size. Multiply all gradients by 100, and the recent size is 100 times as large, too. The factor cancels, and each length still moves by about 0.003 per step. That's why the *learning rate* had to grow before the lengths could learn.
+**Mental model.** This is AdamW from 3️⃣. It divides every gradient by its own recent size. Multiply all gradients by 100, and the recent size is 100 times as large, too. The factor cancels almost exactly. (Not quite:
+AdamW adds a tiny constant before it divides, so that it never divides by zero.) Each length still moves by roughly 0.003 per step, as before. That's why the *learning rate* had to grow before the lengths could learn.
 
-**If you chose e**, you took a hundred times the gradient for a hundred times the step. For plain gradient descent you'd be right. **If you chose a**, you expected steps that are too large and break the model, for the same reason. **If you chose c or d**, you expected the larger loss to help a little. It doesn't change the steps at all.
+**If you chose e**, you took a hundred times the gradient for a hundred times the step. For plain gradient descent you'd be right. **If you chose a**, you expected steps that are too large and break the model, for the same reason. **If you chose c or d**, you expected the larger loss to help a little. Here the steps stay practically the same.
 
 </details>
 
-<details><summary>Q3. The same push, at the end</summary>
+<details><summary>Q3. The same push, later</summary>
 
-**Answer: c, 0.45 to 0.65.** In the last block the vector gets 0.56 to 0.59, about what the model gets without any training. We tried two more places: in block 4 it gets 0.89 to 0.95, and in block 8 0.77 to 0.79.
+**Answer: c, 60 to 99.** In block 8 the vector gets 84, 79 and 86 more pairs than the untrained model. That's 53% to 60% of what the same kind of vector gains in block 0. We tried two more places: in block 4 it's 146, 142 and 122 more pairs, and in the last block 3 fewer, 5 more and 9 more.
 
-**Mental model.** Both twins get the same vector, so it can't tell them apart. In 5️⃣ it worked because the frozen model did something with it that depended on the review. The later it comes, the less of the model is left to do that. After block 8 there are three more blocks.
-After the last `v_proj` there's only the rest of that block (its attention weights, its output projection and its MLP) and the final layer norm.
+**Mental model.** Both twins get the same vector, so it can't tell them apart. In 5️⃣ it worked because the frozen model did something with it that depended on the review. The later the push comes, the less of the model is left to do that.
+In the last block there's only the rest of that block and the final layer norm, and almost nothing is gained. In block 8 enough is left for a bit more than half of the gain.
+That fits the explanation in 5️⃣. It doesn't show *which* of the later blocks does the work.
 
-**If you chose e or d**, you may have thought that a push close to the answer has the most influence on it. It does move the answers, but it moves both twins in much the same way. **If you chose a or b**, you expected it to do harm. That can happen, as you saw with the lengths in 3️⃣. This vector just changes very little.
+**If you chose e**, you took the push itself for the skill. Then the place wouldn't matter, or a place closer to the answer would even be better. **If you chose d**, you expected the same, only weaker. **If you chose b**, you may have counted blocks: four of twelve are left, so a third of the gain.
+But the blocks don't all count the same, because up to block 4 little was lost. **If you chose a**, you expected a push this late to be useless. That comes true in the last block, but not yet here.
 
 </details>
 
@@ -2760,12 +2827,12 @@ So part of the gain is still there when the strongest pairs are gone. This doesn
 
 <details><summary>Q5. Twice as strong</summary>
 
-**Answer: a, below 0.25.** At twice its strength the adapter gets 0.04, 0.18 and 0.21 of the pairs. That's far worse than the untrained model. At one and a half times it gets 0.03 to 0.59, and at half strength 0.42 to 0.74.
+**Answer: a, below 0.25.** At twice its strength the adapter gets 0.04, 0.18 and 0.21 of the pairs. That's far worse than the untrained model. At one and a half times it gets 0.03 to 0.59, and at half strength 0.42 to 0.74. At twice the strength, both twins get the same answer in 66% to 94% of the pairs.
 
-**Mental model.** What the adapter adds isn't a skill that you can have more of. It has to have the right size. Training tuned it until the twins landed on different sides of zero, and nothing in training asked what happens at twice the strength. In 5️⃣ you saw how fine that balance is:
-silence the adapter at "Sentiment:" alone, and most reviews come out positive. At twice the strength, both twins get the same answer in 66% to 94% of the pairs.
+**Mental model.** An adapter works at the strength it was trained with. Training moved it until the twins landed on different sides of zero, and nothing in training asked what happens at twice the strength. In 5️⃣ you saw how sensitive the result is: silence the adapter at "Sentiment:" alone, and most reviews come out positive.
+What goes wrong when it's too strong? Two things could make twins agree: both margins move the same way, or the margins come closer together. This count can't tell them apart. Printing the margins of both twins could, if you want to find out.
 
-**If you chose e**, you took a stronger push for a clearer answer. That would be right if the adapter only moved the twins apart, but it also moves them both the same way. **If you chose d**, you expected too much of a good thing to cost a little.
+**If you chose e**, you took a stronger push for a clearer answer. That would be right if doubling the adapter doubled the distance between the twins and changed nothing else. **If you chose d**, you expected too much of a good thing to cost a little.
 **If you chose c**, you expected the adapter to stop working and leave the model as it was. An adapter that's too strong still acts on every review.
 
 </details>
@@ -2824,9 +2891,11 @@ q = {"single reviews, untrained": [reviews_right(before, new_y)]}
 q["single reviews, shuffled labels"] = [reviews_right(utils.margins(control[seed], data["new"]), new_y) for seed in SEEDS]
 only_lengths = dict(r=1, layers=(0,), freeze=("lora_A", "lora_B"))
 q["lengths, loss x 100"] = [score(finetune(**only_lengths, adapter=LoudDoRA, lr=RATES[0], seed=seed)) for seed in SEEDS]
+extra_pairs = lambda scores: [round((x - frozen["new"]) * len(new_y) / 2) for x in scores]
 q["push, block 0"] = [score(model) for model in constant[RATES[1]]]
 for layer in (4, 8, 11):
     q[f"push, block {layer}"] = [score(train_push(seed, RATES[1], layer)) for seed in SEEDS]
+print("pairs more than the untrained model:", {f"block {layer}": extra_pairs(q[f"push, block {layer}"]) for layer in (0, 4, 8, 11)})
 strengths = (0.5, 1, 1.5, 2)
 for factor in strengths:
     models = [turn_up(one_pair[seed], factor) for seed in SEEDS]
@@ -2843,8 +2912,8 @@ for name, values in q.items():
     print(f"{name:32s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
 
 wide = [0.25, 0.45, 0.65, 0.85]
-EDGES = dict.fromkeys(("Q1", "Q2", "Q3", "Q4", "Q5"), wide)
-measured = {"Q1": q["single reviews, shuffled labels"], "Q2": q["lengths, loss x 100"], "Q3": q["push, block 11"], "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
+EDGES = dict.fromkeys(("Q1", "Q2", "Q4", "Q5"), wide) | {"Q3": [20, 60, 100, 140]}
+measured = {"Q1": q["single reviews, shuffled labels"], "Q2": q["lengths, loss x 100"], "Q3": extra_pairs(q["push, block 8"]), "Q4": q["without the strongest 8"], "Q5": q["strength x 2"]}
 for name, values in measured.items():
     letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
@@ -2852,11 +2921,13 @@ print("The key matches the runs:", {name: question.key_text for name, question i
 new_pairs = "share of new pairs right"
 counted = {"control,\npairs": first_scores["the same, shuffled labels"], "control,\nreviews": q["single reviews, shuffled labels"]}
 counted["untrained,\nreviews"] = q["single reviews, untrained"]
+later = {f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}
+later_edges = [frozen["new"] + 2 * more / len(new_y) for more in EDGES["Q3"]]  # the same edges, as shares
 lengths = {"loss x 1": sweep["lengths only"][RATES[0]], "loss x 100": q["lengths, loss x 100"], "learning\nrate x 100": sweep["lengths only"][RATES[2]]}
 utils.plot_quiz_runs([
     SimpleNamespace(title="Q1. One review at a time", ylabel="share right", values=counted, edges=wide),
     SimpleNamespace(title="Q2. Lengths only", ylabel=new_pairs, values=lengths, edges=wide),
-    SimpleNamespace(title="Q3. The same push, later", ylabel=new_pairs, values={f"block {layer}": q[f"push, block {layer}"] for layer in (0, 4, 8, 11)}, edges=wide),
+    SimpleNamespace(title="Q3. The same push, later", ylabel=new_pairs, values=later, edges=later_edges),
     SimpleNamespace(title="Q4. Strongest pairs removed", ylabel=new_pairs, values={f"{k} removed": q[f"without the strongest {k}"] for k in without}, edges=EDGES["Q4"]),
     SimpleNamespace(title="Q5. The adapter's strength", ylabel=new_pairs, values={f"x {factor:g}": q[f"strength x {factor:g}"] for factor in strengths}, edges=EDGES["Q5"]),
 ])
@@ -2880,15 +2951,15 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-Each panel belongs to one question, and each dot is one training seed. The dotted lines are the edges between the five answers, so you can see how far each result is from being a different letter.
+Each panel belongs to one question, and each dot is one training seed. The dotted lines are the edges between the five answers, so you can see how far each result is from being a different letter. In Q3 they're the untrained model's share plus 20, 60, 100 and 140 pairs.
 
 </details>
 
 ## What this quiz tested
 
 - **Q1: what a score counts.** A strict score can fall far below a coin's without the model having learned the opposite. Work out what a constant answer gets before you read a number.
-- **Q2: what a step is.** With AdamW the learning rate sets the size of the steps, and the size of the loss doesn't.
-- **Q3: who does the work.** A push that knows nothing about the review needs the rest of the model to do something with it. In the last block hardly anything is left.
+- **Q2: what a step is.** With AdamW it's roughly the learning rate that sets the size of a step, and hardly the size of the loss.
+- **Q3: who does the work.** A push that knows nothing about the review needs the rest of the model to do something with it. The later it comes, the less of it is turned into right answers.
 - **Q4: enough or necessary?** Keeping a part and removing it are two different experiments, and they can disagree. And "necessary" only means something once you say for which score.
 - **Q5: the dose.** An adapter is trained for one strength. More of a good thing was much worse than nothing.
 '''

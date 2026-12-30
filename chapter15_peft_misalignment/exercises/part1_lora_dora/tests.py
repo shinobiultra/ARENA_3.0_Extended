@@ -93,6 +93,19 @@ def _linear(seed: int = 0, inf: int = 5, out: int = 3, bias: bool = False) -> nn
     return nn.Linear(inf, out, bias=bias)
 
 
+def _check_input_gradient(layer: nn.Module, x: t.Tensor, weight: t.Tensor, when: str):
+    """The gradient that a layer passes back to its input, against the same layer written as one plain matrix."""
+    ours, dense = (x.detach().clone().requires_grad_(True) for _ in range(2))
+    out = layer(ours)
+    assert out.requires_grad, f"{when}, no gradient gets back to the layer's input. Freeze the base layer's parameters, and detach nothing in `forward`."
+    out.square().sum().backward()
+    (dense @ weight.detach().T).square().sum().backward()
+    assert ours.grad is not None and t.allclose(ours.grad, dense.grad, atol=1e-4, rtol=1e-4), (
+        f"{when}, the gradient that gets back to the layer's input is wrong. Everything before this layer learns through it. "
+        "Freeze the base layer's parameters, and don't detach its output or its input."
+    )
+
+
 def test_lora_linear(LoRALinear: type):
     base = _linear()
     x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
@@ -105,6 +118,8 @@ def test_lora_linear(LoRALinear: type):
     assert layer.lora_A.shape == (2, 5) and layer.lora_B.shape == (3, 2), "A is (rank, in) and B is (out, rank)."
     assert layer.lora_A.abs().sum() > 0, "A starts Gaussian, not zero (with B zero, a zero A could never learn)."
     assert layer.lora_B.abs().sum() == 0, "B starts at zero."
+    _check_input_gradient(layer, x, base.weight, "At the start")
+    layer.zero_grad()
     # Gradients at initialisation: B gets a gradient, A gets none (it is multiplied by B = 0).
     layer(x).square().sum().backward()
     assert layer.lora_B.grad is not None and layer.lora_B.grad.abs().sum() > 0, "B must receive a gradient at initialisation."
@@ -118,6 +133,7 @@ def test_lora_linear(LoRALinear: type):
     t.testing.assert_close(layer(x), expected, atol=1e-5, rtol=1e-5)
     layer(x).square().sum().backward()
     assert layer.lora_A.grad is not None and layer.lora_A.grad.abs().sum() > 0, "Once B has moved, A must learn too: don't detach it."
+    _check_input_gradient(layer, x, base.weight + (8.0 / 2) * layer.lora_B @ layer.lora_A, "Once B isn't zero")
     merged = layer.merged_weight()
     t.testing.assert_close(x @ merged.T, layer(x), atol=1e-5, rtol=1e-5)
     assert merged.shape == base.weight.shape and not t.allclose(merged, base.weight), "merged_weight returns W + (alpha / r) B A."
@@ -207,6 +223,9 @@ def test_train_adapter(train_adapter: Callable, LoRALinear: type):
 
 # --- Part 2 ----------------------------------------------------------------------------------------------------
 
+ALL_MATRICES = [f"transformer.h.{block}.{name}" for block in (0, 1) for name in (
+    "attn.attention.q_proj", "attn.attention.k_proj", "attn.attention.v_proj", "attn.attention.out_proj", "mlp.c_fc", "mlp.c_proj")]
+
 
 def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, LoRALinear: type):
     model = tiny_gpt_neo()
@@ -231,6 +250,15 @@ def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, L
     mlp = apply_lora(tiny_gpt_neo(), ("c_fc", "c_proj"), 1, 2.0, layers=(0,))
     found = [name for name, m in mlp.named_modules() if isinstance(m, LoRALinear)]
     assert found == ["transformer.h.0.mlp.c_fc", "transformer.h.0.mlp.c_proj"], f"The MLP's matrices can be targets too; found {found}."
+    every = tiny_gpt_neo()
+    frozen = {name: every.get_submodule(name) for name in ALL_MATRICES}
+    apply_lora(every, tuple({name.split(".")[-1] for name in ALL_MATRICES}), 3, 7.0)  # a rank and an alpha that differ from each other and from the ones above
+    for name, base in frozen.items():
+        layer = every.get_submodule(name)
+        assert isinstance(layer, LoRALinear), f"{name} was one of the targets, and it has no adapter."
+        assert layer.base is base, f"{name}: wrap the model's own layer."
+        assert layer.lora_A.shape == (3, base.in_features) and layer.lora_B.shape == (base.out_features, 3), f"{name}: asked for rank 3, and lora_A has the shape {tuple(layer.lora_A.shape)}. Pass `r` on."
+        assert layer.alpha == 7.0, f"{name}: asked for alpha 7, got {layer.alpha}. Pass `alpha` on."
 
     none = apply_lora(tiny_gpt_neo(), ("v_proj",), 1, 2.0, layers=())
     assert not any(isinstance(m, LoRALinear) for m in none.modules()), "`layers=()` names no block, so nothing is adapted. Only None means all blocks."
@@ -246,7 +274,7 @@ def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, L
 def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
     model = tiny_gpt_neo()
     data = tiny_data()
-    apply_lora(model, ("q_proj", "v_proj", "c_fc"), 2, 4.0)
+    apply_lora(model, tuple({name.split(".")[-1] for name in ALL_MATRICES}), 3, 7.0)
     g = t.Generator().manual_seed(5)
     with t.no_grad():
         for m in model.modules():
@@ -260,8 +288,9 @@ def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
     assert out is model, "Return the model."
     for name, (weight, before) in frozen.items():
         assert t.equal(weight, before), f"{name}: put the merged weight into a new tensor. Other models may share the frozen one."
+    left = [name for name, m in model.named_modules() if isinstance(m, LoRALinear)]
+    assert not left, f"After merging, no adapter layers remain. These are still there: {left}."
     assert not any(p.requires_grad for p in model.parameters()), "Merged layers are frozen, like the rest of the model."
-    assert not any(isinstance(m, LoRALinear) for m in model.modules()), "After merging, no adapter layers remain."
     assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
     assert isinstance(model.transformer.h[1].mlp.c_fc, nn.Linear) and model.transformer.h[1].mlp.c_fc.bias is not None, "c_fc has a bias, and merging must keep it."
     t.testing.assert_close(logits_of(model, data), unmerged, atol=1e-5, rtol=0)
@@ -295,6 +324,8 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     base = _linear()
     x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
     layer = DoRALinear(base, 2, 8.0)
+    shape = getattr(getattr(layer, "magnitude", None), "shape", None)
+    assert shape == (3,), f"Keep one length per row in `self.magnitude`, as a vector of shape (out,). Here that's (3,), and yours is {shape if shape is None else tuple(shape)}."
     t.testing.assert_close(layer(x), base(x), atol=1e-6, rtol=1e-6, msg="At the start DoRA does what the base layer does. That takes lengths that start as the row lengths of the base weight, and B = 0.")
     assert t.allclose(layer.magnitude, base.weight.norm(dim=-1)), "The magnitude starts as the base weight's row norms, one per output unit."
     assert {n for n, p in layer.named_parameters() if p.requires_grad} == {"lora_A", "lora_B", "magnitude"}, "A, B and the magnitude train; the base does not."
@@ -304,6 +335,13 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     merged = layer.merged_weight()
     assert t.allclose(merged.norm(dim=-1), layer.magnitude.abs(), atol=1e-5), "The merged weight's row norms are the magnitudes, up to their sign."
     t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5, msg="The forward pass has to compute with merged_weight(). The one inherited from LoRALinear knows nothing about the lengths.")
+
+    class Doubled(DoRALinear):
+        def merged_weight(self):
+            return 2 * super().merged_weight()
+
+    t.testing.assert_close(Doubled(base, 2, 8.0)(x), 2 * base(x), atol=1e-5, rtol=1e-5,
+                           msg="`forward` has to call self.merged_weight() instead of building the matrix again. A later cell overrides that one method, and `forward` must follow.")
 
     def reference(lora_a, lora_b, magnitude):  # m * (W + (alpha / r) B A), each row rescaled to unit length first
         v = base.weight.detach() + (8.0 / 2) * (lora_b @ lora_a)
@@ -322,6 +360,7 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
             f"The gradient reaching {name} is wrong: the forward pass must compute with the recomposed weight, "
             "with nothing in it detached (neither W + delta nor its row norms)."
         )
+    _check_input_gradient(layer, x, reference(layer.lora_A, layer.lora_B, layer.magnitude), "After some training")
     with_bias = _linear(bias=True)
     t.testing.assert_close(DoRALinear(with_bias, 2, 8.0)(x), with_bias(x), atol=1e-6, rtol=1e-6, msg="A base layer with a bias keeps its bias.")
     plain = LoRALinear(base, 2, 8.0)
@@ -539,37 +578,41 @@ def test_read_strength(read_strength: Callable, LoRALinear: type):
 def test_mute(mute: Callable, LoRALinear: type):
     from chapter15_peft_misalignment.exercises.part1_lora_dora import utils
 
-    model, layer = _adapted(LoRALinear)
     data = padded_data()
     where, early, final = (t.zeros_like(data["real"]) for _ in range(3))
     where[:, -2] = True
     where[0, -3] = True
     early[:, 3] = True  # the first place that is a real token in every review
     final[:, -1] = True
-    added = (layer.merged_weight() - layer.base.weight).detach()  # what the adapter adds, as a matrix
 
     class Silenced(nn.Module):
-        def __init__(self, silent):
+        def __init__(self, layer, silent):
             super().__init__()
-            self.silent = silent
+            self.base, self.silent = layer.base, silent
+            self.added = (layer.merged_weight() - layer.base.weight).detach()  # what the adapter adds, as a matrix
 
         def forward(self, x):
-            return layer.base(x) + (x @ added.T) * ~self.silent[..., None]
+            return self.base(x) + (x @ self.added.T) * ~self.silent[..., None]
 
-    normal = utils.margins(model, data)
-    out = mute(model, data, where)
-    assert out is not None and out.shape == normal.shape, "Return one margin per review."
-    after = utils.margins(model, data)
-    t.testing.assert_close(after, normal, atol=1e-6, rtol=0, msg="After `mute` the model must behave as before: remove your hook.")
-    assert _hooks(model) == 0, "Remove your hook when you're done."
-    for place, silent in (("some tokens near the end", where), ("an early token", early), ("the last token", final)):
-        model.transformer.h[1].attn.attention.v_proj = Silenced(silent)
-        expected = utils.margins(model, data)
-        model.transformer.h[1].attn.attention.v_proj = layer
-        assert not t.allclose(expected, normal, atol=1e-4), "the test's own example must make a difference"
-        t.testing.assert_close(mute(model, data, silent), expected, atol=1e-5, rtol=1e-4, msg=f"Silent at {place}: take away only what the adapter adds, "
-                               "at every token where `where` is True and nowhere else. The frozen layer's own output stays.")
-    t.testing.assert_close(mute(model, data, t.zeros_like(where)), normal, atol=1e-5, rtol=1e-4, msg="Muting nowhere changes nothing.")
+    for block, name in ((1, "v_proj"), (0, "k_proj")):
+        model, layer = _adapted(LoRALinear, block, name)
+        attention = model.transformer.h[block].attn.attention
+        normal = utils.margins(model, data)
+        try:
+            out = mute(model, data, where)
+        except AttributeError as error:
+            raise AssertionError(f"Look for the adapter wherever it is: this one is on block {block}'s {name}. ({error})") from error
+        assert out is not None and out.shape == normal.shape, "Return one margin per review."
+        t.testing.assert_close(utils.margins(model, data), normal, atol=1e-6, rtol=0, msg="After `mute` the model must behave as before: remove your hook.")
+        assert _hooks(model) == 0, "Remove your hook when you're done."
+        for place, silent in (("some tokens near the end", where), ("an early token", early), ("the last token", final)):
+            setattr(attention, name, Silenced(layer, silent))
+            expected = utils.margins(model, data)
+            setattr(attention, name, layer)
+            assert not t.allclose(expected, normal, atol=1e-4), "the test's own example must make a difference"
+            t.testing.assert_close(mute(model, data, silent), expected, atol=1e-5, rtol=1e-4, msg=f"The adapter is on block {block}'s {name}, and silent at {place}. Take away only what the adapter adds, "
+                                   "at every token where `where` is True and nowhere else. The frozen layer's own output stays.")
+        t.testing.assert_close(mute(model, data, t.zeros_like(where)), normal, atol=1e-5, rtol=1e-4, msg="Muting nowhere changes nothing.")
     many = padded_data(257)
     try:
         assert mute(model, many, many["real"]).shape == (257,)

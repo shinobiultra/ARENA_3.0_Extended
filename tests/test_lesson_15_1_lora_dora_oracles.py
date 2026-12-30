@@ -129,6 +129,19 @@ class OtherLoRA(t.nn.Module):
         return self.base.weight + other_lora_delta(self.lora_A, self.lora_B, self.alpha)
 
 
+class OtherDoRA(OtherLoRA):
+    def __init__(self, base, r, alpha):
+        super().__init__(base, r, alpha)
+        self.magnitude = t.nn.Parameter(t.linalg.vector_norm(base.weight.detach(), dim=1))
+
+    def merged_weight(self):
+        return other_dora(self.base.weight, other_lora_delta(self.lora_A, self.lora_B, self.alpha), self.magnitude)
+
+    def forward(self, x):
+        out = t.einsum("...i,oi->...o", x, self.merged_weight())
+        return out if self.base.bias is None else out + self.base.bias
+
+
 def other_apply_lora(model, targets, r, alpha, layers=None, adapter=OtherLoRA):
     for p in model.parameters():
         p.requires_grad = False
@@ -211,7 +224,7 @@ def other_truncation_curves(score_weights, w0, change, ks, seed=0):
 
 
 OTHER = {
-    "lora_delta": other_lora_delta, "LoRALinear": OtherLoRA, "apply_lora": other_apply_lora, "split_update": other_split_update,
+    "lora_delta": other_lora_delta, "LoRALinear": OtherLoRA, "DoRALinear": OtherDoRA, "apply_lora": other_apply_lora, "split_update": other_split_update,
     "effective_rank": other_effective_rank, "add_pieces": other_add_pieces, "dora_recompose_weight": other_dora,
     "intruder_dimensions": other_intruders, "read_strength": other_read_strength, "mute": other_mute, "truncation_curves": other_truncation_curves,
 }
@@ -234,6 +247,22 @@ def test_other_right_answers_pass(sol, tests_mod, function):
         test(**arguments)
         checked += 1
     assert checked
+
+
+def test_a_column_of_lengths_gets_a_clear_message(sol, tests_mod):
+    """Mathematically fine, but later cells need a vector: the message has to name the shape."""
+
+    class Column(OtherDoRA):
+        def __init__(self, base, r, alpha):
+            super().__init__(base, r, alpha)
+            self.magnitude = t.nn.Parameter(base.weight.detach().norm(dim=1, keepdim=True))
+
+        def merged_weight(self):
+            v = self.base.weight + other_lora_delta(self.lora_A, self.lora_B, self.alpha)
+            return self.magnitude * v / v.norm(dim=1, keepdim=True)
+
+    with pytest.raises(AssertionError, match=r"vector of shape \(out,\).*yours is \(3, 1\)"):
+        tests_mod.test_dora_linear(Column, sol.LoRALinear)
 
 
 # --- Wrong answers: each must fail the test of the function it breaks -------------------------------------------------
@@ -295,6 +324,16 @@ WRONG = [
     ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "module.base(args[0])"),
     ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.where(where[..., None], output, module.base(args[0]))"),
     ("mute", "test_mute", "        handle.remove()\n", "        pass\n"),
+    # second review of 30 December
+    ("LoRALinear", "test_lora_linear", "return self.base(x) + (self.alpha", "return self.base(x).detach() + (self.alpha"),
+    ("LoRALinear", "test_lora_linear", "(x @ self.lora_A.T)", "(x.detach() @ self.lora_A.T)"),
+    ("DoRALinear", "test_dora_linear", "F.linear(x, self.merged_weight()", "F.linear(x.detach(), self.merged_weight()"),
+    ("DoRALinear", "test_dora_linear", "F.linear(x, self.merged_weight()", "F.linear(x, dora_recompose_weight(self.base.weight, lora_delta(self.lora_A, self.lora_B, self.alpha), self.magnitude)"),
+    ("apply_lora", "test_apply_lora_and_count", "adapter(child, r, alpha)", "adapter(child, 2, alpha)"),
+    ("apply_lora", "test_apply_lora_and_count", "adapter(child, r, alpha)", "adapter(child, r, 2.0 * r)"),
+    ("apply_lora", "test_apply_lora_and_count", "if name in targets and", "if name in targets and name not in ('k_proj', 'out_proj') and"),
+    ("merge_all", "test_merge_all", "if isinstance(child, LoRALinear):", "if isinstance(child, LoRALinear) and 'k_proj' not in str(name) and 'out_proj' not in str(name):"),
+    ("mute", "test_mute", "next(m for m in model.modules() if isinstance(m, LoRALinear))", "model.transformer.h[1].attn.attention.v_proj"),
     # shortcuts that look right
     ("LoRALinear", "test_lora_linear", "self.base, self.r, self.alpha = base, r, alpha", "self.base, self.r, self.scale, self.alpha = base, r, alpha / r, None"),
     ("train_adapter", "test_train_adapter", "[p for p in model.parameters() if p.requires_grad]", "[p for n, p in model.named_parameters() if 'lora' in n or 'magnitude' in n]"),
