@@ -5,6 +5,7 @@ and draws pictures. The attacks, the controls, the votes and the certificate all
 """
 
 import copy
+import http.client
 import json
 import textwrap
 import time
@@ -20,7 +21,7 @@ import torch as t
 import torch.nn.functional as F
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 from PIL import Image
 
 SECTION_DIR = Path(__file__).parent
@@ -36,18 +37,18 @@ SHOWN_IDS = {113051, 104619, 29393, 64495, 249025, 183500}  # the photos in the 
 
 def _fetch(name: str) -> Path:
     """The file of one COCO photo, downloaded once."""
-    folder = DATA_DIR / "coco_val2017"
-    path = folder / name
-    for attempt in range(5):
-        if path.exists():
-            return path
-        folder.mkdir(parents=True, exist_ok=True)
-        (DATA_DIR / ".gitignore").write_text("*\n")
+    path = DATA_DIR / "coco_val2017" / name
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    (DATA_DIR / ".gitignore").write_text("*\n")
+    partial = path.with_suffix(".part")
+    for attempt in range(4):
         try:
-            partial = path.with_suffix(".part")
-            urllib.request.urlretrieve(COCO_IMAGE_URL.format(name), partial)
+            partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(name), timeout=20).read())
             partial.rename(path)
-        except OSError:
+            return path
+        except (OSError, http.client.HTTPException):
             time.sleep(2**attempt)
     raise RuntimeError(f"Could not download {name}")
 
@@ -364,7 +365,8 @@ def plot_walk(way: t.Tensor, margins: t.Tensor, plain_loss: t.Tensor, protected_
         ax.plot(way, values, color=colour, lw=2)
         ax.plot(way[:1], values[:1], "o", color=INK, ms=8)
         ax.set(title=title, xlabel="way from the photo (0) to its attacked copy (1)", xlim=(-0.03, 1.02))
-        ax.annotate(f"start: {values[0]:.3g}", (0, values[0]), xytext=(10, 12), textcoords="offset points", fontsize=9, color=INK)
+        ax.annotate(f"start: {abs(float(values[0])):.3g}", (0, values[0]), xytext=(10, 10), textcoords="offset points", fontsize=9, color=INK)
+        ax.margins(y=0.13)
         _tidy(ax)
     axes[0].axhline(0, color=INK, lw=0.8)
     axes[0].set_ylabel("points of CLIP's score")
@@ -375,26 +377,29 @@ def plot_walk(way: t.Tensor, margins: t.Tensor, plain_loss: t.Tensor, protected_
 
 
 def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor, scales: list[float], bands: list[tuple[float, float]]):
-    """Photos (rows, sorted by margin) x scales (columns), once per attack; the predicted band is drawn in black."""
+    """Photos (rows, sorted by margin) x scales (columns), once per attack; the predicted band is drawn on the first grid."""
     order = margins.argsort()
     ranked = margins[order]
     n, k = len(order), len(scales)
     colours = ListedColormap([ORANGE, PALE_BLUE, DEEP_BLUE])
     fig, axes = plt.subplots(1, len(survive), figsize=(5.6 * len(survive), 6.2), constrained_layout=True, sharey=True)
-    for ax, (name, grid) in zip(np.atleast_1d(axes), survive.items()):
+    predicted = {"fill": False, "hatch": "////", "edgecolor": "black", "lw": 1.8}
+    for column, (ax, (name, grid)) in enumerate(zip(np.atleast_1d(axes), survive.items())):
         state = grid[order].int()
-        if name == "many_steps":
+        if column == 0:
             state = state + (grid & silent)[order].int()
         ax.imshow(state.numpy(), aspect="auto", cmap=colours, vmin=0, vmax=2, interpolation="nearest", extent=(0, k, n, 0))
         for j in range(1, k):
             ax.axvline(j, color="white", lw=2)
-        for j, (low, high) in enumerate(bands):
+        for j, (low, high) in enumerate(bands if column == 0 else []):
             top, bottom = (ranked < low).sum().item(), (ranked <= high).sum().item()
             if top == n:
                 continue  # every photo lies below the band
-            ax.fill_between([j, j + 1], top, max(bottom, top + 0.8), color="black", alpha=0.85, lw=0)
+            ax.add_patch(Rectangle((j + 0.03, top), 0.94, max(bottom - top, 0.5), **predicted))
         ax.set_xticks(np.arange(k) + 0.5, [f"x{s:g}" for s in scales])
-        ax.set(xlabel="scale put in front of the softmax", title=f"{name}: {grid[:, 0].sum()} to {grid[:, -1].sum()} of {n} photos survive")
+        counts = grid.sum(0).tolist()
+        span = f"{counts[0]} of {n} survive, at every scale" if len(set(counts)) == 1 else f"{min(counts)} to {max(counts)} of {n} survive"
+        ax.set(xlabel="scale in front of the softmax", title=f"{name}: {span}")
         ax.tick_params(length=0)
         ax.spines[:].set_visible(False)
     rows = np.linspace(0, n - 1, 7).round().astype(int)
@@ -405,7 +410,7 @@ def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor
         Patch(color=ORANGE, label="fooled"),
         Patch(color=PALE_BLUE, label="survives"),
         Patch(color=DEEP_BLUE, label="survives, and its gradient is exactly 0"),
-        Patch(color="black", label="your predicted edge"),
+        Patch(label="the edge you predicted", **predicted),
     ]
     fig.legend(handles=handles, loc="outside lower center", ncols=4, frameon=False, fontsize=9.5)
     fig.suptitle("Which photos survive an attack at 1/255?", fontsize=12)
@@ -430,9 +435,9 @@ def plot_radii(radii_of_right: t.Tensor, n: int, lengths: dict[str, float]):
     fig, ax = plt.subplots(figsize=(8.0, 4.0), constrained_layout=True)
     ax.fill_between(x, y, color=PALE_BLUE, alpha=0.6, lw=0)
     ax.plot(x, y, color=BLUE, lw=2)
-    for (name, length), height in zip(lengths.items(), (92, 80, 92)):
+    for (name, length), side in zip(lengths.items(), ("left", "right", "left")):
         ax.axvline(length, color=ORANGE, lw=1.5, ls="--")
-        ax.annotate(name, (length, height), xytext=(5, 0), textcoords="offset points", fontsize=9, color=INK, va="center")
+        ax.annotate(name, (length, 92), xytext=(5 if side == "left" else -5, 0), textcoords="offset points", fontsize=9, color=INK, va="center", ha=side)
     ax.set(xlabel="length of the change (Euclidean)", ylabel=f"right answer, guaranteed (% of {n} photos)", ylim=(0, 100), xlim=(0, x[-1] * 1.12))
     ax.set_title("How far the promise reaches, and how long some changes are")
     _tidy(ax)
@@ -452,7 +457,7 @@ def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_
     ax.set_xticks(sizes, [f"{s:g}" for s in sizes])
     ax.minorticks_off()
     ax.text(left * 1.06, 6, "proven for the vote,\nwhatever the attack", fontsize=9, color=INK)
-    ax.text(proven_up_to * 1.06, 6, "no proof here,\nonly the attacks we ran", fontsize=9, color=INK)
+    ax.text(1.12 if 1 in sizes else proven_up_to * 1.06, 8, "no proof here,\nonly the attacks we ran", fontsize=9, color=INK)
     ax.set(xlim=(left, right), ylim=(-3, 104), xlabel="largest change per pixel value, in steps of 1/255", ylabel=f"answer unchanged (% of {n} photos)")
     ax.set_title("Attacking plain CLIP and the vote on the same photos")
     ax.legend(frameon=False, fontsize=9, loc="center left", bbox_to_anchor=(1.0, 0.5))
