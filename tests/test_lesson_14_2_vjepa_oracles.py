@@ -19,11 +19,7 @@ PART = "chapter14_jepa_world_models.exercises.part2_vjepa"
 
 @pytest.fixture(scope="module")
 def sol():
-    module = importlib.import_module(PART + ".solutions")
-    # `two_speed_path` builds on the lesson's `rolling`, which only exists once the notebook has run.
-    end = module.matched_paths(0.015, 0.05, module.utils.WIDE_BAR[0])[0][7]
-    module.rolling = lambda speed, last_frame=7: end + speed * (t.arange(16) - last_frame)
-    return module
+    return importlib.import_module(PART + ".solutions")
 
 
 @pytest.fixture(scope="module")
@@ -87,6 +83,7 @@ CASES = [
     ("test_path_contrast", CONTRAST, ("path_contrast", ".mean(0)", ".mean()")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in slices[-1:]")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in (5, 6, 7)")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in (slices[0], slices[-1])")),
     # maps that are only half right, that move, or that swap the clips
     ("test_still_maps", ["still_maps"], ("still_maps", "still_fast[:, :, round(fast_col[s].item())] = 1", "pass")),
     ("test_still_maps", ["still_maps"], ("still_maps", "still_slow[:, :, round", "still_slow[:, s, round")),
@@ -115,6 +112,7 @@ CASES = [
     ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "x - x[LAST_FRAME] + rolling(speed)[LAST_FRAME]", "x + rolling(speed)[0]")),
     ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "for f in range(15)", "* (1 + (f - 1 in pauses)) for f in range(15)")),
     ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "0.0 if f", "speed / 2 if f")),
+    ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "if f in pauses", "if f in pauses and f < 7")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
     # a predictor that never looks at the context, skips its blocks or the last of them, or forgets where the visible tokens are
@@ -154,7 +152,7 @@ def test_solution_passes_and_wrong_variant_fails(sol, tests_mod, test_name, name
 
 
 def test_every_section_test_has_a_wrong_variant(tests_mod):
-    covered = {c[0] for c in CASES} | {"test_experiment"}  # its wrong variants are in test_the_experiment_is_checked
+    covered = {c[0] for c in CASES} | {"test_experiment", "test_pause_films"}  # their wrong variants are in tests of their own
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
 
@@ -600,6 +598,44 @@ def test_the_deciding_films_differ_only_in_where_the_pauses_fall(sol):
     assert np.allclose(slopes, slopes[0], atol=1e-4), "a straight line through the four slices gives the same speed for all three"
 
 
+@pytest.mark.parametrize(
+    "inside,between,good",
+    [
+        ([(2, 4)], [(1, 3), (3, 5)], True),
+        ([(4, 2)], [(1, 5)], True),
+        ([(2, 4)], [(1, 3)], False),  # one kind of pause is longer ago than the other
+        ([(0, 6)], [(1, 5)], False),  # the film also begins and ends in another way
+        ([(1, 3)], [(2, 4)], False),  # the two kinds swapped
+        ([(2, 2)], [(3, 3)], False),
+        ([(2, 8)], [(3, 7)], False),  # the model never sees these steps
+        ([], [], False),
+    ],
+)
+def test_the_choice_of_pauses_is_checked(tests_mod, inside, between, good):
+    assert fails(tests_mod.test_pause_films, inside, between) != good
+
+
+def test_rolling_exists_without_running_the_notebook(sol):
+    """`two_speed_path` and `stumbling_path` need it when the solutions are imported (2026-12-30 review)."""
+    slow, fast = sol.matched_paths(sol.SLOW, sol.FAST, sol.utils.WIDE_BAR[0])
+    assert t.allclose(sol.rolling(sol.SLOW), slow, atol=1e-6) and t.allclose(sol.rolling(sol.FAST), fast, atol=1e-6)
+
+
+def test_the_blinking_ball_rolls_evenly(sol):
+    x = sol.rolling(0.03)
+    for scene in sol.utils.random_scenes(4, seed=3):
+        even, film = (draw(x, scene, 128) - scene.background for draw in (sol.utils.draw_clip, sol.utils.draw_blinking_ball))
+        assert t.allclose(film[::2], even[::2], atol=1e-6) and t.allclose(film[1::2], 0.4 * even[1::2], atol=1e-6)
+
+
+def test_the_short_last_step_of_the_quiz(sol):
+    """Q2 of the quiz: six steps of 0.03 and a last one of 0.015, for a ball to the right and one to the left."""
+    for speed in (0.03, -0.03):
+        path = sol.rolling(speed)
+        path[:7] -= (0.5 - 1) * speed  # as in the cell with the key runs; for 0.03 it's the +0.015 of the question
+        assert t.allclose(path.diff()[:7] / speed, t.tensor([1, 1, 1, 1, 1, 1, 0.5]), atol=1e-4)
+
+
 def test_the_neighbour_leaves_the_ball_alone(sol):
     x = sol.stumbling_path(0.045, ())
     for scene in sol.utils.random_scenes(16, seed=3):
@@ -654,6 +690,8 @@ def test_other_correct_solutions_pass(sol, tests_mod):
         x = sol.rolling(speed).clone()
         for f in reversed(range(7)):
             x[f] = x[f + 1] - speed * (f not in pauses)
+        for f in range(7, 15):
+            x[f + 1] = x[f] + speed * (f not in pauses)
         return x
 
     class VideoPredictor(t.nn.Module):
@@ -674,5 +712,7 @@ def test_other_correct_solutions_pass(sol, tests_mod):
     tests_mod.test_shuffled_contrast(shuffled_contrast)
     tests_mod.test_two_speed_path(two_speed_path, sol.rolling)
     tests_mod.test_stumbling_path(stumbling_path, sol.rolling)
+    tests_mod.test_two_speed_path(lambda *args: two_speed_path(*args).double(), sol.rolling)
+    tests_mod.test_stumbling_path(lambda *args: sol.stumbling_path(*args).double(), sol.rolling)
     tests_mod.test_video_predictor(VideoPredictor)
     tests_mod.test_fit_ball_detector(fit_ball_detector, ball_map)

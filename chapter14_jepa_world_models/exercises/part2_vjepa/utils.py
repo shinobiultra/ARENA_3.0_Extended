@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 import torch.nn.functional as F
+from matplotlib.patches import Ellipse
 from torch import Tensor, nn
 
 # The world: balls of radius 0.08 in the unit square, an occluder bar across the middle, three ball colours.
@@ -23,7 +24,6 @@ BALL_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3)]
 BACKGROUND, BAR_GRAY = 0.08, 0.45
 
 VJEPA2_ID, VJEPA2_REVISION = "facebook/vjepa2-vitl-fpc64-256", "b3c1679b7c34d3255ef3547f27c7b226aefab26f"
-VIDEOMAE_ID, VIDEOMAE_REVISION = "MCG-NJU/videomae-base", "dc740ceda42fce44faed2ea03c6d447db72f6af9"
 MNIST_ID, MNIST_REVISION = "ylecun/mnist", "77f3279092a1c1579b2250db8eafed0ad422088c"
 IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
@@ -110,6 +110,13 @@ def draw_hopping_neighbour(x: Tensor, scene: Scene, size: int, bar: None = None,
     return draw_clip(x, scene, size) + draw_clip(hops, neighbour, size) - scene.background
 
 
+def draw_blinking_ball(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+    """Like `draw_clip` without a bar, but in every second frame the ball is much closer to the gray of the background."""
+    clip = draw_clip(x, scene, size)
+    strength = 1 - 0.6 * (t.arange(len(x), device=x.device) % 2)
+    return scene.background + (clip - scene.background) * strength[:, None, None, None]
+
+
 def token_columns(x: Tensor, columns: int = 16) -> Tensor:
     """Over which column of tokens the ball is in every time slice of two frames, as a fraction (column 3 is centred on 3.0): [frames / 2]."""
     return columns * x.reshape(-1, 2).mean(1) - 0.5
@@ -170,21 +177,9 @@ def load_vjepa2(device: str | t.device):
     return VJEPA2Model.from_pretrained(VJEPA2_ID, revision=VJEPA2_REVISION, torch_dtype=t.float16).to(device).eval()
 
 
-def load_videomae(device: str | t.device):
-    """The released VideoMAE-base (self-supervised on Kinetics-400, 224 px, 16-frame clips), fp16, at a pinned revision."""
-    from transformers import VideoMAEModel
-
-    return VideoMAEModel.from_pretrained(VIDEOMAE_ID, revision=VIDEOMAE_REVISION, torch_dtype=t.float16).to(device).eval()
-
-
 def vjepa2_encoder(model) -> Callable[[Tensor], Tensor]:
     """A function from [B, frames, 3, 256, 256] normalised clips to [B, tokens, 1024] tokens."""
     return lambda clips: model(pixel_values_videos=clips).last_hidden_state
-
-
-def videomae_encoder(model) -> Callable[[Tensor], Tensor]:
-    """A function from [B, frames, 3, 224, 224] normalised clips to [B, tokens, 768] tokens."""
-    return lambda clips: model(pixel_values=clips).last_hidden_state
 
 
 def load_mnist_digits(n: int, seed: int = 0) -> Tensor:
@@ -250,47 +245,82 @@ def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_sli
     return image
 
 
-def plot_motion_grid(maps: dict[tuple[float, float], Tensor]) -> plt.Figure:
-    """One ball map [8 slices, 16 columns] per film, seen above the dashed line and predicted below it. The keys are (speed from slice to slice, speed inside every slice)."""
+def plot_motion_grid(maps: dict[tuple[float, float], Tensor], speeds: dict[tuple[float, float], tuple[float, float, float]]) -> plt.Figure:
+    """One ball map [8 slices, 16 columns] per film, seen above the dashed line and predicted below it. The keys are (speed from slice to slice, speed inside every slice).
+
+    Solid: a ball that rolls on at the first of these speeds. Dotted: one that stays. A green frame marks the films whose predicted ball moves at more than half of the first speed."""
     rows, columns = (sorted({key[k] for key in maps}) for k in (0, 1))
     fig, axes = plt.subplots(len(rows), len(columns), figsize=(9.6, 9), sharex=True, sharey=True, layout="constrained")
     name = lambda speed: "← to the left" if speed < 0 else "to the right →" if speed > 0 else "not at all"  # noqa: E731
+    middle, last_slice = 16 * (WIDE_BAR[0] + RADIUS - 0.015) - 0.5, np.arange(3, 8)  # the column of all our balls in frame 7
     for i, between in enumerate(rows):
         for j, inside in enumerate(columns):
-            image = draw_trace(axes[i, j], maps[between, inside], {})
-            axes[i, j].axhline(3.5, color="white", ls="--", lw=1)
-            axes[i, j].set(xlabel="column" if i == len(rows) - 1 else "", ylabel="")
+            ax = axes[i, j]
+            image = draw_trace(ax, maps[between, inside], {})
+            ax.axhline(3.5, color="white", ls="--", lw=1)
+            start = middle - 16 * between / 2  # the middle of slice 3 lies half a frame before frame 7
+            if between:
+                ax.plot(start + 32 * between * (last_slice - 3), last_slice, color="#4dd2ff", lw=2, label="rolls on")
+            ax.plot(np.full(5, start), last_slice, ":", color="white", lw=2, label="stays")
+            ax.set(xlabel="column" if i == len(rows) - 1 else "", ylabel="")
+            if between and speeds[between, inside][0] / between > 0.5:
+                for spine in ax.spines.values():
+                    spine.set(color="#1b9e77", linewidth=5)
             if i == 0:
-                axes[i, j].set_title(name(inside), fontsize=12)
+                ax.set_title(name(inside), fontsize=12)
         axes[i, 0].set_ylabel(f"{name(between)}\n\ntime slice", fontsize=12)
     axes[0, 0].text(15.3, 3.65, "predicted from here on", color="white", fontsize=8, ha="right", va="top")
+    axes[0, 2].legend(loc="lower right", fontsize=8, facecolor="#2b115e", labelcolor="white")
     fig.suptitle("How the ball moves inside every time slice", fontsize=13)
     fig.supylabel("How the ball moves from slice to slice", fontsize=13)
     fig.colorbar(image, ax=axes, label="ball score", shrink=0.5)
     return fig
 
 
-def plot_pauses(maps: dict[str, Tensor], kept: dict[str, tuple[float, float, float]]) -> plt.Figure:
-    """Top: one ball map [8 slices, 16 columns] per film, with a small arrow where the ball pauses. Below each: the speed the predicted ball keeps, in percent (mean, low, high).
+def plot_last_step(paths: dict[str, Tensor], maps: dict[str, Tensor], kept: dict[str, float]) -> plt.Figure:
+    """One panel per film. Above the dashed line: the ball in frames 0 to 7, drawn at its true place, with a blue rim wherever it doesn't move. Below: the predicted ball map [4 slices, 16 columns] and the speed it keeps, in percent."""
+    fig, axes = plt.subplots(1, len(paths), figsize=(13.2, 5.9), sharey=True, layout="constrained")
+    cmap, norm, blue = plt.get_cmap("magma"), plt.Normalize(-0.2, 1), "#39d0ff"
+    for ax, (name, path) in zip(axes, paths.items()):
+        columns, steps = 16 * path.numpy() - 0.5, path.diff()[:7]
+        still = [f for f in range(7) if abs(steps[f].item()) < 1e-5]
+        ax.set_facecolor(cmap(norm(0.0)))
+        image = ax.imshow(maps[name].numpy(), cmap=cmap, norm=norm, aspect="auto", extent=(-0.5, 15.5, 15.5, 7.5), interpolation="nearest")
+        for f in range(8):
+            rim = blue if f in still or f - 1 in still else "none"
+            ax.add_patch(Ellipse((columns[f], f), 32 * RADIUS, 0.78, facecolor=cmap(norm(0.95)), edgecolor=rim, lw=2.2, zorder=3))
+        for f in still:
+            ax.plot([columns[f] + 1.75] * 2, [f - 0.05, f + 1.05], color=blue, lw=2.2, solid_capstyle="butt")
+        if still:
+            ax.text(columns[still[-1]] + 2.2, still[-1] + 0.5, "it stays here\nfor one step" if len(still) == 1 else "it moves only from\npair to pair", color=blue, fontsize=9.5, va="center")
+        ax.axhline(7.5, color="white", ls="--", lw=1.2)
+        rolls_on = columns[7] + 16 * steps.max().item() / (2 if len(still) > 1 else 1) * np.arange(1, 9)
+        ax.plot(rolls_on, np.arange(8, 16), ":", color="white", lw=1.6)
+        ax.text(rolls_on[-1] + 0.4, 15.3, "if it\nrolled on", color="white", fontsize=8, va="bottom")
+        color = "#7dff8a" if kept[name] > 50 else "#ff9d8f"
+        ax.text(-0.1, 13.2, "keeps", color=color, fontsize=12, va="bottom")
+        ax.text(-0.1, 15.2, f"{kept[name]:.0f}%", color=color, fontsize=21, fontweight="bold", va="bottom")
+        ax.set_title(name, fontsize=12.5, fontweight="bold")
+        ax.set(xlim=(-0.5, 15.5), ylim=(15.5, -0.6), xticks=[0, 5, 10, 15], yticks=range(16), xlabel="place (column of tokens)")
+        ax.tick_params(length=0)
+    axes[0].set_ylabel("frame")
+    axes[0].text(15.3, -0.35, "what the model sees,\nframe by frame", color="white", fontsize=9, va="top", ha="right")
+    axes[0].text(15.3, 7.72, "predicted", color="white", fontsize=9, va="top", ha="right")
+    fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)", shrink=0.55, pad=0.01)
+    fig.suptitle("How much of its speed does the ball keep?", fontsize=15, fontweight="bold")
+    return fig
 
-    The first film has no pause, and in film number k + 1 the ball pauses between frames k and k + 1."""
-    fig, axes = plt.subplots(2, len(maps), figsize=(1.75 * len(maps), 5.6), sharey="row", height_ratios=[1.5, 1], layout="constrained")
-    for k, (name, scores) in enumerate(maps.items()):
-        top, bottom = axes[:, k]
-        image = draw_trace(top, scores, {})
-        top.axhline(3.5, color="white", ls="--", lw=1)
-        top.set(title=name, xlabel="column", ylabel="time slice" if k == 0 else "")
-        if k > 0:
-            top.annotate("", (10.5, (k - 1) / 2), (15, (k - 1) / 2), arrowprops=dict(arrowstyle="->", color="white", lw=1.5))
-        mean, low, high = kept[name]
-        color = "gray" if k == 0 else "#d95f02" if k % 2 else "#1b9e77"
-        bottom.bar(0, mean, color=color, yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], capsize=4)
-        bottom.text(0, max(high, 0) + 4, f"{mean:.0f}%", ha="center", fontsize=11)
-        bottom.set(xlim=(-0.8, 0.8), ylim=(-8, 118), xticks=[], xlabel="" if k == 0 else "inside a pair" if k % 2 else "between pairs")
-        bottom.axhline(0, color="black", lw=0.8)
-    axes[1, 0].set_ylabel("speed that's left (%)")
-    axes[0, 0].text(15.3, 3.65, "predicted from here on", color="white", fontsize=7, ha="right", va="top")
-    fig.colorbar(image, ax=axes, label="ball score", shrink=0.6)
+
+def plot_pauses(kept: dict[str, tuple[float, float, float]]) -> plt.Figure:
+    """The speed the predicted ball keeps, in percent (mean, low, high). The first film has no pause, and in film number k + 1 the ball pauses between frames k and k + 1."""
+    fig, ax = plt.subplots(figsize=(7, 3.4), layout="constrained")
+    for k, (name, (mean, low, high)) in enumerate(kept.items()):
+        label = {1: "inside a pair", 2: "between two pairs"}.get(k)
+        ax.bar(k, mean, color="gray" if k == 0 else "#d95f02" if k % 2 else "#1b9e77", yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], capsize=4, label=label)
+        ax.text(k, max(high, 0) + 3, f"{mean:.0f}%", ha="center", fontsize=10)
+    ax.axhline(0, color="black", lw=0.8)
+    ax.set(xticks=range(len(kept)), xticklabels=list(kept), ylim=(-8, 128), xlabel="the ball pauses from frame ... to frame ...", ylabel="speed that's left (%)")
+    ax.legend(title="the pause falls", ncols=2, fontsize=9, title_fontsize=9, loc="upper right")
     return fig
 
 
@@ -364,8 +394,8 @@ def plot_column_guesses(guesses: dict[str, Tensor], truth: Tensor) -> plt.Figure
     return fig
 
 
-def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]]):
-    """Left: the score of every candidate speed, one curve per true speed. Right: the best candidate (mean, low, high) against the true speed."""
+def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]], watched: dict[float, float]):
+    """Left: the score of every candidate speed, one curve per true speed. Right: the best candidate (mean, low, high) against the true speed, and what the same search finds when the encoder sees the whole film."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2), layout="constrained")
     colors = plt.get_cmap("coolwarm")(np.linspace(0, 1, len(scans)))
     for (speed, scan), color in zip(scans.items(), colors):
@@ -376,7 +406,8 @@ def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dic
     left.set(xlabel="candidate speed (picture widths per frame)", ylabel="mean ball score along the path", title="Which path collects the most signal?")
     left.legend(title="true speed", fontsize=8, title_fontsize=8)
     ends = [min(scans) - 0.01, max(scans) + 0.01]
-    right.plot(ends, ends, color="gray", ls="--", lw=1, label="a perfect predictor")
+    right.plot(ends, ends, color="gray", ls="--", lw=1, label="the true speed")
+    right.plot(list(watched), list(watched.values()), "x", color="dimgray", ms=9, mew=2, label="same search, encoder sees the whole film")
     right.axhline(0, color="gray", ls=":", lw=1, label="the ball stays where it was")
     right.set(xlabel="true speed", ylabel="speed of the predicted ball", title="The speed the predictor gives the ball")
     right.legend(fontsize=8)
