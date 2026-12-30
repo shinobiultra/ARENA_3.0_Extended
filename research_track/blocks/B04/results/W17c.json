@@ -2,7 +2,7 @@
  "states": 3048,
  "added": 1536,
  "lists": 32,
- "directions": 216,
+ "draws": 5,
  "pair": [
   [
    "street",
@@ -25,132 +25,600 @@
    "winter"
   ]
  ],
- "right words": {
-  "nothing else": {
-   "mean": 0.126,
-   "interval": [
-    0.099,
-    0.155
-   ],
-   "right": 93,
-   "of": 736,
-   "draws": [
-    0.126
-   ]
-  },
-  "more pages": {
-   "mean": 0.174,
-   "interval": [
-    0.149,
-    0.201
-   ],
-   "right": 641,
-   "of": 3680,
-   "draws": [
-    0.149,
-    0.155,
-    0.26,
-    0.144,
-    0.163
-   ]
-  },
-  "swapped lists": {
-   "mean": 0.319,
-   "interval": [
-    0.29,
-    0.348
-   ],
-   "right": 1173,
-   "of": 3680,
-   "draws": [
-    0.304,
-    0.323,
-    0.336,
-    0.317,
-    0.314
-   ]
-  },
-  "repeated in another order": {
-   "mean": 0.698,
-   "interval": [
-    0.661,
-    0.733
-   ],
-   "right": 2568,
-   "of": 3680,
-   "draws": [
-    0.705,
-    0.704,
-    0.692,
-    0.679,
-    0.709
-   ]
-  },
-  "repeated lists": {
-   "mean": 0.845,
-   "interval": [
-    0.822,
-    0.867
-   ],
-   "right": 3108,
-   "of": 3680,
-   "draws": [
-    0.846,
-    0.855,
-    0.838,
-    0.832,
-    0.852
-   ]
-  }
+ "curves": {
+  "nothing else": [
+   {
+    "directions": 100.0,
+    "explained": -0.141,
+    "right words": {
+     "mean": 0.01,
+     "interval": [
+      0.004,
+      0.016
+     ],
+     "right": 7,
+     "of": 736,
+     "draws": [
+      0.01
+     ]
+    }
+   },
+   {
+    "directions": 150.0,
+    "explained": -0.004,
+    "right words": {
+     "mean": 0.033,
+     "interval": [
+      0.02,
+      0.045
+     ],
+     "right": 24,
+     "of": 736,
+     "draws": [
+      0.033
+     ]
+    }
+   },
+   {
+    "directions": 216.0,
+    "explained": 0.156,
+    "right words": {
+     "mean": 0.126,
+     "interval": [
+      0.099,
+      0.155
+     ],
+     "right": 93,
+     "of": 736,
+     "draws": [
+      0.126
+     ]
+    }
+   },
+   {
+    "directions": 280.0,
+    "explained": 0.295,
+    "right words": {
+     "mean": 0.332,
+     "interval": [
+      0.299,
+      0.364
+     ],
+     "right": 244,
+     "of": 736,
+     "draws": [
+      0.332
+     ]
+    }
+   },
+   {
+    "directions": 340.0,
+    "explained": 0.402,
+    "right words": {
+     "mean": 0.499,
+     "interval": [
+      0.465,
+      0.534
+     ],
+     "right": 367,
+     "of": 736,
+     "draws": [
+      0.499
+     ]
+    }
+   },
+   {
+    "directions": 400.0,
+    "explained": 0.521,
+    "right words": {
+     "mean": 0.755,
+     "interval": [
+      0.721,
+      0.789
+     ],
+     "right": 556,
+     "of": 736,
+     "draws": [
+      0.755
+     ]
+    }
+   },
+   {
+    "directions": 512.0,
+    "explained": 0.705,
+    "right words": {
+     "mean": 0.943,
+     "interval": [
+      0.921,
+      0.963
+     ],
+     "right": 694,
+     "of": 736,
+     "draws": [
+      0.943
+     ]
+    }
+   }
+  ],
+  "swapped lists": [
+   {
+    "directions": 100.0,
+    "explained": -0.034,
+    "right words": {
+     "mean": 0.045,
+     "interval": [
+      0.031,
+      0.058
+     ],
+     "right": 165,
+     "of": 3680,
+     "draws": [
+      0.042,
+      0.048,
+      0.042,
+      0.043,
+      0.049
+     ]
+    }
+   },
+   {
+    "directions": 150.0,
+    "explained": 0.079,
+    "right words": {
+     "mean": 0.102,
+     "interval": [
+      0.082,
+      0.123
+     ],
+     "right": 376,
+     "of": 3680,
+     "draws": [
+      0.106,
+      0.095,
+      0.106,
+      0.106,
+      0.098
+     ]
+    }
+   },
+   {
+    "directions": 216.0,
+    "explained": 0.223,
+    "right words": {
+     "mean": 0.319,
+     "interval": [
+      0.29,
+      0.348
+     ],
+     "right": 1173,
+     "of": 3680,
+     "draws": [
+      0.304,
+      0.323,
+      0.336,
+      0.317,
+      0.314
+     ]
+    }
+   },
+   {
+    "directions": 280.0,
+    "explained": 0.362,
+    "right words": {
+     "mean": 0.56,
+     "interval": [
+      0.529,
+      0.592
+     ],
+     "right": 2062,
+     "of": 3680,
+     "draws": [
+      0.543,
+      0.567,
+      0.573,
+      0.558,
+      0.56
+     ]
+    }
+   },
+   {
+    "directions": 340.0,
+    "explained": 0.48,
+    "right words": {
+     "mean": 0.787,
+     "interval": [
+      0.756,
+      0.816
+     ],
+     "right": 2895,
+     "of": 3680,
+     "draws": [
+      0.772,
+      0.796,
+      0.798,
+      0.779,
+      0.789
+     ]
+    }
+   },
+   {
+    "directions": 400.0,
+    "explained": 0.585,
+    "right words": {
+     "mean": 0.896,
+     "interval": [
+      0.875,
+      0.917
+     ],
+     "right": 3296,
+     "of": 3680,
+     "draws": [
+      0.895,
+      0.906,
+      0.895,
+      0.886,
+      0.895
+     ]
+    }
+   },
+   {
+    "directions": 512.0,
+    "explained": 0.744,
+    "right words": {
+     "mean": 0.963,
+     "interval": [
+      0.948,
+      0.977
+     ],
+     "right": 3544,
+     "of": 3680,
+     "draws": [
+      0.955,
+      0.965,
+      0.965,
+      0.966,
+      0.965
+     ]
+    }
+   }
+  ],
+  "repeated lists": [
+   {
+    "directions": 100.0,
+    "explained": 0.319,
+    "right words": {
+     "mean": 0.264,
+     "interval": [
+      0.24,
+      0.288
+     ],
+     "right": 971,
+     "of": 3680,
+     "draws": [
+      0.274,
+      0.261,
+      0.257,
+      0.261,
+      0.266
+     ]
+    }
+   },
+   {
+    "directions": 150.0,
+    "explained": 0.445,
+    "right words": {
+     "mean": 0.59,
+     "interval": [
+      0.561,
+      0.617
+     ],
+     "right": 2171,
+     "of": 3680,
+     "draws": [
+      0.611,
+      0.602,
+      0.582,
+      0.575,
+      0.58
+     ]
+    }
+   },
+   {
+    "directions": 216.0,
+    "explained": 0.569,
+    "right words": {
+     "mean": 0.845,
+     "interval": [
+      0.822,
+      0.867
+     ],
+     "right": 3108,
+     "of": 3680,
+     "draws": [
+      0.846,
+      0.855,
+      0.838,
+      0.832,
+      0.852
+     ]
+    }
+   },
+   {
+    "directions": 280.0,
+    "explained": 0.666,
+    "right words": {
+     "mean": 0.926,
+     "interval": [
+      0.907,
+      0.943
+     ],
+     "right": 3408,
+     "of": 3680,
+     "draws": [
+      0.932,
+      0.932,
+      0.918,
+      0.921,
+      0.927
+     ]
+    }
+   },
+   {
+    "directions": 340.0,
+    "explained": 0.736,
+    "right words": {
+     "mean": 0.967,
+     "interval": [
+      0.955,
+      0.979
+     ],
+     "right": 3560,
+     "of": 3680,
+     "draws": [
+      0.969,
+      0.967,
+      0.971,
+      0.962,
+      0.967
+     ]
+    }
+   },
+   {
+    "directions": 400.0,
+    "explained": 0.794,
+    "right words": {
+     "mean": 0.975,
+     "interval": [
+      0.964,
+      0.986
+     ],
+     "right": 3589,
+     "of": 3680,
+     "draws": [
+      0.977,
+      0.974,
+      0.976,
+      0.974,
+      0.976
+     ]
+    }
+   },
+   {
+    "directions": 512.0,
+    "explained": 0.88,
+    "right words": {
+     "mean": 0.984,
+     "interval": [
+      0.974,
+      0.992
+     ],
+     "right": 3620,
+     "of": 3680,
+     "draws": [
+      0.984,
+      0.982,
+      0.985,
+      0.981,
+      0.986
+     ]
+    }
+   }
+  ]
  },
  "lists that gain, at least": 32,
- "more directions": {
-  "directions": 512,
-  "nothing else": {
-   "mean": 0.943,
+ "same error": {
+  "216": {
+   "repeated lists": {
+    "directions": 216.0,
+    "explained": 0.569,
+    "right words": {
+     "mean": 0.845,
+     "interval": [
+      0.822,
+      0.867
+     ],
+     "right": 3108,
+     "of": 3680,
+     "draws": [
+      0.846,
+      0.855,
+      0.838,
+      0.832,
+      0.852
+     ]
+    }
+   },
+   "swapped lists": {
+    "directions": 390.6,
+    "explained": 0.571,
+    "right words": {
+     "mean": 0.893,
+     "interval": [
+      0.872,
+      0.913
+     ],
+     "right": 3286,
+     "of": 3680,
+     "draws": [
+      0.891,
+      0.912,
+      0.893,
+      0.874,
+      0.895
+     ]
+    }
+   },
+   "nothing else": {
+    "directions": 429.6,
+    "explained": 0.571,
+    "right words": {
+     "mean": 0.858,
+     "interval": [
+      0.828,
+      0.887
+     ],
+     "right": 3158,
+     "of": 3680,
+     "draws": [
+      0.863,
+      0.865,
+      0.859,
+      0.852,
+      0.852
+     ]
+    }
+   }
+  },
+  "100": {
+   "repeated lists": {
+    "directions": 100.0,
+    "explained": 0.319,
+    "right words": {
+     "mean": 0.264,
+     "interval": [
+      0.24,
+      0.288
+     ],
+     "right": 971,
+     "of": 3680,
+     "draws": [
+      0.274,
+      0.261,
+      0.257,
+      0.261,
+      0.266
+     ]
+    }
+   },
+   "swapped lists": {
+    "directions": 261.6,
+    "explained": 0.32,
+    "right words": {
+     "mean": 0.477,
+     "interval": [
+      0.445,
+      0.509
+     ],
+     "right": 1756,
+     "of": 3680,
+     "draws": [
+      0.446,
+      0.478,
+      0.486,
+      0.499,
+      0.477
+     ]
+    }
+   },
+   "nothing else": {
+    "directions": 294.6,
+    "explained": 0.32,
+    "right words": {
+     "mean": 0.369,
+     "interval": [
+      0.339,
+      0.4
+     ],
+     "right": 1358,
+     "of": 3680,
+     "draws": [
+      0.387,
+      0.363,
+      0.363,
+      0.363,
+      0.37
+     ]
+    }
+   }
+  }
+ },
+ "dictionary": {
+  "numbers": 62,
+  "explained": 0.501,
+  "right words": {
+   "mean": 0.814,
    "interval": [
-    0.921,
-    0.963
-   ],
-   "right": 694,
-   "of": 736,
-   "draws": [
-    0.943
+    0.781,
+    0.845
    ]
+  },
+  "PCA at its error": {
+   "directions": 388.0,
+   "explained": 0.501,
+   "right words": {
+    "mean": 0.728,
+    "interval": [
+     0.696,
+     0.762
+    ],
+    "right": 536,
+    "of": 736,
+    "draws": [
+     0.728
+    ]
+   }
   }
  },
  "exchanged": {
-  "swapped lists": {
-   "mean": 0.261,
-   "interval": [
-    0.229,
-    0.295
-   ],
-   "right": 962,
-   "of": 3680,
-   "draws": [
-    0.247,
-    0.265,
-    0.274,
-    0.284,
-    0.236
-   ]
-  },
   "repeated lists": {
-   "mean": 0.83,
-   "interval": [
-    0.808,
-    0.852
-   ],
-   "right": 3054,
-   "of": 3680,
-   "draws": [
-    0.838,
-    0.812,
-    0.832,
-    0.849,
-    0.818
-   ]
+   "directions": 216.0,
+   "explained": 0.566,
+   "right words": {
+    "mean": 0.83,
+    "interval": [
+     0.808,
+     0.852
+    ],
+    "right": 3054,
+    "of": 3680,
+    "draws": [
+     0.838,
+     0.812,
+     0.832,
+     0.849,
+     0.818
+    ]
+   }
+  },
+  "swapped lists": {
+   "directions": 216.0,
+   "explained": 0.205,
+   "right words": {
+    "mean": 0.261,
+    "interval": [
+     0.229,
+     0.295
+    ],
+    "right": 962,
+    "of": 3680,
+    "draws": [
+     0.247,
+     0.265,
+     0.274,
+     0.284,
+     0.236
+    ]
+   }
   }
  }
 }

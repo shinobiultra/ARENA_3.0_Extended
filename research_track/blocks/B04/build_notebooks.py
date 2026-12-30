@@ -125,13 +125,20 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         function = getattr(module, name)
         before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(exercise), maxsplit=1)
         debrief, _, mistake = after.partition("**Break it.**")
-        run = f"show({short}, {short}.experiment({name}={name}))"
+        call = f"{short}.experiment({name}={name})"
+        run = f"show({short}, {call})"
+        debrief, *last = re.split(r"(?s)```bash\n.*?```\n", debrief, maxsplit=1)
+        if last:  # the learner looks at the same result once more, in another way
+            run = f"result = {call}\nprint({short}.summary(result))"
         add("markdown", f"{exercise}-task", before)
         add("code", f"{exercise}-attempt", getsource(function) if solved else stub(function))
         if not solved:
             add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
         add("markdown", f"{exercise}-debrief", debrief)
+        for answer in last:
+            add("code", f"{exercise}-last", module.LAST_CELL)
+            add("markdown", f"{exercise}-last-debrief", answer)
         if mistake:
             broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
             add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")

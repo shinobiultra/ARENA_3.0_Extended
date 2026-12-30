@@ -242,6 +242,20 @@ def draw(result: dict) -> Figure:
     axes[1].axhline(own["right words"]["mean"], color=core.ORANGE, linewidth=1.2, alpha=0.6)
     where = own["numbers"][1]
     axes[1].text(where, 0.9, "dictionary", color=core.ORANGE, weight="bold", ha="center")
+    for kind, label in (
+        (MANY, "as many numbers"),
+        (SAME, "same error on\nthe pages"),
+        (PAID, "same error on\nthe lists"),
+    ):
+        row = result["PCA"][kind]
+        axes[0].annotate(
+            label,
+            (row["numbers"][1], row["explained on the lists"]),
+            xytext=(12, 0),
+            textcoords="offset points",
+            color=core.BLUE,
+            va="center" if kind == MANY else "top",
+        )
     last = max(rows, key=lambda row: row["numbers"][1])
     axes[1].annotate(
         "PCA",

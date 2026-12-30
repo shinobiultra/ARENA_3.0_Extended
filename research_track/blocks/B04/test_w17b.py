@@ -249,7 +249,6 @@ def test_guide_quotes_the_saved_result():
         row("PCA, as many numbers", alone[w17b.MANY]),
         row("PCA, same error on the pages", same),
         row("PCA, same error on the lists", paid),
-        row("PCA, other directions for each word", picked),
         f"needs {own['numbers'][1]} numbers per word instead of {own['numbers'][0]}",
         f"as {own['numbers'][0]} numbers",
         f"`elsewhere` is `[{alone['states']}, 768]`",
@@ -260,21 +259,18 @@ def test_guide_quotes_the_saved_result():
             f"PCA explains only {same['explained on the lists']:.0%}, and the dictionary "
             f"{own['explained on the lists']:.0%}"
         ),
-        f"With {paid['numbers'][1]} numbers, GPT-2 gets {right_words(paid)} right",
-        f"{own['numbers'][0]} numbers instead of {same['numbers'][0]}",
+        f"With {paid['numbers'][1]} numbers, PCA has the dictionary's error on both passes",
+        f"GPT-2 gets {right_words(paid)} right",
+        f"We chose {paid['numbers'][1]} on these very lists",
+        f"it takes {own['numbers'][0]}, and PCA {same['numbers'][0]} for the same error",
+        f"it takes {own['numbers'][1]} for {right_words(own)} right words",
         f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
-        f"PCA takes {picked['numbers'][0]} numbers plus direction indices",
-        (
-            f"With {picked['numbers'][1]} numbers plus direction indices, GPT-2 gets "
-            f"{picked_hits} of {total} words right ({right_words(picked)})"
-        ),
+        f"this rival takes {picked['numbers'][0]} numbers plus direction indices",
+        f"Then {picked['numbers'][1]} numbers plus direction indices are enough",
+        f"GPT-2 gets {picked_hits} of {total} words right ({right_words(picked)})",
         (
             f"That's {picked_hits - fixed_hits} more than with the same {paid['numbers'][1]} "
             f"directions for every word ({fixed_hits} right)"
-        ),
-        (
-            f"We chose both {paid['numbers'][1]} and {picked['numbers'][1]} by measuring error "
-            "on these very lists"
         ),
     ]
     assert abs(picked["explained on the lists"] - paid["explained on the lists"]) < 0.002
@@ -311,17 +307,12 @@ def test_guide_quotes_the_other_layers():
         row = layers[str(layer)]
         return row["dictionary"]["right words"], row[w17b.PAGES][w17_layers.PAID]
 
-    middle = [right_words(layer) for layer in range(3, 8)]
-    most = w17.percent(max(own["mean"] for own, _ in middle))
-    least = w17.percent(min(rival["mean"] for _, rival in middle))
-    own, rival = right_words(11)
-    quotes = [
-        f"it gets at least {least} right, and the dictionary at most {most}",
-        f"{w17.percent(rival['mean'])} against {w17.percent(own['mean'])}",
-    ]
-    assert not [quote for quote in quotes if quote not in text]
-    assert rival["interval"][1] < own["interval"][0]
-    assert all(rival["interval"][0] > own["interval"][1] for own, rival in middle)
+    middle = range(3, 8)
+    counts = [layers[str(layer)][w17b.PAGES]["numbers for the lists"] for layer in middle]
+    assert "After 3 to 7 blocks, PCA with the same error on the lists even beats" in text
+    assert f"it takes {min(counts)} to {max(counts)} numbers per word" in text
+    for own, rival in map(right_words, middle):
+        assert rival["interval"][0] > own["interval"][1]
 
 
 def test_the_saved_results_can_be_drawn():
