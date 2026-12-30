@@ -17,11 +17,12 @@ from infrastructure.extension.learner import photo_credits
 ROOT = Path(__file__).resolve().parents[1]
 LISTS = sorted(ROOT.glob("chapter*/exercises/part*/photos_shown.json"))
 # These show COCO photos too; their lists come with their next rebuild.
-STILL_TO_LIST = {"part2_clip_saes_typographic", "part4_visual_token_flow"}
+STILL_TO_LIST = {"part2_clip_saes_typographic"}
 CREDITS_IN_THE_FIGURE = {
     "part8_adversarial_images"
 }  # names the photographers under each picture instead
 MUST_LIST = {
+    "part4_visual_token_flow",
     "part5_object_hallucination",
     "part6_multimodal_sparse_features",
     "part7_dense_vision_features",
