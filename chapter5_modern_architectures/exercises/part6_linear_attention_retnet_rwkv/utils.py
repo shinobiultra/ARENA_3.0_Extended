@@ -133,10 +133,10 @@ def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines:
     ax.bar(list(values), list(values.values()), color=BLUE)
     for (name, (level, first, last)), color in zip((baselines or {}).items(), (RED, "black")):
         ax.plot([first - 0.5, last + 0.5], [level, level], color=color, linestyle=":", linewidth=2, label=name)
-    ax.set(title=title, ylabel=ylabel, ylim=(0, 1.05))
+    ax.set(title=title, ylabel=ylabel, ylim=(0, 1.25), yticks=[0, 0.25, 0.5, 0.75, 1])
     ax.tick_params(axis="x", labelsize=8)
     if baselines:
-        ax.legend(frameon=False)
+        ax.legend(frameon=False, fontsize=9, loc="upper right", ncols=len(baselines))
     plt.tight_layout()
     plt.show()
 

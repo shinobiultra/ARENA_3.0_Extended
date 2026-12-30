@@ -60,7 +60,9 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.1] Transformers from Scratch and [5.3] Mamba from Scratch. [1.2] Intro to Mech Interp helps at the end of Part 4 (activation patching and direct logit attribution).
+**Prerequisites:** [1.1] Transformers from Scratch and [5.3] Mamba from Scratch.
+
+The end of Part 4 uses activation patching and direct logit attribution. It explains both, and [1.2] Intro to Mech Interp has more on them.
 '''
 
 # ! CELL TYPE: markdown
@@ -144,7 +146,8 @@ r'''
 ## Setup code
 
 Everything runs on a CPU. Part 3 trains nine tiny models and Part 4 trains 25. Part 5 downloads the released RWKV-4 169M checkpoint (about 0.7 GB, once). Everything else takes seconds.
-A full run of the notebook, quiz runs included, took 9 minutes on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is the training in Part 4.
+A full run of the notebook, quiz runs included, took 8 minutes on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is the training in Part 4.
+With another number of CPU threads, the trained models come out a little different, so your numbers for them may differ from the printed ones.
 '''
 
 # ! CELL TYPE: code
@@ -425,7 +428,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_S</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">red → A first, red → C last
+        A    B    C
+red   1.0  0.0  1.0
+blue  0.0  1.0  0.0 
+
+red → C first, red → A last
+        A    B    C
+red   1.0  0.0  1.0
+blue  0.0  1.0  0.0 
+
+z, how much was written into each row: [2.0, 1.0]</pre>
 </details>
 
 What follows for red?
@@ -1417,7 +1430,8 @@ r'''
 replaced / untouched         8 facts      16 facts      32 facts      64 facts     128 facts
 sum                      0.51 / 1.00   0.49 / 1.00   0.48 / 0.99   0.49 / 0.91   0.45 / 0.71
 decay (tuned)            0.93 / 1.00   0.88 / 0.96   0.84 / 0.84   0.75 / 0.77   0.62 / 0.64
-delta rule               1.00 / 1.00   1.00 / 1.00   0.98 / 0.96   0.86 / 0.77   0.59 / 0.45</pre>
+delta rule               1.00 / 1.00   1.00 / 1.00   0.98 / 0.96   0.86 / 0.77   0.59 / 0.45
+the sum at 128 facts, replaced facts: new value 0.45, old value 0.44, another one 0.11</pre>
 </details>
 
 Each of the three is bad at something. What is it, and why?
@@ -1599,7 +1613,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SUM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one layer of sum, 8 facts, median of five seeds     replaced   untouched
+  as it is                                              0.77        0.93
+  writes shuffled                                       0.48        0.93
+  equally loud                                          0.53        0.97
+length of the last fact's vector over the first one's, five seeds: [2.2, 2.1, 2.1, 2.2, 2.0]</pre>
 </details>
 
 A sum can't take anything out. How does it get well above one half?
@@ -1609,7 +1627,8 @@ A sum can't take anything out. How does it get well above one half?
 
 By volume. The model sees the position of every write, and it has learned to write later facts louder: the last one is about twice as long as the first. So C drowns A. Make every write equally loud, and it's back at a toss-up (0.53).
 
-The trick has a price, and it isn't sure to work. A late write is also louder than the facts nobody touched: with equally loud writes, the untouched facts go up from 0.93 to 0.97. And when the two red writes come close together, one is hardly louder than the other. We counted this on 4,096 other sequences: with at most one write between them, the model is right in 0.62 of the cases, and with five or more in 0.92.
+The trick has a price, and it isn't sure to work. A late write is also louder than the facts nobody touched: with equally loud writes, the untouched facts go up from 0.93 to 0.97. And when the two red writes come close together, one is hardly louder than the other.
+We counted this on 4,096 other sequences: with at most one write between them, the model is right in 0.62 of the cases, and with five or more in 0.92.
 </details>
 '''
 
@@ -1759,7 +1778,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FIVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">parameters: {'sum': 16690, 'sum + 1 gate': 16690, 'sum + 32 gates': 17713, 'delta rule': 16690, 'two layers of sum': 20916}
+replaced / untouched           4 facts       8 facts      16 facts      32 facts      64 facts   8, shuffled    (trained: median of five seeds)
+sum                        0.87 / 0.98   0.77 / 0.93   0.67 / 0.83   0.54 / 0.64   0.39 / 0.43   0.48 / 0.93
+sum + 1 gate               0.86 / 0.98   0.75 / 0.93   0.66 / 0.84   0.55 / 0.64   0.41 / 0.43   0.48 / 0.93
+sum + 32 gates             0.93 / 0.98   0.86 / 0.94   0.75 / 0.85   0.58 / 0.64   0.42 / 0.43   0.47 / 0.94
+delta rule                 1.00 / 1.00   0.98 / 0.98   0.92 / 0.92   0.70 / 0.72   0.46 / 0.44   0.48 / 0.98
+two layers of sum          0.98 / 1.00   0.93 / 0.97   0.83 / 0.90   0.64 / 0.70   0.45 / 0.47   0.49 / 0.97
+by hand: decay (tuned)     0.94 / 1.00   0.89 / 0.97   0.81 / 0.87   0.73 / 0.79   0.59 / 0.65
+by hand: delta rule        1.00 / 1.00   0.99 / 0.98   0.97 / 0.93   0.84 / 0.73   0.59 / 0.41
+the smaller of the two scores, lowest and highest of five seeds
+sum                          0.86-0.88     0.76-0.79     0.66-0.67     0.54-0.56     0.38-0.41
+sum + 1 gate                 0.86-0.89     0.75-0.78     0.65-0.66     0.53-0.57     0.40-0.42
+sum + 32 gates               0.60-0.94     0.60-0.87     0.54-0.75     0.49-0.60     0.39-0.43
+delta rule                   0.99-1.00     0.98-0.98     0.91-0.92     0.68-0.73     0.42-0.44
+two layers of sum            0.97-1.00     0.92-1.00     0.81-0.97     0.62-0.76     0.42-0.49</pre>
 </details>
 
 At 8 facts, only the delta rule is above 0.95 on both scores in every seed. The models with gates stay behind it. Have we shown that gates can't do the job? Look at the dashed lines before you answer.
@@ -1903,7 +1936,8 @@ for model in overwrite_models["two layers of sum"]:
 on_diagonal = np.eye(utils.N_VALUES, dtype=bool)
 print("change in the logits when we ask for red")
 for seed, m in enumerate(maps):
-    print(f"  seed {seed}: on the diagonal {m[on_diagonal].mean():+.2f} ({m[on_diagonal].min():+.2f} to {m[on_diagonal].max():+.2f}), everywhere else {m[~on_diagonal].mean():+.2f} ({m[~on_diagonal].min():+.2f} to {m[~on_diagonal].max():+.2f})")
+    diagonal, rest = m[on_diagonal], m[~on_diagonal]
+    print(f"  seed {seed}: on the diagonal {diagonal.mean():+.2f} ({diagonal.min():+.2f} to {diagonal.max():+.2f}), everywhere else {rest.mean():+.2f} ({rest.min():+.2f} to {rest.max():+.2f})")
 utils.plot_old_value_maps(maps, "One write moved from the twin into the original run: five trained models")
 
 # ! CELL TYPE: markdown
@@ -1922,7 +1956,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">change in the logits when we ask for red
+  seed 0: on the diagonal -2.20 (-2.54 to -1.85), everywhere else +0.16 (-0.36 to +0.80)
+  seed 1: on the diagonal -1.88 (-2.26 to -1.61), everywhere else +0.13 (-0.53 to +0.90)
+  seed 2: on the diagonal -2.39 (-2.85 to -2.13), everywhere else +0.15 (-0.49 to +0.98)
+  seed 3: on the diagonal -2.89 (-3.25 to -2.68), everywhere else +0.19 (-0.54 to +1.00)
+  seed 4: on the diagonal -1.99 (-2.26 to -1.40), everywhere else +0.13 (-0.33 to +0.74)</pre>
 </details>
 
 What do the maps say about your ideas?
@@ -1934,7 +1973,7 @@ What do the maps say about your ideas?
 - **Louder for some** can push F down, too. The logits come out of a normalised read, so a louder C lowers all other values. But it lowers all of them, so the map would show whole rows in one colour.
 - **Take away** predicts a dark diagonal and little else.
 
-All five maps show the diagonal. It is at -1.8 to -2.7 on average, and the rest is at +0.1 to +0.2. The original sequence never contained an F. So the vector itself says "not F". And the original vector, in its own run, says "not A".
+All five maps show the diagonal. It is at -1.9 to -2.9 on average, and the rest is at +0.1 to +0.2. The original sequence never contained an F. So the vector itself says "not F". And the original vector, in its own run, says "not A".
 
 You won't need to draw the map for one layer of sum. A write there sees only its own token, so the twin's vector is the same and the map is blank by construction.
 </details>
@@ -2008,7 +2047,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">change in the logits, asked for red            |  C ahead of A        |  C is the answer     |  F, if the twin changes
+          A       C       F     neither value  |  before     after    |  before     after    |  another fact
+seed 0  +1.51   -0.68   -2.20      +0.13       |    3.97      1.78    |    0.93      0.79    |    +0.03
+seed 1  +1.35   -0.53   -1.88      +0.10       |    3.70      1.81    |    0.93      0.79    |    -0.01
+seed 2  +1.59   -0.78   -2.39      +0.14       |    3.98      1.61    |    0.93      0.76    |    +0.03
+seed 3  +2.50   -1.40   -2.89      +0.11       |    5.14      1.24    |    1.00      0.83    |    -0.10
+seed 4  +1.87   -0.85   -1.99      +0.08       |    4.34      1.62    |    0.96      0.83    |    -0.04
+one layer of sum, for comparison: C is 1.72 ahead of A, and the answer in 0.78 of the sequences (median of five seeds)</pre>
 </details>
 
 Without its "not A", does the model fall back to a toss-up between A and C?
@@ -2016,11 +2062,11 @@ Without its "not A", does the model fall back to a toss-up between A and C?
 <details>
 <summary>Answer</summary>
 
-No, but it loses a lot. A comes back up by 1.3 to 2.3, and C's lead shrinks from 3.6 to 4.9 down to 1.3 to 1.8. The share of right answers falls from 0.93 to 1.00 down to 0.76 to 0.85. So the push of about -2 is worth half of C's lead or more.
+No, but it loses a lot. A comes back up by 1.4 to 2.5. C's lead was between 3.7 and 5.1, and now it is between 1.2 and 1.8. The share of right answers was 0.93 or more, and now it is between 0.76 and 0.83. So the push of about -2 is worth half of C's lead or more.
 
 What remains is about the lead that one layer of sum has (1.7, and right in 0.78 of the sequences), and that one can only write some facts louder than others. So taking away the old value is one part of what these models do, and not all of it.
 
-The controls: at facts that nobody touched, F moves by -0.3 to +0.1, so the push sits under red's key. And if the twin changes another fact instead of red, F moves by at most 0.08. So the write tells us red's old value, and not just any value the model has seen before.
+The controls: at facts that nobody touched, F moves by -0.3 to +0.1, so the push sits under red's key. And if the twin changes another fact instead of red, F moves by at most 0.10. So the write tells us red's old value, and not just any value the model has seen before.
 </details>
 '''
 
@@ -2067,7 +2113,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUSHES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                 first memory       |             second memory              
+                               red → A     red → C  |     red → A     red → C       red → C
+                                  on A        on C  |        on A        on C          on A
+seed 0                           +12.4       +13.1  |        -1.2        -0.5         -2.25
+seed 1                           +11.6       +12.4  |        -0.9        -0.1         -1.90
+seed 2                           +12.5       +13.3  |        -1.4        -0.8         -2.43
+seed 3                            +2.7        +2.9  |        +5.9        +7.3         -3.76
+seed 4                            +5.4        +5.8  |        +2.6        +4.3         -2.51
+red → C on A with the first read hidden: -0.01 -0.00 -0.03 -0.01 -0.02
+red → C on A in one layer of sum:        -0.08 -0.07 -0.06 -0.07 -0.06
+share of A's own push that red → C takes away: 20% 18% 22% 44% 32%
+8 facts, replaced / untouched: 0.93 / 0.97, with the first read hidden 0.57 / 0.95</pre>
 </details>
 
 Is this your delta rule? And compare seeds 0 to 2 with seeds 3 and 4: which memory holds the A that has to go?
@@ -2075,12 +2132,12 @@ Is this your delta rule? And compare seeds 0 to 2 with seeds 3 and 4: which memo
 <details>
 <summary>Answer</summary>
 
-**It's a part of your delta rule.** In all five models red → C pushes A down, by 1.8 to 3.4. If the second layer can't see the first read, this push is gone (-0.03 to 0.00), and in one layer of sum it never existed (-0.06 to -0.08). But a delta rule with step 1 would take out all of A. Here it's 17% to 39% of what red → A brought in. That's enough, because C only has to be the largest.
+**It's a part of your delta rule.** In all five models red → C pushes A down, by 1.9 to 3.8. If the second layer can't see the first read, this push is gone (-0.03 to 0.00), and in one layer of sum it never existed (-0.06 to -0.08). But a delta rule with step 1 would take out all of A. Here it's 18% to 44% of what red → A brought in. That's enough, because C only has to be the largest.
 
 **And there are two different machines.**
 
 - In seeds 0 to 2 the **first** memory holds the facts. A and C stand there almost level, at +12.4 and +13.1 in seed 0, as in any sum. The second memory holds corrections: both of red's writes count against A.
-- In seeds 3 and 4 the **second** memory holds facts, too, with red → A at +6.6 and +2.6. There, red → C takes A out of the memory that it is written to. That's closer to what your delta rule does.
+- In seeds 3 and 4 the **second** memory holds facts, too, with red → A at +5.9 and +2.6. There, red → C takes A out of the memory that it is written to. That's closer to what your delta rule does.
 
 The data and the training are the same, and the scores are similar. With one seed we would have seen one of the two, and told you that this is how it works.
 
@@ -3002,7 +3059,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: retention, gamma 0.9, twelve episodes: 1.000
+Q2: retention, gamma 1.0, twelve episodes: 0.500   (kernel average: 0.500)
+Q3: linear, d = 64, 64 pairs, seeds 0 to 2: [0.802, 0.796, 0.789]  mean 0.796
+Q4: delta rule, 64 facts, replaced / untouched: step 0.5 0.920 / 0.897, step 1 0.864 / 0.760
+    delta rule with a tuned step, replaced / untouched, on the streams of the race: 64 facts (step 0.4) 0.91 / 0.92, 128 facts (step 0.2) 0.69 / 0.74
+Q5: RWKV-4 169M, layer 8, median channel: half of a write is left after 74.5 tokens, 1% after 493
+The written key matches these runs.</pre>
 </details>
 
 <details>

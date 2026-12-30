@@ -574,7 +574,8 @@ if MAIN:
     on_diagonal = np.eye(utils.N_VALUES, dtype=bool)
     print("change in the logits when we ask for red")
     for seed, m in enumerate(maps):
-        print(f"  seed {seed}: on the diagonal {m[on_diagonal].mean():+.2f} ({m[on_diagonal].min():+.2f} to {m[on_diagonal].max():+.2f}), everywhere else {m[~on_diagonal].mean():+.2f} ({m[~on_diagonal].min():+.2f} to {m[~on_diagonal].max():+.2f})")
+        diagonal, rest = m[on_diagonal], m[~on_diagonal]
+        print(f"  seed {seed}: on the diagonal {diagonal.mean():+.2f} ({diagonal.min():+.2f} to {diagonal.max():+.2f}), everywhere else {rest.mean():+.2f} ({rest.min():+.2f} to {rest.max():+.2f})")
     utils.plot_old_value_maps(maps, "One write moved from the twin into the original run: five trained models")
 
 # %%
