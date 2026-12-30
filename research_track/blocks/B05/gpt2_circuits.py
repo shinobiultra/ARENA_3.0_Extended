@@ -21,7 +21,13 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from .. import saved_pages
+# Keep direct script execution working alongside the documented module command.
+if not __package__:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from research_track.blocks import saved_pages
 
 MODEL = "gpt2"
 REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
