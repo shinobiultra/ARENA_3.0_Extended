@@ -35,7 +35,8 @@ MAIN = __name__ == "__main__"
 # %%
 
 if MAIN:
-    photos = utils.load_photos(device, every=6 if device.type == "cpu" else 1)
+    PHOTO_STEP = 6 if device.type == "cpu" else 1
+    photos = utils.load_photos(device, every=PHOTO_STEP)
     clip = utils.load_model(photos.names, device)
     
     print(f"{len(photos)} photos of shape {tuple(photos.pixels.shape[1:])}, {photos.pixels[0].numel():,} numbers each")
@@ -713,8 +714,12 @@ if MAIN:
         del formats["C"]  # Apple's graphics cards have no float64
     silent_in = {name: silent_in_format(dtype) for name, dtype in formats.items()}
     
-    all_photos = len(images) == 92  # the key is for all 123 photos; without a GPU the lesson uses fewer
-    if not all_photos:
+    all_photos = PHOTO_STEP == 1
+    if all_photos:
+        assert (len(photos), len(images)) == (123, 92), (
+            f"The quiz uses 123 photos, of which CLIP names 92 right. This run used {len(photos)} and CLIP named {len(images)} right."
+        )
+    else:
         print(f"The key is for the 92 photos that CLIP names right when it gets all 123. You used {len(images)}, so compare the pattern: there are no letters here.")
     for name, values in runs.items():
         print(f"{name}: {values}" + (f" -> {[letter(value, EDGES[name]) for value in values]}" if all_photos else ""))
