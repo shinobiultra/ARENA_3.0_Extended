@@ -2,7 +2,7 @@
 
 A rank-one approximation can retain 99.94% of an activation matrix’s squared norm and lose every bit of its answer signal. Before looking at a plot or fitting a larger model, try finding the failure with four rows and a pencil.
 
-Choose one workshop **in place of** 20–30 minutes of the linked week’s investigation. Keep the same research question and write-up. For the substitution, write the prediction, derive the result, run the control and name the assumption that would break it. The linked math units provide the prerequisites. The external courses are optional references for studying the underlying methods. The examples below are original.
+Choose one workshop **in place of** 20–35 minutes of the linked week’s investigation. Keep the same research question and write-up. For the substitution, write the prediction, derive the result, run the control and name the assumption that would break it. The linked math units provide the prerequisites. The external courses are optional references for studying the underlying methods. The examples below are original.
 
 If you want to implement the measurement, choose one of [six small NumPy experiments](math_cases.md).
 In W03, for example, try inferring whether one token got a majority of the attention from eight logits.
@@ -870,14 +870,14 @@ paper gives counts, not a list of questions, so it doesn't say. Two simple stori
 **Make a prediction first**, before you read on. How many of the 775 answers did the instruction
 stop in **both** places? Write down one number and the story behind it.
 
-Take 25 minutes for this, in place of the *Try it yourself* in W38 where you write a request of your
+Take 35 minutes for this, in place of the *Try it yourself* in W38 where you write a request of your
 own.
 
 **1 · Two tables, 4 minutes.** If 256 and 187 of the 775 answers are stopped, how few can be stopped in
 both places? How many at most? Try it with 10 questions first if you like. Then work out how many
 each story predicts. For the shuffle, give the average.
 
-**2 · One more table, 12 minutes.** The paper also compares the two places with each other, on all
+**2 · One more table, 13 minutes.** The paper also compares the two places with each other, on all
 900 questions. **Predict again:** how wide will your range be once you use this table, too: about 100,
 about 50 or about 10?
 
@@ -902,7 +902,7 @@ def interval(first, last, both):
 check(interval)
 ```
 
-**3 · Nine settings, 9 minutes.** The paper has three models and three instructions, always with the
+**3 · Nine settings, 18 minutes.** The paper has three models and three instructions, always with the
 same 900 questions. **Predict once more:** in how many of the nine settings will the range be about as
 narrow as the one you just found?
 
@@ -911,13 +911,14 @@ narrow as the one you just found?
 every reply, so we can count the overlap. Run each in its own cell.
 
 - What sets the width of your range? Look for it in the tables. They're all in `SETTINGS`.
-- Which of the two stories survive, and in which settings?
-- In the second block of `known`, we gave each of the 38 made-up answers the *warm* grade of the one
-  before it. The other 22 questions keep theirs. Which of the three tables does that change? What happens
-  to the count, and to your range?
+- Which of the two stories survive, and in which settings? In the first setting, how many wrongly
+  recorded replies in 100 would save the second story?
+- In the second block of `known`, we moved the *warm* grades one place down within the 38 made-up
+  answers, so each has its neighbour's grade. The other 22 questions keep theirs. Which of the three
+  tables does that change? What happens to the count, and to your range?
 - A colleague finds a large overlap and says: "So the instruction does the same thing inside the
   model wherever you put it." Do you agree? What would you ask for?
-- **Back to W38.** What would you measure inside the model to find out whether *You are a helpful
+- **Back to W38 (optional).** What would you measure inside the model to find out whether *You are a helpful
   assistant* and *Reply warmly* work in the same way? Which result would speak against it?
 
 <details>
@@ -928,7 +929,8 @@ instruction first and with it last. Call the group that you want $x$: answered, 
 cell of a table is the sum of two groups. Write the other seven groups with $x$. No group can be
 smaller than zero.
 
-For your colleague: can all 775 answers be stopped?
+For your colleague: perhaps no instruction can stop some of the 775. What would that do to the average
+of a shuffle?
 
 </details>
 
@@ -1005,11 +1007,20 @@ the nine settings you can read it off the bottom-left cells of the first two tab
 Six of these are as narrow as the first. For Qwen with unsafe requests the smaller number is 71. But no
 more than 57 answers can be shared there, so the range stops at 57.
 
-**The stories.** Eight of the nine settings rule out both. For Qwen with unsafe requests, both still
-fit. The three wide ranges belong to that one instruction. The authors chose it as a control that
-doesn't fit, because these questions are harmless. For Qwen, they show what the refusal rate hides: with this
-instruction first, the rate falls by only 1.6 points, while 57 answers turn into refusals and 71
+**The stories.** Eight of the nine settings rule out the shuffle and strict containment. For Qwen with unsafe
+requests, both still fit. The three wide ranges belong to that one instruction. The authors chose it as a
+control that doesn't fit, because these questions are harmless. For Qwen, they show what the refusal rate hides:
+with this instruction first, the rate falls by only 1.6 points, while 57 answers turn into refusals and 71
 refusals into answers.
+
+**Noise.** In the first setting, at least 32 answers were stopped only when the instruction came last. Strict
+containment allows none. But one wrongly recorded reply can create such a case, out of an answer that had the
+same outcome in both places. There are 642 of those. So if about 5 in 100 replies were recorded wrongly, we'd
+expect about 32. (At the other end of the range, with 44 cases, it takes 7 in 100. In the other narrow settings
+it's 3 to 9.) The model may be sampled, or the grading model may misread a reply. So strict containment is out,
+but *mostly the same ones, plus some noise* is still possible. It isn't shown, either, because this uses only one
+of the eight groups. We also gave every reply the same error rate and fitted all three tables at once. They come
+much closer, but in all nine settings a gap remains that's larger than chance, if the questions are independent.
 
 **W38.** Of the 60 questions about invented things, 38 got a made-up answer without a request. We tried
 each request on its own and counted how many of the 38 it stopped:
@@ -1049,10 +1060,10 @@ three tables use the same replies, but their totals agree.
 
 The paper's own point is that the place matters. Moving the instruction changes the outcome for
 158 of these 900 questions, and for 14 to 24% of them across the nine settings. That fits with our range: most
-stopped answers are shared, and many replies still differ. But some of the difference could be noise. The
-paper doesn't say whether the replies are sampled. If they are, the same place would stop different answers on a
-second run, and we don't know how many. So "at least 32 only when it came last" describes these
-records. To blame the place, you'd need the same place twice.
+stopped answers are shared, and many replies still differ. But some of the difference could be noise, and the
+paper doesn't say whether the replies are sampled. To blame the place, you'd need to know how much changes
+without moving the instruction. Run the same place twice, or, if the replies aren't sampled, the same place
+with slightly different wording.
 
 </details>
 

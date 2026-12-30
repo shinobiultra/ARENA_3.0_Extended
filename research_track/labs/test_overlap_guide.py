@@ -4,7 +4,9 @@ import re
 from math import comb
 from pathlib import Path
 
+import numpy as np
 import pytest
+from scipy.optimize import minimize
 
 from research_track.labs import overlap
 
@@ -130,3 +132,74 @@ def test_how_rare_143_shared_answers_are_in_a_shuffle():
     ways = sum(comb(256, k) * comb(775 - 256, 187 - k) for k in range(143, 188))
     assert ways * 10**45 < comb(775, 187) < ways * 10**46
     assert "less than once in $10^{45}$ draws" in SOLUTION
+
+
+def test_how_many_wrong_replies_would_save_the_second_story():
+    """In strict containment, no answer is stopped only in the place that stops fewer."""
+    needed = {}
+    for row in overlap.SETTINGS:
+        (kept, a), b = row.first[0], row.last[0][1]
+        for x in overlap.interval(*row[2:]):
+            only_there = min(a, b) - x
+            same = kept - b + 2 * x  # answered in both places, or refused in both
+            # One wrong reply in one of the two places moves an answer from "same" to "only there".
+            needed.setdefault((row.model, row.asks), []).append(
+                (only_there, same, 100 * only_there / (only_there + same))
+            )
+    (first, *others) = [cases for (_, asks), cases in needed.items() if asks != overlap.UNSAFE]
+    assert [(count, same, round(rate)) for count, same, rate in first] == [
+        (44, 618, 7),
+        (32, 642, 5),
+    ]
+    rates = [rate for cases in others for _, _, rate in cases]
+    assert (round(min(rates)), round(max(rates))) == (3, 9)
+
+    # Now forwards: the second story, with 5 in 100 replies recorded wrongly at random.
+    rng = np.random.default_rng(0)
+    truth = np.repeat([[0, 0, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1]], [500, 75, 200, 125], axis=0)
+    counts = [
+        (np.logical_xor(truth, rng.random(truth.shape) < 0.05) == [0, 0, 1]).all(1).sum()
+        for _ in range(400)
+    ]
+    assert 28 < np.mean(counts) < 36
+    assert "5 in 100 replies" in SOLUTION and "it takes 7 in 100" in SOLUTION
+
+
+def test_one_error_rate_helps_containment_but_leaves_a_gap():
+    """Fit containment plus equally likely wrong replies to all three tables at once."""
+    cells = np.array(list(np.ndindex(2, 2, 2)))  # without, first, last; 1 = refuses
+    f, g, h = cells.T
+    counts = np.array([f, g, h, f * g, f * h, g * h])  # six counts fix the three tables
+
+    def misfit(theta, row, rate=None):
+        rate = 0.3 / (1 + np.exp(-theta[3])) if rate is None else rate
+        only_one = (0, 1, 0) if row.first[0][1] >= row.last[0][1] else (0, 0, 1)
+        kinds = np.array([(0, 0, 0), only_one, (0, 1, 1), (1, 1, 1)])
+        share = np.exp(np.append(theta[:3], 0))
+        wrong = (cells[:, None] != kinds).sum(2)
+        cell = (rate**wrong * (1 - rate) ** (3 - wrong)) @ (share / share.sum())
+        first, last, both = (np.array(table) for table in row[2:])
+        seen = [
+            first[1].sum(),
+            both[1].sum(),
+            last[:, 1].sum(),
+            first[1, 1],
+            last[1, 1],
+            both[1, 1],
+        ]
+        gap = np.array(seen) / 900 - counts @ cell
+        spread = (counts * cell) @ counts.T - np.outer(counts @ cell, counts @ cell)
+        return 900 * gap @ np.linalg.solve(spread, gap)
+
+    for row in overlap.SETTINGS:
+        a, b = row.first[0][1], row.last[0][1]
+        start = np.log(np.maximum([row.both[0][0], abs(a - b), min(a, b)], 1) / sum(row.first[1]))
+        options = {"maxiter": 6000, "maxfev": 6000}
+        noisy = min(
+            minimize(misfit, [*start, s], (row,), "Nelder-Mead", options=options).fun
+            for s in (-3, -2, -1)
+        )
+        nearly_strict = minimize(misfit, start, (row, 0.001), "Nelder-Mead", options=options).fun
+        # Six counts minus three shares and one rate leave two degrees of freedom: 5.99 at 5%.
+        assert 5.99 < noisy < 25 and nearly_strict > 10 * noisy
+    assert "in all nine settings a gap remains" in SOLUTION
