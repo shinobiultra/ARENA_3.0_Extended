@@ -2034,7 +2034,7 @@ If you chose a, you expected half of the ablation to do most of the work. If you
 <details>
 <summary>Reveal - Q4: without the rescaling</summary>
 
-Without the rescaling, the feature fires on **22 of the 40** narrative prompts (1 with it) and on all 40 technical ones, and its AUC is **0.993** (0.969 with it).
+Without the rescaling, the feature fires on **21 of the 40** narrative prompts (1 with it) and on all 40 technical ones, and its AUC is **0.993** (0.969 with it).
 
 **Answers: yes, and e.**
 
@@ -2084,6 +2084,9 @@ It's here so that you can check any answer, and so that the quiz can never drift
 # ! TAGS: [main]
 
 from bisect import bisect_right
+
+chat_all_acts = base_all_acts = acts = None  # Part 5's activations: we don't need them again, and they take up GPU memory
+t.cuda.empty_cache()
 
 
 def interval_of(value: float, edges: list[float]) -> str:

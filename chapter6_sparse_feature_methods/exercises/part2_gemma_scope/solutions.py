@@ -644,6 +644,9 @@ if MAIN:
 if MAIN:
     from bisect import bisect_right
     
+    chat_all_acts = base_all_acts = acts = None  # Part 5's activations: we don't need them again, and they take up GPU memory
+    t.cuda.empty_cache()
+    
     
     def interval_of(value: float, edges: list[float]) -> str:
         """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
