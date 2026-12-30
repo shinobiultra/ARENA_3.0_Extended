@@ -1,14 +1,21 @@
 """Which COCO photos a lesson may show, and who took them.
 
-Lessons compute on all of COCO's photos, but they only *show* photos that anyone may edit and reuse:
-CC BY, CC BY-SA, no known copyright restrictions, or a US government work. ``photo_credits.json``, next to
-this file, holds title, author, licence and Flickr page of each photo (`why_no_author` where the page couldn't be read).
+Lessons compute on all of COCO's photos. What they *show* follows two rules:
+
+- ``may_show``, for new figures and for photos that replace others: anyone may edit and reuse the photo
+  (CC BY, CC BY-SA, no known copyright restrictions, or a US government work).
+- ``may_edit``, for figures that a lesson already had: the licence doesn't forbid edited versions. Cropping,
+  squashing and drawing on a photo are edits; showing it smaller isn't.
+
+``photo_credits.json``, next to this file, holds title, author, licence and Flickr page of each photo
+(``why_no_author`` where the page couldn't be read).
 
     import photo_credits
 
-    photo_credits.may_show(1296)                               # True
-    ids = photo_credits.pick(ranking, coco.image_ids, 4)       # the 4 highest-ranked photos we may show
-    print(photo_credits.pointer(coco.image_ids[i] for i in ids))
+    photo_credits.pick(ranking, coco.image_ids, 4)                    # new figure: the 4 highest-ranked with may_show
+    photo_credits.replace_no_derivatives(ranking, coco.image_ids, 4)  # existing figure: the 4 highest-ranked, but
+                                                                      # those without may_edit make way for the next with may_show
+    print(photo_credits.pointer(coco.image_ids[i] for i in shown))    # "Photos: COCO 285, 785 (credits at ...)"
 
 A lesson lists the photos in its figures in ``photos_shown.json``, next to its notebooks. From that list,
 
@@ -52,13 +59,25 @@ SUMMARY = "<summary>Photo credits</summary>"
 
 
 def may_show(photo_id: int) -> bool:
-    """Whether a figure may show this COCO photo: it's in the list, and anyone may edit and reuse it."""
+    """The rule for new figures and replacements: the photo is in the list, and anyone may edit and reuse it."""
     return int(photo_id) in PHOTOS and PHOTOS[int(photo_id)]["licence_id"] in FREE
 
 
+def may_edit(photo_id: int) -> bool:
+    """The rule for figures that a lesson already had: the photo is in the list, and its licence allows edited versions."""
+    return int(photo_id) in PHOTOS and PHOTOS[int(photo_id)]["licence_id"] not in NO_DERIVATIVES
+
+
 def pick(order: Iterable[int], photo_ids: Sequence[int], n: int) -> list[int]:
-    """The first ``n`` positions in ``order`` whose photo may be shown; ``photo_ids[i]`` is photo ``i``'s COCO id."""
+    """The first ``n`` positions in ``order`` whose photo passes ``may_show``; ``photo_ids[i]`` is photo ``i``'s COCO id."""
     return [int(i) for i in order if may_show(photo_ids[int(i)])][:n]
+
+
+def replace_no_derivatives(order: Iterable[int], photo_ids: Sequence[int], n: int) -> list[int]:
+    """The first ``n`` positions in ``order``, where photos that fail ``may_edit`` make way for the next that pass ``may_show``."""
+    order = [int(i) for i in order]
+    keep = [i for i in order[:n] if may_edit(photo_ids[i])]
+    return keep + pick(order[n:], photo_ids, n - len(keep))
 
 
 def pointer(photo_ids: Iterable[int]) -> str:
@@ -83,24 +102,26 @@ def block(figures: dict[str, dict]) -> str:
         "<details>",
         SUMMARY,
         "",
-        "The photos come from [COCO](https://cocodataset.org), which collected them on Flickr. The licence is the one that COCO "
-        "recorded; title and author are from the photo's Flickr page, read in December 2026.",
+        "The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. "
+        "Title and author are from the photo's Flickr page, read in December 2026.",
         "",
-        "| COCO photo | Title and author | Licence | Shown in |",
+        "| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |",
         "|---|---|---|---|",
     ]
     for photo_id in sorted(where):
         photo = PHOTOS[photo_id]
         name, address = LICENCES[photo["licence_id"]]
-        now = f" (Flickr now says: {photo['flickr_now']})" if "flickr_now" in photo else ""
         if photo["author"]:
             title = _link(photo["title"] or "untitled", photo["page"]) + f" by {photo['author']}".replace("|", "\\|")
         else:
             title = _link("image file", photo["page"]) + f", author not recorded ({photo['why_no_author']})"
-        lines.append(f"| {photo_id} | {title} | [{name}]({address}){now} | {'; '.join(where[photo_id])} |")
+        lines.append(f"| {photo_id} | {title} | [{name}]({address}) | {'; '.join(where[photo_id])} |")
 
+    now = [f"{i} ({PHOTOS[i]['flickr_now']})" for i in sorted(where) if "flickr_now" in PHOTOS[i]]
+    if now:
+        lines += ["", f"Some Flickr pages show another licence today: {', '.join(now)}. The recorded licence stays valid for copies made under it."]
     lines += ["", "**What we changed:**", ""]
-    lines += [f"- {figure['name']}: {figure['changes']}." for figure in figures.values()]
+    lines += [f"- {figure['name'][0].upper()}{figure['name'][1:]}: {figure['changes']}." for figure in figures.values()]
 
     edited = {i for figure in figures.values() if figure["edited"] for i in figure["photos"]}
     for licence_id in sorted(SHARE_ALIKE, reverse=True):

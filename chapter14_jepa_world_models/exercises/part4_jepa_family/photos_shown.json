@@ -1,0 +1,24 @@
+{
+  "photo_captions.png": {
+    "name": "photos with their captions",
+    "photos": [
+      16631,
+      201732,
+      404886,
+      461278
+    ],
+    "edited": false,
+    "changes": "nothing, only made smaller; the captions are written above the photo"
+  },
+  "retrieved_captions.png": {
+    "name": "the captions the network retrieves",
+    "photos": [
+      16631,
+      201732,
+      404886,
+      461278
+    ],
+    "edited": false,
+    "changes": "nothing, only made smaller; the captions are written above the photo"
+  }
+}
