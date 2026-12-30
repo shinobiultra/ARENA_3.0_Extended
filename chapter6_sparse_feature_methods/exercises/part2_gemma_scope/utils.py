@@ -262,11 +262,18 @@ def readable_token_ids(tokenizer, effects: t.Tensor, largest: bool, k: int = 6) 
     return chosen
 
 
-def density_matched_features(density: t.Tensor, feature: int, n: int, seed: int = 0, tolerance: float = 1.5) -> list[int]:
-    """`n` random features (not `feature`) that fire about as often as `feature`: density within a factor `tolerance`."""
-    near = ((density > density[feature] / tolerance) & (density < density[feature] * tolerance)).nonzero().flatten().tolist()
-    near = [f for f in near if f != feature]
-    return np.random.default_rng(seed).choice(near, n, replace=False).tolist()
+def density_matched_features(density: t.Tensor, feature: int, tolerance: float = 1.5) -> list[int]:
+    """Every feature (except `feature`) that fires about as often as `feature`: density within a factor `tolerance`."""
+    near = (density > density[feature] / tolerance) & (density < density[feature] * tolerance)
+    near[feature] = False
+    return near.nonzero().flatten().tolist()
+
+
+def draw_features(features: Sequence[int], n: int, n_features: int = 16_384, seed: int = 0) -> list[int]:
+    """`n` random ones of `features`. Each of the SAE's `n_features` has a fixed place in the queue, so when rounding adds a
+    feature to the list or drops one, the others keep their places and the draw hardly ever changes."""
+    place = np.random.default_rng(seed).random(n_features)
+    return sorted(features, key=lambda f: place[f])[:n]
 
 
 def random_directions(n: int, d_model: int, seed: int = 0) -> t.Tensor:
@@ -277,15 +284,15 @@ def random_directions(n: int, d_model: int, seed: int = 0) -> t.Tensor:
 
 # --- plots ----------------------------------------------------------------------------------------------------------------
 
-COLORS = {"feature": "#c0392b", "random feature": "#2471a3", "random direction": "#7f8c8d", "chat": "#c0392b", "base": "#2471a3"}
+COLORS = {"feature": "#c0392b", "random feature": "#2471a3", "random direction": "#7f8c8d", "own words": "#1e8449", "chat": "#c0392b", "base": "#2471a3"}
 
 
-def plot_auc_with_null(auc: float, null: np.ndarray, random_aucs: Sequence[float], near_miss_auc: float | None = None) -> None:
-    """The held-out AUC of the selected feature against the 200-shuffle null and the random-feature control."""
+def plot_auc_with_null(auc: float, null: np.ndarray, matched_aucs: Sequence[float], near_miss_auc: float | None = None) -> None:
+    """The held-out AUC of the selected feature against the 200-shuffle null and every feature of the same density."""
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.hist(null, bins=24, color="#bbbbbb", label=f"shuffled labels ({len(null)} shuffles)")
     ax.axvline(auc, color=COLORS["feature"], lw=2.5, label=f"selected feature, held-out: {auc:.3f}")
-    ax.plot(random_aucs, [0.4] * len(random_aucs), "v", color=COLORS["random feature"], ms=9, label="five random features of the same density, held-out")
+    ax.plot(matched_aucs, [0.4] * len(matched_aucs), "v", color=COLORS["random feature"], ms=8, alpha=0.45, label=f"{len(matched_aucs)} features of the same density, held-out")
     if near_miss_auc is not None:
         ax.axvline(near_miss_auc, color="#d68910", lw=2, ls=":", label=f"selected feature, technical vs near misses: {near_miss_auc:.3f}")
     ax.set_xlabel("AUC for telling technical prompts from narrative ones")
@@ -334,6 +341,44 @@ def plot_dose_curve(coefficients: Sequence[float], curves: dict[str, tuple[np.nd
     axes[1].axhline(base_perplexity, color="k", lw=0.6, ls=":")
     axes[1].set_yscale("log")
     axes[1].set_title("What does it cost? (log scale)")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_against_feature(panels: Sequence[tuple[str, np.ndarray, str]], feature_effect: float, xlabel: str) -> None:
+    """One histogram per group, `(name, values, color)`, on a shared axis, with the selected feature as a red line through all
+    of them. Bars are percentages of their group, so that groups of different sizes can be compared."""
+    fig, axes = plt.subplots(len(panels), 1, figsize=(9, 0.8 + 1.8 * len(panels)), sharex=True, sharey=True)
+    everything = np.concatenate([values for _, values, _ in panels] + [[feature_effect]])
+    steps = np.arange(np.floor((everything.min() - feature_effect) * 4), np.ceil((everything.max() - feature_effect) * 4) + 1.5)
+    bins = feature_effect + steps / 4  # the line falls between two bars, so no bar is on both sides of it
+    for ax, (name, values, color) in zip(axes, panels):
+        ax.hist(values, bins=bins, weights=np.full(len(values), 100 / len(values)), color=COLORS[color], edgecolor="white")
+        ax.axvline(0, color="k", lw=0.6)
+        ax.axvline(feature_effect, color=COLORS["feature"], lw=2.5)
+        ax.set_title(f"{name}: {(values > feature_effect).sum()} of {len(values)} lie right of the red line", loc="left", fontsize=10)
+        ax.set_ylabel("% of them")
+    axes[-1].set_xlabel(f"{xlabel} at +300 (red line: the selected feature, {feature_effect:+.2f})")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_ablations(prompts_fired: Sequence[int], effects: np.ndarray, names: Sequence[int], feature_fired: int, feature_effect: float, n_prompts: int = 40) -> None:
+    """What removing each feature does to the target score, against the number of prompts on which it fires at all. The
+    features with a large effect carry their number."""
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    ax.scatter(prompts_fired, effects, s=28, color=COLORS["random feature"], alpha=0.7, label=f"{len(effects)} features of the same density")
+    ax.scatter([feature_fired], [feature_effect], s=90, marker="D", color=COLORS["feature"], label="the selected feature", zorder=3)
+    for x, y, name in zip(prompts_fired, effects, names):
+        if abs(y) > 0.1:
+            ax.annotate(str(name), (x, y), xytext=(-6, 0), textcoords="offset points", ha="right", va="center", fontsize=9)
+    ax.annotate(f"{sum(x == 0 for x in prompts_fired)} features never fire:\nexactly 0", (0, 0), xytext=(0, -0.2), ha="left", fontsize=9, arrowprops={"arrowstyle": "->"})
+    ax.axhline(0, color="k", lw=0.6)
+    ax.set_xlim(-1, n_prompts + 1)
+    ax.set_xlabel(f"technical prompts on which the feature fires (of {n_prompts})")
+    ax.set_ylabel("change in the target score")
+    ax.set_title("Removing a feature: what can it change where it never fires?")
+    ax.legend(fontsize=8, loc="upper left")
     plt.tight_layout()
     plt.show()
 
