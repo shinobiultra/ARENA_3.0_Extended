@@ -9,6 +9,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from infrastructure.extension.route import companion_materials
+from research_track.library import PILOTS, pilot_available
 
 SCORER = "infrastructure/extension/learner/quiz.py"
 QUESTIONS = {
@@ -65,7 +66,7 @@ def render(st, route, root: Path, query) -> None:
     if (
         len(ids) != 1
         or ids[0] not in QUESTIONS
-        or any(k in query for k in ("week", "guide", "part", "section"))
+        or any(k in query for k in ("week", "guide", "part", "section", "practice"))
     ):
         st.info(
             "Choose one unit, for example ?alchemy=u01. Use a separate URL for a research week or lesson."
@@ -82,6 +83,12 @@ def render(st, route, root: Path, query) -> None:
         unsafe_allow_html=True,
     )
     st.header(QUESTIONS[unit])
+    if pilot_available(unit):
+        week = PILOTS[unit][0]
+        st.markdown(
+            f'<a href="?week={week}&amp;practice={unit}" target="_self">Try the local pilot for unit {unit[-1]}</a>',
+            unsafe_allow_html=True,
+        )
     books = notebooks(route, root, unit)
     if len(books) != 2:
         st.info("This checkout is missing a companion notebook.")

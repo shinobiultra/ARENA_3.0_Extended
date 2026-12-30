@@ -460,7 +460,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
+    "Q1": Interval("a", points=2),
     "Q2": Interval("c", points=3),
     "Q3": Ranking("B < C = A"),
     "Q4": Interval("b", points=3),
@@ -519,7 +519,7 @@ if MAIN:
         q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [-0.05, 0.05, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
+    EDGES = {"Q1": [0.05, 0.20, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

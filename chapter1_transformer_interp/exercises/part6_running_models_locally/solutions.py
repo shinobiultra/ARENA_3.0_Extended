@@ -697,10 +697,10 @@ if MAIN:
     
     quiz = Quiz(
         {
-            "Q1": Interval("c", points=2),
+            "Q1": Interval("d", points=2),
             "Q2": Interval("b", points=3),
             "Q3": Ranking("C < A = B"),
-            "Q4": Interval("d", points=3),
+            "Q4": Interval("e", points=3),
             "Q5": Interval("c", points=3),
         }
     )
@@ -816,14 +816,14 @@ if MAIN:
     )
     
     # the written key must still be what these runs produce
-    assert letter(q1, [0.05, 0.15, 0.4, 1.0]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q1, [0.05, 0.10, 0.15, 0.40]) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, [0.05, 0.4, 0.65, 0.9]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     ranking = Ranking.from_values(q3, eps=0.04)
     assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
     for i in range(3):
         chunk_ranking = Ranking.from_values({name: q3_chunks[name][i] for name in "ABC"}, eps=0.04)
         assert chunk_ranking.grade(quiz.questions["Q3"].key_text)[0] == chunk_ranking.out_of, f"Q3 key is not stable on third {i}"
-    assert letter(q4, [0.6, 0.7, 0.8, 0.9]) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    assert letter(q4, [0.5, 0.6, 0.7, 0.8]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     assert letter(q5, [1e-6, 1e-5, 1e-3, 0.1]) == quiz.questions["Q5"].key, "Q5 key has drifted"
     print("The written key matches these runs.")
 

@@ -1934,11 +1934,11 @@ r'''
 + patch = ActivationPatch("concept", 4, cache.values[(4, "concept")], target_mask)
 ```
 
-**What is the mean recovery?** The answer is the median over the three models.
+**What is the median of the three models' mean recovery scores?** First average over the examples for each model.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below -0.05 | -0.05 to 0.05 | 0.05 to 0.40 | 0.40 to 0.80 | above 0.80 |
+| below 0.05 | 0.05 to 0.20 | 0.20 to 0.40 | 0.40 to 0.80 | 0.80 or more |
 '''
 
 
@@ -1962,7 +1962,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.20 | 0.20 to 0.35 | 0.35 to 0.55 | above 0.55 |
+| below 0.10 | 0.10 to 0.20 | 0.20 to 0.35 | 0.35 to 0.55 | 0.55 or more |
 '''
 
 
@@ -2030,7 +2030,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 |
+| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | 0.70 or more |
 '''
 
 
@@ -2085,7 +2085,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
+    "Q1": Interval("a", points=2),
     "Q2": Interval("c", points=3),
     "Q3": Ranking("B < C = A"),
     "Q4": Interval("b", points=3),
@@ -2106,11 +2106,11 @@ r'''
 
 Patching `concept` at call 4 recovers **0.002, 0.002 and 0.002** for planted models trained with seeds 0, 1 and 2 (median 0.002), against 0.98 at call 1 in Part 1.
 
-**Answer: b.**
+**Answer: a.**
 
 **The mental model.** The heat map of Part 1 was dark at every call but the last. The label is written into the planted features at every call, so a patch at call 4 changes that call's prediction and the next call starts again from the label and the noisy image.
 
-If you chose c or d, you expected some of the concept to survive the middle calls: in this model it doesn't.
+If you chose b or higher, you expected at least 5% recovery. Compare the 0.002 at call 4 with the 0.98 at call 1. How many calls can still overwrite the patch in each case?
 </details>
 
 <details>
@@ -2141,7 +2141,7 @@ If you chose `mid` highest, you expected the bottleneck to carry the colour. If 
 <details>
 <summary>Reveal - Q4: a new pair</summary>
 
-For a green triangle into a yellow star (CLIP margin gaps 13.9 and 18.4 for seeds 0 and 1), the mean latent recovery is **0.16, 0.29, 0.43 and 0.63** at steps 1 to 4, and then stays between 0.57 and 0.72, with a plateau of 0.71 to 0.72 from step 10.
+For a green triangle into a yellow star (CLIP margin gaps 13.9 and 18.4 for seeds 0 and 1), the mean latent recovery is **0.16, 0.29, 0.43 and 0.63** at steps 1 to 4, and then stays between 0.57 and 0.72, with a plateau of 0.71 to 0.72 from step 11.
 80% of the best value (0.72) is 0.58, first reached at **step 4**.
 
 **Answer: b.**
@@ -2245,7 +2245,7 @@ utils.plot_quiz_runs(
     q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
 )
 # The written key must match what these runs produced.
-EDGES = {"Q1": [-0.05, 0.05, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
+EDGES = {"Q1": [0.05, 0.20, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -2279,7 +2279,7 @@ Q4: recovery by step for green triangle into yellow star: [0.16, 0.29, 0.43, 0.6
 Q5: best latent recovery with guidance 3 (per step): [0.12, 0.26, 0.2, 0.31, 0.26, 0.39, 0.36, 0.36, 0.36, 0.4, 0.42, 0.44, 0.47, 0.54, 0.56, 0.57, 0.55, 0.55, 0.53]; best 0.568
 baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery 0.606
 key runs took 138 s
-The key matches the runs: {'Q1': 'b', 'Q2': 'c', 'Q3': 'B &lt; C = A', 'Q4': 'b', 'Q5': 'd'}
+The key matches the runs: {'Q1': 'a', 'Q2': 'c', 'Q3': 'B &lt; C = A', 'Q4': 'b', 'Q5': 'd'}
 Peak GPU memory of this whole run: 3.4 GiB</pre>
 
 </details>

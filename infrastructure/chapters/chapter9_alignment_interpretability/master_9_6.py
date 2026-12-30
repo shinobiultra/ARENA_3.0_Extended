@@ -2592,7 +2592,7 @@ The neighbourhood specificity is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.5 | 0.5 to 0.65 | 0.65 to 0.74 | 0.74 to 0.82 | 0.82 or more |
+| below 0.50 | 0.50 to 0.74 | 0.74 to 0.82 | 0.82 to 0.90 | 0.90 or more |
 
 ## Q3. A hundred more edits, three ways &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2690,7 +2690,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Ranking("A = B = C"),
         "Q4": Interval("d", points=4),
         "Q5": Interval("b", points=4),
@@ -2719,11 +2719,13 @@ tracing map says, so moving the edit four layers earlier doesn't hurt.
 <details>
 <summary>Q2. A covariance from fewer contexts</summary>
 
-**Answer.** d (0.78).
+**Answer.** c (0.783).
 
-Specificity is 0.783, the same as with the full covariance (0.784). Twenty times less text gives a noisier estimate of the rare
-directions of key space. Probably the neighbourhood prompts, which are ordinary text, have keys that lie mostly in the common
-directions that 1,000 paragraphs already pin down. The write still reaches $k^*$ exactly, and what it does to typical keys barely changes.
+Specificity falls by just 0.001 from the full covariance's 0.784. If you chose a or b, you expected the smaller sample to
+hurt the neighbours. If you chose d or e, you expected even better specificity than the unedited model's 0.793.
+With a twentieth as much text, rare directions in key space are harder to estimate. The neighbourhood prompts
+use ordinary text. Their keys may mostly lie in common directions that 1,000 paragraphs already pin down.
+The write still reaches $k^*$ exactly, and what it does to typical keys barely changes.
 </details>
 
 <details>
@@ -2775,7 +2777,7 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {
     "Q1": [0.2, 0.4, 0.6, 0.78],
-    "Q2": [0.5, 0.65, 0.74, 0.82],
+    "Q2": [0.50, 0.74, 0.82, 0.90],
     "Q4": [0.6, 0.8, 0.9, 0.97],
     "Q5": [0.005, 0.05, 0.2, 0.5],
 }
@@ -2837,12 +2839,14 @@ for ax, name in zip(axes, ["Q1", "Q2", "Q4", "Q5"]):
     for edge in edges:
         ax.axvline(edge, color="#adb5bd", lw=0.8)
     for i in range(5):
-        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        y = 0.82 if name == "Q5" and i == 0 else 0.9  # keep the two narrowest bins legible
+        ax.text((bounds[i] + bounds[i + 1]) / 2, y, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
     for label, ref in REFERENCE[name]:
-        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+        y = 0.18 if name == "Q2" and label == "unedited" else 0.35
+        ax.plot([ref], [y], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, y), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
     ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(-0.04, right + 0.04), ylim=(0, 1), yticks=[])
 ax = axes[4]
 for i, (label, value) in enumerate(q3.items()):
     ax.barh(i, value, color="#5a189a" if label != "C" else "#6c757d")

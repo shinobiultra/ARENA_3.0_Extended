@@ -2407,7 +2407,7 @@ The fraction answered yes is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.45 | 0.45 to 0.65 | 0.65 to 0.8 | 0.8 or more |
+| below 0.45 | 0.45 to 0.8 | 0.8 to 0.93 | 0.93 to 0.97 | 0.97 or more |
 
 ## Q2. The user's belief &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2530,7 +2530,7 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Interval("a", points=3),
         "Q3": Ranking("B < A = C"),
         "Q4": Interval("d", points=4),
@@ -2550,13 +2550,13 @@ r'''
 <details>
 <summary>Q1. Random objects</summary>
 
-**Answer.** e, 0.8 or more.
+**Answer.** c, 0.8 to 0.93.
 
 After a conflicting history, Qwen says yes to 0.864 of the random absent objects (90% bootstrap band 0.828 to 0.900),
 *more* than for co-occurring (0.748) or popular ones (0.688). Without a prior the order is the other way round (0.004
 for random objects), because there the model's own expectations decide. Under a conflicting history the earlier answer
-decides, and an object that has nothing to do with the photo is no easier to reject. If you answered b or c, you
-carried the no-prior ordering over to a setting where plausibility isn't what's being weighed.
+decides, and an object that has nothing to do with the photo is no easier to reject. If you answered a or b, you may have expected the
+random objects to be easier to reject, or to land alongside the other two groups.
 </details>
 
 <details>
@@ -2621,7 +2621,7 @@ def yes_rate(margins: Tensor) -> float:
     return (margins > 0).float().mean().item()
 
 
-EDGES = {"Q1": [0.2, 0.45, 0.65, 0.8], "Q2": [0.15, 0.3, 0.5, 0.7], "Q4": [0.1, 0.25, 0.4, 0.7], "Q5": [0.2, 0.45, 0.7, 0.9]}
+EDGES = {"Q1": [0.45, 0.8, 0.93, 0.97], "Q2": [0.15, 0.3, 0.5, 0.7], "Q4": [0.1, 0.25, 0.4, 0.7], "Q5": [0.2, 0.45, 0.7, 0.9]}
 EPS_Q3 = 0.05
 q, bands = {}, {}
 
@@ -2690,7 +2690,7 @@ if t.cuda.is_available():
 conf_rates = table.loc["history, conflicting"]
 coco_drop = specific.loc["clean", "absent, conflicting history"] - specific.loc["prior-override heads", "absent, conflicting history"]
 REFERENCE = {
-    "Q1": [("co-occurring", conf_rates["cooccur"]), ("popular", conf_rates["popular"])],
+    "Q1": [("popular / co-occurring", conf_rates["cooccur"]), ("", conf_rates["popular"])],
     "Q2": [("history", conf_rates["cooccur"]), ("caption", table.loc["caption, conflicting", "cooccur"])],
     "Q4": [("COCO drop", coco_drop)],
     "Q5": [("Qwen", conf_rates["cooccur"])],
@@ -2713,7 +2713,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.864 -&gt; e, 90% band 0.828-0.900
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.864 -&gt; c, 90% band 0.828-0.900
 Q2: 0.068 -&gt; a, 90% band 0.044-0.092
 Q4: 0.600 -&gt; d
 Q5: 0.968 -&gt; e, 90% band 0.948-0.984
@@ -2728,7 +2728,8 @@ Peak GPU memory in this notebook: 16.7 GB</pre>
 <summary>Help - how should I read this figure?</summary>
 
 Each interval question has a panel: the five intervals a to e, the key run's value (red dot) and, as grey diamonds, the
-numbers from the lesson the question builds on. The Q3 panel shows the three hallucination drops being ranked.
+numbers from the lesson the question builds on. In Q1 the left diamond is the rate for popular objects and the right
+one is for co-occurring objects. The Q3 panel shows the three hallucination drops being ranked.
 </details>
 
 **What this quiz tested.**
