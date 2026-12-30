@@ -533,7 +533,7 @@ Still possible: with repeated lists, PCA simply misses less of the test lists. W
 
 </details>
 
-**One last plot.** Did PCA never find the directions that copying needs, or did it rank them too low? What would you plot to tell?
+**One last plot.** How much of the gap survives if you match the error in the second pass? What would you plot to tell?
 
 ```bash
 python -m research_track.blocks.B04.w17c --same-error
@@ -545,17 +545,34 @@ python -m research_track.blocks.B04.w17c --same-error
 
 On the left, the three PCAs are far apart. On the right are the same copies, by the variance they explain in the second pass, where we count the words. There they come much closer. At 57% explained, GPT-2 gets 84.5% right with repeated lists (216 directions), 89.3% with swapped ones (391) and 85.8% with our pages alone (430). (They don't meet everywhere. At 32%, the same three get 26.4%, 47.7% and 36.9%.)
 
-**PCA had the directions all along, only further down its list.** With all 768 directions, every PCA is perfect, so the question is only how early the useful ones come. PCA ranks them by how much the states of its texts vary along them, and repeated lists move those that copying needs up the list.
+**What changes when you fit PCA again?** Take a centred state $(0,1)$. Keep only the horizontal axis. How much of its squared length survives? Now keep just the diagonal $(1,1)/\sqrt{2}$.
 
-You can check that directly. Subtract the states of the same word in a repeated and in a swapped list. The first 216 directions from our pages hold 40% of this difference, and with repeated lists it's 85%. Add its 50 strongest directions to the 216 from our pages, and the right words go from 13% to 84%. (Much of this is simply less error. PCA's own directions give 79% at that error, but it takes 407 of them instead of 266.)
+The first projection is zero. The second keeps $(1/\sqrt{2})^2=1/2$ of the squared length. Both bases reconstruct the state exactly when you keep both axes. With one axis, it matters which way it points. In GPT-2, keeping all 768 directions also reconstructs every state. Refitting PCA can rotate the axes as well as change their order.
 
-**So what does the dictionary buy?** Fewer numbers per word. On the pages it takes 46, and PCA 216 for the same error. On the lists it takes 62, and PCA 355 to 517 for the same error in the second pass.
+Try this on the second pass. Subtract the states of the same word at the same position in a repeated and a swapped list. Project those differences onto the first 216 axes. What fraction of the total squared length stays?
 
-Whether it also buys more right words depends on the texts that PCA learned from. At that error, PCA gets 9 points fewer to 2 more than the dictionary if it learned from our pages (ten sets), and 1 to 14 more if it learned from web text (ten sets). These ranges aren't limits: four other web samples, cut from the middle of their texts, went from 10 fewer to 13 more.
+Averaging over five draws, the first 216 directions from our pages hold 39.5% of this difference, and with repeated lists it's 85.2%. Take the 50 leading directions of the differences themselves. Add them to the 216 from our pages, and the right words go from 13% to 84%. (Much of this is simply less error. PCA's own directions give 79% at that error, but it takes 407 of them instead of 266.)
 
-Nor does it clearly buy fewer bits. If every set of features were equally likely, naming those of one word would take about 620 bits. A better code gives common features and values short names. If we round the numbers of both copies and use such a code for both, 80% right words cost roughly 500 to 600 bits per word either way.
+**So what does the dictionary buy?** Fewer numbers per word. On the pages it takes 46, and PCA 216 for the same error. On the lists it takes 62 on average, and PCA 355 to 517 for the same error in the second pass.
 
-(This is one layer and the same 32 test lists. With other words in the test, the swap takes the right words from 83% to 26%. The bits and the sets of texts come from `w17_texts`, which takes about 4 minutes and isn't in the notebook.)
+Whether it also buys more right words depends on the texts that PCA learned from. At that error, PCA gets 9 points fewer to 2 more than the dictionary if it learned from our pages (ten sets), and 1 to 14 more if it learned from web text (ten sets). How far would you trust those ranges? The ten web sets use the beginnings of texts. In four separate samples from the middle, the authors reported 10 points fewer to 13 more. Those four cuts are missing from the saved data. How would you choose cuts before looking at the scores?
+
+**Does a shorter list mean fewer bits?** Suppose you need to name 62 active features out of 24,576. A fixed-width list costs 62 × 15 = 930 bits. If the receiver knows the count, you can instead name one unordered set out of all the possible sets. At equal probability that would take about 620 bits. You still have to say how strongly the features fired.
+
+Now round both representations. Small activations can round to zero. Give common values shorter names. For the dictionary, count both the active features and their strengths. For PCA, count all 768 rounded values, zeros included. Pick the cheapest tested step for each that gets at least 80% right on the same 32 lists. If the dictionary wins with frequencies from our pages, will it also win with web frequencies?
+
+| Where the code learns frequencies | Dictionary, bits per word | PCA, bits per word |
+|---|---:|---:|
+| Our pages | 546 | 582 |
+| Web text | 542 | 504 |
+
+The cheaper copy switches sides. The PCA basis stays fixed, fitted on 24 page excerpts. Only the source of the frequencies changes. We count values in 372 page excerpts (including those 24) or 372 web openings. In this example, 80% right words cost roughly 500 to 600 bits per word either way.
+
+**What did we count?** Each list costs 48 states to store and gives us 23 predictions to score. We assume both sides already know the code tables. Even the range of values includes the test lists, and we use those same lists to choose the steps and report accuracy. What would you have to fix in advance to quote a price for a new list?
+
+Freeze the basis, dictionary, rounding steps and frequency tables. Decide how to encode values outside the fitted range. On fresh lists, report both the cost and the accuracy, even if it falls below 80%.
+
+This is one layer. Exchanging the vocabularies gives another check on copying. With those other words in the test, swapping takes the right words from 83% to 26%. The bit estimates and the sets of texts come from `w17_texts`, a separate run outside this notebook.
 
 </details>
 
