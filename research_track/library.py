@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,13 @@ PILOTS = {
 }
 
 
+def _display_text(value: object) -> bool:
+    # JSON escapes can decode to lone surrogates that Streamlit cannot render.
+    return (
+        isinstance(value, str) and bool(value.strip()) and not re.search(r"[\ud800-\udfff]", value)
+    )
+
+
 @dataclass(frozen=True)
 class Card:
     key: str
@@ -39,12 +47,9 @@ class Card:
             raise ValueError("Invalid practice key")
         if not self.weeks or not set(self.weeks) <= set(WEEKS):
             raise ValueError("Unknown practice week")
-        if not all(isinstance(s, str) and s.strip() for s in (self.group, self.title, self.prompt)):
+        if not all(_display_text(s) for s in (self.group, self.title, self.prompt)):
             raise ValueError("Practice needs a topic, title and prompt")
-        if any(
-            len(step) != 2 or not all(isinstance(s, str) and s.strip() for s in step)
-            for step in self.steps
-        ):
+        if any(len(step) != 2 or not all(_display_text(s) for s in step) for step in self.steps):
             raise ValueError("A worked step needs a label and text")
         if self.notebook and not re.fullmatch(
             r"Studio/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.ipynb", self.notebook
@@ -112,7 +117,7 @@ def public_cards(course: Course) -> dict[str, Card]:
 
 
 @lru_cache(maxsize=2)
-def _load(path: Path, modified: int) -> tuple[Card, ...]:
+def _load(path: Path, signature: tuple[int, ...]) -> tuple[Card, ...]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data["version"] != 1:
         raise ValueError("Unknown practice library format")
@@ -152,9 +157,11 @@ def library(course: Course) -> dict[str, Card]:
     if not local_enabled():
         return cards
     path = LOCAL / "library.json"
-    if path.is_symlink() or LOCAL.is_symlink():
+    info = path.stat(follow_symlinks=False)
+    if LOCAL.is_symlink() or not stat.S_ISREG(info.st_mode):
         raise ValueError("Expected a local practice library")
-    extra = _load(path, path.stat().st_mtime_ns)
+    # A replacement pack can preserve the previous manifest's timestamp.
+    extra = _load(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
     if len({c.key for c in extra}) != len(extra):
         raise ValueError("Duplicate practice key")
     for card in extra:
