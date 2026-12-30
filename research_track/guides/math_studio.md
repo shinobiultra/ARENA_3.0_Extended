@@ -872,16 +872,16 @@ made-up answers. You'll need the smallest and largest overlap of two groups, fro
 **1 · Two tables, 4 minutes.** Which number does each story predict? Which numbers do the two
 tables allow?
 
-**2 · One more table, 12 minutes.** The paper also compares the two placements with each other, on
-all 900 questions:
+**2 · One more table, 12 minutes.** The paper also compares the two places with each other, on all
+900 questions:
 
 | Instruction first | Instruction last: answers | Instruction last: refuses |
 |---|---:|---:|
 | answers (532) | 487 | 45 |
 | refuses (368) | 113 | 255 |
 
-How many of the 775 answers can the instruction have stopped in both places now? Work it out on
-paper. Then write it as a function, so that you can try other models. `shared` is the bound from
+Assume that each question has one recorded reply per condition, and that all three tables use it. How
+many of the 775 answers can the instruction have stopped in both places now? Work it out on paper. Then write it as a function, so that you can try other models. `shared` is the bound from
 the four heads. Start your notebook from the course root.
 
 ```python
@@ -1004,9 +1004,9 @@ range. The two would have nothing in common except the questions.
 with the labels that another language model gave to the replies. The questions share 176 images, so
 they aren't 900 independent cases, and new images could give other counts.
 
-It also needs one recorded reply per question and condition, used in all three tables. The paper doesn't say
-that it worked this way, but the totals agree. If the model had been run again without the
-instruction for the second table, anything from 30 to 187 would fit.
+Our assumption matters as well. The paper doesn't say that all three tables use the same replies, but
+their totals agree. If the model had been run again without the instruction for the second table,
+anything from 30 to 187 would fit.
 
 </details>
 
