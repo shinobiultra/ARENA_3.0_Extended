@@ -17,6 +17,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
+from .. import saved_pages
 from . import decoders, w15
 from . import gpt2_core as core
 
@@ -283,10 +284,8 @@ def random_words(model: decoders.Decoder, count: int, seed: int) -> Tensor:
 
 
 def course_pages(model: decoders.Decoder, count: int) -> Tensor:
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = sorted(folder.glob("*.md"))[:4]
     needed = count * (LENGTH - 1)
-    text = "\n".join(page.read_text(encoding="utf-8") for page in pages)[: 12 * needed]
+    text = "\n".join(saved_pages.read())[: 12 * needed]
     tokenizer: Any = model.tokenizer
     # Without `verbose=False`, GPT-2's tokenizer warns that the pages are longer than one input.
     tokens = tokenizer(text, add_special_tokens=False, verbose=False).input_ids[:needed]

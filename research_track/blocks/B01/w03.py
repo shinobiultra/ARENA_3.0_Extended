@@ -14,6 +14,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
+from .. import saved_pages
 from . import gpt2_core as core
 
 LENGTH = 128  # words in a text, after the beginning-of-text token
@@ -42,9 +43,7 @@ def rules(words: int) -> Tensor:
 def course_pages(count: int, length: int) -> Tensor:
     """Pieces of the first four ARENA pages, taken at equal distances, code included."""
     tokenizer, _ = core.load()
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = sorted(folder.glob("*.md"))[:4]
-    text = "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    text = "\n".join(saved_pages.read())
     tokens = torch.tensor(tokenizer(text, verbose=False).input_ids)
     starts = torch.linspace(0, len(tokens) - length, count).long()
     first = torch.full((count, 1), tokenizer.bos_token_id)
