@@ -1697,7 +1697,7 @@ r'''
 
 r'''
 You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you
-investigate first? Q2 and Q4 use the trained model, and the other four experiments use your own circuit. By the end you
+investigate first? Q2 and Q3 use the trained model, and the other four experiments use your own circuit. By the end you
 should be able to give a counterexample to either shortcut.
 
 Positions start at zero. For your own circuit, unless a question changes them, use three copies of `[0, 1, 2, 3]`, four vocabulary items, strength 1, `beta=12` and output scale 8.
@@ -2153,7 +2153,7 @@ About Part 4:
 - **Rounding.** By step 143,000 some numbers inside the model of seed 1 are so large that 32-bit arithmetic shifts single
   logits by up to 0.08. We repeated the last checkpoint of all ten runs in 64 bits. The mean costs move by less than
   0.001 logits, a count moves by at most 1, and no leader changes. So don't worry if one of your counts is off by one.
-  `head_costs.py`, next to this notebook, makes our table of measurements, and with `--double` it repeats this check.
+  `utils.measure_head_costs` makes our table of measurements, and with `double=True` it repeats this check.
 
 ## Open questions
 

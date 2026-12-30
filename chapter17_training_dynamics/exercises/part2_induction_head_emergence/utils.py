@@ -1,4 +1,4 @@
-"""Loading and plotting only. The methods live in the notebook."""
+"""Loading, plotting, and the measurements behind `head_costs.csv`. The methods live in the notebook."""
 
 import contextlib
 import csv
@@ -182,7 +182,7 @@ def plot_leaders(cost, steps, names):
 
 
 def load_head_costs():
-    """Our own measurements of Pythia-14M, made with `head_costs.py` in this folder.
+    """Our own measurements of Pythia-14M, made with `write_head_costs`.
 
     `head_costs.csv` has one row per kind of prompts, run, checkpoint, prompt set and head. Here it becomes arrays.
     The last axis of `correct_without`, `cost` and `looks` holds the 24 heads (layer 0 first), and the axis before it
@@ -214,3 +214,76 @@ def load_head_costs():
         out[name] = every_run[..., 0] if name in one_value else every_run
         out[f"seed1_{name}"] = seed1[..., 0] if name in one_value else seed1
     return out
+
+
+def measure_head_costs(prompts, run, step, double=False):
+    """The rows of `head_costs.csv` for one checkpoint: two prompt sets of 256 prompts, 24 heads each.
+
+    prompts is "fixed" or "varied", and run=0 is the original run. With double=True it computes in 64 bits. Any
+    checkpoint except the four of the lesson is an extra download of 28 MB (run 0) or 53 MB.
+    """
+    import torch as t
+
+    model = load_pythia(run, step)
+    model = model.double() if double else model
+    tokenizer = load_tokenizer()
+    draw = {"fixed": draw_word_prompts, "varied": draw_varied_prompts}[prompts]
+    rows = []
+    for prompt_set, seed in (("A", 0), ("B", 1)):
+        tokens, right, wrong = (t.as_tensor(x) for x in draw(tokenizer, seed=seed))
+        n = t.arange(len(tokens))
+        right, wrong = right.expand(len(n)), wrong.expand(len(n))
+        answers, wrong_words = tokens[n, right], tokens[n, wrong]
+
+        def score(hooks=(), tokens=tokens, n=n, answers=answers, wrong_words=wrong_words):
+            """Right answers, and the lead of the right word over the wrong one for each prompt."""
+            with t.inference_mode(), model.hooks(fwd_hooks=list(hooks)):
+                resid = model(tokens, stop_at_layer=model.cfg.n_layers)
+                logits = model.unembed(model.ln_final(resid[:, -1:]))[:, -1]
+            return int((logits.argmax(-1) == answers).sum()), logits[n, answers] - logits[n, wrong_words]
+
+        correct, margin = score()
+        with t.inference_mode():
+            _, cache = model.run_with_cache(tokens, names_filter=lambda name: name.endswith("hook_pattern"))
+        for i in range(model.cfg.n_layers * model.cfg.n_heads):
+            layer, head = divmod(i, model.cfg.n_heads)
+
+            def remove(z, hook, head=head):
+                z = z.clone()
+                z[:, -1, head] = z[:, -1, head].mean(0)
+                return z
+
+            correct_without, margin_without = score([(f"blocks.{layer}.attn.hook_z", remove)])
+            attention = cache["pattern", layer][n, head, -1]
+            rows.append(
+                {
+                    "prompts": prompts,
+                    "run": run,
+                    "step": step,
+                    "prompt_set": prompt_set,
+                    "head": i,
+                    "correct": correct,
+                    "margin": f"{margin.mean():.4f}",
+                    "pairs_right": f"{(margin > 0).double().mean():.4f}",
+                    "correct_without": correct_without,
+                    "cost": f"{(margin - margin_without).mean():.4f}",
+                    "looks": f"{(attention[n, right] - attention[n, wrong]).mean():.3f}",
+                }
+            )
+    return rows
+
+
+def write_head_costs(path):
+    """Measure everything in `head_costs.csv` again: 107 checkpoints, about 5 GB of downloads."""
+    steps = [1000, 2000, 3000, 5000, 8000, 16_000, 32_000, 64_000, 143_000]
+    more = [48_000, 56_000, 72_000, 80_000, 96_000, 112_000, 128_000, 142_000]
+    plan = [("fixed", 1, step) for step in sorted(steps + more)]
+    plan += [("varied", run, step) for run in range(10) for step in steps]
+    with open(path, "w", newline="") as f:
+        writer = None
+        for prompts, run, step in plan:
+            rows = measure_head_costs(prompts, run, step)
+            if writer is None:
+                writer = csv.DictWriter(f, rows[0], lineterminator="\n")
+                writer.writeheader()
+            writer.writerows(rows)
