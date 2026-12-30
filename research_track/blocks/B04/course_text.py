@@ -1,4 +1,8 @@
-"""Real text for this block: pieces of ARENA's own pages, and which features fire on them."""
+"""Real text for this block: pieces of ARENA's own pages, and which features fire on them.
+
+`course_pages.npz` holds the pieces, so that a later edit of a page can't change a result. To cut
+new ones, run this file. After that, run every experiment of this block again.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,7 @@ import re
 from functools import lru_cache
 from typing import NamedTuple
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -14,18 +19,15 @@ from . import gpt2_dictionary as dictionaries
 
 PAGES = ("0.0", "0.1", "0.2", "0.3", "0.4", "0.5.1", "0.5.2")
 COUNT, LENGTH = 384, 127
+FILE = core.HERE / "course_pages.npz"
 OPEN, CLOSE = (
     "\N{SINGLE LEFT-POINTING ANGLE QUOTATION MARK}",
     "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}",
 )
 
 
-@lru_cache(maxsize=4)
-def windows(count: int = COUNT) -> Tensor:
-    """Random pieces of the pages, as [piece, 128]. Each starts with a beginning-of-text token.
-
-    The pieces don't overlap. A smaller count returns the first rows of a larger one.
-    """
+def cut(count: int = COUNT) -> Tensor:
+    """Random pieces of the pages as they are now, as [piece, 127]. The pieces don't overlap."""
     tokenizer, _ = core.load()
     folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
     pieces = []
@@ -34,10 +36,21 @@ def windows(count: int = COUNT) -> Tensor:
         tokens = torch.tensor(tokenizer(page.read_text(encoding="utf-8"), verbose=False).input_ids)
         pieces.append(tokens[: len(tokens) // LENGTH * LENGTH].view(-1, LENGTH))
     every = torch.cat(pieces)
-    if count > len(every):
-        raise ValueError(f"The pages have {len(every)} pieces, not {count}.")
-    picks = torch.randperm(len(every), generator=torch.Generator().manual_seed(0))[:count]
-    return torch.cat([torch.full((count, 1), tokenizer.bos_token_id), every[picks]], dim=1)
+    return every[torch.randperm(len(every), generator=torch.Generator().manual_seed(0))[:count]]
+
+
+@lru_cache(maxsize=4)
+def windows(count: int = COUNT) -> Tensor:
+    """The saved pieces of the pages, as [piece, 128]. Each starts with a beginning-of-text token.
+
+    A smaller count returns the first rows of a larger one.
+    """
+    with np.load(FILE) as kept:
+        pieces = torch.from_numpy(kept["pieces"].astype(np.int64))
+    if count > len(pieces):
+        raise ValueError(f"We saved {len(pieces)} pieces, not {count}.")
+    tokenizer, _ = core.load()
+    return torch.cat([torch.full((count, 1), tokenizer.bos_token_id), pieces[:count]], dim=1)
 
 
 def words(count: int = COUNT) -> Tensor:
@@ -108,3 +121,7 @@ def excerpt(row: Tensor, place: int, before: int = 7, after: int = 3) -> str:
         for part in parts
     )
     return f"{left}{OPEN}{middle}{CLOSE}{right}".strip()
+
+
+if __name__ == "__main__":
+    np.savez_compressed(FILE, pieces=cut().numpy().astype(np.uint16))
