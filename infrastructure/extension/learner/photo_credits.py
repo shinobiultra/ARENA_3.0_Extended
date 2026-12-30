@@ -114,7 +114,8 @@ def block(figures: dict[str, dict]) -> str:
         if photo["author"]:
             title = _link(photo["title"] or "untitled", photo["page"]) + f" by {photo['author']}".replace("|", "\\|")
         else:
-            title = _link("image file", photo["page"]) + f", author not recorded ({photo['why_no_author']})"
+            what = "image file" if photo["page"].endswith(".jpg") else "photo's page"
+            title = _link(what, photo["page"]) + f", author not recorded ({photo['why_no_author']})"
         lines.append(f"| {photo_id} | {title} | [{name}]({address}) | {'; '.join(where[photo_id])} |")
 
     now = [f"{i} ({PHOTOS[i]['flickr_now']})" for i in sorted(where) if "flickr_now" in PHOTOS[i]]
