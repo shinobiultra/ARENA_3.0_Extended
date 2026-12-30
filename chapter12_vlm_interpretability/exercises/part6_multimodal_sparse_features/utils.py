@@ -461,12 +461,13 @@ def plot_ablation(results: dict[str, list[float]]):
     plt.show()
 
 
-def show_feature_photos(photos: list[CocoPhoto], maps: "t.Tensor", features: list[int], word_activity: list[float], n_photos: int = 4):
-    """One row per feature: its activation on the `n_photos` photos where it fires most, laid over the 27 x 27 token grid."""
+def show_feature_photos(photos: list[CocoPhoto], maps: "t.Tensor", features: list[int], word_activity: list[float], shown: list[list[int]]):
+    """One row per feature: its activation on the photos in `shown[row]`, laid over the 27 x 27 token grid."""
+    n_photos = len(shown[0])
     fig, axes = plt.subplots(len(features), n_photos, figsize=(3.0 * n_photos, 3.1 * len(features)), squeeze=False)
     for row, (f, a) in enumerate(zip(features, word_activity)):
         heat = maps[:, :, row]  # (photo, 729)
-        for col, i in enumerate(heat.max(1).values.topk(n_photos).indices.tolist()):
+        for col, i in enumerate(shown[row]):
             ax = axes[row, col]
             ax.imshow(photos[i].image)
             ax.imshow(heat[i].reshape(GRID, GRID).numpy(), extent=(0, photos[i].image.size[0], photos[i].image.size[1], 0), cmap="magma", alpha=0.6, vmin=0)

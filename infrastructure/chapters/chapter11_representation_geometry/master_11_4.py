@@ -2602,25 +2602,27 @@ r'''
 <details>
 <summary>Photo credits</summary>
 
-The photos come from [COCO](https://cocodataset.org), which collected them on Flickr. The licence is the one that COCO recorded; title and author are from the photo's Flickr page, read in December 2026.
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
 
-| COCO photo | Title and author | Licence | Shown in |
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
 |---|---|---|---|
-| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) (Flickr now says: all rights reserved) | the four photos with and without a card |
+| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the four photos with and without a card |
 | 6012 | [Fruit Logo](https://www.flickr.com/photos/erix/4281955635/) by erix! | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the four photos with and without a card; your eraser on two photos; eight photos with three answers each |
 | 7991 | [Dwarf carrots](https://www.flickr.com/photos/sarahmstewart/5355551637/) by Sarah M Stewart | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the four photos with and without a card; your eraser on two photos; eight photos with three answers each |
 | 10092 | [Bed netting](https://www.flickr.com/photos/gozamos/8710590452/) by gozamos | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the four photos with and without a card; eight photos with three answers each |
 | 12062 | [Mommy?](https://www.flickr.com/photos/-jvl-/9086068242/) by -JvL- | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
 | 13348 | [JAL 777](https://www.flickr.com/photos/39551170@N02/7733450942/) by Simon_sees | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
-| 14473 | [York 2013](https://www.flickr.com/photos/nickstone333/8607706408/) by nickstone333 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) (Flickr now says: CC BY-NC 2.0) | eight photos with three answers each |
+| 14473 | [York 2013](https://www.flickr.com/photos/nickstone333/8607706408/) by nickstone333 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
 | 15746 | [Robot Fire Hydrant](https://www.flickr.com/photos/7577384@N04/3517907686/) by piddix | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | eight photos with three answers each |
 | 18837 | [Council Truck](https://www.flickr.com/photos/mikecogh/8372455764/) by mikecogh | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | eight photos with three answers each |
 
+Some Flickr pages show another licence today: 285 (all rights reserved), 14473 (CC BY-NC 2.0). The recorded licence stays valid for copies made under it.
+
 **What we changed:**
 
-- the four photos with and without a card: cut to the central square and made smaller; in the lower row we added a white card with a word.
-- your eraser on two photos: cut to the central square and made smaller, with a white card and a word added.
-- eight photos with three answers each: cut to the central square and made smaller, with a white card and a word added.
+- The four photos with and without a card: cut to the central square and made smaller; in the lower row we added a white card with a word.
+- Your eraser on two photos: cut to the central square and made smaller, with a white card and a word added.
+- Eight photos with three answers each: cut to the central square and made smaller, with a white card and a word added.
 
 ShareAlike: our edited versions of 10092, 18837 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
 

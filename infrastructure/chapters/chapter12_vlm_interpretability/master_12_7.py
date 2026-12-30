@@ -195,11 +195,13 @@ section = "part7_dense_vision_features"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
-if str(exercises_dir) not in sys.path:
-    sys.path.append(str(exercises_dir))
+for folder in [exercises_dir, root_dir / "infrastructure" / "extension" / "learner"]:
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
 
 import part7_dense_vision_features.tests as tests
 import part7_dense_vision_features.utils as utils
+import photo_credits
 
 MAIN = __name__ == "__main__"
 
@@ -226,6 +228,10 @@ where we fit PCA and probes, and **test** (400) is where every number comes from
 
 `utils.to_pixels` turns photos into the tensors DINOv2 reads: 224 × 224, with ImageNet's colour normalisation. DINOv2's
 patches are 14 × 14 pixels, so a photo becomes a **16 × 16 grid of patches**.
+
+Every number in this lesson uses all the photos. A few photographers don't allow edited versions of their photos (NoDerivs
+licences), and squashing or drawing on a photo is an edit, so the figures leave those photos out. All photographers are
+credited at the end of the lesson.
 '''
 
 # ! CELL TYPE: code
@@ -236,12 +242,13 @@ coco = utils.load_coco()
 pixels = utils.to_pixels(coco.images)
 fit, test = coco.splits["fit"], coco.splits["test"]
 print(f"{len(coco.images)} photos: {len(fit)} to fit, {len(test)} to test; pixel tensor {tuple(pixels.shape)}")
-shown = [int(i) for i in test[:6]]
+shown = [coco.image_ids.index(i) for i in (285, 785, 1296, 84170, 1993, 2006)]  # six test photos, two of them buses
 utils.show_grid(
     [[np.asarray(coco.images[i]) for i in shown], [np.asarray(coco.images[i]) * coco.masks[i][..., None] for i in shown]],
     [coco.labels[i] for i in shown],
     row_labels=["photo", "dominant object"],
 )
+print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -249,6 +256,14 @@ utils.show_grid(
 
 r'''
 <img src="media/photos.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -486,13 +501,13 @@ for name, f in feats.items():
     pcas[name] = fit_pca(flat, 3)
 proj = {name: project_pca(f[test].reshape(-1, f.shape[-1]), *pcas[name]).view(len(test), 16, 16, 3) for name, f in feats.items()}
 
-show_ids = [int(i) for i in test[:6]]
-rows = [[np.asarray(coco.images[i]) for i in show_ids]]
+rows = [[np.asarray(coco.images[i]) for i in shown]]
 for name in ["DINOv2", "untrained ViT", "pixels"]:
     maps = utils.pca_rgb(proj[name])
-    rows.append([maps[j] for j in range(6)])
-utils.show_grid(rows, [coco.labels[i] for i in show_ids], row_labels=["photo", "DINOv2", "untrained ViT", "pixels"],
+    rows.append([maps[test.tolist().index(i)] for i in shown])  # `proj` holds the test photos only
+utils.show_grid(rows, [coco.labels[i] for i in shown], row_labels=["photo", "DINOv2", "untrained ViT", "pixels"],
                 suptitle="First three PCA components of the patch features, as RGB")
+print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -500,6 +515,14 @@ utils.show_grid(rows, [coco.labels[i] for i in show_ids], row_labels=["photo", "
 
 r'''
 <img src="media/pca_maps.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -753,6 +776,7 @@ i0 = int(test[0])
 views = [pixels[i0 : i0 + 1]] + [warp_pair(pixels[i0 : i0 + 1], **kw) for kw in WARPS.values()]
 mean_t, std_t = t.tensor(utils.IMAGENET_MEAN).view(3, 1, 1), t.tensor(utils.IMAGENET_STD).view(3, 1, 1)
 utils.show_grid([[(v[0] * std_t + mean_t).clamp(0, 1).permute(1, 2, 0).numpy() for v in views]], ["original", *WARPS], scale=2.6)
+print(photo_credits.pointer([coco.image_ids[i0]]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -760,6 +784,14 @@ utils.show_grid([[(v[0] * std_t + mean_t).clamp(0, 1).permute(1, 2, 0).numpy() f
 
 r'''
 <img src="media/warps.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1073,7 +1105,7 @@ def object_matches(f_a: Tensor, f_b: Tensor, mask_a: Tensor, mask_b: Tensor, mut
 
 
 label = max(set(coco.labels), key=lambda c: len(coco.by_label(c)))
-a_id, b_id = coco.by_label(label)[:2]
+a_id, b_id = [coco.image_ids.index(i) for i in (2006, 84170)]  # two of the test photos' buses
 pair_scores = {}
 for mname, f in feats.items():
     vals = []
@@ -1089,6 +1121,7 @@ for mname, v in pair_scores.items():
     print(f"  {mname:>14}: {v:.3f}")
 src, dst, _ = object_matches(feats["DINOv2"][a_id], feats["DINOv2"][b_id], grid_masks[a_id].view(-1), grid_masks[b_id].view(-1))
 utils.show_matches(coco.images[a_id], coco.images[b_id], src, dst, title=f"DINOv2: mutual matches between two {label} photos")
+print(photo_credits.pointer([coco.image_ids[a_id], coco.image_ids[b_id]]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1096,6 +1129,14 @@ utils.show_matches(coco.images[a_id], coco.images[b_id], src, dst, title=f"DINOv
 
 r'''
 <img src="media/dog_matches.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 2006, 84170 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1139,9 +1180,10 @@ photos of other objects. Where does the heat map light up, and where does it fai
 # ! TAGS: [main]
 
 query_photo, other_photo = a_id, b_id  # try other photos: any two indices into coco.images
-query_cell = (9, 8)  # (row, column) of the patch to follow, on a 16 x 16 grid
+query_cell = (7, 11)  # (row, column) of the patch to follow, on a 16 x 16 grid: here the windscreen
 sims = F.normalize(feats["DINOv2"][other_photo].reshape(256, -1), dim=-1) @ F.normalize(feats["DINOv2"][query_photo][query_cell], dim=-1)
 utils.show_query(coco.images[query_photo], coco.images[other_photo], query_cell, sims.view(16, 16))
+print(photo_credits.pointer([coco.image_ids[query_photo], coco.image_ids[other_photo]]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1149,6 +1191,14 @@ utils.show_query(coco.images[query_photo], coco.images[other_photo], query_cell,
 
 r'''
 <img src="media/query_patch.png" width="700">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 2006, 84170 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1278,7 +1328,8 @@ the background, near the top. The registers model has none: its largest token is
 # ! FILTERS: []
 # ! TAGS: [main]
 
-utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
+norm_ids = utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
+print(photo_credits.pointer(coco.image_ids[i] for i in norm_ids))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1286,6 +1337,14 @@ utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
 
 r'''
 <img src="media/norm_maps.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 161820, 248810, 154339, 522940 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1503,6 +1562,7 @@ sig_ids = utils.pick_signature_photos(outliers["dinov2-base"], test, grid_masks,
 utils.plot_signature(
     coco.images, sig_ids, proj, table, raw, outliers, WARPS, test,
 )
+print(photo_credits.pointer(coco.image_ids[i] for i in sig_ids))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1510,6 +1570,14 @@ utils.plot_signature(
 
 r'''
 <img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 5477, 26926 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1793,6 +1861,7 @@ same-shape background &lt;- another photo               0.457                   
 
 show = [k for k in range(len(sam_ids)) if has_ctrl[k]][:5]
 utils.show_sam_edits(sam_images, points, gt, masks_out, show)
+print(photo_credits.pointer(coco.image_ids[sam_ids[k]] for k in show))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1800,6 +1869,14 @@ utils.show_sam_edits(sam_images, points, gt, masks_out, show)
 
 r'''
 <img src="media/sam_edits.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 785, 1993, 5529, 8021, 9483 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2288,6 +2365,7 @@ utils.show_grid(
     [[(x * std_t.to(device) + mean_t.to(device)).clamp(0, 1).permute(1, 2, 0).cpu().numpy() for x in [originals[k], metamers["final layer"][k], metamers["layer 4"][k]]] for k in range(3)],
     ["original", "matches final layer", "matches layer 4"],
 )
+print(photo_credits.pointer(coco.image_ids[i] for i in metamer_ids[:3]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2295,6 +2373,14 @@ utils.show_grid(
 
 r'''
 <img src="media/metamers.png" width="600">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2358,4 +2444,55 @@ more of the photo's identity than the final one does: later layers throw away de
 - Rust and DiCarlo (2010), [*Selectivity and Tolerance ("Invariance") Both Increase as Visual Information Propagates from Cortical Area V4 to IT*](https://www.jneurosci.org/content/30/39/12978) . "Invariance" is two things, selectivity and tolerance, and the visual cortex raises both.
 - Feather et al. (2023), [*Model metamers reveal divergent invariances between biological and artificial neural networks*](https://www.nature.com/articles/s41593-023-01442-0). The Bonus's method.
 
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; the three warps; the metamers in the Bonus |
+| 785 | [Han](https://www.flickr.com/photos/nickwebb/6795644157/) by Nick J Webb | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; SAM's masks; the metamers in the Bonus |
+| 1296 | [Thai Festival 2010 - 13](https://www.flickr.com/photos/garryknight/4690487654/) by Garry Knight | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the photos and their dominant objects; the PCA maps; the metamers in the Bonus |
+| 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; SAM's masks |
+| 2006 | [image file](https://farm9.staticflickr.com/8257/8654672225_f697267374_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos and their dominant objects; the PCA maps; the matches between two buses; one patch and its best match |
+| 5477 | [image file](https://farm3.staticflickr.com/2100/5804511453_4473d4ce98_z.jpg), author not recorded (page no longer available) | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | parts, partners and outliers |
+| 5529 | [Valley Off Sluice Box](https://www.flickr.com/photos/dczwick/6906499706/) by Doug Zwick | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | SAM's masks |
+| 8021 | [image file](https://farm7.staticflickr.com/6117/6240308255_77782d0723_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | SAM's masks |
+| 9483 | [Richard Griffiths in Brighton University's New Usability Lab](https://www.flickr.com/photos/yandle/2986591710/) by Yandle | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | SAM's masks |
+| 26926 | [Smiley Hydrant](https://www.flickr.com/photos/smalleraperture/2799068320/) by Eric Osmundson | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | parts, partners and outliers |
+| 84170 | [MAN A22 SMB3012G 985 BSEP](https://www.flickr.com/photos/sgtransport/8134254727/) by SgTransport | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; the matches between two buses; one patch and its best match |
+| 154339 | [image file](https://farm6.staticflickr.com/5066/5684142028_d6d565f494_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the norm maps |
+| 161820 | [කෙසෙල්](https://www.flickr.com/photos/wmharshana/5729252733/) by Harshana W | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | the norm maps |
+| 248810 | [untitled](https://www.flickr.com/photos/jennyellenbrown/490309492/) by jenny-bee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the norm maps |
+| 522940 | [photo's page](https://www.flickr.com/photo.gne?id=8560913618), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the norm maps |
+
+Some Flickr pages show another licence today: 285 (all rights reserved), 1296 (CC BY 2.0). The recorded licence stays valid for copies made under it.
+
+**What we changed:**
+
+- The photos and their dominant objects: squashed to a square; in the second row, everything but the object is black.
+- The PCA maps: squashed to a square, next to maps computed from it.
+- The three warps: squashed to a square, then mirrored, cropped or rotated.
+- The matches between two buses: squashed to a square, put side by side, and lines drawn on them.
+- One patch and its best match: squashed to a square; a box and a heat map drawn on them.
+- The norm maps: squashed to a square, next to maps computed from it.
+- Parts, partners and outliers: squashed to a square, next to maps computed from it.
+- SAM's masks: squashed to a square; a click and coloured masks drawn on it.
+- The metamers in the Bonus: squashed to a square, next to images we optimised to have the same features.
+
+ShareAlike: our edited versions of 1296 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+ShareAlike: our edited versions of 2006, 26926, 154339 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+
+NonCommercial: 2006, 5477, 5529, 26926, 154339, 161820 may not be used commercially, edited or not.
+
+</details>
 '''
