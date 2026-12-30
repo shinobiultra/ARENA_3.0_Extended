@@ -46,7 +46,7 @@ def build_cells(kind: str) -> list:
     - Predict what changes when you alter the evaluation horizon, reward or logging policy in the 🎯 Held-out Quiz.
 
     You should be comfortable indexing 2-D NumPy arrays and taking an expectation of a
-    discrete random variable. [ARENA's RL introduction](https://arena3-chapter2-rl.streamlit.app/)
+    discrete random variable. [ARENA 2.1, Introduction to RL](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter2_rl/exercises/part1_intro_to_rl/2.1_Intro_to_RL_exercises.ipynb)
     is a useful starting point.
 
     The detour borrows its central idea from CoinLoop in
