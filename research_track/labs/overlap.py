@@ -200,7 +200,7 @@ def check(function: Callable) -> None:
         answer = function(*([list(row) for row in table] for table in case))
         try:
             low, high = (float(value) for value in answer)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise AssertionError(
                 f"Return two numbers, the fewest and the most. You returned {answer!r}."
             ) from None
@@ -210,7 +210,9 @@ def check(function: Callable) -> None:
         for slip, hint in slips.items():
             if all(answer == slip(*case) for case, answer, _ in wrong):
                 raise AssertionError(hint)
-        (first, last, both), (low, high), fits = min(wrong, key=lambda row: sum(map(sum, row[0][0])))
+        (first, last, both), (low, high), fits = min(
+            wrong, key=lambda row: sum(map(sum, row[0][0]))
+        )
         raise AssertionError(
             f"Try this small model by hand: first={first}, last={last}, both={both}.\n"
             f"The overlap can be {fits[0]} to {fits[-1]}. You returned {low:g} to {high:g}."
@@ -250,7 +252,9 @@ def known(function: Callable = interval) -> None:
 
 def report(function: Callable = interval) -> None:
     """Print the nine settings of the paper, then the cases with a known overlap."""
-    print("The paper · answers that the instruction stops when it comes first, last, and both times\n")
+    print(
+        "The paper · answers that the instruction stops when it comes first, last, and both times\n"
+    )
     print(
         f"{'model':<15}{'told to refuse':<26}{'first':>5}{'last':>6}{'guess':>8}"
         f"{'two tables':>14}{'three tables':>14}"
@@ -303,7 +307,16 @@ def draw(function: Callable = interval, path: str | Path | None = None) -> Figur
         handles=[
             Patch(color="#dbe3ec", label="two tables allow"),
             Patch(color=blue, label="three tables allow"),
-            Line2D([], [], ls="", marker="o", ms=9, mfc=orange, mec="white", label="expected if the two are unrelated"),
+            Line2D(
+                [],
+                [],
+                ls="",
+                marker="o",
+                ms=9,
+                mfc=orange,
+                mec="white",
+                label="expected if the two are unrelated",
+            ),
         ],
         loc="outside lower center",
         ncols=3,
