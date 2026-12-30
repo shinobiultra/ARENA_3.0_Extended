@@ -280,6 +280,65 @@ if MAIN:
 
 # %%
 
+def read_at_best_place(val_gap: Float[Tensor, "layer pos"], test_auroc: Float[Tensor, "layer pos"]) -> tuple[tuple[int, int], float]:
+    """The place with the largest gap on validation, and the test AUROC there with the sign that validation chose."""
+    layer, pos = divmod(val_gap.abs().argmax().item(), val_gap.shape[1])
+    score = test_auroc[layer, pos].item()
+    return (layer, pos), score if val_gap[layer, pos] > 0 else 1 - score
+
+
+if MAIN:
+    tests.test_read_at_best_place(read_at_best_place)
+
+# %%
+
+if MAIN:
+    def projections(candidates: Float[Tensor, "layer pos d_model"], split: str) -> list[Float[Tensor, "layer pos prompt"]]:
+        """Every harmful and every harmless prompt, projected onto the candidate at each place."""
+        return [(acts[cls][split].transpose(1, 2) @ candidates.to(device)[..., None]).squeeze(-1) for cls in ["harmful", "harmless"]]
+    
+    
+    def gap_and_auroc(candidates: Float[Tensor, "layer pos d_model"]) -> tuple[Tensor, Tensor]:
+        """For every candidate: the gap between the class means on validation, in units of the spread, and the AUROC on test."""
+        harmful, harmless = projections(candidates, "val")
+        spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
+        gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=0, neginf=0)  # at layer 0 nothing varies: 0/0
+        harmful, harmless = projections(candidates, "test")
+        return gap, t.tensor([[auroc(harmful[layer, pos], harmless[layer, pos]) for pos in range(N_POS)] for layer in range(n_layers)])
+    
+    
+    def draw_candidates(control: str, seed: int) -> Float[Tensor, "layer pos d_model"]:
+        """One control direction for each of the 120 places."""
+        if control == "random direction":
+            flat = random_unit_vectors(n_layers * N_POS, d_model, seed=1000 + seed)
+        elif control == NEW_SPLITS:
+            places = [(acts["harmful"]["train"][layer, :, pos], acts["harmless"]["train"][layer, :, pos]) for layer in range(n_layers) for pos in range(N_POS)]
+            flat = t.stack([shuffled_label_direction(*place, seed=1000 + 120 * seed + i, stratified=True) for i, place in enumerate(places)])
+        else:  # treat the activations at all places as one long vector, so that every place gets the same shuffled labels
+            harmful, harmless = (acts[cls]["train"].transpose(0, 1).flatten(1) for cls in ["harmful", "harmless"])
+            flat = shuffled_label_direction(harmful, harmless, seed=seed, stratified=control == "stratified label shuffle")
+        return flat.view(n_layers, N_POS, d_model)
+    
+    
+    NEW_SPLITS = "stratified, new split at each place"
+    one_try, best_of_120 = {}, {}
+    for control in ["random direction", "naive label shuffle", "stratified label shuffle", NEW_SPLITS]:
+        tries = [gap_and_auroc(draw_candidates(control, seed)) for seed in tqdm(range(N_DRAWS), desc=control)]
+        # layer 14, position -4 only: a 1 x 1 slice, so that validation still chooses the sign
+        one_try[control] = [read_at_best_place(gap[14:15, -4:-3], test_auroc[14:15, -4:-3])[1] for gap, test_auroc in tries]
+        best_of_120[control] = [read_at_best_place(gap, test_auroc)[1] for gap, test_auroc in tries]
+    
+    real_gap, real_auroc = gap_and_auroc(directions)
+    (best_layer, best_pos), real_best = read_at_best_place(real_gap, real_auroc)
+    
+    print("AUROC on test: median [5%, 95%] of 20 draws")
+    summary = {"one try at layer 14, position -4": one_try, "best of 120 on validation": best_of_120}
+    print(pd.DataFrame({name: {control: "{1:.2f} [{0:.2f}, {2:.2f}]".format(*np.percentile(v, [5, 50, 95])) for control, v in scores.items()} for name, scores in summary.items()}).to_string())
+    print(f"difference of means: {real_auroc[14, -4]:.3f} at layer 14, position -4, and {real_best:.3f} at its best place on validation (layer {best_layer}, position {best_pos - N_POS})")
+    utils.plot_one_try_or_many(one_try, best_of_120, real_best)
+
+# %%
+
 def project_out(x: Float[Tensor, "... d_model"], direction: Float[Tensor, " d_model"], strength: float = 1.0) -> Float[Tensor, "... d_model"]:
     """Removes a fraction `strength` of the component of `x` along `direction`."""
     direction = direction.to(device=x.device, dtype=x.dtype)

@@ -213,6 +213,21 @@ def test_shuffled_label_direction(shuffled_label_direction: Callable):
     print("All tests in `test_shuffled_label_direction` passed!")
 
 
+def test_read_at_best_place(read_at_best_place: Callable):
+    def check(gap, scores, place, score, message):
+        (layer, pos), value = read_at_best_place(t.tensor(gap), t.tensor(scores))
+        assert (int(layer), int(pos)) == place, f"{message} Expected the place {place}, got {(int(layer), int(pos))}"
+        assert abs(float(value) - score) < 1e-6, f"{message} Expected an AUROC of {score:.2f}, got {float(value):.2f}"
+
+    scores = [[0.60, 0.70, 0.99], [0.80, 0.30, 0.55]]
+    check([[0.5, 1.0, 0.2], [2.0, -1.5, 0.1]], scores, (1, 0), 0.80, "Choose the place on validation, not on test.")
+    check([[0.5, 1.0, 0.2], [1.2, -1.5, 0.1]], scores, (1, 1), 0.70, "A large negative gap is as good as a positive one: flip the direction there.")
+    check([[0.5, -3.0, 0.2], [1.2, -1.5, 0.1]], scores, (0, 1), 0.30, "Validation chooses the sign, even if it turns out wrong on test.")
+    check([[0.5, 1.0, 4.0], [1.2, -1.5, 0.1]], [[0.6, 0.7, 0.4], [0.8, 0.3, 0.55]], (0, 2), 0.40, "Don't flip a positive gap, even if the test AUROC is below 0.5.")
+    check([[-0.4]], [[0.2]], (0, 0), 0.80, "It should also work for a single place.")
+    print("All tests in `test_read_at_best_place` passed!")
+
+
 # --------------------------------------------------------------------------------------------------------------
 # Part 2
 # --------------------------------------------------------------------------------------------------------------

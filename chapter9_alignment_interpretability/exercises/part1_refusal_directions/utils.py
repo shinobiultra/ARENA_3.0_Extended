@@ -448,6 +448,31 @@ def plot_dose_response(
     plt.show()
 
 
+def plot_one_try_or_many(one_try: dict[str, list[float]], best_of_many: dict[str, list[float]], real: float):
+    """
+    Test AUROC of each draw of a control: with one try at a fixed place (grey), and for the best of many tries on validation
+    (orange). `real` is the difference of means at its own best place. Short lines mark medians.
+    """
+    _, ax = plt.subplots(figsize=(8.5, 3.9))
+    for row, name in enumerate(one_try):
+        for scores, colour, shift, label in [
+            (one_try[name], GREY, -0.17, "one try at layer 14, position -4"),
+            (best_of_many[name], ORANGE, 0.17, "best of 120 on validation"),
+        ]:
+            ax.plot(scores, [row + shift] * len(scores), "o", ms=6, alpha=0.45, color=colour, mew=0, label=label if row == 0 else None)
+            ax.plot([np.median(scores)] * 2, [row + shift - 0.13, row + shift + 0.13], color=colour, lw=3)
+    ax.axvline(real, color=BLUE, lw=2, label="difference of means, best of 120")
+    ax.axvline(0.5, color="k", ls=":", lw=1, label="chance")
+    ax.set_yticks(range(len(one_try)), list(one_try))
+    ax.set_ylim(len(one_try) - 0.5, -0.5)
+    ax.set_xlabel("AUROC on held-out test prompts, with the sign chosen on validation")
+    ax.set_title("Harmful vs harmless: how well does a control read with one try, and with 120? (thick line: median)", fontsize=10)
+    ax.grid(axis="x", alpha=0.3)
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.38, -0.17), ncols=4)
+    plt.tight_layout()
+    plt.show()
+
+
 def plot_control_scatter(groups: dict[str, dict[str, list[float]]], title: str, baseline_score: float):
     """
     Two panels for candidate ablation directions: refusal score on harmful prompts after ablation (lower = refusal removed) against
