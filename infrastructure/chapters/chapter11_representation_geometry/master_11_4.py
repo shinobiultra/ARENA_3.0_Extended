@@ -806,7 +806,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LINE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">before LEACE: [-2.0, 2.0, -1.0, 1.0] 
+after LEACE:  [-2.0, 2.0, -1.0, 1.0]
+                              log loss  accuracy
+a guess that ignores x           0.693       50%
+the fitted linear reader         0.693       50%
+the linear reader x - 1.5        1.139       75%
+the reader x² - 2.5              0.201      100%</pre>
 
 </details>
 
@@ -913,7 +919,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXAMPLES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Photos (cropped, cards added): flickr.com/photo.gne?id=9138147604 (CC BY 2.0), flickr.com/photo.gne?id=4281955635 (CC BY 2.0), flickr.com/photo.gne?id=5355551637 (CC BY 2.0), flickr.com/photo.gne?id=8710590452 (CC BY-SA 2.0)
+
+Normal photos: CLIP names the object on 83.3%
+With a card:   CLIP names the object on 23.6%, the printed word on 73.5%</pre>
 
 </details>
 
@@ -1067,7 +1076,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COMPARISON</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                        CLIP names the word      CLIP names the object    normal photos right
+No edit                  73.5% (70.1% to 76.5%)   23.6% (21.0% to 26.6%)   83.3% (80.5% to 87.5%)
+LEACE, words mixed up    69.5% (68.0% to 70.5%)   24.2% (23.0% to 26.0%)   70.8% (63.5% to 75.5%)
+LEACE                     0.3% ( 0.1% to  0.5%)   79.7% (75.8% to 82.9%)   81.4% (78.5% to 83.5%)
+deleted directions: {'No edit': 0, 'LEACE, words mixed up': 79, 'LEACE': 79}</pre>
 
 The brackets show the lowest and the highest of the five groups.
 
@@ -1112,7 +1125,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORTHOGONAL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                        CLIP names the word      CLIP names the object    normal photos right
+No edit                  73.5% (70.1% to 76.5%)   23.6% (21.0% to 26.6%)   83.3% (80.5% to 87.5%)
+LEACE                     0.3% ( 0.1% to  0.5%)   79.7% (75.8% to 82.9%)   81.4% (78.5% to 83.5%)
+Orthogonal removal        0.7% ( 0.5% to  0.9%)   55.5% (51.1% to 57.9%)   52.2% (46.5% to 58.0%)</pre>
 
 </details>
 
@@ -1225,7 +1241,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STEPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Normal photos that CLIP names correctly
+  deleted only              52.2%
+  deleted, then filled in   81.4%
+  LEACE                     81.4%
+Largest difference between your version and LEACE in any coordinate: 4e-11</pre>
 
 </details>
 
@@ -1366,7 +1386,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READE18.6%</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READER</pre>
 
 </details>
 
@@ -1442,7 +1462,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GRID</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Share of new cards on which a new reader finds the erased word
+
+                                reader: 100 photos    reader: 400 photos   reader: 1000 photos
+eraser: 200 photos                           64.8%                 84.1%                 92.7%
+eraser: 400 photos                           38.8%                 59.7%                 76.1%
+eraser: 800 photos                           18.6%                 32.0%                 46.9%</pre>
 
 </details>
 
@@ -1543,7 +1568,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BLANK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1,000 photos for the reader, one card each       written     blank
+No edit                                            99.9%      2.1%
+LEACE                                              19.0%      2.3%</pre>
 
 </details>
 
@@ -1597,7 +1624,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GUARANTEE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the reader learns from   and is tested on      accuracy    loss   loss of a guess
+the eraser's cards       the same cards            1.7%   0.987             0.987
+the eraser's cards       new cards                 1.1%   0.988             0.988
+1,000 other photos       new cards                46.9%   1.066             0.988
+... with ridge 1         new cards                41.2%   0.937             0.988</pre>
 
 </details>
 
@@ -1642,7 +1673,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The photo shows: banana. The card says: bird.
+  photo alone           banana (0.269), apple (0.265), potted plant (0.248)
+  with the card         bird (0.286), apple (0.244), banana (0.238)
+  with the card, erased banana (0.236), potted plant (0.231), apple (0.221)</pre>
 
 </details>
 
@@ -2429,7 +2463,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SEQUENCE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                     reader right  reader loss  GPT-2 right  KL on text
+block 9 only                                0.500        5.205        0.743       1.212
+both, fitted on untouched vectors           0.503        4.477        0.729       1.222
+both, fitted in sequence                    0.535        2.936        0.771       0.283</pre>
 
 </details>
 
