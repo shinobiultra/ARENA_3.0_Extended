@@ -3,14 +3,6 @@ import numpy as np
 import json
 import itertools
 
-def test_positive_features(fn):
-    x=np.array([[-2.,0.,3.]])
-    y=fn(x)
-    np.testing.assert_allclose(y,[[np.exp(-2),1,4]])
-    assert np.all(y>0) and np.array_equal(x,[[-2,0,3]])
-    assert np.isfinite(fn(np.array([1000.]))).all()
-    print("All tests in test_positive_features passed!")
-
 def test_kernel_attention_parallel(fn):
     q=np.eye(3);v=np.array([[2.,1.],[3.,2.],[5.,4.]])
     np.testing.assert_allclose(fn(q,q,v),v)
@@ -38,25 +30,6 @@ def test_kernel_attention_recurrent(fn):
     np.testing.assert_allclose(fn(q,k,v2)[0][:-1],out[:-1])
     print("All tests in test_kernel_attention_recurrent passed!")
 
-def test_causal_softmax_attention(fn):
-    q=np.zeros((3,2));k=np.ones((3,2));v=np.array([[1.],[3.],[8.]])
-    np.testing.assert_allclose(fn(q,k,v),[[1],[2],[4]])
-    np.testing.assert_allclose(fn(np.ones((2,1))*1000,np.ones((2,1)),np.array([[2.],[4.]])),[[2],[3]])
-    try:fn(q,k,v,0)
-    except ValueError:pass
-    else:raise AssertionError("Reject zero temperature")
-    print("All tests in test_causal_softmax_attention passed!")
-
-def test_retention_parallel(fn):
-    q=np.ones((3,1));v=np.array([[1.],[2.],[4.]])
-    np.testing.assert_allclose(fn(q,q,v,.5),[[1],[2.5],[5.25]])
-    np.testing.assert_allclose(fn(q,q,v,0),v)
-    np.testing.assert_allclose(fn(q,q,v,1),[[1],[3],[7]])
-    try:fn(q,q,v,1.1)
-    except ValueError:pass
-    else:raise AssertionError("Invalid decay")
-    print("All tests in test_retention_parallel passed!")
-
 def test_retention_recurrent(fn):
     q=np.array([[1.,-1.],[2.,1.]]);k=np.array([[1.,2.],[-1.,1.]]);v=np.array([[3.],[5.]])
     init=np.array([[2.],[1.]]);old=init.copy();out,S=fn(q,k,v,.4,init)
@@ -77,20 +50,6 @@ def test_retention_chunkwise(fn):
         np.testing.assert_allclose(actual,want);np.testing.assert_allclose(last,state)
     print("All tests in test_retention_chunkwise passed!")
 
-def test_decay_horizon(fn):
-    out=fn(np.array([0.,.5,1.]),.125)
-    np.testing.assert_allclose(out[:2],[1,3]);assert np.isinf(out[2])
-    for g,h in zip([.2,.7,.95],fn(np.array([.2,.7,.95]))):
-        assert g**h<=.01+1e-14 and g**(h-1)>.01-1e-14
-    print("All tests in test_decay_horizon passed!")
-
-def test_time_mix(fn):
-    x=np.array([[1.,2.],[3.,4.],[5.,6.]])
-    np.testing.assert_allclose(fn(x,1),x)
-    np.testing.assert_allclose(fn(x,0),[[0,0],[1,2],[3,4]])
-    np.testing.assert_allclose(fn(x,np.array([.25,.75]))[0],[.25,1.5])
-    print("All tests in test_time_mix passed!")
-
 def test_rwkv_wkv(fn):
     k=np.array([[.2,-.3],[.5,.1],[-.2,.8]]);v=np.array([[1.,2.],[3.,4.],[7.,8.]])
     d=np.array([.4,.8]);u=np.array([.1,-.2]);want=[]
@@ -101,12 +60,6 @@ def test_rwkv_wkv(fn):
     np.testing.assert_allclose(fn(k+1000,v,d,u),want,rtol=1e-12)
     assert np.isfinite(fn(k+1000,v,d,u)).all()
     print("All tests in test_rwkv_wkv passed!")
-
-def test_rwkv_channel_mix(fn):
-    x=np.array([[-2.,3.],[1.,-1.]])
-    np.testing.assert_allclose(fn(x,x,np.eye(2),np.eye(2),np.zeros((2,2))),[[0,4.5],[.5,0]])
-    np.testing.assert_allclose(fn(x,x,np.eye(2),np.zeros((2,2)),np.eye(2)),0)
-    print("All tests in test_rwkv_channel_mix passed!")
 
 def test_rwkv_block(fn):
     x=np.array([[1.,-1.],[2.,0.],[0.,2.]])
@@ -139,35 +92,7 @@ def test_rwkv_block(fn):
     np.testing.assert_allclose(fn(x,w),x+(gates*memory)@w["O"],rtol=1e-12,atol=1e-12)
     print("All tests in test_rwkv_block passed!")
 
-# ---------------------------------------------------------------- RWKV checkpoint bridge and Part 5
-
-def test_load_rwkv4_block(fn):
-    import torch as t
-    g=t.Generator().manual_seed(0);d,h=3,5
-    def rnd(*shape):return t.randn(*shape,generator=g)
-    prefix="rwkv.blocks.2."
-    sd={prefix+"attention.time_decay":rnd(d),prefix+"attention.time_first":rnd(d),
-        prefix+"ln1.weight":rnd(d),prefix+"ln1.bias":rnd(d),prefix+"ln2.weight":rnd(d),prefix+"ln2.bias":rnd(d)}
-    for name in ["attention.time_mix_key","attention.time_mix_value","attention.time_mix_receptance","feed_forward.time_mix_key","feed_forward.time_mix_receptance"]:
-        sd[prefix+name]=rnd(1,1,d)
-    for name in ["attention.key","attention.value","attention.receptance","attention.output"]:sd[prefix+name+".weight"]=rnd(d,d)
-    sd[prefix+"feed_forward.key.weight"]=rnd(h,d);sd[prefix+"feed_forward.value.weight"]=rnd(d,h);sd[prefix+"feed_forward.receptance.weight"]=rnd(d,d)
-    w=fn(sd,2)
-    for key in ["mix_k","mix_v","mix_r","mix_ck","mix_cr","decay","bonus","ln1_w","ln1_b","ln2_w","ln2_b"]:
-        assert key in w and np.shape(w[key])==(d,),f"{key} should have shape ({d},), got {np.shape(w.get(key))}"
-    assert np.asarray(w["decay"]).dtype==np.float64,"return float64 NumPy arrays"
-    np.testing.assert_allclose(w["decay"],np.exp(-np.exp(sd[prefix+"attention.time_decay"].double().numpy())))
-    assert np.all((w["decay"]>0)&(w["decay"]<1))
-    np.testing.assert_allclose(w["mix_k"],sd[prefix+"attention.time_mix_key"].double().numpy().reshape(-1))
-    # A Linear layer computes x @ W.T, and rwkv_block computes x @ W: the matrices must come back transposed.
-    x=rnd(4,d).double().numpy()
-    np.testing.assert_allclose(x@w["K"],(x@sd[prefix+"attention.key.weight"].double().numpy().T))
-    np.testing.assert_allclose(w["O"],sd[prefix+"attention.output.weight"].double().numpy().T)
-    assert w["CK"].shape==(d,h) and w["CV"].shape==(h,d) and w["CR"].shape==(d,d),"channel-mix matrices should be (model,hidden), (hidden,model), (model,model)"
-    np.testing.assert_allclose(w["CV"],sd[prefix+"feed_forward.value.weight"].double().numpy().T)
-    np.testing.assert_allclose(w["bonus"],sd[prefix+"attention.time_first"].double().numpy())
-    np.testing.assert_allclose(w["ln2_b"],sd[prefix+"ln2.bias"].double().numpy())
-    print("All tests in test_load_rwkv4_block passed!")
+# ---------------------------------------------------------------- RWKV horizons, and recall against the number of pairs
 
 def test_channel_memory_horizon(fn):
     w=np.log(np.array([1.,.5,.1]))   # decay exp(-exp(w)) = exp(-1), exp(-.5), exp(-.1)
@@ -183,29 +108,6 @@ def test_channel_memory_horizon(fn):
     except ValueError:pass
     else:raise AssertionError("remaining outside (0, 1) must be rejected")
     print("All tests in test_channel_memory_horizon passed!")
-
-def test_mqar_batch(fn):
-    import torch as t
-    from chapter5_modern_architectures.exercises.part6_linear_attention_retnet_rwkv import utils
-    for n_pairs in (1,4,16):
-        b=fn(32,n_pairs,seed=3)
-        assert b.keys.shape==b.values.shape==b.answers.shape==(32,2*n_pairs),f"shapes should be (batch, 2*n_pairs), got {tuple(b.keys.shape)}"
-        assert (b.keys[:,:n_pairs].sort(-1).values.diff(dim=-1)>0).all(),"the keys written in one sequence must be distinct"
-        assert b.keys.max()<utils.N_KEYS and b.keys.min()>=0
-        assert b.values[:,:n_pairs].max()<utils.N_VALUES and b.values[:,:n_pairs].min()>=0
-        assert (b.values[:,n_pairs:]==utils.N_VALUES).all(),"a query shows the '?' value"
-        assert (b.answers[:,:n_pairs]==-100).all(),"write positions have no answer"
-        for row in range(32):
-            written=dict(zip(b.keys[row,:n_pairs].tolist(),b.values[row,:n_pairs].tolist()))
-            queried=b.keys[row,n_pairs:].tolist()
-            assert sorted(queried)==sorted(written),"every stored key is queried exactly once"
-            assert [written[k] for k in queried]==b.answers[row,n_pairs:].tolist(),"the answer to a query is the value written under that key"
-    a,b2,c=fn(8,4,seed=1),fn(8,4,seed=1),fn(8,4,seed=2)
-    assert t.equal(a.keys,b2.keys) and t.equal(a.answers,b2.answers),"the same seed must give the same batch"
-    assert not t.equal(a.keys,c.keys),"different seeds must give different batches"
-    big=fn(2000,4,seed=0)
-    assert abs(big.values[:,:4].float().mean()-(utils.N_VALUES-1)/2)<.5,"values should be uniform"
-    print("All tests in test_mqar_batch passed!")
 
 def test_linear_attention_torch(fn):
     import torch as t
@@ -251,7 +153,7 @@ def test_recall_vs_pairs(fn,mqar_fn=None):
     print("All tests in test_recall_vs_pairs passed!")
 
 
-# ---------------------------------------------------------------- Part 6: replace one fact, keep the rest
+# ---------------------------------------------------------------- Part 4: replace one fact, keep the rest
 
 def test_delta_memory(fn):
     eye = np.eye(3)
@@ -290,7 +192,8 @@ def test_replace_and_keep(fn):
         latest, old = np.array(latest), np.array(old)
         return utils.FactStream(np.eye(n), np.eye(16)[latest], np.eye(n), latest, old, latest != old, np.zeros(n, dtype=int))
 
-    streams = [stream([1, 2, 3, 4], [5, 2, 3, 4]), stream([6, 7, 8, 9], [0, 7, 8, 9])]  # one replaced fact and three untouched ones each
+    # one replaced and three untouched facts, then two replaced and one untouched: the streams don't have the same size
+    streams = [stream([1, 2, 3, 4], [5, 2, 3, 4]), stream([6, 7, 8], [0, 1, 8])]
     calls = []
 
     def scripted(answers):
@@ -303,14 +206,14 @@ def test_replace_and_keep(fn):
         return write
 
     for answers, expected in (
-        ([[1, 2, 3, 4], [6, 7, 8, 9]], (1.0, 1.0)),
-        ([[5, 2, 3, 4], [6, 7, 8, 9]], (0.5, 1.0)),  # one old value read
-        ([[1, 0, 0, 4], [6, 7, 8, 0]], (1.0, 0.5)),  # three of six untouched facts lost
-        ([[5, 0, 0, 0], [0, 0, 0, 0]], (0.0, 0.0)),
+        ([[1, 2, 3, 4], [6, 7, 8]], (1.0, 1.0)),
+        ([[5, 2, 3, 4], [6, 7, 8]], (2 / 3, 1.0)),  # one old value read, of three replaced facts
+        ([[1, 0, 0, 4], [6, 7, 8]], (1.0, 0.5)),  # two of four untouched facts lost
+        ([[5, 0, 0, 0], [0, 1, 0]], (0.0, 0.0)),
     ):
         got = fn(scripted(answers), streams)
         assert len(got) == 2, "Return two numbers: (replaced, untouched)"
-        np.testing.assert_allclose(got, expected, err_msg="(replaced, untouched) is wrong: score the two kinds of facts apart, against `latest`")
+        np.testing.assert_allclose(got, expected, err_msg="(replaced, untouched) is wrong: score the two kinds of facts apart, against `latest`, and count the facts of all streams together")
     assert len(calls) == 8, "Build one memory per stream"
     random_streams = [utils.fact_stream(12, 16, seed) for seed in range(6)]
     got = fn(lambda keys, values: keys.T @ values, random_streams)
@@ -342,9 +245,14 @@ def test_delta_mixer(fn):
     v2 = v.clone()
     v2[:, -1] += 100
     np.testing.assert_allclose(fn(q, k, v2, write)[:, :-1].numpy(), fn(q, k, v, write)[:, :-1].numpy(), atol=1e-9, err_msg="causal: a later value must not change an earlier read")
-    leaf = v.clone().requires_grad_()
-    fn(q, k, leaf, write).sum().backward()
-    assert leaf.grad is not None and bool(t.isfinite(leaf.grad).all()), "The model trains through this function: keep it differentiable"
+    weights, inputs = t.randn(2, 13, 5, generator=g, dtype=t.float64), {"q": q, "k": k, "v": v, "write": write}
+    leaves = {name: x.clone().requires_grad_() for name, x in inputs.items()}
+    (weights * fn(**leaves)).sum().backward()
+    for name, x in inputs.items():
+        assert leaves[name].grad is not None, f"The model trains through this function, but no gradient reaches `{name}`"
+        nudge = 1e-6 * t.randn(x.shape, generator=g, dtype=t.float64)
+        up, down = ((weights * fn(**{**inputs, name: x + sign * nudge})).sum() for sign in (1, -1))
+        np.testing.assert_allclose((leaves[name].grad * nudge).sum().item(), ((up - down) / 2).item(), rtol=1e-4, atol=1e-10, err_msg=f"The gradient of `{name}` is wrong: is a part of it detached?")
     print("All tests in `test_delta_mixer` passed!")
 
 
@@ -354,29 +262,44 @@ def test_transplant_update(fn):
     import part6_linear_attention_retnet_rwkv.utils as utils
 
     class ToyModel:
-        """What it writes at a position depends on all values so far, so a transplant at the wrong places shows. Question f reads write s with weight (f + 1) * (s + 2)."""
+        """What it writes at a position depends on all values so far, so a transplant at the wrong places shows.
+
+        The logits start from a number that isn't zero, and both this number and the gain of the read depend on the sequence the model is run on.
+        So it matters which run is patched. The sign changes from question to question and from write to write.
+        """
 
         def written(self, batch):
             n_writes = batch.keys.shape[1] - batch.n_facts
             return F.one_hot(batch.values[:, :n_writes], 16).double().cumsum(1) * 0.1
 
+        def mood(self, batch):
+            n_writes = batch.keys.shape[1] - batch.n_facts
+            return 1 + (batch.values[:, :n_writes] * (t.arange(n_writes) + 1)).sum(1).double() / 50
+
+        def gains(self, batch, n_writes):
+            f, s = t.arange(batch.n_facts), t.arange(n_writes)
+            sign = 1 - 2 * ((f[:, None] + s[None]) % 2)
+            return self.mood(batch)[:, None, None] * sign * (f[:, None] + 1) * (s[None] + 2)
+
         def __call__(self, batch, written=None):
             written = self.written(batch) if written is None else written
-            f, s = t.arange(batch.n_facts).double() + 1, t.arange(written.shape[1]).double() + 2
-            return t.einsum("f,s,bsc->bfc", f, s, written)
+            start = self.mood(batch)[:, None, None] * t.linspace(-2, 3, 16, dtype=t.float64)
+            return start + t.einsum("bfs,bsc->bfc", self.gains(batch, written.shape[1]), written)
 
     model, batch = ToyModel(), utils.overwrite_batch(6, 4, seed=3)
     swap = utils.swap_old_value(batch, seed=1)
-    before = batch.values.clone()
+    before, twin_before = batch.values.clone(), swap.batch.values.clone()
     change = fn(model, batch, swap)
-    assert tuple(change.shape) == (6, 4), f"Expected one number per question, shape (6, 4), got {tuple(change.shape)}"
+    assert tuple(change.shape) == (6, 4, 16), f"Expected one number per question and value, shape (6, 4, 16), got {tuple(change.shape)}"
+    donor, original = model.written(swap.batch), model.written(batch)
+    gains = model.gains(batch, original.shape[1])
     for b in range(6):
-        position, value = int(swap.update[b]), int(swap.other_old[b])
-        # the twin has written the other old value once before the update, the original never did
-        moved = float(model.written(swap.batch)[b, position, value] - model.written(batch)[b, position, value])
+        position = int(swap.update[b])
         for f in range(4):
-            assert abs(float(change[b, f]) - (f + 1) * (position + 2) * moved) < 1e-9, (
-                "Wrong change: patch the ORIGINAL run, only at swap.update, and return the logit of swap.other_old (patched minus unpatched)"
+            expected = gains[b, f, position] * (donor[b, position] - original[b, position])
+            np.testing.assert_allclose(
+                change[b, f].numpy(), expected.numpy(), atol=1e-9,
+                err_msg="Wrong change. Run the ORIGINAL batch with the twin's vector at swap.update and nowhere else, and subtract the original run without a transplant. Keep the sign.",
             )
-    assert t.equal(batch.values, before), "Don't change the batch"
+    assert t.equal(batch.values, before) and t.equal(swap.batch.values, twin_before), "Don't change the batches"
     print("All tests in `test_transplant_update` passed!")

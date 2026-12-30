@@ -12,12 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A memory instead of an attention matrix', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Retention in three forms', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Inside an RWKV-4 block', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'What does the memory remember?', 'icon': '4-circle-fill', 'subtitle': '(5%)'},
-    {'title': 'Where does a fixed-size memory run out?', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Replace one fact, keep the rest', 'icon': '6-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'A memory instead of an attention matrix', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Letting old writes fade', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Where does a fixed-size memory run out?', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Replace one fact, keep the rest', 'icon': '4-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'Inside an RWKV-4 block', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]

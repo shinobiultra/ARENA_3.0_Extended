@@ -127,12 +127,12 @@ def plot_channel_horizons(horizons: dict[int, np.ndarray], title: str) -> None:
     plt.show()
 
 
-def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines: dict[str, float] | None = None) -> None:
-    """One bar per quiz run, with named horizontal baselines."""
+def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines: dict[str, tuple[float, int, int]] | None = None) -> None:
+    """One bar per quiz run. baselines[name] = (level, first bar, last bar): a dotted line over the bars it belongs to."""
     fig, ax = plt.subplots(figsize=(9, 3.6))
     ax.bar(list(values), list(values.values()), color=BLUE)
-    for name, level in (baselines or {}).items():
-        ax.axhline(level, color=RED, linestyle=":", label=name)
+    for (name, (level, first, last)), color in zip((baselines or {}).items(), (RED, "black")):
+        ax.plot([first - 0.5, last + 0.5], [level, level], color=color, linestyle=":", linewidth=2, label=name)
     ax.set(title=title, ylabel=ylabel, ylim=(0, 1.05))
     ax.tick_params(axis="x", labelsize=8)
     if baselines:
@@ -148,7 +148,7 @@ def load_rwkv_tokenizer():
     return AutoTokenizer.from_pretrained("RWKV/rwkv-4-169m-pile", revision=RWKV_REVISION)
 
 
-# ---------------------------------------------------------------- Part 6: replace one fact, keep the rest
+# ---------------------------------------------------------------- Part 4: replace one fact, keep the rest
 
 
 @dataclass(frozen=True)
@@ -201,12 +201,10 @@ class OverwriteBatch:
     updated: Tensor  # (batch, facts) True if the fact was written twice
 
 
-def overwrite_batch(batch: int, n_facts: int, seed: int = 0, shuffle_order: bool = False) -> OverwriteBatch:
+def overwrite_batch(batch: int, n_facts: int, seed: int = 0) -> OverwriteBatch:
     """n_facts distinct keys, half of them written twice, in random order; then every key is asked for once.
 
     As in `fact_stream`, the last write is an extra fact that nobody asks for.
-
-    shuffle_order=True shuffles the writes AFTER the answers were fixed, so the order no longer says which value is the latest.
     """
     gen = t.Generator().manual_seed(seed)
     n_updates = n_facts // 2
@@ -219,9 +217,6 @@ def overwrite_batch(batch: int, n_facts: int, seed: int = 0, shuffle_order: bool
     new = (old + t.randint(1, N_VALUES, (batch, n_facts), generator=gen)) % N_VALUES
     values = t.where(is_update, new.gather(1, fact), old.gather(1, fact))
     latest = t.where(t.arange(n_facts) < n_updates, new, old)
-    if shuffle_order:
-        again = t.rand(batch, n_writes, generator=gen).argsort(-1)
-        fact, values = fact.gather(1, again), values.gather(1, again)
     ask = t.rand(batch, n_facts, generator=gen).argsort(-1)
     extra_value = t.randint(N_VALUES, (batch, 1), generator=gen)
     return OverwriteBatch(
@@ -229,6 +224,18 @@ def overwrite_batch(batch: int, n_facts: int, seed: int = 0, shuffle_order: bool
         values=t.cat([values, extra_value, t.full((batch, n_facts), N_VALUES)], 1),
         n_facts=n_facts, answers=latest.gather(1, ask), old=old.gather(1, ask), updated=ask < n_updates,
     )
+
+
+def shuffle_writes(batch: OverwriteBatch, seed: int = 0) -> OverwriteBatch:
+    """The same facts, questions and answers, with the writes in a random order: nothing says any more which value is the latest.
+
+    The extra fact at the end, which nobody asks for, stays where it is.
+    """
+    n_writes = batch.keys.shape[1] - batch.n_facts - 1
+    order = t.rand(len(batch.keys), n_writes, generator=t.Generator().manual_seed(seed)).argsort(-1)
+    keys, values = batch.keys.clone(), batch.values.clone()
+    keys[:, :n_writes], values[:, :n_writes] = keys[:, :n_writes].gather(1, order), values[:, :n_writes].gather(1, order)
+    return replace(batch, keys=keys, values=values)
 
 
 @dataclass(frozen=True)
@@ -239,10 +246,15 @@ class OldValueSwap:
     other_old: Tensor  # (batch,) the other old value; it appears nowhere in the original sequence
     update: Tensor  # (batch,) the position of that fact's second write, the update
     query: Tensor  # (batch,) which of the questions asks for that fact
+    neither: Tensor  # (batch, N_VALUES) True for the values that appear in neither of the two sequences
 
 
-def swap_old_value(batch: OverwriteBatch, seed: int = 0) -> OldValueSwap:
-    """Pick one replaced fact per sequence and change only the value of its FIRST write, to a value the sequence doesn't contain."""
+def swap_old_value(batch: OverwriteBatch, seed: int = 0, change_untouched: bool = False) -> OldValueSwap:
+    """Pick one replaced fact per sequence and change only the value of its FIRST write, to a value the sequence doesn't contain.
+
+    change_untouched=True is a control: the same new value goes into another fact, the untouched one that was written first.
+    `update` and `query` still belong to the replaced fact.
+    """
     gen = t.Generator().manual_seed(seed)
     rows, n_writes = t.arange(len(batch.keys)), batch.keys.shape[1] - batch.n_facts
     query = (t.rand(batch.updated.shape, generator=gen) * batch.updated).argmax(-1)
@@ -251,11 +263,15 @@ def swap_old_value(batch: OverwriteBatch, seed: int = 0) -> OldValueSwap:
     update, first = places.argmax(-1), same_key.float().argmax(-1)
     used = F.one_hot(batch.values[:, :n_writes], N_VALUES).any(1)
     other_old = (t.rand(used.shape, generator=gen) * ~used).argmax(-1)
-    values = batch.values.clone()
+    values, old, changed = batch.values.clone(), batch.old.clone(), query
+    if change_untouched:
+        written_at = (batch.keys[:, None, :n_writes] == batch.keys[:, n_writes:, None]).float().argmax(-1)  # (batch, facts)
+        changed = written_at.masked_fill(batch.updated, n_writes).argmin(-1)
+        first = written_at[rows, changed]
     values[rows, first] = other_old
-    old = batch.old.clone()
-    old[rows, query] = other_old
-    return OldValueSwap(replace(batch, values=values, old=old), other_old, update, query)
+    old[rows, changed] = other_old
+    neither = ~used & (t.arange(N_VALUES) != other_old[:, None])
+    return OldValueSwap(replace(batch, values=values, old=old), other_old, update, query, neither)
 
 
 class OverwriteLM(nn.Module):
@@ -282,7 +298,7 @@ class OverwriteLM(nn.Module):
             self.layers.append(layer)
         self.final_norm, self.head = nn.LayerNorm(d_model), nn.Linear(d_model, N_VALUES)
 
-    def _run(self, batch: OverwriteBatch, written: Tensor | None, hide_first_read: bool) -> tuple[Tensor, Tensor]:
+    def _run(self, batch: OverwriteBatch, written: Tensor | None, hide_first_read: bool, record: list | None = None) -> tuple[Tensor, Tensor]:
         n_writes = batch.keys.shape[1] - batch.n_facts
         pos = t.cat([t.arange(n_writes), t.full((batch.n_facts,), self.MAX_WRITES)])
         x = self.key_emb(batch.keys) + self.value_emb(batch.values) + self.pos_emb(pos)
@@ -293,10 +309,15 @@ class OverwriteLM(nn.Module):
             last = (write * v)[:, :n_writes]
             if written is not None and i == len(self.layers) - 1:
                 v, write = t.cat([written, (write * v)[:, n_writes:]], 1), t.ones_like(write)
-            read = layer["o"](F.layer_norm(self.mixer(q, k, v, write, t.sigmoid(layer["keep"](z))), z.shape[-1:]))
+            memory_read = self.mixer(q, k, v, write, t.sigmoid(layer["keep"](z)))
+            read = layer["o"](F.layer_norm(memory_read, z.shape[-1:]))
+            if record is not None:
+                record.append((q, k, write * v, memory_read))
             if hide_first_read and i == 0:
                 read = t.cat([t.zeros_like(read[:, :n_writes]), read[:, n_writes:]], 1)
             x = x + read
+        if record is not None:
+            record.append(x)
         return self.head(self.final_norm(x[:, n_writes:])), last
 
     def forward(self, batch: OverwriteBatch, written: Tensor | None = None, hide_first_read: bool = False) -> Tensor:
@@ -310,6 +331,37 @@ class OverwriteLM(nn.Module):
     def written(self, batch: OverwriteBatch) -> Tensor:
         """What the last layer adds to its memory at every write: write strength times value, (batch, writes, d)."""
         return self._run(batch, None, False)[1]
+
+    @t.no_grad()
+    def pushes(self, batch: OverwriteBatch, swap: OldValueSwap, hide_first_read: bool = False) -> np.ndarray:
+        """Direct logit attribution at the question for the swapped fact, for sum memories: what its two writes add to two logits.
+
+        Returns (layers, 2, 2): layer, write (first write, update), logit (old value, new value), averaged over the sequences.
+        Every layer norm keeps the scale it has in this run. Each logit is taken relative to the mean of the values that aren't in the sequence.
+        """
+        record: list = []
+        self._run(batch, None, hide_first_read, record)
+        rows, n_writes = t.arange(len(batch.keys)), batch.keys.shape[1] - batch.n_facts
+        ask = n_writes + swap.query
+        first = (batch.keys[:, :n_writes] == batch.keys[rows, ask][:, None]).float().argmax(-1)
+        absent = (~F.one_hot(batch.values[:, :n_writes], N_VALUES).bool().any(1)).float()
+
+        def centred(x: Tensor) -> Tensor:
+            return x - x.mean(-1, keepdim=True)
+
+        def scale(x: Tensor) -> Tensor:
+            return (centred(x).pow(2).mean(-1, keepdim=True) + 1e-5).sqrt()
+
+        out = np.zeros((len(self.layers), 2, 2))
+        for i, (layer, (q, k, written, memory_read)) in enumerate(zip(self.layers, record)):
+            for j, position in enumerate((first, swap.update)):
+                piece = (q[rows, ask] * k[rows, position]).sum(-1, keepdim=True) * written[rows, position]
+                piece = layer["o"](centred(piece) / scale(memory_read[rows, ask]))
+                logits = (centred(piece) / scale(record[-1][rows, ask]) * self.final_norm.weight) @ self.head.weight.T
+                logits = logits - (logits * absent).sum(-1, keepdim=True) / absent.sum(-1, keepdim=True)
+                for m, value in enumerate((batch.old, batch.answers)):
+                    out[i, j, m] = logits[rows, value[rows, swap.query]].mean()
+        return out
 
 
 def sum_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor, keep: Tensor) -> Tensor:
@@ -362,41 +414,69 @@ REPLACE_STYLE = {
 }
 
 
-def plot_replace_and_keep(results: dict[str, np.ndarray], n_facts, title: str, xlabel: str) -> None:
+def plot_replace_and_keep(results: dict[str, np.ndarray], n_facts, title: str, xlabel: str, by_hand: dict[str, np.ndarray] | None = None) -> None:
     """Two panels on one scale: the facts that were replaced, and the facts nobody touched. results[name] has shape (runs, sizes, 2).
 
     One thin line per run, the median run thick, so a single bad run doesn't move the thick line.
+    by_hand[name] has shape (sizes, 2): memories without any training, as dashed black lines.
     """
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.2), sharey=True)
     for ax, column, panel in zip(axes, (0, 1), ("Facts that were replaced: is the new value read?", "Facts nobody touched: are they still there?")):
         for name, runs in results.items():
             color, line = REPLACE_STYLE[name]
             runs = np.asarray(runs)[:, :, column]
             ax.plot(n_facts, runs.T, line, color=color, linewidth=0.8, alpha=0.45)
             ax.plot(n_facts, np.median(runs, 0), line, marker="o", color=color, linewidth=2, label=name)
-        ax.axhline(0.5, color=GREY, linestyle="--", linewidth=1, label="both values known, order not")
+        for (name, scores), line in zip((by_hand or {}).items(), ("--", "-.")):
+            ax.plot(n_facts, np.asarray(scores)[:, column], line, color="black", linewidth=1.3, label=name)
+        if column == 0:  # an untouched fact has only one value, so there is no order to know
+            ax.axhline(0.5, color=GREY, linestyle="--", linewidth=1)
+            ax.annotate("a toss-up between old and new", (n_facts[0], 0.5), xytext=(0, -13), textcoords="offset points", fontsize=8, color="#555555")
         ax.axhline(1 / N_VALUES, color=GREY, linestyle=":", linewidth=1, label="guessing")
         ax.set(xscale="log", xticks=list(n_facts), xticklabels=[str(n) for n in n_facts], ylim=(0, 1.03), xlabel=xlabel, title=panel)
         ax.minorticks_off()
     axes[0].set_ylabel("share of right answers")
-    axes[1].legend(frameon=False, fontsize=8, loc="lower left")
     fig.suptitle(title, fontsize=12)
-    plt.tight_layout()
+    fig.legend(*axes[1].get_legend_handles_labels(), frameon=False, fontsize=9, loc="center left", bbox_to_anchor=(0.835, 0.5))
+    plt.tight_layout(rect=(0, 0, 0.84, 1))
     plt.show()
 
 
-def plot_transplant(own: np.ndarray, untouched: np.ndarray, title: str) -> None:
-    """One line per trained model: how the transplanted old value's logit changes at the fact's own question and at untouched facts."""
-    fig, ax = plt.subplots(figsize=(7.4, 4.6))
-    for left, right in zip(own, untouched):
-        ax.plot([0, 1], [left, right], "-", color=GREY, linewidth=1, zorder=1)
-    ax.scatter(np.zeros(len(own)), own, color=PURPLE, s=70, zorder=2)
-    ax.scatter(np.ones(len(untouched)), untouched, color=ORANGE, s=70, zorder=2)
-    ax.axhline(0, color="black", linewidth=1, linestyle="--", zorder=0)
-    ax.text(-0.42, 0.04, "'it shouts' predicts no change", va="bottom", ha="left", fontsize=9)
-    low, high = min(0, *own, *untouched), max(0, *own, *untouched)
-    margin = 0.15 * (high - low + 1e-6)
-    ax.set(xlim=(-0.45, 1.45), ylim=(low - margin, high + margin), xticks=[0, 1], xticklabels=["asked for red\n(the fact that was replaced)", "asked for facts\nnobody touched"],
-           ylabel="change in F's logit", title=title)
+def plot_old_value_maps(maps: list[np.ndarray], title: str) -> None:
+    """One 16 x 16 map per trained model. Row: red's old value in the twin. Column: the value whose logit changes when we ask for red."""
+    fig, axes = plt.subplots(1, len(maps), figsize=(13.5, 3.5), sharey=True, layout="constrained")
+    limit = max(float(np.abs(m).max()) for m in maps)
+    letters = [chr(ord("a") + i) for i in range(N_VALUES)]
+    for seed, (ax, m) in enumerate(zip(axes, maps)):
+        image = ax.imshow(m, cmap="RdBu", vmin=-limit, vmax=limit)
+        ax.set(xticks=range(0, N_VALUES, 3), xticklabels=letters[::3], yticks=range(0, N_VALUES, 3), yticklabels=letters[::3], title=f"seed {seed}")
+    axes[0].set_ylabel("red's old value in the twin")
+    fig.supxlabel("value whose logit changes when we ask for red", fontsize=10)
+    fig.colorbar(image, ax=axes, label="change in the logit", shrink=0.85)
+    fig.suptitle(title, fontsize=12)
+    plt.show()
+
+
+def plot_transplant(at_red: np.ndarray, at_untouched: np.ndarray, names: list[str], lead: np.ndarray, lead_one_layer: float, title: str) -> None:
+    """Left: how the transplant changes the logits of some values, one dot per model. Right: C's lead over A, with the own and with the twin's write.
+
+    at_red and at_untouched have shape (models, values), lead has shape (models, 2).
+    """
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 4.4), width_ratios=[1.7, 1])
+    offsets = np.linspace(-0.16, 0.16, len(at_red))
+    for scores, color, marker, label in ((at_red, PURPLE, "o", "asked for red"), (at_untouched, ORANGE, "D", "asked for facts nobody touched")):
+        for i, (offset, row) in enumerate(zip(offsets, np.asarray(scores))):
+            filled = {"color": color} if marker == "o" else {"facecolors": "none", "edgecolors": color}
+            left.scatter(np.arange(len(names)) + offset, row, marker=marker, s=60 if marker == "o" else 34, label=label if i == 0 else None, zorder=2, **filled)
+    left.axhline(0, color="black", linewidth=1, linestyle="--", zorder=0)
+    left.set(xticks=range(len(names)), xticklabels=names, xlim=(-0.5, len(names) - 0.5), ylabel="change in the logit", title="What the twin's write changes")
+    left.legend(frameon=False, fontsize=9)
+    for before, after in np.asarray(lead):
+        right.plot([0, 1], [before, after], "-o", color=PURPLE, linewidth=1.3, markersize=7)
+    right.axhline(lead_one_layer, color=ORANGE, linestyle=":", linewidth=2, label="one layer of sum")
+    right.axhline(0, color="black", linewidth=1, linestyle="--")
+    right.set(xlim=(-0.35, 1.35), xticks=[0, 1], xticklabels=["with its own write", "with the twin's write"], ylabel="logit of C minus logit of A, asked for red", title="How far C is ahead of A")
+    right.legend(frameon=False, fontsize=9)
+    fig.suptitle(title, fontsize=12)
     plt.tight_layout()
     plt.show()
