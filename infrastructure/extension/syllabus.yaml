@@ -217,7 +217,7 @@ chapters:
       - number: "6.4"
         title: Transcoders
         dir: part4_transcoders
-        description: "Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and see which of them finds the neurons, and trace a feature one layer back."
+        description: "Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and compare how they find neurons, and trace a feature one layer back."
         sources: [chapter6_sparse_feature_methods/exercises/part4_transcoders]
         requirements: [sparse.transcoders, sparse.skip_transcoders]
         prerequisites: ["6.1"]

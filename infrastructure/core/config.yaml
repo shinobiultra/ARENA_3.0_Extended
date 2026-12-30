@@ -1042,7 +1042,7 @@ chapters:
       exercise_dir: part4_transcoders
       page_file: 04_[6.4]_Transcoders.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and see which of them finds the neurons, and trace a feature one layer back.
+      streamlit_description: Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and compare how they find neurons, and trace a feature one layer back.
       streamlit_description_short: Ask how many of GPT-2 Small's neurons one transcoder feature is worth
     - id: 5_crosscoders
       number: '6.5'

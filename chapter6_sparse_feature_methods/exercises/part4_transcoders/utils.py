@@ -138,8 +138,8 @@ def plot_knots(views, marks, title=None):
             ax.scatter(reading.cpu(), writing.cpu(), s=size, color=c, alpha=alpha, lw=0, rasterized=True)
         ax.plot([0.7, 0.7, 1.04], [1.04, 0.7, 0.7], color=INK, lw=1, ls=":")
         share, share_control = (float((t.minimum(m[1], m[2]) > 0.7).float().mean()) for m in (real, control))
-        ax.text(0.66, 1.0, f"{100 * share:.0f}%", fontsize=28, weight="bold", ha="right", va="top")
-        ax.text(0.66, 0.88, "above both dotted lines", fontsize=11, ha="right", va="top")
+        ax.text(-0.02, 1.01, f"{100 * share:.0f}%", fontsize=28, weight="bold", va="top")
+        ax.text(-0.02, 0.89, "above both dotted lines", fontsize=11, va="top")
         ax.text(0.16, -0.02, f"made-up neurons (control): {100 * share_control:.0f}%", fontsize=10, color=SOFT, va="center")
         for (name, i), (dx, dy) in zip(named.items(), ((-0.2, -0.42), (-0.22, 0.3))):
             spot = float(real[1][i]), float(real[2][i])
@@ -247,7 +247,7 @@ def plot_race(counts, shares, level, needed):
     ax.axhline(level, color=INK, lw=1, ls=":")
     for name, n in needed.items():
         ax.plot([n, n], [0, level], color=colors[name], lw=1.2, ls="--")
-        ax.text(n, 0.02, f" {n}", fontsize=13, weight="bold", va="bottom")
+        ax.text(n, 0.1, f" {n}", fontsize=13, weight="bold", va="bottom")
     ax.annotate("32 features", (32, level), (9, level + 0.13), fontsize=12, weight="bold", arrowprops=dict(arrowstyle="-", color=INK))
     ax.set_xscale("log", base=2)
     ax.set_xticks(counts, [str(n) for n in counts])
@@ -287,9 +287,9 @@ def plot_needs(counts, needs, per_row=12):
         bottom = top + 0.3
     ax.set_xticks(range(len(counts) + 1), [*(str(n) for n in counts), "more"])
     ax.set_yticks([])
-    ax.set(xlim=(-0.6, len(counts) + 0.6), xlabel="loudest neurons needed to do as much as the one feature")
+    ax.set(xlim=(-0.6, len(counts) + 0.6), ylim=(-0.03, bottom - 0.05), xlabel="loudest neurons needed to do as much as the one feature")
     ax.spines[["top", "right", "left", "bottom"]].set_visible(False)
-    ax.set_title("How many neurons is one feature worth?", loc="left", fontsize=14, weight="bold")
+    ax.set_title("How many neurons is one feature worth?", loc="left", fontsize=14, weight="bold", pad=12)
     fig.tight_layout()
     return fig
 

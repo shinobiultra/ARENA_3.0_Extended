@@ -53,7 +53,8 @@ How does this line go on? You'd say "under", because a licence usually comes nex
 
 Now take one piece out. The MLP in layer 8 writes a vector into the residual stream at every word. We replace that vector by its average over ordinary text, so the MLP still says something, but nothing about this line. " under" falls to 31%, and " by" is close behind. Part of what GPT-2 knows about licences passes through this MLP.
 
-In [6.1] you met sparse features, units that are often easier to read than neurons. A **transcoder** is a dictionary of such features that stands in for a whole MLP. Each feature reads the MLP's input and writes into the MLP's output, so you can switch single features on in the MLP's place. The released transcoder for this MLP has 24,576 of them. Switch on just one, the loudest at this word, and " under" is back at 71%.
+In [6.1] you met sparse features, units that are often easier to read than neurons. A **transcoder** is a dictionary of such features that stands in for a whole MLP. Each feature reads the MLP's input and writes into the MLP's output, so you can switch single features on in the MLP's place. The released transcoder for this MLP
+has 24,576 of them. Switch on just one, the loudest at this word, and " under" is back at 71%.
 
 But the MLP is made of parts already: 3,072 neurons, and each of them also reads the input and writes into the output. So let the neurons do the feature's job. **How many neurons is one feature worth?** Three answers to keep in mind:
 
@@ -71,7 +72,7 @@ In this section you will:
 * train a transcoder, a skip transcoder and an SAE, and look for the same pattern in yours
 * trace one feature back to the features that feed it
 
-Plan for about 3 hours with the quiz. You need a GPU with FILL_GB GB free. The notebook computes for about FILL_MIN minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
+Plan for about 3 hours with the quiz. You need a GPU with FILL_MEMORY GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
 '''
 
 # ! CELL TYPE: markdown
@@ -126,7 +127,7 @@ A transcoder, a skip transcoder and an SAE, all for the same MLP.
 > ##### Learning Objectives
 >
 > * Implement the forward pass of a transcoder with an optional skip path
-> * Compare which of the three dictionaries finds the neurons
+> * Compare how the three dictionaries find neurons, by a number and by a picture
 
 ### 5️⃣ One hop back
 
@@ -269,9 +270,11 @@ Here is how to keep only the loudest features. We call a feature **loud** if the
 # ! FILTERS: []
 # ! TAGS: []
 
-def keep_features(x, transcoder, n):
-    """The transcoder's output when only its `n` loudest features are on. `x` has shape (..., 768)."""
+def keep_features(x, transcoder, n=None):
+    """The transcoder's output when only its `n` loudest features are on (None: all). `x` has shape (..., 768)."""
     acts = F.relu(x @ transcoder.W_enc + transcoder.b_enc)
+    if n is None:
+        return transcoder.b_dec + acts @ transcoder.W_dec
     loudness = acts * transcoder.W_dec.norm(dim=-1)
     keep = loudness.topk(n, dim=-1).indices
     kept = t.zeros_like(acts).scatter(-1, keep, acts.gather(-1, keep))
@@ -404,7 +407,8 @@ One. The loudest neuron on its own does at least as much as the feature. It's ne
 
 </details>
 
-Maybe that was luck at one word. The feature has a number too, 13651. In 400 passages of ordinary text we looked for the places where this MLP matters most for the next word. At 20 of them, feature 13651 was the loudest feature. The next cell shows all 20, good and bad. It keeps *only* feature 13651, then *only* neuron 594, and prints the probability of the word that GPT-2 itself likes best there.
+Maybe that was luck at one word. The feature has a number too, 13651. In 400 passages of ordinary text we looked for the places where this MLP matters most for the next word. At 20 of them, feature 13651 was the loudest feature. The next cell shows all 20, good and bad. It keeps *only* feature 13651, then *only* neuron 594, and
+prints the probability of the word that GPT-2 itself likes best there.
 '''
 
 # ! CELL TYPE: code
@@ -445,7 +449,7 @@ Compare the last two columns. What do you see?
 
 <details><summary>Answer</summary>
 
-They rise and fall together. Where the feature helps, the neuron helps, and where one does harm, so does the other. FILL_PLACES_SENTENCE
+They rise and fall together. On every line the two end within 0.11 of each other, whether they bring the word back (" under"), hardly move it (" Apache") or make it worse (" License" after "Boost Software").
 
 </details>
 
@@ -477,7 +481,7 @@ What does the loudest neuron do here, and what do the next few do?
 
 <details><summary>Answer</summary>
 
-FILL_EXTENT_ANSWER
+On its own, the loudest neuron does nothing: 0.18, the same as the average MLP. Two bring 0.39 and four 0.46, close to the 0.50 of the feature. It takes 32 to pass it. The curve isn't smooth. With 8 or 16 neurons it goes down again, because some loud neurons push the other way.
 
 </details>
 '''
@@ -605,7 +609,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_features_next_to_neurons.png" width="620">
+<img src="media/transcoder_features_next_to_neurons.png" width="620">
 '''
 
 # ! CELL TYPE: markdown
@@ -619,7 +623,7 @@ What are the two groups?
 
 There's a big cloud around 0.25 and a tight knot in the corner. Hardly anything lies in between: only 4% of the features have a smaller cosine between 0.4 and 0.7. So it doesn't matter much where we draw the line. We draw it at 0.7 and say that a feature above it has a **twin** (our word, not a term from the literature).
 
-13% of the features have a twin. They read and write like one single neuron. The other 87% are like no neuron, although even they are closer to a real neuron than to a made-up one.
+13% of the features have a twin. They read and write like one single neuron. The other 87% are like no neuron, although most of them are still closer to a real neuron than to a made-up one.
 
 </details>
 
@@ -652,7 +656,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_two_knots.png" width="1100">
+<img src="media/transcoder_two_knots.png" width="1100">
 '''
 
 # ! CELL TYPE: markdown
@@ -723,7 +727,7 @@ r'''
 
 The rare and strong neurons are copied almost without exception. Such a neuron is a bargain: the copy is seldom on, and when it is, it explains a lot. A neuron that whispers at every second word costs a place each time and brings little.
 
-This fits, but it doesn't prove that rarity and strength are the *reason*. For that you'd have to change a neuron's habits and train a new transcoder. Your licence neuron 594 is a typical rare and strong one.
+This fits, but it doesn't prove that rarity and strength are the *reason*. For that you'd have to change a neuron's habits and train a new transcoder. Your licence neuron 594 is one of the rare and strong ones: it's on at 4% of the words, and only 27 of the 3,072 neurons are stronger.
 
 </details>
 '''
@@ -779,7 +783,7 @@ text = utils.Replay(model, LAYER, utils.load_text(tokenizer, 64, skip=6400).to(d
 print(f"{len(text.x):,} words")
 print(f"the real MLP: {text.kl_share(text.y):.2f}")
 print(f"its average:  {text.kl_share(mean_out.expand_as(text.y)):.2f}")
-print(f"all features: {text.kl_share(keep_features(text.x, transcoder, 24_576)):.2f}")
+print(f"all features: {text.kl_share(keep_features(text.x, transcoder)):.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -880,7 +884,7 @@ r'''
 
 </details>
 
-It would make a fine headline: "32 features do the work of about FILL_LOUD_N neurons." Would you publish it?
+It would make a fine headline: "32 features do the work of about 150 neurons." Would you publish it?
 
 <details><summary>Answer</summary>
 
@@ -979,7 +983,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_race.png" width="800">
+<img src="media/transcoder_race.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -991,7 +995,7 @@ What happened to the headline?
 
 <details><summary>Answer</summary>
 
-It shrank from about FILL_LOUD_N neurons to about FILL_BEST_N, only because you made the opponent stronger. The features didn't change at all. We went through the same thing when we planned this lesson: our first version was going to say that 32 neurons are worse than no MLP.
+It shrank from about 150 neurons to about 40, only because you made the opponent stronger. The features didn't change at all. We went through the same thing when we planned this lesson: our first version was going to say that 32 neurons are worse than no MLP.
 
 A result against a weak baseline mostly tells you about the baseline.
 
@@ -1009,7 +1013,8 @@ The number also depends on where you look. In layer 10, 32 features equal about 
 r'''
 ## Can a neuron stand in for its twin?
 
-Twins point the same way. That doesn't mean they do the same work: a feature has its own switch, and it could turn on at other words than its neuron, or more softly. In [1.2] you found induction heads by their pattern and then removed them to see whether they matter. Here the matching was the pattern, and the test is a swap: take the twins out of the transcoder and put the real neurons in their place.
+Twins point the same way. That doesn't mean they do the same work: a feature has its own switch, and it could turn on at other words than its neuron, or more softly. In [1.2] you found induction heads by their pattern and then removed them to see whether they matter. Here the matching was the pattern, and the test is a swap:
+take the twins out of the transcoder and put the real neurons in their place.
 '''
 
 # ! CELL TYPE: markdown
@@ -1125,7 +1130,8 @@ r'''
 
 </details>
 
-One thing isn't fair yet. The twins write shorter vectors than the others, so the two groups differ in more than their match. The next cell repairs that. At every word it pairs each twin with one of the other loud features whose vector is equally long (within 15%), and it swaps only these pairs. "Work done by the neurons" is the part of the damage they repair: 100% if the swap costs nothing, 0% if it's as bad as leaving the features out, and below 0% if it's worse.
+One thing isn't fair yet. The twins write shorter vectors than the others, so the two groups differ in more than their match. The next cell repairs that. At every word it pairs each twin with one of the other loud features whose vector is equally long (within 15%), and it swaps only these pairs. "Work done by the neurons" is
+the part of the damage they repair: 100% if the swap costs nothing, 0% if it's as bad as leaving the features out, and below 0% if it's worse.
 '''
 
 # ! CELL TYPE: code
@@ -1163,6 +1169,8 @@ loudness = (F.relu(text.x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_
 twin, other = is_twin[loudest] & (loudness > 0), ~is_twin[loudest] & (loudness > 0)
 paired_twins, paired_others = equal_pairs(loudness, twin, other)
 print(f"{float(paired_twins.float().sum(1).mean()):.1f} pairs per word")
+lengths = [float((loudness * group).sum() / group.sum()) for group in (twin, other, paired_twins, paired_others)]
+print("mean length of a write: twins {:.2f}, others {:.2f}. In the pairs: {:.2f} and {:.2f}".format(*lengths))
 print(f"{'work done by the neurons':<28}{'twins':>8}{'others':>8}")
 print(f"{'all of them':<28}{work_done(twin):>8.0%}{work_done(other):>8.0%}")
 print(f"{'pairs of equal length':<28}{work_done(paired_twins):>8.0%}{work_done(paired_others):>8.0%}")
@@ -1182,11 +1190,11 @@ Are twins neurons, then?
 
 <details><summary>Answer</summary>
 
-They're good copies, but no replacement. All twins together lose only about FILL_LOST of their work when the real neurons take over. Among the louder ones, which is where the pairs come from, the neurons do only about half. We had written down 60% as the least we'd accept there, and this transcoder misses it.
+They're good copies, but no replacement. When the real neurons take over, they do 80% of the work of all twins together. Among the louder ones, which is where the pairs come from, it's only 56%. On three other samples of text we got 47% to 55%. We had written down 60% as the least we'd accept there, so this transcoder misses it.
 
-A twin has the directions of its neuron, but its own switch. It turns on later: at 2% of the words, where its neuron is above zero at 7%. And when it's on, it writes about a third as much. These are medians over all pairs. So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
+A twin has the directions of its neuron, but its own switch. It turns on later: at 2% of the words, where its neuron is above zero at 7%. And when it's on, it writes only about 30% as much. (These are medians over all pairs, from 100 other passages.) So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
 
-The control shows that the match matters. For the other features, the closest neuron is worse than nothing.
+The control shows that the match matters. For the other features, the closest neuron does more harm than leaving the feature out.
 
 </details>
 '''
@@ -1198,7 +1206,8 @@ The control shows that the match matters. For the other features, the closest ne
 r'''
 ## So how many neurons is one feature worth?
 
-Now you can answer the question for more than two features. In the 400 passages that your 20 licence places come from, we marked the 2% of all places where averaging the MLP changes the prediction most: 426 places. At each one the next cell switches on the loudest feature, measures how much of the prediction it brings back, and then finds out how many of the loudest neurons do at least as much.
+Now you can answer the question for more than two features. In the 400 passages that your 20 licence places come from, we marked the 2% of all places where averaging the MLP changes the prediction most: 426 places. At each one the next cell switches on the loudest feature, measures how much of the prediction it brings back, and
+then finds out how many of the loudest neurons do at least as much.
 
 **Make a prediction first:** you'll see one row of dots for places where the loudest feature has a twin, and one for the others. Where will the dots pile up in each row?
 '''
@@ -1232,7 +1241,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_neurons_needed.png" width="800">
+<img src="media/transcoder_neurons_needed.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -1280,8 +1289,8 @@ for length, feature in zip(loud.values.tolist(), loud.indices.tolist()):
 r'''
 ## Summary of 3️⃣
 
-* 32 features do as much as about FILL_LOUD_N of the loudest neurons, but only about FILL_BEST_N well-picked ones. A strong baseline can shrink a headline.
-* The real neurons do most of the work of their twins, but not all of it. For features without a twin, the closest neuron is worse than nothing.
+* 32 features do as much as about 150 of the loudest neurons, but only about 40 well-picked ones. A strong baseline can shrink a headline.
+* The real neurons do 80% of the work of their twins, but only about half for the louder ones. For features without a twin, the closest neuron does harm.
 * With a twin, one neuron is usually enough. Without one, it takes anything from 1 to hundreds.
 '''
 
@@ -1382,7 +1391,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-The loss and the training loop are given. The loss is the share of the output's variance that is left unexplained: 0 is perfect, and 1 is no better than always saying the average. It takes about FILL_TRAIN_TIME per dictionary.
+The loss and the training loop are given. The loss is the share of the output's variance that is left unexplained: 0 is perfect, and 1 is no better than always saying the average. It takes less than a minute per dictionary.
 '''
 
 # ! CELL TYPE: code
@@ -1473,6 +1482,10 @@ r'''
 <pre style="white-space: pre-wrap">FILL_OWN</pre>
 
 </details>
+
+The SAE rebuilds the MLP best. It has the easier job, because it sees the very thing that it has to rebuild. And going by the column "with a twin", it finds hardly any neurons.
+
+You've seen a headline shrink before. Would you publish this one? Look at the picture first.
 '''
 
 # ! CELL TYPE: code
@@ -1495,7 +1508,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_own_knots.png" width="1150">
+<img src="media/transcoder_own_knots.png" width="1150">
 '''
 
 # ! CELL TYPE: markdown
@@ -1503,13 +1516,46 @@ r'''
 # ! TAGS: []
 
 r'''
-Who wins, and who finds the neurons?
+Does the SAE find no neurons?
 
 <details><summary>Answer</summary>
 
-Two different winners. The SAE rebuilds the MLP best. It has the easier job, because it sees the very thing that it has to rebuild. But there's no knot in its corner. FILL_SAE_WRITES of its features do write like a neuron, but hardly any of them reads along the same direction.
+It does find them. There is a knot in its picture too, but it sits just to the left of the line. These features write like a neuron, and their reading cosine is about 0.65.
 
-Both transcoders have the knot, although they started from random numbers. They read what the neurons read, and for many neurons the best thing a feature can do is to become one. The skip path improves the reconstruction, but it finds only about as many neurons. We had expected clearly more. With three random starts each, it was 10.6% to 10.9% of the features without the skip path and 11.6% to 11.8% with it.
+We drew the line at 0.7 because in the released transcoder there was nothing near it. Here it cuts right past a group. The number said "almost none", and the picture says "somewhere else".
+
+</details>
+
+How many are there, then? Move the line and see.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print("features with a match, if the line is at" + "".join(f"{line:>8}" for line in (0.5, 0.6, 0.7)))
+for kind, row in found_by.items():
+    smaller = t.minimum(row["match"][1], row["match"][2])
+    print(f"{kind:<40}" + "".join(f"{float((smaller > line).float().mean()):>8.1%}" for line in (0.5, 0.6, 0.7)))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_LINES</pre>
+
+</details>
+
+<details><summary>How should I read this?</summary>
+
+At a line of 0.5 the SAE has about half as many as the transcoder, and not a fifteenth. The column "that write like one" of the first table, which asks all three the same question, says something similar.
+
+Why does the SAE read off to the side? A likely reason: it has to pick one neuron's part out of a *sum*. Other neurons write partly in the same direction, so a good reader turns a little away from them. A transcoder doesn't have this problem, because it can read what the neuron itself reads. We didn't test this explanation.
+
+Both transcoders found their neurons from a random start, and nobody asked them to. The skip path makes the reconstruction better, but it changes little about the neurons. We had expected clearly more of them. With three random starts each, about 11% of the features had a twin without the skip path and about 12% with it.
 
 </details>
 '''
@@ -1522,8 +1568,8 @@ r'''
 ## Summary of 4️⃣
 
 * A transcoder is a small machine that does the MLP's job. An SAE describes what came out.
-* A transcoder finds neurons from a random start, with or without a skip path. The SAE on the same MLP hardly finds any.
-* The better reconstruction isn't the one with more neurons in it. Say which of the two you want.
+* All three find neurons from a random start. The SAE finds fewer, and it reads them from a different angle.
+* A share depends on where you draw the line. Look at the picture before you trust the number.
 '''
 
 # ! CELL TYPE: markdown
@@ -1660,9 +1706,10 @@ r'''
 
 </details>
 
-FILL_TRACE_SENTENCE
+Only a small part comes through the features of layer 7, and most of that through a single one, number 5021. Much more was in the residual stream already: the word itself, what earlier MLPs made of it, and what the attention heads brought. That's why we ask "what contributed?" and not "what switched it on?".
 
-Is the split more than bookkeeping? If a layer-7 feature contributes +2, then taking it out should lower what the target reads by about 2. "About", because layer 8's attention and LayerNorm also react. The next cell does this for every active layer-7 feature at one place in each of 20 passages, with the loudest layer-8 feature there as the target. The control shuffles which feature gets which prediction.
+Is the split more than bookkeeping? If a layer-7 feature contributes +2, then taking it out should lower what the target reads by about 2. "About", because layer 8's attention and LayerNorm also react. The next cell does this for every active layer-7 feature at one place in each of 20 passages, with the loudest layer-8 feature
+there as the target. The control shuffles which feature gets which prediction.
 '''
 
 # ! CELL TYPE: code
@@ -1716,10 +1763,10 @@ r'''
 | Claim | Evidence |
 |:--|:--|
 | Many transcoder features read and write like one neuron. | The knot, 0% for made-up neurons, and the same knot in transcoders you trained yourself. |
-| They are good copies, not replacements. | The swap: the neurons do most of their work, but only about half for the louder ones. |
+| They are good copies, not replacements. | The swap: the neurons do 80% of their work, but only about half for the louder ones. |
 | Rare and strong neurons get copied most. | The table of habits. It's a correlation. |
 | How many neurons a feature is worth depends on the feature, on who picks the neurons and on the ruler. | The race with two ways of picking, and the 426 places. |
-| Not every sparse dictionary finds the neurons. | The SAE on the same MLP. |
+| It isn't special to transcoders, but an SAE reads the neurons differently. | Three pictures for the same MLP, and the line moved. |
 '''
 
 # ! CELL TYPE: markdown
@@ -1916,7 +1963,7 @@ r'''
 <details>
 <summary>Reveal - Q1. A stricter line</summary>
 
-**Answer e.** **FILL_Q1** of the twins are left.
+**Answer e.** **80%** of the twins are left.
 
 **The mental model.** Look at the knot in the first figure again. It sits around 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line.
 
@@ -1927,9 +1974,9 @@ If you chose a or b, you may have expected one group that thins out towards 1. T
 <details>
 <summary>Reveal - Q2. The loudest one</summary>
 
-**Answer c.** At **FILL_Q2** of the words.
+**Answer c.** At **22%** of the words.
 
-**The mental model.** Twins hold most of the 32 places because they fire at many more words than the others do. But they write short vectors: on average about half as long as the other loud features. So they fill the list, and rarely lead it.
+**The mental model.** Twins hold most of the 32 places because they fire at many more words than the others do. But they write shorter vectors, as you saw when you built the pairs. So they fill the list, and rarely lead it.
 
 If you chose e, you carried the number for 32 places over to the first place. Being there often and being loud are two different things.
 
@@ -1938,7 +1985,7 @@ If you chose e, you carried the number for 32 places over to the first place. Be
 <details>
 <summary>Reveal - Q3. A small dictionary</summary>
 
-**Answer d.** **FILL_Q3** of its features have a twin. With three random starts we got 29%, 29% and 28%.
+**Answer d.** **29%** of its features have a twin. With three random starts we got 29%, 29% and 28%.
 
 **The mental model.** The transcoder copies the bargains first, the rare and strong neurons. There's a limited number of them. With a quarter of the places, it still takes most of these, and they fill a larger part of the dictionary. It has twins for about 14% of the neurons, against 19% at four times the width.
 
@@ -1949,7 +1996,7 @@ If you chose c, you may have taken 11% for a fixed property of GPT-2. It's a fac
 <details>
 <summary>Reveal - Q4. The swap the other way</summary>
 
-**Answer b.** The share is **FILL_Q4**. Without the replacement, with these neurons just at their average, it's FILL_Q4_OUT.
+**Answer b.** The share is **0.43**. Without the replacement, with these neurons just at their average, it's -0.03.
 
 **The mental model.** The swap isn't symmetric. A twin switches on later than its neuron and writes less. In the transcoder, the other features were trained around these weak copies, so a neuron can step in without much harm. In GPT-2 everything counts on the full neuron, and the copies bring only part of it.
 
@@ -1960,7 +2007,7 @@ If you chose d, you may have used "the neurons do about 80% of the work" in the 
 <details>
 <summary>Reveal - Q5. Only the wire</summary>
 
-**Answer a.** The share is **FILL_Q5**, far worse than the average MLP. With three random starts it was always between -0.40 and -0.45.
+**Answer a.** The share is **-0.40**, far worse than the average MLP. With three random starts it was always between -0.40 and -0.44.
 
 **The mental model.** The skip path and the features were trained together, and they correct each other. Alone, the wire writes a lot that the features were meant to balance. You can't read off a part's value by keeping only that part.
 
@@ -2044,7 +2091,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/6.4_quiz_runs.png" width="1100">
+<img src="media/transcoder_quiz_runs.png" width="1100">
 '''
 
 # ! CELL TYPE: markdown
@@ -2064,7 +2111,7 @@ r'''
 
 A transcoder chooses what its features read *and* what they write. How far would you get with the reading that GPT-2 already has? Keep the 32 loudest neurons at each word, but let all neurons write something new: the vectors that rebuild the MLP's output best on the training text. That's a linear regression.
 
-**Make a prediction first:** the 32 loudest neurons keep FILL_LOUD_32 of the prediction, and the 32 loudest features FILL_FEAT_32. Where will the neurons with new write vectors land?
+**Make a prediction first:** the 32 loudest neurons keep 0.46 of the prediction, and the 32 loudest features 0.65. Where will the neurons with new write vectors land?
 '''
 
 # ! CELL TYPE: code
@@ -2132,7 +2179,7 @@ prompt = "The war lasted from the year 1732 to the year 17"
 tokens = t.tensor([tokenizer.bos_token_id, *tokenizer.encode(prompt)], device=device)
 x, y = mlp_at(model, tokens)
 years = [tokenizer.encode(f"{year:02d}")[0] for year in range(100)]
-probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder, 24_576), mean_out]))[:, years]
+probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder), mean_out]))[:, years]
 later = probs[:, 33:].sum(-1) / probs.sum(-1)
 for name, p in zip(("the real MLP", "all features", "its average"), later.tolist()):
     print(f"{name:<14} probability of a year above 32: {p:.3f}")
@@ -2159,16 +2206,17 @@ r'''
 ## Limitations
 
 - **One MLP.** Almost everything here is layer 8 of GPT-2 Small. In the released transcoders for layers 2 to 11, 8% to 15% of the features have a twin. In layers 0 and 1 it's below 2%.
-- **The race has a ruler.** We measured how far GPT-2's prediction moves. If you measure the loss on the real next word instead, the 32 loudest neurons look *worse* than an average MLP. But the loss is a shaky ruler here: this MLP is worth only about 0.05 nats, and the same comparison gave anything from -0.07 to -0.71 on nine samples of text. Averaging the MLP even helps on the fifth of the words that GPT-2 predicts worst.
+- **The race has a ruler.** We measured how far GPT-2's prediction moves. If you measure the loss on the real next word instead, the 32 loudest neurons look *worse* than an average MLP. But the loss is a shaky ruler here: this MLP is worth only about 0.05 nats, and the same comparison gave anything from -0.07 to -0.71 on nine
+  samples of text. Averaging the MLP even helps on the fifth of the words that GPT-2 predicts worst.
 - **Greedy isn't best.** `pick_best` finds good neurons, not the best possible ones. Someone may need fewer.
 - **Directions and switches.** We call it a match if two directions agree. The switches differ, and the swap shows that this matters.
-- **The SAE result may not travel.** In a Gemma model, Shabalin and Piotrowski found nearly as many neuron features in an SAE as in a transcoder of the same width. We don't know why ours differ so much.
+- **SAE and transcoder.** Ours finds about half as many neurons as the transcoder, for one width and one training recipe. In a Gemma model, Shabalin and Piotrowski found nearly as many in an SAE as in a transcoder.
 - **We didn't measure how readable the features are.** A feature without a twin may still be easier to name than any neuron. Look at the "extent" feature.
 
 ## Open questions
 
 - Shabalin and Piotrowski report that features with a twin usually come back in another training run, and most others don't. Train a second transcoder with `seed=1` and match the two with `closest_match`. Do you see it too?
-- What are the FILL_NO_TWIN neurons without a twin doing? They're on at many words and write little each time.
+- What are the 944 neurons without a twin doing? They're on at many words and write little each time.
 - Would a transcoder that starts with GPT-2's neurons as its first 3,072 features end up better, or just faster?
 
 ## Further reading

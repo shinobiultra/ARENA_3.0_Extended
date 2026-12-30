@@ -62,9 +62,11 @@ def next_word_probs(model, tokens, outputs):
 
 # %%
 
-def keep_features(x, transcoder, n):
-    """The transcoder's output when only its `n` loudest features are on. `x` has shape (..., 768)."""
+def keep_features(x, transcoder, n=None):
+    """The transcoder's output when only its `n` loudest features are on (None: all). `x` has shape (..., 768)."""
     acts = F.relu(x @ transcoder.W_enc + transcoder.b_enc)
+    if n is None:
+        return transcoder.b_dec + acts @ transcoder.W_dec
     loudness = acts * transcoder.W_dec.norm(dim=-1)
     keep = loudness.topk(n, dim=-1).indices
     kept = t.zeros_like(acts).scatter(-1, keep, acts.gather(-1, keep))
@@ -212,7 +214,7 @@ if MAIN:
     print(f"{len(text.x):,} words")
     print(f"the real MLP: {text.kl_share(text.y):.2f}")
     print(f"its average:  {text.kl_share(mean_out.expand_as(text.y)):.2f}")
-    print(f"all features: {text.kl_share(keep_features(text.x, transcoder, 24_576)):.2f}")
+    print(f"all features: {text.kl_share(keep_features(text.x, transcoder)):.2f}")
 
 # %%
 
@@ -356,6 +358,8 @@ if MAIN:
     twin, other = is_twin[loudest] & (loudness > 0), ~is_twin[loudest] & (loudness > 0)
     paired_twins, paired_others = equal_pairs(loudness, twin, other)
     print(f"{float(paired_twins.float().sum(1).mean()):.1f} pairs per word")
+    lengths = [float((loudness * group).sum() / group.sum()) for group in (twin, other, paired_twins, paired_others)]
+    print("mean length of a write: twins {:.2f}, others {:.2f}. In the pairs: {:.2f} and {:.2f}".format(*lengths))
     print(f"{'work done by the neurons':<28}{'twins':>8}{'others':>8}")
     print(f"{'all of them':<28}{work_done(twin):>8.0%}{work_done(other):>8.0%}")
     print(f"{'pairs of equal length':<28}{work_done(paired_twins):>8.0%}{work_done(paired_others):>8.0%}")
@@ -503,6 +507,14 @@ if MAIN:
         title="Three dictionaries for the same MLP",
     )
     plt.show()
+
+# %%
+
+if MAIN:
+    print("features with a match, if the line is at" + "".join(f"{line:>8}" for line in (0.5, 0.6, 0.7)))
+    for kind, row in found_by.items():
+        smaller = t.minimum(row["match"][1], row["match"][2])
+        print(f"{kind:<40}" + "".join(f"{float((smaller > line).float().mean()):>8.1%}" for line in (0.5, 0.6, 0.7)))
 
 # %%
 
@@ -665,7 +677,7 @@ if MAIN:
     tokens = t.tensor([tokenizer.bos_token_id, *tokenizer.encode(prompt)], device=device)
     x, y = mlp_at(model, tokens)
     years = [tokenizer.encode(f"{year:02d}")[0] for year in range(100)]
-    probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder, 24_576), mean_out]))[:, years]
+    probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder), mean_out]))[:, years]
     later = probs[:, 33:].sum(-1) / probs.sum(-1)
     for name, p in zip(("the real MLP", "all features", "its average"), later.tolist()):
         print(f"{name:<14} probability of a year above 32: {p:.3f}")
