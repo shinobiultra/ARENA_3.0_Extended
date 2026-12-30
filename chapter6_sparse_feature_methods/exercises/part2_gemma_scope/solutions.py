@@ -631,8 +631,8 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("d", points=3),
-        "Q2": Interval("c", points=4),
-        "Q3": Interval("c", points=4),
+        "Q2": Interval("a", points=4),
+        "Q3": Interval("b", points=4),
         "Q4a": Word("yes", points=2, choices=("yes", "no")),
         "Q4b": Interval("e", points=4),
         "Q5": Interval("c", points=5),
@@ -669,10 +669,11 @@ if MAIN:
         f"feature {matched_features[q3_other]}: half {ablation_effect(matched_features[q3_other], 0.5):+.3f}, all {matched_ablated[q3_other]:+.3f}"
     )
     
-    # Q4: the base model through the chat SAE, on the held-out prompts
-    q4_fires = int((base_held[heldout_labels] > 0).sum())
-    q4_auc = roc_auc(base_held, heldout_labels)
-    print(f"Q4: base model: feature fires on {q4_fires}/40 held-out technical prompts, AUC {q4_auc:.3f} (chat model: {int((chat_held[heldout_labels] > 0).sum())}/40, AUC {heldout_auc:.3f})")
+    # Q4: the base model's residual stream through the chat SAE, without the rescaling
+    raw_held = utils.prompt_feature_scores(utils.feature_activations(chat_sae, base_all_resid[held]), chat_mask[held])[:, FEATURE]
+    q4_technical, q4_narrative = int((raw_held[heldout_labels] > 0).sum()), int((raw_held[~heldout_labels] > 0).sum())
+    q4_auc, rescaled_auc = roc_auc(raw_held, heldout_labels), roc_auc(base_held, heldout_labels)
+    print(f"Q4: without the rescaling, the feature fires on {q4_technical}/40 technical and {q4_narrative}/40 narrative prompts, AUC {q4_auc:.3f} (rescaled: {rescaled_auc:.3f})")
     
     # Q5: perplexity at +400
     q5_perplexity = math.exp(utils.mean_cross_entropy(chat_model, neutral, lambda start, end: (lambda r: steer_residual(r, direction, 400.0))))
@@ -683,17 +684,17 @@ if MAIN:
         q1={"held-out": heldout_auc, "40 new": q1_value},
         q2={"+200": float(curves["feature"][3, 0] - base_target), "-200": q2_value},
         q3={"all": ablated, "half": q3_value},
-        q4={"chat": heldout_auc, "base": q4_auc},
+        q4={"rescaled": rescaled_auc, "as it is": q4_auc},
         q5={"no edit": base_perplexity, "+300": float(curves["feature"][4, 1]), "+400": q5_perplexity},
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.6, 0.8, 0.88, 0.97], "Q2": [-2.0, -1.4, -0.8, -0.2], "Q3": [-0.45, -0.26, -0.10, -0.02], "Q4b": [0.6, 0.8, 0.88, 0.94], "Q5": [3, 8, 15, 40]}
+    EDGES = {"Q1": [0.6, 0.8, 0.88, 0.97], "Q2": [-0.80, -0.25, 0.25, 0.80], "Q3": [-0.26, -0.10, -0.02, 0.02], "Q4b": [0.6, 0.9, 0.95, 0.98], "Q5": [3, 8, 15, 40]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4b": q4_auc, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert quiz.questions["Q4a"].key == ("yes" if q4_fires >= 36 else "no"), "Q4a: the key disagrees with the run"
+    assert quiz.questions["Q4a"].key == ("yes" if q4_narrative >= 10 else "no"), "Q4a: the key disagrees with the run"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if device.type == "cuda":
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")

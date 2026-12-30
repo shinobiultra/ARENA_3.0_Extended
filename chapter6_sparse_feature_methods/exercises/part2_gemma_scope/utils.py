@@ -406,7 +406,7 @@ def plot_quiz_runs(q1: dict[str, float], q2: dict[str, float], q3: dict[str, flo
         (q1, "Q1: AUC on 40 new\nprompts per class"),
         (q2, "Q2: change in the target,\nsteering at -200"),
         (q3, "Q3: drop in the target,\nablation at 50%"),
-        (q4, "Q4: AUC in the base model\n(chat model for comparison)"),
+        (q4, "Q4: AUC in the base model,\nwith and without rescaling"),
         (q5, "Q5: perplexity at +400\non neutral text"),
     )
     for ax, (values, title) in zip(axes, panels):
