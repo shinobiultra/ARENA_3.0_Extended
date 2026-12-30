@@ -1442,6 +1442,9 @@ All three readers rank the same 80 **candidate words**, one per COCO class ("dog
 and so on), so their hit rates are comparable: a reader that could say any of 151,000 tokens is not being compared with
 one that can only say 80. A token is a **local hit** at $k$ if the class of the object under it is in the reader's top
 $k$, and a **broad hit** if any class in the photo is.
+
+All three readers see the same 100 photos. Here are five of them.
+The yellow outline traces the largest mask in each crop. Can you spot a second object that counts as a broad hit?
 '''
 
 # ! CELL TYPE: code
@@ -1452,7 +1455,15 @@ photos = utils.load_coco_photos(100, size=448)
 class_names = utils.coco_class_names()
 lens_words = [utils.LENS_WORDS.get(c, c) for c in class_names]
 print(f"{len(photos)} photos; main objects include: {', '.join(sorted({p.main for p in photos})[:12])}, ...")
-utils.show_photos(photos[:6])
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+from infrastructure.extension.learner import photo_credits
+gallery_ids = [1818, 6040, 7816, 158945, 191288]
+by_id = {photo.image_id: photo for photo in photos}
+assert all(photo_credits.may_edit(i) for i in gallery_ids[:3])
+assert all(photo_credits.may_show(i) for i in gallery_ids[3:])
+utils.show_photos([by_id[i] for i in gallery_ids])
+print(photo_credits.pointer(gallery_ids))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1470,7 +1481,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">100 photos; main objects include: backpack, banana, bench, bicycle, bird, boat, book, bowl, broccoli, bus, cake, car, ...</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">100 photos; main objects include: backpack, banana, bench, bicycle, bird, boat, book, bowl, broccoli, bus, cake, car, ...
+Photos: COCO 1818, 6040, 7816, 158945, 191288 (credits at the end of the lesson)</pre>
 
 </details>
 
@@ -2645,7 +2657,8 @@ uses Part 4's fixed vocabulary of 80 classes. Change `my_layer` to see how its l
 # ! FILTERS: []
 # ! TAGS: [main]
 
-my_image = photos[5].image
+my_photo = by_id[7816]
+my_image = my_photo.image
 my_question = "What is the main object in this image? Answer with one word."
 my_candidates = ["Motorcycle", "Person", "Car", "Dog", "Pizza"]
 my_layer = 32
@@ -2661,6 +2674,7 @@ for start in [0, 6, 12, 18, 24, 30, qwen.n_layers]:
 _, cache = qwen.run(batch, cache=[my_layer], return_cache=True)
 top_class = lens_scores(cache[my_layer][0, batch["image_pos"][0]], qwen.norm, qwen.lm_head, qwen_ids).argmax(-1)
 utils.show_lens_map(my_image, batch["layout"][0], top_class.cpu(), lens_words, f"Logit lens at layer {my_layer}: top candidate word per image token")
+print(photo_credits.pointer([my_photo.image_id]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2684,7 +2698,8 @@ r'''
  image blocked from layer 18: Motorcycle 0.03, Person 0.14, Car 0.50, Dog 0.32, Pizza 0.01
  image blocked from layer 24: Motorcycle 0.03, Person 0.02, Car 0.83, Dog 0.13, Pizza 0.00
  image blocked from layer 30: Motorcycle 0.20, Person 0.00, Car 0.79, Dog 0.01, Pizza 0.00
-             nothing blocked: Motorcycle 1.00, Person 0.00, Car 0.00, Dog 0.00, Pizza 0.00</pre>
+             nothing blocked: Motorcycle 1.00, Person 0.00, Car 0.00, Dog 0.00, Pizza 0.00
+Photos: COCO 7816 (credits at the end of the lesson)</pre>
 
 </details>
 
@@ -2876,5 +2891,32 @@ there, a changing task is read from either modality.
 - Model documentation: [Qwen2.5-VL](https://huggingface.co/docs/transformers/en/model_doc/qwen2_5_vl),
   [LLaVA-OneVision](https://huggingface.co/docs/transformers/en/model_doc/llava_onevision),
   [PaliGemma](https://huggingface.co/docs/transformers/en/model_doc/paligemma), [Molmo 2](https://huggingface.co/allenai/Molmo2-4B).
-'''
 
+<details>
+<summary>Photo credits</summary>
+
+The photos come from [COCO](https://cocodataset.org), which collected them on Flickr and recorded their licences. Title and author are from the photo's Flickr page, read in December 2026.
+
+| COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
+|---|---|---|---|
+| 1818 | [Zebra Drinking Milk of Mother](https://www.flickr.com/photos/terbeck/7923308928/) by Hendrik Terbeck | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | Five COCO photos |
+| 6040 | [Zurich,  Bombardier Cobra Be5/6 Tram Lijn2](https://www.flickr.com/photos/nikmorris/9806416495/) by Nik Morris (van Leiden) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | Five COCO photos |
+| 7816 | [Honda CB125](https://www.flickr.com/photos/jano2106/8019680141/) by Cédric JANODET | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | Five COCO photos; The motorcycle in the logit lens |
+| 158945 | [1992 #132-21A northern Thailand elephant rides](https://www.flickr.com/photos/9508280@N07/5072296382/) by Dan Lundberg | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | Five COCO photos |
+| 191288 | [065_313](https://www.flickr.com/photos/krajicek/9192472019/) by Lukas Krajicek | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | Five COCO photos |
+
+Some Flickr pages show another licence today: 7816 (all rights reserved). The recorded licence stays valid for copies made under it.
+
+**What we changed:**
+
+- Five COCO photos: centre crop, resizing to 448 × 448 and a yellow outline of the largest object mask.
+- The motorcycle in the logit lens: centre crop and resizing to 448 × 448 for a comparison with the token labels.
+
+ShareAlike: our edited versions of 158945 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+
+ShareAlike: our edited versions of 1818, 6040, 7816 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+
+NonCommercial: 1818, 6040, 7816 may not be used commercially, edited or not.
+
+</details>
+'''

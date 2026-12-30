@@ -78,8 +78,8 @@ one with a model trained on shuffled answers, repeating the experiment with thre
 **Time to work through the lesson.** Part 1 has 11 exercises and Part 2 has 13. Their time estimates add up to
 roughly 6½ to 9 hours, plus the study in Part 3 and a 25-minute quiz. The timings below cover running the code.
 
-**Setup.** The full notebook, including the quiz, took 16 min 18 s on a CUDA GPU with the data ready.
-Training the 12 small models in Part 3 took about 14½ minutes of that. The first run also needs time to download
+**Setup.** With the data ready, two full CUDA runs including the quiz took about 8 and 16 minutes.
+Training the 12 small models in Part 3 took about 7 and 14½ minutes respectively. The first run also needs time to download
 about 259 MB of TinyStories training and validation data and build the dataset. On CPU you can run Parts 1 and 2
 and the copy-model questions. Part 3, its two quiz experiments and the story example in the Bonus need CUDA.
 The solutions notebook includes the plots and tables for all of them.
@@ -4707,7 +4707,9 @@ The timer excludes string decoding and figure storage for both methods. It recor
 after two warmups. Each point pairs the median time for that mixed batch with accuracy on all 128 final additions
 for the same model and sampler.
 
-**Make a prediction first:** will every 16-call diffusion run finish faster than cached AR on this batch?
+**Make a prediction first:** look only at the models trained on matched answers. Will the slowest
+16-call diffusion median beat the fastest cached AR median on this batch? Write down your guess.
+The crosses in the figure are shuffled controls. Leave them out of this comparison.
 '''
 
 # ! CELL TYPE: code
@@ -4744,6 +4746,14 @@ if MAIN:
                     text_timings.append({"seed":seed,"label":label,"config":config["name"],"measurement":measurement})
                 del model
         assert len(text_timings)==78, "Keep all three seeds, both supervision conditions, twelve diffusion budgets and cached AR."
+        ar_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
+                 if r["label"] == "autoregressive"]
+        diffusion_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
+                        if r["label"] == "diffusion" and r["measurement"]["forward_calls"] == 16]
+        assert len(ar_ms) == 3 and len(diffusion_ms) == 9
+        print(f"Matched models, batch of 32. Fastest cached AR median: {min(ar_ms):.2f} ms.")
+        print(f"Slowest 16-call diffusion median: {max(diffusion_ms):.2f} ms.")
+        print("Did every 16-call median beat every cached AR median?", max(diffusion_ms) < min(ar_ms))
         text_plotting.plot_cost_quality(text_results,text_timings,assets_dir)
 
 # ! CELL TYPE: markdown
@@ -4755,10 +4765,14 @@ Compare the points at 16 and 24 calls. Why do the clusters look different on the
 
 <details><summary>Answer</summary>
 
-Cached AR used 24 calls for this batch, taking about 18–19 ms for the three models trained on matched answers.
-Many 16-call diffusion points are faster, but one ancestral run took about 21 ms. Each diffusion call reads
-all 64 positions. After prefill, each AR call reads a single new token per sequence with cached keys and values.
-The wall times belong to this GPU and batch. On short answers alone, the whole AR batch could finish earlier.
+Read the two printed times from your run. The answer can flip. In one run, the three cached AR medians
+were about 18–19 ms, and one 16-call ancestral diffusion point took about 21 ms. In a repeat, the 16-call
+points clustered around 8–9 ms and the AR points around 15–16 ms. These are approximate readings from
+the two plots. The number of calls stayed the same.
+
+Each diffusion call reads all 64 positions. Cached AR used 24 calls on this batch, but after prefill each
+call reads just one new token per sequence. Shorten every answer and even the AR call count could fall.
+Before predicting what happens on a new GPU or batch, which measurement would you repeat?
 
 </details>
 
@@ -5206,9 +5220,10 @@ if MAIN:
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell. It runs the extra quiz experiments (about two minutes on a
-GPU). You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from
-the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+The next cell reruns the quiz experiments and checks the answers against the written key. With the models
+already trained it took a few seconds in our two CUDA runs. On a CPU you can run the copy tasks. The text study
+needs CUDA, and Q5 asks for the recorded GPU draw. Numerical-only mode skips both studies. You can still read
+the saved results above.
 '''
 
 # ! CELL TYPE: code
@@ -5253,7 +5268,10 @@ if MAIN:
               f"{q5_trained['decision_step'].float().mean(0).tolist()}")
         assert q1 == quiz.questions["Q1"].key, "Q1 key has drifted"
         assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
-        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        if device.type == "cuda":
+            assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        else:
+            print("Q5 shows your CPU draw. The key uses the GPU draw, so Q5 was not checked.")
 
     if RUN_TEXT_STUDY:
         arithmetic_rows = [r for r in final_rows if r["task"] == "arithmetic"]
@@ -5290,24 +5308,32 @@ if MAIN:
         gap_pp = 100 * (max(q3.values()) - min(q3.values()))
         assert letter(gap_pp, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
-    print("The written key matches these runs.")
+    if RUN_COPY_WARMUP and RUN_TEXT_STUDY:
+        print("The written key matches these runs.")
+    elif RUN_COPY_WARMUP:
+        print("The copy checks passed. Q3 and Q4 need the text study and were not checked.")
+    elif RUN_TEXT_STUDY:
+        print("Q3 and Q4 match. Q1, Q2 and Q5 need the copy warm-up and were not checked.")
+    else:
+        print("No quiz runs selected. The written key was not checked.")
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
-    bars = {}
-    if RUN_COPY_WARMUP:
-        bars["Q2\n3 steps"] = q2
-    if RUN_TEXT_STUDY:
-        bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
-    axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
-    axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
-    if RUN_COPY_WARMUP:
-        axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
-        axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
-                    label="your trained model")
-        axes[1].legend(frameon=False)
-    axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
-    plt.show()
+    if RUN_COPY_WARMUP or RUN_TEXT_STUDY:
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+        bars = {}
+        if RUN_COPY_WARMUP:
+            bars["Q2\n3 steps"] = q2
+        if RUN_TEXT_STUDY:
+            bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
+        axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
+        axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
+        if RUN_COPY_WARMUP:
+            axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
+            axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
+                        label="your trained model")
+            axes[1].legend(frameon=False)
+        axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
+        plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

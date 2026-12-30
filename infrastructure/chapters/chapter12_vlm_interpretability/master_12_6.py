@@ -69,8 +69,12 @@ r'''
 
 [6.4] Transcoders and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
 
-**Setup:** allow some headroom above the observed peak of about 14 GB of GPU memory. The lesson runs in
-about 10 minutes on one GPU. It downloads LLaVA-OneVision-0.5B
+**Setup:** allow about 10 minutes on one GPU. The counter at the end of the notebook measured a peak
+of 14.2 GB for tensors allocated by PyTorch. The GPU monitor recorded about 21.5 GiB for the process
+on a repeat run. That includes memory PyTorch keeps in its cache and other GPU overhead, so plan for
+a 24 GiB card if you want to run the whole notebook.
+
+The lesson downloads LLaVA-OneVision-0.5B
 (about 1.7 GB) and 500 COCO photos and their object masks (about 100 MB).
 '''
 
