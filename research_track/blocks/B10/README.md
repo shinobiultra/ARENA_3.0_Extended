@@ -422,7 +422,7 @@ We had read the gap in the first table as distrust ourselves. Two numbers there 
 | Czech | 77% [68, 88] | 79% [70, 90] | 2 [−11, 17] |
 | Japanese | 78% [68, 92] | 68% [62, 74] | −10 [−26, 4] |
 
-If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both.
+If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both. The last column can't tell the two apart here: all three intervals include 0.
 
 **Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. Run with `--languages en`. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
 

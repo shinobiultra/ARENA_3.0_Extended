@@ -57,7 +57,7 @@ In this section you will:
 - pick one neuron from 3,072 and test it on fresh documents and shuffled labels
 - measure a probe's selectivity and the cost of encoding its labels in bits
 - compare the effect of removing a probe direction with the effects of removing random directions
-- build a three-unit toy network and patch its activations
+- swap two GPT-2 answers, then build a three-unit toy network and patch its activations
 - put the four GPT-2 experiments and their controls in one figure.
 '''
 
@@ -124,10 +124,11 @@ A direction that reads a property need not be one the model uses. You'll remove 
 
 ### 5️⃣ The Subspace-Patching Illusion
 
-You'll build a three-unit network where we know which units the output reads. Will a patch tell the same story?
+You'll check your patching code on two GPT-2 prompts. Then you'll build a three-unit network where we know which units the output reads. Will a patch tell the same story?
 
 > ##### Learning Objectives
 >
+> - Check a patching hook by exchanging two prompts' final states
 > - Implement subspace activation patching
 > - Understand dormant and disconnected directions
 > - Predict what a patch along the sum of two directions does when each direction alone does nothing
@@ -148,7 +149,7 @@ Try rating definition pairs without reading them, then explore the limits of the
 r'''
 ## Setup code
 
-We recommend a GPU. With GPT-2 Small and the Pile sample already downloaded, the notebook took 4 minutes 18 seconds including kernel startup and the quiz. An earlier run on a shared RTX 5090 Laptop GPU peaked at 10,410 MiB of GPU memory.
+We recommend a GPU. With GPT-2 Small and the Pile sample already downloaded, runs on the same laptop took between 4 minutes 18 seconds and 14 minutes 14 seconds, including kernel startup and the quiz. Allow more time when sharing the machine. Peak memory use on the RTX 5090 Laptop GPU was 10,410 MiB.
 Our CPU run timed out after 30 minutes. In Part 4️⃣ alone, each of 200 random directions takes four batches of 30 documents, for 800 GPT-2 forward passes.
 '''
 
@@ -1751,9 +1752,174 @@ r'''
 # ! TAGS: []
 
 r'''
-## Which patches restore the output?
+## Can you swap two answers?
 
 **Activation patching** replaces part of a model's activation on one input (the *corrupt* run) with its value from another (the *clean* run) and asks how much of the clean output comes back.
+
+Let's give ourselves a case where we know the answer. Run GPT-2 on two prompts that end in `today`. We'll exchange their final residual vectors just after the last block. All that's left is layer norm and the unembedding, applied separately at each position. So a successful exchange should swap *every* next-token logit.
+
+**Make a prediction first:** after the two writes in `first_attempt`, will the two prompts trade answers, keep their own answers, or both give the same one?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    swap_prompts = ['"Come back today', 'Please come back today']
+    swap_tokens = t.cat([model.to_tokens(prompt) for prompt in swap_prompts])  # same length, no padding
+    swap_site = "blocks.11.hook_resid_post"
+
+    def first_attempt(resid, hook, *, separate_output=False):
+        saved = resid[0, -1].detach()
+        out = resid.clone() if separate_output else resid
+        out[0, -1] = resid[1, -1]
+        out[1, -1] = saved
+        return out
+
+    def show_answers(label, swap=None, site=swap_site):
+        hooks = [] if swap is None else [(site, swap)]
+        logits = model.run_with_hooks(swap_tokens, fwd_hooks=hooks)[:, -1]
+        for prompt, token in zip(swap_prompts, logits.argmax(-1)):
+            print(f"{label:16} {prompt:24} -> {model.to_string(token)!r}")
+        return logits
+
+    original_logits = show_answers("Original")
+    attempt_logits = show_answers("First attempt", first_attempt)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Original         "Come back today         -&gt; ','
+Original         Please come back today   -&gt; ' for'
+First attempt    "Come back today         -&gt; ' for'
+First attempt    Please come back today   -&gt; ' for'</pre>
+
+</details>
+
+Which vector did the second prompt actually receive?
+
+<details>
+<summary>Answer</summary>
+
+Both prompts now predict `' for'`. Look at `saved` just after the first write. Indexing one row and position gives a **view** of the original numbers. `detach()` disconnects it from autograd, but the view still shares storage with `resid`. With `out = resid`, the first write overwrites the very numbers we meant to save. The second write puts the second prompt's own vector back.
+
+A second forward pass on fresh tensors would leave the view intact. This bug needs a write to the same storage. If we leave `resid` alone and write to a separate output, the detached view should work. We'll try that as a control.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `swap_last`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Write a hook that exchanges just the last vectors of two prompts and returns the full `[2, pos, d]` tensor. You may edit `resid` in place here because we're running GPT-2 without gradients. Can you do it with space for just one extra vector?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def swap_last(resid: Float[Tensor, "2 pos d"], hook) -> Float[Tensor, "2 pos d"]:
+    """Exchange the two final vectors, leaving all earlier positions alone."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    saved = resid[0, -1].detach().clone()
+    resid[0, -1] = resid[1, -1]
+    resid[1, -1] = saved
+    return resid
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_swap_last(swap_last)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Which slice must survive the first write? `clone()` allocates independent storage for the tensor you call it on.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    from functools import partial
+
+    swapped_logits = show_answers("Your hook", swap_last)
+    separate_logits = show_answers("Separate output", partial(first_attempt, separate_output=True))
+
+    # Compare the entire vocabulary, even if the top two tokens happen to be close.
+    t.testing.assert_close(swapped_logits, original_logits.flip(0))
+    t.testing.assert_close(separate_logits, original_logits.flip(0))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Your hook        "Come back today         -&gt; ' for'
+Your hook        Please come back today   -&gt; ','
+Separate output  "Come back today         -&gt; ' for'
+Separate output  Please come back today   -&gt; ','</pre>
+
+</details>
+
+Why did both fixes work?
+
+<details>
+<summary>Answer</summary>
+
+Each fix keeps the first vector intact until the second write. Our solution copies just one vector. The control copies the whole output and writes to that copy. The distinction matters if you save activations for a long sequence. Even a one-vector view keeps the original storage alive, while a copy of that vector can outlive the rest of the batch on its own.
+
+`detach()` cuts the gradient connection and `clone()` copies the values. With gradients off, the copy alone suffices.
+</details>
+
+**Try it yourself.** Run `_ = show_answers("Earlier", swap_last, "blocks.5.hook_resid_post")`. Why might the answers now fail to swap even with a correct hook?
+
+<details>
+<summary>Answer</summary>
+
+On our run both prompts now predict `' and'`. Later attention layers can read earlier tokens of each original prompt. That route is still open when you patch only the final position after block 5. At the last block we deliberately shut it off, so we could test the hook itself.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which patches restore the output?
+
+Once the whole vector works, can we find a smaller piece that does the same job?
 A **subspace patch** replaces only the component along a direction $v$ (of unit length $\hat v$): the corrupt activation moves by $\big((h_\text{clean} - h_\text{corrupt})\cdot\hat v\big)\,\hat v$.
 If a patch along $v$ restores the output, it is tempting to say "the model computes the feature in $v$". Makelov, Lange and Nanda (2023) show it need not be so.
 
@@ -1890,6 +2056,7 @@ If you had only tried the sum, you'd report that the subspace carries the effect
 r'''
 ## Summary of 5️⃣
 
+- Test the hook on a patch whose effect you know. Before an in-place edit, copy any values you'll need again. `detach()` alone leaves them vulnerable to the edit.
 - A subspace patch that restores the output shows that the subspace can *move* the output. It does not show the model computes the feature there.
 - Patch each component separately. If only the sum works, check how the units vary on real inputs and how the readout uses them. Here $e_1$ never varies, yet the patch makes it carry the signal.
 
@@ -2314,7 +2481,7 @@ r'''
 ## The runs behind this quiz
 
 The next cell reruns the five comparisons, plots the results and checks that the key matches them. You can skip it if you just want to read the results.
-It took 87 seconds on our GPU. Q5 alone runs GPT-2 on four batches for each of 100 random directions and three estimates of the difference of means, for 412 forward passes.
+It took between 87 and 195 seconds on our laptop. Q5 alone runs GPT-2 on four batches for each of 100 random directions and three estimates of the difference of means, for 412 forward passes.
 '''
 
 # ! CELL TYPE: code

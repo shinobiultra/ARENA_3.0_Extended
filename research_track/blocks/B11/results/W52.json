@@ -92,6 +92,20 @@
     "wrong verb": 0.0
    }
   },
+  "the five, 715 held": {
+   "cells": 5,
+   "map": 5.426,
+   "together": 6.316398,
+   "interval": [
+    5.941706,
+    6.734308
+   ],
+   "wrong verb": 1.0
+  },
+  "all minus the two groups, per sentence": [
+   -1.161354,
+   0.875572
+  ],
   "five other heads": [
    -0.03281,
    -0.030551,

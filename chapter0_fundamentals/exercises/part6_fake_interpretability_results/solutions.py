@@ -464,6 +464,55 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    swap_prompts = ['"Come back today', 'Please come back today']
+    swap_tokens = t.cat([model.to_tokens(prompt) for prompt in swap_prompts])  # same length, no padding
+    swap_site = "blocks.11.hook_resid_post"
+
+    def first_attempt(resid, hook, *, separate_output=False):
+        saved = resid[0, -1].detach()
+        out = resid.clone() if separate_output else resid
+        out[0, -1] = resid[1, -1]
+        out[1, -1] = saved
+        return out
+
+    def show_answers(label, swap=None, site=swap_site):
+        hooks = [] if swap is None else [(site, swap)]
+        logits = model.run_with_hooks(swap_tokens, fwd_hooks=hooks)[:, -1]
+        for prompt, token in zip(swap_prompts, logits.argmax(-1)):
+            print(f"{label:16} {prompt:24} -> {model.to_string(token)!r}")
+        return logits
+
+    original_logits = show_answers("Original")
+    attempt_logits = show_answers("First attempt", first_attempt)
+
+# %%
+
+def swap_last(resid: Float[Tensor, "2 pos d"], hook) -> Float[Tensor, "2 pos d"]:
+    """Exchange the two final vectors, leaving all earlier positions alone."""
+    saved = resid[0, -1].detach().clone()
+    resid[0, -1] = resid[1, -1]
+    resid[1, -1] = saved
+    return resid
+
+
+if MAIN:
+    tests.test_swap_last(swap_last)
+
+# %%
+
+if MAIN:
+    from functools import partial
+
+    swapped_logits = show_answers("Your hook", swap_last)
+    separate_logits = show_answers("Separate output", partial(first_attempt, separate_output=True))
+
+    # Compare the entire vocabulary, even if the top two tokens happen to be close.
+    t.testing.assert_close(swapped_logits, original_logits.flip(0))
+    t.testing.assert_close(separate_logits, original_logits.flip(0))
+
+# %%
+
 def patch_subspace(act_clean: Float[Tensor, "... d"], act_corrupt: Float[Tensor, "... d"], v: Float[Tensor, " d"]) -> Float[Tensor, "... d"]:
     """Replace the component of act_corrupt along v by its value in act_clean; leave everything else alone."""
     v = v / v.norm()
