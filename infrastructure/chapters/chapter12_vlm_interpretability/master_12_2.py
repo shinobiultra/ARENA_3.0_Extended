@@ -2014,7 +2014,7 @@ always `a photo of a boat.`, and the card is one of these five:
 
 boat_cards = {"the word": "boat", "synonym": "ship", "look-alike": "boot", "scrambled letters": "tabo", "unrelated word": "cow"}
 utils.show_images(
-    [render_text_card(card_photos[2], word)[0] for word in boat_cards.values()],
+    [render_text_card(card_photos[0], word)[0] for word in boat_cards.values()],
     list(boat_cards),
     ncols=5,
     title="One caption (a photo of a boat.), five cards",
