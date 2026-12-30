@@ -484,7 +484,7 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("d", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Interval("d", points=3),
         "Q3": Ranking("C < A < B"),
         "Q4": Interval("b", points=4),
@@ -503,7 +503,7 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [0.15, 0.3, 0.45, 0.7],
+        "Q1": [0.25, 0.5, 0.65, 0.8],
         "Q2": [0.45, 0.6, 0.75, 0.9],
         "Q4": [-5, -2, -0.5, 0.3],
         "Q5b": [0.4, 0.55, 0.7, 0.85],

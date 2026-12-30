@@ -2415,7 +2415,7 @@ The faithfulness (1 means the kept features reproduce the score, 0 means none of
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.3 | 0.3 to 0.6 | 0.6 to 0.9 | 0.9 or more |
+| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 or more |
 
 ## Q2. Remove only the conjunction &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2475,7 +2475,7 @@ The loss recovered (replacing layer 2's MLP by its average is the 0% end) is in:
 **From the lesson.** The skip transcoder at layer 8 recovered more loss than the plain one at the same sparsity, and its
 skip path `x @ W_skip` started at zero.
 
-**This question changes.** You switch the skip path off by evaluating the held-out tokens through `x @ W_skip` alone.
+**This question changes.** You keep only the skip path, evaluating the held-out tokens through `x @ W_skip` alone.
 
 ```diff
 - skip_transcoder(x).reconstruction
@@ -2488,7 +2488,7 @@ carries on its own is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.7 | 0.7 or more |
+| below 0.05 | 0.05 to 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 or more |
 
 ## Your answers
 
@@ -2534,11 +2534,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("b", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("B < C = A"),
         "Q4": Interval("b", points=4),
-        "Q5": Interval("c", points=4),
+        "Q5": Interval("d", points=4),
     }
 )
 if MAIN:
@@ -2554,11 +2554,10 @@ r'''
 <details>
 <summary>Reveal - Q1: keep only the single features</summary>
 
-**Answer: b (0.21875).** Keeping `red` and `square` retains 0.20 + 0.15 = 0.35 of the 1.60 score, so
+**Answer: a (0.21875).** Keeping `red` and `square` retains 0.20 + 0.15 = 0.35 of the 1.60 score, so
 faithfulness is 1 - |1.60 - 0.35| / 1.60 = 0.21875. The mental model is Part 3's curve: `red_square` alone kept 78%,
-and the
-other two features together carry only 22%, because the conjunction is where the score comes from. If you chose a high
-interval, you counted features instead of contributions.
+and the other two features together carry only 22%. If you chose c, you may have expected two of the three
+features to carry two thirds of the score. Their contributions differ too much for that.
 </details>
 
 <details>
@@ -2591,10 +2590,11 @@ general. We did not test why.
 <details>
 <summary>Reveal - Q5: how much does the skip path carry?</summary>
 
-**Answer: c (0.401).** The skip path alone, `x @ W_skip`, carries 40.1% of the variance of the skip transcoder's full
+**Answer: d (0.401).** The skip path alone, `x @ W_skip`, carries 40.1% of the variance of the skip transcoder's full
 output. It is a dense 768 by 768 matrix with no features to name, so a feature-level graph leaves it out. Variance is
 not loss, so this is not the share of the behavior the graph misses, but it is a reason the skip transcoder fits
 better (52.2% against 41.2% in Part 4) and a reason to ask what the skip path computes.
+If you chose a because the skip weights started at zero, remember that training updates them too.
 </details>
 
 ## What this quiz tested
@@ -2620,10 +2620,10 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES_Q1 = [0.1, 0.3, 0.6, 0.9]
+EDGES_Q1 = [0.3, 0.5, 0.7, 0.9]
 EDGES_Q2 = [0.0, 0.3, 0.7, 1.1]
 EDGES_Q4 = [0.5, 0.7, 0.85, 0.95]
-EDGES_Q5 = [0.2, 0.35, 0.5, 0.7]
+EDGES_Q5 = [0.05, 0.2, 0.35, 0.5]
 
 if MAIN:
     toy_args = (output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout)
