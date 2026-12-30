@@ -30,7 +30,7 @@ class Puzzle:
     question: str
     answer: str
     limits: str
-    links: tuple[tuple[str, str], ...]
+    links: tuple[tuple[str, str, str], ...]  # what waits there, link text, reader URL
     start: State
     example: State
     check: Callable[[State], str]
@@ -74,22 +74,22 @@ def answered_explain(state: State) -> str:
     if not answered:
         return "The chatbot answered no question from the older patients, so there is no accuracy to compare."
     of_answered = (
-        f"When it answers, it is right for older patients {right} times out of {answered} "
-        f"({percent(right, answered)}), and for younger ones {YOUNGER[0]} times out of "
-        f"{sum(YOUNGER)} ({percent(YOUNGER[0], sum(YOUNGER))})."
+        f"Of the questions it answers, the chatbot gets {right} of {answered} right for older patients "
+        f"({percent(right, answered)}) and {YOUNGER[0]} of {sum(YOUNGER)} for younger ones "
+        f"({percent(YOUNGER[0], sum(YOUNGER))})."
     )
     status = answered_check(state)
     if status == UNTESTED:
         return f"{of_answered} The claim starts from an accuracy that is at least as high for older patients."
     of_asked = (
-        f"But of everyone who asked, {right} of {ASKED} older patients ({percent(right, ASKED)}) got a "
-        f"right answer, against {YOUNGER[0]} of {ASKED} younger ones ({percent(YOUNGER[0], ASKED)})."
+        f"But of all {ASKED} questions per group, it gets {right} right for older patients "
+        f"({percent(right, ASKED)}) and {YOUNGER[0]} for younger ones ({percent(YOUNGER[0], ASKED)})."
     )
     if status == BROKEN:
         return f"{of_answered} {of_asked}"
     return (
-        f"{of_answered} Of everyone who asked, {right} of {ASKED} older patients got a right answer, "
-        f"and {YOUNGER[0]} of {ASKED} younger ones."
+        f"{of_answered} Of all {ASKED} questions per group, it gets {right} right for older patients "
+        f"and {YOUNGER[0]} for younger ones."
     )
 
 
@@ -195,11 +195,10 @@ def orders_explain(state: State) -> str:
         return text
     changed = changed_photos(state)
     both = sum(a and b for a, b in zip(state[:6], state[6:], strict=True))
-    text = (
-        f"{lead}. But photo{'s' * (len(changed) > 1)} {listed([str(i) for i in changed])} "
-        f"change{'s' * (len(changed) == 1)} between right and wrong when the letters trade places, "
-        f"and only {both} of 6 {'is' if both == 1 else 'are'} right both times."
-    )
+    # Equal totals mean that the photos change in pairs, so there are at least two.
+    who = "all 6 photos" if len(changed) == 6 else f"photos {listed([str(i) for i in changed])}"
+    twice = f"only {both} of 6 {'is' if both == 1 else 'are'}" if both else "none is"
+    text = f"{lead}. But {who} change between right and wrong when the letters trade places, and {twice} right both times."
     letters = set("".join(replies(state)))
     if len(letters) == 1:
         text += f" Look at the replies: this model says {letters.pop()} every time."
@@ -323,11 +322,13 @@ PUZZLES = {
                 (
                     "W30 has a trained reader that may say *unknown*. You choose when to pass its "
                     "answers on, and compare two readers that give the same number of answers.",
+                    "Open W30",
                     "?week=W30&guide=block",
                 ),
                 (
                     "The first review case asks it about a bias benchmark, where *unknown* can be "
                     "the right answer.",
+                    "Open the review cases",
                     "?week=W54&guide=reviews",
                 ),
             ),
@@ -381,11 +382,12 @@ PUZZLES = {
                 (
                     "The bonus of lesson 0.6 does this with real human ratings of 60 pairs of definitions. "
                     "Its groups are kinds of pairs.",
+                    "Open the bonus of 0.6",
                     "?section=0.6&part=8",
                 ),
             ),
             start=(2, 3, 4, 6, 7, 8),
-            example=(4, 3, 2, 8, 7, 6),
+            example=(2, 3, 1, 6, 7, 5),
             check=lengths_check,
             explain=lengths_explain,
             states=lengths_states,
@@ -429,6 +431,7 @@ PUZZLES = {
                 (
                     "The short W48 exercise compares both orders for six saved answers of a real "
                     "vision-language model.",
+                    "Open the W48 exercise",
                     "?week=W48&guide=exercise",
                 ),
             ),
@@ -467,12 +470,12 @@ PUZZLES = {
                 "**Nearly all: 14 of 16.** An arrow drawn at random on this page would manage it in about "
                 "5 of 16. If you swap two for two instead, as at the start, none of the 36 ways does it."
             ),
-            question="Half of the shuffle's signal is gone. Why does the direction survive?",
+            question="After one swap the control's arrow is only about half as long. Why does it still point the same way?",
             answer=(
                 "After one swap, the first group is three quarters harmful and the other one quarter. "
                 "Their difference still contains half of the real one (3/4 − 1/4), plus some noise from "
-                "the spread inside each class. It is shorter. But before we compare directions we give "
-                "them all the same length, and then nobody sees that it shrank.\n\n"
+                "the spread inside each class. Here you can see that it shrank. Usually we give all "
+                "directions the same length before we compare them, and then nobody sees it.\n\n"
                 "Swap two for two, and the difference between the classes cancels. The spread inside each "
                 "class doesn't, so these controls aren't perfectly clean: the largest cosine is still 0.70."
             ),
@@ -484,11 +487,12 @@ PUZZLES = {
                 (
                     "Lesson 9.1 builds this control from 80 requests to a chat model, next to one that "
                     "takes half of each class and next to random directions.",
+                    "Open lesson 9.1",
                     "?section=9.1&part=2",
                 ),
             ),
-            start=(1, 0, 0, 1, 0, 1, 1, 0),
-            example=(1, 0, 1, 1, 0, 1, 0, 0),
+            start=(0, 1, 0, 1, 1, 0, 0, 1),
+            example=(1, 1, 0, 1, 1, 0, 0, 0),
             check=shuffle_check,
             explain=shuffle_explain,
             states=shuffle_states,
