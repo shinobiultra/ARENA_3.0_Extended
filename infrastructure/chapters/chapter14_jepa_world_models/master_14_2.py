@@ -1759,7 +1759,7 @@ Two speeds aren't much of a test, so now we use seven, from -0.045 to +0.045 pic
 **Make a prediction first:** we'll plot the speed of the predicted ball against the speed of the true ball. If the predictor and our search were both perfect, the points would lie on the diagonal. What would the plot look like if it always left the ball where it was? And where do you think it will really be?
 
 You know from Part 2 that a still map can look like tracking. So we don't tell the search where the ball was last seen: it may try every starting column. On a still map a vertical line through the brightest spot gets the highest possible score. Can a tilted line tie it?
-The search has errors of its own, because the columns are coarse. So we also try it on a trace that we draw exactly along the ball's path, and on the *encoder's* map of the same ball when it sees the whole film. That's what the predictor was trained to imitate, so it can't do better.
+The search has errors of its own, because the columns are coarse. So we also try it on a trace that we draw exactly along the ball's path, and on the *encoder's* map of the same ball when it sees the whole film. That's what the predictor was trained to imitate, so we don't expect it to do better.
 The last line of the printout repeats the search on maps that can't move, each clip's predicted map averaged over its four time slices.
 (A map without any trace would get a speed too, whichever line comes first. So `implied_speeds` gives no answer when even the best line scores below 0.15. For the still maps we use `argmax` directly, without that cutoff.)
 '''
@@ -2062,7 +2062,7 @@ And if the model averaged the two, one motion alone would give half the speed, a
 
 This looks more like an **and** than like an average: the ball has to move inside the slices *and* from slice to slice, in the same way. As if the model compared the two, and gave up when they don't match. "The two motions have to agree" is a nice story, and it fits all nine films.
 
-We repeated the grid with balls at 0.015 and 0.03, at three places and on 48 other scenes. Where the two motions agreed, the predicted ball had 0.7 to 1.4 times the true speed. Where they didn't, it had at most about a third of it.
+In a separate experiment of ours (it isn't computed in this notebook), we repeated the grid with balls at 0.015 and 0.03, at three places and on 48 other scenes. Where the two motions agreed, the predicted ball had 0.7 to 1.4 times the true speed. Where they didn't, it had at most about a third of it.
 
 </details>
 '''
@@ -2162,7 +2162,7 @@ Now choose the films. The ball gets **two pauses** among the seven steps that th
 - `inside_pairs`: a film in which both pauses fall inside a pair of frames, such as `[(a, b)]`;
 - `between_pairs`: one or more films in which both pauses fall between two pairs.
 
-As little as possible should differ otherwise. Think of the first and the last pair of frames, and of how long ago the pauses are when the model starts to predict. (If one film can't balance that, take two.)
+As little as possible should differ otherwise. Think of the first and the last pair of frames, of how far apart the two pauses are, and of how long ago they are when the model starts to predict. (If one film can't balance that, take two.)
 '''
 
 
@@ -2196,7 +2196,7 @@ r'''
 The steps that begin at frames 0, 2, 4 and 6 lie inside a pair. The ones that begin at 1, 3 and 5 lie between two pairs.
 We leave the first and the last pair alone, so that every film begins and ends in the same way. Inside the pairs, that leaves only pauses 2 and 4.
 
-Between the pairs, pauses 1 and 3 come a little earlier than 2 and 4, and pauses 3 and 5 a little later. So we take both. (Pauses 1 and 5 would do as well.) Here's where the ball is in frames 0 to 7, counted in steps:
+Between the pairs, pauses 1 and 3 come a little earlier than 2 and 4, and pauses 3 and 5 a little later. So we take both. In all three films the pauses are two frames apart. Here's where the ball is in frames 0 to 7, counted in steps:
 
 ```
 pauses 1 and 3:   0 1 | 1 2 | 2 3 | 4 5    between the pairs
@@ -2208,7 +2208,7 @@ All three balls travel five steps and pause twice. It's even the same film each 
 
 </details>
 
-(If you chose other pauses than we did, that's fine. The cell below will then print other rows than our expected output, and our answer talks about our films.)
+(If you listed the films in another order than we did, the rows below come in your order.)
 
 **Make a prediction first:** how much of its speed does the ball keep in each of these films? A model that averages the seven steps would keep 71% in all of them.
 
@@ -2265,11 +2265,11 @@ r'''
 
 Every pause costs speed. With both pauses inside the pairs the ball keeps 54% and 55%. Of the two films with pauses between the pairs, one does better (87% and 64%), and the other doesn't (55% and 54%).
 
-So this isn't a clear verdict. Before we ran it, we'd fixed what would count: at least 25 points between the two kinds of film for "the pairs matter", and at most 15 for "no difference". We expected 20 to 40. On 48 other scenes it was 5 points at 0.045 (2 to 8), and 17 at 0.03 (12 to 22). The first counts as no difference, and the second decides nothing.
+So this isn't a clear verdict. Before we ran it, we'd fixed what would count: at least 25 points between the two kinds of film for "the pairs matter", and at most 15 for "no difference". We expected 20 to 40. In a separate experiment of ours, on 48 other scenes, it was 5 points at 0.045 (2 to 8), and 17 at 0.03 (12 to 22). The first counts as no difference, and the second decides nothing.
 
 The last two lines are a warning. The hopping neighbour does the even ball little harm at 0.03 (87%), but at 0.045 it costs about as much as the ball's own pauses 1 and 3 (69% against 64%). And the blinking ball loses more than half of its speed, although it rolls perfectly evenly. So "it wants an even roll" isn't the whole story, either.
 
-We fell for the story about the pairs ourselves. Then we filmed a ball that shakes to and fro while it rolls, and one that hops up and down. We'd said beforehand that they should keep 60% of their speed if the story is right. They kept only 25% to 36% (at 0.03 and 0.045).
+We fell for the story about the pairs ourselves. Then, in a separate experiment, we filmed a ball that shakes to and fro while it rolls, and one that hops up and down. We'd said beforehand that they should keep 60% of their speed if the story is right. They kept only 25% to 36% (at 0.03 and 0.045).
 
 Two pauses at once were too much to take in. Let's look at one.
 
@@ -2290,6 +2290,8 @@ Four films this time:
 - every picture is shown twice. You know this film from the grid: `between = 0.045`, `inside = 0`;
 - one pause in the middle, from frame 3 to frame 4;
 - one pause in the last step, from frame 6 to frame 7.
+
+The maps in the figure show the ball that rolls to the right. The percentages are means over a ball to the right and one to the left. For each of them we divide the predicted speed by its own true speed, sign included.
 
 **Make a prediction first:** how much of its speed does the ball keep in the last two films? They have one pause each. A model that averages the seven steps would keep 86% in both.
 '''
@@ -2392,9 +2394,10 @@ r'''
 
 <details><summary>Answer</summary>
 
-It wasn't the frozen film. The neighbour hops from frame 6 to frame 7, and the ball stops all the same. On 48 other scenes it kept -4% and -1% of its speed, where we'd allowed 15% beforehand. So "the ball had come to rest" is still the simplest explanation.
+It wasn't the frozen film. The neighbour hops from frame 6 to frame 7, and the ball stops all the same. In a separate experiment of ours, on 48 other scenes, it kept -4% and -1% of its speed, where we'd allowed 15% beforehand. So the whole picture doesn't have to stand still. The model treats the ball **as if** it had come to rest.
+Another simple rule stays open: the predictor moves a thing on by its most recent shift, and leaves it where it is when that shift is small. For the films so far, both say the same.
 
-We found the last step by looking around, and what you find like that may be luck. So we tested it again on 48 new scenes, at three new places and two new speeds, with limits set beforehand:
+We found the last step by looking around, and what you find like that may be luck. So we tested it again in one more separate experiment, on 48 new scenes, at three new places and two new speeds, with limits set beforehand:
 
 - After a pause in the last step, the predicted ball had -14% to -8% of the speed. Its forward motion was almost gone.
 - When the last step was *twice as long* as the others, the ball went on at 1.7 times its speed.
@@ -2465,14 +2468,15 @@ r'''
 
 **The last pair of frames counts most.** After a pause there, 1% of the speed is left. After any other single pause it's 46% to 84%.
 
-**And the pairs do matter.** The bars go up and down: on average, a pause inside a pair costs more than one between two pairs. We compared them scene by scene on 48 other scenes. A pause inside a pair (0, 2 or 4) cost 36 points at 0.045 and 31 at 0.03, and one between two pairs (1, 3 or 5) cost 18 and 8.
+**And the place of the other pauses matters, too.** The bars go up and down: in these films, a pause inside a pair costs more on average than one between two pairs. In a separate experiment of ours, we compared them scene by scene on 48 other scenes. A pause inside a pair (0, 2 or 4) cost 36 points at 0.045 and 31 at 0.03, and one between two pairs (1, 3 or 5) cost 18 and 8.
 
 There's an exception. The pause from frame 5 to 6 lies between two pairs, and at 0.045 it costs as much as the one from 2 to 3, inside a pair (61% and 63% are left).
 
 **Then why did the films with two pauses show no difference at 0.045?** Two things in our numbers help to explain it. One of our two films with pauses between the pairs had this expensive pause, 5 to 6.
 And the costs don't simply add up. Alone, the pauses 2 to 3 and 4 to 5 cost 30 and 36 points. Together they cost only 38. So a second pause can hide a difference that a single one shows.
 
-So both motions count, the one inside the tokens and the one from token to token. There was something in the story about the pairs. But "they have to agree" was too strong, and so was every other simple rule we tried:
+So it looks as if both motions count, the one inside the tokens and the one from token to token. But seven places can't prove it: every step could simply have a weight of its own, whatever pair it's in.
+There may be something in the story about the pairs, then. But "they have to agree" was too strong, and so was every other simple rule we tried:
 
 - **An average of all steps?** It would keep 86% everywhere, and never 1%.
 - **Only the last step?** A pause at the very beginning costs half of the speed.
@@ -2683,7 +2687,7 @@ r'''
 
 - With its future cut out and no bar in the picture, V-JEPA 2's predictor carries a ball on into frames it was never shown, in the right direction and at roughly the right speed. What it needs for that was in the encoder's tokens of the *past*.
 - The search gave zero speed on our time-averaged maps. Check a measurement of motion on something that doesn't move, and watch for ties.
-- A single time slice isn't enough to move the ball, and every pause costs some of its speed. On average, a pause inside a pair of frames costs more than one between two pairs. A pause in the last step costs everything, as if the ball had come to rest.
+- A single time slice isn't enough to move the ball, and every pause costs some of its speed. In these films, a pause inside a pair of frames costs more on average than one between two pairs. A pause in the last step costs everything, as if the ball had come to rest. (Or the model only moves things on by their last shift, and that was zero.)
 - Nine films fitted a story about pairs of frames perfectly. But in those films "the two motions agree" and "the ball rolls evenly" were the same thing. Always ask what else changes along with the thing you change.
 - We have no single rule for how the model reads a speed. It isn't the average of the steps, and it isn't only the last one.
 - When the ball rolls behind a bar, the predictor's trace of it shrinks to a twentieth, and when it rolls in front of the same bar, it doesn't. Two explanations are left: training never asked for hidden balls, or the past doesn't show enough of this one.
@@ -2900,7 +2904,7 @@ two balls that start together
 
 <details><summary>Answer</summary>
 
-The "seen" sheet has no ball on it. So a predictor that learns it perfectly will draw no ball, and so will one that learns it badly. There's no way for this one to surprise us. We train it anyway, because it's the baseline that V-JEPA's own way of training would give.
+The "seen" sheet has no ball on it. So we expect no ball from a predictor that learns it well, and one that learns it badly has no reason to put a ball in the right place. A surprise is unlikely here. We train it anyway, because it's the baseline that V-JEPA's own way of training would give.
 
 The "there" sheet scores about as high as a visible ball. A predictor can only get there if it works out from the past where the ball is, separately for each clip. **Whether it can is the open question.** If it fails, the past doesn't show enough, or our predictor is too small.
 
@@ -3094,8 +3098,8 @@ All tests in `test_experiment` passed!</pre>
 
 <details><summary>Answer</summary>
 
-**Redrawn** couldn't go wrong. If the past says nothing about the future, the best a predictor can do is one answer for all clips: a blur where balls usually are. Both balls get the same blur, and in the contrast two equal maps cancel.
-So the result is 0 on average, whatever the model can do. (A single training may end a hair beside it.) It's no evidence for anything. It's here to show you what "no information" looks like.
+**Redrawn** was unlikely to go wrong. If the past says nothing about the future, the best a predictor can do is one answer for all clips: a blur where balls usually are. Both balls get the same blur, and in the contrast two equal maps cancel.
+So we expect 0 on average, whatever the model can do. (A single training can end a little beside it.) It's no evidence for anything. It's here to show you what "no information" looks like.
 
 **Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. Before our first runs we had set a limit of 0.1 for this control, and it didn't stay below that. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.171.
 They go both ways from seed to seed, as you'd expect from pairs learned by heart.
@@ -3353,15 +3357,15 @@ r'''
 ## Summary of 4️⃣
 
 - If two explanations survive every clip you can think of, change the training. Keep everything else the same, down to the pixels of the past.
-- Score the answer sheets before you train on them. They tell you the best result you can hope for, and which results are certain in advance.
+- Score the answer sheets before you train on them. They tell you what a good result would look like, and which results you can expect in advance.
 - On the same frozen tokens, a small predictor trained on what is *there* carries the hidden ball on. One trained on what will be *seen* has no reason to.
-- A control that can't fail shows you what "nothing" looks like. A control that can fail tells you how much to trust a small effect.
+- A control without any information about the ball shows you what "nothing" looks like. A control that can fail tells you how much to trust a small effect.
 - If all your test balls share a place, one frame gives the answer away. Test on clips in which nothing is shared, and let simple rules compete.
 - A tie is a result too: a rule that knows only the start and the moment of vanishing does as well as our predictor. So we know *that* it uses what happened over time, not *how*.
 
 **This is a good place to stop.** You've got the main result of this lesson: V-JEPA 2's predictor carries a ball on, but not behind a bar. A small predictor on the same tokens does, once it's trained on what is *there*.
 
-Part 5 is a second sitting of about an hour. In it you'll train a small V-JEPA from nothing, and see how its loss can fall while it learns nothing about the ball. You don't need it for questions 1 to 4 of the quiz.
+Part 5 is a second sitting of about an hour. In it you'll train a small V-JEPA from nothing, find out what a falling loss can mean, and ask your own model about the ball. You don't need it for questions 1 to 4 of the quiz.
 '''
 
 
@@ -3972,7 +3976,7 @@ Every claim should come with the experiment that carries it. These are ours:
 | A detector for visible balls finds no trace of the hidden ball in V-JEPA 2's encoder. (Final-layer tokens at the ball's place, one direction, 16 held-out scenes.) | The three numbers of the hidden balls, next to ghosts at 5% that we did find (Part 2) |
 | The tokens behind the bar carry a trace of the *past*. We couldn't show that any of it is about the ball's place. | A refitted detector that works for slow against fast, and loses most of its signal for two balls of the same speed (Part 2) |
 | The predictor carries a ball on into frames it was never shown, at roughly the right speed. | The signature figure, and seven speeds (Part 3) |
-| Every pause costs the ball some speed, on average more inside a pair of frames than between two. After a pause in the last step it stays where it is, as if it had come to rest. Why the other pauses cost what they do is open. | One pause in seven places, and the same pause next to a neighbour that hops on (Part 3) |
+| Every pause costs the ball some speed, in these films on average more inside a pair of frames than between two. After a pause in the last step it stays where it is, as if it had come to rest. Whether the model sees rest, or only a last shift of zero, is open. So is why the other pauses cost what they do. | One pause in seven places, and the same pause next to a neighbour that hops on (Part 3) |
 | Behind a bar, about a twentieth of that trace is left, and the bar itself isn't the reason. | The same bar with the ball in front of it (Part 3) |
 | The tokens of the past are enough to follow this ball behind the bar, if training asks for it. | A predictor trained on what is there, next to its answer sheet, two controls and some simple rules (Part 4). *How* it follows the ball is open. |
 | A falling loss can mean that the target has become empty. | The best constant answer, next to the loss (Part 5) |
@@ -4072,7 +4076,7 @@ r'''
   implied_speeds(ball_map(predicted_tokens(path, new_scenes), detector)).mean()
 ```
 
-We ran it for balls to the right and to the left, and took the mean of the two speeds.
+We ran it for a ball to the right (0.03) and one to the left (-0.03), divided each predicted speed by the ball's own speed, sign included, and took the mean of the two.
 
 **How fast does the predicted ball move, in multiples of 0.03?** (Below 0 it would roll back.)
 
@@ -4234,7 +4238,7 @@ It moves, at **0.049** (0.044 to 0.054 in the five sets of 16 scenes), and its b
 
 **Answer: moves.**
 
-We also repeated the nine films from Part 3 with digits. Where the two motions agreed, the digit moved on at 0.7 to 1.1 times its speed. Where they didn't, it had at most about a third of it.
+In a separate experiment of ours, we also repeated the nine films from Part 3 with digits. Where the two motions agreed, the digit moved on at 0.7 to 1.1 times its speed. Where they didn't, it had at most about a third of it.
 
 **The mental model.** The predictor carries on what it saw, and nothing about that is special to discs.
 The detector was the riskier part. It was fitted on balls only, and it does find the digit less clearly than a ball (0.62). But the line search doesn't care how bright a trace is, as long as it's brighter than what's around it.
@@ -4254,7 +4258,7 @@ If you look at the maps, it creeps on by a little more than one step and then st
 
 It isn't symmetric. With a last step *twice* as long, the ball goes on at 1.83 times 0.03 (the last line of that block in the printout below). To the left it's 2.08 and to the right 1.57. Don't trust the first of these two: the ball to the left has reached the edge of the picture by then.
 
-On new scenes, at three places and two speeds, the half step gave -0.04, -0.02 and -0.01.
+In a separate experiment of ours, on new scenes, at three places and two speeds, the half step gave -0.04, -0.02 and -0.01.
 
 If you chose d, you expected the last step to be repeated. If you chose e, you averaged, or you trusted the rule "only a full stop stops it". If you chose a or b, you expected the ball to roll back.
 </details>
@@ -4320,8 +4324,8 @@ Or go one step further. In Q4 the ball was lost in frame 3. How early can you lo
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which recomputes all the key runs and draws the figure below. You don't need to run it.
-It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+The answers to all five questions come from the next cell, which recomputes the key runs and draws the figure below. You don't need to run it. (Where a reveal mentions a separate experiment of ours, those numbers aren't computed here.)
+It's here so that you can check any answer, and so that the key can't drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
 
