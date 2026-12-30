@@ -1,0 +1,22 @@
+{
+  "coco_photos.png": {
+    "name": "Five COCO photos",
+    "photos": [
+      1818,
+      6040,
+      7816,
+      158945,
+      191288
+    ],
+    "edited": true,
+    "changes": "centre crop, resizing to 448 × 448 and a yellow outline of the largest object mask"
+  },
+  "try_it.png": {
+    "name": "The motorcycle in the logit lens",
+    "photos": [
+      7816
+    ],
+    "edited": true,
+    "changes": "centre crop and resizing to 448 × 448 for a comparison with the token labels"
+  }
+}

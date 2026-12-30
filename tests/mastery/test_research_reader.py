@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from mastery_hub import research
+from mastery_hub import read, research
 from research_track.course import ROOT, WEEKS, block_for, load, practice
 
 
@@ -94,6 +94,67 @@ def test_course_discovery_does_not_replace_lesson_routes():
     at = app(section="0.6", part="8")
     assert "Can you rate two definitions" in body(at)
     assert "week" not in at.query_params
+
+
+def test_lesson_output_tables_keep_their_columns_without_restyling_code_or_guides():
+    lesson = app(section="7.1", part="2")
+    text = body(lesson)
+    assert "<summary>Expected output</summary>" in text and "top 1    " in text
+    selector = 'details > [data-testid="stMarkdownPre"]:not(:has(*))'
+    styles = "\n".join(element.proto.body for element in lesson.get("html"))
+    assert selector in styles
+    rule = styles.split(selector)[1].split("}")[0]
+    for prop in ("white-space: pre;", "overflow-x: auto;", "font-family: monospace;"):
+        assert prop in rule
+    guide = app(week="W21", guide="block")
+    assert not guide.exception
+    assert all(selector not in element.proto.body for element in guide.get("html"))
+
+
+def test_lesson_links_open_the_reader_and_keep_explicit_notebook_downloads():
+    intro = body(app(section="12.8", part="1"))
+    anchor = '<a href="?section=12.1&amp;part=1" target="_self">'
+    assert f"{anchor}12.1</a>" in intro
+    assert f"**Prerequisites:** {anchor}[12.1] CLIP and SigLIP from Scratch</a>" in intro
+    lesson = app(section="12.1", part="7")
+    title = "12.2 CLIP Features, SAEs and Typographic Attacks"
+    assert f'<a href="?section=12.2&amp;part=1" target="_self">{title}</a>' in body(lesson)
+    assert len(lesson.get("download_button")) == 3
+    sae = body(app(section="6.2", part="1"))
+    assert 'and <a href="?section=6.1&amp;part=1" target="_self">[6.1] SAE Variants</a>' in sae
+    lora = body(app(section="15.4", part="1"))
+    assert '<a href="?section=15.1&amp;part=1" target="_self">15.1&#x27;s `LoRALinear`</a>' in lora
+    download = body(app(section="16.2", part="1"))
+    filename = "16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb"
+    assert f'<a download="{filename}" href="data:application/x-ipynb+json;base64,' in download
+    assert ">16.1 notebook (lesson notebook download)</a>" in download
+
+
+def test_only_exact_available_notebooks_in_the_same_chapter_become_lesson_links():
+    rows = read.inventory(read.ROOT)
+    source = next(row for row in rows if row["number"] == "12.8")
+    target = next(row for row in rows if row["number"] == "12.1")
+    path = "../../exercises/part1_clip_siglip/12.1_CLIP_and_SigLIP_from_Scratch_exercises.ipynb"
+    link = f"[12.1 with `CLIP`]({path})"
+    protected = (
+        f"!{link} {path} `[example]({path})`\n"
+        f"~~~text\n{link}\n~~~\n````python\n{link}\n````\n"
+        f"> ```text\n> {link}\n> ```\n"
+        f"    {link}\n>     {link}\n<pre>{link}</pre> <code>{link}</code>\n"
+        f"[unknown]({path}.bak) [fragment]({path}#results) [query]({path}?download)\n"
+        f"[external](https://example.test/{path}) [alias](../source/{path})"
+    )
+    text = link + "\n" + protected
+    actual = read.notebook_links(text, source, rows)
+    anchor = '<a href="?section=12.1&amp;part=1" target="_self">'
+    assert actual == f"{anchor}12.1 with `CLIP`</a>\n" + protected
+    special = f'[<em>CLIP</em> & "SigLIP"]({path})'
+    assert read.notebook_links(special, source, rows) == (
+        f"{anchor}&lt;em&gt;CLIP&lt;/em&gt; &amp; &quot;SigLIP&quot;</a>"
+    )
+    assert read.notebook_links(actual, source, rows) == actual
+    assert read.notebook_links(link, source, [dict(target, available=False)]) == link
+    assert read.notebook_links(link, source, [dict(target, chapter="other")]) == link
 
 
 def test_week_change_resets_reveal_and_keeps_a_bookmark():

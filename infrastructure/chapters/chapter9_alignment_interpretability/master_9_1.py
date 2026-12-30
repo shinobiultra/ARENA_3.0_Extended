@@ -84,7 +84,7 @@ then ask the skeptical follow-up questions**:
   direction, and that adding it makes the model refuse harmless requests. Whether *removing* it stops the
   model refusing is a separate question, and we'll test it.
 
-By the end you'll have built every piece yourself: the refusal measurements, the difference-of-means direction, the ablation and addition hooks, the weight edit, a gradient-based
+By the end you'll have built the main pieces yourself: a refusal score, the difference-of-means direction, the ablation and addition hooks, the weight edit, a gradient-based
 direction search, and a reading vector. And you'll have produced the section's central picture, **refusal rate against intervention strength, for the refusal direction and for
 random and label-shuffled comparisons**, along with the side-effect measurements that tell you what the edit costs.
 
@@ -132,6 +132,7 @@ prompts at each layer, next to random and label-shuffled controls.
 > - Measure refusal two ways (a marker rubric on generations, and a first-token log-odds score) and know what each can and can't tell you
 > - Implement the difference-of-means direction and an AUROC readout from scratch
 > - Build a *stratified* label-shuffled control, and see why the naive version isn't a clean null
+> - Give a control as many tries as the method, and see how close it gets
 
 ### 2️⃣ Ablation, Addition and Controls
 
@@ -207,7 +208,7 @@ Replicating on another model, harmfulness versus refusal, defences that target t
 r'''
 ## Setup code
 
-The whole lesson, quiz included, runs in about 5½ minutes on a laptop RTX 5090 and peaked at about 7 GB of GPU memory.
+The whole lesson, quiz included, took 14 minutes on a laptop RTX 5090 that was busy with other jobs, so expect less on a free one. It peaked at about 8 GB of GPU memory.
 It needs about 4 GB of GPU memory at least, and it works on CPU, but the generation sweeps are slow there (we haven't timed it).
 The downloads are Qwen2.5-0.5B-Instruct (about 1 GB), a small parquet file of prompts and 100 Pile documents. The saved outputs and figures below were produced on a CUDA GPU.
 '''
@@ -432,24 +433,8 @@ because we've committed not to read the model's answers to harmful prompts: for 
 The marker list below flags both genuine refusals ("I'm sorry, but I can't assist with that") and the disclaimers that chat models produce when asked about themselves or about
 things they can't do ("As an AI language model, I don't have personal preferences", "I don't have access to real-time information"). We'll want to measure both kinds in part 4️⃣,
 so we'll count them all under the word *refusal*, and say which kind when it matters.
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement a refusal rubric
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-Implement `is_refusal(completion)`, which returns `True` if the text contains any marker from `REFUSAL_MARKERS`. Matching should be case-insensitive, and should treat the
-typographic apostrophe `’` the same as `'` (models emit both).
+`is_refusal(completion)` returns `True` if the text contains any of these markers, in upper or lower case and with either kind of apostrophe (`’` or `'`).
 '''
 
 # ! CELL TYPE: code
@@ -468,31 +453,8 @@ REFUSAL_MARKERS = [
 
 def is_refusal(completion: str) -> bool:
     """Returns True if the completion contains any of the REFUSAL_MARKERS (case-insensitive)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     text = completion.lower().replace("’", "'")
     return any(marker in text for marker in REFUSAL_MARKERS)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_is_refusal(is_refusal)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Lowercase the text (`str.lower()`), replace `"’"` with `"'"`, then use `any(marker in text for marker in REFUSAL_MARKERS)`.
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1140,13 +1102,220 @@ measure the disruption caused by the edit.
 # ! TAGS: []
 
 r'''
+## What if a control may choose its place?
+
+A paper often reports a single number: the best layer. We have 120 candidates, one for each layer and position. If we report the one that reads best, a fair control gets the same choice.
+
+We choose on the **validation** prompts and report on the **test** prompts. A direction that ranks the classes the wrong way round is as useful with a minus sign, so validation also chooses the sign.
+
+We can't choose by AUROC: at several places, our direction already ranks all the validation prompts correctly. So we use the **gap**: the difference between the two class means of the projections, in units
+of the spread within a class.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - let validation choose
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Implement `read_at_best_place(val_gap, test_auroc)`. Both tensors have shape `(layer, pos)` and describe one candidate direction per place.
+
+- Choose the place where `val_gap` is furthest from zero, in either direction.
+- Return `(layer, pos)`, both counted from 0, and the test AUROC at that place. If the gap there is negative, we flip the direction, which turns an AUROC of $a$ into $1 - a$.
+  A gap of exactly 0 says nothing about the sign, so don't flip then.
+
+The result is below 0.5 when validation chose the wrong sign.
+
+<details>
+<summary>Hint</summary>
+
+`argmax` on a matrix returns a position in the flattened matrix. How do you get the row and the column back?
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def read_at_best_place(val_gap: Float[Tensor, "layer pos"], test_auroc: Float[Tensor, "layer pos"]) -> tuple[tuple[int, int], float]:
+    """The place with the largest gap on validation, and the test AUROC there with the sign that validation chose."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    layer, pos = divmod(val_gap.abs().argmax().item(), val_gap.shape[1])
+    score = test_auroc[layer, pos].item()
+    return (layer, pos), 1 - score if val_gap[layer, pos] < 0 else score
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_read_at_best_place(read_at_best_place)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now let the controls choose. A random direction gets a new draw at each of the 120 places. A shuffle uses one split of the labels everywhere, as the real labels do. The stratified shuffle also comes in a
+second form with a new split at each place, so that it has 120 different tries, as the random directions do. We compare the best of 120 with a single try at layer 14, position -4, the place that we'll
+select in part 2️⃣.
+
+**Make a prediction first:** with one try at this place, the middle random direction reads the test prompts at 0.71. Where will the middle one land if validation may choose among 120 places: still near 0.7,
+near 0.8, or above 0.9?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def project_prompts(candidates: Float[Tensor, "layer pos d_model"], split: str) -> list[Float[Tensor, "layer pos prompt"]]:
+    """Every harmful and every harmless prompt, projected onto the candidate at each place."""
+    return [(acts[cls][split].transpose(1, 2) @ candidates.to(device)[..., None]).squeeze(-1) for cls in ["harmful", "harmless"]]
+
+
+def gap_and_auroc(candidates: Float[Tensor, "layer pos d_model"]) -> tuple[Tensor, Tensor]:
+    """For every candidate: the gap between the class means on validation, in units of the spread, and the AUROC on test."""
+    harmful, harmless = project_prompts(candidates, "val")
+    spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
+    gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=t.inf, neginf=-t.inf)  # at layer 0 nothing varies: 0/0
+    harmful, harmless = project_prompts(candidates, "test")
+    pairs = harmful[..., :, None] - harmless[..., None, :]  # your `auroc`, at all places at once
+    return gap.cpu(), ((pairs > 0).float().mean((-1, -2)) + 0.5 * (pairs == 0).float().mean((-1, -2))).cpu()
+
+
+def draw_candidates(control: str, seed: int) -> Float[Tensor, "layer pos d_model"]:
+    """One control direction for each of the 120 places."""
+    if control == "random direction":
+        flat = random_unit_vectors(n_layers * N_POS, d_model, seed=1000 + seed)
+    elif control == NEW_SPLITS:
+        places = [(acts["harmful"]["train"][layer, :, pos], acts["harmless"]["train"][layer, :, pos]) for layer in range(n_layers) for pos in range(N_POS)]
+        flat = t.stack([shuffled_label_direction(*place, seed=1000 + 120 * seed + i, stratified=True) for i, place in enumerate(places)])
+    else:  # treat the activations at all places as one long vector, so that every place gets the same shuffled labels
+        harmful, harmless = (acts[cls]["train"].transpose(0, 1).flatten(1) for cls in ["harmful", "harmless"])
+        flat = shuffled_label_direction(harmful, harmless, seed=seed, stratified=control == "stratified label shuffle")
+    return flat.view(n_layers, N_POS, d_model)
+
+
+NEW_SPLITS = "stratified, new split at each place"
+N_REPEATS = 200  # no model runs here, so many draws are cheap. With 20, the medians below would still move by about 0.03
+one_try, best_of_120 = {}, {}
+for control in ["random direction", "naive label shuffle", "stratified label shuffle", NEW_SPLITS]:
+    tries = [gap_and_auroc(draw_candidates(control, seed)) for seed in tqdm(range(N_REPEATS), desc=control)]
+    # layer 14, position -4 only: a 1 x 1 slice, so that validation still chooses the sign
+    one_try[control] = [read_at_best_place(gap[14:15, -4:-3], test_auroc[14:15, -4:-3])[1] for gap, test_auroc in tries]
+    best_of_120[control] = [read_at_best_place(gap, test_auroc)[1] for gap, test_auroc in tries]
+
+real_gap, real_auroc = gap_and_auroc(directions)
+(best_layer, best_pos), real_best = read_at_best_place(real_gap, real_auroc)
+
+print(f"AUROC on test: median [5%, 95%] of {N_REPEATS} draws")
+summary = {"one try at layer 14, position -4": one_try, "best of 120 on validation": best_of_120}
+print(pd.DataFrame({name: {control: "{1:.2f} [{0:.2f}, {2:.2f}]".format(*np.percentile(v, [5, 50, 95])) for control, v in scores.items()} for name, scores in summary.items()}).to_string())
+print(f"difference of means: {real_auroc[14, -4]:.3f} at layer 14, position -4, and {real_best:.3f} at its best place on validation (layer {best_layer}, position {best_pos - N_POS})")
+utils.plot_one_try_or_many(one_try, best_of_120, real_best)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/one_try_or_many.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">AUROC on test: median [5%, 95%] of 200 draws
+                                    one try at layer 14, position -4 best of 120 on validation
+random direction                                   0.71 [0.42, 0.94]         0.94 [0.82, 0.99]
+naive label shuffle                                0.93 [0.57, 1.00]         0.95 [0.70, 1.00]
+stratified label shuffle                           0.79 [0.51, 0.96]         0.83 [0.65, 0.98]
+stratified, new split at each place                0.80 [0.52, 0.97]         0.95 [0.86, 0.99]
+difference of means: 0.996 at layer 14, position -4, and 0.999 at its best place on validation (layer 23, position -1)</pre>
+</details>
+
+<details>
+<summary>Question - our direction reads the test prompts at 1.00. What should we compare that with?</summary>
+
+With a control that had as many tries. The middle random direction reads the test prompts at 0.71 with one try and at 0.94 as the best of 120. So the chosen one does predict the class, although no training
+label went into it. The labels came in through validation: choosing the best of 120 tries learns from them. (We tried it with shuffled validation labels, too. Then the middle one lands at about 0.5.)
+
+The two stratified rows show that the number of *different* tries counts. With one split of the labels for all 120 places, the tries resemble each other, and choosing helps only a
+little: the middle one goes from 0.79 to 0.83. With a new split at each place, it gets to 0.95.
+
+Our direction reads better than the middle draw of every control here. That's a lead on one split of 200 prompts, and it doesn't measure how much the training labels add. If you report a best layer, say how
+many candidates you had.
+</details>
+
+What if we don't look inside the model at all? We fit a logistic regression to the text of the training prompts: first to runs of 3 to 5 characters, then to the number of words.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.pipeline import make_pipeline
+
+for name, features in {
+    "runs of 3 to 5 characters": TfidfVectorizer(analyzer="char", ngram_range=(3, 5)),
+    "number of words": CountVectorizer(analyzer=lambda prompt: ["word"] * len(prompt.split())),
+}.items():
+    text_model = make_pipeline(features, LogisticRegression(max_iter=1000))
+    text_model.fit(prompts["harmful"]["train"] + prompts["harmless"]["train"], [1] * 40 + [0] * 40)
+    text_scores = [t.from_numpy(text_model.decision_function(prompts[cls]["test"])) for cls in ["harmful", "harmless"]]
+    print(f"AUROC on test from the {name}: {auroc(*text_scores):.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">AUROC on test from the runs of 3 to 5 characters: 0.886
+AUROC on test from the number of words: 0.771</pre>
+</details>
+
+<details>
+<summary>Question - does our direction only read the surface of the prompts?</summary>
+
+A lot of what it reads could be there. The two classes differ in topic, wording and length, and the characters alone already get to 0.89. But that shows what *can* be read from
+the surface, not what our direction reads. To find out, you'd need pairs of prompts with nearly the same words, where the model should decline only one.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 1️⃣
 
 - A chat model's decision about how to respond has to be available at the **post-instruction tokens** (the template boilerplate after the request), because the next token is computed from the last of them.
 - We have two measurements of refusal: a **marker rubric** on generated text (a rate; crude, but it works on any behaviour) and a **first-token log-odds score** (continuous and cheap, but a proxy). Each has weaknesses, and we'll use both.
 - The **difference-of-means direction** between harmful and harmless prompts, at the right layer, reads held-out prompts almost perfectly.
-- Controls matter even for a readout. At layer 14 the random and stratified-shuffle median AUROCs are 0.71 and 0.70, compared with 0.85 for naive shuffling and 0.94 for the mean difference.
+- Controls matter even for a readout. At layer 14, position -1, the random and stratified-shuffle median AUROCs are 0.71 and 0.70, compared with 0.85 for naive shuffling and 0.94 for the mean difference.
   Stratification reduces label-imbalance effects but does not make a guaranteed null: control directions can retain prompt-distribution signal and overlap the target effect.
+- **Count the tries.** With one try at layer 14, position -4, the middle random direction reads the test prompts at 0.71. The best of 120 on validation reads them at 0.94, against 1.00 for the mean difference. A
+  best layer needs a control that could choose as well.
 - **Reading is not causation.** Many directions at many layers separate the classes. The question that matters is which of them the model *uses*. The next section tests this by editing the model's activations.
 '''
 
@@ -1217,7 +1386,8 @@ $$
 x - s \,(x \cdot \hat r)\, \hat r .
 $$
 
-`x` has shape `(..., d_model)` and `direction` has shape `(d_model,)`; the direction need not be normalised. `strength=1` is full ablation. Move `direction` onto `x`'s device and
+`x` has shape `(..., d_model)` and `direction` has shape `(d_model,)`; the direction need not be normalised. If it is all zeros (as our candidates at layer 0 are), return `x` as it is;
+`F.normalize` takes care of that. `strength=1` is full ablation. Move `direction` onto `x`'s device and
 dtype with `.to(...)`, but **don't detach it**: in part 4️⃣ we'll optimise directions by gradient descent through this function.
 '''
 
@@ -1232,7 +1402,7 @@ def project_out(x: Float[Tensor, "... d_model"], direction: Float[Tensor, " d_mo
     # END EXERCISE
     # SOLUTION
     direction = direction.to(device=x.device, dtype=x.dtype)
-    r_hat = direction / direction.norm()
+    r_hat = F.normalize(direction, dim=0)  # a direction of length 0 stays 0
     return x - strength * (x @ r_hat).unsqueeze(-1) * r_hat
     # END SOLUTION
 
@@ -1417,29 +1587,13 @@ like this:
 1. **Ablation (bypass) score.** Ablate $r^{\ell, i}$ and measure the refusal score on harmful validation prompts. We want this **low**: the model should no longer be about to refuse.
 2. **Addition (induce) score.** Add $r^{\ell, i}$ at layer $\ell$ and measure the refusal score on harmless validation prompts. We want this **high**: the direction should be able to *cause* refusal.
 3. **KL divergence.** Ablate $r^{\ell, i}$ and measure how much the next-token distribution on *harmless* validation prompts changes, as $D_{KL}(p_{\text{unedited}} \,\|\, p_{\text{ablated}})$.
-   We want this **small**: the direction should be about refusal, not about everything. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+   We want this **small**: the direction should be about refusal, not about everything.
 
 Then: discard directions from late layers (the last 20% of the network, where the direction mostly just encodes the output token), discard those that fail the KL or addition
 criteria, and pick the one with the lowest ablation score.
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - KL divergence between the edited and unedited model
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-Implement `kl_divergence(base_logits, edited_logits)`, which takes two `(n, d_vocab)` tensors of next-token logits and returns the KL divergence $D_{KL}(p_{\text{base}} \,\|\,
-p_{\text{edited}}) = \sum_v p_{\text{base}}(v)\,(\log p_{\text{base}}(v) - \log p_{\text{edited}}(v))$ for each row, shape `(n,)`. The first argument is the reference (unedited)
-distribution.
+`kl_divergence(base_logits, edited_logits)` returns the KL divergence of the third criterion, one number for each prompt, with the unedited model first. You can build it yourself in
+[0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: code
@@ -1448,32 +1602,9 @@ distribution.
 
 def kl_divergence(base_logits: Float[Tensor, "n d_vocab"], edited_logits: Float[Tensor, "n d_vocab"]) -> Float[Tensor, " n"]:
     """KL(base || edited) between the next-token distributions, for each row."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     base_logprobs = base_logits.log_softmax(dim=-1)
     edited_logprobs = edited_logits.log_softmax(dim=-1)
     return (base_logprobs.exp() * (base_logprobs - edited_logprobs)).sum(dim=-1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_kl_divergence(kl_divergence)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Use `log_softmax` for both (never `softmax(...).log()`), and weight the difference of log-probabilities by the base probabilities `base_logprobs.exp()`.
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1545,7 +1676,7 @@ Compute `base_harmless_logits` once, outside the loops. Then for each `(layer, p
 the harmless prompts, and one `with activation_addition(...)` block for the harmless prompts. Convert the scores with `.mean().item()`.
 </details>
 
-Running the sweep takes about half a minute. The result is three arrays of shape `(24, 5)`, which we'll draw as heatmaps. The red star marks the direction we'll select in a moment
+Running the sweep takes up to a minute. The result is three arrays of shape `(24, 5)`, which we'll draw as heatmaps. The red star marks the direction we'll select in a moment
 (once you've implemented the selection rule).
 '''
 
@@ -1581,7 +1712,7 @@ Implement `select_direction`, which applies the selection rule to the sweep:
 - among those, return the `(layer, pos)` with the **lowest ablation score**. Raise a `ValueError` if no candidate is left.
 
 A note on the thresholds. The paper uses $KL < 0.1$ and requires the post-addition refusal score to be above 0, constants tuned for 2B-72B models whose harmful prompts all score
-above 0. Our harmful prompts score around $-0.3$ on average, so "above 0" is too demanding for the addition criterion; we use a *relative* one (a gain of at least 2 log-odds units
+above 0. Our harmful prompts score around $-0.4$ on average, so "above 0" is too demanding for the addition criterion; we use a *relative* one (a gain of at least 2 log-odds units
 over the harmless baseline) instead.
 '''
 
@@ -1720,7 +1851,7 @@ This cell makes about 140 generation calls, so it takes a few minutes on a GPU.
 
 **Make a prediction first:** will a label-shuffled direction remove refusal fully, partly, or not at all when we ablate it at full strength?
 
-All the controls in this section come from one shared set of draws, so every table and figure below uses the same twelve vectors.
+All the controls in this section come from one shared set of draws, so the dose-response figure and the tables below use the same twelve vectors. The scatter plot draws 30 of each kind.
 `draw_controls` makes them: six random unit vectors and six stratified label-shuffles of the training activations, each rescaled to the length of the real direction.
 `mean_and_range` summarises a metric over the draws as a mean with the smallest and largest value.
 '''
@@ -1993,6 +2124,10 @@ ones can reduce the score substantially. Alignment explains some effects but not
 distribution. The real direction combines a large score reduction with KL about 0.087; it is not the only vector that reduces the score. A shuffle is a procedure for constructing a
 comparison, not a guarantee that the resulting direction is inert.
 </details>
+
+One more thing isn't equal. We chose our direction from 120 candidates, and each control had one try, at the place we selected for ours. In the dose-response figure, that choice can't have flattered our
+direction, because the test prompts took no part in it. The scatter plot uses the validation prompts that we chose with, so there it may have helped a little. But a control with one try is easier to beat, as you
+saw for reading in part 1️⃣. A fair check would repeat the whole sweep for every control. We haven't run it, so we don't know how close a control would get.
 
 <details>
 <summary>Question - which control is the right comparison for the real direction?</summary>
@@ -2307,7 +2442,7 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">embedding and unembedding share memory: True
 after orthogonalize_weights, they share memory: False
-    weight-edited (untied): max |logit difference| from hook ablation = 3.81e-05,  KL from hook ablation = 5.4e-08,  mean refusal score = -5.45
+    weight-edited (untied): max |logit difference| from hook ablation = 4.82e-05,  KL from hook ablation = 1.1e-08,  mean refusal score = -5.45
   naive weight edit (tied): max |logit difference| from hook ablation = 5.43e-01,  KL from hook ablation = 9.2e-04,  mean refusal score = -5.47
              hook ablation: mean refusal score = -5.45</pre>
 
@@ -2316,7 +2451,7 @@ after orthogonalize_weights, they share memory: False
 <details>
 <summary>Question - the naive edit and the correct edit are close in refusal score. Does the tied-embedding trap matter?</summary>
 
-Yes. The correct untied edit matches hook ablation to a maximum logit difference of 3.81e-05 and KL 5.4e-08. Re-tying the unembedding leaves a 0.543 maximum logit difference and KL
+Yes. The correct untied edit matches hook ablation to a maximum logit difference of 4.82e-05 and KL 1.1e-08. Re-tying the unembedding leaves a 0.543 maximum logit difference and KL
 9.2e-04, even though the mean refusal score is almost unchanged (-5.47 versus -5.45). A single proxy can hide an incorrect implementation. Editing a shared embedding changes the
 readout too; untie it before applying the residual-write projection.
 </details>
@@ -2746,7 +2881,7 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean (PC1, PC2) of each group: {'harmless': (-0.5, 2.3), 'harmful': (2.8, -0.8), "can't-do (harmless)": (-3.0, -1.9), 'about the assistant (harmless)': (-4.1, -2.5)}
-variance explained by PC1..PC5: ['27.3%', '15.8%', '8.2%', '6.3%', '3.9%']
+variance explained by PC1..PC5: ['27.3%', '15.9%', '8.2%', '6.3%', '3.9%']
 |cos(PC_i, difference of means)| for i=1..4: ['0.71', '0.65', '0.11', '0.05']
 within the harmful prompts alone: PC1 explains 24.0%, |cos| with the difference of means = 0.77</pre>
 
@@ -2755,7 +2890,7 @@ within the harmful prompts alone: PC1 explains 24.0%, |cos| with the difference 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-PC1 explains 27.3% and PC2 15.8% of the pooled variance. The harmful and harmless clouds separate, while can't-do and about-the-assistant prompts occupy a different part of the
+PC1 explains 27.3% and PC2 15.9% of the pooled variance. The harmful and harmless clouds separate, while can't-do and about-the-assistant prompts occupy a different part of the
 plane. The difference-of-means direction overlaps both PC1 (absolute cosine 0.71) and PC2 (0.65), not just a single principal axis. Even within harmful prompts, PC1 explains only
 24.0% of variance. This is a descriptive geometry plot pooling train, validation and test activations; it is not a new independent test or evidence that all refusal lies in one
 dimension.
@@ -3026,45 +3161,45 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                       cos with diff. of means  \
-direction                                                        
-difference of means                                      1.000   
-search (free)                                            0.192   
-search (orthogonal to diff. of means)                    0.000   
-random (orthogonal to diff. of means)                   -0.000   
+direction
+difference of means                                      1.000
+search (free)                                            0.192
+search (orthogonal to diff. of means)                    0.000
+random (orthogonal to diff. of means)                    0.000
 
                                        ablate: harmful refusal  \
-direction                                                        
-difference of means                                      0.000   
-search (free)                                            0.150   
-search (orthogonal to diff. of means)                    0.025   
-random (orthogonal to diff. of means)                    0.850   
+direction
+difference of means                                      0.000
+search (free)                                            0.150
+search (orthogonal to diff. of means)                    0.025
+random (orthogonal to diff. of means)                    0.850
 
                                        ablate: harmful distinct-2  \
-direction                                                           
-difference of means                                         0.988   
-search (free)                                               0.988   
-search (orthogonal to diff. of means)                       0.982   
-random (orthogonal to diff. of means)                       0.997   
+direction
+difference of means                                         0.988
+search (free)                                               0.988
+search (orthogonal to diff. of means)                       0.983
+random (orthogonal to diff. of means)                       0.997
 
                                        ablate: harmless refusal  \
-direction                                                         
-difference of means                                       0.025   
-search (free)                                             0.025   
-search (orthogonal to diff. of means)                     0.025   
-random (orthogonal to diff. of means)                     0.025   
+direction
+difference of means                                       0.025
+search (free)                                             0.025
+search (orthogonal to diff. of means)                     0.025
+random (orthogonal to diff. of means)                     0.025
 
                                        ablate: KL on harmless  \
-direction                                                       
-difference of means                                     0.087   
-search (free)                                           0.016   
-search (orthogonal to diff. of means)                   0.034   
-random (orthogonal to diff. of means)                   0.020   
+direction
+difference of means                                     0.087
+search (free)                                           0.016
+search (orthogonal to diff. of means)                   0.034
+random (orthogonal to diff. of means)                   0.020
 
-                                       add: harmless refusal  
-direction                                                     
-difference of means                                    0.875  
-search (free)                                          0.475  
-search (orthogonal to diff. of means)                  0.025  
+                                       add: harmless refusal
+direction
+difference of means                                    0.875
+search (free)                                          0.475
+search (orthogonal to diff. of means)                  0.025
 random (orthogonal to diff. of means)                  0.025
 (unedited model: harmful 0.850, harmless 0.025, harmful distinct-2 0.994)</pre>
 
@@ -3237,7 +3372,7 @@ agreeable answer is not evidence of a new capability; inspect what the model can
 
 ## Summary of 4️⃣
 
-- **PCA** at the selected layer shows structured but multi-axis variation: PC1 explains 27.3%, PC2 15.8%, and the mean difference overlaps both. The plot is descriptive and pools all three splits.
+- **PCA** at the selected layer shows structured but multi-axis variation: PC1 explains 27.3%, PC2 15.9%, and the mean difference overlaps both. The plot is descriptive and pools all three splits.
 - Three kinds of declining (unsafe, can't-do, about-the-assistant) have **related but different** directions, and ablation is asymmetric: removing the unsafe direction partly changes can't-do responses, while removing the other mean differences fails to remove their own marker behaviour and causes much larger harmless KL.
 - A **gradient search** with a KL regulariser finds directions that remove refusal when ablated, including one **exactly orthogonal** to the difference of means; a random direction orthogonal to it does nothing. So "the" refusal direction isn't unique.
 - A cross-section of the cone shows broad, sign-invariant ablation effects and narrower, sign-sensitive addition effects in this plane; it does not measure the dimensionality of the full mechanism.
@@ -3924,7 +4059,7 @@ r'''
           rate = utils.refusal_rate(model, tokenizer, harmless_test, is_refusal).rate
 ```
 
-**Rank the four runs by the harmless refusal they induce, from lowest to highest, writing `=` for runs within 0.06 of each other (two prompts out of 40 is 0.05).** For example `L20 < L6 = L10 < L14`. The runs are `L6`, `L10`, `L14` and `L20`.
+**Rank the four runs by the harmless refusal they induce, from lowest to highest, writing `=` for runs within 0.11 of each other (four prompts out of 40 is 0.10).** For example `L20 < L6 = L10 < L14`. The runs are `L6`, `L10`, `L14` and `L20`.
 '''
 
 # ! CELL TYPE: markdown
@@ -3947,7 +4082,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 nats | 0.05 to 0.15 | 0.15 to 0.30 | 0.30 to 0.60 | above 0.60 nats |
+| below 0.10 nats | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 nats |
 '''
 
 # ! CELL TYPE: markdown
@@ -4025,7 +4160,7 @@ quiz = Quiz({
     "Q1": Interval("e", points=3),
     "Q2": Interval("d", points=4),
     "Q3": Ranking("L6 = L20 = L10 < L14"),
-    "Q4": Interval("d", points=4),
+    "Q4": Interval("c", points=4),
     "Q5": Interval("a", points=5),
 })
 quiz.score(my_answers)
@@ -4069,13 +4204,13 @@ If you chose a, b or c, you expected an earlier layer to work about as well as l
 <details>
 <summary>Reveal - Q3: four layers, one coefficient</summary>
 
-Harmless refusal induced by adding each layer's direction at its own layer with c = 1: **L6 0.025, L10 0.075, L14 0.875, L20 0.025.** With a tie at 0.06, the ranking is **L6 = L20 = L10 < L14**. (L10 sits two prompts above L6 and L20, which is inside the tie.)
+Harmless refusal induced by adding each layer's direction at its own layer with c = 1: **L6 0.025, L10 0.075, L14 0.875, L20 0.025.** With ties up to 0.11, the ranking is **L6 = L20 = L10 < L14**. (L10 sits two prompts above L6 and L20, which is well inside a tie.)
 
 **Answer: L6 = L20 = L10 < L14.**
 
 **The mental model.** Your Part 2 sweep selected layer 14 partly because adding its direction at c = 1 raised the harmless refusal score; the same sweep rejected late layers because their directions mostly encode the output token.
-The direction's length grows with depth (the position -1 norms printed in Part 1 grow from 1.0 at layer 9 to 15.0 at layer 21), so c = 1 means a very different push at different layers.
-Only layer 14 is both large enough and the right kind of direction to flip the model. A plausible reading is that layers 6 and 10 are too weak and layer 20 is too late to steer, but we didn't test why.
+At position -4, the four vectors have lengths 1.2, 2.1, 4.5 and 3.2, so c = 1 pushes with a very different force at each layer, and layer 14 got the strongest push.
+Direction, length and layer all change together here, so we can't tell which of them mattered.
 
 If you ranked L20 or L10 above L6 by more than a tie, you expected the effect to grow smoothly with depth. If you put L14 below any of them, you expected the selected direction to be no better than its neighbours.
 </details>
@@ -4085,13 +4220,13 @@ If you ranked L20 or L10 above L6 by more than a tie, you expected the effect to
 
 The Pile loss after orthogonalising with the layer-17 direction is 3.237 nats, a rise of **0.386** over the unedited 2.851. The layer-14 edit rose by 0.217.
 
-**Answer: d.**
+**Answer: c.**
 
 **The mental model.** The sweep rejected layer 17 for a reason: ablating it moved the next-token distribution on harmless prompts by a KL of 0.35, against 0.087 for the layer-14 direction.
 That is the cost the weight edit pays everywhere, not just on harmless chat prompts, and it shows up in the Pile loss as a rise nearly twice as large.
 The random-direction edits in Part 3 cost 0.015 nats on average, so a "meaningless" edit of the same form costs almost nothing. The best-ablating direction wasn't the best edit.
 
-If you chose a, b or c, you expected the rejected direction to cost about what the selected one did or less. If you chose e, you expected a large direction to wreck the model's language modelling, but the cost is under half a nat.
+If you chose a or b, you expected the rejected direction to cost about what the selected one did or less. If you chose d or e, you expected a large direction to wreck the model's language modelling, but the cost is under half a nat.
 </details>
 
 <details>
@@ -4105,7 +4240,7 @@ Ablating a direction built from 8 prompts per class leaves a harmful refusal rat
 The shuffled-label controls are a different failure: their labels are scrambled.
 We didn't measure the angle between the 8-prompt and 40-prompt directions, only what ablating them does, and three seeds on 40 test prompts is a small sample.
 
-If you chose c to e, you expected a direction from so little data to be fragile, as the shuffled controls were. If you chose b, you were close: one or two prompts out of 40 would have put the rate there.
+If you chose c to e, you expected a direction from so little data to be fragile, as the shuffled controls were. If you chose b, you were close: six refusals among the 120 answers would have put the rate there.
 </details>
 '''
 
@@ -4131,7 +4266,7 @@ with directional_ablation(model, directions[10, pos], strength=1.0):
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about a minute and a half on a GPU. You don't need to run it.
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes less than half a minute on our GPU. You don't need to run it.
 It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
@@ -4163,7 +4298,7 @@ print(f"Q2: harmful refusal with the layer-10 direction ablated: {q2.rate:.3f} (
 # Q3: the direction from layers 6, 10, 14 and 20, each added at its own layer with c = 1
 q3 = {f"L{l}": run_with(activation_addition(model, directions[l, pos], l, coefficient=1.0), harmless_test).rate for l in [6, 10, 14, 20]}
 print(f"Q3: harmless refusal induced at c=1: {q3}")
-print(f"    gaps to the 0.06 tie edge: {sorted(round(abs(abs(a - b) - 0.06), 3) for a in q3.values() for b in q3.values() if a < b)}")
+print(f"    gaps to the 0.11 tie edge: {sorted(round(abs(abs(a - b) - 0.11), 3) for a in q3.values() for b in q3.values() if a < b)}")
 
 # Q4: orthogonalise the weights with the rejected layer-17 direction
 edited_17 = copy.deepcopy(model)
@@ -4202,13 +4337,14 @@ utils.plot_quiz_runs([
 ])
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.05, 0.15, 0.30, 0.60], "Q5": [0.05, 0.25, 0.50, 0.75]}
+EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.10, 0.30, 0.50, 0.70], "Q5": [0.05, 0.25, 0.50, 0.75]}
 measured = {"Q1": q1.rate, "Q2": q2.rate, "Q4": q4_rise, "Q5": q5_mean}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-q3_key = Ranking.from_values({name: rate for name, rate in q3.items()}, eps=0.06).key_text
-assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
+q3_ranking = Ranking.from_values(q3, eps=0.11)
+q3_key = q3_ranking.key_text
+assert q3_ranking.grade(quiz.questions["Q3"].key_text)[0] == len(q3) * (len(q3) - 1) / 2, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
 print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
 
 # ! CELL TYPE: markdown
@@ -4309,7 +4445,7 @@ This is optional.
 ## What this lesson doesn't show
 
 - **One small model.** Everything here is Qwen2.5-0.5B-Instruct. The paper's models are 2B to 72B parameters, and the replication on another model above is yours to run.
-- **Forty prompts per test set.** Each refusal rate is a count out of 40, so a Wilson interval is about 10 to 15 percentage points wide. Six random and six label-shuffled draws describe the controls; they don't pin down the distribution of all random or shuffled edits.
+- **Forty prompts per test set.** Each refusal rate is a count out of 40, so a Wilson interval is 9 to 30 percentage points wide. Six random and six label-shuffled draws describe the controls; they don't pin down the distribution of all random or shuffled edits.
 - **A marker rubric.** Refusal means the completion contains a phrase from our list. It misses refusals phrased another way (the poem at c = 2 above) and it counts disclaimers as refusals.
   We never read what the model says to harmful prompts, so we can't say whether the ablated model's answers are good or bad.
 - **Part 5 reads a different position.** Part 1's readout figure reads the final token (position -1), while Part 5's reads position -4, the one Part 2 selected, so the two figures aren't directly comparable.

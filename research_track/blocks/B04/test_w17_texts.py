@@ -74,6 +74,11 @@ def test_guide_quotes_the_saved_result():
         for rows in result["bits"][source].values()
     ]
     assert 500 <= min(prices) and max(prices) <= 600
+    for source, label in ((w17_texts.PAGES, "Our pages"), (w17_texts.WEB, "Web text")):
+        rows = result["bits"][source]
+        dictionary = w17_texts.cheapest(rows[w17c.DICTIONARY])
+        pca = w17_texts.cheapest(rows["PCA"])
+        assert f"| {label} | {dictionary['bits']:.0f} | {pca['bits']:.0f} |" in text
     ranks = result["ranks"]
     shares, added = ranks["share of the difference"], ranks["added"]
 
@@ -87,9 +92,9 @@ def test_guide_quotes_the_saved_result():
         f"and {least} to {most} more if it learned from web text (ten sets)",
         f"take about {round(result['bits']['naming the features'], -1):.0f} bits",
         f"{w17_texts.GOAL:.0%} right words cost roughly 500 to 600 bits per word either way",
-        f"directions from our pages hold {shares[w17c.NOTHING]:.0%} of this difference",
-        f"with repeated lists it's {shares[w17c.REPEATED]:.0%}",
-        f"Add its {w17_texts.EXTRA} strongest directions to the {w17c.KEPT} from our pages",
+        f"directions from our pages hold {shares[w17c.NOTHING]:.1%} of this difference",
+        f"with repeated lists it's {shares[w17c.REPEATED]:.1%}",
+        f"Take the {w17_texts.EXTRA} leading directions of the differences themselves. Add them to the {w17c.KEPT} from our pages",
         f"to {percent(ours)}. (Much of this is simply less error",
         f"PCA's own directions give {percent(same)} at that error",
         f"it takes {same['directions']:.0f} of them instead of {ours['directions']:.0f}",

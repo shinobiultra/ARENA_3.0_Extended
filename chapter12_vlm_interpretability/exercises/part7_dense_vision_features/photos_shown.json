@@ -1,0 +1,96 @@
+{
+  "photos.png": {
+    "name": "the photos and their dominant objects",
+    "photos": [
+      285,
+      785,
+      1296,
+      84170,
+      1993,
+      2006
+    ],
+    "edited": true,
+    "changes": "squashed to a square; in the second row, everything but the object is black"
+  },
+  "pca_maps.png": {
+    "name": "the PCA maps",
+    "photos": [
+      285,
+      785,
+      1296,
+      84170,
+      1993,
+      2006
+    ],
+    "edited": true,
+    "changes": "squashed to a square, next to maps computed from it"
+  },
+  "warps.png": {
+    "name": "the three warps",
+    "photos": [
+      285
+    ],
+    "edited": true,
+    "changes": "squashed to a square, then mirrored, cropped or rotated"
+  },
+  "dog_matches.png": {
+    "name": "the matches between two buses",
+    "photos": [
+      2006,
+      84170
+    ],
+    "edited": true,
+    "changes": "squashed to a square, put side by side, and lines drawn on them"
+  },
+  "query_patch.png": {
+    "name": "one patch and its best match",
+    "photos": [
+      2006,
+      84170
+    ],
+    "edited": true,
+    "changes": "squashed to a square; a box and a heat map drawn on them"
+  },
+  "norm_maps.png": {
+    "name": "the norm maps",
+    "photos": [
+      161820,
+      248810,
+      154339,
+      522940
+    ],
+    "edited": true,
+    "changes": "squashed to a square, next to maps computed from it"
+  },
+  "signature.png": {
+    "name": "parts, partners and outliers",
+    "photos": [
+      5477,
+      26926
+    ],
+    "edited": true,
+    "changes": "squashed to a square, next to maps computed from it"
+  },
+  "sam_edits.png": {
+    "name": "SAM's masks",
+    "photos": [
+      785,
+      1993,
+      5529,
+      8021,
+      9483
+    ],
+    "edited": true,
+    "changes": "squashed to a square; a click and coloured masks drawn on it"
+  },
+  "metamers.png": {
+    "name": "the metamers in the Bonus",
+    "photos": [
+      285,
+      785,
+      1296
+    ],
+    "edited": true,
+    "changes": "squashed to a square, next to images we optimised to have the same features"
+  }
+}

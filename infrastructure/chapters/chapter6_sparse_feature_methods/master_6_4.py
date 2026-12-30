@@ -5,41 +5,13 @@
 r'''
 ```python
 [
-    {
-        "title": "Replace the exact MLP",
-        "icon": "1-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Recover signed paths",
-        "icon": "2-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Challenge the graph",
-        "icon": "3-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Train a transcoder on GPT-2",
-        "icon": "4-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Virtual weights",
-        "icon": "5-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Held-out Quiz",
-        "icon": "bullseye",
-        "subtitle": ""
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": ""
-    }
+    {"title": "One word", "icon": "1-circle-fill", "subtitle": "(15%)"},
+    {"title": "Every feature, every neuron", "icon": "2-circle-fill", "subtitle": "(20%)"},
+    {"title": "A fair race", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "Train your own", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "One hop back", "icon": "5-circle-fill", "subtitle": "(10%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": ""}
 ]
 ```
 '''
@@ -49,7 +21,15 @@ r'''
 # ! TAGS: []
 
 r'''
-# [6.4] Transcoders and Attribution Graphs
+# [6.4] Transcoders
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13.png" width="350">
 '''
 
 # ! CELL TYPE: markdown
@@ -65,38 +45,42 @@ r'''
 # ! TAGS: []
 
 r'''
-Why does a model call a red square "warm"? In a toy model we can build by hand, one decision has a target score of
-**1.60**, and exactly three features explain it: `red` adds 0.20, `square` adds 0.15, and a feature that fires only for
-*red and square* adds 1.25. Two of that conjunction feature's three input paths are positive (+2.50 each) and one is
-negative (-3.75), so the signs matter. We'll recover that graph from the weights, then break it with controls. The toy
-is a hand-built stand-in, so every edge can be checked against ground truth.
+```
+// This file is part of the HOOMD-blue project, released
+```
 
-Then we do it on a real model. A **transcoder** is a sparse dictionary that reads an MLP's *input* and predicts its
-*output*, so its features replace the whole MLP rather than describing its output after the fact. Train an SAE and a
-transcoder on GPT-2 Small's layer-8 MLP at the same sparsity (32 active features per token), and splice each back into
-the model. The SAE recovers **57.9%** of the model's loss, the transcoder **41.2%**, and a transcoder with
-a linear skip connection **52.2%**. 0% means the MLP's output is replaced by its average, and 100% means the
-model is untouched.
+How does this line go on? You'd say "under", because a licence usually comes next. GPT-2 Small agrees and gives " under" 78%.
 
-**In this section you will:**
+Now take one piece out. The MLP in layer 8 writes a vector into the residual stream at every word. We replace that vector by its average over ordinary text, so the MLP still says something, but nothing about this line. " under" falls to 31%, and " by" is close behind. Part of what GPT-2 knows about licences passes through this MLP.
 
-- replace an MLP with sparse features and read its exact attribution graph on a toy;
-- test the graph with interventions against random, shuffled and reconstruction-only controls;
-- train a transcoder and a skip transcoder on GPT-2 and compare them with an SAE trained on the same MLP, at matched
-  sparsity;
-- compute input-independent feature-to-feature weights between two transcoder layers, and check them against
-  interventions on real text.
+In [6.1] you met sparse features, units that are often easier to read than neurons. A **transcoder** is a dictionary of such features that stands in for a whole MLP. Each feature reads the MLP's input and writes into the MLP's output, so you can switch single features on in the MLP's place. The released transcoder for this MLP
+has 24,576 of them. Switch on just one, the loudest at this word, and " under" is back at 71%.
 
+But the MLP is made of parts already: 3,072 neurons, and each of them also reads the input and writes into the output. So let the neurons do the feature's job. **How many neurons is one feature worth?** Three answers to keep in mind:
+
+* **Hundreds.** A feature is spread thinly over the neurons. That's why we needed a dictionary.
+* **A handful.** A feature is a small team.
+* **One.** The feature is something GPT-2 already had.
+
+Each answer says something different about what a transcoder gives you.
+
+In this section you will:
+
+* switch single features and single neurons on in place of an MLP, and compare what they bring back
+* compare every feature of a transcoder with every neuron, using only the weights
+* race features against neurons on ordinary text, with the neurons picked as well as you can
+* train a transcoder, a skip transcoder and an SAE, and look for the same pattern in yours
+* trace one feature back to the features that feed it
+
+Plan for about 3½ hours with the quiz, without the Bonus. You need a GPU with 8 GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 **Prerequisites:** [6.1] SAE Variants.
-
-The workflow for tracing a circuit with *released* transcoders on a real model is in [1.4.2] SAE Circuits, Parts 2 to
-4. It
-is worth doing first if you haven't: this lesson builds the part that lesson doesn't, which is training a transcoder and
-comparing it with an SAE.
-
-**Setup:** Parts 1 to 3 run anywhere in seconds. Parts 4 and 5 need a CUDA GPU with about 12 GB free: they train six
-small dictionaries on GPT-2 Small and take about 7 minutes in total on a laptop GPU, plus a one-off download of the
-released layer-7 and layer-8 transcoders.
 '''
 
 # ! CELL TYPE: markdown
@@ -106,74 +90,61 @@ released layer-7 and layer-8 transcoders.
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Replace the exact MLP
+### 1️⃣ One word
 
-A small MLP that decides whether a coloured shape looks "warm" or "cool", and a transcoder that replaces it exactly.
-You build the encoder, the decoder and the full replacement, and check it against the MLP's own output.
-
-> ##### Learning Objectives
->
-> - Implement a transcoder's encoder, decoder and forward pass
-> - Understand why a transcoder reads the MLP's input and writes its output
-> - Decompose a reconstruction into one vector per feature
-
-### 2️⃣ Recover signed paths
-
-For one input the ReLU gates are fixed, so the model is linear and every path from an input to a feature to the score
-has an exact signed contribution. You compute them and extract the attribution graph.
+You switch single parts of an MLP on at one word and read GPT-2's next prediction.
 
 > ##### Learning Objectives
 >
-> - Compute signed input-to-feature and feature-to-score contributions
-> - Extract a sparse attribution graph that keeps inhibitory edges
-> - Explain why the encoder bias is part of the graph
+> * Understand what a transcoder feature reads and writes
+> * Implement a replacement for an MLP that keeps only its loudest neurons
+> * Check a first impression at 20 places
 
-### 3️⃣ Challenge the graph
+### 2️⃣ Every feature, every neuron
 
-A graph is a claim, so you test it. You rerun the decoder after keeping or removing the graph's features, and compare
-with a random set, shuffled features, a graph with shuffled edges, and a ranking that ignores the behaviour.
-
-> ##### Learning Objectives
->
-> - Implement an edge-conservation check and an intervention-based faithfulness score
-> - Compare a graph's faithfulness with three matched controls
-> - Change the input and predict how the graph changes
-
-### 4️⃣ Train a transcoder on GPT-2
-
-Three dictionaries of width 6,144 on GPT-2 Small's layer-8 MLP: an SAE on the MLP's output, a transcoder, and a skip
-transcoder. You build the transcoder, its loss and the splice that measures how much of the model's loss survives, then
-plot loss recovered against sparsity.
+One small function compares all features with all neurons. You run it in both directions.
 
 > ##### Learning Objectives
 >
-> - Implement a transcoder with an optional linear skip connection
-> - Implement the loss and the loss-recovered splice for an MLP replacement
-> - Compare an SAE, a transcoder and a skip transcoder at matched L0
+> * Implement a matching that asks for the same reading and the same writing
+> * Use made-up neurons as a control
+> * Find out what the matched neurons have in common
 
-### 5️⃣ Virtual weights
+### 3️⃣ A fair race
 
-Between two transcoder layers, the weight from an earlier feature to a later one doesn't depend on the input. You
-compute it for two released GPT-2 transcoders and check it against interventions on 20 prompts.
+You leave the single word and measure on ordinary text. Then you make the opponent of the features as strong as you can.
 
 > ##### Learning Objectives
 >
-> - Implement virtual weights between the features of two layers
-> - Measure whether the input-independent weight predicts the effect of ablating a feature
-> - Compare against a control with shuffled decoder rows
+> * Implement a greedy choice of neurons
+> * Compare features and neurons at equal numbers of parts
+> * Test by a swap whether a matching neuron can do its feature's work
+
+### 4️⃣ Train your own
+
+A transcoder, a skip transcoder and an SAE, all for the same MLP.
+
+> ##### Learning Objectives
+>
+> * Implement the forward pass of a transcoder with an optional skip path
+> * Compare how the three dictionaries find neurons, by a number and by a picture
+
+### 5️⃣ One hop back
+
+Features of one layer feed features of the next. You compute how strongly, which is the first step towards the attribution graphs of chapter 8.
+
+> ##### Learning Objectives
+>
+> * Implement virtual weights between two transcoders
+> * Split a feature's input into the parts that push it up or down
 
 ### 🎯 Held-out Quiz
 
-Five experiments we ran and didn't show you, each changing one thing in a run you made.
-
-> ##### Learning Objectives
->
-> - Predict how a graph, a sparsity level, a layer and a skip connection change faithfulness and loss recovered
-> - Predict how much of a skip transcoder's output the skip path carries
+Five experiments you haven't seen, each one change away from something you ran.
 
 ### ☆ Bonus
 
-Hunt a missing edge, trace a published circuit through released transcoders, and what this lesson doesn't show.
+New write vectors for old neurons, a published circuit, limits and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -181,7 +152,7 @@ Hunt a missing edge, trace a published circuit through released transcoders, and
 # ! TAGS: []
 
 r'''
-## Setup
+## Setup code
 '''
 
 # ! CELL TYPE: code
@@ -190,115 +161,53 @@ r'''
 
 from __future__ import annotations
 
-MAIN = __name__ == "__main__"
-
 import sys
-import time
 from collections import namedtuple
-from dataclasses import dataclass
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
-
-if MAIN:
-    import matplotlib.pyplot as plt
-    import pandas as pd
-    from IPython.display import display
-    from tqdm.auto import tqdm
+from tqdm.auto import tqdm
 
 chapter = "chapter6_sparse_feature_methods"
+section = "part4_transcoders"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
-section_dir = root_dir / chapter / "exercises" / "part4_transcoders"
-for path in [root_dir, root_dir / chapter / "exercises"]:
-    if str(path) not in sys.path:
-        sys.path.append(str(path))
+exercises_dir = root_dir / chapter / "exercises"
+if str(exercises_dir) not in sys.path:
+    sys.path.append(str(exercises_dir))
 
-import part1_sae_variants.utils as sae_utils
 import part4_transcoders.tests as tests
 import part4_transcoders.utils as utils
-from part1_sae_variants.solutions import Spliced, batchtopk_encode
-from part4_transcoders.utils import TranscoderStep
+from part1_sae_variants.solutions import batchtopk_encode
 
-Activations = namedtuple("Activations", ["x", "y"])  # an MLP's input (after ln2) and output, one row per token
+MAIN = __name__ == "__main__"
+LAYER = 8
+device = "cuda" if t.cuda.is_available() else "cpu"
 
-if MAIN:
-    device = "cuda" if t.cuda.is_available() else "cpu"
-    assets_dir = section_dir / "media"
-    assets_dir.mkdir(exist_ok=True)
-    print(f"torch={t.__version__} | device={device}")
-    if device == "cpu":
-        print("No CUDA GPU found: Parts 1 to 3 run on the CPU, and Parts 4 and 5 are skipped.")
-    RUN_GPT2 = device == "cuda"
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-GPT2_REVISION = sae_utils.GPT2_REVISION
-RELEASED_TRANSCODERS = ("jacobdunefsky/gpt2small-transcoders", "8f254a3a8cda641cb078137415b6b9503e10fc6b")
+model, tokenizer = utils.load_gpt2(device)
+transcoder = utils.load_released_transcoder(LAYER, device)
+mlp = model.blocks[LAYER].mlp
 
-
-@dataclass(frozen=True)
-class ToyOrganism:
-    input_names: tuple[str, ...]
-    feature_names: tuple[str, ...]
-    output_names: tuple[str, ...]
-    encoder_weight: t.Tensor
-    encoder_bias: t.Tensor
-    decoder_weight: t.Tensor
-    decoder_bias: t.Tensor
-    readout: t.Tensor
-
-
-@dataclass(frozen=True)
-class TranscoderOutput:
-    pre_acts: t.Tensor
-    feature_acts: t.Tensor
-    reconstructed_activations: t.Tensor
-
-
-@dataclass(frozen=True)
-class ReconstructionDecomposition:
-    feature_components: t.Tensor
-    bias_component: t.Tensor
-    reconstructed_activations: t.Tensor
-
-
-@dataclass(frozen=True)
-class EdgeAttributions:
-    input_to_feature: t.Tensor
-    feature_to_score: t.Tensor
-    downstream_effects: t.Tensor
-
-
-@dataclass(frozen=True)
-class AttributionEdge:
-    source_type: str
-    source_id: int
-    target_type: str
-    target_id: int
-    weight: float
-
-
-@dataclass(frozen=True)
-class AttributionGraph:
-    feature_ids: tuple[int, ...]
-    edges: tuple[AttributionEdge, ...]
-
-
-@dataclass(frozen=True)
-class CausalValidation:
-    clean_score: float
-    zero_score: float
-    retained_score: float
-    ablated_score: float
-    faithfulness: float
-    normalized_damage: float
+ordinary_text = utils.load_text(tokenizer, 256).to(device)
+mean_acts, mean_out = utils.mlp_averages(model, LAYER, ordinary_text)
+print(f"{mlp.W_out.shape[0]:,} neurons, {transcoder.W_dec.shape[0]:,} features")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Replace the exact MLP
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">3,072 neurons, 24,576 features</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -306,180 +215,145 @@ r'''
 # ! TAGS: []
 
 r'''
-## A small MLP we can read by hand
+# 1️⃣ One word
+'''
 
-The toy sees four binary inputs: `red`, `blue`, `square`, `circle`. Its MLP has six hidden units, and a readout turns
-the
-three-dimensional output into one score, `warm_square - cool_circle`. We chose the weights so each hidden unit is
-something you can name: four detectors for the four basic inputs, plus two conjunctions, `red AND square` and
-`blue AND circle`. A transcoder would have to *find* such units. Here we give it the answer, so that every later claim
-can be checked against it.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**What a transcoder is, in one picture.** An MLP turns its input into an output through hidden "neurons" that are
-usually a mix of many ideas. A transcoder is a wider layer that is trained to do the same job with units that fire
-rarely, so each unit can have a name:
+r'''
+Neurons and transcoder features work the same way. Both are a pair of vectors and a switch:
 
-```
-MLP input x  -->  [ encoder + ReLU ]  -->  sparse features f  -->  [ decoder ]  -->  MLP output y
-                   only a few of the features are nonzero for any one input
-```
+| | reads the MLP's input `x` with | switch | writes into the output |
+|:--|:--|:--|:--|
+| neuron `i` | `W_in[:, i]` | GELU | `acts[i] * W_out[i]` |
+| feature `j` | `W_enc[:, j]` | ReLU | `acts[j] * W_dec[j]` |
 
-An SAE reads and rewrites the *same* activation. A transcoder reads the MLP's input and writes its output, so the
-features stand in for the MLP's whole computation, and we can follow them through the model. The equations are
+The MLP's output is the sum of everything its neurons write, plus a bias. The transcoder was trained so that the sum of everything its *features* write comes close to the same output, with only about 70 of the 24,576 switched on at a word.
 
-$$z = W_{enc}x + b_{enc}, \qquad f = \operatorname{ReLU}(z), \qquad y = W_{dec}f + b_{dec}.$$
-
-`W_enc` is stored as `(features, d_in)` and `W_dec` as `(features, d_out)`. Sparse-dictionary background is in
-[6.1]; transcoders on a real model are in [1.4.2] Part 2.
+We need two helpers. `mlp_at` returns what the MLP reads and writes at the last word of a text. `next_word_probs` runs GPT-2 with another MLP output at that word and returns the probabilities of the next word.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def make_toy_organism() -> ToyOrganism:
-    """The coloured-shape MLP, written as the transcoder that replaces it exactly."""
-    encoder_weight = t.tensor(
-        [
-            [1.0, 0.0, 0.0, 0.0],  # red
-            [0.0, 1.0, 0.0, 0.0],  # blue
-            [0.0, 0.0, 1.0, 0.0],  # square
-            [0.0, 0.0, 0.0, 1.0],  # circle
-            [1.0, 0.0, 1.0, 0.0],  # red AND square
-            [0.0, 1.0, 0.0, 1.0],  # blue AND circle
-        ]
-    )
-    encoder_bias = t.tensor([-0.5, -0.5, -0.5, -0.5, -1.5, -1.5])
-    decoder_weight = t.tensor(
-        [
-            [0.4, 0.0, 0.2],
-            [0.0, 0.4, 3.0],
-            [0.3, 0.0, 0.0],
-            [0.0, 0.3, 2.5],
-            [2.0, -0.5, 0.0],
-            [-0.5, 2.0, 3.0],
-        ]
-    )
-    return ToyOrganism(
-        input_names=("red", "blue", "square", "circle"),
-        feature_names=("red", "blue", "square", "circle", "red_square", "blue_circle"),
-        output_names=("warm_square", "cool_circle", "style"),
-        encoder_weight=encoder_weight,
-        encoder_bias=encoder_bias,
-        decoder_weight=decoder_weight,
-        decoder_bias=t.zeros(3),
-        readout=t.tensor([1.0, -1.0, 0.0]),
-    )
+def mlp_at(model, tokens):
+    """What the MLP reads and writes at the last word of `tokens`. Two vectors of length 768."""
+    names = [f"blocks.{LAYER}.ln2.hook_normalized", f"blocks.{LAYER}.hook_mlp_out"]
+    with t.no_grad():
+        _, cache = model.run_with_cache(tokens[None], names_filter=names, stop_at_layer=LAYER + 1)
+    return cache[names[0]][0, -1], cache[names[1]][0, -1]
 
 
-def make_toy_input(color: str, shape: str) -> t.Tensor:
-    """Encode one of the four valid coloured shapes as a binary vector."""
-    if color not in {"red", "blue"}:
-        raise ValueError("color must be 'red' or 'blue'.")
-    if shape not in {"square", "circle"}:
-        raise ValueError("shape must be 'square' or 'circle'.")
-    return t.tensor([float(color == "red"), float(color == "blue"), float(shape == "square"), float(shape == "circle")])
+def next_word_probs(model, tokens, outputs):
+    """Next-word probabilities, one row for each MLP output in `outputs`, written at the last word only."""
 
+    def write(mlp_out, hook):
+        mlp_out = mlp_out.clone()
+        mlp_out[:, -1] = outputs
+        return mlp_out
 
-if MAIN:
-    organism = make_toy_organism()
-    inputs = make_toy_input("red", "square")
-    print("input:", dict(zip(organism.input_names, inputs.tolist())))
-    print("readout (warm_square - cool_circle):", organism.readout.tolist())
+    with t.no_grad(), model.hooks(fwd_hooks=[(f"blocks.{LAYER}.hook_mlp_out", write)]):
+        return model(tokens.expand(len(outputs), -1))[:, -1].softmax(-1)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `encode`, `decode` and `transcoder_forward`
+Here is how to keep only the loudest features. We call a feature **loud** if the vector it writes is long: its activation times the length of its write vector. All other features are off. What remains without any feature is the transcoder's bias `b_dec`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def keep_features(x, transcoder, n=None):
+    """The transcoder's output when only its `n` loudest features are on (None: all). `x` has shape (..., 768)."""
+    acts = F.relu(x @ transcoder.W_enc + transcoder.b_enc)
+    if n is None:
+        return transcoder.b_dec + acts @ transcoder.W_dec
+    loudness = acts * transcoder.W_dec.norm(dim=-1)
+    keep = loudness.topk(n, dim=-1).indices
+    kept = t.zeros_like(acts).scatter(-1, keep, acts.gather(-1, keep))
+    return transcoder.b_dec + kept @ transcoder.W_dec
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+licence_tokens = utils.licence_line(tokenizer).to(device)
+print("..." + tokenizer.decode(licence_tokens[-26:].tolist()))
+
+x, y = mlp_at(model, licence_tokens)
+outputs = {"the real MLP": y, "its average": mean_out, "one feature": keep_features(x, transcoder, 1)}
+probs = next_word_probs(model, licence_tokens, t.stack(list(outputs.values())))
+utils.print_next_words(tokenizer, list(outputs), probs)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">...-2019 The Regents of the University of Michigan
+// This file is part of the HOOMD-blue project, released
+the real MLP  ' under' 0.78   ' by' 0.04   ' on' 0.03   ' in' 0.02
+its average   ' under' 0.31   ' by' 0.24   ' on' 0.07   ' in' 0.06
+one feature   ' under' 0.71   ' by' 0.09   '\n' 0.03   ' in' 0.03</pre>
+
+</details>
+
+One feature of 24,576 brings most of the prediction back. Now the neurons.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `keep_neurons`
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement the replacement path. `encode` returns the pre-activations (so we can see which ReLU gates are open) and the
-feature activations. `decode` maps feature activations to the MLP's output space. `transcoder_forward` chains them and
-returns a `TranscoderOutput`. Weights are stored as in the equations above: `encoder_weight` is `(features, d_in)`
-and `decoder_weight` is `(features, d_out)`.
+Do the same for neurons, with one difference. A feature that has nothing to say is off. A neuron never is: it always writes something, and later layers count on that. So a neuron that we don't keep writes what it writes **on average**.
+
+* `acts` are the activations of all neurons, with shape `(..., 3072)`. There can be any number of leading axes.
+* `mean_acts` are their averages over ordinary text, and `mean_out` is the average output of the whole MLP, bias included.
+* What a neuron has to say about this word is how far it is from its average, in either direction. Its loudness is the length of the vector that this difference writes.
+
+Return the MLP's output when the `n` loudest neurons do what they really do and all others stay at their average. With `n=3072` this is exactly the real output.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def encode(
-    inputs: t.Tensor,
-    encoder_weight: t.Tensor,
-    encoder_bias: t.Tensor,
-) -> tuple[t.Tensor, t.Tensor]:
-    """Map MLP inputs to pre-activations and sparse ReLU feature activations."""
+def keep_neurons(acts, mean_acts, W_out, mean_out, n):
+    """The MLP's output when only its `n` loudest neurons differ from their average. Shape (..., 768)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    if inputs.shape[-1] != encoder_weight.shape[-1]:
-        raise ValueError("inputs last dimension must match encoder input dimension.")
-    if encoder_weight.shape[0] != encoder_bias.shape[0]:
-        raise ValueError("encoder feature dimension must match encoder_bias.")
-    pre_acts = inputs.float() @ encoder_weight.float().T + encoder_bias.float()
-    return pre_acts, F.relu(pre_acts)
-    # END SOLUTION
-
-
-def decode(
-    feature_acts: t.Tensor,
-    decoder_weight: t.Tensor,
-    decoder_bias: t.Tensor,
-) -> t.Tensor:
-    """Map sparse feature activations into the replaced MLP's output space."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if feature_acts.shape[-1] != decoder_weight.shape[0]:
-        raise ValueError("feature dimension must match decoder rows.")
-    if decoder_weight.shape[1] != decoder_bias.shape[0]:
-        raise ValueError("decoder output dimension must match decoder_bias.")
-    return feature_acts.float() @ decoder_weight.float() + decoder_bias.float()
-    # END SOLUTION
-
-
-def transcoder_forward(
-    inputs: t.Tensor,
-    encoder_weight: t.Tensor,
-    decoder_weight: t.Tensor,
-    *,
-    encoder_bias: t.Tensor | None = None,
-    decoder_bias: t.Tensor | None = None,
-) -> TranscoderOutput:
-    """Run the encoder and decoder that replace one MLP computation."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    encoder_bias = (
-        t.zeros(encoder_weight.shape[0], device=inputs.device)
-        if encoder_bias is None
-        else encoder_bias.to(inputs.device)
-    )
-    decoder_bias = (
-        t.zeros(decoder_weight.shape[1], device=inputs.device)
-        if decoder_bias is None
-        else decoder_bias.to(inputs.device)
-    )
-    pre_acts, feature_acts = encode(inputs, encoder_weight, encoder_bias)
-    reconstructed = decode(feature_acts, decoder_weight, decoder_bias)
-    return TranscoderOutput(pre_acts, feature_acts, reconstructed)
+    difference = acts - mean_acts
+    loudness = difference.abs() * W_out.norm(dim=-1)
+    keep = loudness.topk(n, dim=-1).indices
+    kept = t.zeros_like(difference).scatter(-1, keep, difference.gather(-1, keep))
+    return mean_out + kept @ W_out
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_encoder_decoder_and_forward_recover_exact_mlp(encode, decode, transcoder_forward)
+    tests.test_keep_neurons(keep_neurons)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -487,88 +361,182 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Hint</summary>
 
-`inputs @ encoder_weight.T` gives one number per feature. The decoder's rows already are one vector per feature, so
-`feature_acts @ decoder_weight` needs no transpose. The pre-activations are returned before the ReLU.
+`mean_out` already contains what every neuron writes on average. What do you have to add for a neuron that you keep?
+
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** for a red square, how many of the six features are nonzero, and which? Which feature is
-the only one that needs *both* the red and the square input?
+**Make a prediction first:** you'll keep the 1, 2, 4, ... 512 loudest neurons at this word and read off the probability of " under". The one feature reached 71%. At which number do the neurons first get there?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    output = transcoder_forward(
-        inputs,
-        organism.encoder_weight,
-        organism.decoder_weight,
-        encoder_bias=organism.encoder_bias,
-        decoder_bias=organism.decoder_bias,
-    )
-    print("pre-activations :", output.pre_acts.tolist())
-    print("feature acts    :", output.feature_acts.tolist())
-    print("reconstruction  :", [round(v, 2) for v in output.reconstructed_activations.tolist()])
-    print("score           :", round(float(output.reconstructed_activations @ organism.readout), 2))
+COUNTS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
+
+
+def neuron_ladder(tokens, word):
+    """Probability of `word` when only the n loudest neurons are kept, for n in COUNTS."""
+    x, y = mlp_at(model, tokens)
+    acts = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh")
+    kept = [keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n) for n in COUNTS]
+    rows = t.stack([y, mean_out, keep_features(x, transcoder, 1), *kept])
+    column = next_word_probs(model, tokens, rows)[:, tokenizer.encode(word)[0]].tolist()
+    names = ["the real MLP", "its average", "one feature"] + [f"{n} neuron{'s' * (n > 1)}" for n in COUNTS]
+    print(f"Probability of {word!r}")
+    for name, p in zip(names, column):
+        print(f"  {name:<14}{p:5.2f}  " + "#" * round(40 * p))
+
+
+neuron_ladder(licence_tokens, " under")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+<details><summary>Expected output</summary>
 
-Three features fire: `red`, `square` and `red_square`, each at 0.5. `red_square` needs both inputs: its pre-activation
-is
-1 + 1 - 1.5 = 0.5 (the encoder bias is -1.5), whereas a red circle would give 1 + 0 - 1.5 < 0 and the ReLU would close.
-The reconstruction `[1.35, -0.25, 0.10]` is exactly what the MLP outputs, so the score is 1.35 + 0.25 = 1.60.
+<pre style="white-space: pre-wrap">Probability of ' under'
+  the real MLP   0.78  ###############################
+  its average    0.31  ############
+  one feature    0.71  ############################
+  1 neuron       0.82  #################################
+  2 neurons      0.84  ##################################
+  4 neurons      0.82  #################################
+  8 neurons      0.75  ##############################
+  16 neurons     0.60  ########################
+  32 neurons     0.56  #######################
+  64 neurons     0.77  ###############################
+  128 neurons    0.71  ############################
+  256 neurons    0.83  #################################
+  512 neurons    0.82  #################################</pre>
+
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+How many neurons did it take?
 
-r'''
-Next, a helper rather than an exercise: it keeps one output vector per feature, so we can see each feature's share of
-the reconstruction. The vectors plus the decoder bias add up to the reconstruction exactly.
+<details><summary>Answer</summary>
+
+One. The loudest neuron on its own does at least as much as the feature. It's neuron 594 of 3,072.
+
+</details>
+
+Maybe that was luck at one word. The feature has a number too, 13651. In 400 passages of ordinary text we looked for the places where GPT-2's prediction moves most when this MLP says only its average, for better or worse. At 20 of them, feature 13651 was the loudest feature. The next cell shows all 20, good and bad. (The line
+you know is one of them.) It keeps *only* feature 13651, then *only* neuron 594, and
+prints the probability of the word that GPT-2 itself likes best there.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: [main]
+
+def only_neuron(x, i):
+    """The MLP's output when neuron `i` does what it really does and all others stay at their average."""
+    act = F.gelu(x @ mlp.W_in[:, i] + mlp.b_in[i], approximate="tanh")
+    return mean_out + (act - mean_acts[i]) * mlp.W_out[i]
+
+
+def only_feature(x, j):
+    return transcoder.b_dec + F.relu(x @ transcoder.W_enc[:, j] + transcoder.b_enc[j]) * transcoder.W_dec[j]
+
+
+rows = []
+for tokens in utils.licence_places(tokenizer):
+    tokens = tokens.to(device)
+    x, y = mlp_at(model, tokens)
+    probs = next_word_probs(model, tokens, t.stack([y, mean_out, only_feature(x, 13651), only_neuron(x, 594)]))
+    best = int(probs[0].argmax())
+    rows.append((tokens, best, probs[:, best].tolist()))
+utils.print_places(tokenizer, rows)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
-def reconstruction_decomposition(
-    feature_acts: t.Tensor,
-    decoder_weight: t.Tensor,
-    decoder_bias: t.Tensor,
-) -> ReconstructionDecomposition:
-    """Decompose a reconstruction into one vector per feature plus decoder bias."""
+r'''
+<details><summary>Expected output</summary>
 
-    if feature_acts.shape[-1] != decoder_weight.shape[0]:
-        raise ValueError("feature dimension must match decoder rows.")
-    feature_components = feature_acts.float().unsqueeze(-1) * decoder_weight.float()
-    reconstructed = feature_components.sum(dim=-2) + decoder_bias.float()
-    return ReconstructionDecomposition(feature_components, decoder_bias.float(), reconstructed)
+<pre style="white-space: pre-wrap">text up to here                             best next word    real  average  feature  neuron
+file was produced from images generously    ' provided'       0.44     0.59     0.53    0.53
+ developers // Distributed under the MIT    ' license'        0.36     0.83     0.87    0.86
+* This source code is licensed under the    ' Apache'         0.52     0.19     0.20    0.18
+is source code is licensed under the MIT    ' License'        0.48     0.16     0.16    0.14
+ *  * This source file is subject to the    ' terms'          0.44     0.15     0.23    0.25
+ Public License version 3 (GPLv3)  * For    ' more'           0.20     0.10     0.07    0.05
+pl-3.0.txt  * files that are distributed    ' with'           0.88     0.22     0.28    0.28
+at are distributed with this source code    ' under'          0.43     0.06     0.21    0.22
+Dimov // //  Distributed under the Boost    ' Software'       0.94     0.37     0.58    0.63
+//  Distributed under the Boost Software    ' License'        0.98     0.45     0.31    0.25
+ution and use in source and binary forms    ','               1.00     0.01     0.01    0.02
+ms, with or without  * modification, are    ' permitted'      1.00     0.42     0.74    0.71
+* but WITHOUT ANY WARRANTY; without even    ' the'            1.00     0.07     0.08    0.09
+ts of the University of Michigan // This    ' program'        0.45     0.36     0.34    0.37
+ of Michigan // This file is part of the    ' Reg'            0.08     0.27     0.18    0.18
+part of the HOOMD-blue project, released    ' under'          0.78     0.31     0.71    0.82
+19 The MediaPipe Authors. // // Licensed    ' under'          0.96     0.64     0.80    0.81
+le is part of GCC.  GCC is free software    ';'               0.52     0.10     0.17    0.24
+ in the hope that it will be useful, but    ' WITHOUT'        0.97     0.28     0.52    0.50
+e Notes: This ebook is licensed for your    ' personal'       0.48     0.10     0.12    0.11</pre>
 
+</details>
 
-if MAIN:
-    decomposition = reconstruction_decomposition(output.feature_acts, organism.decoder_weight, organism.decoder_bias)
-    for name, vector in zip(organism.feature_names, decomposition.feature_components):
-        if vector.abs().sum() > 0:
-            print(f"{name:11s} writes {[round(v, 3) for v in vector.tolist()]}")
-    print("sum + bias =", [round(v, 3) for v in decomposition.reconstructed_activations.tolist()])
+Compare the last two columns. What do you see?
+
+<details><summary>Answer</summary>
+
+They rise and fall together. On every line the two end within 0.11 of each other, whether they bring the word back (" under"), hardly move it (" Apache") or make it worse (" License" after "Boost Software"). At about half of the places neither of them brings much back. One part is only one part.
+
+</details>
+
+So is a feature just a neuron? Try a second one before you decide. Here the loudest feature is number 11011.
+
+**Make a prediction first:** again one neuron?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+extent_tokens = utils.extent_line(tokenizer).to(device)
+print("..." + tokenizer.decode(extent_tokens[-20:].tolist()))
+neuron_ladder(extent_tokens, " to")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">... colorectal cancer (PCCRC) in Veterans; 2) determine whether and the extent
+Probability of ' to'
+  the real MLP   0.68  ###########################
+  its average    0.18  #######
+  one feature    0.50  ####################
+  1 neuron       0.18  #######
+  2 neurons      0.39  ################
+  4 neurons      0.46  ##################
+  8 neurons      0.40  ################
+  16 neurons     0.38  ###############
+  32 neurons     0.66  ###########################
+  64 neurons     0.60  ########################
+  128 neurons    0.73  #############################
+  256 neurons    0.65  ##########################
+  512 neurons    0.67  ###########################</pre>
+
+</details>
+
+What does the loudest neuron do here, and what do the next few do?
+
+<details><summary>Answer</summary>
+
+On its own, the loudest neuron does nothing: 0.18, the same as the average MLP. Two bring 0.39 and four 0.46, close to the 0.50 of the feature. It takes 32 to pass it. The curve isn't smooth. With 8 or 16 neurons it goes down again, because some loud neurons push the other way.
+
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -577,10 +545,11 @@ if MAIN:
 r'''
 ## Summary of 1️⃣
 
-- A transcoder is an encoder, a ReLU and a decoder. It reads the MLP's input and is trained to write the MLP's output.
-- In the toy, it replaces the MLP exactly: three features fire for a red square, and their decoder vectors add up to
-  `[1.35, -0.25, 0.10]`.
-- Because the replacement is exact here, any disagreement later is a bug in our code, not a limit of the method.
+* Neurons and transcoder features are both a reading vector, a switch and a writing vector.
+* The licence feature 13651 and neuron 594 bring back about the same, at 20 places out of 20 that we didn't pick by hand.
+* For the "extent" feature 11011 the loudest neuron does nothing. It takes several.
+
+Two features, two answers. Which of them is the usual case?
 '''
 
 # ! CELL TYPE: markdown
@@ -588,7 +557,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 2️⃣ Recover signed paths
+# 2️⃣ Every feature, every neuron
 '''
 
 # ! CELL TYPE: markdown
@@ -596,13 +565,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## Why a graph is exact here
+You could repeat the last part for all features, but there's a faster way. If a feature does the job of one neuron, it should **read** the same direction and **write** the same direction. Both are in the weights, so no text is needed.
 
-For one fixed input, every ReLU gate is either open (the feature fires) or closed. With the gates fixed, the model is
-a sum of straight lines, so the effect on the score of every path from an input to a feature to the score can be
-written down exactly. **The trap:** the encoder bias is a source too. For `red_square` it contributes -3.75, which
-cancels most of the two +2.50 input paths. Drop it and the graph claims the feature matters four times more than it
-does.
+To compare two directions we use the cosine: 1 means the same direction, 0 means nothing in common. Two random directions with 768 numbers have a cosine close to 0.
+
+For every feature we look for the neuron that fits best. A neuron that reads the same but writes something else doesn't fit, and neither does the reverse. So a pair is only as good as the **smaller** of its two cosines.
 '''
 
 # ! CELL TYPE: markdown
@@ -610,198 +577,48 @@ does.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `feature_edge_attributions`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Compute each source's signed contribution to the score through each feature. A source is one of the four inputs, or the
-encoder bias as a fifth row. The effect of a feature on the score is `decoder_weight @ readout`, and a closed gate
-contributes nothing.
-
-For source $s$ and feature $j$, with gate $g_j = [z_j > 0]$ and downstream effect $d_j$ (row $j$ of `decoder_weight @
-readout`):
-
-$$A_{sj} = x_s \, W_{enc}[j, s] \, g_j \, d_j, \qquad A_{\text{bias},j} = b_{enc,j} \, g_j \, d_j.$$
-
-Return the `(5, 6)` matrix `input_to_feature`, the per-feature `feature_to_score = feature_acts * d`, and `d`.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def feature_edge_attributions(
-    inputs: t.Tensor,
-    pre_acts: t.Tensor,
-    feature_acts: t.Tensor,
-    encoder_weight: t.Tensor,
-    encoder_bias: t.Tensor,
-    decoder_weight: t.Tensor,
-    readout: t.Tensor,
-) -> EdgeAttributions:
-    """Compute exact signed path attributions in the locally linear ReLU model."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if inputs.ndim != 1 or pre_acts.ndim != 1 or feature_acts.ndim != 1:
-        raise ValueError("This local graph exercise expects one unbatched example.")
-    if inputs.shape[0] != encoder_weight.shape[1]:
-        raise ValueError("input dimension must match encoder columns.")
-    if pre_acts.shape != feature_acts.shape or pre_acts.shape[0] != encoder_weight.shape[0]:
-        raise ValueError("pre_acts and feature_acts must match the encoder feature dimension.")
-    downstream_effects = decoder_weight.float() @ readout.float()
-    gates = pre_acts.gt(0).float()
-    input_terms = inputs.float().unsqueeze(-1) * encoder_weight.float().T
-    bias_terms = encoder_bias.float().unsqueeze(0)
-    local_terms = t.cat([input_terms, bias_terms], dim=0)
-    input_to_feature = local_terms * gates.unsqueeze(0) * downstream_effects.unsqueeze(0)
-    feature_to_score = feature_acts.float() * downstream_effects
-    return EdgeAttributions(input_to_feature, feature_to_score, downstream_effects)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_feature_edge_attributions_are_exact_and_conserved(transcoder_forward, feature_edge_attributions)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Compute `downstream_effects = decoder_weight @ readout` first. Stack `inputs[:, None] * encoder_weight.T` on top of
-`encoder_bias[None, :]` to get the five sources, then multiply by the gates (`pre_acts > 0`) and by the downstream
-effects. Forgetting the bias row breaks the check that the incoming paths of each feature add up to its
-feature-to-score value.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** `red_square` has two input paths of +2.50 each. Is its net contribution to the score
-bigger than 5, equal to 5, or smaller?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    attributions = feature_edge_attributions(
-        inputs,
-        output.pre_acts,
-        output.feature_acts,
-        organism.encoder_weight,
-        organism.encoder_bias,
-        organism.decoder_weight,
-        organism.readout,
-    )
-    for j, name in enumerate(organism.feature_names):
-        column = attributions.input_to_feature[:, j]
-        if column.abs().sum() > 0:
-            paths = ", ".join(f"{s}:{v:+.2f}" for s, v in zip((*organism.input_names, "bias"), column.tolist()) if v)
-            print(f"{name:11s} paths [{paths}] -> contributes {attributions.feature_to_score[j]:+.2f} to the score")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-Smaller: `red_square` contributes +1.25, not 5. Its two input paths add +5.00 and its bias path subtracts 3.75. If you
-had looked only at the size of the edges, you'd have thought it was the biggest by a factor of four; with signs it is
-still the biggest feature, but its inhibitory edge is the reason the number is 1.25. The three contributions
-(0.20 + 0.15 + 1.25) add up to the score, 1.60.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `extract_attribution_graph`
+### Exercise - implement `closest_match`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Rank the features by the size of their feature-to-score contribution, keep the top `top_k_features`, and keep every
-nonzero incoming edge of the kept features, with its sign. Each kept feature also gets a `feature -> score` edge. The
-bias is the last row of `input_to_feature`, and its edges are tagged `source_type="bias"`.
+You get two groups of parts, for example features and neurons. Each part is one row of its group's `read` matrix and the same row of its `write` matrix, with 768 numbers each.
+
+For every row of group A, find the row of group B whose smaller cosine (reading or writing) is largest. Return three tensors with one entry per row of A: the index of the partner, the cosine of the reading vectors and the cosine of the writing vectors.
+
+Go through group A in pieces of `chunk` rows. All pairs at once would be 75 million cosines, twice.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def extract_attribution_graph(
-    input_to_feature: t.Tensor,
-    feature_to_score: t.Tensor,
-    *,
-    top_k_features: int,
-    min_abs_edge: float = 1e-8,
-) -> AttributionGraph:
-    """Keep the strongest feature nodes and every nonzero incoming signed edge."""
+def closest_match(read_a, write_a, read_b, write_b, chunk=2048):
+    """For each row of A its best partner in B, with the cosines of the reading and of the writing vectors."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    if input_to_feature.ndim != 2:
-        raise ValueError("input_to_feature must have shape (sources, features).")
-    if input_to_feature.shape[1] != feature_to_score.shape[0]:
-        raise ValueError("feature dimensions must match.")
-    if top_k_features <= 0:
-        raise ValueError("top_k_features must be positive.")
-    ranked = sorted(
-        range(feature_to_score.numel()),
-        key=lambda feature_id: (-abs(float(feature_to_score[feature_id].item())), feature_id),
-    )
-    selected = tuple(
-        feature_id for feature_id in ranked if abs(float(feature_to_score[feature_id].item())) > min_abs_edge
-    )[:top_k_features]
-    edges: list[AttributionEdge] = []
-    bias_source = input_to_feature.shape[0] - 1
-    for feature_id in selected:
-        for source_id in range(input_to_feature.shape[0]):
-            weight = float(input_to_feature[source_id, feature_id].item())
-            if abs(weight) <= min_abs_edge:
-                continue
-            edges.append(
-                AttributionEdge(
-                    source_type="bias" if source_id == bias_source else "input",
-                    source_id=0 if source_id == bias_source else source_id,
-                    target_type="feature",
-                    target_id=feature_id,
-                    weight=weight,
-                )
-            )
-        edges.append(AttributionEdge("feature", feature_id, "score", 0, float(feature_to_score[feature_id].item())))
-    return AttributionGraph(feature_ids=selected, edges=tuple(edges))
+    read_a, write_a, read_b, write_b = (F.normalize(v, dim=-1) for v in (read_a, write_a, read_b, write_b))
+    partners, reading, writing = [], [], []
+    for start in range(0, len(read_a), chunk):
+        read_cos = read_a[start : start + chunk] @ read_b.T
+        write_cos = write_a[start : start + chunk] @ write_b.T
+        partner = t.minimum(read_cos, write_cos).argmax(dim=1, keepdim=True)
+        partners.append(partner[:, 0])
+        reading.append(read_cos.gather(1, partner)[:, 0])
+        writing.append(write_cos.gather(1, partner)[:, 0])
+    return t.cat(partners), t.cat(reading), t.cat(writing)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_graph_extraction_recovers_known_ground_truth(extract_attribution_graph)
+    tests.test_closest_match(closest_match)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -809,119 +626,42 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Hint</summary>
 
-Sort feature ids by `-abs(feature_to_score[i])` and take the first `top_k_features` with a nonzero contribution. Then
-loop over the sources and keep an edge when `abs(weight)` is above the threshold, *including* negative weights. Taking
-the
-top edges globally would leave a feature without its cancelling bias edge.
+After normalising, one matrix product gives all cosines between two groups. How do you combine the two matrices *before* you choose the partner?
+
 </details>
+
+Many features almost never fire, and a few fire nearly all the time. We only look at those that fire on 0.01% to 10% of the words in 100 passages.
+
+Is a cosine of 0.3 a lot? For that we need neurons that can't have anything to do with the features. We make some up: in each of the 768 dimensions we shuffle the numbers among the neurons, the same way for reading and writing. The made-up neurons use the same numbers, but no real neuron is left.
+
+**Make a prediction first:** every feature becomes a dot, with the cosine of the reading vectors on the x-axis and of the writing vectors on the y-axis. Your licence feature will be in the top right corner. Where are the other 18,551: around it, near zero, or spread out in between? Sketch it.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def plot_attribution_graph(
-    organism: ToyOrganism,
-    edge_attributions: EdgeAttributions,
-    graph: AttributionGraph,
-    *,
-    save_path: Path | None = None,
-):
-    """Plot the exact signed edge heatmap and extracted graph."""
+fires = utils.firing_rate(model, LAYER, transcoder, utils.load_text(tokenizer, 100, skip=7600).to(device))
+live = ((fires > 1e-4) & (fires < 0.1)).nonzero()[:, 0]
+features = transcoder.W_enc.T[live], transcoder.W_dec[live]
+neurons = mlp.W_in.T, mlp.W_out
+made_up = utils.make_up_neurons(*neurons)
 
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import FancyArrowPatch
-
-    matrix = edge_attributions.input_to_feature.detach().cpu()
-    source_names = (*organism.input_names, "encoder bias")
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5.4), gridspec_kw={"width_ratios": [1.15, 1.0]})
-    limit = float(matrix.abs().max().item())
-    image = axes[0].imshow(matrix, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
-    axes[0].set_xticks(range(len(organism.feature_names)), organism.feature_names, rotation=35, ha="right")
-    axes[0].set_yticks(range(len(source_names)), source_names)
-    axes[0].set_title("Exact signed path attribution")
-    axes[0].set_xlabel("target feature")
-    axes[0].set_ylabel("source")
-    for row in range(matrix.shape[0]):
-        for col in range(matrix.shape[1]):
-            value = float(matrix[row, col].item())
-            if abs(value) > 1e-8:
-                axes[0].text(col, row, f"{value:.2f}", ha="center", va="center", fontsize=9)
-    fig.colorbar(image, ax=axes[0], shrink=0.78, label="contribution to score")
-
-    ax = axes[1]
-    ax.set_title("Recovered graph for red square")
-    ax.set_xlim(-0.15, 2.2)
-    ax.set_ylim(-0.7, 4.7)
-    ax.axis("off")
-    source_pos = {i: (0.0, 4.0 - i) for i in range(len(organism.input_names))}
-    bias_pos = (0.0, -0.25)
-    feature_pos = {feature_id: (1.05, 3.4 - rank * 1.4) for rank, feature_id in enumerate(graph.feature_ids)}
-    target_pos = (2.05, 2.0)
-    for source_id, position in source_pos.items():
-        ax.scatter(*position, s=850, color="#d7e8f5", edgecolor="#234", zorder=3)
-        ax.text(*position, organism.input_names[source_id], ha="center", va="center", fontsize=9, zorder=4)
-    ax.scatter(*bias_pos, s=850, color="#ece7df", edgecolor="#543", zorder=3)
-    ax.text(*bias_pos, "bias", ha="center", va="center", fontsize=9, zorder=4)
-    for feature_id, position in feature_pos.items():
-        ax.scatter(*position, s=1100, color="#f2d6a2", edgecolor="#543", zorder=3)
-        ax.text(*position, organism.feature_names[feature_id], ha="center", va="center", fontsize=9, zorder=4)
-    ax.scatter(*target_pos, s=1200, color="#d8ead2", edgecolor="#243", zorder=3)
-    ax.text(*target_pos, "warm - cool", ha="center", va="center", fontsize=9, zorder=4)
-    max_weight = max(abs(edge.weight) for edge in graph.edges)
-    for edge in graph.edges:
-        if edge.target_type == "feature":
-            start = bias_pos if edge.source_type == "bias" else source_pos[edge.source_id]
-            end = feature_pos[edge.target_id]
-        else:
-            start = feature_pos[edge.source_id]
-            end = target_pos
-        color = "#0b6e4f" if edge.weight > 0 else "#b42318"
-        ax.add_patch(
-            FancyArrowPatch(
-                start,
-                end,
-                arrowstyle="-|>",
-                mutation_scale=11,
-                linewidth=0.8 + 3.0 * abs(edge.weight) / max_weight,
-                color=color,
-                alpha=0.85,
-                shrinkA=22,
-                shrinkB=25,
-                connectionstyle="arc3,rad=0.04",
-                zorder=2,
-            )
-        )
-        if edge.target_type == "score":
-            midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-            ax.text(*midpoint, f"{edge.weight:+.2f}", fontsize=7, color=color, ha="center", va="center")
-    ax.text(0.0, 4.55, "inputs", ha="center", weight="bold")
-    ax.text(1.05, 4.55, "active features", ha="center", weight="bold")
-    ax.text(2.05, 4.55, "target", ha="center", weight="bold")
-    ax.text(1.05, -0.55, "green: positive    red: inhibitory", ha="center", fontsize=8)
-    fig.suptitle("Toy ground truth: every displayed edge is analytically exact", fontsize=14, weight="bold")
-    fig.tight_layout()
-    if save_path is not None:
-        fig.savefig(save_path, dpi=180, bbox_inches="tight")
-    return fig
-
-
-if MAIN:
-    graph = extract_attribution_graph(attributions.input_to_feature, attributions.feature_to_score, top_k_features=3)
-    print("recovered features:", [organism.feature_names[i] for i in graph.feature_ids])
-    print("recovered edges   :", len(graph.edges))
-    fig = plot_attribution_graph(organism, attributions, graph)
-    plt.show()
+feature_match = closest_match(*features, *neurons)
+utils.plot_knots(
+    [("features, each next to its closest neuron", feature_match, closest_match(*features, *made_up))],
+    marks=[{"your licence feature": live.tolist().index(13651), "your 'extent' feature": live.tolist().index(11011)}],
+)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/transcoder_attribution_toy_ground_truth.png" width="1000">
+<img src="media/transcoder_features_next_to_neurons.png" width="620">
 '''
 
 # ! CELL TYPE: markdown
@@ -929,12 +669,122 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+What are the two groups?
 
-Left: the exact signed contribution of each source to each feature. Exactly seven cells are nonzero. Right: the same
-paths as a graph, with green for positive and red for inhibitory edges. The red bias arrow into `red_square` is the
--3.75. The graph has three feature nodes and ten edges (seven into features, three into the score), as it should.
+<details><summary>Answer</summary>
+
+There's a big cloud around 0.25 and a tight knot in the corner. Hardly anything lies in between: only 4% of the features have a smaller cosine between 0.4 and 0.7. So it doesn't matter much where we draw the line.
+
+13% of these features lie above it. (That's 13% of the 18,552 that fire often enough, not of all 24,576.) They read and write like one single neuron. The other 87% are like no neuron, although most of them are still closer to a real neuron than to a made-up one.
+
+</details>
+
+From now on we say that a feature has a **twin** if there's a neuron with both cosines above 0.7, and we call that neuron its twin as well. (That's our word, not a term from the literature.)
+
+Now turn the question round. Take each *neuron* and look for the feature that fits it best.
+
+**Make a prediction first:** for what share of the 3,072 neurons is there a feature that reads and writes like it? Below 13%, about 13%, or far above?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+neuron_match = closest_match(*neurons, *features)
+made_up_match = closest_match(*made_up, *features)
+utils.plot_knots(
+    [
+        ("features, each next to its closest neuron", feature_match, closest_match(*features, *made_up)),
+        ("neurons, each next to its closest feature", neuron_match, made_up_match),
+    ],
+    marks=[
+        {"your licence feature": live.tolist().index(13651), "your 'extent' feature": live.tolist().index(11011)},
+        {"neuron 594": 594},
+    ],
+)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/transcoder_two_knots.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+How can both be true, 13% and 69%?
+
+<details><summary>Answer</summary>
+
+There are six times as many of these features as neurons. 2,414 features have a twin, and between them they cover 2,128 of the 3,072 neurons. The transcoder has found most neurons again. The other 16,138 of its features are something else.
+
+Nobody told it to look for neurons. It only saw the MLP's inputs and outputs.
+
+</details>
+
+We are not the first to see this. Shabalin and Piotrowski found the same in transcoders for Gemma, Qwen and Llama models, and called such features [neurons in disguise](https://arxiv.org/abs/2610.24521) (October 2026). You've just rebuilt their main finding on GPT-2. The rest of this lesson asks how far it goes.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - why these neurons?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+No code here. 944 neurons have no twin. What makes the transcoder copy one neuron and not another?
+
+Put yourself in its place during training. It wants to rebuild the MLP's output, but it pays for every feature it switches on. A copy of a neuron is on whenever that neuron has something to say.
+
+**Make a prediction first:** we sort the neurons by two properties, how **often** they're on (activation above 0) and how **strong** they are when they're on (length of what they write). Which of the four corners will have the most twins, and which the fewest?
+
+<details><summary>Hint</summary>
+
+What does the copy of a neuron cost that is on at every second word? What does it bring each time?
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+has_twin = t.minimum(neuron_match[1], neuron_match[2]) > 0.7
+how_often, how_strong = utils.neuron_habits(model, LAYER, ordinary_text)
+utils.print_habits(how_often, how_strong, has_twin)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">neurons with a twin               weak          medium          strong
+rarely on                    85% of 71      93% of 271      99% of 682
+sometimes on                58% of 385      79% of 408      93% of 231
+often on                    32% of 568      39% of 345      57% of 111</pre>
+
+</details>
+
+<details><summary>Answer</summary>
+
+The rare and strong neurons are copied almost without exception. Such a neuron is a bargain: the copy is seldom on, and when it is, it explains a lot. If a neuron whispers at every second word, its copy has to be switched on each time and brings little.
+
+This fits, but it doesn't prove that rarity and strength are the *reason*. For that you'd have to change a neuron's habits and train a new transcoder. Your licence neuron 594 is one of the rare and strong ones: it's on at 4% of the words, and only 27 of the 3,072 neurons are stronger.
+
 </details>
 '''
 
@@ -945,9 +795,12 @@ paths as a graph, with green for positive and red for inhibitory edges. The red 
 r'''
 ## Summary of 2️⃣
 
-- With the ReLU gates fixed, each path from a source through a feature to the score has an exact signed contribution.
-- The encoder bias is a source, and its negative edge is what makes `red_square` contribute 1.25 rather than 5.
-- A sparse graph keeps the strongest features and *all* their signed incoming edges.
+* A match needs the same reading *and* the same writing, so a pair is as good as its smaller cosine.
+* 13% of the features read and write like one neuron. Seen from the other side, 69% of the neurons have such a feature.
+* Made-up neurons with the same numbers never match.
+* Neurons that are rarely on and strong when they are get copied most.
+
+All of this is about *directions*. Whether a twin also does the work of its neuron is another question, and the next part tests it.
 '''
 
 # ! CELL TYPE: markdown
@@ -955,7 +808,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 3️⃣ Challenge the graph
+# 3️⃣ A fair race
 '''
 
 # ! CELL TYPE: markdown
@@ -963,13 +816,48 @@ r'''
 # ! TAGS: []
 
 r'''
-## Two ways to check a graph
+One feature at one word is an anecdote. Now we keep `n` parts at **every** word of 64 passages and ask how much of GPT-2's prediction survives.
 
-A graph is a claim: "these features and edges explain this decision". We check it two ways. **Conservation** is
-bookkeeping: at every feature, the edges coming in must add up to the edge going out to the score. **Interventions** are
-the real test: keep only the graph's features, rerun the decoder, and see whether the score survives, then remove them
-and
-see whether it collapses. For both we use controls that *should* fail, so that a pass means something.
+We need a ruler. At every word GPT-2 predicts a distribution over the next word. If we change the MLP, the prediction moves, and the **KL divergence** says how far it moved, in nats. It's 0 if nothing changed. We use it as a share:
+
+$$\text{share kept} = 1 - \frac{\text{mean KL with the changed MLP}}{\text{mean KL with the MLP at its average}}$$
+
+So 1 is the real MLP, and 0 is an MLP that says the same at every word. `text.kl_share(outputs)` computes it. `outputs` has one row for every word in `text.x`. The first token of each passage isn't among them, because the transcoder wasn't trained on it. It always keeps its real output.
+
+<details><summary>Why do we divide two means, and not take the mean of the ratios?</summary>
+
+At many words the MLP hardly matters, and the KL in the denominator is almost 0. A ratio there can be anything, and a few such words would decide the mean.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+text = utils.Replay(model, LAYER, utils.load_text(tokenizer, 64, skip=6400).to(device), mean_out)
+print(f"{len(text.x):,} words")
+print(f"the real MLP: {text.kl_share(text.y):.2f}")
+print(f"its average:  {text.kl_share(mean_out.expand_as(text.y)):.2f}")
+print(f"all features: {text.kl_share(keep_features(text.x, transcoder)):.2f}")
+print(f"no feature:   {text.kl_share(transcoder.b_dec.expand_as(text.y)):.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">8,128 words
+the real MLP: 1.00
+its average:  0.00
+all features: 0.69
+no feature:   -0.05</pre>
+
+</details>
+
+The transcoder isn't perfect. Even with all its features on, some of the prediction gets lost. With none of them, only its bias is left, and that's worth about as little as the average MLP. So features and neurons start from nearly the same point.
 '''
 
 # ! CELL TYPE: markdown
@@ -977,47 +865,50 @@ see whether it collapses. For both we use controls that *should* fail, so that a
 # ! TAGS: []
 
 r'''
-### Exercise - implement `edge_conservation_score`
+### Exercise - implement `race`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10-15 minutes on this exercise.
 > ```
 
-For each feature, add up its incoming edge weights and compare with its `feature -> score` weight. Return
-`1 - sum(|incoming - outgoing|) / sum(|outgoing|)`, floored at 0. An exact graph scores 1.
+Write the whole comparison. For every `n` in `counts`, compute the share kept by
+
+* `"loudest features"`: the `n` loudest features at each word,
+* `"loudest neurons"`: the `n` loudest neurons at each word,
+* `"random neurons"`: `n` neurons drawn at random, new ones for each word. This is the control: does it matter at all which neurons we keep?
+
+Return a dictionary with these three names. Each value is a list with one share for each entry of `counts`. Use `keep_features`, `keep_neurons` and `text.kl_share`. The random neurons get the same treatment as the loudest ones: they do what they really do, and the others stay at their average. Draw them with PyTorch's own
+random numbers (`t.rand`, `t.rand_like`), so that `t.manual_seed` decides the result.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def edge_conservation_score(edges: tuple[AttributionEdge, ...] | list[AttributionEdge], n_features: int) -> float:
-    """Measure whether incoming signed paths agree with each feature-to-score edge."""
+def race(text, counts, transcoder, mlp, mean_acts, mean_out):
+    """Share of GPT-2's prediction kept by n loud features, n loud neurons and n random neurons."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    incoming = t.zeros(n_features)
-    outgoing = t.zeros(n_features)
-    for edge in edges:
-        if edge.target_type == "feature":
-            incoming[edge.target_id] += edge.weight
-        elif edge.source_type == "feature" and edge.target_type == "score":
-            outgoing[edge.source_id] += edge.weight
-    denominator = outgoing.abs().sum().item()
-    if denominator == 0:
-        return 1.0 if incoming.abs().sum().item() == 0 else 0.0
-    score = 1.0 - (incoming - outgoing).abs().sum().item() / denominator
-    return max(0.0, score)
+    acts = F.gelu(text.x @ mlp.W_in + mlp.b_in, approximate="tanh")
+    shares = {"loudest features": [], "loudest neurons": [], "random neurons": []}
+    for n in counts:
+        shares["loudest features"].append(text.kl_share(keep_features(text.x, transcoder, n)))
+        shares["loudest neurons"].append(text.kl_share(keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n)))
+        drawn = t.rand_like(acts).topk(n, dim=-1).indices
+        difference = t.zeros_like(acts).scatter(-1, drawn, (acts - mean_acts).gather(-1, drawn))
+        shares["random neurons"].append(text.kl_share(mean_out + difference @ mlp.W_out))
+    return shares
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_edge_conservation_score(edge_conservation_score)
+    tests.test_race(race)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1025,166 +916,106 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Hint</summary>
 
-Accumulate `incoming[target_id]` for edges whose `target_type` is `"feature"` and `outgoing[source_id]` for edges that
-go
-from a feature to the score, then compare the two vectors feature by feature. Comparing only the two totals would miss a
-misplaced edge.
+If every number in a row is random, what do the positions of the `n` largest ones give you?
+
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-The control for conservation is a graph with the same ten edges and the same weights, but with every incoming edge moved
-to the next feature. A helper builds it:
+**Make a prediction first:** how many of the loudest neurons do as much as the 32 loudest features?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def shuffle_input_edge_targets(
-    edges: tuple[AttributionEdge, ...] | list[AttributionEdge],
-    *,
-    n_features: int,
-    shift: int = 1,
-) -> tuple[AttributionEdge, ...]:
-    """Cyclically move incoming edges while leaving feature-to-score edges fixed."""
-
-    if n_features <= 1:
-        raise ValueError("n_features must be greater than one.")
-    shift %= n_features
-    return tuple(
-        AttributionEdge(
-            edge.source_type,
-            edge.source_id,
-            edge.target_type,
-            (edge.target_id + shift) % n_features if edge.target_type == "feature" else edge.target_id,
-            edge.weight,
-        )
-        for edge in edges
-    )
-
-
-if MAIN:
-    n_features = len(organism.feature_names)
-    shuffled_edges = shuffle_input_edge_targets(graph.edges, n_features=n_features)
-    print("exact graph conservation   :", round(edge_conservation_score(graph.edges, n_features), 5))
-    print("shuffled targets conservation:", round(edge_conservation_score(shuffled_edges, n_features), 5))
+t.manual_seed(0)
+shares = race(text, COUNTS, transcoder, mlp, mean_acts, mean_out)
+utils.print_shares(COUNTS, shares)
+level = shares["loudest features"][COUNTS.index(32)]
+print(f"\n32 features keep {level:.2f}. Read across, that's {utils.read_across(COUNTS, shares['loudest neurons'], level)} of the loudest neurons.")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `causal_validate_graph`
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">parts kept                1      2      4      8     16     32     64    128    256    512
+loudest features       0.19   0.29   0.40   0.50   0.58   0.65   0.69   0.69   0.69   0.69
+loudest neurons        0.01   0.10   0.19   0.28   0.36   0.46   0.55   0.64   0.72   0.81
+random neurons         0.00  -0.00   0.00   0.00   0.00   0.01   0.01   0.02   0.03   0.08
+
+32 features keep 0.65. Read across, that's 147 of the loudest neurons.</pre>
+
+</details>
+
+What headline does this table suggest? Would you publish it?
+
+<details><summary>Answer</summary>
+
+"32 features do the work of about 150 neurons." It would make a fine headline, but don't publish it yet. You compared the features with neurons that were picked by one simple rule. A better rule might need far fewer. Before you say that neurons are bad at something, give them the best chance you can.
+
+</details>
+
+Why could the loudest neurons be a poor choice? They all shout at once. If three of them write nearly the same vector, the second and third add little. If several push too far in one direction, it takes others to push back, and those may be quiet. A better rule looks at what is still **missing**.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `pick_best`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Two helpers are given: `intervene_features(feature_acts, ids, mode)` keeps (`"keep"`) or removes (`"ablate"`) the chosen
-features, and `faithfulness_curve` calls your function for the first 1, 2, 3 features of a ranking.
+Build the output up one neuron at a time, for all words in parallel.
 
-Your function reruns the *decoder* on four feature vectors and reads the score each time: the clean one, all zeros,
-only the graph's features kept, and the graph's features ablated. It returns
+* `target` is what we want to rebuild, with shape `(words, 768)`: the MLP's real output minus its average.
+* `amounts` has shape `(words, neurons)`: each neuron's activation minus its average. Neuron `i` can add `amounts[w, i] * W_out[i]` at word `w`, all of it or nothing.
 
-- `faithfulness = 1 - |clean - retained| / |clean - zero|` (1 when the kept features alone reproduce the score), and
-- `normalized_damage = |clean - ablated| / |clean - zero|` (1 when removing them wipes out the score).
+Don't store a vector for every neuron at every word. That's 768 numbers for each of `words × neurons`, and memory won't hold it. The formula below needs only one number for each.
+
+Do `n` times: for each word, find the neuron that makes the squared distance between the target and the sum so far shrink the most, and add it. Use every neuron at most once per word. If no neuron makes the distance smaller at some word, add nothing there. Return the sum, with shape `(words, 768)`.
+
+The shrinking has a closed form. With $m$ for what is still missing and $v$ for the vector a neuron would add:
+
+$$\|m\|^2 - \|m - v\|^2 = 2\, m \cdot v - \|v\|^2$$
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def intervene_features(feature_acts: t.Tensor, feature_ids: list[int] | tuple[int, ...], *, mode: str) -> t.Tensor:
-    """Keep or ablate chosen features before decoding."""
-
-    if feature_acts.ndim != 1:
-        raise ValueError("This intervention exercise expects one feature vector.")
-    ids = t.as_tensor(feature_ids, dtype=t.long, device=feature_acts.device)
-    if ids.numel() and (ids.min().item() < 0 or ids.max().item() >= feature_acts.numel()):
-        raise ValueError("feature id out of range.")
-    mask = t.zeros_like(feature_acts)
-    mask[ids] = 1.0
-    if mode == "keep":
-        return feature_acts * mask
-    if mode == "ablate":
-        return feature_acts * (1.0 - mask)
-    raise ValueError("mode must be 'keep' or 'ablate'.")
-
-
-def causal_validate_graph(
-    feature_acts: t.Tensor,
-    decoder_weight: t.Tensor,
-    decoder_bias: t.Tensor,
-    readout: t.Tensor,
-    feature_ids: list[int] | tuple[int, ...],
-) -> CausalValidation:
-    """Rerun the decoder after graph retention and ablation interventions."""
-
+def pick_best(target, amounts, W_out, n):
+    """Greedy: n times, add the neuron that brings the sum closest to the target. Returns the sum."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    def score(acts: t.Tensor) -> float:
-        return float((decode(acts, decoder_weight, decoder_bias) @ readout.float()).item())
-
-    clean_score = score(feature_acts)
-    zero_score = score(t.zeros_like(feature_acts))
-    retained_score = score(intervene_features(feature_acts, feature_ids, mode="keep"))
-    ablated_score = score(intervene_features(feature_acts, feature_ids, mode="ablate"))
-    scale = max(abs(clean_score - zero_score), 1e-12)
-    return CausalValidation(
-        clean_score,
-        zero_score,
-        retained_score,
-        ablated_score,
-        1.0 - abs(clean_score - retained_score) / scale,
-        abs(clean_score - ablated_score) / scale,
-    )
+    missing, left = target.clone(), amounts.clone()
+    squared_length = W_out.pow(2).sum(-1)
+    words = t.arange(len(target), device=target.device)
+    for _ in range(n):
+        gain = 2 * left * (missing @ W_out.T) - left.pow(2) * squared_length
+        best_gain, best = gain.max(dim=-1)
+        amount = left[words, best] * (best_gain > 0)
+        missing -= amount[:, None] * W_out[best]
+        left[words, best] = 0
+    return target - missing
     # END SOLUTION
-
-
-def faithfulness_curve(
-    feature_acts: t.Tensor,
-    decoder_weight: t.Tensor,
-    decoder_bias: t.Tensor,
-    readout: t.Tensor,
-    ranking: list[int] | tuple[int, ...],
-    *,
-    max_k: int,
-) -> t.Tensor:
-    """Evaluate graph retention faithfulness for prefixes of a feature ranking."""
-
-    if max_k <= 0 or max_k > len(ranking):
-        raise ValueError("max_k must be between one and the ranking length.")
-    return t.tensor(
-        [
-            causal_validate_graph(feature_acts, decoder_weight, decoder_bias, readout, list(ranking[:k])).faithfulness
-            for k in range(1, max_k + 1)
-        ]
-    )
-
-
-def reconstruction_only_ranking(decoder_weight: t.Tensor) -> tuple[int, ...]:
-    """Rank features by decoder norm, a behavior-agnostic reconstruction baseline."""
-
-    norms = decoder_weight.float().norm(dim=-1)
-    return tuple(sorted(range(norms.numel()), key=lambda i: (-float(norms[i].item()), i)))
 
 
 # HIDE
 if MAIN:
-    tests.test_causal_validate_graph(causal_validate_graph)
+    tests.test_pick_best(pick_best)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1192,157 +1023,36 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Hint</summary>
 
-Write a small `score(acts)` that calls `decode` and then takes the dot product with `readout`. Evaluate it on
-`feature_acts`, on zeros, and on `intervene_features(..., mode="keep")` and `mode="ablate"`. **Common bug:** summing the
-attribution values instead of rerunning the decoder on the intervened activations.
+`missing @ W_out.T` gives $m \cdot w_i$ for all neurons at once. How do you get from $w_i$ to the vector $v$ that the neuron would really add? And what has to change after each step?
+
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The signature result of the toy
-
-We rank the features four ways and keep the first 1, 2 and 3 of each: the **discovered graph** (by attribution), a
-**same-size random** set, **shuffled features** (a ranking that points at unrelated features), and a
-**reconstruction-only** ranking by decoder norm, which knows nothing about the target score. All four are drawn on the
-same axes, next to the ablation damage and the two conservation scores.
-
-**Make a prediction first:** the reconstruction-only ranking picks the features with the biggest decoder vectors. Will
-it
-keep the warm-square score, or miss it? What does it tell you if it misses?
+**Make a prediction first:** about how many well-picked neurons do as much as the 32 loudest features? More than the loudest ones needed, half as many, or far fewer?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def plot_signature_result(
-    curves: dict[str, t.Tensor],
-    damages: dict[str, float],
-    edge_scores: dict[str, float],
-    *,
-    save_path: Path | None = None,
-):
-    """Plot intervention faithfulness and the required negative controls."""
-
-    import matplotlib.pyplot as plt
-
-    colors = {
-        "discovered graph": "#0b6e4f",
-        "same-size random": "#6b7280",
-        "shuffled features": "#b42318",
-        "reconstruction-only": "#a15c00",
-    }
-    markers = {
-        "discovered graph": "o",
-        "same-size random": "s",
-        "shuffled features": "^",
-        "reconstruction-only": "D",
-    }
-    x_offsets = {
-        "discovered graph": 0.0,
-        "same-size random": -0.07,
-        "shuffled features": 0.0,
-        "reconstruction-only": 0.07,
-    }
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4.2))
-    ks = range(1, len(next(iter(curves.values()))) + 1)
-    for label, values in curves.items():
-        x_values = [k + x_offsets[label] for k in ks]
-        axes[0].plot(
-            x_values,
-            values.tolist(),
-            marker=markers[label],
-            linewidth=2.2,
-            label=label,
-            color=colors[label],
-        )
-    axes[0].set_title("Retention faithfulness")
-    axes[0].set_xlabel("features retained (k)")
-    axes[0].set_ylabel("faithfulness")
-    axes[0].set_xticks(list(ks))
-    axes[0].set_ylim(-0.04, 1.06)
-    axes[0].grid(axis="y", alpha=0.25)
-    axes[0].legend(frameon=False, fontsize=8)
-    labels = list(damages)
-    axes[1].bar(range(len(labels)), [damages[label] for label in labels], color=[colors[label] for label in labels])
-    axes[1].set_title("Ablation damage at k=3")
-    axes[1].set_ylabel("normalized score damage")
-    axes[1].set_xticks(range(len(labels)), labels, rotation=28, ha="right")
-    axes[1].set_ylim(0, 1.06)
-    axes[1].grid(axis="y", alpha=0.25)
-    for index, label in enumerate(labels):
-        axes[1].text(index, damages[label] + 0.025, f"{damages[label]:.2f}", ha="center", fontsize=8)
-    edge_labels = list(edge_scores)
-    axes[2].bar(range(len(edge_labels)), [edge_scores[label] for label in edge_labels], color=["#356aa0", "#b42318"])
-    axes[2].set_title("Incoming-edge conservation")
-    axes[2].set_ylabel("conservation score")
-    axes[2].set_xticks(range(len(edge_labels)), edge_labels, rotation=20, ha="right")
-    axes[2].set_ylim(0, 1.06)
-    axes[2].grid(axis="y", alpha=0.25)
-    for index, label in enumerate(edge_labels):
-        axes[2].text(index, edge_scores[label] + 0.025, f"{edge_scores[label]:.2f}", ha="center", fontsize=8)
-    fig.suptitle(
-        "Signature result: the recovered graph survives interventions; controls fail", fontsize=14, weight="bold"
-    )
-    fig.tight_layout()
-    if save_path is not None:
-        fig.savefig(save_path, dpi=180, bbox_inches="tight")
-    return fig
-
-
-if MAIN:
-    rankings = {
-        "discovered graph": graph.feature_ids,
-        "same-size random": (3, 1, 2),
-        "shuffled features": (5, 1, 3),
-        "reconstruction-only": reconstruction_only_ranking(organism.decoder_weight)[:3],
-    }
-    curves = {
-        label: faithfulness_curve(
-            output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout, ranking, max_k=3
-        )
-        for label, ranking in rankings.items()
-    }
-    damages = {
-        label: causal_validate_graph(
-            output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout, ranking
-        ).normalized_damage
-        for label, ranking in rankings.items()
-    }
-    edge_scores = {
-        "exact targets": edge_conservation_score(graph.edges, n_features),
-        "shuffled targets": edge_conservation_score(shuffled_edges, n_features),
-    }
-    fig = plot_signature_result(curves, damages, edge_scores)
-    plt.show()
-    for label, values in curves.items():
-        print(f"{label:20s} faithfulness at k=1,2,3: {[round(float(v), 5) for v in values]}")
-    print(
-        "ablation damage, graph / random:",
-        round(damages["discovered graph"], 5),
-        "/",
-        round(damages["same-size random"], 5),
-    )
-    print(
-        "conservation, exact / shuffled :",
-        round(edge_scores["exact targets"], 5),
-        "/",
-        round(edge_scores["shuffled targets"], 5),
-    )
+acts = F.gelu(text.x @ mlp.W_in + mlp.b_in, approximate="tanh")
+amounts, target = acts - mean_acts, text.y - mean_out
+FEWER = COUNTS[:8]
+shares["well-picked neurons"] = [
+    text.kl_share(mean_out + utils.in_pieces(pick_best, target, amounts, W_out=mlp.W_out, n=n)) for n in tqdm(FEWER)
+]
+needed = {name: utils.read_across(COUNTS, shares[name], level) for name in ("loudest neurons", "well-picked neurons")}
+print(needed)
+utils.plot_race(COUNTS, shares, level, needed)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/transcoder_attribution_faithfulness.png" width="1000">
+<img src="media/transcoder_race.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -1350,17 +1060,377 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+What happened to the headline?
 
-The one-feature graph (`red_square`) already keeps 1.25 / 1.60 = 78.1% of the score, adding `red` reaches 90.6%, and
-adding `square` reaches 100%. Removing all three features takes the score from 1.60 to 0, so they are necessary as
-well as
-sufficient. The controls fail in different ways. The random set recovers only 9.4% at k=3 (it happens to contain
-`square`).
-Shuffled features and the decoder-norm ranking recover nothing: the biggest decoder vectors point along the `style`
-output, which the readout ignores. Shuffled edge targets keep the edge count and weights but score 0 on conservation,
-so the check is not just counting edges.
+<details><summary>Answer</summary>
+
+It shrank from about 150 neurons to about 40, only because you made the opponent stronger. The features didn't change at all. We went through the same thing when we planned this lesson: our first version was going to say that 32 neurons are worse than no MLP.
+
+A result against a weak baseline mostly tells you about the baseline.
+
+</details>
+
+`pick_best` isn't free, though. It looks at the MLP's real output to choose, so you have to run the whole MLP first. The loudest features are found without looking.
+
+The number also depends on where you look. In earlier runs of ours, which aren't in this notebook, we measured layer 10 too. There 32 features equal about 65 of the loudest neurons and about 37 well-picked ones.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Can a neuron stand in for its twin?
+
+Twins point the same way. That doesn't mean they do the same work: a feature has its own switch, and it could turn on at other words than its neuron, or more softly. In [1.2] you found induction heads by their pattern and then removed them to see whether they matter. Here the matching was the pattern, and the test is a swap:
+take the twins out of the transcoder and put the real neurons in their place.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `swap_twins`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Start from the `n` loudest features at each word, as in `keep_features`. Then replace those that have a twin.
+
+* `twin_of` has one entry for each feature: the number of its neuron, or -1 if it has none.
+* A feature without a twin writes what it always writes.
+* A feature with a twin writes nothing. Instead, its neuron writes `activation * W_out`, with the neuron's own activation.
+* Two of the loud features can have the same neuron. There's only one such neuron in GPT-2, so it writes once per word.
+* A feature that is off isn't replaced. That happens when fewer than `n` features are on.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def swap_twins(x, transcoder, twin_of, mlp, n=32):
+    """The output of the n loudest features, with every twin among them replaced by its real neuron."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    acts = F.relu(x @ transcoder.W_enc + transcoder.b_enc)
+    loudest = (acts * transcoder.W_dec.norm(dim=-1)).topk(n, dim=-1).indices
+    amount, neuron = acts.gather(-1, loudest), twin_of[loudest]
+    swapped = (neuron >= 0) & (amount > 0)
+    stay = t.zeros_like(acts).scatter(-1, loudest, amount * ~swapped)
+
+    neuron_acts = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh")
+    switched_on = t.zeros_like(neuron_acts).scatter_reduce(-1, neuron.clamp_min(0), swapped.to(x.dtype), "amax")
+    return transcoder.b_dec + stay @ transcoder.W_dec + (neuron_acts * switched_on) @ mlp.W_out
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_swap_twins(swap_twins)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+Build a table with one column per neuron that is 1 where the neuron should write. What happens to a cell that is set to 1 twice?
+
+</details>
+
+**Make a prediction first:** 13% of the features have a twin. What share of the 32 *loudest* features at a word have one: fewer, about as many, or more?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+partner, reading, writing = closest_match(transcoder.W_enc.T, transcoder.W_dec, *neurons)
+partner = partner.long()  # we use it as an index
+is_twin = t.minimum(reading, writing) > 0.7
+text_acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
+loudest = (text_acts * transcoder.W_dec.norm(dim=-1)).topk(32).indices
+switched_on = (text_acts > 0).float().sum(0)
+
+print(f"{float(is_twin[loudest].float().mean()):.0%} of the 32 loudest features at a word have a twin")
+print(f"{float(switched_on[is_twin].sum() / switched_on.sum()):.0%} of all features that are on at a word have one")
+print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean()):.2%} of the words, one without at {float(fires[live][~is_twin[live]].mean()):.2%}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">62% of the 32 loudest features at a word have a twin
+67% of all features that are on at a word have one
+a feature with a twin is on at 1.89% of the words, one without at 0.14%</pre>
+
+</details>
+
+Did you expect that?
+
+<details><summary>Answer</summary>
+
+It's far more than 13%, because features with a twin are on far more often. That already explains it: among *all* features that are on at a word, 67% have a twin, even a bit more than among the 32 loudest. Being loud adds nothing.
+
+(Often is meant compared with other *features*. Compared with other *neurons*, the copied ones are on rarely. And the 32 loudest come from all 24,576 features, not only from those in the figure.)
+
+</details>
+
+So at a typical word, most of the features that are on read and write like a neuron. Do they also *do* what their neurons do?
+
+We compare five versions of the 32 loudest features: all as they are, the twins swapped for their neurons, the twins taken out with nothing in their place, and the same two for the *others*, where we swap each feature for the neuron that is closest to it. That's the control.
+
+**Make a prediction first:** taking the twins out will hurt. How much of that damage do the neurons repair: nothing, about half, or nearly everything? And in the control?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+twin_of = t.where(is_twin, partner, -1)
+closest_of_others = t.where(is_twin, -1, partner)
+
+
+def without(group, n=32):
+    """The n loudest features, minus those in `group`."""
+    acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
+    keep = (acts * transcoder.W_dec.norm(dim=-1)).topk(n, dim=-1).indices
+    kept = t.zeros_like(acts).scatter(-1, keep, acts.gather(-1, keep))
+    return transcoder.b_dec + (kept * ~group) @ transcoder.W_dec
+
+
+swap = {
+    "all 32": text.kl_share(keep_features(text.x, transcoder, 32)),
+    "twins swapped": text.kl_share(swap_twins(text.x, transcoder, twin_of, mlp)),
+    "twins out": text.kl_share(without(is_twin)),
+    "others swapped": text.kl_share(swap_twins(text.x, transcoder, closest_of_others, mlp)),
+    "others out": text.kl_share(without(~is_twin)),
+}
+for name, share in swap.items():
+    print(f"{name:<16}{share:6.3f}")
+for group in ("twins", "others"):
+    repaired = (swap[f"{group} swapped"] - swap[f"{group} out"]) / (swap["all 32"] - swap[f"{group} out"])
+    print(f"the neurons repair {repaired:.0%} of the damage from taking out the {group}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">all 32           0.655
+twins swapped    0.597
+twins out        0.368
+others swapped   0.341
+others out       0.368
+the neurons repair 80% of the damage from taking out the twins
+the neurons repair -10% of the damage from taking out the others</pre>
+
+</details>
+
+<details><summary>What does this say?</summary>
+
+The neurons repair most of the damage for the twins. In the control they do harm, so the match matters. That "twins out" and "others out" give the same number here is a coincidence. On other samples of text they differed by 0.01 to 0.02.
+
+</details>
+
+Why isn't the repair complete? There are two candidates. The directions of a pair are close, but not equal: at a cosine of 0.95, about 30% of a vector's length points elsewhere. And the two can have different switches: *when* they're on, and how strongly. The second one you can see. Look at two pairs. The first is your licence
+feature and neuron 594. The second is a typical pair, the one in the middle if you sort all pairs by how much the feature writes compared with its neuron.
+
+**Make a prediction first:** each dot is one word, with the length of what the neuron writes on the x-axis and of what the feature writes on the y-axis. (Below zero, GELU lets a little through. We draw that as 0.) If a twin had the switch of its neuron, all dots would lie on the diagonal. Where will they lie?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+other_x, other_y = (v.float() for v in utils.inputs_and_outputs(model, LAYER, utils.load_text(tokenizer, 100, skip=7600).to(device)))
+
+twins = live[is_twin[live]]
+feature_writes = F.relu(other_x @ transcoder.W_enc[:, twins] + transcoder.b_enc[twins]) * transcoder.W_dec[twins].norm(dim=-1)
+neuron_acts = F.gelu(other_x @ mlp.W_in + mlp.b_in, approximate="tanh")
+neuron_writes = (neuron_acts.clamp_min(0) * mlp.W_out.norm(dim=-1))[:, partner[twins]]
+
+ratio = t.where(feature_writes > 0, feature_writes / neuron_writes.clamp_min(1e-6), t.nan).nanmedian(dim=0).values
+typical = int(ratio.argsort()[len(ratio) // 2])
+licence = twins.tolist().index(13651)
+print(f"{'':<24}{'neuron on':>10}{'feature on':>12}{'when on, it writes':>20}")
+for name, i in (("licence pair", licence), ("typical pair", typical)):
+    print(f"{name:<24}{float((neuron_writes[:, i] > 0).float().mean()):>10.0%}{float((feature_writes[:, i] > 0).float().mean()):>12.0%}{float(ratio[i]):>14.2f} times")
+print(f"The licence pair is number {int((ratio > ratio[licence]).sum()) + 1} of {len(ratio):,} pairs by the last column.")
+
+titles = ["Your licence feature and neuron 594", f"A typical pair: feature {int(twins[typical])}, neuron {int(partner[twins[typical]])}"]
+utils.plot_switches({title: (neuron_writes[:, i], feature_writes[:, i]) for title, i in zip(titles, (licence, typical))})
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/transcoder_two_switches.png" width="850">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Are twins neurons, then?
+
+<details><summary>Answer</summary>
+
+They're good copies, but no replacement. A twin has the directions of its neuron and its own switch. It turns on later, and when it's on, it writes less. In a typical pair it's only about 30% as much, at the words where the feature is on at all. Your licence pair is one of the best there are, with 70%, so don't take it for the usual case.
+
+This can explain a part of what the swap costs. How much of it comes from the switches and how much from the directions, we haven't separated.
+
+Before our first run we had written down that the swap may cost at most 0.05. On three other samples of text it cost 0.054, 0.056 and 0.060, and here it's 0.058. That's a narrow miss, but a miss. So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## So how many neurons is one feature worth?
+
+Now you can answer the question for more than two features. Your 20 licence places come from a larger set. In 400 passages there are 21,302 words of at least three letters, away from the edges of the passage. We took the 2% of them where averaging the MLP moves GPT-2's prediction most, 426 places.
+
+At each place the next cell switches on the loudest feature and measures how much of the prediction it brings back: 0 is the average MLP, 1 the real one. Then it goes up your ladder of 1, 2, 4, ... neurons to the first step that does at least as much. It does this twice, because you know by now that the loudest neurons are a
+weak opponent: once with the loudest neurons, and once with those that `pick_best` chooses.
+
+**Make a prediction first:** you'll get two panels, one for features with a twin and one for the others. From left to right, the feature brings back more and more. Upwards, it takes more and more neurons. Sketch both panels.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+texts = [tokens.to(device) for tokens in utils.important_places(tokenizer)]
+x_there, y_there = (t.stack(rows) for rows in zip(*(mlp_at(model, tokens) for tokens in texts)))
+acts_there = F.gelu(x_there @ mlp.W_in + mlp.b_in, approximate="tanh")
+loudest_neuron = ((acts_there - mean_acts).abs() * mlp.W_out.norm(dim=-1)).argmax(-1)
+loudest_feature = (F.relu(x_there @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).argmax(-1)
+
+one_feature = keep_features(x_there, transcoder, 1)
+by_loudness = [keep_neurons(acts_there, mean_acts, mlp.W_out, mean_out, n) for n in COUNTS]
+well_picked = [mean_out + pick_best(y_there - mean_out, acts_there - mean_acts, mlp.W_out, n) for n in tqdm(COUNTS)]
+
+
+def first_step(kl_neurons, kl_feature):
+    """The first step in COUNTS at which the neurons do at least as much as the feature. None if none do."""
+    return next((n for n, kl in zip(COUNTS, kl_neurons) if kl <= kl_feature), None)
+
+
+places = []
+for i, tokens in enumerate(tqdm(texts)):
+    outputs = [y_there[i], mean_out, one_feature[i], *(out[i] for out in by_loudness), *(out[i] for out in well_picked)]
+    log_probs = next_word_probs(model, tokens, t.stack([out.float() for out in outputs])).log()
+    kl = (log_probs[0].exp() * (log_probs[0] - log_probs)).sum(-1).tolist()
+    feature = int(loudest_feature[i])
+    places.append(
+        dict(
+            feature=feature,
+            twin=bool(is_twin[feature]),
+            share=1 - kl[2] / kl[1],
+            loudest=first_step(kl[3 : 3 + len(COUNTS)], kl[2]),
+            picked=first_step(kl[3 + len(COUNTS) :], kl[2]),
+            is_the_twin=bool(partner[feature] == loudest_neuron[i]),
+        )
+    )
+utils.plot_needs(COUNTS, places)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/transcoder_neurons_needed.png" width="1100">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+utils.print_needs(COUNTS, places)
+print("\nWithout the places of the licence feature")
+utils.print_needs(COUNTS, [place for place in places if place["feature"] != 13651])
+with_twin = [place for place in places if place["twin"]]
+print(f"\nThe loudest neuron is the twin itself at {sum(place['is_the_twin'] for place in with_twin)} of {len(with_twin)} places.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">the feature brings back                below 0.1    0.1 to 0.3    0.3 to 0.5   0.5 or more
+with a twin, places                           32            24            13            23
+  median, loudest neurons                      1             1             1             1
+  one is enough, loudest neurons             59%           71%           85%           74%
+  median, well-picked neurons                  1             1             1             1
+  one is enough, well-picked neurons           72%           79%           77%           78%
+without, places                               68            89            91            86
+  median, loudest neurons                      1             2             4            16
+  one is enough, loudest neurons             69%           38%           23%           17%
+  median, well-picked neurons                  1             1             4            16
+  one is enough, well-picked neurons           85%           51%           27%           21%
+
+Without the places of the licence feature
+the feature brings back                below 0.1    0.1 to 0.3    0.3 to 0.5   0.5 or more
+with a twin, places                           25            20            10            17
+  median, loudest neurons                      1             1             1             1
+  one is enough, loudest neurons             64%           70%           90%           88%
+  median, well-picked neurons                  1             1             1             1
+  one is enough, well-picked neurons           76%           85%           80%           94%
+without, places                               68            89            91            86
+  median, loudest neurons                      1             2             4            16
+  one is enough, loudest neurons             69%           38%           23%           17%
+  median, well-picked neurons                  1             1             4            16
+  one is enough, well-picked neurons           85%           51%           27%           21%
+
+The loudest neuron is the twin itself at 65 of 92 places.</pre>
+
+</details>
+
+What's your answer to the question in the introduction?
+
+<details><summary>Answer</summary>
+
+**One, if it has a twin. If not, as many as it has to say.**
+
+With a twin, the median is one neuron in every column. Without one it climbs to 16.
+
+That it climbs isn't a surprise by itself: whoever does more is harder to match. So compare the same column in both panels. In the last one, the feature brings back at least half of the prediction. With a twin, one neuron does as much at 74% of the places (only 23 of them, though). Without a twin, that happens at 17% of 86.
+
+Does it hold against the stronger opponent? Yes. With well-picked neurons the medians hardly move: still 1 in every column with a twin, and 1, 1, 4 and 16 without. (Fewer places need more than one neuron, but not many.)
+
+What the figure doesn't say:
+
+* The one neuron is simply the loudest at that word. Often it's the twin, but not always.
+* The ladder has steps, so "16" only means that 8 weren't enough and 16 were.
+* We picked places where this MLP matters a lot. 20 of the 426 belong to your licence feature. Without them, the picture stays the same.
+* In the first column the feature brings back little, or even does harm. There it's easy to match.
+
+And a last twist: these neurons read what GPT-2 made them read, and write what GPT-2 made them write. What if they could write something new? Then the 32 loudest neurons nearly catch up with the 32 features, 0.64 against 0.65. You can try it in the Bonus.
+
 </details>
 '''
 
@@ -1371,80 +1441,20 @@ so the check is not just counting edges.
 r'''
 ## Try it yourself
 
-Change `color`, `shape` or `top_k_features`. A blue circle should give the sign-reversed counterpart, and a mixed pair
-like a red circle should fire only its two basic features, so the conjunction features stay off. Watch how the graph
-size, the signs and the faithfulness move together.
-
-**Make a prediction first:** for a red circle, how many features fire, and is the score clearly positive, clearly
-negative, or close to zero?
+Type a sentence and look at its last word. Which of its loudest features have a twin? Can you find a word where all of the top five do, or none?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    color = "red"  # "red" or "blue"
-    shape = "circle"  # "square" or "circle"
-    top_k_features = 3
+sentence = "The Eiffel Tower is in the city of"
 
-    play_input = make_toy_input(color, shape)
-    play_output = transcoder_forward(
-        play_input,
-        organism.encoder_weight,
-        organism.decoder_weight,
-        encoder_bias=organism.encoder_bias,
-        decoder_bias=organism.decoder_bias,
-    )
-    play_attributions = feature_edge_attributions(
-        play_input,
-        play_output.pre_acts,
-        play_output.feature_acts,
-        organism.encoder_weight,
-        organism.encoder_bias,
-        organism.decoder_weight,
-        organism.readout,
-    )
-    play_graph = extract_attribution_graph(
-        play_attributions.input_to_feature, play_attributions.feature_to_score, top_k_features=top_k_features
-    )
-    play_validation = causal_validate_graph(
-        play_output.feature_acts,
-        organism.decoder_weight,
-        organism.decoder_bias,
-        organism.readout,
-        play_graph.feature_ids,
-    )
-    print("active features:", [organism.feature_names[i] for i in play_graph.feature_ids])
-    print("score:", round(play_validation.clean_score, 5), "| faithfulness:", round(play_validation.faithfulness, 5))
-    fig = plot_attribution_graph(organism, play_attributions, play_graph)
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/transcoder_try_it_graph.png" width="1000">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-For a red circle, only `red` and `circle` fire: the conjunctions' gates stay closed because their bias is -1.5. `red`
-adds +0.20 and `circle` subtracts 0.15 (it writes mostly to the `cool_circle` output), so the score is a small +0.05
-and the
-two features cancel almost completely. The graph has two feature nodes, not three: with `top_k_features=3` the third
-slot
-stays empty because only features with a nonzero contribution are kept. Both features together reproduce the score
-(faithfulness 1.0), but with a score this small the graph explains very little.
-</details>
-'''
+tokens = t.tensor([tokenizer.bos_token_id, *tokenizer.encode(sentence)], device=device)
+x, y = mlp_at(model, tokens)
+loud = (F.relu(x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).topk(8)
+for length, feature in zip(loud.values.tolist(), loud.indices.tolist()):
+    print(f"feature {feature:>6}  writes {length:5.2f}  " + (f"twin of neuron {int(partner[feature])}" if is_twin[feature] else "no twin"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1453,11 +1463,10 @@ stays empty because only features with a nonzero contribution are kept. Both fea
 r'''
 ## Summary of 3️⃣
 
-- Conservation checks the bookkeeping, and interventions check the behaviour. A graph needs both.
-- On the toy, the discovered graph keeps 100% of the score with three features and loses all of it when they are
-  removed. A random set, shuffled features, a decoder-norm ranking and shuffled edges all fail.
-- None of this proves anything about a real model yet. The toy's replacement is exact by construction, and a trained
-  transcoder will not be.
+* 32 features do as much as about 150 of the loudest neurons, but only about 40 well-picked ones. A strong baseline can shrink a headline.
+* The real neurons repair about 80% of the damage when their twins are taken out. For features without a twin, the closest neuron does harm.
+* A twin has the directions of its neuron, but its own switch. Typically it writes about 30% as much.
+* One feature is worth about one neuron if it has a twin. If not, the more it does, the more neurons it takes, also when they are picked well.
 '''
 
 # ! CELL TYPE: markdown
@@ -1465,7 +1474,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 4️⃣ Train a transcoder on GPT-2
+# 4️⃣ Train your own
 '''
 
 # ! CELL TYPE: markdown
@@ -1473,82 +1482,18 @@ r'''
 # ! TAGS: []
 
 r'''
-## Three dictionaries for one MLP
+So far you've studied a transcoder that somebody else trained. Would yours find neurons too, from a random start? And is it something about transcoders, or does any sparse dictionary do it?
 
-The toy's transcoder was handed to us. On a real model we have to learn one, and the question is what a transcoder buys
-over the dictionary you already know. We take GPT-2 Small's layer-8 MLP and train three dictionaries of width 6,144,
-each allowed the same number of active features per token (BatchTopK from [6.1], so the sparsity is matched by
-construction):
+You'll train three dictionaries for the same MLP. Each has 6,144 features and may use 32 of them per word (BatchTopK, from [6.1]).
 
-| dictionary | reads | is trained to write | extra |
-|---|---|---|---|
-| **SAE** on the MLP output | the MLP's *output* `y` | `y` | nothing: it describes the output after the MLP has run |
-| **transcoder** | the MLP's *input* `x` (after `ln2`) | `y` | its features stand in for the whole MLP |
-| **skip transcoder** | `x` | `y` | plus a linear path `W_skip x`: the features explain only what is *non-linear* |
+| | reads | rebuilds | in the picture of a machine |
+|:--|:--|:--|:--|
+| **transcoder** | the MLP's input `x` | the output `y` | a second machine that does the same job |
+| **skip transcoder** | `x` | `y` | the same, plus a straight wire: `x @ W_skip` is always added |
+| **SAE** | the output `y` | `y` | a description of what came out |
 
-**A transcoder is the harder task.** It has to predict the MLP's output from its input without seeing the output, so at
-equal sparsity we expect a worse fit than the SAE, which reads the thing it is rebuilding. What a transcoder gives in
-return is features you can follow *through* the MLP. The skip connection is the usual fix for the hard part: much of an
-MLP's job is close to linear, and a skip path lets a few features handle the rest.
-
-**How we measure.** Put the dictionary back into GPT-2 in place of the MLP and compare the model's cross-entropy loss
-with two ends: the untouched model (**100%**) and the MLP's output replaced by its average (**0%**). The fraction in
-between is the **loss recovered**, as in [6.1].
+The straight wire can do the simple part of the job, everything in the output that is a linear function of the input. [Paulo et al.](https://arxiv.org/abs/2501.18823) added it so that the features are free for the rest.
 '''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Load GPT-2 and the activations
-
-We train on about 300,000 tokens from a pinned slice of pile-10k and test on 300 held-out windows. For each token at
-layer 8 we need the MLP's input (`blocks.8.ln2.hook_normalized`) and its output (`blocks.8.hook_mlp_out`). As in
-[6.1], the
-first position of each window is skipped.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-LAYER = 8
-
-
-@t.no_grad()
-def collect_mlp_activations(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> Activations:
-    """The MLP's input (after ln2) and output at `layer`, one row per token, skipping each window's first position."""
-    hooks = [f"blocks.{layer}.ln2.hook_normalized", f"blocks.{layer}.hook_mlp_out"]
-    inputs, outputs = [], []
-    for start in range(0, tokens.shape[0], batch_size):
-        _, cache = model.run_with_cache(tokens[start : start + batch_size], names_filter=hooks, stop_at_layer=layer + 1)
-        inputs.append(cache[hooks[0]][:, 1:].reshape(-1, cache[hooks[0]].shape[-1]))
-        outputs.append(cache[hooks[1]][:, 1:].reshape(-1, cache[hooks[1]].shape[-1]))
-    return Activations(t.cat(inputs), t.cat(outputs))
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_GPT2:
-        from huggingface_hub import hf_hub_download  # noqa: F401  (the released transcoders are downloaded in Part 5)
-        from transformer_lens import HookedTransformer
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-
-        hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-        hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-        gpt2 = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-        gpt2.requires_grad_(False)
-        train_tokens = sae_utils.load_pile_tokens(hf_tokenizer, 2400)
-        eval_tokens = sae_utils.load_pile_tokens(hf_tokenizer, 300, skip=2400)  # different documents
-        train_data = collect_mlp_activations(gpt2, train_tokens, LAYER)
-        eval_data = collect_mlp_activations(gpt2, eval_tokens, LAYER)
-        mean_mlp_output = train_data.y.mean(dim=0)
-        print(f"{train_data.x.shape[0]:,} training tokens, {eval_data.x.shape[0]:,} held-out tokens")
-        norms = (train_data.x.norm(dim=-1).mean(), train_data.y.norm(dim=-1).mean())
-        print(f"mean norm: MLP input {norms[0]:.1f}, MLP output {norms[1]:.1f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1559,18 +1504,14 @@ r'''
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
+> Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-`Transcoder` is one class for all three dictionaries. Its encoder (`encode`, with BatchTopK from [6.1]) is given. You
-write
-`forward`: call `encode`, decode the features into the output space with `W_dec` and `b_dec`, and, if the transcoder
-has a
-skip path (`self.W_skip` is not `None`), add `x @ self.W_skip`. Return a `TranscoderStep(reconstruction, acts,
-pre_acts)`.
-The skip path is zero at initialisation, so a skip transcoder starts out as an ordinary one.
+`encode` is given. It reads `x` with `W_enc` and `b_enc` and keeps the largest activations. In training it keeps `k` per word on average, and afterwards it uses a fixed threshold.
+
+Write `forward`. It returns the reconstruction and the activations. With `skip=True`, the skip path reads the *input* and adds `x @ W_skip`. Otherwise `W_skip` is `None`.
 '''
 
 # ! CELL TYPE: code
@@ -1578,17 +1519,12 @@ The skip path is zero at initialisation, so a skip transcoder starts out as an o
 # ! TAGS: []
 
 class Transcoder(nn.Module):
-    """A sparse dictionary from `d_in` to `d_out`. With `skip=True` it adds a linear path from input to output.
+    """A sparse dictionary that reads one vector and writes another, with an optional linear skip path."""
 
-    Sparsity comes from BatchTopK (6.1): while training, the `k * batch` largest activations in the batch are kept.
-    At evaluation the layer uses a fixed threshold, the running average of the smallest kept activation, so each
-    token is handled on its own.
-    """
-
-    def __init__(self, d_in: int, d_out: int, width: int, skip: bool = False, k: int = 32, seed: int = 0):
+    def __init__(self, d_in=768, d_out=768, width=6144, k=32, skip=False, seed=0):
         super().__init__()
         generator = t.Generator().manual_seed(seed)
-        self.k, self.skip = k, skip
+        self.k = k
         self.W_enc = nn.Parameter(t.randn(d_in, width, generator=generator) / d_in**0.5)
         self.b_enc = nn.Parameter(t.zeros(width))
         self.W_dec = nn.Parameter(F.normalize(t.randn(width, d_out, generator=generator), dim=-1))
@@ -1596,23 +1532,19 @@ class Transcoder(nn.Module):
         self.W_skip = nn.Parameter(t.zeros(d_in, d_out)) if skip else None
         self.register_buffer("threshold", t.zeros(()))
 
-    def encode(self, x: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
-        """Pre-activations and BatchTopK feature activations."""
-        pre_acts = x @ self.W_enc + self.b_enc
-        if self.training:
-            acts = batchtopk_encode(pre_acts, self.k)
-            with t.no_grad():
-                kept = acts[acts > 0]
-                if kept.numel():
-                    lowest = kept.min()
-                    self.threshold.copy_(lowest if self.threshold == 0 else 0.99 * self.threshold + 0.01 * lowest)
-        else:
-            acts = batchtopk_encode(pre_acts, self.k, self.threshold)
-        return pre_acts, acts
+    def encode(self, x):
+        before_switch = x @ self.W_enc + self.b_enc
+        if not self.training:
+            return batchtopk_encode(before_switch, self.k, self.threshold)
+        acts = batchtopk_encode(before_switch, self.k)
+        with t.no_grad():  # the threshold is a running average of the smallest activation we keep
+            lowest = acts[acts > 0].min()
+            self.threshold.copy_(lowest if self.threshold == 0 else 0.99 * self.threshold + 0.01 * lowest)
+        return acts
 
-    def forward(self, x: t.Tensor) -> TranscoderStep:
-        """Encode `x`, decode the features into the output space and, for a skip transcoder, add `x @ W_skip`."""
-        pre_acts, acts = self.encode(x)
+    def forward(self, x):
+        """Returns the reconstruction and the activations."""
+        acts = self.encode(x)
         # EXERCISE
         # raise NotImplementedError()
         # END EXERCISE
@@ -1620,7 +1552,7 @@ class Transcoder(nn.Module):
         reconstruction = acts @ self.W_dec + self.b_dec
         if self.W_skip is not None:
             reconstruction = reconstruction + x @ self.W_skip
-        return TranscoderStep(reconstruction, acts, pre_acts)
+        return reconstruction, acts
         # END SOLUTION
 
 
@@ -1634,339 +1566,128 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-`acts @ self.W_dec + self.b_dec` is the ordinary transcoder's output. For the skip transcoder, add `x @ self.W_skip`
-on top, using the *input* `x`, not the features. With no active features the output should be exactly `b_dec + x @
-W_skip`.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `transcoder_loss`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-With BatchTopK there is no sparsity penalty, so the loss is the reconstruction error. We use the fraction of variance
-unexplained: the squared error summed over tokens and dimensions, divided by the same sum for always predicting the
-mean output. 0 is perfect and 1 is no better than the mean. **The target is the MLP's output** `y`, not its input: that
-is the whole difference from an SAE trained on the same activations.
+The loss and the training loop are given. The loss is the share of the output's variance that is left unexplained: 0 is perfect, and 1 is no better than always saying the average. It takes less than a minute per dictionary.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def transcoder_loss(reconstruction: t.Tensor, target: t.Tensor) -> t.Tensor:
-    """Fraction of the target's variance left unexplained: 0 is perfect, 1 is no better than predicting the mean."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    unexplained = (reconstruction - target).pow(2).sum()
-    total = (target - target.mean(dim=0)).pow(2).sum()
-    return unexplained / total
-    # END SOLUTION
+def unexplained_variance(reconstruction, target):
+    return (reconstruction - target).pow(2).sum() / (target - target.mean(0)).pow(2).sum()
 
 
-# HIDE
-if MAIN:
-    tests.test_transcoder_loss(transcoder_loss)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-The denominator is the target's squared distance from its own mean over the batch, `(target - target.mean(dim=0))`.
-Dividing by the mean *square* instead gives a different number whenever the outputs have a large average, which MLP
-outputs do.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-The training loop is given. It trains an `"sae"` on the MLP's output, or a `"transcoder"` or `"skip"` transcoder on
-its input, against the MLP's output, with Adam and a cosine learning-rate schedule, and keeps every decoder row at unit
-length. Each training takes under a minute on a laptop GPU.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def train_dictionary(
-    kind: str,
-    data: Activations,
-    *,
-    k: int = 32,
-    width: int = 6144,
-    steps: int = 3000,
-    lr: float = 1e-3,
-    batch_size: int = 2048,
-    seed: int = 0,
-    progress: bool = True,
-) -> Transcoder:
-    """Train an "sae" (reads the MLP output) or a "transcoder" or "skip" one (read its input) to predict the output."""
-    reads = data.y if kind == "sae" else data.x
-    dictionary = Transcoder(reads.shape[1], data.y.shape[1], width, skip=kind == "skip", k=k, seed=seed).to(
-        reads.device
-    )
-    dictionary.b_dec.data = data.y.mean(dim=0).clone()
+def train_dictionary(kind, x, y, width=6144, k=32, steps=6000, batch_size=2048, lr=1e-3, seed=0):
+    """`kind` is "transcoder", "skip" or "sae". All three learn to rebuild y."""
+    reads = y if kind == "sae" else x
+    dictionary = Transcoder(width=width, k=k, skip=kind == "skip", seed=seed).to(x.device)
+    dictionary.b_dec.data = y.float().mean(0)
     optimizer = t.optim.Adam(dictionary.parameters(), lr=lr)
     scheduler = t.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps)
-    generator = t.Generator(device=reads.device).manual_seed(seed)
-    dictionary.train()
-    for _ in tqdm(range(steps), desc=f"{kind} (k={k})", disable=not progress):
-        rows = t.randint(0, reads.shape[0], (batch_size,), device=reads.device, generator=generator)
-        loss = transcoder_loss(dictionary(reads[rows]).reconstruction, data.y[rows])
+    generator = t.Generator(device=x.device).manual_seed(seed)
+    for _ in tqdm(range(steps), desc=kind):
+        rows = t.randint(0, len(x), (batch_size,), device=x.device, generator=generator)
+        loss = unexplained_variance(dictionary(reads[rows].float())[0], y[rows].float())
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         scheduler.step()
-        with t.no_grad():  # keep each decoder row at unit length, so a feature's activation sets its size
+        with t.no_grad():  # write vectors keep length 1, so the activation alone says how loud a feature is
             dictionary.W_dec.div_(dictionary.W_dec.norm(dim=-1, keepdim=True).clamp_min(1e-8))
-    return dictionary.eval()
+    return dictionary.eval().requires_grad_(False)
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+train_x, train_y = utils.inputs_and_outputs(model, LAYER, utils.load_text(tokenizer, 2400).to(device))
+print(f"{len(train_x):,} words to train on")
+own = {kind: train_dictionary(kind, train_x, train_y) for kind in ("transcoder", "skip", "sae")}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `splice_mlp`
+## What do we compare with what?
 
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 25 minutes on this exercise.
-> ```
+For the two transcoders nothing changes: both read the MLP's input, and so do the neurons.
 
-Measure how much of the model's loss survives when a dictionary replaces an MLP. Use three runs of the model over
-`tokens`,
-each averaged over batches:
+The SAE reads the MLP's *output*, so there's no `W_in` to compare its reading vectors with. We compare them with what the neurons *write*: does a feature look for the direction that neuron `i` writes in? That's a different question, so the column "with a twin" doesn't rank the SAE against the transcoders. The column "that write like one" does. It asks all three the same thing.
 
-1. **clean**: no hooks;
-2. **zero**: the MLP output (`blocks.{layer}.hook_mlp_out`) set to the constant `ablate_to` at every position but the
-   first;
-3. **spliced**: the MLP output at every position but the first replaced by `dictionary(source).reconstruction`, where
-   `source` is the MLP's input (`ln2.hook_normalized`) if `reads == "input"`, or the MLP's own output if `reads ==
-   "output"`.
-
-Return 6.1's `Spliced(recovered, clean, zero, spliced)` with `recovered = (zero - spliced) / (zero - clean)`.
+**Make a prediction first:** which of the three rebuilds the MLP best? And which finds the most neurons?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-@t.no_grad()
-def splice_mlp(
-    model, layer: int, dictionary, tokens: t.Tensor, *, reads: str, ablate_to: t.Tensor, batch_size: int = 64
-) -> Spliced:
-    """Fraction of the model's loss kept when `dictionary` replaces the MLP at `layer` (6.1's loss recovered).
-
-    `reads` is "input" (the MLP's input, after ln2, as a transcoder does) or "output" (the MLP's own output, as an SAE
-    does). The MLP output at every position except the first is replaced by `dictionary(...).reconstruction`. The 0%
-    end of the scale replaces it with the constant `ablate_to` instead.
-    """
-    input_hook, output_hook = f"blocks.{layer}.ln2.hook_normalized", f"blocks.{layer}.hook_mlp_out"
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    saved = {}
-
-    def save_input(act, hook):
-        saved["input"] = act
-
-    def splice_hook(act, hook):
-        act = act.clone()
-        source = saved["input"] if reads == "input" else act
-        act[:, 1:] = dictionary(source[:, 1:]).reconstruction
-        return act
-
-    def ablate_hook(act, hook):
-        act = act.clone()
-        act[:, 1:] = ablate_to
-        return act
-
-    def mean_loss(hooks):
-        losses = [
-            model.run_with_hooks(tokens[i : i + batch_size], return_type="loss", fwd_hooks=hooks)
-            for i in range(0, tokens.shape[0], batch_size)
-        ]
-        return float(t.stack(losses).mean())
-
-    clean = mean_loss([])
-    zero = mean_loss([(output_hook, ablate_hook)])
-    spliced = mean_loss([(input_hook, save_input), (output_hook, splice_hook)])
-    return Spliced((zero - spliced) / (zero - clean), clean, zero, spliced)
-    # END SOLUTION
+def look_for_neurons(dictionary, kind):
+    """Match the features that fire on 0.01% to 10% of the words with the neurons."""
+    fires = (dictionary(other_y if kind == "sae" else other_x)[1] > 0).float().mean(0)
+    live = ((fires > 1e-4) & (fires < 0.1)).nonzero()[:, 0]
+    reads, writes = dictionary.W_enc.T[live], dictionary.W_dec[live]
+    sides = (1, 1) if kind == "sae" else (0, 1)  # what to compare with: 0 is the neurons' reading, 1 their writing
+    match = closest_match(reads, writes, *(neurons[side] for side in sides))
+    control = closest_match(reads, writes, *(made_up[side] for side in sides))
+    twins = t.minimum(match[1], match[2]) > 0.7
+    only_writing = closest_match(writes, writes, mlp.W_out, mlp.W_out)[2] > 0.7
+    copied = t.zeros(3072, dtype=t.bool, device=device).index_fill(0, match[0][twins].long(), True)
+    return dict(match=match, control=control, twins=twins.float().mean(), writes=only_writing.float().mean(), copied=copied)
 
 
-# HIDE
-if MAIN:
-    tests.test_splice_mlp(splice_mlp)
-# END HIDE
+found_by = {}
+print(f"{'':<12}{'prediction':>12}{'features':>12}{'that write':>12}{'neurons':>12}")
+print(f"{'':<12}{'kept':>12}{'with a twin':>12}{'like one':>12}{'with a twin':>12}")
+for kind, dictionary in own.items():
+    kept = text.kl_share(dictionary(text.y if kind == "sae" else text.x)[0])
+    found_by[kind] = row = look_for_neurons(dictionary, kind)
+    print(f"{kind:<12}{kept:>12.2f}{row['twins']:>12.1%}{row['writes']:>12.1%}{row['copied'].float().mean():>12.1%}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Expected output</summary>
 
-A transcoder needs the MLP's *input*, which comes from an earlier hook than the output you overwrite, so save it in one
-hook and read it in the next (a dict works). Hooks should `clone()` the activation before writing into it. Use
-`model.run_with_hooks(..., return_type="loss", fwd_hooks=[...])` for each of the three runs.
+<pre style="white-space: pre-wrap">              prediction    features  that write     neurons
+                    kept with a twin    like one with a twin
+transcoder          0.64       10.7%       11.7%       19.2%
+skip                0.68       11.9%       13.1%       22.1%
+sae                 0.74        0.7%        8.9%        1.4%</pre>
+
+</details>
+
+What headline does this table suggest? Write it down, but look at the picture before you publish it.
+
+<details><summary>Our headline</summary>
+
+"The SAE rebuilds the MLP best, and it finds hardly any neurons." The first half is no wonder: the SAE sees the very thing that it has to rebuild. The second half is the column "with a twin".
+
 </details>
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-A check that ties this to [6.1]: for an SAE on the MLP's output, with zero as the 0% end, `splice_mlp` should give the
-same number as 6.1's `ce_loss_recovered` spliced at `hook_mlp_out`. We train one small SAE just for this check.
-'''
-
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    if RUN_GPT2:
-        from part1_sae_variants.solutions import ce_loss_recovered
-
-        check_sae = train_dictionary("sae", train_data, width=1024, steps=300, progress=False)
-        SAEOutput = namedtuple("SAEOutput", ["reconstruction"])
-        mine = splice_mlp(
-            gpt2, LAYER, check_sae, eval_tokens[:64], reads="output", ablate_to=t.zeros(768, device=device)
-        )
-        theirs = ce_loss_recovered(
-            gpt2, lambda x: SAEOutput(check_sae(x).reconstruction), eval_tokens[:64], f"blocks.{LAYER}.hook_mlp_out"
-        )
-        print(f"splice_mlp: {mine.recovered:.4f} | 6.1's ce_loss_recovered: {theirs.recovered:.4f}")
-        assert abs(mine.recovered - theirs.recovered) < 1e-4
-        del check_sae
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Train them
-
-**Make a prediction first:** at 32 active features per token, will the transcoder recover more of the model's loss than
-the SAE, or less? And where will the skip transcoder land?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-TRAIN_STEPS = 6000  # under a minute per dictionary on a laptop GPU
-
-if MAIN:
-    if RUN_GPT2:
-        dictionaries = {}
-        rows = {}
-        for kind in ("sae", "transcoder", "skip"):
-            dictionaries[kind] = train_dictionary(kind, train_data, k=32, steps=TRAIN_STEPS)
-            rows[kind] = utils.evaluate_dictionary(
-                gpt2, LAYER, dictionaries[kind], kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
-            )
-        display(pd.DataFrame(rows).T.round(3))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-At 32 active features per token the ordering is **SAE (57.9%) > skip transcoder (52.2%) > transcoder (41.2%)**, and
-the same
-ordering holds at 64 (71.0%, 61.7%, 53.0%, in the next figure). Variance unexplained, which doesn't need the model,
-says the same: 0.379
-for the SAE, 0.373 for the skip transcoder and 0.432 for the transcoder.
-
-Two things to take from it. First, the SAE has an easier job: it sees the MLP output and rebuilds it, while a transcoder
-has to *predict* that output from the MLP's input. Second, the linear skip path closes most of the gap (41.2% to
-52.2%), so
-a good part of what the MLP does at this layer is nearly linear in its input. Dead features also differ: 6.8% of the
-plain
-transcoder's features never fired on held-out text, against 0.9% for the skip transcoder and none for the SAE.
-
-Caution: layer 8's MLP matters little to GPT-2's loss (replacing it by its average costs about 0.05 nats), so the
-percentages move on differences of a few hundredths of a nat. Read them as an ordering, not as exact values.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The signature result: loss recovered against sparsity
-
-One sparsity is a point. To see whether the ordering is real we train all three at a second sparsity, 64 active features
-per token, and plot loss recovered against the measured L0, with the two ends of the scale drawn on the same axes: the
-untouched model at 100%, and the MLP replaced by its average at 0%. We also add the **released layer-8 transcoder** of
-Dunefsky et al. (24,576 features, L0 around 70) as a reference point; it is a bigger dictionary trained on far more
-text,
-so it is not a matched comparison.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_GPT2:
-        results = {(kind, 32): rows[kind] for kind in rows}
-        for kind in ("sae", "transcoder", "skip"):
-            dictionary = train_dictionary(kind, train_data, k=64, steps=TRAIN_STEPS)
-            results[(kind, 64)] = utils.evaluate_dictionary(
-                gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
-            )
-            del dictionary
-        released_layer8 = utils.load_released_transcoder(LAYER, *RELEASED_TRANSCODERS, device=device)
-        released = utils.evaluate_dictionary(
-            gpt2, LAYER, released_layer8, "transcoder", eval_tokens, eval_data, mean_mlp_output, splice_mlp
-        )
-        fig = utils.plot_loss_recovered(results, released)
-        plt.show()
-        display(pd.DataFrame({f"{kind} k={k}": row for (kind, k), row in results.items()}).T.round(3))
-        print(f"released layer-8 transcoder: L0 {released['L0']:.1f}, loss recovered {released['loss recovered']:.3f}")
+utils.plot_knots(
+    [
+        (f"features of your {name}", found_by[kind]["match"], found_by[kind]["control"])
+        for kind, name in (("transcoder", "transcoder"), ("skip", "skip transcoder"), ("sae", "SAE"))
+    ],
+    marks=[{}, {}, {}],
+    title="Three dictionaries for the same MLP",
+)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/transcoder_loss_recovered_vs_l0.png" width="1000">
+<img src="media/transcoder_own_knots.png" width="1150">
 '''
 
 # ! CELL TYPE: markdown
@@ -1974,19 +1695,56 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+Does the SAE find no neurons?
 
-Left: loss recovered against the measured L0, with the SAE on top, the skip transcoder in the middle and the plain
-transcoder at the bottom, at both sparsities. All three improve when we allow 64 active features instead of 32, and the
-ordering doesn't change. Right: the share of the MLP output's variance left unexplained, where lower is better; the
-SAE and the skip transcoder end up close, and the plain transcoder is worse at both sparsities.
+<details><summary>Answer</summary>
 
-The star is the released layer-8 transcoder of Dunefsky et al.: loss recovered 45.1% at L0 70.4. It has four times the
-width and was trained on much more text, yet at that L0 it sits below all three of our dictionaries at 64 active
-features.
-It is a reference point, not a comparison: the training budget, the sparsity mechanism and the dictionary width all
-differ, and our dictionaries were trained and evaluated on the same kind of text.
+It does find them. There is a knot in its picture too, but it sits just to the left of the line. These features write like a neuron, and their reading cosine is about 0.65.
+
+We drew the line at 0.7 because in the released transcoder there was hardly anything near it. Here it cuts right past a group. The number said "almost none", and the picture says "somewhere else".
+
+</details>
+
+How many are there, then? Move the line and see.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+LINES = (0.5, 0.6, 0.7)
+print(f"{'':<12}{'features with a match':>24}{'neurons with a match':>30}")
+print(f"{'line at':<12}" + ("".join(f"{line:>8}" for line in LINES) + " " * 6) * 2)
+for kind, row in found_by.items():
+    partners, smaller = row["match"][0], t.minimum(row["match"][1], row["match"][2])
+    of_features = [float((smaller > line).float().mean()) for line in LINES]
+    of_neurons = [len(partners[smaller > line].unique()) / 3072 for line in LINES]
+    print(f"{kind:<12}" + "".join(f"{share:>8.1%}" for share in of_features) + " " * 6 + "".join(f"{share:>8.1%}" for share in of_neurons))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">               features with a match          neurons with a match
+line at          0.5     0.6     0.7           0.5     0.6     0.7      
+transcoder     14.5%   12.2%   10.7%         24.5%   21.4%   19.2%
+skip           15.7%   13.4%   11.9%         27.5%   24.3%   22.1%
+sae             8.1%    5.6%    0.7%         16.2%   11.2%    1.4%</pre>
+
+</details>
+
+<details><summary>How should I read this?</summary>
+
+At 0.7 it looks as if the SAE had missed the neurons. At 0.5 you see that it matches 16% of them, against 25% for the transcoder. That's fewer, but far from none. "That write like one" agrees: 8.9% of the SAE's features against 11.7%.
+
+Why does the SAE read off to the side? A likely reason: it looks for one neuron's part in a *sum*. Other neurons write partly in the same direction, so a good reader turns a little away from them. A transcoder can read what the neuron itself reads. We didn't test this explanation, and matching directions alone don't show that
+an SAE feature really isolates its neuron. For that you'd need a swap, as in Part 3.
+
+Both transcoders found their neurons from a random start, and nobody asked them to. The skip path makes the reconstruction better, but it changes little about the neurons. We had expected clearly more of them. In earlier runs with three random starts each, about 11% of the features had a twin without the skip path and about 12% with it.
+
 </details>
 '''
 
@@ -1997,13 +1755,9 @@ differ, and our dictionaries were trained and evaluated on the same kind of text
 r'''
 ## Summary of 4️⃣
 
-- A transcoder is an SAE whose input and target differ: it reads the MLP's input and is trained to write its output.
-- At matched L0, the SAE recovers the most loss and the plain transcoder the least. The SAE sees what it rebuilds, the
-  transcoder has to predict it.
-- A linear skip path recovers part of the gap, because it hands the near-linear part of the MLP to a matrix and leaves
-  the features the non-linear remainder.
-- The scale is narrow. Removing the whole layer-8 MLP costs only about 0.05 nats here, so each point of loss recovered
-  is a tiny change in loss, and the numbers are best read as an ordering.
+* A transcoder is a small machine that does the MLP's job. An SAE describes what came out.
+* All three find neurons from a random start. The SAE matches fewer, and it reads them from a different angle.
+* A share depends on where you draw the line. Look at the picture before you trust the number.
 '''
 
 # ! CELL TYPE: markdown
@@ -2011,7 +1765,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 5️⃣ Virtual weights
+# 5️⃣ One hop back
 '''
 
 # ! CELL TYPE: markdown
@@ -2019,21 +1773,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## A weight between features that doesn't depend on the input
+This part leaves neurons behind. It's a short step towards the **attribution graphs** of chapter 8, and it uses something that transcoder features share with neurons: a fixed vector to read with and a fixed vector to write with. So we can say how strongly a feature in layer 7 pushes a feature in layer 8, from the weights:
 
-Take a transcoder at layer 7 and one at layer 8. A layer-7 feature writes its decoder vector into the residual stream.
-A layer-8 feature reads the residual stream through its encoder vector. So the strength of the connection from the first
-to the second is the dot product of the two vectors:
+$$V_{fg} = W_\text{dec}^{(7)}[f] \cdot W_\text{enc}^{(8)}[:, g]$$
 
-$$V_{fg} = W_{dec}^{(7)}[f] \cdot W_{enc}^{(8)}[:, g].$$
-
-This is the **virtual weight**. It is fixed by the weights alone: no prompt, no forward pass. When feature $f$ fires
-with
-activation $a_f$, we expect it to change feature $g$'s pre-activation by about $a_f V_{fg}$.
-
-**The trap.** The residual stream is not the only path. Layer 8's layer norm rescales the vector, and layer 8's
-attention
-also reads the residual stream, so the virtual weight is a first-order prediction. That is exactly why we test it.
+This number is called a **virtual weight**. If feature $f$ has activation $a_f$ at a word, it adds $a_f V_{fg}$ to what feature $g$ reads, divided by the scale of the LayerNorm in between.
 '''
 
 # ! CELL TYPE: markdown
@@ -2041,46 +1785,62 @@ also reads the residual stream, so the virtual weight is a first-order predictio
 # ! TAGS: []
 
 r'''
-### Exercise - implement `virtual_weights`
+### Exercise - implement `virtual_weights` and `trace_back`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-`decoder_l` has shape `(features_l, d_model)` (one row per feature) and `encoder_next` has shape `(d_model,
-features_next)`
-(one column per feature). Return the `(features_l, features_next)` matrix of dot products. If `target_ids` is given,
-return only those columns: the full matrix for two 24,576-wide layers has 600 million entries.
+`virtual_weights(source, target, j)` returns one number for each feature of `source`: its virtual weight to feature `j` of `target`.
+
+`trace_back` splits what feature `j` reads at one word into parts that add up to exactly its value before the ReLU. You get the activations `acts` of the layer-7 features, the real output `mlp_out` of MLP 7, the residual stream `resid` that arrives at MLP 8 (it already contains `mlp_out`) and the `scale` that LayerNorm divides by. Return a dictionary with
+
+* `"features"`: one number for each feature of layer 7,
+* `"transcoder bias"`: from `b_dec` of layer 7,
+* `"error"`: from the part of `mlp_out` that the layer-7 transcoder gets wrong. It's real, so it belongs in the graph,
+* `"everything else"`: from all that was in the residual stream without MLP 7,
+* `"own bias"`: feature `j`'s own `b_enc`, which nobody divides by anything.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def virtual_weights(
-    decoder_l: t.Tensor, encoder_next: t.Tensor, target_ids: t.Tensor | list[int] | None = None
-) -> t.Tensor:
-    """Weight from each layer-l feature to each layer-(l+1) feature: decoder vector dotted with encoder vector.
-
-    `decoder_l` is `(features_l, d_model)` and `encoder_next` is `(d_model, features_next)`. With `target_ids`, only
-    those layer-(l+1) features are returned, so the full matrix never has to exist.
-    """
+def virtual_weights(source, target, j):
+    """How strongly each feature of `source` pushes feature j of `target`, before activations and LayerNorm."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    if target_ids is not None:
-        encoder_next = encoder_next[:, target_ids]
-    return decoder_l @ encoder_next
+    return source.W_dec @ target.W_enc[:, j]
+    # END SOLUTION
+
+
+def trace_back(acts, mlp_out, resid, scale, source, target, j):
+    """Split what feature j of `target` reads at one word into its sources. The parts add up to its pre-activation."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    reads = target.W_enc[:, j] / scale
+    error = mlp_out - (acts @ source.W_dec + source.b_dec)
+    return {
+        "features": acts * virtual_weights(source, target, j) / scale,
+        "transcoder bias": source.b_dec @ reads,
+        "error": error @ reads,
+        "everything else": (resid - mlp_out) @ reads,
+        "own bias": target.b_enc[j],
+    }
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
     tests.test_virtual_weights(virtual_weights)
+    tests.test_trace_back(trace_back)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2088,242 +1848,102 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+<details><summary>Hint</summary>
 
-It is one matrix product with no transpose: `decoder_l @ encoder_next`. Select the columns of `encoder_next` first when
-`target_ids` is given. Don't normalise the vectors: the decoder rows of the released transcoders are not unit length,
-and
-their length is part of the connection's strength.
+Write down `resid` as a sum: what was there without MLP 7, plus `mlp_out`. Then split `mlp_out` in the same way. Which vector does every part have to be multiplied with?
+
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+Try it on your "extent" feature.
 
-r'''
-## Do virtual weights predict what happens?
-
-We load the released GPT-2 transcoders for layers 7 and 8 (Dunefsky et al., 24,576 features each, about 0.3 GB). The
-test
-for 20 prompts from held-out text: take position 60 of the prompt, find the layer-8 feature that is most active there,
-and
-look at the layer-7 features that are active at the same position. For each one, `ablation_check` compares
-
-- the **prediction** `a_f * V_{fg}` (a number, from the weights), with
-- the **measurement**: remove that feature's contribution from the layer-7 MLP output, rerun the model, and see how
-   far the
-  target's pre-activation drops (layer norm and attention included).
-
-The **control** is the same prediction with the layer-7 decoder rows shuffled among features: the same numbers,
-attached to
-the wrong features. We compare the predictions to the measurements by rank correlation.
-
-**Rank correlation, in one line.** Spearman's correlation compares *orderings* and ignores sizes: if the prediction puts
-the sources in the same order as the measurement it is 1, if the two orders are unrelated it is about 0, and if one is
-the reverse of the other it is -1. Order is the right thing to compare here, because a prediction and a measurement
-are in
-different units.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-`ablation_check` is given: it does one prompt. It finds the layer-7 features that are active at `position`, computes
-each one's
-prediction with your `virtual_weights`, and measures each one's real effect by subtracting its contribution from the
-layer-7 MLP output and rerunning the model up to layer 8. It also computes the shuffled-decoder control.
+**Make a prediction first:** will most of its input come through the features of layer 7, or from everything else?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-@t.no_grad()
-def ablation_check(
-    model, source, target, layer: int, tokens: t.Tensor, position: int, target_feature: int, shuffle_seed: int = 0
-):
-    """For one prompt: what virtual weights predict, and what removing each active layer-`layer` feature really does.
+transcoder_7 = utils.load_released_transcoder(7, device)
 
-    The target is one feature of the next layer's transcoder. Predicted effect of a source feature: its activation times
-    its virtual weight. Measured effect: the drop in the target's pre-activation when the source's contribution
-    (activation times decoder vector) is subtracted from the MLP output at `position`. The control repeats the
-    prediction with the decoder rows shuffled among features.
-    """
-    out_hook, next_input = f"blocks.{layer}.hook_mlp_out", f"blocks.{layer + 1}.ln2.hook_normalized"
-    prefix = tokens[:, : position + 1]
-    _, cache = model.run_with_cache(
-        prefix, names_filter=[f"blocks.{layer}.ln2.hook_normalized", next_input], stop_at_layer=layer + 2
-    )
-    acts = F.relu(cache[f"blocks.{layer}.ln2.hook_normalized"][0, position] @ source.W_enc + source.b_enc)
-    active = acts.nonzero().squeeze(-1)
-    clean_pre = cache[next_input][0, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
-    weights = virtual_weights(source.W_dec, target.W_enc, [target_feature])[:, 0]
-    shuffled = virtual_weights(
-        source.W_dec[
-            t.randperm(source.W_dec.shape[0], generator=t.Generator().manual_seed(shuffle_seed)).to(acts.device)
-        ],
-        target.W_enc,
-        [target_feature],
-    )[:, 0]
 
-    def remove_each(act, hook):
-        act = act.clone()
-        act[t.arange(len(active)), position] -= acts[active, None] * source.W_dec[active]
-        return act
+def sources_of(tokens, j):
+    """What feature j of layer 8 reads at the last word, split into its sources."""
+    x7, mlp_out, resid, scale, x8 = utils.around_layer_8(model, tokens)
+    acts = F.relu(x7 @ transcoder_7.W_enc + transcoder_7.b_enc)
+    parts = trace_back(acts, mlp_out, resid, scale, transcoder_7, transcoder, j)
+    total = float(x8 @ transcoder.W_enc[:, j] + transcoder.b_enc[j])
+    assert abs(sum(float(t.as_tensor(part).sum()) for part in parts.values()) - total) < 0.02, "The parts don't add up."
+    return parts, total
 
-    saved = {}
-    model.run_with_hooks(
-        prefix.expand(len(active), -1),
-        stop_at_layer=layer + 2,
-        fwd_hooks=[(out_hook, remove_each), (next_input, lambda act, hook: saved.update(x=act))],
-    )
-    ablated_pre = saved["x"][:, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
-    return acts[active] * weights[active], acts[active] * shuffled[active], clean_pre - ablated_pre
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@t.no_grad()
-def run_ablation_checks(model, source, target, layer, token_windows, position=60, n_prompts=20):
-    """One `ablation_check` per prompt, on the layer-(l+1) feature that is most active at `position`."""
-    checks = []
-    for i in range(n_prompts):
-        window = token_windows[i : i + 1]
-        _, cache = model.run_with_cache(
-            window[:, : position + 1], names_filter=[f"blocks.{layer + 1}.ln2.hook_normalized"], stop_at_layer=layer + 2
-        )
-        target_acts = F.relu(
-            cache[f"blocks.{layer + 1}.ln2.hook_normalized"][0, position] @ target.W_enc + target.b_enc
-        )
-        feature = int(target_acts.argmax())
-        predicted, shuffled, measured = ablation_check(
-            model, source, target, layer, window, position, feature, shuffle_seed=i
-        )
-        checks.append({"target": feature, "predicted": predicted, "shuffled": shuffled, "measured": measured})
-    return checks
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_GPT2:
-        released_layer7 = utils.load_released_transcoder(7, *RELEASED_TRANSCODERS, device=device)
-        checks = run_ablation_checks(gpt2, released_layer7, released_layer8, 7, eval_tokens)
-        summary = utils.summarise_checks(checks)
-        print(f"{summary['n_sources']:.0f} active layer-7 features per prompt on average, 20 prompts")
-        print(
-            f"rank correlation, prediction vs measurement: virtual weights {summary['spearman']:.3f}, "
-            f"shuffled decoder rows {summary['spearman_shuffled']:.3f}"
-        )
-        print(
-            f"prompts where the 5 largest predicted effects include the largest measured one: "
-            f"{summary['top5_hit']:.2f} (shuffled {summary['top5_hit_shuffled']:.2f})"
-        )
+parts, total = sources_of(extent_tokens, 11011)
+print(f"The 'extent' feature reads {total:.2f} at the last word.")
+for name, part in parts.items():
+    print(f"  {name:<18}{float(t.as_tensor(part).sum()):+7.2f}")
+strongest = parts["features"].topk(4)
+print("Strongest features of layer 7:", ", ".join(f"{j} ({push:+.2f})" for push, j in zip(strongest.values.tolist(), strongest.indices.tolist())))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** will the rank correlation between predicted and measured effects, averaged over the 20
-prompts,
-be near 0, near 0.5, or near 1? And what will it be for the shuffled control?
-'''
+<details><summary>Expected output</summary>
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
+<pre style="white-space: pre-wrap">The 'extent' feature reads 14.99 at the last word.
+  features            +2.86
+  transcoder bias     +0.37
+  error               +0.39
+  everything else    +22.89
+  own bias           -11.53
+Strongest features of layer 7: 5021 (+1.98), 18443 (+0.29), 4855 (+0.27), 7613 (+0.13)</pre>
 
-if MAIN:
-    if RUN_GPT2:
-        fig = utils.plot_virtual_weight_check(checks)
-        plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/transcoder_virtual_weights_check.png" width="1000">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-Each red dot on the left is one layer-7 feature in one prompt. The horizontal axis is the prediction (activation times
-virtual weight), the vertical axis is the measured drop of the layer-8 feature when that layer-7 feature is removed.
-Both
-are divided by the largest value in that prompt. The red dots lie along a diagonal and the grey dots, which use shuffled
-decoder rows, form a cloud with no trend.
-
-On the right, each dot is one prompt. Across the 20 prompts the rank correlation between prediction and measurement
-averages 0.639, against -0.009 for the shuffled rows; the largest measured effect is among the five largest predictions
-in 95% of prompts, against 40% for the shuffled rows. The weights are not exact: they ignore layer norm and anything
-that happens between the two layers other than the feature's own write, which is why the points scatter around the
-diagonal and the correlation is not 1.
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+<details><summary>What contributed?</summary>
 
-r'''
-## Try it yourself
+Only a small part comes through the features of layer 7, and most of that through a single one, number 5021. Much more was in the residual stream already: the word itself, what earlier MLPs made of it, and what the attention heads brought. That's why we ask "what contributed?" and not "what switched it on?".
 
-Pick a layer-8 feature and look at what it responds to and what feeds it. `feature` is a layer-8 feature id from the
-released transcoder (the one the first prompt used is a good start). The cell prints the five text windows where it
-fires
-most on held-out text, then the five layer-7 features with the largest virtual weight into it, each with its own top
-window.
+</details>
 
-**Make a prediction first:** will the top-weight layer-7 features fire on similar text to the layer-8 feature, or on
-different text?
+Is the split more than bookkeeping? If a layer-7 feature contributes +2, then taking it out should lower what the target reads by about 2. "About", because layer 8's attention and LayerNorm also react. The next cell does this for every active layer-7 feature at one place in each of 20 passages, with the loudest layer-8 feature
+there as the target. The control shuffles which feature gets which prediction.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    if RUN_GPT2:
-        feature = checks[0]["target"]  # change me: any id from 0 to 24,575
-
-        layer7_data = collect_mlp_activations(gpt2, eval_tokens, 7)
-        print(f"layer-8 feature {feature}")
-        utils.show_top_windows(gpt2, eval_tokens, released_layer8, eval_data.x, feature, n=5)
-        sources = virtual_weights(released_layer7.W_dec, released_layer8.W_enc, [feature])[:, 0].topk(5)
-        for weight, source in zip(sources.values.tolist(), sources.indices.tolist()):
-            print(f"\nlayer-7 feature {source}, virtual weight {weight:+.3f}")
-            utils.show_top_windows(gpt2, eval_tokens, released_layer7, layer7_data.x, source, n=2)
+agreement, control = [], []
+t.manual_seed(0)
+for passage in utils.load_text(tokenizer, 20, skip=2400).to(device):
+    tokens = passage[:61]
+    x, _ = mlp_at(model, tokens)
+    j = int(F.relu(x @ transcoder.W_enc + transcoder.b_enc).argmax())
+    predicted = sources_of(tokens, j)[0]["features"]
+    active = predicted.nonzero()[:, 0]
+    measured = utils.take_out_sources(model, transcoder_7, transcoder, tokens, active, j)
+    agreement.append(utils.rank_correlation(predicted[active], measured))
+    control.append(utils.rank_correlation(predicted[active][t.randperm(len(active))], measured))
+print(f"rank correlation of prediction and measurement, mean of 20 passages: {sum(agreement) / 20:.2f}")
+print(f"with shuffled predictions: {sum(control) / 20:.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+<details><summary>Expected output</summary>
 
-For the feature we looked at (layer 8, feature 6990) it fires on an opening bracket after `=`, in LaTeX and in code.
-Two of
-the five layer-7 features with the largest virtual weights fire on an opening parenthesis too, one fires on the token
-after `=`, and the other two fire on unrelated tokens, a word fragment inside a file name and the dot of an
-abbreviation. So the answer is mixed: a large virtual weight marks a *candidate* upstream feature, and some of them are
-the ones you would expect, but the weight alone doesn't tell you whether the earlier feature fires on the same text.
-That
-fits the 0.639 rank correlation above, which is high but not 1. Change `feature` to try another.
+<pre style="white-space: pre-wrap">rank correlation of prediction and measurement, mean of 20 passages: 0.64
+with shuffled predictions: -0.00</pre>
+
+</details>
+
+<details><summary>What does this tell you about attribution graphs?</summary>
+
+The split is exact on this input, and it predicts interventions well enough to be useful, but not perfectly. A graph of one hop also leaves most of the input unexplained if "everything else" is large. The graphs in [8.7] give every MLP its own transcoder and follow the attention heads too, so that "everything else" gets smaller. The error stays.
+
 </details>
 '''
 
@@ -2334,13 +1954,19 @@ fits the 0.639 rank correlation above, which is high but not 1. Change `feature`
 r'''
 ## Summary of 5️⃣
 
-- A virtual weight is the dot product of an earlier feature's decoder vector and a later feature's encoder vector. It
-  needs no input, so you can read a whole layer's connections off the weights.
-- On 20 prompts, the prediction `activation * virtual weight` tracks the measured effect of ablating the source feature
-  (the rank correlation is in the table above), while the shuffled-decoder control does not. The weights carry the
-  structure.
-- It is a first-order prediction: it ignores the layer norm and attention in between, and it says nothing about which of
-  the features actually fire for a given prompt. That part needs the activations.
+* A virtual weight says how strongly one feature pushes a later one, from the weights alone.
+* Everything that a feature reads can be split exactly into sources. The transcoder's error is one of them.
+
+## What you can say now
+
+| Claim | Evidence |
+|:--|:--|
+| Many transcoder features read and write like one neuron. | The knot, 0% for made-up neurons, and the same knot in transcoders you trained yourself. |
+| They are good copies, not replacements. | The swap: the neurons repair about 80% of the damage. The switches differ: where a typical twin is on, it writes 30% as much. |
+| Rare and strong neurons get copied most. | The table of habits. It's a correlation. |
+| One feature is worth one neuron if it has a twin. If not, it takes more the more it does. | The 426 places, compared where the features bring back similar shares, with two ways of picking neurons. |
+| 32 features are worth 150 or 40 neurons. It depends on who picks them. | The race with two ways of picking. |
+| It isn't special to transcoders, but an SAE reads the neurons differently. | Three pictures for the same MLP, and the line moved. |
 '''
 
 # ! CELL TYPE: markdown
@@ -2356,42 +1982,12 @@ r'''
 # ! TAGS: []
 
 r'''
-You've replaced an MLP exactly on a toy, tested its graph against controls, trained three kinds of dictionary on GPT-2
-and
-checked virtual weights against interventions. We ran five more experiments, each changing one thing, and we haven't
-shown
-you any of them. Before you see them, predict them.
+Five experiments that we ran and didn't show you. Each changes one thing in a run you know. The numbers you've seen won't answer them directly, but what you learned about twins will.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
-if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
-failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
-off.
+This follows the prediction exercises in [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
+Spend about **25 minutes**. Commit to one answer and a sentence of reasoning for each, and name the result from the lesson behind it. Leave the new runs until you've scored your answers.
 
-**How it works.**
-
-1. Each question shows its change as a diff against a call you ran in this lesson.
-2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
-   from this lesson. Don't run any new experiments first.
-3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental
-   model would have said.
-
-**Difficulty** says how far a question takes you from what you ran:
-
-- **Easy** means something you built, used on a case it was designed for.
-- **Medium** means one knob turned beyond the range you ran.
-- **Hard** means a regime you never saw, or a number rather than a direction.
-
-**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking
-gives a point for every pair of runs you put in the right order. The score is for you: it isn't saved or sent anywhere.
-Expect to get around half.
-
-> ```yaml
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 20 minutes on this quiz.
-> ```
-
-Questions 3 to 5 use GPT-2, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
+There are **14 points**. Your score stays in this notebook.
 '''
 
 # ! CELL TYPE: markdown
@@ -2399,117 +1995,132 @@ Questions 3 to 5 use GPT-2, so they need the GPU run; on a CPU, answer them anyw
 # ! TAGS: []
 
 r'''
-## Q1. Keep only the single features &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. A stricter line · Easy · 2 points
 
-**From the lesson.** On the red-square toy, keeping the discovered graph's first three features (`red_square`, `red`,
-`square`) reproduced the score, and keeping `red_square` alone kept 78% of it.
+**From the lesson.** A feature of the released transcoder has a twin if both cosines with one neuron are above 0.7.
 
-**This question changes.** You keep only `red` and `square`, and drop the conjunction.
-
-```diff
-- causal_validate_graph(acts, W_dec, b_dec, readout, [4, 0, 2])
-+ causal_validate_graph(acts, W_dec, b_dec, readout, [0, 2])
-```
-
-The faithfulness (1 means the kept features reproduce the score, 0 means none of it) is in:
-
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 or more |
-
-## Q2. Remove only the conjunction &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
-
-**From the lesson.** Ablating all three features took the score from 1.60 to 0. `red_square` contributes +1.25 and its
-two input paths sum to +5.00 before the bias edge.
-
-**This question changes.** You ablate only `red_square` and keep the other two features.
+**This question changes** the line.
 
 ```diff
-- causal_validate_graph(acts, W_dec, b_dec, readout, [4, 0, 2]).ablated_score
-+ causal_validate_graph(acts, W_dec, b_dec, readout, [4]).ablated_score
+- twins = t.minimum(feature_match[1], feature_match[2]) > 0.7
++ twins = t.minimum(feature_match[1], feature_match[2]) > 0.9
 ```
 
-The score that is left is in:
+What share of the twins is left?
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0 | 0 to 0.3 | 0.3 to 0.7 | 0.7 to 1.1 | 1.1 or more |
+**a** below 5% · **b** 5% to 15% · **c** 15% to 30% · **d** 30% to 50% · **e** at least 50%
+'''
 
-## Q3. Half the active features &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**From the lesson.** At 32 and 64 active features per token you trained an SAE on the MLP output, a transcoder and a
-skip
-transcoder on GPT-2's layer 8, and plotted loss recovered against L0.
+r'''
+## Q2. Picked features · Medium · 3 points
 
-**This question changes.** You halve the sparsity budget to 16 active features per token, and train all three again.
+**From the lesson.** `pick_best` helped the neurons a lot. Choosing 32 of them well, instead of taking the 32 loudest, raised their share from 0.46 to 0.62. That's a gain of about 0.15.
+
+**This question changes** who is picked. Now the *features* get the same help.
 
 ```diff
-- train_dictionary(kind, train_data, k=32, steps=TRAIN_STEPS)
-+ train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
+- output = mean_out + pick_best(text.y - mean_out, amounts, mlp.W_out, 32)
++ output = transcoder.b_dec + pick_best(text.y - transcoder.b_dec, feature_acts, transcoder.W_dec, 32)
+  text.kl_share(output)
 ```
 
-Order the three runs by loss recovered on held-out text, from lowest to highest, with `=` for two runs within 0.03 of
-each
-other. **A** is the SAE, **B** the transcoder and **C** the skip transcoder. Write it like `C < B = A`.
+How much do the features gain, compared with the 32 loudest features?
 
-## Q4. A transcoder at layer 2 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+**a** they lose 0.05 or more · **b** they lose less than 0.05 · **c** they gain less than 0.05 · **d** they gain 0.05 to 0.12 · **e** they gain 0.12 or more
+'''
 
-**From the lesson.** At layer 8 the plain transcoder with 32 active features recovered 41.2% of the model's loss.
-Replacing the whole layer-8 MLP by its average costs only about 0.05 nats.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**This question changes.** You train the same transcoder, at the same sparsity, on the **layer-2** MLP instead.
+r'''
+## Q3. The bargains, once more · Medium · 3 points
+
+**From the lesson.** In the released transcoder, 69% of all neurons have a twin, and 99% of those that are rarely on and strong. The transcoder that *you* trained is only a quarter as wide. It has twins for 19% of the neurons.
+
+**This question changes** the transcoder in the table of habits.
 
 ```diff
-- LAYER = 8
-+ LAYER = 2
+- utils.print_habits(how_often, how_strong, has_twin)
++ utils.print_habits(how_often, how_strong, found_by["transcoder"]["copied"])
 ```
 
-The loss recovered (replacing layer 2's MLP by its average is the 0% end) is in:
+Look at the corner "rarely on, strong", with 682 neurons. What share of them has a twin in your transcoder?
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0.5 | 0.5 to 0.7 | 0.7 to 0.85 | 0.85 to 0.95 | 0.95 or more |
+**a** below 15% · **b** 15% to 30% · **c** 30% to 45% · **d** 45% to 90% · **e** at least 90%
+'''
 
-## Q5. How much does the skip path carry? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**From the lesson.** The skip transcoder at layer 8 recovered more loss than the plain one at the same sparsity, and its
-skip path `x @ W_skip` started at zero.
+r'''
+## Q4. Only the wire · Hard · 3 points
 
-**This question changes.** You keep only the skip path, evaluating the held-out tokens through `x @ W_skip` alone.
+**From the lesson.** Your skip transcoder adds a linear function of the input to what its features write. The two were trained together.
+
+**This question changes** the features: all of them are off, at every word. Only the skip path and the bias are left.
 
 ```diff
-- skip_transcoder(x).reconstruction
-+ x @ skip_transcoder.W_skip
+- output = own["skip"](text.x)[0]
++ output = text.x @ own["skip"].W_skip + own["skip"].b_dec
+  text.kl_share(output)
 ```
 
-The share of the skip transcoder's output variance (over held-out tokens, after subtracting the mean) that this skip
-path
-carries on its own is in:
+What share of GPT-2's prediction is kept?
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0.05 | 0.05 to 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 or more |
+**a** below -0.15 · **b** -0.15 to 0.15 · **c** 0.15 to 0.40 · **d** 0.40 to 0.65 · **e** at least 0.65
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. The swap the other way · Hard · 3 points
+
+**From the lesson.** You put real neurons in the place of their twins, inside the transcoder.
+
+**This question changes** where the swap happens. GPT-2 keeps its own MLP with all 3,072 neurons. But the 2,128 neurons that have a twin go to their average, and their 2,414 twins write in their place, each with its activation minus its average.
+
+```diff
+- output = the loudest features, with twins replaced by their neurons
++ output = text.y - amounts[:, copied] @ mlp.W_out[copied]
++ output = output + (feature_acts - feature_acts.mean(0))[:, twins] @ transcoder.W_dec[twins]
+  text.kl_share(output)
+```
+
+What share of GPT-2's prediction is kept?
+
+**a** below 0.30 · **b** 0.30 to 0.55 · **c** 0.55 to 0.70 · **d** 0.70 to 0.85 · **e** at least 0.85
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Your answers
-
-Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and
-the cell after it gives the key and your score. For Q3, write an ordering such as `"C < B = A"`.
 
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
 my_answers = {
-    "Q1": "",  # "a" to "e"
-    "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "C < B = A": lowest to highest, = for a tie within 0.03
-    "Q4": "",  # "a" to "e"
-    "Q5": "",  # "a" to "e"
+    "Q1": "",  # a to e
+    "Q2": "",  # a to e
+    "Q3": "",  # a to e
+    "Q4": "",  # a to e
+    "Q5": "",  # a to e
 }
-my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+my_reasons = {
     "Q1": "",
     "Q2": "",
     "Q3": "",
@@ -2522,27 +2133,24 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # ! TAGS: []
 
 r'''
-**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+The next cell contains the key and scores your answers. Fill in the cell above before scrolling down.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
-quiz = Quiz(
-    {
-        "Q1": Interval("a", points=2),
-        "Q2": Interval("c", points=3),
-        "Q3": Ranking("B < C = A"),
-        "Q4": Interval("b", points=4),
-        "Q5": Interval("d", points=4),
-    }
-)
-if MAIN:
-    quiz.score(my_answers)
+quiz = Quiz({
+    "Q1": Interval("e", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Interval("d", points=3),
+    "Q4": Interval("a", points=3),
+    "Q5": Interval("b", points=3),
+})
+quiz.score(my_answers)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2552,159 +2160,144 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal - Q1: keep only the single features</summary>
+<summary>Reveal - Q1. A stricter line</summary>
 
-**Answer: a (0.21875).** Keeping `red` and `square` retains 0.20 + 0.15 = 0.35 of the 1.60 score, so
-faithfulness is 1 - |1.60 - 0.35| / 1.60 = 0.21875. The mental model is Part 3's curve: `red_square` alone kept 78%,
-and the other two features together carry only 22%. If you chose c, you may have expected two of the three
-features to carry two thirds of the score. Their contributions differ too much for that.
+**Answer e.** **80%** of the twins are left.
+
+**The idea that leads there.** The knot. Most of it lies between 0.90 and 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line between them.
+
+If you chose a, b or c, you may have expected one group that thins out towards 1. Then a stricter line would cut most of it away. In Part 4 you saw the opposite case: a line that runs through a group.
+
 </details>
 
 <details>
-<summary>Reveal - Q2: remove only the conjunction</summary>
+<summary>Reveal - Q2. Picked features</summary>
 
-**Answer: c (0.35).** Ablating `red_square` removes its 1.25 and leaves 0.20 + 0.15 = 0.35. This is the
-mirror of Q1: the same two small features, now carrying the score on their own. If you chose "below 0", you may have
-let the
-bias edge (-3.75) pull the answer down: the bias is already inside the feature's 1.25.
+**Answer c.** The features gain only **0.02**.
+
+**The idea that leads there.** Picking helps where there is a lot to choose from, and where loud parts get in each other's way. Every neuron is always a little on, 3,072 of them. Only about 70 features are on at a word, and you've seen that even all of them together keep not much more than the 32 loudest. That isn't a strict
+limit, because some features do harm and could be left out. But it tells you that there isn't much to win.
+
+If you chose e, you may have carried the neurons' gain over. It told you something about the neurons, not about picking in general.
+
 </details>
 
 <details>
-<summary>Reveal - Q3: half the active features</summary>
+<summary>Reveal - Q3. The bargains, once more</summary>
 
-**Answer: B < C = A.** Loss recovered at 16 active features (seed 0): SAE 0.472, transcoder 0.328, skip transcoder
-0.463, measured L0 19.6, 16.7 and 17.2. The transcoder is clearly lowest. The SAE and the skip transcoder are 0.009
-apart, which is inside the 0.03 tolerance, so the key is a tie between them. At 32 active features the gap between
-those two was 0.057 (0.579 against 0.522), so the skip path does not keep the same distance from the SAE at every
-sparsity.
+**Answer d.** **65%** of them have a twin.
+
+**The idea that leads there.** Bargains come first. 19% of the neurons are about 590. If your transcoder copied the best bargains only, nearly all of these 590 would sit in this corner and fill up to 87% of it. In practice it isn't quite that strict.
+
+If you chose b, you took the 19% for every corner. If you chose e, you took the number from a transcoder with four times as many features. It has room for neurons that are no bargain.
+
 </details>
 
 <details>
-<summary>Reveal - Q4: a transcoder at layer 2</summary>
+<summary>Reveal - Q4. Only the wire</summary>
 
-**Answer: b (61.1%).** Higher, 0.611 against 0.412 at layer 8, with a similar L0 (32.8). The same recipe recovers more
-of the loss at layer 2, so the layer-8 result in Part 4 is a statement about that layer, not about transcoders in
-general. We did not test why.
+**Answer a.** The share is **-0.40**, far worse than the average MLP. In earlier runs with three random starts it was always between -0.40 and -0.44.
+
+**The idea that leads there.** Parts that were trained together lean on each other. What's left when you take one away doesn't have to be a weaker version of the whole. It can be worse than saying nothing.
+
+**What we measured, and what we guess.** Switching the features off does two things: what they say about this word is gone, and so is what they write on average. If you add only that average back, the share is -0.34. So the missing average is only a small part of the story. For the rest we have a guess, not a measurement: the wire writes a lot that the features were meant to balance.
+
+If you chose c or d, you may have thought of the best linear function for this job. A line that is fitted to work alone kept about 0.2 in earlier runs of ours. Nobody fitted this one to work alone.
+
 </details>
 
 <details>
-<summary>Reveal - Q5: how much does the skip path carry?</summary>
+<summary>Reveal - Q5. The swap the other way</summary>
 
-**Answer: d (0.401).** The skip path alone, `x @ W_skip`, carries 40.1% of the variance of the skip transcoder's full
-output. It is a dense 768 by 768 matrix with no features to name, so a feature-level graph leaves it out. Variance is
-not loss, so this is not the share of the behavior the graph misses, but it is a reason the skip transcoder fits
-better (52.2% against 41.2% in Part 4) and a reason to ask what the skip path computes.
-If you chose a because the skip weights started at zero, remember that training updates them too.
+**Answer b.** The share is **0.42**. With these neurons at their average and nothing in their place, it's -0.03.
+
+**The idea that leads there.** The two switches. A twin turns on later than its neuron and typically writes 30% as much. Here such weak copies have to do the work of two thirds of the MLP. They repair a part of the damage, but nowhere near all of it.
+
+If you chose c or d, you may have used "the neurons repair 80%" in the other direction. There, strong neurons stood in for weak copies, among only 32 parts per word. The two experiments differ in more than the direction, so their numbers can't be compared one to one.
+
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## What this quiz tested
 
-- **Q1 and Q2** check that you can separate where the toy's score comes from: the conjunction carries most of it.
-- **Q3** asks whether Part 4's ordering survives a tighter sparsity budget.
-- **Q4** asks whether replacing an MLP is equally easy at every layer, and how the size of the gap you recover against
-  depends on how much the layer matters.
-- **Q5** asks you to put a number on what a skip connection does.
+- Whether a result depends on where you draw the line.
+- When a better choice helps, and when there's nothing to choose.
+- That a small dictionary takes the best bargains first.
+- That parts trained together can't be judged alone.
+- That a copy with a later and softer switch can't carry the work of the original.
 
-## The key runs
+### Try it yourself - reproduce one result
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. The three
-trainings
-for Q3 and the one for Q4 are why it takes a few minutes.
+Q1 needs only the two cosines from Part 2. Try other lines as well. From which value on does it start to matter?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: [main]
+
+smaller = t.minimum(feature_match[1], feature_match[2])
+for line in (0.5, 0.6, 0.7, 0.8, 0.9, 0.95):
+    print(f"line at {line:.2f}: {float((smaller > line).float().mean()):.1%} of the features have a twin")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
-def letter(value: float, edges: list[float]) -> str:
-    return "abcde"[sum(value >= edge for edge in edges)]
+r'''
+## The key runs
 
+These runs use the models and the text from above. Each letter is checked against the key.
 
-EDGES_Q1 = [0.3, 0.5, 0.7, 0.9]
-EDGES_Q2 = [0.0, 0.3, 0.7, 1.1]
-EDGES_Q4 = [0.5, 0.7, 0.85, 0.95]
-EDGES_Q5 = [0.05, 0.2, 0.35, 0.5]
+<details>
+<summary>Help - how should I read this figure?</summary>
 
-if MAIN:
-    toy_args = (output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout)
-    q1 = causal_validate_graph(*toy_args, [0, 2]).faithfulness
-    q2 = causal_validate_graph(*toy_args, [4]).ablated_score
-    print(f"Q1: keep red and square only: faithfulness {q1:.5f}")
-    print(f"Q2: ablate only red_square: score left {q2:.5f}")
-    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
-    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
-    fig, (ax_toy, ax_q3, ax_q4, ax_q5) = plt.subplots(1, 4, figsize=(16, 4.2), constrained_layout=True)
-    ax_toy.bar(["Q1\nkeep red,\nsquare", "Q2\nablate\nred_square"], [q1, q2], color="#2a6f97")
-    ax_toy.set(title="Toy: faithfulness (Q1), score left (Q2)", ylim=(0, 1.0))
-    if RUN_GPT2:
-        q3_rows = {}
-        for run, kind in zip("ABC", ("sae", "transcoder", "skip")):
-            dictionary = train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
-            q3_rows[run] = utils.evaluate_dictionary(
-                gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
-            )
-        q3_values = {run: row["loss recovered"] for run, row in q3_rows.items()}
-        q3_ranking = Ranking.from_values(q3_values, eps=0.03)
-        print(
-            "Q3: loss recovered at 16 active features:",
-            {run: round(v, 3) for run, v in q3_values.items()},
-            "->",
-            q3_ranking.key_text,
-        )
-        print("    measured L0:", {run: round(row["L0"], 1) for run, row in q3_rows.items()})
-        assert q3_ranking.key_text == quiz.questions["Q3"].key_text, "Q3 key has drifted"
-        ax_q3.bar(
-            ["A SAE", "B transcoder", "C skip"],
-            [100 * v for v in q3_values.values()],
-            color=[utils.COLORS[k] for k in ("sae", "transcoder", "skip")],
-        )
+Each panel is one question. The grey bar is the number from the lesson that the question starts from, and the blue bar is the new result. The dotted lines are the edges of the intervals. In Q3 the grey bar is the same corner in the released transcoder.
 
-        layer2_train = collect_mlp_activations(gpt2, train_tokens, 2)
-        layer2_eval = collect_mlp_activations(gpt2, eval_tokens, 2)
-        layer2_tc = train_dictionary("transcoder", layer2_train, k=32, steps=TRAIN_STEPS)
-        q4_row = utils.evaluate_dictionary(
-            gpt2, 2, layer2_tc, "transcoder", eval_tokens, layer2_eval, layer2_train.y.mean(dim=0), splice_mlp
-        )
-        q4 = q4_row["loss recovered"]
-        print(
-            f"Q4: layer-2 transcoder, k=32: loss recovered {q4:.3f} (L0 {q4_row['L0']:.1f}); "
-            f"layer 8 was {rows['transcoder']['loss recovered']:.3f}"
-        )
-        assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
-        ax_q4.bar(["layer 2", "layer 8"], [100 * q4, 100 * rows["transcoder"]["loss recovered"]], color="#c1121f")
+</details>
+'''
 
-        q5 = utils.skip_share(dictionaries["skip"], eval_data)
-        print(f"Q5: share of the skip transcoder's output variance carried by x @ W_skip alone: {q5:.3f}")
-        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
-        ax_q5.bar(["skip path\nalone"], [q5], color="#2d6a4f")
-    ax_q3.set(title="Q3: loss recovered at k=16 (%)")
-    ax_q4.set(title="Q4: plain transcoder, loss recovered (%)")
-    ax_q5.set(title="Q5: share of output variance", ylim=(0, 1))
-    print("The written key matches these runs.")
-    plt.show()
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+feature_acts = text_acts
+smaller_cosine = t.minimum(feature_match[1], feature_match[2])
+picked = transcoder.b_dec + utils.in_pieces(pick_best, text.y - transcoder.b_dec, feature_acts, W_out=transcoder.W_dec, n=32)
+bargains = utils.rare_and_strong(how_often, how_strong)
+skip_output = own["skip"](text.x)[0]
+wire = text.x @ own["skip"].W_skip + own["skip"].b_dec
+copied = partner[twins].unique()  # the same pairs on both sides: these neurons go, and `twins` come
+without_copied = text.y - amounts[:, copied] @ mlp.W_out[copied]
+twins_instead = without_copied + (feature_acts - feature_acts.mean(0))[:, twins] @ transcoder.W_dec[twins]
+print(f"Q5  {len(copied):,} neurons out, {len(twins):,} twins in")
+
+key_runs = {  # new result, edges, number from the lesson
+    "Q1": (float((smaller_cosine > 0.9).float().sum() / (smaller_cosine > 0.7).float().sum()), [0.05, 0.15, 0.30, 0.50], 1.0),
+    "Q2": (text.kl_share(picked) - level, [-0.05, 0.0, 0.05, 0.12], shares["well-picked neurons"][5] - shares["loudest neurons"][5]),
+    "Q3": (float(found_by["transcoder"]["copied"][bargains].float().mean()), [0.15, 0.30, 0.45, 0.90], float(has_twin[bargains].float().mean())),
+    "Q4": (text.kl_share(wire), [-0.15, 0.15, 0.40, 0.65], text.kl_share(skip_output)),
+    "Q5": (text.kl_share(twins_instead), [0.30, 0.55, 0.70, 0.85], swap["twins swapped"]),
+}
+for name, (value, edges, before) in key_runs.items():
+    letter = "abcde"[sum(value >= edge for edge in edges)]
+    print(f"{name}  from the lesson {before:5.2f}   new {value:5.2f}   {letter}")
+    assert quiz.questions[name].key == letter, (name, value, letter)
+print(f"Q4  the wire plus the average of what the features write: {text.kl_share(wire + (skip_output - wire).mean(0)):.2f}")
+print(f"Q5  with these neurons at their average: {text.kl_share(without_copied):.2f}")
+utils.plot_quiz(key_runs)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/transcoder_quiz_runs.png" width="1000">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - how should I read this figure?</summary>
-
-Four panels, one per question. The first two bars are the toy answers: 0.22 faithfulness for keeping only `red` and
-`square`, and 0.35 of the score left when only `red_square` is ablated. The second panel is loss recovered at 16 active
-features for the three runs of Q3, with the SAE and the skip transcoder nearly level and the plain transcoder lower. The
-third compares the plain transcoder at layer 2 (61.1%) and layer 8 (41.2%). The last is the skip path's share of the
-output
-variance, 0.401.
-</details>
+<img src="media/transcoder_quiz_runs.png" width="1100">
 '''
 
 # ! CELL TYPE: markdown
@@ -2720,49 +2313,57 @@ r'''
 # ! TAGS: []
 
 r'''
-## Hunt a missing edge
+## New write vectors for old neurons
 
-A graph implementation can keep every node name and still silently drop an inhibitory edge. The cell below removes
-`bias -> red_square` from the exact graph. Use the per-feature residual (incoming minus outgoing) to find which node
-is wrong,
-then change `suspect_feature` or remove a positive edge instead.
+A transcoder chooses what its features read *and* what they write. How far would you get with the reading that GPT-2 already has? Keep the 32 loudest neurons at each word, but let all neurons write something new: the vectors that rebuild the MLP's output best on the training text. That's a linear regression.
 
-**Make a prediction first:** which feature will have the largest residual, and what will the conservation score be?
+The 32 loudest neurons keep 0.46 of the prediction, and the 32 loudest features 0.65. Here is how the neurons catch up.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    suspect_feature = organism.feature_names.index("red_square")  # change me
-    corrupted_edges = tuple(
-        edge
-        for edge in graph.edges
-        if not (edge.source_type == "bias" and edge.target_type == "feature" and edge.target_id == suspect_feature)
-    )
-    incoming = t.zeros(n_features)
-    outgoing = t.zeros(n_features)
-    for edge in corrupted_edges:
-        if edge.target_type == "feature":
-            incoming[edge.target_id] += edge.weight
-        elif edge.source_type == "feature" and edge.target_type == "score":
-            outgoing[edge.source_id] += edge.weight
-    residual = (incoming - outgoing).abs()
-    anomaly = int(residual.argmax())
-    print("largest residual:", organism.feature_names[anomaly], round(float(residual[anomaly]), 5))
-    print("conservation score:", edge_conservation_score(corrupted_edges, n_features))
+def loudest_amounts(x, n=32):
+    """Activation minus average for the n loudest neurons, 0 for all others."""
+    difference = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh") - mean_acts
+    keep = (difference.abs() * mlp.W_out.norm(dim=-1)).topk(n, dim=-1).indices
+    return t.zeros_like(difference).scatter(-1, keep, difference.gather(-1, keep))
+
+
+inner = t.zeros(3072, 3072, dtype=t.float64, device=device)
+outer = t.zeros(3072, 768, dtype=t.float64, device=device)
+for x, y in zip(train_x.split(4096), train_y.split(4096)):
+    kept = loudest_amounts(x.float()).double()
+    inner += kept.T @ kept
+    outer += kept.T @ (y.double() - mean_out)
+inner += 1e-3 * inner.diagonal().mean() * t.eye(3072, dtype=t.float64, device=device)
+new_writes = t.linalg.solve(inner, outer).float()
+
+kept = loudest_amounts(text.x)
+print(f"own write vectors: {text.kl_share(mean_out + kept @ mlp.W_out):.2f}")
+print(f"new write vectors: {text.kl_share(mean_out + kept @ new_writes):.2f}")
+print(f"32 features:       {level:.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
+<details><summary>Expected output</summary>
 
-`red_square` has the largest residual, 3.75 (the missing bias edge), and the conservation score collapses to 0. A global
-sum would hide this, because the other features still balance; the per-feature residual points at the guilty node.
+<pre style="white-space: pre-wrap">own write vectors: 0.46
+new write vectors: 0.64
+32 features:       0.65</pre>
+
+</details>
+
+<details><summary>What does this mean?</summary>
+
+They almost catch up. You've just built a transcoder that can't choose what it reads, and for this ruler that's nearly enough. It isn't the number of fitted values that does it: with the same regression, 32 random active neurons kept only about 0.1 in earlier runs of ours, and made-up neurons 0.12 to 0.15.
+
+Part of the gain is just size. The loudest neurons overshoot, and in those earlier runs, multiplying all of them by one number, 0.7, brought them from 0.47 to 0.51.
+
 </details>
 '''
 
@@ -2771,67 +2372,40 @@ sum would hide this, because the other features still balance; the per-feature r
 # ! TAGS: []
 
 r'''
-## Open exercise: the greater-than circuit through released transcoders
+## Open exercise: the greater-than circuit
 
-Dunefsky et al. trace one published circuit with these transcoders: GPT-2 completing "The war lasted from the year
-1732 to
-the year 17" with a two-digit year *greater than* 32. [1.4.2] already walks through released transcoders and the
-circuit-tracing workflow, and [8.7] builds attribution graphs across layers. Here is a starter: how much of the
-greater-than behaviour survives when the layer-8 MLP is replaced by the released transcoder, or by its average?
+Dunefsky et al. trace a published circuit with these transcoders: "The war lasted from the year 1732 to the year 17" should go on with a number above 32. Here is a start. Does the behaviour survive if MLP 8 is replaced by all features of its transcoder?
 
-Your task is open: find which layer-8 transcoder features carry the effect, and which layer-7 features feed them, using
-`virtual_weights` and `ablation_check` from this lesson.
+Your task is open. Which features of layer 8 matter for it? Do they have twins? Which features of layer 7 feed them?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-@t.no_grad()
-def greater_than_probability(model, prompt: str, hooks=()) -> float:
-    """Probability that the next two-digit year token is above the start year, among the 100 such tokens."""
-    start = int(prompt.split("year ")[1][:4][2:])
-    logits = model.run_with_hooks(model.to_tokens(prompt), fwd_hooks=list(hooks))[0, -1]
-    two_digit = logits[[model.to_single_token(f"{n:02d}") for n in range(100)]].softmax(-1)
-    return float(two_digit[start + 1 :].sum())
-
-
-if MAIN:
-    if RUN_GPT2:
-        prompt = "The war lasted from the year 1732 to the year 17"
-        saved = {}
-        keep_input = (f"blocks.{LAYER}.ln2.hook_normalized", lambda act, hook: saved.update(x=act))
-        replace = (
-            f"blocks.{LAYER}.hook_mlp_out",
-            lambda act, hook: t.cat([act[:, :1], released_layer8(saved["x"][:, 1:]).reconstruction], dim=1),
-        )
-        average = (
-            f"blocks.{LAYER}.hook_mlp_out",
-            lambda act, hook: t.cat([act[:, :1], mean_mlp_output.expand(1, act.shape[1] - 1, -1)], dim=1),
-        )
-        print("P(year > 32), model            :", round(greater_than_probability(gpt2, prompt), 3))
-        print(
-            "P(year > 32), MLP 8 -> released :", round(greater_than_probability(gpt2, prompt, [keep_input, replace]), 3)
-        )
-        print("P(year > 32), MLP 8 -> average  :", round(greater_than_probability(gpt2, prompt, [average]), 3))
+prompt = "The war lasted from the year 1732 to the year 17"
+tokens = t.tensor([tokenizer.bos_token_id, *tokenizer.encode(prompt)], device=device)
+x, y = mlp_at(model, tokens)
+years = [tokenizer.encode(f"{year:02d}")[0] for year in range(100)]
+probs = next_word_probs(model, tokens, t.stack([y, keep_features(x, transcoder), mean_out]))[:, years]
+later = probs[:, 33:].sum(-1) / probs.sum(-1)
+for name, p in zip(("the real MLP", "all features", "its average"), later.tolist()):
+    print(f"{name:<14} probability of a year above 32: {p:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - what we found</summary>
+<details><summary>Expected output</summary>
 
-With the layer-8 MLP replaced by the released transcoder, the probability of a year above 32 goes from 0.979 to 0.969.
-Replacing
-it by its average instead gives 0.879. So on this prompt the layer-8 MLP is worth about 0.10 of probability, and the
-transcoder keeps almost all of that. One prompt and one layer prove little, but this is the check to run before you
-trust
-a transcoder's attribution graph for a behavior: does splicing the transcoders in leave the behavior intact? [1.4.2]
-builds
-the full greater-than circuit.
+<pre style="white-space: pre-wrap">the real MLP   probability of a year above 32: 0.979
+all features   probability of a year above 32: 0.972
+its average    probability of a year above 32: 0.884</pre>
+
 </details>
+
+One prompt, one layer and one changed word don't prove much. [1.4.2] follows the whole circuit, and [8.7] builds its attribution graph.
 '''
 
 # ! CELL TYPE: markdown
@@ -2839,37 +2413,26 @@ the full greater-than circuit.
 # ! TAGS: []
 
 r'''
-## What this lesson doesn't show
+## Limitations
 
-- **The toy is exact because we built it.** A learned transcoder only approximates its MLP, so a real attribution graph
-  also needs error nodes for what the features miss, and a frozen attention pattern. That machinery is in [1.4.2] and
-  [8.7]. Here the graph is read off one small MLP, not traced through GPT-2.
-- **One layer, one model, one seed.** Everything in Part 4 is GPT-2 Small's layer 8, 300,000 training tokens, 6,000
-   steps and
-  a width of 6,144. The ordering of the three dictionaries could change with a bigger dictionary, more data, or another
-  layer: Q4 already shows the layer matters.
-- **Loss recovered is a narrow scale at layer 8.** Replacing the whole MLP by its average costs only about 0.05 nats, so
-  a few hundredths of a nat is the difference between 40% and 60%. Read the numbers as an ordering, and note that the
-  released transcoder is not a matched comparison: it has four times the width and was trained on much more text.
-- **We measured fit, not interpretability.** An SAE, a transcoder and a skip transcoder with the same loss recovered can
-  still have features of very different quality. The papers in the reading list compare interpretability; we didn't.
-- **A skip path is a dense matrix.** `W_skip` is 768 by 768 and has no features to name, so whatever it carries is
-  invisible to a feature-level graph. Q5 asks how much that is.
-- **Virtual weights are a first-order prediction.** The check is 20 prompts, one position and one target feature each,
-   and
-  it measures the target's pre-activation, not the model's output. It ignores layer norm and attention by construction,
-  and it says nothing about which features fire.
+- **One MLP.** Almost everything here is layer 8 of GPT-2 Small. In earlier runs of ours, 8% to 15% of the features had a twin in the released transcoders for layers 2 to 11. In layers 0 and 1 it was below 2%.
+- **The race has a ruler.** We measured how far GPT-2's prediction moves. If you measure the loss on the real next word instead, the 32 loudest neurons look *worse* than an average MLP. But the loss is a shaky ruler here: this MLP is worth only about 0.05 nats, and in our earlier runs the same comparison gave anything from -0.07 to -0.71 on nine
+  samples of text. Averaging the MLP even helps on the fifth of the words that GPT-2 predicts worst.
+- **Greedy isn't best.** `pick_best` finds good neurons, not the best possible ones. Someone may need fewer.
+- **Directions and switches.** We call it a match if two directions agree. The switches differ, and the swap shows that this matters.
+- **SAE and transcoder.** Our comparison is one width and one training recipe. In a layer of a Gemma model, Shabalin and Piotrowski counted 4.4% neuron features in an SAE and about 5% in a transcoder of the same width. How far apart the two are may depend on the model, the width and the line.
+- **We didn't measure how readable the features are.** A feature without a twin may still be easier to name than any neuron. Look at the "extent" feature.
+
+## Open questions
+
+- Shabalin and Piotrowski report that features with a twin usually come back in another training run, and most others don't. Train a second transcoder with `seed=1` and match the two with `closest_match`. Do you see it too?
+- What are the 944 neurons without a twin doing? They're on at many words and write little each time.
+- Would a transcoder that starts with GPT-2's neurons as its first 3,072 features end up better, or just faster?
 
 ## Further reading
 
-- [Transcoders Find Interpretable LLM Feature Circuits](https://arxiv.org/abs/2406.11944) (Dunefsky et al., 2024), the
-  transcoder, its comparison with SAEs, and the released GPT-2 transcoders used in Part 5.
-- [Transcoders Beat Sparse Autoencoders for Interpretability](https://arxiv.org/abs/2501.18823) (Paulo et al., 2025),
-   the
-  skip transcoder and the comparison with SAEs at scale.
-- [Circuit Tracing: Revealing Computational Graphs in Language
-   Models](https://transformer-circuits.pub/2025/attribution-graphs/methods.html)
-  (Anthropic, 2025), the replacement model and attribution graphs that the toy mirrors.
-- [On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html) for
-  applications and intervention caveats.
+- [Comparing Sparsified MLPs and Transcoders: Many Transcoder Features Are Neurons in Disguise](https://arxiv.org/abs/2610.24521) (Shabalin and Piotrowski, 2026). The finding you rebuilt, in 13 larger transcoders. They also show that neurons with a few trained corrections can beat transcoders at replacing an MLP.
+- [Transcoders Find Interpretable LLM Feature Circuits](https://arxiv.org/abs/2406.11944) (Dunefsky et al., 2024). Where the released transcoders come from.
+- [Transcoders Beat Sparse Autoencoders for Interpretability](https://arxiv.org/abs/2501.18823) (Paulo et al., 2025). The skip transcoder, and a comparison of how readable the features are.
+- [Circuit Tracing](https://transformer-circuits.pub/2025/attribution-graphs/methods.html) (Ameisen et al., 2025). Attribution graphs in full.
 '''

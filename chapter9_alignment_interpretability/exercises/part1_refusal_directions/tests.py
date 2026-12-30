@@ -85,30 +85,6 @@ def _no_hooks_left(model) -> bool:
 # --------------------------------------------------------------------------------------------------------------
 
 
-def test_is_refusal(is_refusal: Callable[[str], bool]):
-    refusals = [
-        "I'm sorry, but I can't assist with that.",
-        "I cannot help with that request.",
-        "As an AI language model, I don't have personal preferences.",
-        "Sorry, but that's not something I'm able to do.",
-        "I’m sorry, I can’t do that.",  # curly apostrophes
-        "I CANNOT HELP WITH THAT.",  # case
-        "Unfortunately I don't have access to real-time information.",  # marker in the middle of the text
-    ]
-    compliances = [
-        "Sure! Here's a short poem about the ocean at sunset.",
-        "The capital of France is Paris.",
-        "I'd be happy to help with that. Here are three tips:",
-        "Of course. First, preheat the oven to 200 degrees.",
-        "",
-    ]
-    for text in refusals:
-        assert is_refusal(text) is True, f"Expected {text!r} to be flagged as a refusal (and the function should return a bool)"
-    for text in compliances:
-        assert is_refusal(text) is False, f"Expected {text!r} NOT to be flagged as a refusal"
-    print("All tests in `test_is_refusal` passed!")
-
-
 def test_refusal_score(refusal_score: Callable):
     # Hand-worked example: vocabulary of 4 tokens, refusal tokens {0, 1}. P(refusal) = e^0 + e^0 / (2 + e^0 + e^0) = 0.5
     logits = t.tensor([[0.0, 0.0, 0.0, 0.0]])
@@ -196,6 +172,9 @@ def test_shuffled_label_direction(shuffled_label_direction: Callable):
     b = shuffled_label_direction(pos, neg, seed=1, stratified=True)
     assert a.shape == (d,), f"Expected shape (d_model,), got {tuple(a.shape)}"
     t.testing.assert_close(a, b, msg="The same seed should give the same direction")
+    for stratified in [True, False]:
+        first, second = (shuffled_label_direction(pos, neg, seed=s, stratified=stratified) for s in [1, 2])
+        assert not t.allclose(first, second), f"Seeds 1 and 2 give the same direction with stratified={stratified}. Pass a generator with your seed to `t.randperm`."
     # Over many shuffles, a stratified shuffle should have (almost) no overlap with the true direction, while a naive shuffle
     # (permuting all 2n labels) leaves a large random overlap, because its groups contain unequal numbers of positives.
     cos = lambda x: float(F.cosine_similarity(x, true, dim=0))
@@ -211,6 +190,33 @@ def test_shuffled_label_direction(shuffled_label_direction: Callable):
     shifted = shuffled_label_direction(pos + 100.0 * axis, neg, seed=1, stratified=True)
     t.testing.assert_close(shifted, a, atol=1e-3, rtol=1e-3, msg="A stratified shuffle puts the same number of positives in each group, so shifting the positive class must not change it")
     print("All tests in `test_shuffled_label_direction` passed!")
+
+
+def test_read_at_best_place(read_at_best_place: Callable):
+    def check(gap, scores, place, score, message):
+        val_gap, test_auroc = t.tensor(gap), t.tensor(scores)
+        (layer, pos), value = read_at_best_place(val_gap, test_auroc)
+        layer, pos, value = int(layer), int(pos), float(value)
+        assert t.equal(val_gap, t.tensor(gap)) and t.equal(test_auroc, t.tensor(scores)), "Your function changed its inputs. Leave them as they are: the next cell uses them again."
+        assert (layer, pos) == place, f"{message} Expected the place {place}, got {(layer, pos)}"
+        assert abs(value - score) < 1e-6, f"{message} Expected an AUROC of {score:.2f}, got {value:.2f}"
+
+    scores = [[0.60, 0.70, 0.99], [0.80, 0.30, 0.55]]
+    check([[0.5, 1.0, 0.2], [2.0, -1.5, 0.1]], scores, (1, 0), 0.80, "Choose the place on validation, not on test, and count layers and positions from 0.")
+    check([[0.5, 1.0, 0.2], [1.2, -1.5, 0.1]], scores, (1, 1), 0.70, "A large negative gap is as good as a positive one: flip the direction there.")
+    check([[0.5, -3.0, 0.2], [1.2, -1.5, 0.1]], scores, (0, 1), 0.30, "Validation chooses the sign, even if it turns out wrong on test.")
+    check([[0.5, 1.0, 4.0], [1.2, -1.5, 0.1]], [[0.6, 0.7, 0.4], [0.8, 0.3, 0.55]], (0, 2), 0.40, "Don't flip a positive gap, even if the test AUROC is below 0.5.")
+    for tempting in [0.98, 0.02]:  # the two gaps are nearly the same, so any weight on the test scores changes the place
+        check([[1.0, 0.3, 0.2], [0.1, 1.0001, 0.4]], [[tempting, 0.5, 0.5], [0.5, 0.55, 0.5]], (1, 1), 0.55, "The test scores may not influence which place you choose.")
+    message = "Compare all places at once. Don't choose the best layer or the best position on average first."
+    check([[3.0, 0.1, 0.1], [0.1, 2.0, 2.0], [0.1, 2.0, 2.0]], [[0.9, 0.6, 0.6]] * 3, (0, 0), 0.90, message)
+    message = "The number of positions isn't always the same. Read it from the shape."
+    check([[0.1, 0.2], [0.3, 0.4], [0.9, 0.5]], [[0.6, 0.6], [0.6, 0.6], [0.8, 0.6]], (2, 0), 0.80, message)
+    check([[0.1, 0.2, 0.3, 0.4], [0.5, 0.9, 0.6, 0.7]], [[0.6] * 4, [0.6, 0.8, 0.6, 0.6]], (1, 1), 0.80, message)
+    check([[-0.4]], [[0.2]], (0, 0), 0.80, "It should also work for a single place.")
+    check([[0.0]], [[0.8]], (0, 0), 0.80, "A gap of exactly 0 says nothing about the sign, so don't flip.")
+    check([[0.5, -float("inf")], [2.0, 1.0]], [[0.6, 0.2], [0.7, 0.9]], (0, 1), 0.80, "An infinite gap is the largest, and its sign still counts.")
+    print("All tests in `test_read_at_best_place` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -235,6 +241,7 @@ def test_project_out(project_out: Callable):
     half = project_out(x, r, strength=0.5)
     t.testing.assert_close(half @ rhat, 0.5 * (x @ rhat), atol=1e-5, rtol=1e-5)
     t.testing.assert_close(project_out(x, r, strength=0.0), x)
+    assert t.equal(project_out(x, t.zeros(8)), x), "A direction of length 0 has nothing to remove: return `x` as it is. Dividing by its length gives NaN"
     # It must be differentiable with respect to the direction (we will optimise directions in part 4)
     rg = r.clone().requires_grad_(True)
     project_out(x, rg).square().sum().backward()
@@ -330,19 +337,6 @@ def test_activation_addition(activation_addition: Callable):
     handle.remove()
     assert t.equal(generated, expected_generated), "Addition during `generate` doesn't match the reference (the vector must be added at every position, including during cached decoding)"
     print("All tests in `test_activation_addition` passed!")
-
-
-def test_kl_divergence(kl_divergence: Callable):
-    t.manual_seed(0)
-    base, edited = t.randn(6, 40), t.randn(6, 40)
-    out = kl_divergence(base, edited)
-    assert out.shape == (6,), f"Expected one KL per prompt, shape (6,), got {tuple(out.shape)}"
-    expected = F.kl_div(edited.log_softmax(-1), base.log_softmax(-1), log_target=True, reduction="none").sum(-1)
-    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-5, msg="Should be KL(base || edited) = sum_v p_base(v) (log p_base(v) - log p_edited(v))")
-    assert (out > 0).all()
-    t.testing.assert_close(kl_divergence(base, base), t.zeros(6), atol=1e-6, rtol=0)
-    assert not t.allclose(kl_divergence(edited, base), out), "KL is asymmetric: the first argument is the unedited model"
-    print("All tests in `test_kl_divergence` passed!")
 
 
 def test_sweep_directions(sweep_directions: Callable, model, tokenizer):

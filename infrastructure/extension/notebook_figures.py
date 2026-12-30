@@ -17,6 +17,7 @@ COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7", "13.1", "13.4"})
 JPEG_QUALITY = {
     ("12.2", "attack_gallery.png"): 98,
     ("12.7", "sam_edits.png"): 99,
+    ("12.7", "dog_matches.png"): 98,
     ("13.4", "one_feature_one_change.png"): 98,
     ("13.4", "clamped_pictures.png"): 98,
     ("13.4", "feature_gallery.png"): 98,

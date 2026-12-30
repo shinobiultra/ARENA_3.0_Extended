@@ -14,11 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PHOTO = b"a whole photo" * 1000
 
 LOADERS = {
+    "11.4": (
+        "chapter11_representation_geometry",
+        "part4_concept_erasure.typographic_data",  # this lesson has no utils.py
+        lambda u, folder: u._download(["cat.jpg"], folder),
+    ),
     "12.2": ("chapter12_vlm_interpretability", "part2_clip_saes_typographic", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
     "12.4": ("chapter12_vlm_interpretability", "part4_visual_token_flow", lambda u, folder: u._download(["cat.jpg"], folder)),
     "12.5": ("chapter12_vlm_interpretability", "part5_object_hallucination", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
     "12.6": ("chapter12_vlm_interpretability", "part6_multimodal_sparse_features", lambda u, folder: u._download(["cat.jpg"], folder)),
     "12.7": ("chapter12_vlm_interpretability", "part7_dense_vision_features", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
+    "12.8": ("chapter12_vlm_interpretability", "part8_adversarial_images", lambda u, folder: u._fetch("cat.jpg", folder)),
     "14.4": (
         "chapter14_jepa_world_models",
         "part4_jepa_family",
@@ -61,7 +67,8 @@ def test_loader_survives_a_dead_connection(lesson, server, tmp_path, monkeypatch
     chapter, section, download = LOADERS[lesson]
     monkeypatch.syspath_prepend(str(ROOT / chapter / "exercises"))
     monkeypatch.syspath_prepend(str(ROOT))
-    utils = importlib.import_module(f"{section}.utils")
+    module = section if "." in section else f"{section}.utils"
+    utils = importlib.import_module(module)
     monkeypatch.setattr(utils, "COCO_IMAGE_URL", url, raising=False)
     monkeypatch.setattr(utils, "TEST_URL", url.format("cat.jpg"), raising=False)
     monkeypatch.setattr(utils, "DOWNLOAD_TIMEOUT", 0.5, raising=False)
@@ -76,4 +83,4 @@ def test_loader_survives_a_dead_connection(lesson, server, tmp_path, monkeypatch
     assert result and time.time() - start < 10
     assert (tmp_path / "cat.jpg").read_bytes() == PHOTO
     assert len(requests) == 3
-    sys.modules.pop(f"{section}.utils", None)
+    sys.modules.pop(module, None)

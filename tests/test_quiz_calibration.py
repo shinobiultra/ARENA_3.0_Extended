@@ -23,11 +23,7 @@ MASTERS = sorted(
 )
 LIMIT = 0.35
 
-NOT_YET_RECALIBRATED = {
-    "master_11_4.py",
-    "master_6_2.py",
-    "master_9_1.py",
-}
+NOT_YET_RECALIBRATED = set()
 
 
 def same_letter_share(text: str) -> float | None:

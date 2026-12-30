@@ -47,7 +47,7 @@ conversion_map:
     streamlit_page: 03_[6.3]_Feature_Splitting_Absorption_and_Dashboards
     exercise_dir: part3_sae_pathologies_dashboards
   '6.4':
-    streamlit_page: 04_[6.4]_Transcoders_and_Attribution_Graphs
+    streamlit_page: 04_[6.4]_Transcoders
     exercise_dir: part4_transcoders
   '6.5':
     streamlit_page: 05_[6.5]_Crosscoders_and_Model_Diffing
@@ -163,6 +163,9 @@ conversion_map:
   '12.7':
     streamlit_page: 07_[12.7]_Dense_Vision_Features_DINO_and_SAM
     exercise_dir: part7_dense_vision_features
+  '12.8':
+    streamlit_page: 08_[12.8]_Adversarial_Images
+    exercise_dir: part8_adversarial_images
   '13.1':
     streamlit_page: 01_[13.1]_Diffusion_Models_and_Cross-Attention_Attribution
     exercise_dir: part1_diffusion_cross_attention
@@ -454,12 +457,12 @@ chapters:
       streamlit_description_short: Find the latent for 'starts with S' in Gemma 2 2B, see which words its dashboard leaves out and what other latents write there, cut the feature of a single word in two to find the piece that the spelling reacts to, build a rival explanation and test it, and look for the same gaps in sparser and denser dictionaries
     - id: 4_transcoders
       number: '6.4'
-      title: Transcoders and Attribution Graphs
+      title: Transcoders
       exercise_dir: part4_transcoders
-      page_file: 04_[6.4]_Transcoders_and_Attribution_Graphs.md
+      page_file: 04_[6.4]_Transcoders.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions.
-      streamlit_description_short: Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions
+      streamlit_description: Ask how many of GPT-2 Small's neurons one transcoder feature is worth. Replace an MLP by single features and single neurons, match every feature with every neuron by what they read and write, race features against neurons picked as well as you can, and swap matched features for their real neurons. Then train a transcoder, a skip transcoder and an SAE on the same MLP and compare how they find neurons, and trace a feature one layer back.
+      streamlit_description_short: Ask how many of GPT-2 Small's neurons one transcoder feature is worth
     - id: 5_crosscoders
       number: '6.5'
       title: Crosscoders and Model Diffing
@@ -735,8 +738,8 @@ chapters:
       exercise_dir: part4_concept_erasure
       page_file: 04_[11.4]_Concept_Erasure.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation.
-      streamlit_description_short: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation
+      streamlit_description: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size.
+      streamlit_description_short: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size
     - id: 5_contrast_consistent_search
       number: '11.5'
       title: Contrast-Consistent Search
@@ -818,6 +821,14 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
       streamlit_description: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region.
       streamlit_description_short: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region
+    - id: 8_adversarial_images
+      number: '12.8'
+      title: Adversarial Images
+      exercise_dir: part8_adversarial_images
+      page_file: 08_[12.8]_Adversarial_Images.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+      streamlit_description: Move every pixel of a photo by at most one step of brightness and look for the change that hurts CLIP most, against changes of the same size with random signs, shuffled pixels and another photo's pattern. Add one line meant to protect CLIP and decide with an attack of your own whether it does. Then build a classifier that votes under noise, work out how large a change it is guaranteed to withstand, and attack it inside that radius.
+      streamlit_description_short: Move every pixel of a photo by at most one step of brightness and look for the change that hurts CLIP most, against changes of the same size with random signs, shuffled pixels and another photo's pattern
   chapter13_image_generation_interpretability:
     title: 'Chapter 13: Image-Generation Interpretability'
     short_title: Image-Generation Interpretability
