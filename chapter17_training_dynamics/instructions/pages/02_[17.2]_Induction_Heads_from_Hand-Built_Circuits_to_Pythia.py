@@ -21,7 +21,7 @@ metadata = [
 ]
 chapter_name = 'chapter17_training_dynamics'
 chapter_name_long = 'Chapter 17 - Training Dynamics'
-section_title = '[17.2] Induction Heads in Hand-Built Circuits'
+section_title = '[17.2] Induction Heads from Hand-Built Circuits to Pythia'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

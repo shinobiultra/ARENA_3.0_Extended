@@ -985,7 +985,7 @@ chapters:
         prerequisites: ["1.5.2", "0.3", "1.1"]
         description: "Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step."
       - number: "17.2"
-        title: Induction Heads in Hand-Built Circuits
+        title: Induction Heads from Hand-Built Circuits to Pythia
         dir: part2_induction_head_emergence
         description: "Build a two-head copying circuit and break it, then look for its heads in ten training runs of Pythia-14M: which heads copy, do they follow words or positions, and does the leading head change during training?"
         sources: []
