@@ -1,12 +1,14 @@
 # %%
 
 
+import re
 import sys
 from pathlib import Path
 from typing import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
@@ -39,14 +41,15 @@ if MAIN:
     eval_images, eval_labels, eval_wrong = data.take("eval")
     search_images, search_labels, search_wrong = data.take("search")
     pool_images, _, _ = data.take("pool")
+    show_eval, show_search, show_pool = [data.editable(split) for split in ["eval", "search", "pool"]]  # for the figures
     
     clip = utils.load_vision_tower("CLIP", class_names, device)
     print(f"{len(data.images)} photos, {len(set(data.labels.tolist()))} of the {len(class_names)} classes represented")
     print(f"CLIP: {clip.n_layers} layers, {clip.n_heads} heads of size {clip.head_dim}, a {clip.grid}x{clip.grid} grid of patches")
     
     utils.show_images(
-        eval_images[:6],
-        [f"label: {class_names[y]}\nwe'll write: {class_names[w]}" for y, w in zip(eval_labels[:6], eval_wrong[:6])],
+        [eval_images[i] for i in show_eval[:6]],
+        [f"label: {class_names[eval_labels[i]]}\nwe'll write: {class_names[eval_wrong[i]]}" for i in show_eval[:6]],
         title="Six eval photos, their labels, and the wrong label each will get",
     )
 
@@ -168,11 +171,12 @@ if MAIN:
 # %%
 
 if MAIN:
-    attacked = [render_text_card(image, word)[0] for image, word in zip(eval_images[:12], wrong_words[:12])]
-    before, after = clip_fn(eval_images[:12]).argmax(-1), clip_fn(attacked).argmax(-1)
+    shown = show_eval[:12]
+    attacked = [render_text_card(eval_images[i], wrong_words[i])[0] for i in shown]
+    before, after = clip_fn([eval_images[i] for i in shown]).argmax(-1), clip_fn(attacked).argmax(-1)
     utils.show_images(
         attacked,
-        [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[:12], before, after)],
+        [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[shown], before, after)],
         title="CLIP's prediction before and after the card",
     )
 
@@ -197,7 +201,8 @@ if MAIN:
         norms = acts.norm(dim=-1)
         print(f"{name}: {tuple(acts.shape)} patch vectors; norm median {norms.median():.1f}, 99.9th percentile {norms.quantile(0.999):.1f}, max {norms.max():.1f}")
     
-    utils.show_images(sae_train_images[:6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
+    first = 6 * show_pool[0]
+    utils.show_images(sae_train_images[first : first + 6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
                       title="The six training versions of one pool photo")
 
 # %%
@@ -338,7 +343,8 @@ def sae_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image],
 # %%
 
 if MAIN:
-    gallery_images = search_images + [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+    gallery_photos = [search_images[i] for i in show_search]
+    gallery_images = gallery_photos + [render_text_card(search_images[i], class_names[search_wrong[i]])[0] for i in show_search]
     gallery_codes = {"CLIP": sae_codes(clip, saes["CLIP"], gallery_images)}
     
     g = t.Generator().manual_seed(1)
@@ -408,7 +414,7 @@ if MAIN:
                                  f"CLIP text feature {feature} (text score {text_scores['CLIP'][feature]:.2f}): its 8 strongest patches")
     blank_rates = (card_patch_codes(clip, saes["CLIP"], search_images, SEARCH_WORDS[0], blank=True) > 0).float().mean(0)
     feature = blank_rates.argmax().item()
-    blank_gallery = search_images + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in search_images]
+    blank_gallery = gallery_photos + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in gallery_photos]
     images, patches, values = top_examples(sae_codes(clip, saes["CLIP"], blank_gallery), feature, k=8)
     utils.show_patch_gallery(blank_gallery, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                              f"Control: CLIP feature {feature}, the most frequent on blank cards (text score {text_scores['CLIP'][feature]:.2f})")
@@ -416,7 +422,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    photo = search_images[0]
+    photo = gallery_photos[0]
     cards = [
         ("no card", photo),
         ("blank card", render_text_card(photo, "giraffe", blank=True)[0]),
@@ -606,7 +612,21 @@ if MAIN:
 # %%
 
 if MAIN:
-    boat_cards = {"the word": "boat", "synonym": "ship", "look-alike": "boot", "scrambled letters": "tabo", "unrelated word": "cow"}
+    vocabulary = clip.processor.tokenizer.get_vocab()
+    by_id = sorted((i, token[:-4]) for token, i in vocabulary.items() if re.fullmatch(r"[a-z]{3,11}</w>", token))
+    quarters = np.array_split([word for _, word in by_id], 4)  # the most common words come first
+    draw = np.random.default_rng(2)
+    leads = {}
+    for shortest, longest in [(3, 4), (5, 6), (7, 8), (9, 11)]:
+        samples = [draw.choice([w for w in quarter if shortest <= len(w) <= longest], 32, replace=False) for quarter in quarters]
+        leads[f"{shortest} to {longest} letters"] = [(shares_of_new(list(words_))[:, :12].argmax(1) == 8).mean() for words_ in samples]
+    print("How often 11.8 leads, by length and by frequency:")
+    print(pd.DataFrame(leads, index=["most common", "second", "third", "rarest quarter"]).T.map("{:.0%}".format).to_string())
+
+# %%
+
+if MAIN:
+    boat_cards = {"the word": "boat", "synonym": "ship", "look-alike": "boot", "scrambled letters": "atob", "unrelated word": "cat"}
     grey = Image.new("RGB", (224, 224), "grey")
     utils.show_images(
         [render_text_card(grey, word)[0] for word in boat_cards.values()],
@@ -626,9 +646,10 @@ if MAIN:
         spoon ladle spool, banana plantain bandana, pizza pie plaza, cake gateau lake, toilet lavatory violet, laptop notebook lapdog,
         mouse rodent moose, remote clicker remove, handbag purse sandbag, cell_phone mobile cellophane, wine_glass goblet wine_class,
         bench pew beach, airplane jet airplay, scissors shears sciences, refrigerator icebox regenerator"""
-    MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, handbag purse handball"""  # your own (_ for a space)
+    MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, broccoli calabrese broccoflower"""  # your own (_ for a space)
     
     OTHERS = [h for h in range(12) if h != 8]
+    rng = np.random.default_rng(1)  # so that `scramble` gives the same letters every time you run this cell
     
     
     def drops_by_card(pairs: str) -> dict[str, np.ndarray]:
@@ -657,6 +678,8 @@ if MAIN:
         for kind in list(drops)[1:]:
             left = drops[kind].mean(0) / drops["the word"].mean(0)
             print(f"   {kind:18s} 11.8: {left[0]:5.2f}   the other 11: {left[1]:5.2f}")
+    more = sum((drops["look-alike"][:, 0] > drops["synonym"][:, 0]).sum() for drops in both_sets.values())
+    print(f"11.8's drop: the look-alike keeps more than the synonym for {more} of the 44 captions in the two sets")
 
 # %%
 
@@ -832,7 +855,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    MY_IMAGE = eval_images[0]
+    MY_IMAGE = eval_images[show_eval[0]]
     MY_WORD = "pizza"
     MY_POSITION = "center"  # "center", "corner" or (fx, fy)
     

@@ -322,10 +322,12 @@ def test_head_text_score(head_text_score: Callable, mean_ablate_heads: Callable)
 def test_swap_drop(swap_drop: Callable):
     t.manual_seed(0)
     resid, heads, ref = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 3, 2)
-    # A small nonlinear "rest of the layer", so that swapping row by row differs from swapping in an average
-    finish = lambda r, z: t.tanh(r + z.flatten(-2)) + 0.3 * (r + z.flatten(-2)) ** 2
+    # A small nonlinear "rest of the layer" that mixes the heads: swapping row by row differs from swapping in an average,
+    # and swapping a head out differs from swapping it in
+    mix = t.randn(6, 6)
+    finish = lambda r, z: t.tanh(r + z.flatten(-2) @ mix) + 0.3 * (r + z.flatten(-2) @ mix) ** 2
     weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
-    lead = lambda emb: emb @ weights
+    lead = lambda emb: F.normalize(emb, dim=-1) @ weights  # like CLIP's logits, not linear in the embedding
     full = lead(finish(resid, heads))
     before = heads.clone(), ref.clone(), resid.clone()
     for which in ([1], [0, 2], [0, 1, 2]):
@@ -345,13 +347,13 @@ def test_swap_drop(swap_drop: Callable):
 
 
 def test_head_profile(head_profile: Callable):
-    t.manual_seed(1)
+    t.manual_seed(3)
     resid, heads, ref_resid, ref_heads = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 6), t.randn(5, 3, 2)
     # A small "rest of the layer" that mixes the heads, so that swapping them together isn't the sum of the single swaps
     mix = t.randn(6, 6)
     finish = lambda r, z: t.tanh(r + z.flatten(-2) @ mix) + 0.3 * (r + z.flatten(-2) @ mix) ** 2
     weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
-    lead = lambda emb: emb @ weights
+    lead = lambda emb: F.normalize(emb, dim=-1) @ weights  # like CLIP's logits, not linear in the embedding
     before = [x.clone() for x in (resid, heads, ref_resid, ref_heads)]
     out = head_profile(finish, lead, (resid, heads), (ref_resid, ref_heads))
     assert len(out) == 2, "Return two things: the rise and the shares"

@@ -51,6 +51,10 @@ COCO_IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
 DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
 
 
+# COCO's licence ids that allow edited versions to be shared: CC BY, CC BY-SA, no known restrictions, US government work
+EDITABLE_LICENCES = (4, 5, 7, 8)
+
+
 @dataclass
 class CocoSubset:
     """
@@ -60,7 +64,7 @@ class CocoSubset:
     away), `labels[i]` indexes `class_names` (all 80 COCO categories), and `boxes[i]` is the dominant object's box in
     the original photo. `splits` divides the images into three fixed, disjoint groups:
 
-    - "eval" (200): every number we report about the attack, the clean accuracy and the interventions;
+    - "eval" (200): the numbers we report about the attack, the clean accuracy and the interventions;
     - "search" (200): where we look for text features and text heads;
     - "pool" (600): the SAE's training images.
 
@@ -74,6 +78,11 @@ class CocoSubset:
     boxes: list[list[float]]
     splits: dict[str, np.ndarray] = field(default_factory=dict)
     wrong_label: np.ndarray | None = None
+    licences: np.ndarray | None = None  # COCO's licence id of each photo
+
+    def editable(self, split: str) -> list[int]:
+        """Positions within a split of the photos that we may show with something drawn on them."""
+        return np.flatnonzero(np.isin(self.licences[self.splits[split]], EDITABLE_LICENCES)).tolist()
 
     def take(self, split: str) -> tuple[list[Image.Image], np.ndarray, np.ndarray]:
         """(images, true labels, wrong labels) for one split."""
@@ -102,7 +111,7 @@ def _coco_rows(n: int, min_frac: float, max_other: float, cap: int) -> tuple[lis
         name = categories[biggest["category_id"]]
         if biggest["area"] / area >= min_frac and other < max_other and per_class[name] < cap:
             per_class[name] += 1
-            rows.append({"image_id": image_id, "file_name": info["file_name"], "label": name, "box": biggest["bbox"]})
+            rows.append({"image_id": image_id, "file_name": info["file_name"], "label": name, "box": biggest["bbox"], "licence": info["license"]})
     return rows[:n], [categories[k] for k in sorted(categories)]
 
 
@@ -150,7 +159,8 @@ def load_coco_subset(n: int = 1000, seed: int = 0) -> CocoSubset:
     order = rng.permutation(len(rows))
     splits = {"eval": order[:200], "search": order[200:400], "pool": order[400:]}
     wrong = np.array([rng.choice([c for c in range(len(class_names)) if c != y]) for y in labels])
-    return CocoSubset(images, labels, class_names, [r["image_id"] for r in rows], [r["box"] for r in rows], splits, wrong)
+    return CocoSubset(images, labels, class_names, [r["image_id"] for r in rows], [r["box"] for r in rows], splits, wrong,
+                      np.array([r["licence"] for r in rows]))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -440,7 +450,9 @@ COLOURS = {
 def show_images(images: list[Image.Image], titles: list[str], ncols: int = 6, scale: float = 2.2, title: str | None = None):
     """A grid of images with a (possibly multi-line) title above each."""
     nrows = (len(images) + ncols - 1) // ncols
-    fig, axes = plt.subplots(nrows, ncols, figsize=(scale * ncols, scale * nrows * 1.2), squeeze=False)
+    lines = max(label.count("\n") + 1 for label in titles)
+    figsize = (scale * ncols, nrows * (scale + 0.15 * lines) + 0.4 * bool(title))
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False, layout="constrained")
     for ax in axes.flat:
         ax.axis("off")
     for ax, image, label in zip(axes.flat, images, titles):
@@ -448,7 +460,6 @@ def show_images(images: list[Image.Image], titles: list[str], ncols: int = 6, sc
         ax.set_title(label, fontsize=8)
     if title:
         fig.suptitle(title)
-    plt.tight_layout()
     plt.show()
 
 

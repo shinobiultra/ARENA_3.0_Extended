@@ -228,6 +228,25 @@ def _swap_batch_rows(finish, lead, resid, heads, ref_heads, which):
     return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
 
 
+def _swap_outside(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: the lead of the difference of the embeddings, but the lead isn't linear."""
+    swapped = heads.clone()
+    swapped[:, which] = ref_heads[:, which]
+    return lead(finish(resid, heads) - finish(resid, swapped)).mean().item()
+
+
+def _swap_one_by_one(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: adds up the drops of the single heads."""
+    return sum(S.swap_drop(finish, lead, resid, heads, ref_heads, [head]) for head in which)
+
+
+def _swap_into_reference(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: puts the image's heads into the reference."""
+    swapped = ref_heads.clone()
+    swapped[:, which] = heads[:, which]
+    return (lead(finish(resid, swapped)) - lead(finish(resid, ref_heads))).mean().item()
+
+
 def _swap_per_image(finish, lead, resid, heads, ref_heads, which):
     """Wrong: forgets to average over the images."""
     swapped = heads.clone()
@@ -412,6 +431,9 @@ CASES = [
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_sign}, "sign"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_batch_rows}, "batch-rows"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_per_image}, "per-image"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_outside}, "outside"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_one_by_one}, "one-by-one"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_into_reference}, "into-reference"),
     ("test_head_profile", ("head_profile",), {"head_profile": _profile_same_resid}, "same-resid"),
     ("test_head_profile", ("head_profile",), {"head_profile": _profile_raw_drops}, "raw-drops"),
     ("test_head_profile", ("head_profile",), {"head_profile": _profile_sum_as_last}, "sum-as-last"),
