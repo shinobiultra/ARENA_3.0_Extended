@@ -349,6 +349,11 @@ def test_read_only_unit_routing(unit):
     assert not app.exception
     if isinstance(unit, str) and unit in alchemy.QUESTIONS:
         assert app.header[0].value == alchemy.QUESTIONS[unit]
+        cells = build.source_book(unit, "exercises").cells
+        coding = sum(build.tagged(cell, "exercise-definition") for cell in cells)
+        written = sum(cell.source.count("(no code)") for cell in cells if cell.cell_type == "markdown")
+        assert written == 1
+        assert f"{coding + written} exercises · 5 held-out questions" in app.caption[0].value
         assert len(app.get("download_button")) == 2
     else:
         assert app.info and not app.get("download_button")
