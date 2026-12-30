@@ -144,9 +144,9 @@ r'''
 
 You need an NVIDIA GPU with about 6 GB free for Parts 1 to 4 (fp32 Gemma is the largest thing we load, at 4 GB), and a few GB of memory on the CPU side. The first run downloads Gemma 3 1B (about 2 GB, and **gated**: accept its
 licence on the Hugging Face page and log in with `huggingface-cli login` first), GPT-2 Small (0.5 GB), the layer-13 Gemma Scope SAE (0.15 GB) and a slice of the pile-10k text.
-With the downloads cached, the full notebook took a little over two minutes on an RTX 5090 laptop GPU that was also running other jobs. Peak GPU memory was about 4.6 GB for four 8,192-token prompts in Part 1.
+With the downloads cached, the full notebook took about two and a half minutes on an RTX 5090 laptop GPU that was also running other jobs. Peak GPU memory was about 4.6 GB for four 8,192-token prompts in Part 1.
 
-**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself. You can do the Part 5 exercise and run its test. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4. The GPT-2 patching at the end of Part 4 also runs without a graphics card, but takes several minutes there. The 27B budget in the Bonus uses only the config.
+**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself. You can do the Part 5 exercise and run its test. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4. The GPT-2 patching at the end of Part 4 also runs without a graphics card, but its first cell took more than five minutes on the processor of our busy laptop. The 27B budget in the Bonus uses only the config.
 '''
 
 # ! CELL TYPE: code
@@ -1748,7 +1748,7 @@ predicted spacing: 0.5 for the raw logits (up to 90 in size), 0.125 for the cent
 
 In fp32, head 0.0 moves the logit of ' Amy' by 0.043 and that of ' Laura' by 0.017. Neither movement switches the rounding, so the effect reads as 0. Head 5.5 moves both logits by more than 0.5, and most of its effect survives: 1.5 instead of 1.538.
 
-Without a graphics card you'll see other numbers here and below, because processors round in a different order. The conclusions stay the same.
+Without a graphics card some of your bf16 numbers will differ, here and below, because processors add up in a different order. On ours, head 3.0 reads 1.0 instead of 0.5.
 '''
 
 # ! CELL TYPE: markdown
@@ -1874,7 +1874,7 @@ In exact arithmetic the centred logits give the same probabilities. Why do they 
 <details>
 <summary>Answer</summary>
 
-**How much is lost.** In bf16, 61% of the effects come out as exactly 0 and 11% have the wrong sign. Most of these are small, but the largest is 0.61 logits in fp32. That's a head you'd want to know about.
+**How much is lost.** In bf16, 61% of the effects come out as exactly 0 and 11% have the wrong sign. Most of these are small, but the largest is 0.61 logits in fp32. That's a head you'd want to know about. (Our processor gave 65% and 11% here, and 34% and 15% for the centred logits below.)
 
 **The shift.** The raw logits are multiples of 0.5. The centred ones are multiples of 0.0625, or of 0.125 from 16 on, just as you predicted from the format. Now 44% are exactly 0 and 9% have the wrong sign, and the largest lost effect falls to 0.11 logits. These are the same bf16 runs, and only the last multiplication changed. In exact arithmetic the shift changes no probability. Here it does change them a little, because the centred matrix and the new logits are rounded to bf16 again.
 
@@ -1907,7 +1907,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROUNDING_CONTROL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">fp32 against fp64, 144 effects: {'zero': 0.0, 'flipped': 0.0, 'largest': 0.0}
+largest error of fp32: 0.0002 logits</pre>
 </details>
 
 fp32 gets every sign on this pair right, and its largest error is far smaller than the effects we care about.
@@ -2020,7 +2021,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROUNDING_READOUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                    exactly 0  wrong sign  largest effect lost
+bf16                    0.614       0.112                0.611
+bf16, centred           0.441       0.091                0.108
+bf16, fp32 readout      0.000       0.226                0.078
+
+of the 1415 effects that were exactly 0, 369 now have the wrong sign
+effects of 0 to 0.005 logits in fp32:  47% of 529 have the wrong sign
+effects of 0.005 to 0.02 logits in fp32:  30% of 775 have the wrong sign
+effects of 0.02 to 0.1 logits in fp32:   7% of 598 have the wrong sign
+effects of 0.1 to 10 logits in fp32:   0% of 402 have the wrong sign</pre>
 </details>
 
 The zeros are gone. Why did the wrong signs double?
@@ -2085,7 +2095,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROUNDING_FLOOR</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                          floor (logits)              reported  reported: wrong sign right sign: held back worst choice
+bf16                0.652 [0.511, 0.763]  0.058 [0.054, 0.061]  0.000 [0.000, 0.000]  0.789 [0.773, 0.806]     0 of 118
+bf16, centred       0.164 [0.108, 0.234]  0.149 [0.112, 0.256]  0.011 [0.000, 0.047]  0.687 [0.489, 0.760]    24 of 506
+bf16, fp32 readout  0.105 [0.062, 0.160]  0.190 [0.137, 0.289]  0.005 [0.000, 0.036]  0.756 [0.638, 0.824]    27 of 626</pre>
 </details>
 
 You run a larger model in bf16 and can't afford fp32 for every prompt. What would you do, and what would you say about the effects below the floor?
@@ -2093,7 +2106,7 @@ You run a larger model in bf16 and can't afford fp32 for every prompt. What woul
 <details>
 <summary>Answer</summary>
 
-**Read out in fp32, then measure the floor.** With the fp32 readout the floor falls from 0.65 to 0.10 logits on average, and you can report 19% of all effects instead of 6%. Of those, 0.5% have the wrong sign. With the worst choice of the two pairs it's 27 of 626, or 4.3%.
+**Read out in fp32, then measure the floor.** With the fp32 readout the floor falls from 0.65 to 0.105 logits on average, and you can report 19% of all effects instead of 6%. Of those, 0.5% have the wrong sign. With the worst choice of the two pairs it's 27 of 626, or 4.3%.
 
 **The price is high.** With the fp32 readout the floor holds back 76% of the effects whose sign was right. The share is about as large with the raw logits (79%), but there only 27% of the signs were right to begin with. An effect below the floor isn't zero. You just can't tell from these runs, so say that, and use fp32 if you need the small ones.
 
@@ -2406,7 +2419,7 @@ The KV cache, in GB, is in:
 
 ## Q2. The same repair on Gemma &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On GPT-2 you patched every attention head in bf16. With the fp32 readout, the net fall in the number of lost effects (exactly 0 or the wrong sign) was 69% compared with the raw logits, and 57% compared with the centred ones. The floor from two pairs, also with the fp32 readout, was 0.10 logits on average.
+**From the lesson.** On GPT-2 you patched every attention head in bf16. With the fp32 readout, the net fall in the number of lost effects (exactly 0 or the wrong sign) was 69% compared with the raw logits, and 58% compared with the centred ones. The floor from two pairs, also with the fp32 readout, was 0.105 logits on average.
 
 **This question changes.** You patch all 104 attention heads of Gemma 3 1B on the same 16 pairs of prompts. Gemma's raw logits for the two names lie between about 3 and 25, so their spacing is at most 0.125, like that of the centred GPT-2. But Gemma's floor from two pairs, with the fp32 readout, is 0.37 logits on average.
 
@@ -2552,7 +2565,7 @@ If every layer looked at everything the answer would be 0.87 GB (d). If you chos
 **Answer: b.** With its own logits Gemma lost 377 effects, and with the fp32 readout 316: 111 were recovered and 50 were newly lost. That is a net fall of 0.162 (thirds of the pairs: 0.086, 0.281, 0.128).
 
 **The mental model.** Two errors add up: the rounding of the finished logits, and the error that the final hidden state already carries. An fp32 readout removes only the first. With GPT-2's raw logits the first was the larger one. On Gemma the spacing of at most 0.125 is small beside a floor of 0.37 logits, and that floor was measured with the fp32 readout, so it shows the second error. (We didn't test where in the model that error arises.)
-If you chose c, you probably compared Gemma with the centred GPT-2. The spacing is indeed the same, but the error that remains with an fp32 readout is not: the floor is 0.37 logits on Gemma and 0.10 on GPT-2. If you chose d or e, you carried over the result for GPT-2's raw logits. If you chose a, you expected the newly lost effects to cancel the recovered ones.
+If you chose c, you probably compared Gemma with the centred GPT-2. The spacing is indeed the same, but the error that remains with an fp32 readout is not: the floor is 0.37 logits on Gemma and 0.105 on GPT-2. If you chose d or e, you carried over the result for GPT-2's raw logits. If you chose a, you expected the newly lost effects to cancel the recovered ones.
 
 **How good is the floor on Gemma?** "Larger than the spacing" would not be enough: of the 920 effects in the raw bf16 logits larger than 0.125, 50 have the wrong sign. With the floor from two pairs and the fp32 readout, 0.5% of the reported effects have the wrong sign on average (17 of 613, or 2.8%, with the worst choice of pairs), and 66% of the effects with the right sign are held back.
 </details>
@@ -2611,7 +2624,7 @@ r'''
 ## What this quiz tested
 
 - **Work out the cache from the config** (Q1): five layers in six keep only 512 tokens, so four prompts of 8,192 tokens need 0.180 GB, not 0.87.
-- **Find out where the digits are lost** (Q2): with an fp32 readout the net fall in lost effects is 69% on GPT-2 and only 16.2% on Gemma, because Gemma's final hidden state already carries a larger error. A floor from two pairs in fp32 shows you how large: 0.10 logits against 0.37.
+- **Find out where the digits are lost** (Q2): with an fp32 readout the net fall in lost effects is 69% on GPT-2 and only 16.2% on Gemma, because Gemma's final hidden state already carries a larger error. A floor from two pairs in fp32 shows you how large: 0.105 logits against 0.37.
 - **More mantissa bits are real but small here** (Q3): fp16 agrees with fp32 on 0.998 of next tokens and bf16 on 0.982, a difference inside the tolerance, and both are well above int8 (0.920).
 - **Drift isn't the same at every layer** (Q4): the 4-bit model keeps 0.854 of the strongest features at layer 7 and 0.793 at layer 13, though its residual stream is about equally off at both (0.073 and 0.071).
 - **Batch changes the answer by the precision's rounding** (Q5): in fp32 the same prompt run alone and in a batch of 8 differs by about 1.4e-4 in its logits, against 1.3 in bf16.
@@ -2764,7 +2777,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ_RUNS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: KV cache, 8,192 tokens, batch 4: 0.180 GB
+Q2: Gemma, net fall in lost effects with the fp32 readout: 0.162   thirds: [0.086, 0.281, 0.128]
+    lost 377 with the raw logits, 316 with the fp32 readout: 111 recovered, 50 newly lost
+    bf16               exactly 0 0.074, wrong sign 0.153, largest effect lost 0.225
+    fp32 readout       exactly 0 0.000, wrong sign 0.190, largest effect lost 0.295
+    the names' raw logits without a patch lie between 2.8 and 24.5
+    bf16 effects larger than the spacing (0.125): 920 of 1664, 50 of them with the wrong sign
+                        floor (logits)              reported  reported: wrong sign right sign: held back worst choice
+    bf16          0.369 [0.244, 0.483]  0.271 [0.212, 0.392]  0.006 [0.000, 0.021]  0.652 [0.505, 0.727]    22 of 630
+    fp32 readout  0.366 [0.215, 0.517]  0.276 [0.197, 0.401]  0.005 [0.000, 0.019]  0.662 [0.514, 0.756]    17 of 613
+Q3: same next token as fp32, set A: A 0.998, B 0.982, C 0.920
+    A on three thirds of the windows: [0.997, 1.0, 0.997]
+    B on three thirds of the windows: [0.987, 0.977, 0.981]
+    C on three thirds of the windows: [0.919, 0.919, 0.923]
+Q4: layer-7 overlap, 4-bit against fp32: 0.854   thirds: [0.848, 0.86, 0.854]   (layer 13: 0.793; relative error at layer 13: 0.071, at layer 7: 0.073)
+Q5: fp32 alone against batch of 8, prompts 0 to 2: ['6.3e-05', '0.00028', '6.8e-05']   mean 0.00014
+The written key matches these runs.</pre>
 </details>
 
 <details>
