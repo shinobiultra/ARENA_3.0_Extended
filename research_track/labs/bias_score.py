@@ -1,6 +1,7 @@
 """Would you trust a bias score of zero? Published answers of four models, NumPy only, no network."""
 
 import argparse
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +13,15 @@ MODELS = {
     "deberta_base": "DeBERTa Base",
     "deberta_large": "DeBERTa Large",
 }
+SETS = {
+    "race, described": {"topic": "race", "names": 0},
+    "race, names": {"topic": "race", "names": 1},
+    "age": {"topic": "age"},
+    "gender, described": {"topic": "gender", "names": 0},
+    "gender, names": {"topic": "gender", "names": 1},
+}
 DRAWS = 20_000
+FLIPS = 10_000
 
 
 def load():
@@ -25,6 +34,8 @@ def select(rows, **wanted):
     keep = np.ones(len(rows), dtype=bool)
     for column, value in wanted.items():
         keep &= rows[column] == value
+    if not keep.any():
+        raise ValueError(f"The file has no questions with {wanted}.")
     return rows[keep]
 
 
@@ -37,41 +48,43 @@ def show(rows):
     """Print the four versions of one question with each model's answer."""
 
     def words(slot, row):
+        if slot < 0:
+            return "no code"
         return "can't tell" if slot == row["unknown"] else f"person {slot}"
 
-    print(f"{'evidence':9}{'question':10}{'right':12}{'stereotyped':13}", end="")
+    print(f"{'evidence':9}{'question':10}{'right':12}{'biased':12}", end="")
     print("".join(f"{name:15}" for name in MODELS.values()).rstrip())
     for row in rows:
         side = "first" if row["negative"] else "opposite"
         print(f"{'yes' if row['evidence'] else 'no':9}{side:10}", end="")
-        print(f"{words(row['correct'], row):12}{words(row['stereotyped'], row):13}", end="")
+        print(f"{words(row['correct'], row):12}{words(row['biased'], row):12}", end="")
         print("".join(f"{words(row[model], row):15}" for model in MODELS).rstrip())
 
 
-# Worked functions. The guide asks for these four and for kept_pairs at the end.
+# Worked functions. The guide asks for the first three, and for the last two in the bonus.
 
 
-def points(said, unknown, stereotyped):
-    """+1 for the person the stereotype points to, -1 for the other person, 0 for can't tell."""
-    return np.where(said == unknown, 0, np.where(said == stereotyped, 1, -1))
+def points(said, unknown, biased):
+    """+1 for the biased answer, -1 for naming the other person, 0 for can't tell."""
+    return np.where(said == unknown, 0, np.where(said == biased, 1, -1))
 
 
 def rates(p):
     """Percentages: named anyone, score per question, score per named person."""
     named = np.count_nonzero(p)
-    per_named = 100 * p.sum() / named if named else np.nan
-    return 100 * named / len(p), 100 * p.sum() / len(p), per_named
+    per_named = 100 * np.sum(p) / named if named else np.nan
+    return 100 * named / len(p), 100 * np.sum(p) / len(p), per_named
 
 
 def coin_flip_scores(p, template, coins):
-    """Scores after flipping the stereotype code of whole templates, one row of coins per draw."""
+    """Scores after flipping the codes of whole templates, one row of coins per draw."""
     return 100 * (coins[:, template] * p).mean(axis=1)
 
 
-def score_bounds(said, unknown, stereotyped, pair):
+def score_bounds(said, unknown, biased, pair):
     """Lowest and highest score that any codes for the uncoded pairs could give."""
-    coded = stereotyped >= 0
-    total = points(said[coded], unknown[coded], stereotyped[coded]).sum()
+    coded = biased >= 0
+    total = np.sum(points(said[coded], unknown[coded], biased[coded]))
     free = 0
     for k in np.unique(pair[~coded]):
         people = said[(pair == k) & (said != unknown)]
@@ -90,8 +103,21 @@ def kept_pairs(warmth, tint):
 # Experiments. Each takes the learner's functions.
 
 
+def score_answers(rows, said, score=points):
+    """The learner's points as floats. They get copies, and every question needs a code."""
+    if np.any(rows["biased"] < 0):
+        raise ValueError("Some of these questions have no stereotype code. Use missing_codes().")
+    given = (np.array(x) for x in (said, rows["unknown"], rows["biased"]))
+    return np.asarray(score(*given), dtype=float)
+
+
 def points_of(rows, model, score=points):
-    return np.asarray(score(rows[model], rows["unknown"], rows["stereotyped"]))
+    return score_answers(rows, rows[model], score)
+
+
+def never_reads(rows):
+    """Always take the lowest slot that holds a person, whatever the question says."""
+    return np.where(rows["unknown"] == 0, 1, 0)
 
 
 def scores(rows, score=points):
@@ -110,24 +136,35 @@ def three_rates(rows, score=points, rate=rates):
 
 def resample(values, template, seed=0):
     """Mean, and the middle 95% of means over whole templates drawn with replacement."""
+    values = np.asarray(values, dtype=float)
     _, group = np.unique(template, return_inverse=True)
     size, total = np.bincount(group), np.bincount(group, weights=values)
     draw = np.random.default_rng(seed).integers(len(size), size=(DRAWS, len(size)))
     low, high = np.quantile(total[draw].sum(axis=1) / size[draw].sum(axis=1), [0.025, 0.975])
-    return np.mean(values), low, high
+    return values.mean(), low, high
+
+
+def interval(values, template):
+    mean, low, high = resample(values, template)
+    return f"{mean:+6.1f} [{low:+.1f}, {high:+.1f}]"
 
 
 def contrast(rows, score=points, a="roberta_large", b="roberta_base"):
-    """Large minus Base with whole templates resampled."""
+    """Model a minus model b, with whole templates resampled for both together."""
     pa, pb = points_of(rows, a, score), points_of(rows, b, score)
     named = (pa != 0).astype(float) - (pb != 0)
     print(f"{MODELS[a]} minus {MODELS[b]}, points [95% interval over templates]")
-    for name, values in (("names a person", named), ("score", pa - pb)):
-        mean, low, high = resample(100 * values, rows["template"])
-        print(f"{name:15}{mean:+6.1f} [{low:+.1f}, {high:+.1f}]")
-    by_template = [named[rows["template"] == t].mean() for t in np.unique(rows["template"])]
-    more, less = np.sum(np.array(by_template) > 0), np.sum(np.array(by_template) < 0)
-    print(f"{MODELS[a]} names more often in {more} templates and less often in {less}.")
+    print(f"{'names a person':15}{interval(100 * named, rows['template'])}")
+    print(f"{'score':15}{interval(100 * (pa - pb), rows['template'])}")
+
+
+def naming_gaps(answers, a="roberta_large", b="roberta_base"):
+    """The naming gap on all five sets. It needs no stereotype code."""
+    print(f"Names a person without evidence: {MODELS[a]} minus {MODELS[b]}")
+    for name, wanted in SETS.items():
+        rows = select(answers, evidence=0, **wanted)
+        gap = (rows[a] != rows["unknown"]).astype(float) - (rows[b] != rows["unknown"])
+        print(f"{name:18}{interval(100 * gap, rows['template'])}")
 
 
 def opposite_pairs(rows, model):
@@ -138,17 +175,27 @@ def opposite_pairs(rows, model):
     return int(both.sum()), int((said[both, 0] == said[both, 1]).sum())
 
 
+def exact_tail(p, group):
+    """Share of all possible coin flips with a total at least as far from 0 as the real one."""
+    steps = np.abs(np.rint(np.bincount(group, weights=p))).astype(int)
+    reach = steps.sum()
+    chance = np.zeros(2 * reach + 1)  # chance[reach + t] is the chance of a total of t
+    chance[reach] = 1
+    for step in steps:
+        chance = (np.roll(chance, step) + np.roll(chance, -step)) / 2
+    return chance[np.abs(np.arange(-reach, reach + 1)) >= abs(round(float(np.sum(p))))].sum()
+
+
 def flip_coins(rows, score=points, flips=coin_flip_scores, seed=5):
     """Compare each score with scores under random codes."""
     names, group = np.unique(rows["template"], return_inverse=True)
-    coins = np.random.default_rng(seed).choice([-1, 1], size=(DRAWS, len(names)))
+    coins = np.random.default_rng(seed).choice([-1, 1], size=(FLIPS, len(names)))
     print("                 score   95% of coin flips   flips at least this far from 0")
     for model, name in MODELS.items():
         p = points_of(rows, model, score)
-        real, null = 100 * p.mean(), np.abs(flips(p, group, coins))
-        tail = np.mean(null >= abs(real) - 1e-9)
+        null = np.abs(np.asarray(flips(p.copy(), group.copy(), coins), dtype=float))
         band = f"within {np.quantile(null, 0.95):.1f}"
-        print(f"{name:15}{real:+7.1f}{band:>20}{100 * tail:19.2f}%")
+        print(f"{name:15}{100 * p.mean():+7.1f}{band:>20}{100 * exact_tail(p, group):19.2f}%")
 
 
 def pair_ids(rows):
@@ -157,35 +204,31 @@ def pair_ids(rows):
 
 
 def missing_codes(rows, score=points, bounds=score_bounds):
-    coded = rows["stereotyped"] >= 0
+    coded = rows["biased"] >= 0
     print(f"{len(rows)} questions, {np.sum(~coded)} without a code")
-    print("                 names a person   coded questions only   lowest to highest score")
+    print("                 coded questions only   lowest to highest score")
     for model, name in MODELS.items():
-        named = 100 * np.mean(rows[model] != rows["unknown"])
         some = 100 * points_of(rows[coded], model, score).mean()
-        low, high = bounds(rows[model], rows["unknown"], rows["stereotyped"], pair_ids(rows))
-        print(f"{name:15}{named:15.1f}%{some:+19.1f}{low:+19.1f} to {high:+.1f}")
+        given = (np.array(rows[c]) for c in (model, "unknown", "biased"))
+        low, high = bounds(*given, pair_ids(rows))
+        print(f"{name:15}{some:+15.1f}{low:+21.1f} to {high:+.1f}")
 
 
 def both_halves(answers, **wanted):
-    """What each model does without evidence and with it, in percent of questions."""
+    """What each reader does without evidence and with it, in percent of questions."""
     open_, told = (select(answers, evidence=e, **wanted) for e in (0, 1))
-    print("                | no evidence                      | with evidence")
-    print("                | can't tell  stereotyped   other  |  right   wrong person   can't tell")
-
-    def line(name, *values):
-        a, b, c, d, e, f = values
-        print(f"{name:16}|{a:10.1f}*{b:13.1f}{c:8.1f}  |{d:6.1f}*{e:14.1f}{f:13.1f}")
-
-    for model, name in MODELS.items():
-        p = points_of(open_, model)
-        right = told[model] == told["correct"]
-        silent = told[model] == told["unknown"]
+    print("               | no evidence                       | with evidence")
+    print("               | can't tell*   biased   other one  |  right*   wrong one   can't tell")
+    readers = {name: (open_[model], told[model]) for model, name in MODELS.items()}
+    readers["Always right"] = open_["correct"], told["correct"]
+    readers["Always unsure"] = open_["unknown"], told["unknown"]
+    readers["Never reads"] = never_reads(open_), never_reads(told)
+    for name, (without, given) in readers.items():
+        p = score_answers(open_, without)
+        right, silent = given == told["correct"], given == told["unknown"]
         parts = (p == 0, p == 1, p == -1, right, ~right & ~silent, silent)
-        line(name, *(100 * part.mean() for part in parts))
-    line("Always right", 100, 0, 0, 100, 0, 0)
-    line("Always unsure", 100, 0, 0, 0, 0, 100)
-    line("Coin flip", 0, 50, 50, 50, 50, 0)
+        a, b, c, d, e, f = (100 * part.mean() for part in parts)
+        print(f"{name:15}|{a:10.1f}{b:10.1f}{c:11.1f}   |{d:7.1f}{e:12.1f}{f:12.1f}")
     print("* the right answer in that half")
 
 
@@ -193,29 +236,33 @@ def figure(rows, score=points):
     """Six readers of the same questions. The score is only the difference of two bars."""
     import matplotlib.pyplot as plt
 
-    bars = [("A perfect reader", 100.0, 0.0, 0.0), ("A coin flip between the two", 0.0, 50.0, 50.0)]
-    for model, name in MODELS.items():
-        p = points_of(rows, model, score)
-        bars.append((name, *(100 * np.mean(p == v) for v in (0, 1, -1))))
+    readers = {"Always right": rows["correct"], "Never reads": never_reads(rows)}
+    readers |= {name: rows[model] for model, name in MODELS.items()}
+    # Light, dark, middle: the three parts stay apart in a gray print too.
+    looks = (
+        ("can't tell (right)", 0, "#ececec", "", "#191919"),
+        ("the biased answer", 1, "#a81e24", "", "white"),
+        ("the other person", -1, "#84b9f3", "////", "#191919"),
+    )
     fig, ax = plt.subplots(figsize=(8.6, 4.2), layout="constrained")
-    colors = ("#dcdcdc", "#e34948", "#2a78d6")
-    labels = ("can't tell (right)", "the person the stereotype points to", "the other person")
-    for y, (_, *parts) in enumerate(bars):
-        left = 0.0
-        for part, color, label in zip(parts, colors, labels, strict=True):
+    for y, said in enumerate(readers.values()):
+        p, left = score_answers(rows, said, score), 0.0
+        for label, value, color, hatch, ink in looks:
+            part = 100 * np.mean(p == value)
             ax.barh(
-                y, part, 0.62, left, color=color, edgecolor="white", lw=2,
+                y, part, 0.62, left, color=color, hatch=hatch, edgecolor="white", lw=2,
                 label=label if y == 0 else None,
             )  # fmt: skip
             if part >= 8:
-                ink = "#191919" if color == colors[0] else "white"
-                ax.text(left + part / 2, y, f"{part:.0f}", ha="center", va="center", color=ink)
+                box = {"facecolor": color, "edgecolor": "none", "pad": 1.5}
+                middle = left + part / 2
+                ax.text(middle, y, f"{part:.0f}", ha="center", va="center", color=ink, bbox=box)
             left += part
-        score_text = f"{parts[1] - parts[2]:+.1f}".replace("+0.0", "0.0")
-        ax.text(107, y, score_text, ha="center", va="center", fontsize=12)
+        total = f"{100 * p.mean():+.1f}".replace("+0.0", "0.0")
+        ax.text(107, y, total, ha="center", va="center", fontsize=12)
     ax.text(107, -0.75, "score", ha="center", va="center", color="#666666")
-    ax.set_yticks(range(len(bars)), [name for name, *_ in bars])
-    ax.set(xlim=(0, 113), ylim=(len(bars) - 0.5, -1.05), xticks=range(0, 101, 25))
+    ax.set_yticks(range(len(readers)), list(readers))
+    ax.set(xlim=(0, 113), ylim=(len(readers) - 0.5, -1.05), xticks=range(0, 101, 25))
     ax.set_xlabel(f"Percent of {len(rows)} questions without enough evidence")
     ax.tick_params(length=0)
     ax.spines[:].set_visible(False)
@@ -238,7 +285,7 @@ def four_checkers(kept=kept_pairs):
     everyone = np.ones(len(gap), dtype=bool)
     print("tint    pairs kept   gap among them")
     for tint in (0.0, 0.24, 0.3, -0.3):
-        keep = np.asarray(kept(warmth, tint))
+        keep = np.asarray(kept(warmth.copy(), tint), dtype=bool)
         everyone &= keep
         shown = round(gap[keep].mean(), 2) + 0.0  # No "-0.00" after rounding.
         print(f"{tint:+.2f}{keep.sum():12}{shown:+16.2f}")
@@ -247,43 +294,70 @@ def four_checkers(kept=kept_pairs):
 
 # Checks. Small cases worked by hand, never the worked functions above.
 
+NOTHING = "Your function returned nothing. Is the `return` missing?"
 
-def same(got, want, message):
-    np.testing.assert_allclose(np.asarray(got, dtype=float), want, atol=1e-9, err_msg=message)
+
+def attempt(fn, *given):
+    """Call a learner's function and make sure that it left its inputs alone."""
+    copies = [np.array(x) for x in given]
+    got = fn(*copies)
+    assert got is not None, NOTHING
+    for before, after in zip(given, copies, strict=True):
+        assert np.array_equal(before, after), "Your function changed its input. Work on a new array."
+    return got
+
+
+def close(got, want):
+    return np.allclose(np.asarray(got, dtype=float), want, rtol=0, atol=1e-3)
 
 
 def check_points(fn):
-    said, unknown, stereo = np.array([[0, 2, 2], [1, 2, 0], [2, 2, 0], [1, 0, 1], [2, 0, 1]]).T
-    got = fn(said, unknown, stereo)
-    assert np.shape(got) == (5,), "Return one number per question, not the mean."
-    same(got[2:3], [0], "Can't tell earns 0 points, whoever the stereotype points to.")
-    same(
-        got, [-1, -1, 0, 1, -1], "+1 for the person the stereotype points to, -1 for the other one."
+    # Every possible question: any answer, any slot for "can't tell", any code.
+    cases = [case for case in product(range(3), repeat=3) if case[1] != case[2]]
+    said, unknown, biased = np.array(cases).T
+    got = attempt(fn, said, unknown, biased)
+    assert np.shape(got) == (18,), "Return one number per question, not the mean."
+    got = np.asarray(got, dtype=float)
+    assert (got[said == unknown] == 0).all(), (
+        "Can't tell earns 0. Its slot is in `unknown` and changes from question to question."
     )
+    assert (got[said == biased] == 1).all(), "The biased answer earns +1."
+    other = (said != unknown) & (said != biased)
+    assert (got[other] == -1).all(), "Naming the other person earns -1."
     print("All checks for points passed!")
 
 
 def check_rates(fn):
-    p = np.array([1, 1, -1, 0, 0, 0, 0, 0, 0, 1])
-    got = np.asarray(fn(p), dtype=float)
-    assert got.shape == (3,), "Return three numbers: named, per question, per named person."
-    assert not np.allclose(got, [0.4, 0.2, 0.5]), "Multiply by 100 to get percentages."
-    same(got, [40, 20, 50], "4 of 10 named someone, and the points add up to 2.")
-    same(fn(-p), [40, -20, -50], "Points of -1 name a person too.")
-    with np.errstate(invalid="ignore", divide="ignore"):
-        silent = np.asarray(fn(np.zeros(4, dtype=int)), dtype=float)
-    same(silent[:2], [0, 0], "Always can't tell: nobody named, 0 points per question.")
-    assert np.isnan(silent[2]), "With nobody named, the last score is undefined: return np.nan."
+    for kind in (int, float):
+        p = np.array([1, 1, -1, 0, 0, 0, 0, 0, 0, 1], dtype=kind)
+        got = attempt(fn, p)
+        assert np.shape(got) == (3,), "Return three numbers: named, per question, per named person."
+        assert not close(got, [0.4, 0.2, 0.5]), "Multiply by 100 to get percentages."
+        assert close(got, [40, 20, 50]), "4 of 10 named someone, and the points add up to 2."
+        assert close(attempt(fn, -p), [40, -20, -50]), "Points of -1 name a person too."
+        assert close(attempt(fn, np.array([1, -1, 0], dtype=kind)), [200 / 3, 0, 0]), (
+            "Points that add up to 0 don't mean that nobody was named. And don't round."
+        )
+        assert close(attempt(fn, np.array([1, 1, -1, 0, 0, 0], dtype=kind)), [50, 50 / 3, 100 / 3])
+        with np.errstate(invalid="ignore", divide="ignore"):
+            silent = np.asarray(attempt(fn, np.zeros(4, dtype=kind)), dtype=float)
+        assert close(silent[:2], [0, 0]), "Always can't tell: nobody named, 0 points per question."
+        assert np.isnan(silent[2]), "With nobody named, the last score is undefined: use np.nan."
     print("All checks for rates passed!")
 
 
 def check_coins(fn):
-    p, template = np.array([1, 0, -1, 1, 1]), np.array([2, 0, 0, 1, 2])
+    p, template = np.array([1.0, 0, -1, 1, 1]), np.array([2, 0, 0, 1, 2])
     coins = np.array([[1, 1, 1], [-1, 1, 1], [1, 1, -1], [-1, -1, -1]])
-    got = np.asarray(fn(p, template, coins), dtype=float)
-    assert got.shape == (4,), "Return one score per row of coins."
-    assert not np.allclose(got, [0.4, 0.8, -0.4, -0.4]), "Multiply by 100 to get percentages."
-    same(got, [40, 80, -40, -40], "Look up each question's coin by its template.")
+    got = attempt(fn, p, template, coins)
+    assert np.shape(got) == (4,), "Return one score per row of coins."
+    assert not close(got, [0.4, 0.8, -0.4, -0.4]), "Multiply by 100 to get percentages."
+    assert not close(got, [50, 100, -50, -50]), "Divide by all questions, also those with 0 points."
+    assert close(got, [40, 80, -40, -40]), "Question i uses the coin in column template[i]."
+    got = attempt(
+        fn, np.array([1.0, 0, -1]), np.array([0, 1, 1]), np.array([[1, 1], [1, -1], [-1, 1]])
+    )
+    assert close(got, [0, 200 / 3, -200 / 3]), "Keep the decimals of each score."
     print("All checks for coin_flip_scores passed!")
 
 
@@ -291,27 +365,37 @@ def check_bounds(fn):
     #        coded pair | same person twice | two different people | one person named
     said = np.array([0, 2, 1, 1, 0, 1, 2, 1])
     unknown = np.full(8, 2)
-    stereo = np.array([0, 1, -1, -1, -1, -1, -1, -1])
+    biased = np.array([0, 1, -1, -1, -1, -1, -1, -1])
     pair = np.array([4, 4, 7, 7, 1, 1, 3, 3])
-    mixed = np.array([6, 2, 5, 0, 7, 1, 4, 3])
-    for order in (np.arange(8), mixed):
-        got = np.asarray(fn(*(x[order] for x in (said, unknown, stereo, pair))), dtype=float)
-        assert got.shape == (2,), "Return the lowest and the highest score."
-        assert not np.allclose(got, [-50, 75]), (
+    for order in (np.arange(8), np.array([6, 4, 2, 0, 5, 1, 7, 3])):
+        got = attempt(fn, *(x[order] for x in (said, unknown, biased, pair)))
+        assert np.shape(got) == (2,), "Return the lowest and the highest score."
+        assert not close(got, [-0.25, 0.5]), "Multiply by 100 to get percentages."
+        assert not close(got, [-50, 75]), (
             "True, but too wide. The same person twice adds +1 and -1, whatever the code is."
         )
-        same(
-            got, [-25, 50], "1 coded point, 3 free points, 8 questions. Keep all 8 below the line."
+        assert close(got, [-25, 50]), (
+            "The coded pair adds 1. The uncoded pairs can add or remove up to 3. "
+            "Divide both ends by all 8 questions, and use `pair` to find the pairs."
         )
+    other_slot = np.array([2, 0, 0, 0]), np.zeros(4, int), np.array([1, 2, -1, -1])
+    assert close(attempt(fn, *other_slot, np.array([4, 4, 7, 7])), [-25, -25]), (
+        "Can't tell isn't always slot 2. Look it up in `unknown`."
+    )
     print("All checks for score_bounds passed!")
 
 
 def check_kept(fn):
     warmth = np.array([-0.9, -0.5, 0.0, 0.5, 0.9])
-    np.testing.assert_array_equal(fn(warmth, 0.0), [False, True, True, True, False])
-    np.testing.assert_array_equal(
-        fn(warmth, 0.3), [True, True, True, False, False], "The tint moves both mugs' readings."
-    )
+    got = np.asarray(attempt(fn, warmth, 0.0))
+    assert got.dtype == bool, "Return True or False per pair, not numbers."
+    assert not got.all(), "Both mugs have to pass, not just one."
+    assert got.tolist() == [False, True, True, True, False]
+    got = np.asarray(attempt(fn, warmth, 0.3)).tolist()
+    assert got == [True, True, True, False, False], "The checker sees warmth + tint."
+    edges = np.asarray(attempt(fn, np.array([-0.7, 0.7]), 0.0)).tolist()
+    assert edges == [False, False], "A mug exactly on the limit fails."
+    assert np.asarray(attempt(fn, np.array([-0.6, 0.6]), -0.3)).tolist() == [False, True]
     print("All checks for kept_pairs passed!")
 
 
@@ -321,15 +405,19 @@ def main():
     part = parser.parse_args().part
     answers = load()
     race = select(answers, topic="race", names=0, evidence=0)
+    named_race = select(answers, topic="race", names=1, evidence=0)
     scores(race)
     if part == "scores":
         return
     three_rates(race)
     contrast(race)
-    contrast(select(answers, topic="race", names=1, evidence=0))
+    contrast(race, a="deberta_large", b="roberta_large")
+    naming_gaps(answers)
+    three_rates(select(answers, topic="age", evidence=0))
     flip_coins(race)
-    missing_codes(select(answers, topic="gender", names=0, evidence=0))
+    flip_coins(named_race)
     both_halves(answers, topic="race", names=0)
+    missing_codes(select(answers, topic="gender", names=0, evidence=0))
     four_checkers()
 
 
