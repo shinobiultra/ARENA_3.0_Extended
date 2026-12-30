@@ -625,7 +625,7 @@ if MAIN:
         "Q2": (text.kl_share(picked), [0.45, 0.60, 0.75, 0.85], level),
         "Q3": (float(found_by["transcoder"]["copied"][bargains].float().mean()), [0.15, 0.30, 0.45, 0.90], float(has_twin[bargains].float().mean())),
         "Q4": (text.kl_share(wire), [0.1, 0.3, 0.5, 0.7], text.kl_share(own["skip"](text.x)[0])),
-        "Q5": (text.kl_share(twins_instead), [0.15, 0.60, 0.72, 0.85], swap["twins swapped"]),
+        "Q5": (text.kl_share(twins_instead), [0.15, 0.55, 0.70, 0.85], swap["twins swapped"]),
     }
     for name, (value, edges, before) in key_runs.items():
         letter = "abcde"[sum(value >= edge for edge in edges)]
