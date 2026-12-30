@@ -12,12 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Why low rank?', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
-    {'title': 'Into a real transformer', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'DoRA: direction and magnitude', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Read the update', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'One read-write pair', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Into the whole model', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'DoRA: length or direction?', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Take a full fine-tune apart', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'What does the adapter read?', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(8%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'
