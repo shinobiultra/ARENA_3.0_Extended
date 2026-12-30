@@ -1038,7 +1038,15 @@ the letter's latent             18% [11%, 24%]
 the most active other latent     4% [3%, 5%]
 both                            46% [39%, 52%]
 
-fewer words wrong than in the holes without their winner: 11 of 12 letters</pre>
+added to what's wrong anyway, mean over letters [95% interval]
+holes, without the winner                 +29% [+24%, +34%]
+these words, without the letter's latent  +17% [+11%, +23%]
+
+letter margin lost on these words, mean over letters
+nothing                       -0.00
+the letter's latent           0.70
+the most active other latent  0.12
+both                          2.25</pre>
 
 </details>
 
@@ -1047,7 +1055,11 @@ fewer words wrong than in the holes without their winner: 11 of 12 letters</pre>
 <details>
 <summary>Answer</summary>
 
-@@ANSWER_COVERED@@
+Less than a hole needs its winner. The two groups don't start from the same error rate, so compare what each deletion *adds*: 17 points without the letter's latent, against 29 without a hole's winner. Gemma still spells about four out of five of these words without it.
+
+Deleting the most active other latent adds only 3 points, but deleting both adds 45. Is that more than the two on their own? Careful: an answer flips only when the right letter has lost its whole lead. Two small losses can each leave a word standing and knock it over together. So the errors needn't add up, even if the losses do.
+
+The letter margin has no such threshold. Alone, the two deletions cost 0.70 and 0.12, which makes 0.82. Together they cost 2.25. So the losses don't simply add up either. One possible explanation is that each of the two latents can partly stand in for the other. This table doesn't show whether that's how it works.
 </details>
 '''
 
@@ -1061,7 +1073,7 @@ r'''
 - For words like `short`, the latent that matters most for the first letter is one whose dashboard says something else: *this is the word `short`*.
 - We picked the winner on one prompt and measured it on another, because the best of a hundred looks good even when nothing is going on. For some words nothing was, and the winner belonged to the prompt.
 - Deleting it makes Gemma misspell about a third of the words, and deleting a random latent changes nothing. So the effect is real, and it's far from the whole story.
-@@SUMMARY_COVERED@@
+- On the words it's on for, deleting the letter's own latent adds 17 points of errors, against 29 for the winners in the holes. Deleting it together with the most active other latent costs far more than the two deletions on their own.
 '''
 
 # ! CELL TYPE: markdown
@@ -3091,14 +3103,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent 43256: mean activation 0.82, bias -1.16
+head                     0     1     2     3     4     5     6     7     8     9    10    11
+adds                 +0.20 +0.74 -0.09 +0.07 -0.00 +0.50 +0.04 +0.03 +0.01 +0.34 +0.02 +0.04
+activation without it 0.60  0.26  0.88  0.77  0.82  0.40  0.79  0.79  0.79  0.59  0.82  0.80</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-@@HEADS@@
+Four heads share the work: 5.1 adds the most, then 5.5, 5.9 and 5.0. Taking one away points at the same four, and without any of the other eight the activation changes by 0.06 at most. So this latent has no single author.
+
+The two rows needn't agree in detail. The first counts everything a head adds, including what it adds on any text. The second only takes away what's special about these sequences.
 </details>
 
 [sae-vis](https://github.com/callummcdougall/sae_vis) builds a page like Neuronpedia's on your own machine, from texts that you choose. Here's one for the same latent.
