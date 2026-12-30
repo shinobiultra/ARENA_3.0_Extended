@@ -153,6 +153,8 @@ def plot_knots(views, marks, title=None):
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0, 0].set_ylabel("Do they write the same thing? (cosine)")
+    if len(views) == 2:
+        title = "Most features are like no neuron. Most neurons are like some feature."
     if title:
         fig.suptitle(title, x=0.01, ha="left", fontsize=15, weight="bold")
     fig.tight_layout()
@@ -169,12 +171,22 @@ def neuron_habits(model, layer, tokens):
     return on / words, strength / on.clamp_min(1) * model.blocks[layer].mlp.W_out.norm(dim=-1)
 
 
+def thirds(values):
+    """0, 1 or 2 for the lowest, middle and highest third."""
+    return (values.argsort().argsort() * 3) // len(values)
+
+
+def rare_and_strong(how_often, how_strong):
+    """The corner "rarely on, strong" of the table of habits."""
+    return (thirds(how_often) == 0) & (thirds(how_strong) == 2)
+
+
 def print_habits(how_often, how_strong, has_twin):
     """Share of neurons with a twin, for thirds of how often (rows) and how strong (columns)."""
-    third = [(v.argsort().argsort() * 3) // len(v) for v in (how_often, how_strong)]
+    often, strong = thirds(how_often), thirds(how_strong)
     print(f"{'neurons with a twin':<22}" + "".join(f"{name:>16}" for name in ("weak", "medium", "strong")))
     for row, name in enumerate(("rarely on", "sometimes on", "often on")):
-        cells = [(third[0] == row) & (third[1] == column) for column in range(3)]
+        cells = [(often == row) & (strong == column) for column in range(3)]
         shares = [f"{100 * float(has_twin[cell].float().mean()):.0f}% of {int(cell.sum())}" for cell in cells]
         print(f"{name:<22}" + "".join(f"{share:>16}" for share in shares))
 
@@ -268,28 +280,49 @@ def important_places(tokenizer):
     return [passages[passage, : position + 1] for passage, position in places]
 
 
-def plot_needs(counts, needs, per_row=12):
-    """One dot per place, one row of piles per group."""
-    fig, ax = plt.subplots(figsize=(9.6, 5))
-    heights = {}
-    for name, values in needs.items():
-        heights[name] = [sum(v == n for v in values) for n in [*counts, None]]
-    bottom = 0.0
-    for (name, piles), color in reversed(list(zip(heights.items(), (BLUE, ORANGE)))):
-        places = sum(piles)
-        for column, pile in enumerate(piles):
-            dots = np.arange(pile)
-            ax.scatter(column + (dots % per_row - (per_row - 1) / 2) * 0.068, bottom + 0.06 + (dots // per_row) * 0.08, s=16, color=color, lw=0)
-        ax.axhline(bottom, color="#cccccc", lw=0.8)
-        ax.text(-0.75, bottom + 0.4, f"{name}\n({places} places)", ha="right", va="center", fontsize=12, weight="bold")
-        top = bottom + 0.06 + 0.08 * (piles[0] // per_row + 1.3)
-        ax.text(0, top, f"{100 * piles[0] / places:.0f}%", ha="center", fontsize=13, weight="bold")
-        bottom = top + 0.3
-    ax.set_xticks(range(len(counts) + 1), [*(str(n) for n in counts), "more"])
-    ax.set_yticks([])
-    ax.set(xlim=(-0.6, len(counts) + 0.6), ylim=(-0.03, bottom - 0.05), xlabel="loudest neurons needed to do as much as the one feature")
-    ax.spines[["top", "right", "left", "bottom"]].set_visible(False)
-    ax.set_title("How many neurons is one feature worth?", loc="left", fontsize=14, weight="bold", pad=12)
+def plot_needs(counts, places):
+    """`places` holds (has a twin, share the feature brings back, first step of the ladder that does as much) for each place."""
+    bins = [(-np.inf, 0.1, "hardly anything\n(below 0.1)"), (0.1, 0.3, "a little\n(0.1 to 0.3)"), (0.3, 0.5, "a good part\n(0.3 to 0.5)"), (0.5, np.inf, "most of it\n(0.5 or more)")]
+    generator = np.random.default_rng(0)
+    fig, axes = plt.subplots(1, 2, figsize=(12.6, 5.9), sharey=True)
+    for ax, twin, color, title in zip(axes, (True, False), (BLUE, ORANGE), ("The loudest feature has a twin", "It has none")):
+        group = [(share, need) for has_twin, share, need in places if has_twin == twin]
+        for column, (low, high, _) in enumerate(bins):
+            level = np.array([counts.index(need) if need else len(counts) for share, need in group if low <= share < high])
+            jitter = generator.uniform(-0.3, 0.3, (2, len(level)))
+            ax.scatter(column + 1.1 * jitter[0], level + jitter[1], s=20, color=color, alpha=0.45, lw=0)
+            ax.plot([column - 0.4, column + 0.4], [np.median(level)] * 2, color=INK, lw=2.6, solid_capstyle="butt")
+            ax.text(column, len(counts) + 0.9, f"{100 * np.mean(level == 0):.0f}%", ha="center", fontsize=14, weight="bold")
+            ax.text(column, -1.05, f"{len(level)} places", ha="center", fontsize=9.5, color=SOFT)
+        ax.text(-0.5, len(counts) + 0.9, "one neuron\nis enough at", ha="right", va="center", fontsize=9.5, color=SOFT)
+        ax.set_xticks(range(len(bins)), [name for _, _, name in bins], fontsize=10)
+        ax.set(xlim=(-1.25, 3.6), ylim=(-1.4, len(counts) + 1.7), xlabel="how much of GPT-2's prediction the one feature brings back")
+        ax.set_title(f"{title} ({len(group)} places)", loc="left", fontsize=12.5, weight="bold")
+        ax.grid(axis="y", color="#ececec")
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_yticks(range(len(counts) + 1), [*(str(n) for n in counts), "more"])
+    axes[0].set_ylabel("loudest neurons needed to do as much (black bar: median)")
+    fig.suptitle("How many neurons is one feature worth? One, if it has a twin. If not, as many as it has to say.", x=0.01, ha="left", fontsize=14, weight="bold")
+    fig.tight_layout()
+    return fig
+
+
+def plot_switches(pairs):
+    """One panel per pair of a neuron and its twin: what both write at every word."""
+    fig, axes = plt.subplots(1, len(pairs), figsize=(5.4 * len(pairs), 5.3))
+    for ax, (title, (neuron, feature)), color in zip(axes, pairs.items(), (BLUE, AQUA)):
+        neuron, feature = neuron.cpu(), feature.cpu()
+        top = 1.05 * float(max(neuron.max(), feature.max()))
+        ax.plot([0, top], [0, top], color=GREY, lw=1, ls=":")
+        ax.text(0.8 * top, 0.84 * top, "the same", rotation=45, ha="center", va="center", color=SOFT, fontsize=10)
+        ax.scatter(neuron, feature, s=12, color=color, alpha=0.45, lw=0, rasterized=True)
+        ax.set(xlim=(-0.03 * top, top), ylim=(-0.03 * top, top), xlabel="what the neuron writes (length)", ylabel="what the feature writes (length)")
+        ax.set_aspect("equal")
+        ax.set_title(title, loc="left", fontsize=11.5, weight="bold")
+        ax.grid(color="#ececec")
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     return fig
 
@@ -336,8 +369,8 @@ def rank_correlation(a, b):
 
 def plot_quiz(runs):
     """`runs` holds (new result, interval edges, number from the lesson) for each question."""
-    titles = ("Twins left at 0.9", "Loudest feature has a twin", "Features with a twin", "Prediction kept", "Prediction kept")
-    changes = (("line 0.7", "line 0.9"), ("32 loudest", "loudest"), ("6,144 wide", "1,536 wide"), ("neurons in", "twins in"), ("all on", "only wire"))
+    titles = ("Twins left at 0.9", "Prediction kept", "Rare, strong: with a twin", "Prediction kept", "Prediction kept")
+    changes = (("line 0.7", "line 0.9"), ("loudest", "picked"), ("released", "yours"), ("all on", "only wire"), ("neurons in", "twins in"))
     fig, axes = plt.subplots(1, len(runs), figsize=(17, 3.9))
     for ax, (name, (value, edges, before)), title, change in zip(axes, runs.items(), titles, changes):
         ax.bar([0, 1], [before, value], color=[GREY, BLUE], width=0.62)

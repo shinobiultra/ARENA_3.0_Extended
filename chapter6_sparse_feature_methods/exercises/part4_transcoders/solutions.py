@@ -196,7 +196,6 @@ if MAIN:
             {"your licence feature": live.tolist().index(13651), "your 'extent' feature": live.tolist().index(11011)},
             {"neuron 594": 594},
         ],
-        title="Most features are like no neuron. Most neurons are like some feature.",
     )
     plt.show()
 
@@ -299,11 +298,16 @@ if MAIN:
 if MAIN:
     partner, reading, writing = closest_match(transcoder.W_enc.T, transcoder.W_dec, *neurons)
     is_twin = t.minimum(reading, writing) > 0.7
+    loudest = (F.relu(text.x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).topk(32).indices
+    
+    print(f"{float(is_twin[loudest].float().mean()):.0%} of the 32 loudest features have a twin")
+    print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean()):.2%} of the words, one without at {float(fires[live][~is_twin[live]].mean()):.2%}")
+
+# %%
+
+if MAIN:
     twin_of = t.where(is_twin, partner, -1)
     closest_of_others = t.where(is_twin, -1, partner)
-    
-    loudest = (F.relu(text.x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).topk(32).indices
-    print(f"{100 * float(is_twin[loudest].float().mean()):.0f}% of the 32 loudest features have a twin")
     
     
     def without(group, n=32):
@@ -322,53 +326,38 @@ if MAIN:
         "others out": text.kl_share(without(~is_twin)),
     }
     for name, share in swap.items():
-        print(f"{name:<16}{share:5.2f}")
+        print(f"{name:<16}{share:6.3f}")
+    for group in ("twins", "others"):
+        repaired = (swap[f"{group} swapped"] - swap[f"{group} out"]) / (swap["all 32"] - swap[f"{group} out"])
+        print(f"the neurons repair {repaired:.0%} of the damage from taking out the {group}")
 
 # %%
 
 if MAIN:
-    def equal_pairs(loudness, twin, other, tolerance=0.15):
-        """Pair twins with other features that write equally long vectors at the same word. Each is used once."""
-        log, words = loudness.clamp_min(1e-9).log(), t.arange(len(loudness), device=loudness.device)
-        in_twins, in_others = t.zeros_like(twin), t.zeros_like(other)
-        order = t.where(twin, t.rand_like(loudness), -1.0).argsort(dim=1, descending=True)
-        for place in order.T:
-            distance = (log - log[words, place][:, None]).abs().masked_fill(~other | in_others, 1e9)
-            gap, match = distance.min(dim=1)
-            found = twin[words, place] & (gap <= tolerance)
-            in_twins[words[found], place[found]] = True
-            in_others[words[found], match[found]] = True
-        return in_twins, in_others
+    other_x, other_y = (v.float() for v in utils.inputs_and_outputs(model, LAYER, utils.load_text(tokenizer, 100, skip=7600).to(device)))
     
+    twins = live[is_twin[live]]
+    feature_writes = F.relu(other_x @ transcoder.W_enc[:, twins] + transcoder.b_enc[twins]) * transcoder.W_dec[twins].norm(dim=-1)
+    neuron_acts = F.gelu(other_x @ mlp.W_in + mlp.b_in, approximate="tanh")
+    neuron_writes = (neuron_acts.clamp_min(0) * mlp.W_out.norm(dim=-1))[:, partner[twins]]
     
-    def work_done(group, n=32):
-        """Swap only the loud features in `group` (words, n) for their closest neurons. Which share of the damage is repaired?"""
-        acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
-        keep = (acts * transcoder.W_dec.norm(dim=-1)).topk(n, dim=-1).indices
-        kept = t.zeros_like(acts).scatter(-1, keep, acts.gather(-1, keep) * ~group)
-        out = transcoder.b_dec + kept @ transcoder.W_dec
-        neuron_acts = F.gelu(text.x @ mlp.W_in + mlp.b_in, approximate="tanh")
-        on = t.zeros_like(neuron_acts).scatter_reduce(-1, partner[keep], group.to(acts.dtype), "amax")
-        everything, nothing, neurons_in = swap["all 32"], text.kl_share(out), text.kl_share(out + (neuron_acts * on) @ mlp.W_out)
-        return (neurons_in - nothing) / (everything - nothing)
+    ratio = t.where(feature_writes > 0, feature_writes / neuron_writes.clamp_min(1e-6), t.nan).nanmedian(dim=0).values
+    typical = int(ratio.argsort()[len(ratio) // 2])
+    licence = twins.tolist().index(13651)
+    print(f"{'':<24}{'neuron on':>10}{'feature on':>12}{'when on, it writes':>20}")
+    for name, i in (("licence pair", licence), ("typical pair", typical)):
+        print(f"{name:<24}{float((neuron_writes[:, i] > 0).float().mean()):>10.0%}{float((feature_writes[:, i] > 0).float().mean()):>12.0%}{float(ratio[i]):>14.2f} times")
+    print(f"The licence pair is number {int((ratio > ratio[licence]).sum()) + 1} of {len(ratio):,} pairs by the last column.")
     
-    
-    t.manual_seed(0)
-    loudness = (F.relu(text.x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).gather(-1, loudest)
-    twin, other = is_twin[loudest] & (loudness > 0), ~is_twin[loudest] & (loudness > 0)
-    paired_twins, paired_others = equal_pairs(loudness, twin, other)
-    print(f"{float(paired_twins.float().sum(1).mean()):.1f} pairs per word")
-    lengths = [float((loudness * group).sum() / group.sum()) for group in (twin, other, paired_twins, paired_others)]
-    print("mean length of a write: twins {:.2f}, others {:.2f}. In the pairs: {:.2f} and {:.2f}".format(*lengths))
-    print(f"{'work done by the neurons':<28}{'twins':>8}{'others':>8}")
-    print(f"{'all of them':<28}{work_done(twin):>8.0%}{work_done(other):>8.0%}")
-    print(f"{'pairs of equal length':<28}{work_done(paired_twins):>8.0%}{work_done(paired_others):>8.0%}")
+    titles = ["Your licence feature and neuron 594", f"A typical pair: feature {int(twins[typical])}, neuron {int(partner[twins[typical]])}"]
+    utils.plot_switches({title: (neuron_writes[:, i], feature_writes[:, i]) for title, i in zip(titles, (licence, typical))})
+    plt.show()
 
 # %%
 
 if MAIN:
     def neurons_needed(tokens):
-        """At the last word: the loudest feature, and the fewest loudest neurons (in COUNTS) that do as much. None if none do."""
+        """The loudest feature at the last word, the share it brings back, and the first step in COUNTS that does as much."""
         x, y = mlp_at(model, tokens)
         acts = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh")
         kept = [keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n) for n in COUNTS]
@@ -376,15 +365,11 @@ if MAIN:
         kl = (log_probs[0].exp() * (log_probs[0] - log_probs)).sum(-1)
         feature = int((F.relu(x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).argmax())
         enough = [n for n, value in zip(COUNTS, kl[3:]) if value <= kl[2]]
-        return feature, (enough[0] if enough else None)
+        return bool(is_twin[feature]), float(1 - kl[2] / kl[1]), enough[0] if enough else None
     
     
-    found = [neurons_needed(tokens.to(device)) for tokens in tqdm(utils.important_places(tokenizer))]
-    needs = {
-        "The loudest feature\nhas a twin": [n for feature, n in found if is_twin[feature]],
-        "It has none": [n for feature, n in found if not is_twin[feature]],
-    }
-    utils.plot_needs(COUNTS, needs)
+    places = [neurons_needed(tokens.to(device)) for tokens in tqdm(utils.important_places(tokenizer))]
+    utils.plot_needs(COUNTS, places)
     plt.show()
 
 # %%
@@ -471,19 +456,18 @@ if MAIN:
 # %%
 
 if MAIN:
-    other_x, other_y = (v.float() for v in utils.inputs_and_outputs(model, LAYER, utils.load_text(tokenizer, 100, skip=7600).to(device)))
-    
-    
     def look_for_neurons(dictionary, kind):
         """Match the features that fire on 0.01% to 10% of the words with the neurons."""
         fires = (dictionary(other_y if kind == "sae" else other_x)[1] > 0).float().mean(0)
         live = ((fires > 1e-4) & (fires < 0.1)).nonzero()[:, 0]
         reads, writes = dictionary.W_enc.T[live], dictionary.W_dec[live]
-        targets = (mlp.W_out, mlp.W_out) if kind == "sae" else neurons
-        match = closest_match(reads, writes, *targets)
+        sides = (1, 1) if kind == "sae" else (0, 1)  # what to compare with: 0 is the neurons' reading, 1 their writing
+        match = closest_match(reads, writes, *(neurons[side] for side in sides))
+        control = closest_match(reads, writes, *(made_up[side] for side in sides))
         twins = t.minimum(match[1], match[2]) > 0.7
         only_writing = closest_match(writes, writes, mlp.W_out, mlp.W_out)[2] > 0.7
-        return dict(match=match, twins=twins.float().mean(), writes=only_writing.float().mean(), neurons=len(match[0][twins].unique()) / 3072)
+        copied = t.zeros(3072, dtype=t.bool, device=device).index_fill(0, match[0][twins], True)
+        return dict(match=match, control=control, twins=twins.float().mean(), writes=only_writing.float().mean(), copied=copied)
     
     
     found_by = {}
@@ -492,15 +476,14 @@ if MAIN:
     for kind, dictionary in own.items():
         kept = text.kl_share(dictionary(text.y if kind == "sae" else text.x)[0])
         found_by[kind] = row = look_for_neurons(dictionary, kind)
-        print(f"{kind:<12}{kept:>12.2f}{row['twins']:>12.1%}{row['writes']:>12.1%}{row['neurons']:>12.1%}")
+        print(f"{kind:<12}{kept:>12.2f}{row['twins']:>12.1%}{row['writes']:>12.1%}{row['copied'].float().mean():>12.1%}")
 
 # %%
 
 if MAIN:
-    controls = {kind: (made_up[1], made_up[1]) if kind == "sae" else made_up for kind in own}
     utils.plot_knots(
         [
-            (f"features of your {name}", found_by[kind]["match"], closest_match(own[kind].W_enc.T, own[kind].W_dec, *controls[kind]))
+            (f"features of your {name}", found_by[kind]["match"], found_by[kind]["control"])
             for kind, name in (("transcoder", "transcoder"), ("skip", "skip transcoder"), ("sae", "SAE"))
         ],
         marks=[{}, {}, {}],
@@ -511,10 +494,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    print("features with a match, if the line is at" + "".join(f"{line:>8}" for line in (0.5, 0.6, 0.7)))
+    LINES = (0.5, 0.6, 0.7)
+    print(f"{'':<12}{'features with a match':>24}{'neurons with a match':>30}")
+    print(f"{'line at':<12}" + ("".join(f"{line:>8}" for line in LINES) + " " * 6) * 2)
     for kind, row in found_by.items():
-        smaller = t.minimum(row["match"][1], row["match"][2])
-        print(f"{kind:<40}" + "".join(f"{float((smaller > line).float().mean()):>8.1%}" for line in (0.5, 0.6, 0.7)))
+        partners, smaller = row["match"][0], t.minimum(row["match"][1], row["match"][2])
+        of_features = [float((smaller > line).float().mean()) for line in LINES]
+        of_neurons = [len(partners[smaller > line].unique()) / 3072 for line in LINES]
+        print(f"{kind:<12}" + "".join(f"{share:>8.1%}" for share in of_features) + " " * 6 + "".join(f"{share:>8.1%}" for share in of_neurons))
 
 # %%
 
@@ -552,14 +539,14 @@ if MAIN:
         acts = F.relu(x7 @ transcoder_7.W_enc + transcoder_7.b_enc)
         parts = trace_back(acts, mlp_out, resid, scale, transcoder_7, transcoder, j)
         total = float(x8 @ transcoder.W_enc[:, j] + transcoder.b_enc[j])
-        assert abs(float(sum(part.sum() for part in parts.values())) - total) < 0.02, "The parts don't add up."
+        assert abs(sum(float(t.as_tensor(part).sum()) for part in parts.values()) - total) < 0.02, "The parts don't add up."
         return parts, total
     
     
     parts, total = sources_of(extent_tokens, 11011)
     print(f"The 'extent' feature reads {total:.2f} at the last word.")
     for name, part in parts.items():
-        print(f"  {name:<18}{float(part.sum()):+7.2f}")
+        print(f"  {name:<18}{float(t.as_tensor(part).sum()):+7.2f}")
     strongest = parts["features"].topk(4)
     print("Strongest features of layer 7:", ", ".join(f"{j} ({push:+.2f})" for push, j in zip(strongest.values.tolist(), strongest.indices.tolist())))
 
@@ -608,8 +595,8 @@ if MAIN:
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
-        "Q4": Interval("b", points=3),
-        "Q5": Interval("a", points=3),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("b", points=3),
     })
     quiz.score(my_answers)
 
@@ -623,26 +610,28 @@ if MAIN:
 # %%
 
 if MAIN:
-    small = train_dictionary("transcoder", train_x, train_y, width=1536)
     feature_acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
-    without_twins = text.y - amounts[:, has_twin] @ mlp.W_out[has_twin]
-    twins_instead = without_twins + (feature_acts - feature_acts.mean(0))[:, is_twin] @ transcoder.W_dec[is_twin]
-    first_place = (feature_acts * transcoder.W_dec.norm(dim=-1)).argmax(-1)
+    smaller_cosine = t.minimum(feature_match[1], feature_match[2])
+    picked = transcoder.b_dec + utils.in_pieces(pick_best, text.y - transcoder.b_dec, feature_acts, W_out=transcoder.W_dec, n=32)
+    bargains = utils.rare_and_strong(how_often, how_strong)
     wire = text.x @ own["skip"].W_skip + own["skip"].b_dec
+    copied = partner[twins].unique()  # the same pairs on both sides: these neurons go, and `twins` come
+    without_copied = text.y - amounts[:, copied] @ mlp.W_out[copied]
+    twins_instead = without_copied + (feature_acts - feature_acts.mean(0))[:, twins] @ transcoder.W_dec[twins]
+    print(f"Q5  {len(copied):,} neurons out, {len(twins):,} twins in")
     
     key_runs = {  # new result, edges, number from the lesson
-        "Q1": (float((smaller > 0.9).float().sum() / (smaller > 0.7).float().sum()), [0.15, 0.30, 0.45, 0.65], 1.0),
-        "Q2": (float(is_twin[first_place].float().mean()), [0.05, 0.12, 0.30, 0.50], float(is_twin[loudest].float().mean())),
-        "Q3": (float(look_for_neurons(small, "transcoder")["twins"]), [0.04, 0.08, 0.18, 0.40], float(found_by["transcoder"]["twins"])),
-        "Q4": (text.kl_share(twins_instead), [0.20, 0.55, 0.70, 0.85], swap["twins swapped"]),
-        "Q5": (text.kl_share(wire), [0.0, 0.2, 0.4, 0.6], text.kl_share(own["skip"](text.x)[0])),
+        "Q1": (float((smaller_cosine > 0.9).float().sum() / (smaller_cosine > 0.7).float().sum()), [0.05, 0.15, 0.30, 0.50], 1.0),
+        "Q2": (text.kl_share(picked), [0.45, 0.60, 0.75, 0.85], level),
+        "Q3": (float(found_by["transcoder"]["copied"][bargains].float().mean()), [0.15, 0.30, 0.45, 0.90], float(has_twin[bargains].float().mean())),
+        "Q4": (text.kl_share(wire), [0.1, 0.3, 0.5, 0.7], text.kl_share(own["skip"](text.x)[0])),
+        "Q5": (text.kl_share(twins_instead), [0.15, 0.60, 0.72, 0.85], swap["twins swapped"]),
     }
     for name, (value, edges, before) in key_runs.items():
         letter = "abcde"[sum(value >= edge for edge in edges)]
         print(f"{name}  from the lesson {before:5.2f}   new {value:5.2f}   {letter}")
         assert quiz.questions[name].key == letter, (name, value, letter)
-    print(f"Q3  neurons with a twin: {look_for_neurons(small, 'transcoder')['neurons']:.1%}")
-    print(f"Q4  with these neurons at their average: {text.kl_share(without_twins):.2f}")
+    print(f"Q5  with these neurons at their average: {text.kl_share(without_copied):.2f}")
     utils.plot_quiz(key_runs)
     plt.show()
 

@@ -36,6 +36,15 @@ WRONG = {
         ("topk(n, dim=-1)", "topk(n, dim=-1, largest=False)"),
     ],
     "closest_match": [
+        (
+            'return t.cat(partners), t.cat(reading), t.cat(writing)',
+            'return t.stack([t.cat(partners).float(), t.cat(reading), t.cat(writing)])',
+        ),
+        ('return t.cat(partners), t', 'return t.cat(partners).float(), t'),
+        (
+            '(F.normalize(v, dim=-1) for v in (read_a, write_a, read_b, write_b))',
+            '(v.div_(v.norm(dim=-1, keepdim=True)) for v in (read_a, write_a, read_b, write_b))',
+        ),
         ("t.minimum(read_cos, write_cos).argmax", "(read_cos + write_cos).argmax"),
         ("t.minimum(read_cos, write_cos).argmax", "read_cos.argmax"),
         ("t.minimum(read_cos, write_cos).argmax", "write_cos.argmax"),
@@ -57,6 +66,11 @@ WRONG = {
     ],
     "race": [
         (
+            't.rand_like(acts).topk(n, dim=-1).indices',
+            '(t.arange(len(acts))[:, None] + t.arange(n)) % acts.shape[-1]',
+        ),
+        ('difference @ mlp.W_out', 'difference @ mlp.W_out.T'),
+        (
             "keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n)",
             "keep_neurons(acts, mean_acts, mlp.W_out, mean_out, 32 if n > 32 else 1)",
         ),
@@ -75,6 +89,7 @@ WRONG = {
         ("+ mlp.b_in", ""),
     ],
     "pick_best": [
+        ('(best_gain > 0)', '(best_gain >= 0)'),
         (" * (best_gain > 0)", ""),  # steps that bring nothing are taken anyway
         ("left[words, best] = 0", "pass"),
         (
@@ -90,6 +105,7 @@ WRONG = {
         ("range(n)", "range(n + 1)"),
     ],
     "swap_twins": [
+        ('(neuron_acts * switched_on) @ mlp.W_out', '(neuron_acts * switched_on) @ mlp.W_out.T'),
         ('"amax"', '"sum"'),  # a neuron with two loud twins writes twice
         (" & (amount > 0)", ""),
         ("amount * ~swapped", "amount"),
@@ -100,6 +116,11 @@ WRONG = {
         ("swapped.to(x.dtype)", "(amount * swapped)"),
     ],
     "Transcoder": [
+        (
+            'reconstruction = acts @ self.W_dec + self.b_dec',
+            'reconstruction = (acts @ self.W_dec + self.b_dec).detach()',
+        ),
+        ('acts @ self.W_dec', 'acts.detach() @ self.W_dec'),
         (" + self.b_dec", ""),
         ("reconstruction + x @ self.W_skip", "reconstruction"),
         ("x @ self.W_skip", "(x - x.mean(0)) @ self.W_skip"),
@@ -221,6 +242,35 @@ def swap_twins_with_loops(x, transcoder, twin_of, mlp, n=32):
     return t.stack(rows)
 
 
+def closest_match_in_float64(*groups, chunk=2048):
+    partner, reading, writing = closest_match_row_by_row(*(group.double() for group in groups))
+    return partner.int(), reading.double(), writing.double()
+
+
+def pick_best_in_float64(target, amounts, W_out, n):
+    return pick_best_by_distance(target.double(), amounts.double(), W_out.double(), n)
+
+
+def swap_twins_with_act_fn(x, transcoder, twin_of, mlp, n=32):
+    acts, neuron_acts = (
+        F.relu(x @ transcoder.W_enc + transcoder.b_enc),
+        mlp.act_fn(x @ mlp.W_in + mlp.b_in),
+    )
+    loud = (acts * transcoder.W_dec.norm(dim=-1)).argsort(-1, descending=True).argsort(-1) < n
+    called = loud & (acts > 0)
+    on = t.stack([(called & (twin_of == i)).any(-1) for i in range(neuron_acts.shape[-1])], dim=-1)
+    return (
+        transcoder.b_dec
+        + (acts * (called & (twin_of < 0))) @ transcoder.W_dec
+        + (neuron_acts * on) @ mlp.W_out
+    )
+
+
+def trace_back_with_plain_floats(acts, mlp_out, resid, scale, source, target, j):
+    parts = trace_back_from_the_sum(acts, mlp_out, resid, scale, source, target, j)
+    return {name: part if name == "features" else float(part) for name, part in parts.items()}
+
+
 def trace_back_from_the_sum(acts, mlp_out, resid, scale, source, target, j):
     read = lambda v: (v @ target.W_enc[:, j]) / scale
     features, bias = read(acts[:, None] * source.W_dec), read(source.b_dec)
@@ -238,9 +288,13 @@ def trace_back_from_the_sum(acts, mlp_out, resid, scale, source, target, j):
     [
         ("keep_neurons", keep_neurons_by_mask),
         ("closest_match", closest_match_row_by_row),
+        ("closest_match", closest_match_in_float64),
         ("pick_best", pick_best_by_distance),
+        ("pick_best", pick_best_in_float64),
         ("swap_twins", swap_twins_with_loops),
+        ("swap_twins", swap_twins_with_act_fn),
         ("trace_back", trace_back_from_the_sum),
+        ("trace_back", trace_back_with_plain_floats),
     ],
 )
 def test_another_right_way_passes(lesson, name, other):
