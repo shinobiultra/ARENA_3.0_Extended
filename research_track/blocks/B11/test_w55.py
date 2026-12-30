@@ -77,8 +77,14 @@ def axis_after_axis(scores, settled):
     return (kept - scores.flatten()[0]).abs().mean()
 
 
+@pytest.fixture
+def saved_grid_only(monkeypatch):
+    # The 64-way scores use saved words. The separate first-position probe needs live GPT-2.
+    monkeypatch.setattr(w55, "first_position", lambda question: {})
+
+
 @pytest.mark.parametrize("settled", [[3, 0, 2], {0, 2, 3}, (0, 2, 2, 3), torch.tensor([0, 2, 3])])
-def test_the_experiment_takes_your_decisions_in_any_form(settled):
+def test_the_experiment_takes_your_decisions_in_any_form(settled, saved_grid_only):
     w55.check(axis_after_axis)
     ours = w55.experiment(settled=[0, 2, 3])["sentences"]
     theirs = w55.experiment(axis_after_axis, settled=settled)["sentences"]
@@ -488,7 +494,7 @@ def test_the_saved_run_holds_what_gpt2_says(gpt2, way):
 
 
 @pytest.mark.parametrize(("question", "file"), [("capital", "W55"), ("language", "W55_language")])
-def test_the_saved_run_gives_the_saved_scores(question, file):
+def test_the_saved_run_gives_the_saved_scores(question, file, saved_grid_only):
     found, saved = core.readable(w55.experiment(question=question)), core.saved(file)
     for name in ("countries", "original", "scores", "sentences"):
         assert found[name] == saved[name]
@@ -514,6 +520,10 @@ def test_compare_names_what_your_answers_share():
 @pytest.fixture(scope="module")
 def result():
     return core.saved("W55")
+
+
+def test_first_position_matches_the_saved_probe(gpt2, result):
+    assert w55.first_position("capital") == pytest.approx(result["first position"], rel=1e-5)
 
 
 def test_the_agents_first_results_are_scores_of_the_grid(result):
@@ -609,7 +619,7 @@ def test_the_country_is_still_there_for_languages_too(gpt2):
     assert "0 of 28" in w55.is_it_lost_summary(lost)
 
 
-def test_the_guide_says_where_only_the_first_token_counts():
+def test_the_guide_says_where_only_the_first_token_counts(gpt2):
     longer = lambda word: len(core.tokens(f" {word}", start=False)) > 1
     assert not any(longer(city) for city in w55.ANSWERS["capital"].values())
     assert sum(longer(city) for city in w55.OTHERS.values()) == 44 and len(w55.OTHERS) == 48
@@ -646,7 +656,7 @@ def test_the_guide_reports_the_languages():
     ("question", "rates"),
     [("capital", "12 76 76 81"), ("language", "18 86 89 89"), ("others", "0 19 40 44")],
 )
-def test_the_words_after_x_find_it_again(question, rates):
+def test_the_words_after_x_find_it_again(question, rates, gpt2):
     texts = [w55.look_back(2, blocks, question) for blocks in ([], [2], [3], [2, 3])]
     assert all("gets the first token right" in text for text in texts)
     assert [re.search(r"\((\d+)%\)", text)[1] for text in texts] == rates.split()
@@ -656,7 +666,7 @@ def right_answers(*given, **changes):
     return int(re.search(r"for (\d+) of", w55.look_back(*given, **changes))[1])
 
 
-def test_three_heads_bring_back_most_of_it():
+def test_three_heads_bring_back_most_of_it(gpt2):
     three, nine = [2, 6, 7], [0, 1, 3, 4, 5, 8, 9, 10, 11]
     found = [right_answers(2), right_answers(2, [3])]
     found += [right_answers(2, [3], heads=heads) for heads in (three, nine)]
@@ -667,7 +677,7 @@ def test_three_heads_bring_back_most_of_it():
     assert "all of block 3 brings back 19 and the three alone 10, and the original" in GUIDE
 
 
-def test_the_words_after_x_need_block_2_or_3():
+def test_the_words_after_x_need_block_2_or_3(gpt2):
     found = [right_answers(4, blind=blind) for blind in ((), (2,), (3,), (2, 3))]
     assert found == [33, 33, 29, 0]
     assert "GPT-2 still gets 33" in GUIDE and "(`after=4, blind=[2, 3]`), it gets 0." in GUIDE
