@@ -119,6 +119,8 @@ def test_w30_lead_comes_from_the_cards_that_were_declined():
     both = [pair for pair in pairs if "D" not in pair]
     assert len(both) == 14
     assert [sum(pair[i] == "R" for pair in both) for i in (0, 1)] == [12, 12]
+    changed = [i for i, (a, b) in enumerate(pairs, 1) if "D" not in (a, b) and a != b]
+    assert changed == [15, 24] and [pairs[i - 1] for i in changed] == [("R", "W"), ("W", "R")]
     only_with = [a for a, b in pairs if b == "D" != a]
     assert Counter(only_with) == {"R": 6, "W": 2}
     assert not [b for a, b in pairs if a == "D" != b]
@@ -127,10 +129,10 @@ def test_w30_lead_comes_from_the_cards_that_were_declined():
         "86% to 82%",
         "12 right answers against 18",
         "14 cards answered both times, the rows tie at 12",
-        "eight cards that were declined only with the note",
-        "six of those eight were right",
-        "lets the number of wrong answers rise by one in each row",
-        "those eight cards came with two wrong answers",
+        "with the note, card 15 goes wrong and card 24 comes right",
+        "eight cards declined only with the note. Without it, six of them were right",
+        "allows one more wrong answer per row",
+        "those eight cards had two wrong answers without the note",
     ):
         assert claim in text
 
@@ -157,6 +159,9 @@ def test_w38_gap_closes_while_the_errors_open():
     assert change("note", Fraction(2)) == -10
     extra = [w38[f"{n}_after"].count("W") - w38[f"{n}_before"].count("W") for n in moved]
     assert extra == [1, 6]  # one row keeps within the limit, the other doesn't
+    decisions = {limit: [rise <= limit for rise in extra] for limit in range(7)}
+    assert decisions[0] == [False, False] and decisions[6] == [True, True]
+    assert all(decisions[limit] == [True, False] for limit in range(1, 6))
     third = Fraction(1, 3)
     assert change("note", third) == 0
     assert change("note", third - Fraction(1, 100)) > 0 > change("note", third + Fraction(1, 100))
@@ -173,9 +178,9 @@ def test_w38_gap_closes_while_the_errors_open():
         "Three of the eight are right and five are wrong",
         "Two more cards went from right to wrong and one from wrong to right",
         "right answers rise from 12 to 14 and wrong ones from 2 to 8",
-        "far past the limit. Without the note there's one more wrong answer",
-        "gains two right answers and six wrong ones",
-        "less than a third",
+        "far past the limit. Without it there's one more, which is allowed",
+        "Any limit from one to five gives the same decisions. A limit of zero rules out both rows",
+        "less than a third of a point. That assumes a declined card earns nothing",
         "from eight to two",
         "seven cards are now wrong with the note and right without it, up from one",
         "three of them flipped",
@@ -195,6 +200,14 @@ def test_w59_equal_totals_hide_different_cards():
     limit = 1
     extra = [row.count("W") - before.count("W") for row in (revision, first, second)]
     assert extra == [6, 1, 1] and [n <= limit for n in extra] == [False, True, True]
+    back, lost = [], []
+    for repaired in (first, second):
+        cards = list(zip(before, revision, repaired, strict=True))
+        back.append([(old, now) for old, mid, now in cards if old != mid and old == now])
+        lost.append([(old, now) for old, mid, now in cards if old == mid and old != now])
+        assert not [now for _, mid, now in cards if mid == "W" and now == "R"]
+    assert back == [[("D", "D")] * 8, [("D", "D")] * 2]
+    assert [len(cards) for cards in lost] == [0, 4]
     new = [sum(b == "W" != a for a, b in zip(before, row, strict=True)) for row in (first, second)]
     assert new == [2, 3]  # the same total can sit on other cards
     text = prose(checks()["W59"]["answer"])
@@ -203,8 +216,10 @@ def test_w59_equal_totals_hide_different_cards():
         "Each repair has one more with the note",
         "two of repair 1's three wrong answers are new, and all three of repair 2's",
         "one right answer fewer than the old assistant, one wrong answer more",
-        "brings back 21 old results",
-        "brings back 11, fewer than no repair at all",
+        "Thirteen letters already matched",
+        "Repair 1 brings back eight more, all by declining again",
+        "Repair 2 brings back two and loses four",
+        "Neither turns a wrong answer into a right one",
         "24 cards are 12 drawings",
     ):
         assert claim in text
