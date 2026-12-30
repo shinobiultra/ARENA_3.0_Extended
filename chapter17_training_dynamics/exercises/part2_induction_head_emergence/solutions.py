@@ -1,11 +1,13 @@
 # %%
 
 
+import copy
 import sys
+from functools import partial
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
-from itertools import product
+import torch as t
 chapter = "chapter17_training_dynamics"
 section = "part2_induction_head_emergence"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
@@ -142,26 +144,6 @@ if MAIN:
 
 # %%
 
-def composition_score(a, b):
-    denom = np.linalg.norm(a) * np.linalg.norm(b)
-    return float(np.linalg.norm(a @ b) / denom) if denom else 0.0
-
-
-if MAIN:
-    tests.test_composition_score(composition_score)
-
-# %%
-
-def first_crossing(coordinates, scores, threshold):
-    hits = np.flatnonzero(np.asarray(scores) >= threshold)
-    return coordinates[int(hits[0])] if len(hits) else None
-
-
-if MAIN:
-    tests.test_first_crossing(first_crossing)
-
-# %%
-
 if MAIN:
     period = 4
     tokens = repeat_tokens(period, 3)
@@ -195,25 +177,200 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    print("composition scores at strength 0 and 1:",
-          composition_score(np.zeros((4,4)),np.eye(4)),
-          composition_score(np.eye(4),np.eye(4)))
+def last_logits(model, tokens, hooks=()):
+    """Logits at the last position only, which is where we read the answer. Shape (batch, vocab)."""
+    with t.inference_mode(), model.hooks(fwd_hooks=list(hooks)):
+        resid = model(tokens, stop_at_layer=model.cfg.n_layers)
+        return model.unembed(model.ln_final(resid[:, -1:]))[:, -1]
+
+
+def count_correct(model, tokens, answers, hooks=()):
+    return int((last_logits(model, tokens, hooks).argmax(-1) == answers).sum())
 
 # %%
 
 if MAIN:
-    play_period = 6
-    play_tokens = repeat_tokens(play_period, 3)
-    play_attn = induction_pattern(play_tokens, play_period)
-    play_uniform = induction_pattern(play_tokens, play_period,0)
-    fig, ax = plt.subplots(figsize=(7,3))
-    for attn,label in [(play_attn,"Prefix-copy fixture"),(play_uniform,"Ablated keys")]:
-        losses = next_token_loss(copy_logits(attn,play_tokens,play_period),play_tokens)
-        ax.plot(np.arange(len(losses)),losses,"o-",label=label)
-    ax.set(xlabel="Destination token position",ylabel="NLL (nats)",title="Play: more competing keys")
-    ax.legend();utils.finish_figure(fig)
-    print("prefix score",round(prefix_score(play_attn,play_period),4))
+    tokenizer = utils.load_tokenizer()
+    prompt_ids, answer_position = utils.word_prompts(tokenizer)
+    prompts = t.tensor(prompt_ids)
+    answers = prompts[:, answer_position]
+    pythia = {step: utils.load_pythia(seed=1, step=step) for step in (64_000, 143_000)}
+    
+    print("Prompt:", tokenizer.decode(prompts[0, 1:].tolist()))
+    print("Right answer:", tokenizer.decode([int(answers[0])]))
+    for step, model in pythia.items():
+        print(f"step {step:>7,}: {count_correct(model, prompts, answers)} of {len(prompts)} right")
+
+# %%
+
+def remove_head(z, hook, head):
+    z = z.clone()
+    z[:, -1, head] = z[:, -1, head].mean(0)
+    return z
+
+
+if MAIN:
+    tests.test_remove_head(remove_head)
+
+# %%
+
+def correct_without_each_head(model, tokens, answers):
+    counts = np.zeros((model.cfg.n_layers, model.cfg.n_heads), dtype=int)
+    for layer in range(model.cfg.n_layers):
+        for head in range(model.cfg.n_heads):
+            hook = (f"blocks.{layer}.attn.hook_z", partial(remove_head, head=head))
+            counts[layer, head] = count_correct(model, tokens, answers, [hook])
+    return counts
+
+
+if MAIN:
+    tests.test_correct_without_each_head(correct_without_each_head)
+
+# %%
+
+if MAIN:
+    without = {64_000: correct_without_each_head(pythia[64_000], prompts, answers)}
+    print("Right answers at step 64,000 without each head")
+    print("         " + "".join(f"  H{head} " for head in range(4)))
+    for layer, row in enumerate(without[64_000]):
+        print(f"layer {layer}  " + "".join(f"{count:>4} " for count in row))
+
+# %%
+
+if MAIN:
+    without[143_000] = correct_without_each_head(pythia[143_000], prompts, answers)
+    print("                 step 64,000   step 143,000")
+    print(f"all heads        {count_correct(pythia[64_000], prompts, answers):>11}   {count_correct(pythia[143_000], prompts, answers):>12}")
+    for head in (2, 1):
+        print(f"without L4H{head}     {without[64_000][4, head]:>11}   {without[143_000][4, head]:>12}")
+    rest = [i for i in range(24) if i not in (17, 18)]
+    print(f"without another  {np.median(without[64_000].ravel()[rest]):>11.0f}   {np.median(without[143_000].ravel()[rest]):>12.0f}   (median of 22 heads)")
+
+# %%
+
+if MAIN:
+    saved = utils.load_head_costs()  # the axis of length 2 holds two prompt sets; yours is the second
+    k_steps = saved["seed1_steps"] / 1000
+    counts = saved["seed1_correct_without"][:, 1]
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(9, 6.5), sharex=True, height_ratios=[1, 2])
+    top.plot(k_steps, saved["seed1_correct"][:, 1], "o-", color="black", ms=4)
+    top.set(title="The score: right answers with all heads", ylabel="Right (of 256)", ylim=(0, 256))
+    for head, color in ((1, "C0"), (2, "C1")):
+        bottom.plot(k_steps, counts[:, 16 + head], "o-", color=color, ms=4, lw=2.5, label=f"without L4H{head}")
+    bottom.plot(k_steps, np.median(counts[:, rest], axis=1), color="0.6", ls="--", label="without another head (median of 22)")
+    for step in (64_000, 143_000):
+        top.plot(step / 1000, count_correct(pythia[step], prompts, answers), "*", color="black", ms=16)
+        for head, color in ((1, "C0"), (2, "C1")):
+            bottom.plot(step / 1000, without[step][4, head], "*", color=color, ms=18, mec="black")
+    bottom.set(title="The same model with one head removed", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
+    bottom.legend(loc="upper left", ncols=3, fontsize=9)
+    utils.finish_figure(fig)
+
+# %%
+
+def leader_change(early_a, late_a, early_b, late_b, lead=0.1):
+    first, last = int(np.argmax(early_a)), int(np.argmax(late_a))
+    if first == last:
+        return "same", first, last
+    confirmed = early_b[first] - early_b[last] >= lead and late_b[last] - late_b[first] >= lead
+    return ("changed" if confirmed else "unclear"), first, last
+
+
+if MAIN:
+    tests.test_leader_change(leader_change)
+
+# %%
+
+if MAIN:
+    def head_name(i):
+        return f"L{i // 4}H{i % 4}"
+    
+    
+    run_steps = list(saved["steps"])
+    cost = saved["cost"] / saved["margin"][..., None]  # run, checkpoint, prompt set, head
+    verdicts = []
+    print("run       first   last   verdict")
+    for run in range(10):
+        early = run_steps.index(saved["learned"][run])  # the first checkpoint that can do the task
+        verdict, first, last = leader_change(cost[run, early, 0], cost[run, -1, 0], cost[run, early, 1], cost[run, -1, 1])
+        verdicts.append(verdict)
+        print(f"{'original' if run == 0 else f'seed {run}':<8}  {head_name(first)}    {head_name(last)}   {verdict}")
+    print({verdict: verdicts.count(verdict) for verdict in ("changed", "same", "unclear")})
+    
+    fig, ax = plt.subplots(figsize=(10, 4.6))
+    colors = ["#9ecae1", "#fdae6b", "#a1d99b", "#d4b9da"]
+    for run in range(10):
+        order = []
+        for column, i in enumerate(range(1, len(run_steps))):
+            ranked = np.argsort(-cost[run, i, 1])
+            clear = cost[run, i, 1, ranked[0]] - cost[run, i, 1, ranked[1]] >= 0.1
+            if ranked[0] not in order:
+                order.append(ranked[0])
+            ax.barh(run, 1, left=column - 0.5, color=colors[order.index(ranked[0])], alpha=1 if clear else 0.35, edgecolor="white")
+            ax.text(column, run, head_name(ranked[0]), ha="center", va="center", fontsize=9, color="black" if clear else "0.45")
+    ax.set_xticks(range(len(run_steps) - 1), [f"{step:,}" for step in run_steps[1:]])
+    ax.set_yticks(range(10), ["original"] + [f"seed {run}" for run in range(1, 10)])
+    ax.invert_yaxis()
+    ax.set(title="Which head costs most? (pale: ahead by less than 0.1)", xlabel="Training step", ylabel="Training run")
+    utils.finish_figure(fig)
+
+# %%
+
+if MAIN:
+    print("Cost of removing a head, in logits")
+    print("                  step " + "".join(f"{step:>9,}" for step in run_steps[1:]))
+    for run, heads in ((0, (15, 13)), (1, (18, 17))):
+        for head in heads:
+            row = saved["cost"][run, 1:, 1, head]
+            print(f"{'original' if run == 0 else f'seed {run}':<9} {head_name(head)}        " + "".join(f"{value:>9.2f}" for value in row))
+
+# %%
+
+if MAIN:
+    def transplant(new_model, old_model, layer, heads):
+        """A copy of new_model in which these heads have the value and output weights of old_model."""
+        patched = copy.deepcopy(new_model)
+        new, old = patched.blocks[layer].attn, old_model.blocks[layer].attn
+        for head in heads:
+            for name in ("W_V", "b_V", "W_O"):
+                getattr(new, name).data[head] = getattr(old, name).data[head]
+        return patched
+    
+    
+    old, new = (utils.load_pythia(seed=1, step=step) for step in (96_000, 128_000))
+    models = {
+        "step 96,000": old,
+        "step 128,000": new,
+        "128,000 with old L4H1, L4H2": transplant(new, old, 4, [1, 2]),
+        "128,000 with old L4H0, L4H3": transplant(new, old, 4, [0, 3]),
+    }
+    print("right answers                all heads   without L4H1   without L4H2")
+    for name, model in models.items():
+        row = [count_correct(model, prompts, answers)]
+        row += [count_correct(model, prompts, answers, [("blocks.4.attn.hook_z", partial(remove_head, head=head))]) for head in (1, 2)]
+        print(f"{name:<28} {row[0]:>9}   {row[1]:>12}   {row[2]:>12}")
+
+# %%
+
+if MAIN:
+    my_words = "river music teacher window paper garden winter silver market bridge summer kitchen"
+    my_text = f" {my_words} " + " ".join(my_words.split()[:5])  # the list, then its first five words again
+    my_tokens = t.tensor([[0] + tokenizer.encode(my_text)])
+    print("..." + my_text[-45:])
+    # With a single prompt there is no mean to put in, so we take it from the 256 prompts above.
+    for step, model in pythia.items():
+        _, cache = model.run_with_cache(prompts, names_filter="blocks.4.attn.hook_z")
+        mean_z = cache["blocks.4.attn.hook_z"][:, -1].mean(0)
+        for label, head in (("all heads", None), ("without L4H1", 1), ("without L4H2", 2)):
+    
+            def use_mean(z, hook, head=head):
+                z[:, -1, head] = mean_z[head]
+                return z
+    
+            hooks = [] if head is None else [("blocks.4.attn.hook_z", use_mean)]
+            best = last_logits(model, my_tokens, hooks)[0].softmax(-1).topk(3)
+            guesses = ", ".join(f"{tokenizer.decode([int(i)])!r} {float(p):.2f}" for p, i in zip(best.values, best.indices))
+            print(f"step {step:>7,}  {label:<12}  {guesses}")
 
 # %%
 
@@ -240,7 +397,7 @@ if MAIN:
     from quiz import Interval, Quiz, Ranking
     quiz = Quiz({
         "Q1": Interval("b", points=3),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Ranking("CLEAN < OFF < FLAT < ROTATE"),
         "Q4": Interval("a", points=3),
         "Q5": Interval("e", points=3),
@@ -250,9 +407,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    # Optional check for Q2. Keep the weights fixed. If only index 1 still writes the target, use weights[1] for its numerator.
-    weights = np.array([1, 7, 1, 1, 1, 7, 1, 1, 1], dtype=float)
-    print("Combined attention", weights[[1, 5]].sum() / weights.sum())
+    # Optional check for Q1. The scored rows are 9 to 16, and row i sees i + 1 sources.
+    rows = np.arange(9, 17)
+    print("Mean attention on the designated cell", round((1 / (rows + 1)).mean(), 6))
 
 # %%
 
@@ -260,8 +417,12 @@ if MAIN:
     long_tokens = repeat_tokens(9, 3)
     chance = prefix_score(induction_pattern(long_tokens, 9, strength=0), 9)
     standard = repeat_tokens(4, 3)
-    weak = induction_pattern(standard, 4, strength=np.log(7) / 12)
-    mass = weak[8, [1, 5]].sum()
+    late_model = pythia[143_000]
+    heads_out = {"none": [], "L4H1": [1], "L4H2": [2], "both": [1, 2]}
+    left = {
+        name: count_correct(late_model, prompts, answers, [("blocks.4.attn.hook_z", partial(remove_head, head=h)) for h in heads])
+        for name, heads in heads_out.items()
+    }
     def quiz_losses(sequence, strength=1.0, rotation=0, scale=8.0):
         pattern = induction_pattern(sequence, 4, strength)
         logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
@@ -278,7 +439,7 @@ if MAIN:
     ablated = [quiz_losses(standard, strength=0, scale=k) for k in (8, 16)]
     interval_runs = {
         "Q1": (chance, [0.04, 0.09, 0.13, 0.18]),
-        "Q2": (mass, [0.25, 0.40, 0.60, 0.80]),
+        "Q2": (left["both"], [3, 10, 40, 90]),
         "Q4": (disagreement, [0.85, 1.20, 1.60, 3.50]),
         "Q5": (icl_gain(ablated[1], 4), [0, 0.5, 2, 5]),
     }
@@ -287,12 +448,20 @@ if MAIN:
     print("Q3", {name: round(float(value), 6) for name, value in ranking_runs.items()})
     for k, nll in zip((8, 16), ablated, strict=True):
         print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
-    fig, panels = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
-    panels[0].bar(["Q1 stripe", "Q2 both"], [chance, mass], color=["0.6", "C0"])
-    panels[0].set(title="Where does the weight go?", ylabel="Attention mass", ylim=(0, 1))
+    print("Q2", left)
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4), layout="constrained")
+    axes[0].bar(range(9, 17), 1 / np.arange(10, 18), color="0.6")
+    axes[0].axhline(chance, color="C0", label="Q1 score")
+    axes[0].set(title="Q1 · A stripe by chance", xlabel="Scored row", ylabel="Attention on the designated cell")
+    axes[0].legend()
+    axes[1].bar(list(left), list(left.values()), color=["0.6", "C0", "C1", "C3"])
+    axes[1].axhline(left["L4H1"] + left["L4H2"] - left["none"], color="black", ls="--", label="if the losses added up")
+    axes[1].set(title="Q2 · Two heads fewer", xlabel="Heads removed", ylabel="Right (of 256)")
+    axes[1].legend()
+    panels = axes[1:]
     row_losses = {**ranking_runs, "Q4 clash": disagreement}
     panels[1].barh(list(row_losses), list(row_losses.values()), color=["C0", "C3", "C2", "0.6", "C1"])
-    panels[1].set(title="Which token gets the write?", xlabel="Loss at position 8 (nats)")
+    panels[1].set(title="Q3, Q4 · Which token gets the write?", xlabel="Loss at position 8 (nats)")
     for nll, label in zip(ablated, ("Scale 8", "Scale 16"), strict=True):
         panels[2].plot(["First", "Repeated"], [nll[:3].mean(), nll[4:7].mean()], "o-", label=label)
     panels[2].set(title="Q5 · No matching keys", ylabel="Mean loss (nats)")

@@ -18,12 +18,12 @@ r'''
     {
         "title": "Intervene on the mechanism",
         "icon": "3-circle-fill",
-        "subtitle": "(20%)"
+        "subtitle": "(10%)"
     },
     {
-        "title": "From fixed circuits to training checkpoints",
+        "title": "Same score, different heads",
         "icon": "4-circle-fill",
-        "subtitle": "(25%)"
+        "subtitle": "(35%)"
     },
     {
         "title": "Held-out Quiz",
@@ -74,13 +74,11 @@ By the end of this notebook, you will have shown that a two-stage attention circ
 
 In a two-layer attention-only transformer, an earlier previous-token head can write the previous token into each position. A later head can match its current token against that stored key: at the first `D`, the stored previous token is `C`. You will implement this circuit and make it fail in two different ways.
 
-The checkpoint coordinate in this notebook is an **explicitly chosen circuit strength**, not optimizer time.
-These are deterministic constructed checkpoints, not a measured emergence trajectory. This distinction lets us
-test mechanism and measurement without inventing training evidence. A native study also calls for a trained
-two-layer model, phase-change analysis, training-time freezing, and public Pythia checkpoints; those native
-experiments remain pending.
+In Parts 1 to 3 the horizontal axis is a **circuit strength that we choose**, not training time. That lets you test the mechanism and your measurements where you know the truth.
 
-Budget: roughly 90–120 minutes; the reference computation takes seconds on CPU.
+Part 4 turns to real training: ten runs of Pythia-14M, a small language model, saved again and again along the way. Two checkpoints of one run get the same score on your copying task. Do they use the same head for it, a different one, or a little of many?
+
+Plan for about 100 to 140 minutes. Everything runs on a CPU. Parts 1 to 3 take seconds. Part 4 downloads four small checkpoints (213 MB together) and computes for FILL_MINUTES.
 '''
 
 # ! CELL TYPE: markdown
@@ -108,7 +106,7 @@ r'''
 
 > ##### Learning Objectives
 >
-> - Implement prefix matching, next-token loss, in-context improvement and a weight-composition diagnostic.
+> - Implement prefix matching, next-token loss and in-context improvement.
 
 ### 3️⃣ Intervene on the mechanism
 
@@ -116,15 +114,19 @@ r'''
 >
 > - Compare a controlled family of fixed circuits with previous-token ablation and a wrong-value control.
 
-### 4️⃣ From fixed circuits to training checkpoints
+### 4️⃣ Same score, different heads
+
+You move from your own circuit to a trained model and remove its heads one at a time, at several moments of training.
 
 > ##### Learning Objectives
 >
-> - Design an honest phase-change analysis and edit the repeated-token organism.
+> - Implement the removal of one head and compare all heads of a trained model at two checkpoints.
+> - Write a rule for when the leading head has changed, and apply it to ten training runs.
+> - Judge a transplant experiment by its control.
 
 ### 🎯 Held-out Quiz
 
-Predict how a second matching key, a conflicting continuation and a stronger output change the loss. Distinguish evidence for the circuit from a gain you can get without it.
+Predict what is left when two heads are removed together, and how a conflicting continuation and a stronger output change the loss. Distinguish evidence for the circuit from a gain you can get without it.
 '''
 
 # ! CELL TYPE: markdown
@@ -134,18 +136,20 @@ Predict how a second matching key, a conflicting continuation and a stronger out
 r'''
 ## Setup code
 
-Use the repository environment. This study edition needs only NumPy and Matplotlib, runs on CPU, and downloads nothing.
+Use the repository environment. A CPU is enough. Parts 1 to 3 need only NumPy and Matplotlib. Part 4 uses PyTorch and TransformerLens, and downloads 213 MB of model checkpoints.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
+import copy
 import sys
+from functools import partial
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
-from itertools import product
+import torch as t
 chapter = "chapter17_training_dynamics"
 section = "part2_induction_head_emergence"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
@@ -777,8 +781,6 @@ r'''
 # ! TAGS: []
 
 r'''
-A composition diagnostic should inspect the *path*, not only each matrix norm. For compatible maps $A,B$, use $\|AB\|_F/(\|A\|_F\|B\|_F)$. A high value indicates aligned maps but is neither an induction score nor a proof of behavior. We use a one-hot path where the diagnostic can be checked analytically, then ablate its earlier write.
-
 Our intervention sets the previous-token write to zero before constructing later keys. This is an inference-time intervention. Freezing a head during optimization would additionally change the learned trajectory and possible compensatory routes; that separate experiment is not performed here.
 '''
 
@@ -831,114 +833,6 @@ Construct a new array; mutation could corrupt the clean condition.
 <details><summary>Expected output</summary>
 
 <pre style="white-space: pre-wrap">The ablated keys are zero and the clean cache is unchanged.</pre>
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `composition_score`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute the normalized Frobenius norm of the composed path. Define zero-norm paths to have score zero.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def composition_score(a, b):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    denom = np.linalg.norm(a) * np.linalg.norm(b)
-    return float(np.linalg.norm(a @ b) / denom) if denom else 0.0
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_composition_score(composition_score)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Use the norm of the matrix product, not the product of separate scores.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space: pre-wrap">Identity 2x2 path: 0.707107; disjoint rank-one paths: 0.</pre>
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `first_crossing`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return the first coordinate whose measured score reaches the frozen threshold; return None if absent. Preserve the supplied ordering. Never choose the threshold after inspecting the curve.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def first_crossing(coordinates, scores, threshold):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    hits = np.flatnonzero(np.asarray(scores) >= threshold)
-    return coordinates[int(hits[0])] if len(hits) else None
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_first_crossing(first_crossing)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-A crossing in a deterministic parameter sweep is a measurement threshold, not optimizer emergence.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space: pre-wrap">[.1,.9,.8] first reaches .85 at coordinate 20.</pre>
 
 </details>
 '''
@@ -1013,13 +907,64 @@ The horizontal coordinate was chosen by us, so a sharp change here is a property
 </details>
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 3️⃣
+
+You have a circuit that is sufficient for copying, and an ablation that switches it off. You chose every weight yourself, so this says nothing yet about what training finds. That is the next part.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ Same score, different heads
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+In your circuit you know which head does the copying, because you put it there. In a trained model nobody did. Is there one copying head? And does it keep that job while training goes on?
+
+[Pythia-14M](https://arxiv.org/abs/2304.01373) is a small language model with 6 layers of 4 attention heads. It was trained [ten times from ten random starting points](https://arxiv.org/abs/2503.09543), and each run was saved again and again along the way. We follow the run with seed 1.
+
+The task is the one from Part 1, with real words. A prompt has 24 different random words, and then the first 12 of them once more. The word that should come next is the thirteenth. The model has to pick it from 50,304 tokens, so guessing doesn't help.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def last_logits(model, tokens, hooks=()):
+    """Logits at the last position only, which is where we read the answer. Shape (batch, vocab)."""
+    with t.inference_mode(), model.hooks(fwd_hooks=list(hooks)):
+        resid = model(tokens, stop_at_layer=model.cfg.n_layers)
+        return model.unembed(model.ln_final(resid[:, -1:]))[:, -1]
+
+
+def count_correct(model, tokens, answers, hooks=()):
+    return int((last_logits(model, tokens, hooks).argmax(-1) == answers).sum())
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-print("composition scores at strength 0 and 1:",
-      composition_score(np.zeros((4,4)),np.eye(4)),
-      composition_score(np.eye(4),np.eye(4)))
+tokenizer = utils.load_tokenizer()
+prompt_ids, answer_position = utils.word_prompts(tokenizer)
+prompts = t.tensor(prompt_ids)
+answers = prompts[:, answer_position]
+pythia = {step: utils.load_pythia(seed=1, step=step) for step in (64_000, 143_000)}
+
+print("Prompt:", tokenizer.decode(prompts[0, 1:].tolist()))
+print("Right answer:", tokenizer.decode([int(answers[0])]))
+for step, model in pythia.items():
+    print(f"step {step:>7,}: {count_correct(model, prompts, answers)} of {len(prompts)} right")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1028,11 +973,13 @@ print("composition scores at strength 0 and 1:",
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">composition scores at strength 0 and 1: 0.0 0.5</pre>
+<pre style="white-space: pre-wrap">FILL_PYTHIA_SCORES</pre>
 
 </details>
 
-For every nonzero scalar multiple of the same identity path the normalized score stays .5. Thus this weight diagnostic deliberately does **not** track the strength-dependent behavioral change. In a native transformer use the actual embedding, previous-head OV and later-head QK maps with declared axes; do not infer emergence merely from a normalized map score.
+The two checkpoints are 79,000 training steps apart and get exactly the same score. Going by the score, nothing happened in between.
+
+To look inside, we remove one head at a time and count again. "Remove" needs a choice. Setting a head's output to zero would also take away what the head adds to every prompt alike, and the later layers rely on that. So we replace the output by its **mean over all prompts**. Whatever the head says about *this* prompt is gone, the rest stays. You met this as mean ablation in [1.2] Intro to Mech Interp.
 '''
 
 # ! CELL TYPE: markdown
@@ -1040,9 +987,50 @@ For every nonzero scalar multiple of the same identity path the normalized score
 # ! TAGS: []
 
 r'''
-## Summary of 3️⃣
+### Exercise - implement `remove_head`
 
-You have a mechanistic sufficiency example and a controlled inference-time lesion. You do not yet have evidence that SGD discovers this circuit or that a loss bump marks its birth.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+This is a hook function for `hook_z`. It gets `z`, the outputs of all heads in one layer, with shape `(batch, position, head, d_head)`.
+
+At the **last position**, replace the output of `head` by its mean over the batch. Leave every other position and head alone, and return `z`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def remove_head(z, hook, head):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    z = z.clone()
+    z[:, -1, head] = z[:, -1, head].mean(0)
+    return z
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_remove_head(remove_head)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+After you pick one position and one head, which axes are left? Over which of them do the prompts differ?
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1050,7 +1038,136 @@ You have a mechanistic sufficiency example and a controlled inference-time lesio
 # ! TAGS: []
 
 r'''
-# 4️⃣ From fixed circuits to training checkpoints
+### Exercise - implement `correct_without_each_head`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Remove each head of the model on its own and count how many prompts are still right. Return the counts as an array of shape `(n_layers, n_heads)`.
+
+`count_correct` takes a list of hooks. A hook is a pair of a name, here `"blocks.{layer}.attn.hook_z"`, and a function that takes `z` and `hook`. For this model that makes 24 forward passes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def correct_without_each_head(model, tokens, answers):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    counts = np.zeros((model.cfg.n_layers, model.cfg.n_heads), dtype=int)
+    for layer in range(model.cfg.n_layers):
+        for head in range(model.cfg.n_heads):
+            hook = (f"blocks.{layer}.attn.hook_z", partial(remove_head, head=head))
+            counts[layer, head] = count_correct(model, tokens, answers, [hook])
+    return counts
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_correct_without_each_head(correct_without_each_head)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+`functools.partial` can fix the argument `head` before the model calls your hook. How many hooks should be active in each forward pass?
+
+</details>
+
+**Make a prediction first:** at step 64,000 the model gets 209 prompts right. How many of its 24 heads cost it more than half of those when you remove them: none, one or several?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+without = {64_000: correct_without_each_head(pythia[64_000], prompts, answers)}
+print("Right answers at step 64,000 without each head")
+print("         " + "".join(f"  H{head} " for head in range(4)))
+for layer, row in enumerate(without[64_000]):
+    print(f"layer {layer}  " + "".join(f"{count:>4} " for count in row))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_WITHOUT_64</pre>
+
+</details>
+
+One head stands out. Without L4H2 (layer 4, head 2) almost nothing is left. Its neighbour L4H1 comes second, and most of the other heads hardly matter for this task.
+
+**Make a prediction first:** step 143,000 has the same score. Which head will hurt most there: L4H2 again, L4H1, or a head that didn't matter before?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+without[143_000] = correct_without_each_head(pythia[143_000], prompts, answers)
+print("                 step 64,000   step 143,000")
+print(f"all heads        {count_correct(pythia[64_000], prompts, answers):>11}   {count_correct(pythia[143_000], prompts, answers):>12}")
+for head in (2, 1):
+    print(f"without L4H{head}     {without[64_000][4, head]:>11}   {without[143_000][4, head]:>12}")
+rest = [i for i in range(24) if i not in (17, 18)]
+print(f"without another  {np.median(without[64_000].ravel()[rest]):>11.0f}   {np.median(without[143_000].ravel()[rest]):>12.0f}   (median of 22 heads)")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_WITHOUT_143</pre>
+
+</details>
+
+The same 209 right answers now depend on a different head. Is one of these two checkpoints an accident? We ran your function on 17 checkpoints of this run and saved the counts. Your own numbers are the stars.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+saved = utils.load_head_costs()  # the axis of length 2 holds two prompt sets; yours is the second
+k_steps = saved["seed1_steps"] / 1000
+counts = saved["seed1_correct_without"][:, 1]
+fig, (top, bottom) = plt.subplots(2, 1, figsize=(9, 6.5), sharex=True, height_ratios=[1, 2])
+top.plot(k_steps, saved["seed1_correct"][:, 1], "o-", color="black", ms=4)
+top.set(title="The score: right answers with all heads", ylabel="Right (of 256)", ylim=(0, 256))
+for head, color in ((1, "C0"), (2, "C1")):
+    bottom.plot(k_steps, counts[:, 16 + head], "o-", color=color, ms=4, lw=2.5, label=f"without L4H{head}")
+bottom.plot(k_steps, np.median(counts[:, rest], axis=1), color="0.6", ls="--", label="without another head (median of 22)")
+for step in (64_000, 143_000):
+    top.plot(step / 1000, count_correct(pythia[step], prompts, answers), "*", color="black", ms=16)
+    for head, color in ((1, "C0"), (2, "C1")):
+        bottom.plot(step / 1000, without[step][4, head], "*", color=color, ms=18, mec="black")
+bottom.set(title="The same model with one head removed", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
+bottom.legend(loc="upper left", ncols=3, fontsize=9)
+utils.finish_figure(fig)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/same_score_different_heads.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -1058,13 +1175,276 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Reference measurement</summary>
+**Question:** suppose you had only looked at step 64,000 and written "L4H2 is the copying head of this model". What would be wrong with that sentence?
 
-<pre style="white-space: pre-wrap">period 4, strength 1:
-prefix score ≈ 1.0000
-repeated-block NLL clean ≈ .0010
-repeated-block NLL zero keys ≈ 2.2255
-repeated-block NLL rotated values ≈ 8.0007</pre>
+<details><summary>Answer</summary>
+
+It's true of one checkpoint. L4H2 matters most from step 8,000 to step 96,000. Before and after that it's L4H1. The score doesn't tell you: from step 32,000 on it moves between 183 and 218 without a trend, and the lines cross underneath.
+
+The attention patterns don't tell you either. Both heads look at the right word almost all the time, at step 64,000 (0.95 and 0.92 more attention than on a wrong word) and at step 143,000 (0.97 and 0.96). You saw in Part 2 that a head can look at the right place and still write the wrong thing. Here two heads look at the right place, and what changes is how much each one contributes.
+
+So a sentence about a head needs a checkpoint, and a training run.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## How often does this happen?
+
+One run is a story. There are ten, and we need a rule that says when the leading head has changed.
+
+The obvious rule is to compare the strongest head early in training with the strongest head at the end. It has a trap. With 24 heads, two of them can be about equally strong, and then chance decides which one comes first. So we use two separate sets of 256 prompts. Set A **picks** the two leaders, set B has to **confirm** them.
+
+For each head we measure how far the right word's lead over a wrong word shrinks when the head is removed, as a fraction of the full lead. We call this fraction the head's *cost*. It's finer than counting right answers.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `leader_change`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+You get four arrays with one cost per head: early and late in training, on set A and on set B. Return `(verdict, first, last)`.
+
+- `first` and `last` are the most costly heads on set A, early and late.
+- The verdict is `"same"` if they are the same head.
+- It is `"changed"` if set B confirms both: `first` costs at least `lead` more than `last` early, and `last` costs at least `lead` more than `first` late.
+- Otherwise it is `"unclear"`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def leader_change(early_a, late_a, early_b, late_b, lead=0.1):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    first, last = int(np.argmax(early_a)), int(np.argmax(late_a))
+    if first == last:
+        return "same", first, last
+    confirmed = early_b[first] - early_b[last] >= lead and late_b[last] - late_b[first] >= lead
+    return ("changed" if confirmed else "unclear"), first, last
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_leader_change(leader_change)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+Which set may you use to choose a head, and which one only to compare the two heads you've already chosen?
+
+</details>
+
+**Make a prediction first:** in how many of the ten runs does the leading head change between the first checkpoint that can do the task and the last one?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def head_name(i):
+    return f"L{i // 4}H{i % 4}"
+
+
+run_steps = list(saved["steps"])
+cost = saved["cost"] / saved["margin"][..., None]  # run, checkpoint, prompt set, head
+verdicts = []
+print("run       first   last   verdict")
+for run in range(10):
+    early = run_steps.index(saved["learned"][run])  # the first checkpoint that can do the task
+    verdict, first, last = leader_change(cost[run, early, 0], cost[run, -1, 0], cost[run, early, 1], cost[run, -1, 1])
+    verdicts.append(verdict)
+    print(f"{'original' if run == 0 else f'seed {run}':<8}  {head_name(first)}    {head_name(last)}   {verdict}")
+print({verdict: verdicts.count(verdict) for verdict in ("changed", "same", "unclear")})
+
+fig, ax = plt.subplots(figsize=(10, 4.6))
+colors = ["#9ecae1", "#fdae6b", "#a1d99b", "#d4b9da"]
+for run in range(10):
+    order = []
+    for column, i in enumerate(range(1, len(run_steps))):
+        ranked = np.argsort(-cost[run, i, 1])
+        clear = cost[run, i, 1, ranked[0]] - cost[run, i, 1, ranked[1]] >= 0.1
+        if ranked[0] not in order:
+            order.append(ranked[0])
+        ax.barh(run, 1, left=column - 0.5, color=colors[order.index(ranked[0])], alpha=1 if clear else 0.35, edgecolor="white")
+        ax.text(column, run, head_name(ranked[0]), ha="center", va="center", fontsize=9, color="black" if clear else "0.45")
+ax.set_xticks(range(len(run_steps) - 1), [f"{step:,}" for step in run_steps[1:]])
+ax.set_yticks(range(10), ["original"] + [f"seed {run}" for run in range(1, 10)])
+ax.invert_yaxis()
+ax.set(title="Which head costs most? (pale: ahead by less than 0.1)", xlabel="Training step", ylabel="Training run")
+utils.finish_figure(fig)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/who_leads.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_TEN_RUNS</pre>
+
+</details>
+
+**Question:** your rule says "same" for seed 1, the run you have just watched change. Is the rule wrong?
+
+<details><summary>Answer</summary>
+
+It answers a narrower question. It only compares the two ends, and in seed 1 the lead goes from L4H1 to L4H2 and back again. The picture shows the same for seed 6. So "same" means "the same head at both ends", not "nothing happened".
+
+By the rule the leader changes in **5 of 10** runs. We fixed the rule before we measured the nine extra runs, so that number is a fair count. We noticed the detour of seed 1 only afterwards, when we looked through the results. It's a good example, but it can't tell you how common such detours are.
+
+Notice also that nearly every run has its own copying heads. A head's number means nothing outside its run.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+A leader can lose its place in two ways: it gets worse, or another head overtakes it. A fraction can't tell these apart, so here is the cost in logits, without dividing by anything.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print("Cost of removing a head, in logits")
+print("                  step " + "".join(f"{step:>9,}" for step in run_steps[1:]))
+for run, heads in ((0, (15, 13)), (1, (18, 17))):
+    for head in heads:
+        row = saved["cost"][run, 1:, 1, head]
+        print(f"{'original' if run == 0 else f'seed {run}':<9} {head_name(head)}        " + "".join(f"{value:>9.2f}" for value in row))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_LOGIT_COSTS</pre>
+
+</details>
+
+**Question:** in the original run L3H3 leads first and L3H1 at the end. Did L3H3 lose its job?
+
+<details><summary>Answer</summary>
+
+No. Removing L3H3 costs twice as much at the end (2.97 logits) as at step 2,000 (1.49). It keeps copying, and L3H1 gets better faster.
+
+Seed 1 is different. There the cost of L4H2 falls from 7.44 to 1.85 logits after step 64,000 while that of L4H1 rises from 2.20 to 4.25. Both runs have a new leader, for different reasons. Look at the absolute numbers before you say that a job "moved".
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - judge a transplant
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise. There's no code to write.
+> ```
+
+Why did the lead in seed 1 change between step 96,000 and step 128,000? Two explanations:
+
+- **The heads changed.** L4H1 learned to write its word more strongly, or L4H2 forgot how to.
+- **Their surroundings changed.** The heads write as before, but the rest of the model now responds differently.
+
+A transplant can separate them. We take the model from step 128,000 and give L4H1 and L4H2 their old weights for reading and writing content from step 96,000 (`W_V`, `b_V` and `W_O`). Everything else stays new, also where the heads look. Then we remove each head again.
+
+Before you run the cell, write down:
+
+1. Without which head should the patched model do worse, if the heads changed? And if their surroundings changed?
+2. The old weights come from a different model. If the patched model does badly, that may simply be because they no longer fit. Which other transplant would show you that?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def transplant(new_model, old_model, layer, heads):
+    """A copy of new_model in which these heads have the value and output weights of old_model."""
+    patched = copy.deepcopy(new_model)
+    new, old = patched.blocks[layer].attn, old_model.blocks[layer].attn
+    for head in heads:
+        for name in ("W_V", "b_V", "W_O"):
+            getattr(new, name).data[head] = getattr(old, name).data[head]
+    return patched
+
+
+old, new = (utils.load_pythia(seed=1, step=step) for step in (96_000, 128_000))
+models = {
+    "step 96,000": old,
+    "step 128,000": new,
+    "128,000 with old L4H1, L4H2": transplant(new, old, 4, [1, 2]),
+    "128,000 with old L4H0, L4H3": transplant(new, old, 4, [0, 3]),
+}
+print("right answers                all heads   without L4H1   without L4H2")
+for name, model in models.items():
+    row = [count_correct(model, prompts, answers)]
+    row += [count_correct(model, prompts, answers, [("blocks.4.attn.hook_z", partial(remove_head, head=head))]) for head in (1, 2)]
+    print(f"{name:<28} {row[0]:>9}   {row[1]:>12}   {row[2]:>12}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_TRANSPLANT</pre>
+
+</details>
+
+**Question:** which explanation does the table support, and what is the last row for?
+
+<details><summary>Answer</summary>
+
+It supports "the heads changed". At step 128,000 the model does worse without L4H1. With the old weights it does worse without L4H2 again, just as at step 96,000. The leader follows the weights of the heads, although everything around them is new.
+
+The last row is the control. It moves the old weights of two heads that hardly matter for this task. The model still works and L4H1 still leads. So old weights as such don't break the model and don't bring L4H2 back.
+
+The control isn't a formality. We first tried the same transplant from step 64,000 into step 143,000. The old leader came back there too, but the control failed: the old weights of L4H0 and L4H3 alone took the model from 209 right answers to 54. Over that distance old weights no longer fit, whatever heads they belong to, and the experiment shows nothing.
+
+How far does the result go? In the original run the same transplant (step 5,000 into 16,000) also brings the old leader back, and its control holds. In seed 9 the lead only disappears. In seed 8 the control fails.
 
 </details>
 '''
@@ -1076,31 +1456,44 @@ repeated-block NLL rotated values ≈ 8.0007</pre>
 r'''
 ## Try it yourself
 
-Change the period to 6 while keeping the attention temperature fixed. Predict the prefix score and repeated loss first: there are now more nonmatching keys competing for mass. Then try a block containing repeated token IDs; explain why the single-source stripe metric becomes incomplete. Do not tune the threshold until the control looks persuasive.
+Write your own list of words and repeat its beginning. Which word does each checkpoint expect next, and which head does it need for that? Try a shorter list, a rhyme, or a list in which one word appears twice with different words after it.
+
+`utils.load_pythia(seed, step)` loads any other checkpoint of the ten runs. Each one is a download of 28 MB (`seed=0`, the original run) or 53 MB.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-play_period = 6
-play_tokens = repeat_tokens(play_period, 3)
-play_attn = induction_pattern(play_tokens, play_period)
-play_uniform = induction_pattern(play_tokens, play_period,0)
-fig, ax = plt.subplots(figsize=(7,3))
-for attn,label in [(play_attn,"Prefix-copy fixture"),(play_uniform,"Ablated keys")]:
-    losses = next_token_loss(copy_logits(attn,play_tokens,play_period),play_tokens)
-    ax.plot(np.arange(len(losses)),losses,"o-",label=label)
-ax.set(xlabel="Destination token position",ylabel="NLL (nats)",title="Play: more competing keys")
-ax.legend();utils.finish_figure(fig)
-print("prefix score",round(prefix_score(play_attn,play_period),4))
+my_words = "river music teacher window paper garden winter silver market bridge summer kitchen"
+my_text = f" {my_words} " + " ".join(my_words.split()[:5])  # the list, then its first five words again
+my_tokens = t.tensor([[0] + tokenizer.encode(my_text)])
+print("..." + my_text[-45:])
+# With a single prompt there is no mean to put in, so we take it from the 256 prompts above.
+for step, model in pythia.items():
+    _, cache = model.run_with_cache(prompts, names_filter="blocks.4.attn.hook_z")
+    mean_z = cache["blocks.4.attn.hook_z"][:, -1].mean(0)
+    for label, head in (("all heads", None), ("without L4H1", 1), ("without L4H2", 2)):
+
+        def use_mean(z, hook, head=head):
+            z[:, -1, head] = mean_z[head]
+            return z
+
+        hooks = [] if head is None else [("blocks.4.attn.hook_z", use_mean)]
+        best = last_logits(model, my_tokens, hooks)[0].softmax(-1).topk(3)
+        guesses = ", ".join(f"{tokenizer.decode([int(i)])!r} {float(p):.2f}" for p, i in zip(best.values, best.indices))
+        print(f"step {step:>7,}  {label:<12}  {guesses}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
-# ! TAGS: [html]
+# ! TAGS: []
 
 r'''
-<img src="media/induction_play.png" width="1000">
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_MY_WORDS</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1108,25 +1501,15 @@ r'''
 # ! TAGS: []
 
 r'''
-### Native checkpoint bridge
-
-A native adapter must cache **attention probabilities**, the previous-token head’s output, and logits on the
-same ordered tokens at every checkpoint. Feed these arrays into your visible `prefix_score`, `next_token_loss`,
-and `icl_gain`; record a matrix path diagnostic separately. Pythia checkpoints provide a source-grounded way
-to ask whether the same diagnostics co-occur across real optimization time, but a token/revision-matched
-analysis has not run here.
-
-For the two-layer attention-only training experiment, freeze data, optimizer, seed, checkpoint cadence,
-smoothing, onset threshold and loss-bump definition before execution. Compare normal training to the
-predeclared previous-token-head freeze and a matched unrelated-head freeze. Report train loss,
-repeated-context measurements on monitored DEV, and untouched TEST only if it really stayed unopened. A finite
-repeated-token fixture is a circuit diagnostic, not language-model generalization.
-
-**Anomaly hunt:** a head has high prefix score but no in-context improvement. Which of keys, values, output projection, scoring offsets or alternate routes would you inspect first? Your wrong-value control is a concrete counterexample to the claim that attention alone establishes function.
-
 ## Summary of 4️⃣
 
-You can now state exactly which arrays and counterfactuals the native experiment must supply, without filling the missing evidence with a planted trajectory.
+| What you can now say | What it rests on |
+|---|---|
+| Attention at the right place isn't enough for copying. | The rotated values in Part 3: same stripe, wrong word. |
+| Two checkpoints with the same score can depend on different heads. | Removing each head at steps 64,000 and 143,000: 13 and 151 right, then 159 and 102. |
+| The leading head often changes during training. | A rule fixed in advance, confirmed on separate prompts: 5 of 10 runs. |
+| A new leader doesn't mean that the old one stopped working. | Cost in logits: L3H3 in the original run doubles its cost and still falls behind. |
+| In seed 1 the heads themselves changed. | The transplant next to the crossing, and its control. |
 '''
 
 # ! CELL TYPE: markdown
@@ -1142,9 +1525,9 @@ r'''
 # ! TAGS: []
 
 r'''
-You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you investigate first? These five experiments use the same copying circuit as before. By the end you should be able to give a counterexample to either shortcut.
+You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you investigate first? Four of these five experiments use your own circuit, and Q2 uses the trained model. By the end you should be able to give a counterexample to either shortcut.
 
-Positions start at zero. Unless a question changes them, use three copies of `[0, 1, 2, 3]`, four vocabulary items, strength 1, `beta=12` and output scale 8.
+Positions start at zero. For your own circuit, unless a question changes them, use three copies of `[0, 1, 2, 3]`, four vocabulary items, strength 1, `beta=12` and output scale 8.
 
 This follows the prediction exercises in [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
 Spend about **25 minutes**. Read the five changes and commit to one answer and a sentence of reasoning for each.
@@ -1185,22 +1568,21 @@ What is the mean prefix score?
 # ! TAGS: []
 
 r'''
-## Q2. Who gets credit for a copy? · Medium · 3 points
+## Q2. Two heads fewer · Medium · 3 points
 
-**From the lesson.** The first successor of token 0 is stored at position 1. In the third copy, position 5 also has 0 as its preceding token.
+**From the lesson.** At step 143,000 the model of seed 1 gets 209 of 256 prompts right. Without L4H1 it's 102, and without L4H2 it's 159.
 
-**This question changes** the reader and the strength. Each matching key now has seven times the unnormalized weight of an ordinary key.
+**This question changes** the number of heads that are missing. Both are replaced by their means in the same forward pass.
 
 ```diff
-- attn = induction_pattern(tokens, 4)
-- mass = attn[4, 1]
-+ attn = induction_pattern(tokens, 4, strength=np.log(7) / 12)
-+ mass = attn[8, 1] + attn[8, 5]
+- hooks = [("blocks.4.attn.hook_z", partial(remove_head, head=1))]
++ hooks = [("blocks.4.attn.hook_z", partial(remove_head, head=head)) for head in (1, 2)]
+  count_correct(pythia[143_000], prompts, answers, hooks)
 ```
 
-How much attention do the **two successors together** receive?
+How many of the 256 prompts are still right?
 
-**a** below 0.25 · **b** 0.25 to 0.40 · **c** 0.40 to 0.60 · **d** 0.60 to 0.80 · **e** at least 0.80
+**a** below 3 · **b** 3 to 10 · **c** 10 to 40 · **d** 40 to 90 · **e** at least 90
 '''
 
 # ! CELL TYPE: markdown
@@ -1323,7 +1705,7 @@ sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking
 quiz = Quiz({
     "Q1": Interval("b", points=3),
-    "Q2": Interval("d", points=3),
+    "Q2": Interval("c", points=3),
     "Q3": Ranking("CLEAN < OFF < FLAT < ROTATE"),
     "Q4": Interval("a", points=3),
     "Q5": Interval("e", points=3),
@@ -1349,13 +1731,13 @@ If you chose c, you may have divided by the period. If you chose a because there
 </details>
 
 <details>
-<summary>Reveal - Q2. Who gets credit for a copy?</summary>
+<summary>Reveal - Q2. Two heads fewer</summary>
 
-**Answer d.** The two sources receive **0.666667** in total, one third each.
+**Answer c.** **20** of 256 prompts are still right. On the other prompt set it's 27 (of 218 with all heads). At step 64,000 nothing is left on either set.
 
-**The mental model.** Of nine visible keys, two have weight 7 and seven have weight 1. The copied token collects both writes. A metric watching only address 1 would see $7/21$.
+**The mental model.** The two heads stand in for each other. With one of them gone, the other still pushes the right word up, often far enough to win. With both gone, nobody does that job.
 
-If you chose b, you got the score of one address right. The copy logits group sources by the token they write.
+If you chose d, you may have added the two losses: 209 minus 107 minus 50 is 52. That counts as if each prompt depended on one of the two heads only. Removing heads one at a time hides how much they do together.
 
 </details>
 
@@ -1400,22 +1782,22 @@ If you chose b because the keys are absent, compare each mean with the no-output
 r'''
 ## What this quiz tested
 
-- Sum the weights of all addresses writing a target before interpreting a stripe.
+- Remove two heads together before you conclude that neither of them is needed.
 - Change a value while keeping the matching keys fixed to distinguish copying from routing.
 - Inspect both terms of an improvement score, especially after an ablation.
 
 ### Try it yourself - reproduce one result
 
-Can you get Q2 from a nine-entry vector of unnormalized weights without calling the attention implementation? Then give one of the two sources a different value. Which number stays the same?
+Can you get Q1 without calling the attention implementation? You only need to know how many sources each scored row can see. Then try a period of 90. What does the score go to?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# Optional check for Q2. Keep the weights fixed. If only index 1 still writes the target, use weights[1] for its numerator.
-weights = np.array([1, 7, 1, 1, 1, 7, 1, 1, 1], dtype=float)
-print("Combined attention", weights[[1, 5]].sum() / weights.sum())
+# Optional check for Q1. The scored rows are 9 to 16, and row i sees i + 1 sources.
+rows = np.arange(9, 17)
+print("Mean attention on the designated cell", round((1 / (rows + 1)).mean(), 6))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1424,13 +1806,13 @@ print("Combined attention", weights[[1, 5]].sum() / weights.sum())
 r'''
 ## The key runs
 
-These deterministic runs reconstruct the inputs, so edits to your earlier examples will not change the key.
+These runs rebuild their inputs, so edits to your earlier examples won't change the key.
 Each interval and all six pairwise comparisons are checked against the answers above.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-On the left, Q1 averages single addresses and Q2 adds the weights of two addresses. The middle panel holds the scoring position fixed. Shorter bars mean a better prediction. On the right each downward slope is an apparent learning gain. Compare the endpoints vertically to see whether either loss actually improved.
+From left to right: in Q1 every scored row spreads its attention over more sources than the one before, and the score is the mean of the bars. In Q2 compare the last bar with the dashed line, which is what you'd expect if the two losses just added up. The third panel holds the scoring position fixed, and shorter bars mean a better prediction. In the last panel each downward slope is an apparent learning gain. Compare the endpoints vertically to see whether either loss actually improved.
 
 </details>
 '''
@@ -1442,8 +1824,12 @@ On the left, Q1 averages single addresses and Q2 adds the weights of two address
 long_tokens = repeat_tokens(9, 3)
 chance = prefix_score(induction_pattern(long_tokens, 9, strength=0), 9)
 standard = repeat_tokens(4, 3)
-weak = induction_pattern(standard, 4, strength=np.log(7) / 12)
-mass = weak[8, [1, 5]].sum()
+late_model = pythia[143_000]
+heads_out = {"none": [], "L4H1": [1], "L4H2": [2], "both": [1, 2]}
+left = {
+    name: count_correct(late_model, prompts, answers, [("blocks.4.attn.hook_z", partial(remove_head, head=h)) for h in heads])
+    for name, heads in heads_out.items()
+}
 def quiz_losses(sequence, strength=1.0, rotation=0, scale=8.0):
     pattern = induction_pattern(sequence, 4, strength)
     logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
@@ -1460,7 +1846,7 @@ disagreement = quiz_losses(conflict)[8]
 ablated = [quiz_losses(standard, strength=0, scale=k) for k in (8, 16)]
 interval_runs = {
     "Q1": (chance, [0.04, 0.09, 0.13, 0.18]),
-    "Q2": (mass, [0.25, 0.40, 0.60, 0.80]),
+    "Q2": (left["both"], [3, 10, 40, 90]),
     "Q4": (disagreement, [0.85, 1.20, 1.60, 3.50]),
     "Q5": (icl_gain(ablated[1], 4), [0, 0.5, 2, 5]),
 }
@@ -1469,12 +1855,20 @@ for name, (value, _) in interval_runs.items():
 print("Q3", {name: round(float(value), 6) for name, value in ranking_runs.items()})
 for k, nll in zip((8, 16), ablated, strict=True):
     print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
-fig, panels = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
-panels[0].bar(["Q1 stripe", "Q2 both"], [chance, mass], color=["0.6", "C0"])
-panels[0].set(title="Where does the weight go?", ylabel="Attention mass", ylim=(0, 1))
+print("Q2", left)
+fig, axes = plt.subplots(1, 4, figsize=(16, 4), layout="constrained")
+axes[0].bar(range(9, 17), 1 / np.arange(10, 18), color="0.6")
+axes[0].axhline(chance, color="C0", label="Q1 score")
+axes[0].set(title="Q1 · A stripe by chance", xlabel="Scored row", ylabel="Attention on the designated cell")
+axes[0].legend()
+axes[1].bar(list(left), list(left.values()), color=["0.6", "C0", "C1", "C3"])
+axes[1].axhline(left["L4H1"] + left["L4H2"] - left["none"], color="black", ls="--", label="if the losses added up")
+axes[1].set(title="Q2 · Two heads fewer", xlabel="Heads removed", ylabel="Right (of 256)")
+axes[1].legend()
+panels = axes[1:]
 row_losses = {**ranking_runs, "Q4 clash": disagreement}
 panels[1].barh(list(row_losses), list(row_losses.values()), color=["C0", "C3", "C2", "0.6", "C1"])
-panels[1].set(title="Which token gets the write?", xlabel="Loss at position 8 (nats)")
+panels[1].set(title="Q3, Q4 · Which token gets the write?", xlabel="Loss at position 8 (nats)")
 for nll, label in zip(ablated, ("Scale 8", "Scale 16"), strict=True):
     panels[2].plot(["First", "Repeated"], [nll[:3].mean(), nll[4:7].mean()], "o-", label=label)
 panels[2].set(title="Q5 · No matching keys", ylabel="Mean loss (nats)")
@@ -1509,7 +1903,20 @@ r'''
 r'''
 ## Limitations
 
-The organism is a constructed two-stage attention circuit with one-hot keys and values. No optimizer, trained two-layer model, Pythia checkpoint download, full weight-composition analysis or training-time freezing is executed. We establish implementation and causal sufficiency on the public finite sequence, not learned emergence or independent language-model evaluation.
+Parts 1 to 3 study a circuit with one-hot keys and values that we set by hand. They show that such a circuit is enough for copying, not that training finds it. We don't follow the *birth* of induction heads here. Our first useful checkpoint is step 2,000, and by then the heads exist.
+
+About Part 4:
+
+- **One model size and one task.** All ten runs are the same tiny model, and it copies random words. We didn't test larger models this way.
+- **The word list came late.** Our first plan drew tokens from the whole vocabulary. After four runs we saw that some tokens (single bytes, pieces of other scripts, word stems) end training with output weights 3 to 13 times the usual size. There are 299 to 1,955 of them in each of the nine extra runs. Prompts with such tokens had margins of up to 1,800 logits and decided the averages, so we switched to ordinary words. With the first list, one of those four runs couldn't be judged at all. The rule itself stayed the same.
+- **Two ways to remove a head.** The rule was fixed for a different intervention: exchange the head's attention between the right and a wrong word. We also asked for a 95% interval that excludes zero. All ten verdicts are the same as with your version.
+- **Copying letters looks different.** On words the original run gets better while its leader changes. On prompts where it has to pick one of two letters by their labels, it gets worse: from 128 to 121 right out of 128, and from 125 to 102 with other letters. Seed 1 shows the turn to L4H2 on letters too, but weaker. On both letter sets L4H2 leads only from step 64,000 to step 80,000.
+
+## Open questions
+
+- Freeze L4H2 of seed 1 at step 96,000 and go on training. Does L4H1 still take over?
+- Several heads can copy from step 2,000 on. What decides who leads: chance, or something you could read from the weights early?
+- Pythia-70M has ten runs as well. Does the leader change as often there?
 '''
 
 # ! CELL TYPE: markdown
@@ -1520,6 +1927,9 @@ r'''
 ## Further Reading
 
 - [Olsson et al.: In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html) — empirical phase changes and induction-circuit evidence.
-- [Biderman et al.: Pythia](https://arxiv.org/abs/2304.01373) — controlled public training checkpoints, not measurements loaded by this notebook.
+- [Biderman et al.: Pythia](https://arxiv.org/abs/2304.01373), the models and their training checkpoints (Apache 2.0).
+- [van der Wal et al.: PolyPythias](https://arxiv.org/abs/2503.09543), the nine extra training runs of Part 4 (Apache 2.0).
+- [Tigges et al.: LLM Circuit Analyses Are Consistent Across Training and Scale](https://arxiv.org/abs/2407.10827) follows circuits through training in larger Pythia models. Heads come and go there too, while the algorithm stays.
+- The change of leader in the original run was first seen in the Dynamics notebook of the ARENA-V study package. We measured everything here again and use none of its data.
 - [ARENA induction circuits](https://arena-chapter1-transformer-interp.streamlit.app/) — model-hook implementation background.
 '''
