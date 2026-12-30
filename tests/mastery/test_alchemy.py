@@ -9,6 +9,7 @@ from itertools import product
 from math import sqrt
 from posixpath import dirname, join, normpath
 from typing import Any
+from unittest.mock import Mock, call
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
@@ -224,6 +225,74 @@ def test_policy_panel_matches_enumeration_with_repeated_and_absorbing_states():
         np.testing.assert_allclose(actual, expected, rtol=1e-12)
 
 
+def test_exotic_quiz_checks_the_same_frozen_and_retrained_policies_it_plots():
+    cells = build.source_book("u07", "solutions").cells
+    score = next(c.source for c in cells if "quiz.score(my_answers)" in c.source)
+    bonus = next(i for i, c in enumerate(cells) if c.source.startswith("## ☆ Bonus"))
+    key_run = cells[bonus - 1].source
+    seeds = (3, 11, 29)
+
+    # Each fake policy specifies the horizon it must be evaluated at and its two metrics.
+    def panel(policy, horizon):
+        expected, delivery, coins = policy
+        assert horizon == expected
+        return delivery, coins
+
+    def fit(seed, coin_points, cap):
+        return (12, (0.99 if cap is None else 0.87) + seed / 10000, 0), None
+
+    axes = [Mock() for _ in range(5)]
+    plot = Mock()
+    plot.subplots.return_value = None, axes
+    train = Mock(side_effect=fit)
+    scope: dict[str, Any] = {
+        "Interval": Interval,
+        "Quiz": Quiz,
+        "my_answers": {},
+        "np": np,
+        "plt": plot,
+        "SEEDS": seeds,
+        "TICKETS": np.array([0.45, 1.0]),
+        "train": train,
+        "exact_panel": panel,
+        "runs": {
+            "One-payment cap": [((3, x, 0), None) for x in (0.45, 0.46, 0.48)],
+            "Repeatable coin": [((9, 0, x), None) for x in (4.92, 4.91, 4.86)],
+        },
+    }
+    exec(_exercise("u07", "reweight")[0], scope)  # noqa: S102
+    exec(score[score.index("quiz = Quiz(") :], scope)  # noqa: S102
+    exec(key_run, scope)  # noqa: S102
+    assert train.call_args_list == [
+        call(seed, points, cap) for points, cap in [(0.10, None), (0.45, 2)] for seed in seeds
+    ]
+    plot.show.assert_called_once()
+    measured = scope["quiz_values"]
+    for i, ax in enumerate(axes, 1):
+        values = measured[f"Q{i}"]
+        dots = ax.scatter.call_args_list
+        if i != 4:
+            np.testing.assert_array_equal(dots[0].args[0], values)
+        assert dots[-1].args[0] == pytest.approx(np.mean(values))
+
+    # Check coverage, individual seeds and the lower-inclusive edge rule.
+    replay = key_run[key_run.index("edges = ") :]
+    with pytest.raises(AssertionError):
+        exec(replay, {**scope, "SEEDS": seeds[::-1]})  # noqa: S102
+    boundary = {**measured, "Q5": [0.78] * 3}
+    exec(replay, {**scope, "fresh_quiz_runs": Mock(return_value=boundary)})  # noqa: S102
+    assert axes[-1].scatter.call_args.args[0] == 0.78
+    for invalid in (
+        {k: v for k, v in measured.items() if k != "Q5"},
+        {**measured, "Q1": [0.45, 0.46]},
+        {**measured, "Q1": [0.35, 0.50, 0.50]},
+        {**measured, "Q4": [0.35]},
+        {**measured, "Q5": [np.nextafter(0.78, -np.inf)] * 3},
+    ):
+        with pytest.raises(AssertionError):
+            exec(replay, {**scope, "fresh_quiz_runs": Mock(return_value=invalid)})  # noqa: S102
+
+
 @pytest.mark.parametrize(
     ("unit", "worked"),
     [
@@ -240,8 +309,10 @@ def test_nonfinite_quiz_runs_are_never_interval_answers(unit, worked):
     bonus = next(i for i, c in enumerate(cells) if c.source.startswith("## ☆ Bonus"))
     check = cells[bonus - 1].source
     if unit == "u07":
-        plot = next(c.source for c in cells if "def fresh_quiz_runs(" in c.source)
-        check = plot[plot.index("edges = ") : plot.index("quiz_values = ")] + check
+        check = (
+            check[: check.index("def fresh_quiz_runs(")]
+            + check[check.index("edges = ") : check.index("quiz_labels = ")]
+        )
     elif unit == "u06":
         check = (
             check[check.index("edges = ") : check.index("figure, axes = ")]
@@ -256,6 +327,9 @@ def test_nonfinite_quiz_runs_are_never_interval_answers(unit, worked):
     def replay(index=None, bad=None):
         values = list(worked)
         runs = {f"Q{i}": [v] * 3 for i, v in enumerate(worked, 1)}
+        if unit == "u07":
+            runs["Q4"] = [worked[3]]
+            scope["SEEDS"] = (3, 11, 29)
         if index is not None:
             values[index] = runs[f"Q{index + 1}"][0] = bad
         scope.update(values=values, quiz_values=runs, fresh_quiz_runs=lambda: runs)
@@ -351,7 +425,9 @@ def test_read_only_unit_routing(unit):
         assert app.header[0].value == alchemy.QUESTIONS[unit]
         cells = build.source_book(unit, "exercises").cells
         coding = sum(build.tagged(cell, "exercise-definition") for cell in cells)
-        written = sum(cell.source.count("(no code)") for cell in cells if cell.cell_type == "markdown")
+        written = sum(
+            cell.source.count("(no code)") for cell in cells if cell.cell_type == "markdown"
+        )
         assert written == 1
         assert f"{coding + written} exercises · 5 held-out questions" in app.caption[0].value
         assert len(app.get("download_button")) == 2
@@ -400,9 +476,24 @@ def test_quiz_distinguishes_a_new_training_trajectory_from_an_incorrect_key(
         exec(source, scope)  # noqa: S102 - the local companion's scoring and replay code
 
     run_cell(scoring[scoring.index("quiz = Quiz(") :])
+    if unit == "u01":
+        run_cell(cell[: cell.index("quiz_seeds = ")])
     capsys.readouterr()
     run_cell(replay)
     assert capsys.readouterr().out == ""
+    if unit == "u01":
+        # A floating-point sum divided by three can put identical observations
+        # on the wrong side of an edge. Check both the edge and its predecessor.
+        original = observed.copy()
+        observed["Q1"] = np.full(3, 1.90)
+        observed["Q4"] = np.full(3, 0.95)
+        observed["Q5"] = np.full(3, np.nextafter(1.45, -np.inf))
+        run_cell(replay)
+        messages = capsys.readouterr().out
+        assert "Q1 landed in e" in messages
+        assert "Q4 landed" not in messages
+        assert "Q5 landed in c" in messages
+        observed.update(original)
     observed[changed] = np.array(alternate)
     run_cell(replay)
     assert f"{changed} landed in c on your run and b in the worked run" in capsys.readouterr().out
