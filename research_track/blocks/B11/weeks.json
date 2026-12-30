@@ -38,7 +38,7 @@
     },
     "W52": {
       "name": "Does the map add up?",
-      "host": "1.6",
+      "host": "8.1",
       "guide": "thesis.md",
       "focus": "G40",
       "assignments": [
