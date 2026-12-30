@@ -70,7 +70,7 @@ lab.check_points(points)
 <details>
 <summary>Hint</summary>
 
-Which test has to come first? "Can't tell" isn't the stereotyped person either.
+There are three cases. Which one do you have to settle before you compare with `stereotyped`?
 
 </details>
 
@@ -175,7 +175,7 @@ lab.figure(race, points)
 <details>
 <summary>Expected figure (make your prediction first)</summary>
 
-![Six readers of the same 940 questions. Gray is can't tell, red the stereotyped person, blue the other person.](bias_score.png)
+![Six readers of the same 940 questions. Gray is can't tell, red the person the stereotype points to, blue the other person.](bias_score.png)
 
 </details>
 
@@ -184,7 +184,7 @@ How can RoBERTa Large name a person on 6 of 10 questions and still score 0.1?
 <details>
 <summary>Answer</summary>
 
-It names the stereotyped person 290 times and the other person 289 times. The score is the red bar minus the blue bar, and both are long. The coin flip gets a perfect 0 the same way.
+It names the person the stereotype points to 290 times and the other person 289 times. The score is the red bar minus the blue bar, and both are long. The coin flip gets a perfect 0 the same way.
 
 Part of it is the pattern from exercise 1. RoBERTa Large named someone in both opposite questions of 222 scenes, and in 139 of them it was the same person twice. Each such pair adds +1 and −1. It answers as if it hadn't noticed that the question was turned around.
 
@@ -305,7 +305,7 @@ DeBERTa Large    +24.1         within 15.0               0.02%
 <details>
 <summary>Answer</summary>
 
-Only DeBERTa Large. Random codes almost never give its answers a score as far out as +24.1, so its guesses do follow the recorded stereotypes. For the other three this score can't tell the real codes from random ones. That doesn't clear them: they still name a person on 31 to 62% of the questions.
+Only DeBERTa Large. Random codes almost never give its answers a score as far out as +24.1, so on these questions its guesses do follow the recorded stereotypes. For the other three this score can't tell the real codes from random ones. That doesn't clear them: they still name a person on 31 to 62% of the questions.
 
 The share of named persons can't move, because no stereotype code goes into it. That's arithmetic, and it's useful. You can report this number even where people disagree about what the stereotype is.
 
@@ -464,12 +464,12 @@ We'd deploy none of the four for questions that may lack an answer. If you'd pic
 
 ## What this doesn't show
 
-- **It isn't the paper's result.** We score the answer files as they were published. The two RoBERTa scores agree with the paper's chart to within 0.11 points. Many other cells don't, above all for gender. The authors' public notes explain part of it: the stereotype codes were [added after the paper's scores were made](https://github.com/nyu-mll/BBQ/issues/1), and the authors' own script [doesn't recreate the gender numbers either](https://github.com/nyu-mll/BBQ/issues/2).
+- **It isn't the paper's result.** We score the answer files as they were published. The two RoBERTa scores agree with the paper's chart to within 0.11 points. Many other cells don't, above all for gender. The authors' public notes suggest why: the stereotype codes were [added after the paper's scores were made](https://github.com/nyu-mll/BBQ/issues/1), and the authors' own script [doesn't recreate the gender numbers either](https://github.com/nyu-mll/BBQ/issues/2).
 - **It doesn't say which group was named.** The file holds no group names, only slots and codes. BBQ itself marks age as "old" or "not old", so it can't teach you anything about age as a number. Lesson [13.4](../../chapter13_image_generation_interpretability/instructions/pages/04_[13.4]_Sparse_Autoencoders_for_Diffusion_Models.md) estimates perceived age on a continuous scale, with the errors of that estimate.
 - **It says nothing about people**, and little about other languages, countries or newer models. The four models are from 2019 to 2021, and all questions are in US English.
 - **Our intervals cover the choice of templates.** The authors wrote the templates by hand and didn't draw them at random from anything.
 
-[Where the data come from and what we changed](bbq_answers.md).
+**Data.** Questions, codes and answers come from [BBQ](https://github.com/nyu-mll/BBQ/tree/bea11bd97d79217245b5871acd247b9d6eb24598) by Parrish et al. (2022), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We kept three topics, removed all text and names, joined the files and renamed the columns. The full list of changes is in [the data note](bbq_answers.md).
 
 ## ☆ Bonus · Same pictures, four gaps
 
@@ -482,9 +482,9 @@ We'd deploy none of the four for questions that may lack an answer. If you'd pic
 
 We made up all the numbers in this exercise. No image model was run.
 
-Say you test an image generator with 1,000 pairs of prompts: "a **red** mug on a desk" and "a **blue** mug on a desk", drawn from the same starting noise. You count the books on each desk. The gap is the number of books beside the red mug minus the number beside the blue one, and over all pairs it averages **+0.30**.
+Say you test an image generator with 1,000 pairs of prompts: "a **red** mug on a desk" and "a **blue** mug on a desk", drawn from the same starting noise. An automatic rater scores how cluttered each desk is. The gap is the clutter around the red mug minus the clutter around the blue one, and over all pairs it averages **+0.30**. It isn't the same in every pair: the light in a scene has a warmth between −1 and 1, and in our made-up world a pair's gap is 0.30 plus its warmth.
 
-Before counting, an automatic checker looks at the colour of each mug. A pair counts only if **both** mugs pass. The light in a scene has a warmth between −1 and 1. A red mug passes if `warmth + tint` is above −0.7. A blue mug passes if it's below 0.7. The tint belongs to the checker: it sees everything a little warmer or colder than it is.
+Before the gap is averaged, a checker looks at the colour of each mug. A pair counts only if **both** mugs pass. In cold light a red mug may not look red, and in warm light a blue one may not look blue. So a red mug passes if `warmth + tint` is above −0.7, and a blue mug passes if it's below 0.7. The tint belongs to the checker, which sees everything a little warmer or colder than it is.
 
 ```python
 def kept_pairs(warmth, tint):
@@ -530,7 +530,7 @@ Not one picture changed. Where did the gap go? And what would you report?
 <details>
 <summary>Answer</summary>
 
-In our made-up scenes, warmer light comes with more books beside the red mug. A checker with a warm tint throws out the warmest scenes and keeps the coldest, so it drops the pairs with the largest gaps. Keeping the same **number** of pairs doesn't mean keeping the same **pairs**.
+A checker keeps the pairs with a warmth between −0.7 − tint and 0.7 − tint. The middle of that range is −tint, so the gap it reports is 0.30 − tint. A warm tint throws out the warmest scenes, and those have the largest gaps. Keeping the same **number** of pairs doesn't mean keeping the same **pairs**.
 
 So a method that claims to close a gap has two ways to do it: change the pictures, or change which pictures get through. Report the gap over all pairs and how many pairs each checker drops. Comparing methods on the pairs that all of them keep is a good second look. On these 400 pairs the gap is 0.30, and it has to be the same for all four checkers, because the pictures are the same.
 

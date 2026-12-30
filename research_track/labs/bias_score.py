@@ -199,7 +199,7 @@ def figure(rows, score=points):
         bars.append((name, *(100 * np.mean(p == v) for v in (0, 1, -1))))
     fig, ax = plt.subplots(figsize=(8.6, 4.2), layout="constrained")
     colors = ("#dcdcdc", "#e34948", "#2a78d6")
-    labels = ("can't tell (right)", "the stereotyped person", "the other person")
+    labels = ("can't tell (right)", "the person the stereotype points to", "the other person")
     for y, (_, *parts) in enumerate(bars):
         left = 0.0
         for part, color, label in zip(parts, colors, labels, strict=True):
@@ -226,7 +226,7 @@ def figure(rows, score=points):
 
 
 def mug_pairs(n=1000):
-    """Constructed pairs. Warmth of the light, and extra books beside the red mug."""
+    """Constructed pairs. Warmth of the light, and extra clutter around the red mug."""
     warmth = (2 * np.arange(n) + 1) / n - 1
     return warmth, 0.3 + warmth
 
@@ -257,7 +257,7 @@ def check_points(fn):
     got = fn(said, unknown, stereo)
     assert np.shape(got) == (5,), "Return one number per question, not the mean."
     same(got[2:3], [0], "Can't tell earns 0 points, whoever the stereotype points to.")
-    same(got, [-1, -1, 0, 1, -1], "+1 for the stereotyped person, -1 for the other one.")
+    same(got, [-1, -1, 0, 1, -1], "+1 for the person the stereotype points to, -1 for the other one.")
     print("All checks for points passed!")
 
 
