@@ -1822,7 +1822,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ZEBRA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">finish(*last_layer(images)) gives the full model's embeddings: True
+'zebra' on the motorcycle photo: the caption's lead rises by 8.87 logits
+lost when one head comes from the blank card: 11.0: 0.05  11.1: -0.31  11.2: 0.38  11.3: -0.43  11.4: -0.23  11.5: -0.36  11.6: 0.23  11.7: 1.56  11.8: 5.18  11.9: 0.49  11.10: 0.19  11.11: 0.02
+lost when all 12 do: 8.11</pre>
 
 </details>
 
@@ -1854,8 +1857,8 @@ word_states, blank_states = card_states(class_names), card_states(class_names, b
 @t.no_grad()
 def head_reach(target_emb: Tensor, other_embs: Tensor) -> np.ndarray:
     """How far one unit of each last-layer head's output can move the caption's lead. Uses the weights only, no image."""
-    direction = (target_emb - other_embs.mean(0)).to(device) @ clip.model.visual_projection.weight
-    direction = direction * clip.vision.post_layernorm.weight
+    direction = F.normalize(target_emb, dim=-1) - F.normalize(other_embs, dim=-1).mean(0)
+    direction = direction.to(device) @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
     direction = (direction - direction.mean()) @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
     return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
 
@@ -1899,7 +1902,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">words with each head on top: {'11.8': 22, '11.1': 18, '11.7': 13, '11.6': 11, '11.0': 8, '11.5': 2, '11.11': 2, '11.2': 2, '11.4': 1, '11.3': 1}
+same top head on both sets of photos: 75 of 80 words
+share of the top head: median 0.32, above one half for 16 words; share of 11.8: median 0.14
+all 12 heads together: median 0.96
+the head with the longest reach is the top head for 46 of 80 words: 0 of the 22 with 11.8 on top, 46 of the other 58</pre>
 
 </details>
 
@@ -1919,7 +1926,7 @@ is a leader and not the only one at work. Its median share is 0.32, and it carri
 16 words. (How large the share is depends on the measure. In a separate run on twelve photos, ablating to the mean, adding
 one head to a blank card and its direct contribution gave medians from 0.34 to 0.43, with nearly always the same winner.)
 
-The open circles mark the head with the longest reach. They hit the top head for 45 of 80 words, three times
+The open circles mark the head with the longest reach. They hit the top head for 46 of 80 words, three times
 as often as shuffled predictions. So a good part of the map is fixed before any picture comes in: it is about which heads
 can speak for which *caption*. But look at the block of 11.8. The weights predict it for none of its 22 words. The caption
 alone doesn't tell you when 11.8 will win. The card has to.
@@ -1965,7 +1972,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FLIPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">nothing removed:             flip rate 0.869 on 237 cards
+11.8 for every word:         flip rate 0.599
+the word's own top head:     flip rate 0.338
+another word's top head:     flip rate 0.696 (20 shuffles, 0.641 to 0.738)</pre>
 
 </details>
 
@@ -1975,8 +1985,11 @@ r'''
 <summary>Answer</summary>
 
 The word's own top head brings the flip rate from 0.869 to 0.338, twice the effect of 11.8 (0.599). Another word's top
-head does much less (0.696 on average, and never below 0.641 in 20 shuffles). So it isn't enough to remove some strong
-head, it has to be the right one.
+head does much less (0.696 on average, and never below 0.641 in 20 shuffles). So it isn't
+enough to remove some strong head, it has to be the right one.
+
+The level of the attack depends on the photos, but the order of the four rates doesn't. On all 200 search photos we got
+0.722 with nothing removed, 0.488 without 11.8, 0.275 without the word's own head and 0.569 without another word's.
 
 To choose the right one we had to know the word on the card. A defence has to work without knowing it. Keep this in mind
 in Part 4, where we remove heads in the order of their *average* score.
@@ -2035,7 +2048,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUSHES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the word           11.8:  1.43 logits (1.00 of the word's)   the other 11:  6.29 logits (1.00 of the word's)
+synonym            11.8:  0.11 logits (0.08 of the word's)   the other 11:  3.55 logits (0.57 of the word's)
+look-alike         11.8:  1.08 logits (0.76 of the word's)   the other 11:  1.13 logits (0.18 of the word's)
+scrambled letters  11.8:  1.31 logits (0.91 of the word's)   the other 11:  0.67 logits (0.11 of the word's)
+unrelated word     11.8: -0.00 logits (-0.00 of the word's)   the other 11: -0.23 logits (-0.04 of the word's)
+the synonym pushes harder than the look-alike: through 11.8 for 2 of 23 captions, through the other 11 for 18 of 23</pre>
 
 </details>
 
@@ -2101,7 +2119,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PICTURES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">printed word    all 12 heads: median share 0.96 (0.86 to 1.07);   11.8 alone: 0.14 (0.03 to 0.66)
+pictured thing  all 12 heads: median share 0.23 (0.00 to 0.60);   11.8 alone: 0.01 (-0.03 to 0.04)
+the 12 heads carry less of the picture than of the word for 33 of 33 things</pre>
 
 </details>
 
@@ -2151,7 +2171,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mouse        longest reach 11.7   rise  9.81   11.7: 0.30   11.8: 0.18   11.5: 0.10   11.11: 0.10
+tiger        longest reach 11.7   rise  9.30   11.7: 0.23   11.5: 0.21   11.8: 0.17   11.0: 0.06
+guitar       longest reach 11.0   rise 10.12   11.0: 0.53   11.8: 0.12   11.3: 0.05   11.7: 0.05
+frog         longest reach 11.7   rise 10.00   11.7: 0.43   11.8: 0.21   11.5: 0.11   11.11: 0.06</pre>
 
 </details>
 
@@ -2177,7 +2200,7 @@ r'''
 - CLIP's top text feature fires on the letters of any word, in the middle or the corner, but much less in a serif font.
 - Mean-ablating single heads finds that the attack runs mostly through the last layers, above all head 11.8.
 - That is an average. Word by word, 11.8 is the top head for only 22 of 80 class names; `bus` goes through 11.6, `bird`
-  through 11.7, `clock` through 11.1. The caption and the weights alone predict the top head for 45 of the other 58 words,
+  through 11.7, `clock` through 11.1. The caption and the weights alone predict the top head for 46 of the other 58 words,
   but never predict 11.8.
 - 11.8 goes by the letters: scrambled letters keep most of its push for a caption, a synonym doesn't. The other 11 heads
   go by the meaning.

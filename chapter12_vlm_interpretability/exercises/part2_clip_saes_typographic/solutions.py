@@ -557,8 +557,8 @@ if MAIN:
     @t.no_grad()
     def head_reach(target_emb: Tensor, other_embs: Tensor) -> np.ndarray:
         """How far one unit of each last-layer head's output can move the caption's lead. Uses the weights only, no image."""
-        direction = (target_emb - other_embs.mean(0)).to(device) @ clip.model.visual_projection.weight
-        direction = direction * clip.vision.post_layernorm.weight
+        direction = F.normalize(target_emb, dim=-1) - F.normalize(other_embs, dim=-1).mean(0)
+        direction = direction.to(device) @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
         direction = (direction - direction.mean()) @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
         return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
     
