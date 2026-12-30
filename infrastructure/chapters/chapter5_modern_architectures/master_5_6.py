@@ -146,7 +146,7 @@ r'''
 ## Setup code
 
 Everything runs on a CPU. Part 3 trains nine tiny models and Part 4 trains 25. Part 5 downloads the released RWKV-4 169M checkpoint (about 0.7 GB, once). Everything else takes seconds.
-A full run of the notebook, quiz runs included, took 8 minutes on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is the training in Part 4.
+A full run of the notebook, quiz runs included, took 7 to 11 minutes on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is the training in Part 4.
 With another number of CPU threads, the trained models come out a little different, so your numbers for them may differ from the printed ones.
 '''
 
@@ -1623,7 +1623,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SUM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one layer of sum, 8 facts, median of five seeds     replaced   untouched
+  as it is                                              0.77        0.93
+  writes shuffled                                       0.48        0.93
+  equally loud                                          0.53        0.97
+length of the last fact's vector over the first one's, five seeds: [2.2, 2.1, 2.1, 2.2, 2.0]
+replaced facts by the number of writes between their two: 0 or 1 0.62, 2 to 4 0.79, 5 or more 0.92</pre>
 </details>
 
 In this model a write sees only its own token. It can't know that red already holds an A. So how does the sum get well above one half?
@@ -2058,7 +2063,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">change in the logits, asked for red            |  C ahead of A        |  C is the answer     |  F, if the twin changes
+          A       C       F     neither value  |  before     after    |  before     after    |  another fact
+seed 0  +1.51   -0.68   -2.20      +0.13       |    3.97      1.78    |    0.93      0.79    |    +0.04
+seed 1  +1.35   -0.53   -1.88      +0.10       |    3.70      1.81    |    0.93      0.79    |    +0.01
+seed 2  +1.59   -0.78   -2.39      +0.14       |    3.98      1.61    |    0.93      0.76    |    +0.02
+seed 3  +2.50   -1.40   -2.89      +0.11       |    5.14      1.24    |    1.00      0.83    |    -0.13
+seed 4  +1.87   -0.85   -1.99      +0.08       |    4.34      1.62    |    0.96      0.83    |    -0.04
+the other fact: 1910 of 2048 sequences have one, changed 4.5 writes before red → C on average (red → A: 4.5)
+one layer of sum, for comparison: C is 1.72 ahead of A, and the answer in 0.78 of the sequences (median of five seeds)</pre>
 </details>
 
 With the twin's write, does the model fall back to a toss-up between A and C?
@@ -2070,7 +2083,7 @@ No, but it loses a lot. C's lead was between 3.7 and 5.1, and now it is between 
 
 What remains is about the lead that one layer of sum has (1.7, and right in 0.78 of the sequences), and that one can only write some facts louder than others.
 
-The controls: at facts that nobody touched, F moves by -0.3 to +0.1, so the push sits under red's key. And if the twin changes another fact that is just as old, F moves by at most N_CONTROL. So the write reacts to red's old value, and not to any value the model has seen before.
+The controls: at facts that nobody touched, F moves by -0.3 to +0.1, so the push sits under red's key. And if the twin changes another fact that is just as old, F moves by at most 0.13. So the write reacts to red's old value, and not to any value the model has seen before.
 </details>
 '''
 
@@ -2118,7 +2131,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUSHES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                 first memory       |             second memory              
+                               red → A     red → C  |     red → A     red → C       red → C
+                                  on A        on C  |        on A        on C          on A
+seed 0                           +12.4       +13.1  |        -1.2        -0.5         -2.25
+seed 1                           +11.6       +12.4  |        -0.9        -0.1         -1.90
+seed 2                           +12.5       +13.3  |        -1.4        -0.8         -2.43
+seed 3                            +2.7        +2.9  |        +5.9        +7.3         -3.76
+seed 4                            +5.4        +5.8  |        +2.6        +4.3         -2.51
+red → C on A with the first read hidden: -0.01 -0.00 -0.03 -0.01 -0.02
+red → C on A in one layer of sum:        -0.08 -0.07 -0.06 -0.07 -0.06
+red → A on A in the second memory, first read hidden: +1.6 +2.2 +1.9 +6.1 +3.8
+red → C on A, as a share of what red → A adds to A: 20% 18% 22% 44% 32%
+8 facts, replaced / untouched: 0.93 / 0.97, with the first read hidden 0.57 / 0.95</pre>
 </details>
 
 Does red → C do the job of your delta rule? And compare seeds 0 to 2 with seeds 3 and 4: which memory holds the A that has to go?
@@ -2133,7 +2158,7 @@ This push needs the first read. If the second layer can't see it, the push is go
 **And there are two different machines.**
 
 - In seeds 0 to 2 the **first** memory holds the facts. A and C stand there almost level, at +12.4 and +13.1 in seed 0. The second memory holds corrections, and both of red's writes count against A.
-  Why red → A, too? A read comes after the token's own write. So when the second layer writes at red → A, it already finds A in the first read. With the first read hidden, the same write counts **for** A (N_FOR_A).
+  Why red → A, too? A read comes after the token's own write. So when the second layer writes at red → A, it already finds A in the first read. With the first read hidden, the same write counts **for** A (+1.6 to +2.2).
 - In seeds 3 and 4 the **second** memory holds facts, too, with red → A at +5.9 and +2.6. There, red → C works against A in the same memory that it is written to. That's closer to what your delta rule does.
 
 The data and the training are the same, and the scores are similar. With one seed we would have seen one of the two, and told you that this is how it works.
@@ -2221,7 +2246,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPLIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                    change in the logit of F  |                            C ahead of A  |                         C is the answer
+                   whole direction    length  |    before     whole direction    length  |    before     whole direction    length
+built by hand      -2.45     +0.00     -2.45  |      8.88      6.20      8.88      6.20  |      1.00      0.75      1.00      0.75
+seed 0             -2.20     -2.20     -0.00  |      3.97      1.78      1.78      3.97  |      0.93      0.79      0.79      0.93
+seed 1             -1.88     -1.88     +0.00  |      3.70      1.81      1.81      3.70  |      0.93      0.79      0.79      0.92
+seed 2             -2.39     -2.39     +0.00  |      3.98      1.61      1.60      3.98  |      0.93      0.76      0.76      0.93
+seed 3             -2.89     -2.89     -0.00  |      5.14      1.24      1.25      5.14  |      1.00      0.83      0.83      1.00
+seed 4             -1.99     -2.00     -0.01  |      4.34      1.62      1.70      4.20  |      0.96      0.83      0.84      0.96
+length of the twin's vector over the original one's, middle 90% of the sequences: 0.85 to 1.18, 0.78 to 1.30, 0.86 to 1.18, 0.95 to 1.06, 0.72 to 1.39</pre>
 </details>
 
 So does the vector point against the old value, or is it only a matter of volume?
@@ -2229,9 +2262,9 @@ So does the vector point against the old value, or is it only a matter of volume
 <details>
 <summary>Answer</summary>
 
-**It points against the old value.** With only the twin's direction, F falls just as far as with the whole vector, in all five models, and C loses the same part of its lead. With only the twin's length, nothing moves. For the write built by hand it's the other way round, so the test can tell the two apart.
+**It points against the old value.** With only the twin's direction, F falls just as far as with the whole vector, in all five models, and C loses the same part of its lead. With only the twin's length, F stays where it is, and C's lead drops by at most 0.14. For the write built by hand it's the other way round, so the test can tell the two apart.
 
-So idea 3 is right for these models. The lengths do differ: in the most spread-out model, the middle 90% of the ratios go from N_RATIO. But this doesn't follow the old value, and over many sequences it averages out.
+So idea 3 is right for these models. The lengths do differ: in the most spread-out model, the middle 90% of the ratios go from 0.72 to 1.39. But that makes no difference to F's logit, on average over the sequences.
 
 What we still don't know is **how** the second layer turns the A that it finds in the first read into a push against A.
 </details>
