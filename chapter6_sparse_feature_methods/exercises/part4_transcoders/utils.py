@@ -396,13 +396,14 @@ def plot_quiz(runs):
     fig, axes = plt.subplots(1, len(runs), figsize=(17, 3.9))
     for ax, (name, (value, edges, before)), title, change in zip(axes, runs.items(), titles, changes):
         ax.bar([0, 1], [before, value], color=[GREY, BLUE], width=0.62)
+        low, high = min(0, value) * 1.25, max(before, value, edges[-1]) * 1.18
         for x, height in enumerate((before, value)):
-            ax.text(x, height + (0.02 if height >= 0 else -0.02), f"{height:.2f}", ha="center", va="bottom" if height >= 0 else "top", weight="bold")
+            ax.text(x, height + (0.02 if height >= 0 else -0.02) * (high - low), f"{height:.2f}", ha="center", va="bottom" if height >= 0 else "top", weight="bold")
         for edge in edges:
             ax.axhline(edge, color=INK, lw=0.8, ls=":")
         ax.axhline(0, color=INK, lw=0.8)
         ax.set_xticks([0, 1], change)
-        ax.set(ylim=(min(0, value) * 1.25, max(before, value, edges[-1]) * 1.18))
+        ax.set(ylim=(low, high))
         ax.set_title(f"{name}. {title}", loc="left", fontsize=11, weight="bold")
         ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()

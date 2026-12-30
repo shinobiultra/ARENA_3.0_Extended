@@ -72,7 +72,7 @@ In this section you will:
 * train a transcoder, a skip transcoder and an SAE, and look for the same pattern in yours
 * trace one feature back to the features that feed it
 
-Plan for about 3½ hours with the quiz, without the Bonus. You need a GPU with 7 GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
+Plan for about 3½ hours with the quiz, without the Bonus. You need a GPU with 8 GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
 '''
 
 # ! CELL TYPE: markdown
@@ -849,7 +849,11 @@ print(f"no feature:   {text.kl_share(transcoder.b_dec.expand_as(text.y)):.2f}")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_RULER</pre>
+<pre style="white-space: pre-wrap">8,128 words
+the real MLP: 1.00
+its average:  0.00
+all features: 0.69
+no feature:   -0.05</pre>
 
 </details>
 
@@ -1168,7 +1172,9 @@ print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean())
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_LOUDEST_TWINS</pre>
+<pre style="white-space: pre-wrap">62% of the 32 loudest features at a word have a twin
+67% of all features that are on at a word have one
+a feature with a twin is on at 1.89% of the words, one without at 0.14%</pre>
 
 </details>
 
@@ -1176,7 +1182,7 @@ Did you expect that?
 
 <details><summary>Answer</summary>
 
-It's far more than 13%, because features with a twin are on far more often. That explains it completely: among *all* features that are on at a word, the share is about the same as among the 32 loudest. Being loud has nothing to do with it.
+It's far more than 13%, because features with a twin are on far more often. That already explains it: among *all* features that are on at a word, 67% have a twin, even a bit more than among the 32 loudest. Being loud adds nothing.
 
 (Often is meant compared with other *features*. Compared with other *neurons*, the copied ones are on rarely. And the 32 loudest come from all 24,576 features, not only from those in the figure.)
 
@@ -1375,7 +1381,32 @@ print(f"\nThe loudest neuron is the twin itself at {sum(place['is_the_twin'] for
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_NEEDS</pre>
+<pre style="white-space: pre-wrap">the feature brings back                below 0.1    0.1 to 0.3    0.3 to 0.5   0.5 or more
+with a twin, places                           32            24            13            23
+  median, loudest neurons                      1             1             1             1
+  one is enough, loudest neurons             59%           71%           85%           74%
+  median, well-picked neurons                  1             1             1             1
+  one is enough, well-picked neurons           72%           79%           77%           78%
+without, places                               68            89            91            86
+  median, loudest neurons                      1             2             4            16
+  one is enough, loudest neurons             69%           38%           23%           17%
+  median, well-picked neurons                  1             1             4            16
+  one is enough, well-picked neurons           85%           51%           27%           21%
+
+Without the places of the licence feature
+the feature brings back                below 0.1    0.1 to 0.3    0.3 to 0.5   0.5 or more
+with a twin, places                           25            20            10            17
+  median, loudest neurons                      1             1             1             1
+  one is enough, loudest neurons             64%           70%           90%           88%
+  median, well-picked neurons                  1             1             1             1
+  one is enough, well-picked neurons           76%           85%           80%           94%
+without, places                               68            89            91            86
+  median, loudest neurons                      1             2             4            16
+  one is enough, loudest neurons             69%           38%           23%           17%
+  median, well-picked neurons                  1             1             4            16
+  one is enough, well-picked neurons           85%           51%           27%           21%
+
+The loudest neuron is the twin itself at 65 of 92 places.</pre>
 
 </details>
 
@@ -1389,7 +1420,7 @@ With a twin, the median is one neuron in every column. Without one it climbs to 
 
 That it climbs isn't a surprise by itself: whoever does more is harder to match. So compare the same column in both panels. In the last one, the feature brings back at least half of the prediction. With a twin, one neuron does as much at 74% of the places (only 23 of them, though). Without a twin, that happens at 17% of 86.
 
-Does it hold against the stronger opponent? Yes. FILL_PICKED_SENTENCE
+Does it hold against the stronger opponent? Yes. With well-picked neurons the medians hardly move: still 1 in every column with a twin, and 1, 1, 4 and 16 without. (Fewer places need more than one neuron, but not many.)
 
 What the figure doesn't say:
 
@@ -1987,7 +2018,7 @@ What share of the twins is left?
 r'''
 ## Q2. Picked features · Medium · 3 points
 
-**From the lesson.** `pick_best` helped the neurons a lot. Choosing 32 of them well, instead of taking the 32 loudest, raised their share from 0.46 to 0.62. That's a gain of 0.16.
+**From the lesson.** `pick_best` helped the neurons a lot. Choosing 32 of them well, instead of taking the 32 loudest, raised their share from 0.46 to 0.62. That's a gain of about 0.15.
 
 **This question changes** who is picked. Now the *features* get the same help.
 
@@ -2142,7 +2173,7 @@ If you chose a, b or c, you may have expected one group that thins out towards 1
 <details>
 <summary>Reveal - Q2. Picked features</summary>
 
-**Answer c.** The features gain only **FILL_Q2**.
+**Answer c.** The features gain only **0.02**.
 
 **The idea that leads there.** Picking helps where there is a lot to choose from, and where loud parts get in each other's way. Every neuron is always a little on, 3,072 of them. Only about 70 features are on at a word, and you've seen that even all of them together keep not much more than the 32 loudest. That isn't a strict
 limit, because some features do harm and could be left out. But it tells you that there isn't much to win.
@@ -2169,7 +2200,7 @@ If you chose b, you took the 19% for every corner. If you chose e, you took the 
 
 **The idea that leads there.** Parts that were trained together lean on each other. What's left when you take one away doesn't have to be a weaker version of the whole. It can be worse than saying nothing.
 
-**What we measured, and what we guess.** Switching the features off does two things: what they say about this word is gone, and so is what they write on average. If you add only that average back, the share is FILL_Q4_MEAN. FILL_Q4_READING
+**What we measured, and what we guess.** Switching the features off does two things: what they say about this word is gone, and so is what they write on average. If you add only that average back, the share is -0.34. So the missing average is only a small part of the story. For the rest we have a guess, not a measurement: the wire writes a lot that the features were meant to balance.
 
 If you chose c or d, you may have thought of the best linear function for this job. A line that is fitted to work alone kept about 0.2 in earlier runs of ours. Nobody fitted this one to work alone.
 
