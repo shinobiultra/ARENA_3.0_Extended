@@ -1,7 +1,7 @@
 """Plumbing for [6.2] Gemma Scope and Feature Steering: pinned model and SAE names, the prompt sets, hooks and plots.
 
-The methods the lesson teaches (the SAE loader, the reconstruction and density checks, feature selection, AUC and its
-null, direct logit attribution, steering, ablation, the dose curve and the activation shift) are the learner's own code
+The methods the lesson teaches (the SAE loader, the reconstruction report, feature selection, AUC and its null, direct
+logit attribution, steering, ablation, the dose curve, the square of pushes and words and the activation shift) are the learner's own code
 in the notebook. Everything here is bookkeeping around them.
 """
 
@@ -59,6 +59,11 @@ def _clauses(subjects: Sequence[str], predicates: Sequence[str]) -> list[str]:
     return [f"{'an' if s[0] in 'aeiou' and not s.startswith('unit') else 'a'} {s} {p}" for s in subjects for p in predicates]
 
 
+def _clause(prompt: str) -> str:
+    """The subject and what it does, without the instruction frame: "a baker counts the boats" for "Explain how a baker counts the boats."."""
+    return prompt.split(" how ", 1)[1].removesuffix(".")
+
+
 def make_prompt_sets(n_per_class: int = 40, n_near_miss: int = 10) -> dict:
     """Prompts for the lesson: discovery, held-out and quiz sets with `n_per_class` technical and narrative prompts each,
     and `n_near_miss` near misses.
@@ -92,6 +97,22 @@ def prompts_and_labels(split: dict) -> tuple[list[str], t.Tensor]:
     """All prompts of a split (technical first) and a bool tensor that is True for the technical ones."""
     prompts = split["technical"] + split["narrative"]
     return prompts, t.tensor([True] * len(split["technical"]) + [False] * len(split["narrative"]))
+
+
+def same_phrases_two_subjects(tokenizer, n_subjects: int = 4, seed: int = 2) -> tuple[dict[str, list[str]], list[int]]:
+    """Every technical phrase after `n_subjects` random technical and `n_subjects` random narrative subjects (prompts of one
+    phrase stand together), and for each prompt how many tokens at its end belong to the phrase, the full stop included.
+    Pairs of a subject and a phrase that occur in any set of `make_prompt_sets` are left out, the quiz and all 100 near
+    misses included."""
+    sets = make_prompt_sets(n_near_miss=100)
+    taken = {_clause(p) for name in ("discovery", "heldout", "quiz") for kind in sets[name].values() for p in kind} | {_clause(p) for p in sets["near_miss"]}
+    rng = random.Random(seed)
+    prompts = {}
+    for kind, subjects in (("technical", TECH_SUBJECTS), ("narrative", NARRATIVE_SUBJECTS)):
+        fresh = {phrase: [clause for clause in _clauses(subjects, [phrase]) if clause not in taken] for phrase in TECH_PREDICATES}
+        prompts[kind] = [f"Explain how {clause}." for phrase in TECH_PREDICATES for clause in rng.sample(fresh[phrase], n_subjects)]
+    lengths = [len(tokenizer(f" {phrase}.", add_special_tokens=False)["input_ids"]) for phrase in TECH_PREDICATES for _ in range(n_subjects)]
+    return prompts, lengths
 
 
 # --- loading ----------------------------------------------------------------------------------------------------------
@@ -262,11 +283,18 @@ def readable_token_ids(tokenizer, effects: t.Tensor, largest: bool, k: int = 6) 
     return chosen
 
 
-def density_matched_features(density: t.Tensor, feature: int, n: int, seed: int = 0, tolerance: float = 1.5) -> list[int]:
-    """`n` random features (not `feature`) that fire about as often as `feature`: density within a factor `tolerance`."""
-    near = ((density > density[feature] / tolerance) & (density < density[feature] * tolerance)).nonzero().flatten().tolist()
-    near = [f for f in near if f != feature]
-    return np.random.default_rng(seed).choice(near, n, replace=False).tolist()
+def density_matched_features(density: t.Tensor, feature: int, tolerance: float = 1.5) -> list[int]:
+    """Every feature (except `feature`) that fires about as often as `feature`: density within a factor `tolerance`."""
+    near = (density > density[feature] / tolerance) & (density < density[feature] * tolerance)
+    near[feature] = False
+    return near.nonzero().flatten().tolist()
+
+
+def draw_features(features: Sequence[int], n: int, n_features: int = 16_384, seed: int = 0) -> list[int]:
+    """`n` random ones of `features`. Each of the SAE's `n_features` has a fixed place in the queue, so when rounding adds a
+    feature to the list or drops one, the others keep their places and the draw hardly ever changes."""
+    place = np.random.default_rng(seed).random(n_features)
+    return sorted(features, key=lambda f: place[f])[:n]
 
 
 def random_directions(n: int, d_model: int, seed: int = 0) -> t.Tensor:
@@ -280,12 +308,12 @@ def random_directions(n: int, d_model: int, seed: int = 0) -> t.Tensor:
 COLORS = {"feature": "#c0392b", "random feature": "#2471a3", "random direction": "#7f8c8d", "chat": "#c0392b", "base": "#2471a3"}
 
 
-def plot_auc_with_null(auc: float, null: np.ndarray, random_aucs: Sequence[float], near_miss_auc: float | None = None) -> None:
-    """The held-out AUC of the selected feature against the 200-shuffle null and the random-feature control."""
+def plot_auc_with_null(auc: float, null: np.ndarray, matched_aucs: Sequence[float], near_miss_auc: float | None = None) -> None:
+    """The held-out AUC of the selected feature against the 200-shuffle null and every feature of the same density."""
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.hist(null, bins=24, color="#bbbbbb", label=f"shuffled labels ({len(null)} shuffles)")
     ax.axvline(auc, color=COLORS["feature"], lw=2.5, label=f"selected feature, held-out: {auc:.3f}")
-    ax.plot(random_aucs, [0.4] * len(random_aucs), "v", color=COLORS["random feature"], ms=9, label="five random features of the same density, held-out")
+    ax.plot(matched_aucs, [0.4] * len(matched_aucs), "v", color=COLORS["random feature"], ms=8, alpha=0.45, label=f"{len(matched_aucs)} features of the same density, held-out")
     if near_miss_auc is not None:
         ax.axvline(near_miss_auc, color="#d68910", lw=2, ls=":", label=f"selected feature, technical vs near misses: {near_miss_auc:.3f}")
     ax.set_xlabel("AUC for telling technical prompts from narrative ones")
@@ -317,7 +345,7 @@ def plot_logit_effects(tokens_top: list[str], effects_top: list[float], tokens_b
 
 
 def plot_dose_curve(coefficients: Sequence[float], curves: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], perplexity: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], base_perplexity: float) -> None:
-    """The lesson's signature figure: target score (left) and perplexity on neutral text (right) against the steering
+    """Target score (left) and perplexity on neutral text (right) against the steering
     coefficient, for the feature and its two controls. Each entry is (mean, low, high) over the control draws."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), sharex=True)
     for ax, data, ylabel in ((axes[0], curves, "change in the target score (logit contrast)"), (axes[1], perplexity, "perplexity on neutral text")):
@@ -334,6 +362,62 @@ def plot_dose_curve(coefficients: Sequence[float], curves: dict[str, tuple[np.nd
     axes[1].axhline(base_perplexity, color="k", lw=0.6, ls=":")
     axes[1].set_yscale("log")
     axes[1].set_title("What does it cost? (log scale)")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_against_feature(panels: Sequence[tuple[str, np.ndarray, str]], feature_effect: float, xlabel: str) -> None:
+    """One histogram per group, `(name, values, color)`, on a shared axis, with the selected feature as a red line through all
+    of them. Bars are percentages of their group, so that groups of different sizes can be compared."""
+    fig, axes = plt.subplots(len(panels), 1, figsize=(9, 0.8 + 1.8 * len(panels)), sharex=True, sharey=True)
+    everything = np.concatenate([values for _, values, _ in panels] + [[feature_effect]])
+    steps = np.arange(np.floor((everything.min() - feature_effect) * 4), np.ceil((everything.max() - feature_effect) * 4) + 1.5)
+    bins = feature_effect + steps / 4  # the line falls between two bars, so no bar is on both sides of it
+    for ax, (name, values, color) in zip(axes, panels):
+        ax.hist(values, bins=bins, weights=np.full(len(values), 100 / len(values)), color=COLORS[color], edgecolor="white")
+        ax.axvline(0, color="k", lw=0.6)
+        ax.axvline(feature_effect, color=COLORS["feature"], lw=2.5)
+        ax.set_title(f"{name}: {(values > feature_effect).sum()} of {len(values)} lie right of the red line", loc="left", fontsize=10)
+        ax.set_ylabel("% of them")
+    axes[-1].set_xlabel(f"{xlabel} at +300 (red line: the selected feature, {feature_effect:+.2f})")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_push_squares(panels: dict[str, t.Tensor], column: int, feature: int, limit: float = 4.0) -> None:
+    """The lesson's signature figure: one square per group, on one colour scale. A row is the direction we push along, a column
+    the direction whose words we score. A thin frame marks the selected feature's column in the first square."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(14, 7), layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.12, h_pad=0.2)
+    for ax, (name, square) in zip(axes, panels.items()):
+        image = ax.imshow(square, cmap="RdBu_r", vmin=-limit, vmax=limit, interpolation="nearest")
+        ax.set_title(name, fontsize=12, pad=24)
+        ax.set_xlabel("whose words we score")
+        ax.set_ylabel("the direction we push along")
+        ax.set_xticks([])
+        ax.set_yticks([])
+    axes[0].add_patch(plt.Rectangle((column - 0.5, -0.5), 1, len(panels[next(iter(panels))]), fill=False, edgecolor="black", lw=1.4, clip_on=False))
+    axes[0].annotate(f"feature {feature}'s words", (column, -0.8), xytext=(column + 3, -3.2), fontsize=10, va="center", annotation_clip=False, arrowprops={"arrowstyle": "->"})
+    fig.colorbar(image, ax=axes, extend="both", shrink=0.85, label="change in the contrast between those words at +300")
+    plt.show()
+
+
+def plot_ablations(prompts_fired: Sequence[int], effects: np.ndarray, names: Sequence[int], feature_fired: int, feature_effect: float, n_prompts: int = 40) -> None:
+    """What removing each feature does to the target score, against the number of prompts on which it fires at all. The
+    features with a large effect carry their number."""
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    ax.scatter(prompts_fired, effects, s=28, color=COLORS["random feature"], alpha=0.7, label=f"{len(effects)} features of the same density")
+    ax.scatter([feature_fired], [feature_effect], s=90, marker="D", color=COLORS["feature"], label="the selected feature", zorder=3)
+    for x, y, name in zip(prompts_fired, effects, names):
+        if abs(y) > 0.1:
+            ax.annotate(str(name), (x, y), xytext=(-6, 0), textcoords="offset points", ha="right", va="center", fontsize=9)
+    ax.annotate(f"{sum(x == 0 for x in prompts_fired)} features never fire:\nexactly 0", (0, 0), xytext=(0, -0.2), ha="left", fontsize=9, arrowprops={"arrowstyle": "->"})
+    ax.axhline(0, color="k", lw=0.6)
+    ax.set_xlim(-1, n_prompts + 1)
+    ax.set_xlabel(f"technical prompts on which the feature fires (of {n_prompts})")
+    ax.set_ylabel("change in the target score")
+    ax.set_title("Removing a feature: what can it change where it never fires?")
+    ax.legend(fontsize=8, loc="upper left")
     plt.tight_layout()
     plt.show()
 
@@ -361,7 +445,7 @@ def plot_quiz_runs(q1: dict[str, float], q2: dict[str, float], q3: dict[str, flo
         (q1, "Q1: AUC on 40 new\nprompts per class"),
         (q2, "Q2: change in the target,\nsteering at -200"),
         (q3, "Q3: drop in the target,\nablation at 50%"),
-        (q4, "Q4: AUC in the base model\n(chat model for comparison)"),
+        (q4, "Q4: AUC in the base model,\nwith and without rescaling"),
         (q5, "Q5: perplexity at +400\non neutral text"),
     )
     for ax, (values, title) in zip(axes, panels):

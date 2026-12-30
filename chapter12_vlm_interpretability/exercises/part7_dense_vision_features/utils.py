@@ -338,8 +338,8 @@ def _norm_ratio(tokens: t.Tensor) -> t.Tensor:
     return norms / norms.flatten(1).median(1).values.view(-1, 1, 1)
 
 
-def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos: int = 4):
-    """Norm maps (norm / the photo's median norm) for the photos with the most outliers, and a histogram of all of them."""
+def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos: int = 4) -> list[int]:
+    """Norm maps (norm / the photo's median norm) for the photos with the most outliers, and a histogram of all of them. Returns those photos."""
     names = list(raw)
     ref = outliers[names[0]]
     order = ref.flatten(1).sum(1).argsort(descending=True)[:n_photos].tolist()
@@ -371,6 +371,7 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
     ax.set(xlabel="token norm / photo's median norm", ylabel="number of tokens (log)", title="All 256,000 patch tokens")
     ax.legend(fontsize=8)
     plt.show()
+    return order
 
 
 def pick_signature_photos(outlier_mask: t.Tensor, test: np.ndarray, grid_masks: t.Tensor, k: int = 2) -> list[int]:
@@ -475,4 +476,3 @@ def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], refe
         letter = "abcde"[sum(value >= e for e in cut)]
         ax.set(title=f"{name}: {value:.3f} ({letter})", xlim=(0, right), ylim=(0, 1), yticks=[])
     plt.show()
-

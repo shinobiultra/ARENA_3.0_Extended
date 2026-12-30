@@ -3,6 +3,7 @@
 
 import json
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -113,18 +114,8 @@ if MAIN:
 
 # %%
 
-def activation_density(feature_acts: Float[Tensor, "batch pos n_features"], mask: Bool[Tensor, "batch pos"]) -> Float[Tensor, " n_features"]:
-    """The fraction of the tokens in `mask` on which each feature fires (activation above zero)."""
-    return (feature_acts[mask] > 0).float().mean(0)
-
-
 if MAIN:
-    tests.test_activation_density(activation_density)
-
-# %%
-
-if MAIN:
-    density = activation_density(neutral_acts, neutral_mask)
+    density = (neutral_acts[neutral_mask] > 0).float().mean(0)  # one number per feature
     never = int((density == 0).sum())
     print(f"{never:,} of {width:,} features never fire on these {int(neutral_mask.sum()):,} tokens ({never / width:.0%})")
     alive = density[density > 0]
@@ -200,21 +191,64 @@ if MAIN:
 # %%
 
 if MAIN:
-    heldout_density_features = utils.density_matched_features(density, FEATURE, 5, seed=0)
+    matched_features = utils.density_matched_features(density, FEATURE)  # every feature that fires about as often as ours on neutral text
     heldout_auc = roc_auc(heldout_scores[:, FEATURE], heldout_labels)
     null = permutation_null(heldout_scores[:, FEATURE], heldout_labels, roc_auc, n=200)
-    random_aucs = [roc_auc(heldout_scores[:, f], heldout_labels) for f in heldout_density_features]
+    matched_aucs = np.array([roc_auc(heldout_scores[:, f], heldout_labels) for f in matched_features])
+    matched_silent = int((heldout_scores[:, matched_features].max(0).values == 0).sum())
     technical_vs_near_miss = roc_auc(
         t.cat([heldout_scores[heldout_labels, FEATURE], near_miss_scores[:, FEATURE]]),
         t.tensor([True] * int(heldout_labels.sum()) + [False] * len(near_miss_prompts)),
     )
     print(f"held-out AUC of feature {FEATURE}: {heldout_auc:.3f}")
     print(f"  shuffled labels (200 shuffles): mean {null.mean():.3f}, largest {null.max():.3f}")
-    print(f"  five random features of the same density: {[round(a, 3) for a in random_aucs]}")
+    print(f"  the {len(matched_features)} features of the same density: {matched_silent} never fire on these prompts (AUC 0.5); the rest run from {matched_aucs.min():.3f} to {matched_aucs.max():.3f}")
+    print(f"  further from 0.5 than feature {FEATURE}: {int((np.abs(matched_aucs - 0.5) > abs(heldout_auc - 0.5)).sum())}")
     print(f"  technical prompts against the 10 near misses: {technical_vs_near_miss:.3f}")
     fires = lambda scores: int((scores[:, FEATURE] > 0).sum())
     print(f"the feature fires on {fires(heldout_scores[heldout_labels])} of 40 held-out technical prompts, {fires(heldout_scores[~heldout_labels])} of 40 narrative ones and {fires(near_miss_scores)} of 10 near misses")
-    utils.plot_auc_with_null(heldout_auc, null.numpy(), random_aucs, technical_vs_near_miss)
+    utils.plot_auc_with_null(heldout_auc, null.numpy(), matched_aucs, technical_vs_near_miss)
+
+# %%
+
+if MAIN:
+    words_of = lambda prompt: re.findall("[a-z]+", prompt.lower())
+    vocabulary = {kind: {word for prompt in prompts for word in words_of(prompt)} for kind, prompts in prompt_sets["discovery"].items()}
+    word_list = vocabulary["technical"] - vocabulary["narrative"]
+    count_words = lambda prompts: t.tensor([float(sum(word in word_list for word in words_of(prompt))) for prompt in prompts])
+    print(f"{len(word_list)} words, for example {sorted(word_list)[::20]}")
+    
+    more_near_misses = utils.make_prompt_sets(n_near_miss=100)["near_miss"]  # the same shuffle as before, so it starts with our ten
+    assert more_near_misses[:10] == near_miss_prompts
+    for name, others in (("40 narrative prompts", prompt_sets["heldout"]["narrative"]), ("100 near misses", more_near_misses)):
+        both, labels = prompt_sets["heldout"]["technical"] + others, t.arange(40 + len(others)) < 40
+        feature_scores, word_scores = score_prompts(both)[0][:, FEATURE].cpu(), count_words(both)
+        generator = t.Generator().manual_seed(0)
+        redraw = lambda: t.cat([t.randint(40, (40,), generator=generator), 40 + t.randint(len(others), (len(others),), generator=generator)])
+        leads = t.tensor([roc_auc(word_scores[drawn], labels) - roc_auc(feature_scores[drawn], labels) for drawn in (redraw() for _ in range(2000))])
+        low, high = leads.quantile(t.tensor([0.025, 0.975])).tolist()
+        feature_auc, list_auc = roc_auc(feature_scores, labels), roc_auc(word_scores, labels)
+        print(f"40 held-out technical prompts against {name}: AUC of the word list {list_auc:.3f}, of the feature {feature_auc:.3f}")
+        print(f"   the list leads by {list_auc - feature_auc:+.3f} (95% interval {low:+.3f} to {high:+.3f})")
+        print(f"   of the {len(others)}, {int((word_scores[40:] > 0).sum())} contain a word from the list and {int((feature_scores[40:] > 0).sum())} fire the feature")
+
+# %%
+
+if MAIN:
+    for prompt in ("Explain how a unit test compares two versions of a file.", "Explain how a beekeeper compares two versions of a file."):
+        _, pair_acts, pair_inputs = score_prompts([prompt])
+        fired = {chat_tokenizer.decode([token]): round(float(value)) for token, value in zip(pair_inputs["input_ids"][0, 1:], pair_acts[0, 1:, FEATURE]) if value > 0}
+        print(f"{prompt}  the feature fires on: {fired or 'nothing'}")
+    
+    same_phrases, phrase_lengths = utils.same_phrases_two_subjects(chat_tokenizer)
+    on_phrase = {}  # the largest activation on the phrase's own tokens, which are the last ones of the prompt: (phrase, subject)
+    for kind, prompts in same_phrases.items():
+        _, phrase_acts, _ = score_prompts(prompts)
+        on_phrase[kind] = t.stack([values[-length:, FEATURE].max() for values, length in zip(phrase_acts, phrase_lengths)]).view(30, 4).cpu()
+        print(f"after a {kind} subject, the feature fires on the phrase in {int((on_phrase[kind] > 0).sum())} of 120 prompts")
+    gain = on_phrase["technical"].mean(1) - on_phrase["narrative"].mean(1)
+    silent = t.cat([on_phrase["technical"], on_phrase["narrative"]], dim=1).max(1).values == 0
+    print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation after a technical subject, {int((gain < 0).sum())} after a narrative one, and {int(silent.sum())} get none after any subject")
 
 # %%
 
@@ -356,7 +390,7 @@ if MAIN:
     print(f"no edit: target score {base_target:.2f} on narrative prompts, perplexity {base_perplexity:.1f} on neutral text")
     
     COEFFICIENTS = [0, 50, 100, 200, 300]
-    random_features = utils.density_matched_features(density, FEATURE, 5, seed=0)
+    random_features = utils.draw_features(matched_features, 5, seed=1)
     random_dirs = utils.random_directions(5, d_model, seed=0).to(device)
     curves = {"feature": steering_dose_curve(measure, direction, COEFFICIENTS, steer_residual)}
     curves["random feature"] = np.stack([steering_dose_curve(measure, chat_sae["w_dec"][f], COEFFICIENTS, steer_residual) for f in random_features])
@@ -381,10 +415,10 @@ if MAIN:
     rows = {"coefficient": COEFFICIENTS}
     rows["feature: change in target"] = (curves["feature"][:, 0] - base_target).round(2)
     rows["random features: mean change [min, max]"] = [f"{m:+.2f} [{lo:+.2f}, {hi:+.2f}]" for m, lo, hi in zip(*summarise(curves["random feature"], 0, True))]
-    rows["random directions: mean change"] = summarise(curves["random direction"], 0, True)[0].round(2)
+    rows["random directions: mean change [min, max]"] = [f"{m:+.2f} [{lo:+.2f}, {hi:+.2f}]" for m, lo, hi in zip(*summarise(curves["random direction"], 0, True))]
     rows["feature: perplexity"] = curves["feature"][:, 1].round(1)
-    rows["random features: mean perplexity"] = summarise(curves["random feature"], 1, False)[0].round(1)
-    rows["random directions: mean perplexity"] = summarise(curves["random direction"], 1, False)[0].round(1)
+    rows["random features: mean perplexity [min, max]"] = [f"{m:.1f} [{lo:.1f}, {hi:.1f}]" for m, lo, hi in zip(*summarise(curves["random feature"], 1, False))]
+    rows["random directions: mean perplexity [min, max]"] = [f"{m:.1f} [{lo:.1f}, {hi:.1f}]" for m, lo, hi in zip(*summarise(curves["random direction"], 1, False))]
     import pandas as pd
     
     pd.set_option("display.width", 200)
@@ -394,21 +428,163 @@ if MAIN:
 # %%
 
 if MAIN:
+    directions = {
+        "feature": direction[None],
+        "matched": chat_sae["w_dec"][matched_features],
+        "random": utils.random_directions(200, d_model, seed=0).to(device),
+    }
+    LABELS = {"matched": "features of the same density", "random": "random directions"}
+    
+    
+    def contrast(logits: Tensor, up: list[int], down: list[int]) -> Tensor:
+        """The mean logit of the words `up` minus the mean logit of the words `down`."""
+        return logits[..., up].mean(-1) - logits[..., down].mean(-1)
+    
+    
+    def steer_each(vectors: Tensor, keep, coefficient: float = 300) -> Tensor:
+        """Steer the narrative prompts along each vector in turn, and stack what `keep` takes from the logits of each run."""
+        edits = [lambda resid, v=v: steer_residual(resid, v, coefficient) for v in vectors]
+        return t.stack([keep(utils.last_logits(chat_model, narrative_inputs, edit)).cpu() for edit in edits])
+    
+    
+    # One run per direction. We keep the change of every token's logit, averaged over the 40 prompts.
+    unsteered = utils.last_logits(chat_model, narrative_inputs)
+    moved = {name: steer_each(vectors, lambda logits: (logits - unsteered).mean(0)) for name, vectors in directions.items()}
+    
+    away = {name: contrast(change, positive_ids, negative_ids).numpy() for name, change in moved.items()}
+    print(f"feature {FEATURE} at +300: {away['feature'][0]:+.2f}")
+    for name, label in LABELS.items():
+        values = away[name]
+        print(
+            f"{len(values)} {label}: mean {values.mean():+.2f}, from {values.min():+.2f} to {values.max():+.2f}; "
+            f"{(np.abs(values) > 1).sum()} move the target by more than 1, {(values > away['feature'][0]).sum()} raise it more than feature {FEATURE}"
+        )
+    furthest = np.argsort(-np.abs(away["matched"]))[:3]
+    print("the features that move it furthest:", ", ".join(f"{matched_features[i]} ({away['matched'][i]:+.2f})" for i in furthest))
+    utils.plot_against_feature(
+        [("features of the same density", away["matched"], "random feature"), ("random directions", away["random"], "random direction")],
+        away["feature"][0], f"change in the score on feature {FEATURE}'s words",
+    )
+
+# %%
+
+def push_square(
+    vectors: Float[Tensor, "direction d_model"],
+    changes: Float[Tensor, "direction vocab"],
+    unembed: Float[Tensor, "vocab d_model"],
+    pick_words,
+) -> Float[Tensor, "pushed owner"]:
+    """Entry (i, j): how far a push along direction i moves the contrast between direction j's own words."""
+    columns = []
+    for vector in vectors:
+        _, _, effects = direct_logit_attribution(vector, unembed)
+        up, down = pick_words(effects, True), pick_words(effects, False)
+        columns.append(changes[:, up].mean(-1) - changes[:, down].mean(-1))
+    return t.stack(columns, dim=1)
+
+
+if MAIN:
+    tests.test_push_square(push_square)
+
+# %%
+
+if MAIN:
+    pick_words = lambda effects, largest: utils.readable_token_ids(chat_tokenizer, effects, largest)
+    
+    # Feature 16 takes its place among the 76, in the order of their numbers. The random directions stay in the order we drew them.
+    features = sorted([FEATURE, *matched_features])
+    column = features.index(FEATURE)
+    by_number = np.argsort([FEATURE, *matched_features])
+    squares = {
+        "matched": push_square(chat_sae["w_dec"][features], t.cat([moved["feature"], moved["matched"]])[by_number], unembed, pick_words),
+        "random": push_square(directions["random"], moved["random"], unembed, pick_words),
+    }
+    own = {name: square.diagonal().numpy() for name, square in squares.items()}  # everyone on their own words
+    own_16 = own["matched"][column]
+    
+    for i in range(2):
+        random_word_effects = unembed @ directions["random"][i]
+        up, down = pick_words(random_word_effects, True), pick_words(random_word_effects, False)
+        print(f"random direction {i} moves its own words by {own['random'][i]:+.2f}: up {[chat_tokenizer.decode([w]) for w in up]}, down {[chat_tokenizer.decode([w]) for w in down]}")
+    print(f"feature {FEATURE} moves its own words by {own_16:+.2f}; its direct effect alone predicts {3 * float(contrast(effects, positive_ids, negative_ids)):+.2f}")
+    for name, values in (("matched", np.delete(own["matched"], column)), ("random", own["random"])):
+        print(f"{len(values)} {LABELS[name]}, each on its own words: median {np.median(values):+.2f}; {(values > own_16).sum()} beat feature {FEATURE}")
+    
+    n = len(features)
+    panels = {f"{n} features, in the order of their numbers": squares["matched"], f"{n} random directions, in the order we drew them": squares["random"][:n, :n]}
+    own_wins = lambda square: int((square.argmax(0) == t.arange(n)).sum())  # columns in which nobody beats the owner of the words
+    for name, square in panels.items():
+        row_size = ((square.square().sum(1) - square.diagonal().square()) / (n - 1)).sqrt()  # root-mean-square of the row, without the diagonal
+        print(f"{name}: the diagonal is the largest entry of its column in {own_wins(square)} of {n} columns (by chance: 1)")
+        print(f"   the largest row sizes are {[round(float(size), 2) for size in row_size.topk(3).values]}, the median is {row_size.median():.2f}")
+        print(f"   with every row divided by its size, the diagonal wins {own_wins(square / row_size[:, None])} columns")
+    winners = squares["matched"].argmax(0)
+    columns_lost = winners[winners != t.arange(n)].bincount(minlength=n)
+    top_winners = {features[i]: int(columns_lost[i]) for i in columns_lost.topk(3).indices}
+    print(f"of the {int(columns_lost.sum())} columns that the features' diagonal loses, three rows win {sum(top_winners.values())} (feature: columns): {top_winners}")
+    utils.plot_push_squares(panels, column, FEATURE)
+
+# %%
+
+if MAIN:
+    discovery_logits = {kind: utils.last_logits(chat_model, utils.tokenize(chat_tokenizer, prompt_sets["discovery"][kind], device)).mean(0) for kind in ("technical", "narrative")}
+    class_gap = discovery_logits["technical"] - discovery_logits["narrative"]
+    technical_words = utils.readable_token_ids(chat_tokenizer, class_gap, True)
+    narrative_words = utils.readable_token_ids(chat_tokenizer, class_gap, False)
+    print("higher on technical prompts:", [chat_tokenizer.decode([w]) for w in technical_words])
+    print("higher on narrative prompts:", [chat_tokenizer.decode([w]) for w in narrative_words])
+    print(f"words shared with feature {FEATURE}'s twelve: {len(set(technical_words + narrative_words) & set(positive_ids + negative_ids))}")
+    
+    # The same runs again, keeping one score per prompt: (direction, prompt)
+    by_prompt = {name: steer_each(vectors, lambda logits: contrast(logits - unsteered, technical_words, narrative_words)).numpy() for name, vectors in directions.items()}
+    neutral_ground = {name: scores.mean(1) for name, scores in by_prompt.items()}
+    resample = np.random.default_rng(0).integers(40, size=(2000, 40))
+    redrawn = {name: scores[:, resample].mean(-1) for name, scores in by_prompt.items()}  # (direction, resample)
+    middle_95 = lambda values: "{:.2f} to {:.2f}".format(*np.quantile(values, [0.025, 0.975]))
+    
+    ours = neutral_ground["feature"][0]
+    print(f"feature {FEATURE} at +300: {ours:+.2f} (95% interval {middle_95(redrawn['feature'])})")
+    for name, label in LABELS.items():
+        values, above = neutral_ground[name], (redrawn[name] > redrawn["feature"]).sum(0)
+        print(f"  {(values > ours).sum()} of {len(values)} {label} beat it (interval {np.quantile(above, 0.025):.0f} to {np.quantile(above, 0.975):.0f}); they run from {values.min():+.2f} to {values.max():+.2f}, mean {values.mean():+.2f}")
+    best = int(neutral_ground["matched"].argmax())
+    print(f"the strongest is feature {matched_features[best]} ({neutral_ground['matched'][best]:+.2f}), with a held-out AUC of {matched_aucs[best]:.3f} in Part 2")
+    heldout_gap = float(contrast(utils.last_logits(chat_model, technical_inputs) - unsteered, technical_words, narrative_words).mean())
+    print(f"for scale: with no edit, this score is {heldout_gap:.1f} higher on the held-out technical prompts than on the narrative ones")
+    utils.plot_against_feature(
+        [("features of the same density", neutral_ground["matched"], "random feature"), ("random directions", neutral_ground["random"], "random direction")],
+        ours, "change in the score on the words the prompts chose",
+    )
+
+# %%
+
+if MAIN:
     technical_resid = utils.residuals(chat_model, technical_inputs)
     technical_acts = utils.feature_activations(chat_sae, technical_resid)
     
     
-    def ablation_effect(feature: int, fraction: float = 1.0) -> float:
-        """Change in the target score on the technical prompts when `fraction` of one feature's contribution is removed."""
+    technical_logits = utils.last_logits(chat_model, technical_inputs)
+    technical_base = target_score(technical_logits)
+    
+    
+    def ablation_effect(feature: int, fraction: float = 1.0, up: list[int] = positive_ids, down: list[int] = negative_ids) -> float:
+        """Change in a score on the technical prompts (by default the target score) when `fraction` of one feature's contribution is removed."""
         edit = lambda resid: ablate_feature(resid, technical_acts[..., feature], chat_sae["w_dec"][feature], fraction)
-        return target_score(utils.last_logits(chat_model, technical_inputs, edit)) - technical_base
+        return float(contrast(utils.last_logits(chat_model, technical_inputs, edit) - technical_logits, up, down).mean())
     
     
-    technical_base = target_score(utils.last_logits(chat_model, technical_inputs))
     ablated = ablation_effect(FEATURE)
-    random_ablated = [ablation_effect(f) for f in random_features]
+    matched_ablated = np.array([ablation_effect(f) for f in matched_features])
+    prompts_fired = ((technical_acts > 0) & utils.valid_mask(technical_inputs)[..., None]).any(1).sum(0).cpu().numpy()  # for every feature
+    matched_fired = prompts_fired[matched_features]
     print(f"target score on the technical prompts: {technical_base:.2f} (narrative: {base_target:.2f})")
-    print(f"ablating feature {FEATURE}: {ablated:+.3f}; five random features of the same density: mean {np.mean(random_ablated):+.3f}, range [{min(random_ablated):+.3f}, {max(random_ablated):+.3f}]")
+    print(f"ablating feature {FEATURE}, which fires on {prompts_fired[FEATURE]} of the 40: {ablated:+.3f} (on the words the prompts chose: {ablation_effect(FEATURE, 1.0, technical_words, narrative_words):+.3f})")
+    silent, firing = matched_ablated[matched_fired == 0], matched_ablated[matched_fired > 0]
+    print(f"{len(silent)} features of the same density never fire on these prompts: every effect is between {silent.min():+.3f} and {silent.max():+.3f}")
+    print(f"{len(firing)} fire on at least one: mean {firing.mean():+.3f}, from {firing.min():+.3f} to {firing.max():+.3f}; {(np.abs(firing) > 0.1).sum()} move the target by more than 0.1")
+    largest = np.argsort(-np.abs(matched_ablated))[:4]
+    print("the features that move it furthest:", ", ".join(f"{matched_features[i]} ({matched_ablated[i]:+.3f}, fires on {matched_fired[i]})" for i in largest))
+    utils.plot_ablations(matched_fired, matched_ablated, matched_features, int(prompts_fired[FEATURE]), ablated)
 
 # %%
 
@@ -480,6 +656,9 @@ if MAIN:
 # %%
 
 if MAIN:
+    base_model = base_sae = None  # we don't need them again, and they take up 2 GB
+    t.cuda.empty_cache()
+    
     OTHER_FEATURE = int(difference.topk(2).indices[1])
     other_auc = roc_auc(heldout_scores[:, OTHER_FEATURE], heldout_labels)
     other_null = permutation_null(heldout_scores[:, OTHER_FEATURE], heldout_labels, roc_auc, n=200)
@@ -517,8 +696,8 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("d", points=3),
-        "Q2": Interval("c", points=4),
-        "Q3": Interval("c", points=4),
+        "Q2": Interval("a", points=4),
+        "Q3": Interval("b", points=4),
         "Q4a": Word("yes", points=2, choices=("yes", "no")),
         "Q4b": Interval("e", points=4),
         "Q5": Interval("c", points=5),
@@ -529,6 +708,9 @@ if MAIN:
 
 if MAIN:
     from bisect import bisect_right
+    
+    chat_all_acts = base_all_acts = acts = None  # Part 5's activations: we don't need them again, and they take up GPU memory
+    t.cuda.empty_cache()
     
     
     def interval_of(value: float, edges: list[float]) -> str:
@@ -549,12 +731,17 @@ if MAIN:
     
     # Q3: ablating 50%
     q3_value = ablation_effect(FEATURE, 0.5)
-    print(f"Q3: ablating half of the feature changes the target by {q3_value:+.3f} (all of it: {ablated:+.3f}; random features, half: {[round(ablation_effect(f, 0.5), 3) for f in random_features]})")
+    q3_other = int(np.abs(matched_ablated).argmax())  # the control whose removal moved the target most
+    print(
+        f"Q3: ablating half of the feature changes the target by {q3_value:+.3f} (all of it: {ablated:+.3f}); "
+        f"feature {matched_features[q3_other]}: half {ablation_effect(matched_features[q3_other], 0.5):+.3f}, all {matched_ablated[q3_other]:+.3f}"
+    )
     
-    # Q4: the base model through the chat SAE, on the held-out prompts
-    q4_fires = int((base_held[heldout_labels] > 0).sum())
-    q4_auc = roc_auc(base_held, heldout_labels)
-    print(f"Q4: base model: feature fires on {q4_fires}/40 held-out technical prompts, AUC {q4_auc:.3f} (chat model: {int((chat_held[heldout_labels] > 0).sum())}/40, AUC {heldout_auc:.3f})")
+    # Q4: the base model's residual stream through the chat SAE, without the rescaling
+    raw_held = utils.prompt_feature_scores(utils.feature_activations(chat_sae, base_all_resid[held]), chat_mask[held])[:, FEATURE]
+    q4_technical, q4_narrative = int((raw_held[heldout_labels] > 0).sum()), int((raw_held[~heldout_labels] > 0).sum())
+    q4_auc, rescaled_auc = roc_auc(raw_held, heldout_labels), roc_auc(base_held, heldout_labels)
+    print(f"Q4: without the rescaling, the feature fires on {q4_technical}/40 technical and {q4_narrative}/40 narrative prompts, AUC {q4_auc:.3f} (rescaled: {rescaled_auc:.3f})")
     
     # Q5: perplexity at +400
     q5_perplexity = math.exp(utils.mean_cross_entropy(chat_model, neutral, lambda start, end: (lambda r: steer_residual(r, direction, 400.0))))
@@ -565,17 +752,17 @@ if MAIN:
         q1={"held-out": heldout_auc, "40 new": q1_value},
         q2={"+200": float(curves["feature"][3, 0] - base_target), "-200": q2_value},
         q3={"all": ablated, "half": q3_value},
-        q4={"chat": heldout_auc, "base": q4_auc},
+        q4={"rescaled": rescaled_auc, "as it is": q4_auc},
         q5={"no edit": base_perplexity, "+300": float(curves["feature"][4, 1]), "+400": q5_perplexity},
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.6, 0.8, 0.88, 0.97], "Q2": [-2.0, -1.4, -0.8, -0.2], "Q3": [-0.45, -0.26, -0.10, -0.02], "Q4b": [0.6, 0.8, 0.88, 0.94], "Q5": [3, 8, 15, 40]}
+    EDGES = {"Q1": [0.6, 0.8, 0.88, 0.97], "Q2": [-0.80, -0.25, 0.25, 0.80], "Q3": [-0.26, -0.10, -0.02, 0.02], "Q4b": [0.6, 0.9, 0.95, 0.98], "Q5": [3, 8, 15, 40]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4b": q4_auc, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert quiz.questions["Q4a"].key == ("yes" if q4_fires >= 36 else "no"), "Q4a: the key disagrees with the run"
+    assert quiz.questions["Q4a"].key == ("yes" if q4_narrative >= 10 else "no"), "Q4a: the key disagrees with the run"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if device.type == "cuda":
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
