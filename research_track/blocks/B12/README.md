@@ -383,6 +383,8 @@ So we know which states to copy, and after which block, to change the first digi
 
 </details>
 
+**Your own claim, 20 minutes, in place of the bonus.** Take the claim that you brought from W55. (None yet? Use a number from any earlier week.) What else would give the same number? Hold it fixed, and look again. And what would an honest method get?
+
 ### Bonus · The same question in the toy model
 
 In the fitting scenes, the background agrees with the front about 97.5% of the time. The first claim was "the labeler finds the cup at the front". The rival says that it reads the background. The twins separate the two, just like your two orders did.
@@ -645,6 +647,8 @@ Don't trust our numbers too much. We tried 16 alarms, and we looked at home for 
 
 **What this doesn't show.** We made up the costs, and whoever checks the bills makes mistakes, too. Half of these totals are wrong, which no shop would accept. With rarer mistakes, two alarms can differ much more in how many they catch. And Qwen's doubt is worth something here only because we didn't use the calculator.
 
+**Your own claim, 20 minutes, in place of the bonus.** What does a wrong case cost, and who pays for it? Picture somebody who relies on your claim. Does your number count the expensive cases, or only the common ones?
+
 ### Bonus · The same question in the toy model
 
 Here an alert is useful if it arrives within 10 seconds. In some scenes, something covers part of the front, whether there's a cup or not. A mistake in a covered scene counts ten points, and any other mistake one.
@@ -864,6 +868,8 @@ Not even close. Of the 40 forgotten carries, 4 stay quiet, and all 4 are exactly
 </details>
 
 **What this doesn't show.** Our rounding is crude. You could give each small group of weights its own step size instead of sharing one across a whole row. We haven't tried that. Whichever way you round, the question stays the same. Which of your tests would notice?
+
+**Your own claim, 20 minutes, in place of the bonus.** If your tool broke tonight, which test would notice? Break it on purpose: shuffle the labels, say, or put in random states. Does your number move?
 
 ### Bonus · The same question in the toy model
 
@@ -1091,6 +1097,8 @@ Recall is 30%, and not 12%. These bills are rare, but almost half of all mistake
 </details>
 
 **What this doesn't show.** The stand is made of our own bills, with other weights. Real customers at a station may differ in more than the number of things they buy. And each change is one example of its kind: another voucher could do something else.
+
+**Your own claim, 20 minutes, in place of the bonus.** What would chance get on your examples? And what if the easy ones became rare? Change the mix, as we did with the stand, and see what's left of your number.
 
 ### Bonus · The same question in the toy model
 
@@ -1438,19 +1446,13 @@ We only know this trick because an examiner told us to look at the last price. S
 
 ### Five questions to take along
 
-| | Ask this of any claim, and first of your own |
-|:--|:--|
-| W56 | What else would give the same number? Hold it fixed, and look again. And what would an honest method get? |
-| W57 | What does a mistake cost, and who pays for it? |
-| W58 | If the tool broke tonight, which test would notice? |
-| W59 | What would a random alarm get with these customers? |
-| W60 | Who'd love to see it fall? Ask them first |
+What else would give the same number? What does a wrong case cost, and who pays for it? If the tool broke tonight, which test would notice? What would chance get? And who'd love to see it fall? You can ask these of any claim that you read, too.
 
-That was week 60. You've been asking these questions of your own claim, too. Write it down as you'd sign it today, and next to it the examples that helped you choose it. They can't test it any more.
+**Your own claim, 20 minutes, in place of the bonus.** Who'd love to see your claim fall? Ask them first, or play them yourself. Then write the claim down as you'd sign it today, and next to it the examples that helped you choose it. They can't test it any more.
 
 Do you have some that you've never looked at? Then do what we did with the new bills: freeze the sentence, say what would sink it, and ask once. The [capstone](../../../chapter10_capstone_research_sprint/instructions/pages/01_[10.1]_Capstone_Research_Sprint.md) ends with a plan to fill in, and one line of it is for everything you've already looked at. If you have none left, say so, and name the ones that somebody else would need.
 
-And if your claim fell on the way, sign the sentence that brought it down.
+And if your claim fell on the way, sign the sentence that brought it down. That was week 60.
 
 ### Bonus · The same question in the toy model
 

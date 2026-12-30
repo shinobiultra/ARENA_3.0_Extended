@@ -2,10 +2,11 @@
 
 import json
 import re
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from research_track.course import ROOT, block_for
+from research_track.course import ROOT, WEEKS, block_for
 
 GUIDE = (ROOT / "guides" / "thesis.md").read_text(encoding="utf-8")
 # Week -> the words that its step can't do without. The times repeat the table in the guide.
@@ -18,8 +19,13 @@ STEPS = {
         "Would your own claim survive this block?",
         "Take half an hour for it. If time is short, skip the bonus",
     ),
-    "W60": ("You've been asking these questions of your own claim", "They can't test it any more"),
+    "W56": ("What else would give the same number?",),
+    "W57": ("What does a wrong case cost, and who pays for it?",),
+    "W58": ("If your tool broke tonight, which test would notice?",),
+    "W59": ("What would chance get on your examples?",),
+    "W60": ("Who'd love to see your claim fall?", "They can't test it any more"),
 }
+OWN = "**Your own claim, 20 minutes, in place of the bonus.**"
 TIMES = {
     "W05": "5 minutes",
     "W15": "30 minutes",
@@ -53,6 +59,96 @@ def test_the_step_is_in_the_week_and_in_both_notebooks(week):
         places.append("\n".join("".join(cell["source"]) for cell in cells))
     for text in places:
         assert all(words in text for words in STEPS[week])
+
+
+@pytest.fixture(scope="module")
+def page():
+    """What the study app shows at a bookmark: the open text, and all of it."""
+    testing = pytest.importorskip("streamlit.testing.v1")
+    pages = {}
+
+    def show(**query: str) -> tuple[str, str]:
+        key = tuple(sorted(query.items()))
+        if key not in pages:
+            app = testing.AppTest.from_file(
+                str(ROOT.parent / "mastery_hub" / "read.py"), default_timeout=60
+            )
+            app.query_params.update(query)
+            app.run()
+            assert not app.exception
+            folded = {id(text) for fold in app.expander for text in fold.markdown}
+            texts = [text.value for text in app.markdown]
+            shown = [text.value for text in app.markdown if id(text) not in folded]
+            anchors = [str(part.proto) for part in app.get("html")]
+            pages[key] = "\n".join(shown), "\n".join(texts + anchors)
+        return pages[key]
+
+    return show
+
+
+@pytest.mark.parametrize("week", ["W56", "W57", "W58", "W59", "W60"])
+def test_the_week_page_shows_its_question_before_the_bonus(page, week):
+    """The study app shows one week at a time, so each needs its own question."""
+    shown, _ = page(week=week, guide="block")
+    before, *bonus = shown.split("### Bonus")
+    assert bonus and before.count(OWN) == 1
+    question = before.split(OWN)[1]
+    assert STEPS[week][0] in question and "\n#" not in question
+    others = [words[0] for other, words in STEPS.items() if other > "W55" and other != week]
+    assert week == "W60" or not any(words in shown for words in others)
+
+
+def slug(heading: str) -> str:
+    heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+def test_no_link_goes_to_a_heading_that_its_page_hides(page):
+    pytest.importorskip("streamlit")
+    from mastery_hub import research
+
+    blocks = sorted(ROOT.glob("blocks/B*/README.md"))
+    links = {}
+    for doc in [ROOT / "README.md", *(ROOT / name for name in research.GUIDES.values()), *blocks]:
+        for part in re.split(r"(?m)^(?=## W\d\d\b)", doc.read_text(encoding="utf-8")):
+            own = re.match(r"## (W\d\d)", part) if doc in blocks else None
+            weeks = [own[1]] if own else WEEKS
+            if doc in blocks and not own:
+                weeks = [week for week in WEEKS if block_for(week) == doc.parent.name]
+            for found in research.MARKDOWN_REF.finditer(part):
+                if found["ticks"] or found["image"] or "#" not in found["url"]:
+                    continue
+                for week in weeks:
+                    target = research.resolve_link(found["url"], doc, week)
+                    if target and target.startswith("?") and "#" in target:
+                        links[target] = f"{doc.relative_to(ROOT)}: {found['url']}"
+    assert any("guide=block#w56" in target for target in links)
+    hidden = set()
+    for target, source in links.items():
+        parts = urlsplit(target)
+        query = dict(parse_qsl(parts.query))
+        if query["guide"] != "block":
+            query["week"] = "W01"  # the same page in every week
+        _, text = page(**query)
+        headings = {slug(heading) for heading in re.findall(r"(?m)^#+ (.*)$", text)}
+        if parts.fragment not in headings and f'<a id=\\"{parts.fragment}\\"' not in text:
+            hidden.add(source)
+    assert not hidden
+
+
+def test_w55_says_that_w26_gave_the_recipe():
+    """W26 already has the prompt, both places and the 79%, so nobody rebuilds it blind."""
+    known, week = section("W26"), section("W55")
+    prompt = re.search(r"The capital of France is Paris\..*?The capital of x is", week)[0]
+    assert all(
+        words in known
+        for words in (prompt, "after four blocks", "just before block 1", "79% of the capitals")
+    )
+    plan = json.loads((ROOT / "blocks" / "B11" / "weeks.json").read_text(encoding="utf-8"))
+    promise = plan["weeks"]["W55"]["investigation"]
+    assert "before you see anyone else's result" not in promise
+    asked = week.split("<details>")[0]
+    assert all("W26" in text and "had to guess" in text for text in (promise, asked))
 
 
 def test_the_table_gives_the_times_of_the_weeks():
@@ -150,18 +246,25 @@ def test_the_guide_quotes_the_weeks():
     more = typed["other countries"]
     assert round(typed["name in the prompt"] * total) == copied
     new = [round(more[key] * more["count"]) for key in ("put in", "name in the prompt")]
-    assert f"On {more['count']} others it's {new[0]} against {new[1]}" in text
+    assert f"There it's {new[0]} against {new[1]}" in text
     assert (
-        f"{copied} and {copied} times in {total}, {new[0]} and {new[1]} times in {more['count']}"
-        in text
+        f"led to its capital {copied} times in {total} and {new[0]} times in {more['count']}. "
+        f"The typed name got {copied} and {new[1]}." in text
     )
+    assert f"the capital of {copied} countries in {total}" in text
+    # Nobody said beforehand which gap still counts as equal, so no claim may say it.
+    claims = re.findall(r"(?<!\*)\*([^*]+)\*(?!\*)", GUIDE.split("## Three projects")[0])
+    assert any("The typed name got" in claim for claim in claims)
+    assert not any("as often as" in claim for claim in claims)
+    assert "we never said how close counts as equal" in text
     assert f"None of these {total + more['count']} names" in text
 
 
-def test_the_gap_between_the_copied_state_and_the_typed_name():
+def test_the_copied_state_against_the_typed_name():
     torch = pytest.importorskip("torch")
     pytest.importorskip("transformers")
     pytest.importorskip("matplotlib")
+    from research_track.blocks.B06 import w26
     from research_track.blocks.B11 import common as core
     from research_track.blocks.B11 import w55
 
@@ -169,17 +272,30 @@ def test_the_gap_between_the_copied_state_and_the_typed_name():
         _, model = core.load()
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
-    names, right = list(w55.OTHERS), w55.first_tokens(w55.OTHERS.values())
-    ask = w55.PROMPTS["capital"]
-    with torch.no_grad():
+    ask, text = w55.PROMPTS["capital"], flat(GUIDE)
+
+    @torch.no_grad()
+    def both(answers):
+        names, right = list(answers), w55.first_tokens(answers.values())
         states = w55.name_states(names, space=True, start=True)[4]
         copied = w55.Prompt(ask, start=True).complete(states, 1)[:, 0]
         texts = [core.tokens(ask.replace(" x ", f" {name} ")) for name in names]
         typed = [model(torch.tensor([ids])).logits[0, -1].argmax() for ids in texts]
-    gap = (copied == right).double() - (torch.stack(typed) == right).double()
+        return names, copied == right, torch.stack(typed) == right
+
+    names, copied, typed = both(w55.ANSWERS["capital"])
+    assert int(copied.sum()) == int(typed.sum()) == 33
+    assert [names[row] for row in torch.where(copied & ~typed)[0]] == ["Jamaica"]
+    assert [names[row] for row in torch.where(typed & ~copied)[0]] == ["Netherlands"]
+    assert "*Jamaica* only works as a copy, and the *Netherlands* only when typed" in text
+
+    known = len(w55.OTHERS.keys() & w26.LONG_CAPITALS.keys())
+    assert f"{len(w55.OTHERS)} others, though {known} of them were already on W26's longer" in text
+    names, copied, typed = both(w55.OTHERS)
+    gap = copied.double() - typed.double()
     draws = torch.randint(len(gap), (10_000, len(gap)), generator=torch.manual_seed(0))
     low, high = torch.quantile(gap[draws].mean(1), torch.tensor([0.025, 0.975]).double())
     mean, low, high = (100 * value.item() for value in (gap.mean(), low, high))
     quoted = f"a gap of {mean:.0f} points [{low:.1f}, +{high:.1f}] over countries"
-    assert quoted.replace("-", "−") in flat(GUIDE)
-    assert low < -10 and "could be more than ten points ahead" in flat(GUIDE)
+    assert quoted.replace("-", "−") in text
+    assert low < -10 and "could still be more than ten points ahead" in text

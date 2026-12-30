@@ -743,7 +743,7 @@ They got 79% for 42 countries. You're the second lab. What do you get?
 - `model.transformer.h` holds the twelve blocks. Each has `register_forward_pre_hook(function)`.
 - GPT-2 reads the name alone, without a sentence around it. If the name becomes several tokens, keep the last one's state. The paragraph should have said both, so we make these two decisions for you.
 
-Work from the paragraph alone. Every time it leaves a decision to you, write the decision down. And don't tune: if you don't get 79%, that's a result too. Fixing code that doesn't do what you decided is a repair. Changing a decision because the number looks low is tuning.
+You've met this experiment in W26, with its 79%, so you can't rebuild it blind. But don't look back. Every time the paragraph leaves a decision to you, write the decision down, and whether you remembered it from W26 or had to guess. And don't tune: if you don't get 79%, that's a result too. Fixing code that doesn't do what you decided is a repair. Changing a decision because the number looks low is tuning.
 
 <details><summary>Hint</summary>
 
@@ -934,4 +934,4 @@ W26 and W55 still taught you something, because they asked other questions: who 
 
 </details>
 
-Now sort your own examples. Which ones helped you choose your claim, and which could still test it? Take what's left of the claim along to W56. At the end of each of the next five weeks, ask that week's [question](../B12/README.md#five-questions-to-take-along) of your claim, in place of the bonus.
+Now sort your own examples. Which ones helped you choose your claim, and which could still test it? Take what's left of the claim along to [W56](../B12/README.md#w56--does-qwen-know-when-its-total-is-wrong). Each of the next five weeks has a question for it, in place of the bonus.
