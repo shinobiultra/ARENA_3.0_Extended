@@ -210,7 +210,7 @@ def other_truncation_curves(score_weights, w0, change, ks, seed=0):
     """Loops over the curves on the outside, and builds each matrix from scratch."""
     g = t.Generator().manual_seed(seed)
     full = lambda p: other_add_pieces(p, slice(None))
-    orth = lambda like: t.linalg.svd(t.randn(like.shape, generator=g), full_matrices=False)
+    orth = lambda like: t.linalg.svd(t.randn(like.shape, generator=g).to(like.device), full_matrices=False)
     random_write = {n: orth(p.write)[0] for n, p in change.items()}
     random_read = {n: orth(p.read)[2] for n, p in change.items()}
     order = {n: t.randperm(len(p.size), generator=g).tolist() for n, p in change.items()}
