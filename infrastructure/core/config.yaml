@@ -974,8 +974,8 @@ chapters:
       exercise_dir: part6_linear_attention_retnet_rwkv
       page_file: 06_[5.6]_Linear_Attention_RetNet_and_RWKV.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out.
-      streamlit_description_short: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out
+      streamlit_description: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, train softmax, linear and retention models to find where a fixed-size memory runs out, and find out how a trained network replaces one fact without losing the rest.
+      streamlit_description_short: Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, train softmax, linear and retention models to find where a fixed-size memory runs out, and find out how a trained network replaces one fact without losing the rest
     - id: 7_griffin_xlstm_hyena
       number: '5.7'
       title: Griffin, xLSTM, Hyena and Hybrid Models
