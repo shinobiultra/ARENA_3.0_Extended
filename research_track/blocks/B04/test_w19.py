@@ -284,9 +284,14 @@ def test_best_columns_puts_perfect_ones_first_and_drops_silent_ones():
 @pytest.fixture(scope="module")
 def plural(model):
     """GPT-2 on the 360 sentences about the plural, which is enough to test the machinery."""
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
     with torch.no_grad():
         tokens = w19.read([row.text for row in topics.sentences() if row.property == "plural"])
-        codes = w19.average_codes(tokens, 24576)
+        try:
+            codes = w19.average_codes(tokens, 24576)
+        except LocalEntryNotFoundError:
+            pytest.skip("The 24,576-feature GPT-2 dictionary is not in the local cache")
         return codes, w19.other_inputs(tokens)
 
 
