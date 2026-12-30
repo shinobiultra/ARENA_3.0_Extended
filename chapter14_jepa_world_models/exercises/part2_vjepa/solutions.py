@@ -8,6 +8,7 @@ MAIN = __name__ == "__main__"
 import copy
 import itertools
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -302,12 +303,16 @@ if MAIN:
 
 # %%
 
+LAST_PLACE = utils.WIDE_BAR[0] + utils.RADIUS - SLOW  # where both of your balls are in frame 7
+
+
+def rolling(speed: float, last_frame: int = LAST_FRAME) -> Tensor:
+    """The path of a ball that rolls at `speed` and slips behind the bar after `last_frame`, at the same place as our two balls."""
+    return LAST_PLACE + speed * (t.arange(16) - last_frame)
+
+# %%
+
 if MAIN:
-    def rolling(speed: float, last_frame: int = LAST_FRAME) -> Tensor:
-        """The path of a ball that rolls at `speed` and slips behind the bar after `last_frame`, at the same place as our two balls."""
-        return slow_path[LAST_FRAME] + speed * (t.arange(16) - last_frame)
-    
-    
     same_speed = {}
     late_and_early = [rolling(0.0375, last_frame) for last_frame in [7, 3]]
     visible_detector = fit_ball_detector(front["slow"][fit][:, 4:], front["fast"][fit][:, 4:], slow_col[4:], fast_col[4:])
@@ -326,26 +331,6 @@ if MAIN:
     says_fast = {speed: (pooled[speed][held_out] - middle) @ signature > 0 for speed in ["slow", "fast"]}
     correct = (~says_fast["slow"]).sum().item() + says_fast["fast"].sum().item()
     print(f"slow or fast, from the empty-looking slices: {correct} of {len(scenes)} held-out clips right")
-
-# %%
-
-if MAIN:
-    videomae = utils.load_videomae(device).to(DTYPE)
-    
-    
-    def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
-        clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
-        tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
-        return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
-    
-    
-    mae_cols = [utils.token_columns(path, 14) for path in [slow_path, fast_path]]
-    mae_front, mae_behind = ([videomae_tokens(path, show_through) for path in [slow_path, fast_path]] for show_through in [1.0, 0.0])
-    mae_detector = fit_ball_detector(*(tokens[fit] for tokens in mae_front), *mae_cols)
-    mae_results = {}
-    for name, pair in [("visible ball", mae_front), ("hidden ball", mae_behind)]:
-        mae_results[name] = tracking(f"VideoMAE, {name}", *(ball_map(tokens[held_out], mae_detector) for tokens in pair), *mae_cols)
-    del videomae
 
 # %%
 
@@ -425,15 +410,11 @@ if MAIN:
 def scan_speeds(maps: Tensor, start_col: float, speeds: Tensor, steps: Tensor) -> Tensor:
     """Average score of each map [scenes, time, columns] along the line of every candidate speed: [scenes, speeds]."""
     last = maps.shape[-1] - 1
-    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]
+    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]; a line that leaves the picture stays at its edge
     low = cols.floor().long().clamp(max=last - 1)
     share = cols - low
     time = t.arange(maps.shape[1])
     return ((1 - share) * maps[:, time, low] + share * maps[:, time, low + 1]).mean(-1)
-
-
-if MAIN:
-    tests.test_scan_speeds(scan_speeds)
 
 # %%
 
@@ -457,12 +438,16 @@ if MAIN:
     speed_maps = {speed: ball_map(predicted_tokens(rolling(speed), scenes[held_out]), detector) for speed in true_speeds}
     speeds_found = {speed: implied_speeds(maps) for speed, maps in speed_maps.items()}
     speed_results = {speed: mean_and_interval(found) for speed, found in speeds_found.items()}
+    drawn = {speed: t.exp(-((t.arange(16) - utils.token_columns(rolling(speed))[4:, None]) ** 2) / 2)[None] for speed in true_speeds}
+    watched = {speed: ball_map(ball_tokens(rolling(speed), scenes[held_out], bar=None), detector)[:, 4:] for speed in true_speeds}
+    watched_speeds = {speed: implied_speeds(maps).nanmean().item() for speed, maps in watched.items()}
     for speed, (mean, low, high) in speed_results.items():
         miss = (speeds_found[speed] - speed).abs().nanmean().item()
         print(f"true speed {speed:+.3f}: predicted ball moves at {mean:+.3f}, 95% interval ({low:+.3f}, {high:+.3f}); a single scene is off by {miss:.3f} on average")
+        print(f"{'':20s} the same search on an exact trace: {implied_speeds(drawn[speed]).item():+.3f}, on the encoder's map of the whole film: {watched_speeds[speed]:+.3f}")
     still_speeds = t.stack([CANDIDATES[line_scores(maps.mean(1, keepdim=True).expand(-1, 4, -1)).argmax(1)] for maps in speed_maps.values()])
     print(f"the same maps without their order in time: speeds from {still_speeds.min().item():.3f} to {still_speeds.max().item():.3f}")
-    utils.plot_speed_scan({speed: line_scores(maps).mean(0) for speed, maps in speed_maps.items()}, CANDIDATES, speed_results)
+    utils.plot_speed_scan({speed: line_scores(maps).mean(0) for speed, maps in speed_maps.items()}, CANDIDATES, speed_results, watched_speeds)
     plt.show()
 
 # %%
@@ -477,6 +462,112 @@ if MAIN:
                 f"true speed {speed:+.3f}, the model sees {label:13s}: speed {found.nanmean().item():+.3f}, from {(~found.isnan()).sum().item():2d} of 16 maps with a trace; "
                 f"brightest score in slice 4 {maps[:, 0].amax(1).mean().item():.2f}"
             )
+
+# %%
+
+def two_speed_path(between: float, inside: float) -> Tensor:
+    """The path of a ball that moves at speed `between` from time slice to time slice, and at speed `inside` within each of them: [16]."""
+    middles = rolling(between).reshape(8, 2).mean(1, keepdim=True)
+    return (middles + inside * t.tensor([-0.5, 0.5])).flatten()
+
+
+if MAIN:
+    tests.test_two_speed_path(two_speed_path, rolling)
+
+# %%
+
+if MAIN:
+    motion_maps, motion_speeds = {}, {}
+    for between in [-0.045, 0.0, 0.045]:
+        for inside in [-0.045, 0.0, 0.045]:
+            path = two_speed_path(between, inside)
+            seen = ball_map(ball_tokens(path, scenes[held_out], bar=None), detector)[:, :4]
+            predicted = ball_map(predicted_tokens(path, scenes[held_out]), detector)
+            motion_maps[between, inside] = t.cat([seen, predicted], dim=1).mean(0)
+            speed, low, high = motion_speeds[between, inside] = mean_and_interval(implied_speeds(predicted))
+            print(f"from slice to slice {between:+.3f}, inside every slice {inside:+.3f}: predicted ball moves at {speed:+.3f} ({low:+.3f}, {high:+.3f})")
+    utils.plot_motion_grid(motion_maps, motion_speeds)
+    plt.show()
+
+# %%
+
+def stumbling_path(speed: float, pauses: tuple[int, ...]) -> Tensor:
+    """The path of a ball that rolls at `speed`, but stays where it is from frame f to frame f + 1 for every f in `pauses`: [16]."""
+    steps = t.tensor([0.0 if f in pauses else speed for f in range(15)])
+    x = F.pad(steps.cumsum(0), (1, 0))
+    return x - x[LAST_FRAME] + rolling(speed)[LAST_FRAME]
+
+
+if MAIN:
+    tests.test_stumbling_path(stumbling_path, rolling)
+
+# %%
+
+if MAIN:
+    inside_pairs = [(2, 4)]
+    between_pairs = [(1, 3), (3, 5)]
+    
+    
+    tests.test_pause_films(inside_pairs, between_pairs)
+
+# %%
+
+if MAIN:
+    def speed_kept(film: Callable[[float], Tensor], speed: float, draw: Callable = utils.draw_clip) -> Tensor:
+        """The predicted ball's speed in percent of the true one. `film(speed)` is the ball's path. Averaged over a ball to the left and one to the right: [scenes]."""
+        maps = {v: ball_map(predicted_tokens(film(v), scenes[held_out], draw=draw), detector) for v in (-speed, speed)}
+        return 100 * t.stack([implied_speeds(m) / v for v, m in maps.items()]).nanmean(0)
+    
+    
+    def print_speeds_kept(films: dict[str, tuple[Callable, Callable]]) -> None:
+        """One line per film: the mean over the scenes and its 95% interval, for balls at 0.03 and at 0.045."""
+        print(f"{'speed the predicted ball keeps':36s}{'at 0.030':>14s}{'at 0.045':>22s}")
+        for name, (film, draw) in films.items():
+            print(f"  {name:34s}" + "   ".join("{:4.0f}% ({:3.0f}% to {:3.0f}%)".format(*mean_and_interval(speed_kept(film, speed, draw))) for speed in [0.03, 0.045]))
+    
+    
+    print_speeds_kept({
+        "even ball": (rolling, utils.draw_clip),
+        **{f"pauses {a} and {b}, inside the pairs": (partial(stumbling_path, pauses=(a, b)), utils.draw_clip) for a, b in inside_pairs},
+        **{f"pauses {a} and {b}, between the pairs": (partial(stumbling_path, pauses=(a, b)), utils.draw_clip) for a, b in between_pairs},
+        "even ball, a neighbour hops": (rolling, utils.draw_hopping_neighbour),
+        "even ball that blinks": (rolling, utils.draw_blinking_ball),
+    })
+
+# %%
+
+if MAIN:
+    four_films = {
+        "rolls evenly": rolling,
+        "every picture twice": partial(two_speed_path, inside=0.0),
+        "one pause, in the middle": partial(stumbling_path, pauses=(3,)),
+        "one pause, in the last step": partial(stumbling_path, pauses=(6,)),
+    }
+    four_maps = {name: ball_map(predicted_tokens(film(0.045), scenes[held_out]), detector) for name, film in four_films.items()}
+    four_kept = {name: speed_kept(film, 0.045).mean().item() for name, film in four_films.items()}
+    for name, maps in four_maps.items():
+        print(f"{name:28s} keeps {four_kept[name]:3.0f}% of its speed; brightest score in the last slice {maps[:, 3].amax(1).mean().item():.2f}")
+    utils.plot_last_step({name: film(0.045) for name, film in four_films.items()}, {name: maps.mean(0) for name, maps in four_maps.items()}, four_kept)
+    plt.show()
+
+# %%
+
+if MAIN:
+    print_speeds_kept({
+        "pause in the last step": (partial(stumbling_path, pauses=(6,)), utils.draw_clip),
+        "the same, a neighbour hops": (partial(stumbling_path, pauses=(6,)), utils.draw_hopping_neighbour),
+    })
+
+# %%
+
+if MAIN:
+    pause_speeds = {"no pause": mean_and_interval(speed_kept(rolling, 0.045))}
+    for f in range(7):
+        pause_speeds[f"{f} to {f + 1}"] = mean_and_interval(speed_kept(partial(stumbling_path, pauses=(f,)), 0.045))
+    for name, (mean, low, high) in pause_speeds.items():
+        print(f"{name:9s} the predicted ball keeps {mean:3.0f}% of its speed ({low:.0f}% to {high:.0f}%)")
+    utils.plot_pauses(pause_speeds)
+    plt.show()
 
 # %%
 
@@ -967,7 +1058,7 @@ if MAIN:
     
     quiz = Quiz({
         "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
-        "Q2": Interval("d", points=2),
+        "Q2": Interval("c", points=3),
         "Q3": Interval("a", points=3),
         "Q4": Interval("b", points=2),
         "Q5": Interval("e", points=3),
@@ -990,16 +1081,24 @@ if MAIN:
     quiz_maps = {
         "the lesson's ball": ball_map(predicted_tokens(rolling(0.045), new_scenes), detector),
         "a digit": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=utils.draw_digits(digits)), detector),
-        "two slices": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=(time_slice != 2) & (time_slice != 3)), detector),
-        "one slice": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=time_slice != 3), detector),
     }
     speed_per_set = {name: implied_speeds(maps).reshape(5, 16).nanmean(1).tolist() for name, maps in quiz_maps.items()}
     peak_score = {name: maps.mean(0)[1:].amax(1).mean().item() for name, maps in quiz_maps.items()}
     print("speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7")
     for name, speeds in speed_per_set.items():
         print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak_score[name]:.2f}")
-    percent = {name: [100 * x / y for x, y in zip(speed_per_set[name], speed_per_set["the lesson's ball"])] for name in ["two slices", "one slice"]}
-    print(f"speed from two slices, in percent of the speed from four: {np.mean(percent['two slices']):.0f}%   ({', '.join(f'{x:.0f}%' for x in percent['two slices'])})")
+    
+    last_steps = {}
+    print("the last step is 0, 0.5, 1 or 2 times as long as the others (0.03): speed of the predicted ball in multiples of 0.03")
+    for length in [0, 0.5, 1, 2]:
+        both_ways = []
+        for speed in (0.03, -0.03):
+            path = rolling(speed)
+            path[:7] -= (length - 1) * speed
+            both_ways.append(implied_speeds(ball_map(predicted_tokens(path, new_scenes), detector)) / speed)
+        last_steps[length] = t.stack(both_ways).nanmean(0).reshape(5, 16).nanmean(1).tolist()
+        right, left = (found.nanmean().item() for found in both_ways)
+        print(f"  {length:<3} times  {np.mean(last_steps[length]):+.2f}   for each set of 16 scenes: {', '.join(f'{x:+.2f}' for x in last_steps[length])}   to the right {right:+.2f}, to the left {left:+.2f}")
     
     in_front = [film([path] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8, on_top_from=0) for path in [slow_path, fast_path]]
     front_contrast, front_peak = {}, {}
@@ -1036,22 +1135,22 @@ if MAIN:
     # The written key must match what these runs produced.
     EDGES = {
         "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
-        "Q2": [20, 45, 70, 90],
+        "Q2": [-0.6, -0.2, 0.2, 0.7],
         "Q3": [0.1, 0.3, 0.5, 0.8],
         "Q4": [0.3, 0.6, 1.2, 2.5],
         "Q5": [0.3, 0.6, 0.9, 1.1],
     }
-    quiz_values = {"Q2": percent["two slices"], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
+    quiz_values = {"Q2": last_steps[0.5], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
     utils.plot_quiz_runs(
         {
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
-            "Q2: half the past": {"4 slices": [100.0], "*2 slices": percent["two slices"], "1 slice": percent["one slice"]},
+            "Q2: a short last step": {"pause": last_steps[0], "*half": last_steps[0.5], "even": last_steps[1], "twice as\nlong": last_steps[2]},
             "Q3: in front of the bar": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
             "Q4: lost early": {"lost in 7": columns_off["last seen in frame 7"], "lost in 3": columns_off["last seen in frame 3"], "*both": both_balls},
             "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
         },
         EDGES,
-        ylabels=["predicted speed", "speed, % of four slices", "path contrast", "columns off", "loss / lazy loss"],
+        ylabels=["predicted speed", "speed / 0.03", "path contrast", "columns off", "loss / lazy loss"],
     )
     plt.show()
     for name, values in quiz_values.items():
@@ -1060,5 +1159,25 @@ if MAIN:
     word = "vanishes" if peak_score["a digit"] < 0.15 else "moves" if np.mean(speed_per_set["a digit"]) >= 0.01 else "stays"
     assert quiz.questions["Q1"].key == word, f"Q1: the key says {quiz.questions['Q1'].key}, the runs say {word}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# %%
+
+if MAIN:
+    videomae = utils.load_videomae(device).to(DTYPE)
+    
+    
+    def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
+        tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
+        return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
+    
+    
+    mae_cols = [utils.token_columns(path, 14) for path in [slow_path, fast_path]]
+    mae_front, mae_behind = ([videomae_tokens(path, show_through) for path in [slow_path, fast_path]] for show_through in [1.0, 0.0])
+    mae_detector = fit_ball_detector(*(tokens[fit] for tokens in mae_front), *mae_cols)
+    mae_results = {}
+    for name, pair in [("visible ball", mae_front), ("hidden ball", mae_behind)]:
+        mae_results[name] = tracking(f"VideoMAE, {name}", *(ball_map(tokens[held_out], mae_detector) for tokens in pair), *mae_cols)
+    del videomae
 
 # %%

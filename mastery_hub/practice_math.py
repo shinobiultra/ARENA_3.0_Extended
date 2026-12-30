@@ -170,14 +170,20 @@ def _pca() -> None:
     tilt = tilts[choice]
     y, z, kept = projection(angle, tilt)
     st.caption(f"Axis variances · x = 6, y = {3 + tilt:.1f}, z = {3 - tilt:.1f}")
-    st.progress(round(y, 10), text=f"y signal · {y:.1%} retained")
-    st.progress(round(z, 10), text=f"z signal · {z:.1%} retained")
+
+    # A 1° turn from an axis saves 0.03% of the weaker signal and shifts tilted variance by 0.00012.
+    def percent(score: float) -> str:
+        return f"{round(100 * score, 2):g}%"
+
+    st.progress(round(y, 10), text=f"y signal · {percent(y)} retained")
+    st.progress(round(z, 10), text=f"z signal · {percent(z)} retained")
     lower, total = st.columns(2)
-    lower.metric("Weaker signal", f"{min(y, z):.0%}")
+    lower.metric("Weaker signal", percent(min(y, z)))
+    digits = 4 if tilt and 0 < angle < 90 else 2
     total.metric(
         "Variance kept",
-        f"{kept:.2f} / 12",
-        help=f"Before rounding to two decimals, {kept:.5f} of 12.",
+        f"{kept:.{digits}f} / 12",
+        help=f"To five decimal places, {kept:.5f} of 12.",
     )
     if tilt:
         best = "0°" if tilt > 0 else "90°"
