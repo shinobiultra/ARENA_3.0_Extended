@@ -464,7 +464,7 @@ quiz = Quiz({
     "Q2": Interval("c", points=3),
     "Q3": Ranking("C < B < A"),
     "Q4": Interval("b", points=4),
-    "Q5": Interval("b", points=4),
+    "Q5": Interval("d", points=4),
 })
 quiz.score(my_answers)
 
@@ -529,7 +529,7 @@ if MAIN:
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     utils.plot_quiz_runs({f'{n} examples': float(np.median(c)) for n, c in q1_by_size.items()}, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.1, 0.3, 0.5, 0.7]}
+    EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.5 / 30, 1.5 / 30, 3.5 / 30, 7.5 / 30]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

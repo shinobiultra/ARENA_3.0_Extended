@@ -3698,7 +3698,7 @@ We noise each head with the placebo's activations and normalise by the clean-to-
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.006 | 0.006 to 0.025 | 0.025 to 0.06 | 0.06 to 0.12 | above 0.12 |
+| below 0.006 | 0.006 to 0.025 | 0.025 to 0.06 | 0.06 to 0.12 | 0.12 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3721,7 +3721,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below -1.0 | -1.0 to -0.3 | -0.3 to 0.2 | 0.2 to 0.9 | above 0.9 |
+| below -1.0 | -1.0 to -0.3 | -0.3 to 0.2 | 0.2 to 0.9 | 0.9 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3744,7 +3744,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below -1.5 | -1.5 to -0.6 | -0.6 to 0.0 | 0.0 to 0.6 | above 0.6 |
+| below -1.5 | -1.5 to -0.6 | -0.6 to 0.0 | 0.0 to 0.6 | 0.6 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3791,7 +3791,7 @@ change the first-name prior that the circuit works with or against.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 2.6 | 2.6 to 3.8 | 3.8 to 4.4 | 4.4 to 5.6 | above 5.6 |
+| below 1.3 | 1.3 to 2.6 | 2.6 to 3.8 | 3.8 to 4.4 | 4.4 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3846,7 +3846,7 @@ quiz = Quiz({
     "Q2": Interval("d", points=4),
     "Q3": Interval("c", points=4),
     "Q4": Word("yes", points=4, choices=("yes", "no")),
-    "Q5": Interval("d", points=5),
+    "Q5": Interval("e", points=5),
 })
 quiz.score(my_answers)
 
@@ -3918,12 +3918,12 @@ If you chose no, you carried IOI's mean-ablation failure over to a task whose ke
 
 Name movers' total effect minus direct effect on BABA-order prompts: **+4.94, +4.97 and +4.88** (mean +4.93), against **+3.51, +3.56 and +3.26** on the main ABBA templates with the same seeds (mean +3.44).
 
-**Answer: d.**
+**Answer: e.**
 
 **The mental model.** In part 5️⃣ BABA order flipped the first-name prior: the `ABC` logit difference was -0.73 instead of +0.92, and the clean logit difference was higher (3.53). The circuit has more to do on these prompts and
 the model's repair after a knockout is correspondingly larger, about 1.5 logits more. The other ABBA templates agreed with the main one (r = 0.96-0.98 in part 5️⃣), but BABA is the family where results transferred least. We didn't decompose this repair.
 
-If you chose b or c, you expected the repair to stay near the ABBA value. If you chose e, you expected an even bigger change.
+If you chose c, you expected the repair to stay near the ABBA value. If you chose d, you expected it to grow by less than one logit.
 </details>
 '''
 
@@ -4026,7 +4026,7 @@ utils.plot_quiz_runs(
 )
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.006, 0.025, 0.06, 0.12], "Q2": [-1.0, -0.3, 0.2, 0.9], "Q3": [-1.5, -0.6, 0.0, 0.6], "Q5": [2.6, 3.8, 4.4, 5.6]}
+EDGES = {"Q1": [0.006, 0.025, 0.06, 0.12], "Q2": [-1.0, -0.3, 0.2, 0.9], "Q3": [-1.5, -0.6, 0.0, 0.6], "Q5": [1.3, 2.6, 3.8, 4.4]}
 measured = {"Q1": max(q1_floor), "Q2": q2_total, "Q3": q3_total, "Q5": q5_gap}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
