@@ -319,6 +319,65 @@ def test_head_text_score(head_text_score: Callable, mean_ablate_heads: Callable)
     print("All tests in `test_head_text_score` passed!")
 
 
+def test_swap_drop(swap_drop: Callable):
+    t.manual_seed(0)
+    resid, heads, ref = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 3, 2)
+    # A small nonlinear "rest of the layer" that mixes the heads: swapping row by row differs from swapping in an average,
+    # and swapping a head out differs from swapping it in
+    mix = t.randn(6, 6)
+    finish = lambda r, z: t.tanh(r + z.flatten(-2) @ mix) + 0.3 * (r + z.flatten(-2) @ mix) ** 2
+    weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
+    lead = lambda emb: F.normalize(emb, dim=-1) @ weights  # like CLIP's logits, not linear in the embedding
+    full = lead(finish(resid, heads))
+    before = heads.clone(), ref.clone(), resid.clone()
+    for which in ([1], [0, 2], [0, 1, 2]):
+        by_hand = []
+        for i in range(5):  # one image and one head at a time
+            z = t.stack([ref[i, h] if h in which else heads[i, h] for h in range(3)])
+            by_hand.append(full[i] - lead(finish(resid[i : i + 1], z[None]))[0])
+        want = t.stack(by_hand).mean().item()
+        out = swap_drop(finish, lead, resid, heads, ref, which)
+        assert np.ndim(out) == 0, "Return a single number: the drop averaged over the images"
+        assert all(t.equal(a, b) for a, b in zip(before, (heads, ref, resid))), "Don't modify `heads` in place: work on a copy"
+        assert abs(float(out) + want) > 1e-4, "The sign is flipped: return the original lead minus the lead after the swap"
+        assert abs(float(out) - want) < 1e-4, f"Swapping heads {which}: expected a mean drop of {want:.4f}, got {float(out):.4f}"
+    out = swap_drop(finish, lead, resid, heads, heads.clone(), [0, 1])
+    assert abs(float(out)) < 1e-6, "Swapping in identical head outputs should change nothing"
+    print("All tests in `test_swap_drop` passed!")
+
+
+def test_head_profile(head_profile: Callable):
+    t.manual_seed(3)
+    resid, heads, ref_resid, ref_heads = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 6), t.randn(5, 3, 2)
+    # A small "rest of the layer" that mixes the heads, so that swapping them together isn't the sum of the single swaps
+    mix = t.randn(6, 6)
+    finish = lambda r, z: t.tanh(r + z.flatten(-2) @ mix) + 0.3 * (r + z.flatten(-2) @ mix) ** 2
+    weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
+    lead = lambda emb: F.normalize(emb, dim=-1) @ weights  # like CLIP's logits, not linear in the embedding
+    before = [x.clone() for x in (resid, heads, ref_resid, ref_heads)]
+    out = head_profile(finish, lead, (resid, heads), (ref_resid, ref_heads))
+    assert len(out) == 2, "Return two things: the rise and the shares"
+    rise, shares = out
+    full = lead(finish(resid, heads)).mean().item()
+    want_rise = full - lead(finish(ref_resid, ref_heads)).mean().item()
+    assert np.ndim(rise) == 0, "The rise is a single number, averaged over the images"
+    assert abs(float(rise) - (full - lead(finish(resid, ref_heads)).mean().item())) > 1e-4, "The rise compares two whole images: use the reference's own `resid` as well"
+    assert abs(float(rise) - want_rise) < 1e-4, f"Expected a rise of {want_rise:.4f}, got {float(rise):.4f}"
+    shares = np.asarray(shares, dtype=float)
+    assert shares.shape == (4,), f"With 3 heads, expected 4 shares (each head, then all together), got shape {shares.shape}"
+    want = []
+    for which in ([0], [1], [2], [0, 1, 2]):
+        z = heads.clone()
+        z[:, which] = ref_heads[:, which]
+        want.append(full - lead(finish(resid, z)).mean().item())
+    assert not np.allclose(shares, want, atol=1e-4), "Divide the drops by the rise, so that they become shares"
+    want = np.array(want) / want_rise
+    assert not np.isclose(shares[3], want[:3].sum(), atol=1e-4), "The last share swaps all heads at once. It isn't the sum of the others"
+    assert np.allclose(shares, want, atol=1e-4), f"Expected shares {want.round(3)}, got {shares.round(3)}"
+    assert all(t.equal(a, b) for a, b in zip(before, (resid, heads, ref_resid, ref_heads))), "Don't modify the inputs in place"
+    print("All tests in `test_head_profile` passed!")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Part 4: the price of removing text
 # ---------------------------------------------------------------------------------------------------------------------

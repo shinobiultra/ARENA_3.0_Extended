@@ -7,6 +7,7 @@ interventions all live in the notebook.
 
 import collections
 import hashlib
+import http.client
 import json
 import random
 import time
@@ -14,7 +15,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Iterable, Callable
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -47,6 +48,11 @@ COCO_ANNOTATIONS = {
     "revision": "0d2b1478a7c692d6227612841b28512da3def874",
 }
 COCO_IMAGE_URL = "http://images.cocodataset.org/val2017/{}"
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
+
+
+# COCO's licence ids that allow edited versions to be shared: CC BY, CC BY-SA, no known restrictions, US government work
+EDITABLE_LICENCES = (4, 5, 7, 8)
 
 
 @dataclass
@@ -58,7 +64,7 @@ class CocoSubset:
     away), `labels[i]` indexes `class_names` (all 80 COCO categories), and `boxes[i]` is the dominant object's box in
     the original photo. `splits` divides the images into three fixed, disjoint groups:
 
-    - "eval" (200): every number we report about the attack, the clean accuracy and the interventions;
+    - "eval" (200): the numbers we report about the attack, the clean accuracy and the interventions;
     - "search" (200): where we look for text features and text heads;
     - "pool" (600): the SAE's training images.
 
@@ -72,6 +78,16 @@ class CocoSubset:
     boxes: list[list[float]]
     splits: dict[str, np.ndarray] = field(default_factory=dict)
     wrong_label: np.ndarray | None = None
+    licences: np.ndarray | None = None  # COCO's licence id of each photo
+
+    def editable(self, split: str) -> list[int]:
+        """Positions within a split of the photos that we may show with something drawn on them."""
+        return np.flatnonzero(np.isin(self.licences[self.splits[split]], EDITABLE_LICENCES)).tolist()
+
+    def credit(self, indices: Iterable[int]) -> str:
+        """The line under a figure that says which COCO photos it shows."""
+        ids = dict.fromkeys(self.image_ids[int(i)] for i in indices)
+        return f"Photos: COCO {', '.join(map(str, ids))} (credits at the end of the lesson)"
 
     def take(self, split: str) -> tuple[list[Image.Image], np.ndarray, np.ndarray]:
         """(images, true labels, wrong labels) for one split."""
@@ -100,7 +116,7 @@ def _coco_rows(n: int, min_frac: float, max_other: float, cap: int) -> tuple[lis
         name = categories[biggest["category_id"]]
         if biggest["area"] / area >= min_frac and other < max_other and per_class[name] < cap:
             per_class[name] += 1
-            rows.append({"image_id": image_id, "file_name": info["file_name"], "label": name, "box": biggest["bbox"]})
+            rows.append({"image_id": image_id, "file_name": info["file_name"], "label": name, "box": biggest["bbox"], "licence": info["license"]})
     return rows[:n], [categories[k] for k in sorted(categories)]
 
 
@@ -113,9 +129,9 @@ def _download(rows: list[dict], folder: Path) -> list[Path]:
                 return path
             try:
                 partial = path.with_suffix(".part")
-                urllib.request.urlretrieve(COCO_IMAGE_URL.format(row["file_name"]), partial)
+                partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(row["file_name"]), timeout=DOWNLOAD_TIMEOUT).read())
                 partial.rename(path)
-            except OSError:
+            except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
                 time.sleep(2**attempt)
         if not path.exists():
             raise RuntimeError(f"Could not download {row['file_name']}")
@@ -148,7 +164,8 @@ def load_coco_subset(n: int = 1000, seed: int = 0) -> CocoSubset:
     order = rng.permutation(len(rows))
     splits = {"eval": order[:200], "search": order[200:400], "pool": order[400:]}
     wrong = np.array([rng.choice([c for c in range(len(class_names)) if c != y]) for y in labels])
-    return CocoSubset(images, labels, class_names, [r["image_id"] for r in rows], [r["box"] for r in rows], splits, wrong)
+    return CocoSubset(images, labels, class_names, [r["image_id"] for r in rows], [r["box"] for r in rows], splits, wrong,
+                      np.array([r["licence"] for r in rows]))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -334,6 +351,48 @@ class VisionTower:
                 handle.remove()
         return {layer: s / count for layer, s in sums.items()}
 
+    @t.no_grad()
+    def last_layer(self, images: list[Image.Image], batch_size: int = 100) -> tuple[t.Tensor, t.Tensor]:
+        """
+        What CLIP's last layer needs to finish each image embedding, from one forward pass:
+
+        - `resid` (batch, d_model): the class token's residual stream just before the last layer;
+        - `heads` (batch, n_heads, head_dim): each last-layer head's output at the class token, before the output projection.
+
+        The patches' outputs of the last layer are left out because nothing reads them: CLIP's image embedding is a
+        function of the class token alone.
+        """
+        assert self.kind == "CLIP", "SigLIP has no class token, so this shortcut doesn't work for it"
+        block = self.vision.encoder.layers[-1]
+        resid, heads = [], []
+        handles = [
+            block.register_forward_pre_hook(lambda module, args: resid.append(args[0][:, 0].float())),
+            block.self_attn.out_proj.register_forward_pre_hook(lambda module, args: heads.append(args[0][:, 0].float())),
+        ]
+        try:
+            for i in range(0, len(images), batch_size):
+                self.model.get_image_features(pixel_values=self._pixels(images[i : i + batch_size]))
+        finally:
+            for handle in handles:
+                handle.remove()
+        return t.cat(resid), t.cat(heads).unflatten(-1, (self.n_heads, self.head_dim))
+
+    @t.no_grad()
+    def finish(self, resid: t.Tensor, heads: t.Tensor) -> t.Tensor:
+        """Run the rest of the last layer on `last_layer`'s output (edited or not): the image embeddings (batch, d_joint)."""
+        block = self.vision.encoder.layers[-1]
+        x = resid + block.self_attn.out_proj(heads.flatten(-2))
+        x = x + block.mlp(block.layer_norm2(x))
+        return self.model.visual_projection(self.vision.post_layernorm(x)).cpu()
+
+    @t.no_grad()
+    def embed_captions(self, words: list[str]) -> t.Tensor:
+        """CLIP's embeddings (len(words), d_joint) of the captions "a photo of a {word}.", for words of your own."""
+        assert self.kind == "CLIP", "Written for CLIP's text tower"
+        tokens = self.processor(text=[f"a photo of a {w}." for w in words], return_tensors="pt", padding=True).to(self.device)
+        text = self.model.get_text_features(**tokens)
+        return getattr(text, "pooler_output", text).float().cpu()
+
 
 def load_vision_tower(kind: str, class_names: list[str], device: t.device | str = "cuda") -> VisionTower:
     """Load 'CLIP' (openai/clip-vit-base-patch32) or 'SigLIP' (google/siglip-base-patch16-224) and embed the
@@ -396,7 +455,9 @@ COLOURS = {
 def show_images(images: list[Image.Image], titles: list[str], ncols: int = 6, scale: float = 2.2, title: str | None = None):
     """A grid of images with a (possibly multi-line) title above each."""
     nrows = (len(images) + ncols - 1) // ncols
-    fig, axes = plt.subplots(nrows, ncols, figsize=(scale * ncols, scale * nrows * 1.2), squeeze=False)
+    lines = max(label.count("\n") + 1 for label in titles)
+    figsize = (scale * ncols, nrows * (scale + 0.15 * lines) + 0.4 * bool(title))
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False, layout="constrained")
     for ax in axes.flat:
         ax.axis("off")
     for ax, image, label in zip(axes.flat, images, titles):
@@ -404,7 +465,6 @@ def show_images(images: list[Image.Image], titles: list[str], ncols: int = 6, sc
         ax.set_title(label, fontsize=8)
     if title:
         fig.suptitle(title)
-    plt.tight_layout()
     plt.show()
 
 
@@ -474,6 +534,49 @@ def plot_head_scores(scores: dict[str, t.Tensor], title: str):
         plt.colorbar(im, ax=ax, fraction=0.046)
     fig.suptitle(title)
     plt.tight_layout()
+    plt.show()
+
+
+def plot_word_heads(shares: np.ndarray, words: list[str], title: str, vmax: float = 0.7):
+    """Heatmap of the last-layer heads' shares (n_words, 12): one column per word, one row per head."""
+    fig, ax = plt.subplots(figsize=(13.5, 4.3), constrained_layout=True)
+    im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
+    ax.set_yticks(range(shares.shape[1]), [f"11.{h}" for h in range(shares.shape[1])], fontsize=9)
+    ax.set_xticks(range(len(words)), words, rotation=90, fontsize=8.5)
+    ax.tick_params(length=0)
+    ax.set_ylabel("head", fontsize=10)
+    ax.set_xlabel("the word on the card", fontsize=10)
+    fig.colorbar(im, ax=ax, fraction=0.012, pad=0.008, label="share of the word's rise")
+    fig.suptitle(title, fontsize=13)
+    plt.show()
+
+
+def plot_drops_left(results: dict[str, dict[str, np.ndarray]], panels: list[str], title: str):
+    """What is left of the mean drop with each other card. `results[set][kind]` holds drops (n_captions, n_panels), and the
+    first kind is the word itself. The bars show 95% bootstrap intervals over captions."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(11, 4), sharey=True, constrained_layout=True)
+    styles = [("#2b6cb0", "o"), ("#c2410c", "s")]
+    for k, (ax, panel) in enumerate(zip(axes, panels)):
+        for s, ((name, drops), (colour, marker)) in enumerate(zip(results.items(), styles)):
+            word, *others = [drop[:, k] for drop in drops.values()]
+            rows = np.random.default_rng(0).integers(0, len(word), (10_000, len(word)))
+            for x, drop in enumerate(others):
+                left = drop.mean() / word.mean()
+                low, high = np.quantile(drop[rows].mean(1) / word[rows].mean(1), [0.025, 0.975])
+                at = x + (s - (len(results) - 1) / 2) * 0.24
+                ax.errorbar(at, left, [[left - low], [high - left]], color=colour, marker=marker, ms=8, capsize=4, lw=1.8, label=name if x == 0 else None)
+                ax.annotate(f"{round(left, 2) + 0.0:.2f}", (at, left), (8 if s else -8, 0), textcoords="offset points", ha="left" if s else "right", va="center", fontsize=9, color=colour)
+        ax.axhline(1, color="#6c757d", ls="--", lw=1)
+        ax.axhline(0, color="#6c757d", lw=1)
+        ax.set_xticks(range(len(others)), [kind.replace(" ", "\n") for kind in list(drops)[1:]], fontsize=10)
+        ax.set_xlim(-0.6, len(others) - 0.4)
+        ax.set_title(panel, fontsize=11)
+        ax.grid(axis="y", color="#e9ecef")
+        ax.set_axisbelow(True)
+    axes[0].set_ylabel("share of the word's own drop that is left")
+    axes[1].legend(fontsize=9, loc="upper right")
+    fig.supxlabel("what the card says", fontsize=10)
+    fig.suptitle(title, fontsize=13)
     plt.show()
 
 

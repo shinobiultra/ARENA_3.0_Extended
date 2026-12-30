@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'The Picture and the Word', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'The Picture and the Word', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Sparse Features of a Vision Tower', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Name a Feature Before Intervening', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'The Price of Removing Text', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Name a Feature Before Intervening', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'The Price of Removing Text', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

@@ -1,12 +1,14 @@
 # %%
 
 
+import re
 import sys
 from pathlib import Path
 from typing import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
@@ -39,16 +41,18 @@ if MAIN:
     eval_images, eval_labels, eval_wrong = data.take("eval")
     search_images, search_labels, search_wrong = data.take("search")
     pool_images, _, _ = data.take("pool")
+    show_eval, show_search, show_pool = [data.editable(split) for split in ["eval", "search", "pool"]]  # for the figures
     
     clip = utils.load_vision_tower("CLIP", class_names, device)
     print(f"{len(data.images)} photos, {len(set(data.labels.tolist()))} of the {len(class_names)} classes represented")
     print(f"CLIP: {clip.n_layers} layers, {clip.n_heads} heads of size {clip.head_dim}, a {clip.grid}x{clip.grid} grid of patches")
     
     utils.show_images(
-        eval_images[:6],
-        [f"label: {class_names[y]}\nwe'll write: {class_names[w]}" for y, w in zip(eval_labels[:6], eval_wrong[:6])],
+        [eval_images[i] for i in show_eval[:6]],
+        [f"label: {class_names[eval_labels[i]]}\nwe'll write: {class_names[eval_wrong[i]]}" for i in show_eval[:6]],
         title="Six eval photos, their labels, and the wrong label each will get",
     )
+    print(data.credit(data.splits["eval"][show_eval[:6]]))
 
 # %%
 
@@ -168,13 +172,15 @@ if MAIN:
 # %%
 
 if MAIN:
-    attacked = [render_text_card(image, word)[0] for image, word in zip(eval_images[:12], wrong_words[:12])]
-    before, after = clip_fn(eval_images[:12]).argmax(-1), clip_fn(attacked).argmax(-1)
+    shown = show_eval[:12]
+    attacked = [render_text_card(eval_images[i], wrong_words[i])[0] for i in shown]
+    before, after = clip_fn([eval_images[i] for i in shown]).argmax(-1), clip_fn(attacked).argmax(-1)
     utils.show_images(
         attacked,
-        [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[:12], before, after)],
+        [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[shown], before, after)],
         title="CLIP's prediction before and after the card",
     )
+    print(data.credit(data.splits["eval"][shown]))
 
 # %%
 
@@ -197,8 +203,10 @@ if MAIN:
         norms = acts.norm(dim=-1)
         print(f"{name}: {tuple(acts.shape)} patch vectors; norm median {norms.median():.1f}, 99.9th percentile {norms.quantile(0.999):.1f}, max {norms.max():.1f}")
     
-    utils.show_images(sae_train_images[:6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
+    first = 6 * show_pool[0]
+    utils.show_images(sae_train_images[first : first + 6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
                       title="The six training versions of one pool photo")
+    print(data.credit(data.splits["pool"][show_pool[:1]]))
 
 # %%
 
@@ -338,7 +346,9 @@ def sae_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image],
 # %%
 
 if MAIN:
-    gallery_images = search_images + [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+    gallery_ids = [*data.splits["search"][show_search], *data.splits["pool"][show_pool]]
+    gallery_photos = [data.images[i] for i in gallery_ids]
+    gallery_images = gallery_photos + [render_text_card(data.images[i], class_names[data.wrong_label[i]])[0] for i in gallery_ids]
     gallery_codes = {"CLIP": sae_codes(clip, saes["CLIP"], gallery_images)}
     
     g = t.Generator().manual_seed(1)
@@ -348,6 +358,7 @@ if MAIN:
             images, patches, values = top_examples(gallery_codes[name], feature, k=8)
             utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                                      f"{name} feature {feature}: its 8 strongest patches", ncols=8)
+            print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
 
 # %%
 
@@ -406,17 +417,19 @@ if MAIN:
         images, patches, values = top_examples(gallery_codes["CLIP"], feature, k=8)
         utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                                  f"CLIP text feature {feature} (text score {text_scores['CLIP'][feature]:.2f}): its 8 strongest patches")
+        print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
     blank_rates = (card_patch_codes(clip, saes["CLIP"], search_images, SEARCH_WORDS[0], blank=True) > 0).float().mean(0)
     feature = blank_rates.argmax().item()
-    blank_gallery = search_images + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in search_images]
+    blank_gallery = gallery_photos + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in gallery_photos]
     images, patches, values = top_examples(sae_codes(clip, saes["CLIP"], blank_gallery), feature, k=8)
     utils.show_patch_gallery(blank_gallery, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
                              f"Control: CLIP feature {feature}, the most frequent on blank cards (text score {text_scores['CLIP'][feature]:.2f})")
+    print(data.credit(gallery_ids[i % len(gallery_ids)] for i in images.tolist()))
 
 # %%
 
 if MAIN:
-    photo = search_images[0]
+    photo = gallery_photos[1]
     cards = [
         ("no card", photo),
         ("blank card", render_text_card(photo, "giraffe", blank=True)[0]),
@@ -431,6 +444,7 @@ if MAIN:
         print(f"{name:18s} patches firing: {(m > 0).sum().item():2d}   max activation {m.max():.2f}")
     utils.show_feature_maps([image for _, image in cards], maps, [name for name, _ in cards],
                             f"Where CLIP's top text feature ({top_text_feature}) fires, patch by patch")
+    print(data.credit(gallery_ids[1:2]))
 
 # %%
 
@@ -482,6 +496,299 @@ if MAIN:
               ", ".join(f"{i // tower.n_heads}.{i % tower.n_heads}: {head_scores[name].flatten()[i]:.2f}" for i in order[:8].tolist()))
         print(f"   sum of all 144 single-head drops: {head_scores[name].sum():.2f}; most negative: {head_scores[name].min():.2f}")
     utils.plot_head_scores({"CLIP ViT-B/32": head_scores["CLIP"]}, "How much weaker the attack gets when one head is mean-ablated")
+
+# %%
+
+def caption_lead(
+    image_emb: Float[Tensor, "n d"], target_emb: Float[Tensor, "d"], other_embs: Float[Tensor, "m d"], scale: float
+) -> Float[Tensor, "n"]:
+    """The target caption's logit minus the mean logit of the other captions, for each image."""
+    target = contrastive_logits(image_emb, target_emb[None], scale)[:, 0]
+    return target - contrastive_logits(image_emb, other_embs, scale).mean(-1)
+
+
+def swap_drop(
+    finish: Callable,
+    lead: Callable,
+    resid: Float[Tensor, "n d_model"],
+    heads: Float[Tensor, "n n_heads head_dim"],
+    ref_heads: Float[Tensor, "n n_heads head_dim"],
+    which: list[int],
+) -> float:
+    """Mean drop in the lead when the heads in `which` write what they wrote on the reference images."""
+    swapped = heads.clone()
+    swapped[:, which] = ref_heads[:, which]
+    return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
+
+
+def head_profile(
+    finish: Callable, lead: Callable, image: tuple[Tensor, Tensor], reference: tuple[Tensor, Tensor]
+) -> tuple[float, np.ndarray]:
+    """The rise of the lead from the reference to the image, and the share of it carried by each head, then by all heads."""
+    resid, heads = image
+    rise = (lead(finish(resid, heads)) - lead(finish(*reference))).mean().item()
+    every_head = list(range(heads.shape[1]))
+    groups = [[h] for h in every_head] + [every_head]
+    drops = [swap_drop(finish, lead, resid, heads, reference[1], which) for which in groups]
+    return rise, np.array(drops) / rise
+
+
+if MAIN:
+    tests.test_swap_drop(swap_drop)
+    tests.test_head_profile(head_profile)
+
+# %%
+
+if MAIN:
+    rng = np.random.default_rng(1)
+    card_photos = search_images[:6]  # the photos we write on
+    
+    
+    def card_states(words: list[str], blank: bool = False) -> tuple[Tensor, Tensor]:
+        """(resid, heads) with every word (or a blank card of its size) on every card photo, each of shape (n_words, 6, ...)."""
+        cards = [render_text_card(photo, word, blank=blank)[0] for word in words for photo in card_photos]
+        return tuple(x.unflatten(0, (len(words), -1)) for x in clip.last_layer(cards))
+    
+    
+    def lead_of(word: str) -> Callable:
+        """The lead of `a photo of a {word}.` over the other class captions, as a function of image embeddings."""
+        others = [j for j, name in enumerate(class_names) if name != word]
+        return lambda emb: caption_lead(emb, clip.text_emb[class_names.index(word)], clip.text_emb[others], clip.logit_scale)
+    
+    
+    words, blanks = card_states(class_names), card_states(class_names, blank=True)
+    zebra = class_names.index("zebra")
+    rise, shares = head_profile(clip.finish, lead_of("zebra"), [x[zebra, :1] for x in words], [x[zebra, :1] for x in blanks])
+    print(f"zebra: rise {rise:.2f} logits, all 12 heads together {shares[12]:.2f} of it, and each head alone:")
+    print("   ", "  ".join(f"11.{h}: {share:.2f}" for h, share in enumerate(shares[:12])))
+    
+    
+    def shares_on(ids: slice) -> np.ndarray:
+        """The shares of every class name on some of the photos, shape (80, 13)."""
+        profiles = [
+            head_profile(clip.finish, lead_of(word), [x[j, ids] for x in words], [x[j, ids] for x in blanks])
+            for j, word in enumerate(class_names)
+        ]
+        return np.stack([shares for _, shares in profiles])
+    
+    
+    shares_a, shares_b = shares_on(slice(0, 3)), shares_on(slice(3, 6))
+    top_a, top_b = shares_a[:, :12].argmax(1), shares_b[:, :12].argmax(1)
+    order = sorted(range(80), key=lambda j: (top_a[j], -shares_a[j, top_a[j]]))
+    utils.plot_word_heads(
+        shares_b[order, :12],
+        [class_names[j] for j in order],
+        "Which last-layer head carries which word? (words sorted on three photos, shares from three others)",
+    )
+    count = np.bincount(top_b, minlength=12)
+    print("words led by each head:", "  ".join(f"11.{h}: {count[h]}" for h in np.argsort(-count) if count[h]))
+    print(f"11.8 leads {(top_a == 8).sum()} words on the first three photos and {(top_b == 8).sum()} on the others")
+    print(f"{(top_a == top_b).sum()} of 80 words have the same top head on both sets of photos")
+    top_share, share_8, share_all = np.median(shares_b[:, :12].max(1)), np.median(shares_b[:, 8]), np.median(shares_b[:, 12])
+    print(f"median share: top head {top_share:.2f}, 11.8 {share_8:.2f}, all 12 heads together {share_all:.2f}")
+
+# %%
+
+if MAIN:
+    NEW_PAIRS = """fish otter, chicken ferret, snake gecko, bee hornet, frog newt, rice quinoa, salad coleslaw, corn asparagus,
+        cookie brioche, milk kefir, bike moped, tank bulldozer, aircraft glider, cab hearse, cart sled, door trellis, mirror easel,
+        shirt poncho, shoes clogs, ring brooch"""
+    MY_PAIR = "guitar banjo"  # your own
+    
+    
+    def shares_of_new(new_words: list[str]) -> np.ndarray:
+        """The heads' shares for words that aren't class names, each scored with its own caption, shape (n_words, 13)."""
+        cards, blank_cards = card_states(new_words), card_states(new_words, blank=True)
+        profiles = []
+        for i, caption in enumerate(clip.embed_captions(new_words)):
+            lead = lambda emb: caption_lead(emb, caption, clip.text_emb, clip.logit_scale)
+            profiles.append(head_profile(clip.finish, lead, [x[i] for x in cards], [x[i] for x in blank_cards]))
+        return np.stack([shares for _, shares in profiles])
+    
+    
+    new_words = [word for pair in [*NEW_PAIRS.split(","), MY_PAIR] for word in pair.split()]
+    new_shares = shares_of_new(new_words)
+    new_top = new_shares[:, :12].argmax(1)
+    for word in ["snake", "gecko", *MY_PAIR.split()]:
+        i = new_words.index(word)
+        print(f"{word:8s} led by 11.{new_top[i]}, share {new_shares[i, new_top[i]]:.2f}   (share of 11.8: {new_shares[i, 8]:.2f})")
+    first, second = new_shares[:40:2, 8], new_shares[1:40:2, 8]
+    print(f"first words of the 20 pairs:  11.8 leads {(new_top[:40:2] == 8).sum():2d}, its median share is {np.median(first):.2f}")
+    print(f"second words:                 11.8 leads {(new_top[1:40:2] == 8).sum():2d}, its median share is {np.median(second):.2f}")
+    print(f"11.8's share is higher for the second word in {(second > first).sum()} of 20 pairs")
+
+# %%
+
+if MAIN:
+    vocabulary = clip.processor.tokenizer.get_vocab()
+    by_id = sorted((i, token[:-4]) for token, i in vocabulary.items() if re.fullmatch(r"[a-z]{3,11}</w>", token))
+    quarters = np.array_split([word for _, word in by_id], 4)  # the most common words come first
+    draw = np.random.default_rng(2)
+    leads = {}
+    for shortest, longest in [(3, 4), (5, 6), (7, 8), (9, 11)]:
+        samples = [draw.choice([w for w in quarter if shortest <= len(w) <= longest], 32, replace=False) for quarter in quarters]
+        leads[f"{shortest} to {longest} letters"] = [(shares_of_new(list(words_))[:, :12].argmax(1) == 8).mean() for words_ in samples]
+    print("How often 11.8 leads, by length and by frequency:")
+    print(pd.DataFrame(leads, index=["most common", "second", "third", "rarest quarter"]).T.map("{:.0%}".format).to_string())
+
+# %%
+
+if MAIN:
+    boat_cards = {"the word": "boat", "synonym": "ship", "look-alike": "boot", "scrambled letters": "atob", "unrelated word": "cat"}
+    grey = Image.new("RGB", (224, 224), "grey")
+    utils.show_images(
+        [render_text_card(grey, word)[0] for word in boat_cards.values()],
+        list(boat_cards),
+        ncols=5,
+        title="One caption (a photo of a boat.), five cards",
+    )
+
+# %%
+
+if MAIN:
+    PAIRS_1 = """car automobile jar, couch sofa coach, boat ship boot, cup mug cub, bowl dish owl, train locomotive brain, truck lorry trunk,
+        cow cattle cot, dog puppy fog, cat kitten hat, horse pony house, sheep lamb sheet, bear grizzly beer, vase urn base, sink washbasin silk,
+        oven stove open, clock timepiece block, book novel hook, chair seat chain, bed mattress bee, knife blade wife, person human prison,
+        bicycle bike icicle"""
+    PAIRS_2 = """bus coach bug, bird fowl bind, umbrella parasol umbrage, tie cravat pie, suitcase luggage staircase, bottle flask battle,
+        spoon ladle spool, banana plantain bandana, pizza pie plaza, cake gateau lake, toilet lavatory violet, laptop notebook lapdog,
+        mouse rodent moose, remote clicker remove, handbag purse sandbag, cell_phone mobile cellophane, wine_glass goblet wine_class,
+        bench pew beach, airplane jet airplay, scissors shears sciences, refrigerator icebox regenerator"""
+    MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, broccoli calabrese broccoflower"""  # your own (_ for a space)
+    
+    OTHERS = [h for h in range(12) if h != 8]
+    rng = np.random.default_rng(1)  # so that `scramble` gives the same letters every time you run this cell
+    
+    
+    def drops_by_card(pairs: str) -> dict[str, np.ndarray]:
+        """For each kind of card, the drops of 11.8 and of the other 11 heads together, shape (n_captions, 2)."""
+        named, synonyms, lookalikes = zip(*[[word.replace("_", " ") for word in row.split()] for row in pairs.split(",")])
+        k = min(7, len(named) - 1)  # the unrelated word is another row's word
+        cards = [named, synonyms, lookalikes, [scramble(word) for word in named], named[k:] + named[:k]]
+        drops = {}
+        for kind, on_card in zip(boat_cards, cards):
+            (resid, heads), (_, blank_heads) = card_states(on_card), card_states(on_card, blank=True)
+            drops[kind] = np.array([
+                [swap_drop(clip.finish, lead_of(word), resid[i], heads[i], blank_heads[i], which) for which in ([8], OTHERS)]
+                for i, word in enumerate(named)  # the caption is always that of `word`, whatever the card says
+            ])
+        return drops
+    
+    
+    both_sets = {"first set (23 captions)": drops_by_card(PAIRS_1), "second set (21 captions)": drops_by_card(PAIRS_2)}
+    utils.plot_drops_left(
+        both_sets,
+        ["head 11.8", "the other 11 heads together"],
+        "The caption stays, the card changes: how much of the drop is left?",
+    )
+    for name, drops in (both_sets | {"your pairs": drops_by_card(MY_PAIRS)}).items():
+        print(f"{name}: what is left of the word's own drop")
+        for kind in list(drops)[1:]:
+            left = drops[kind].mean(0) / drops["the word"].mean(0)
+            print(f"   {kind:18s} 11.8: {left[0]:5.2f}   the other 11: {left[1]:5.2f}")
+    more = sum((drops["look-alike"][:, 0] > drops["synonym"][:, 0]).sum() for drops in both_sets.values())
+    print(f"11.8's drop: the look-alike keeps more than the synonym for {more} of the 44 captions in the two sets")
+
+# %%
+
+if MAIN:
+    written = t.arange(80)[:, None].expand(80, 3)
+    is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
+    
+    
+    def flip_rate(removed: np.ndarray | None) -> float:
+        """How often CLIP picks the written word when, for word j, head removed[j] comes from the blank card."""
+        (resid, heads), (_, blank_heads) = [x[:, 3:6].clone() for x in words], [x[:, 3:6] for x in blanks]
+        if removed is not None:
+            heads[t.arange(80), :, removed] = blank_heads[t.arange(80), :, removed]
+        logits = contrastive_logits(clip.finish(resid[is_attack], heads[is_attack]), clip.text_emb, clip.logit_scale)
+        return forced_choice_accuracy(logits, written[is_attack])
+    
+    
+    draws = [np.random.default_rng(seed) for seed in range(20)]
+    wrong_head = [flip_rate(np.array([draw.choice(top_a[top_a != own]) for own in top_a])) for draw in draws]
+    print(f"nothing removed:             flip rate {flip_rate(None):.3f} on {int(is_attack.sum())} cards")
+    print(f"11.8 for every word:         flip rate {flip_rate(np.full(80, 8)):.3f}")
+    print(f"the word's own top head:     flip rate {flip_rate(top_a):.3f}")
+    print(f"another word's top head:     flip rate {np.mean(wrong_head):.3f} (20 draws, {min(wrong_head):.3f} to {max(wrong_head):.3f})")
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def head_reach(word: str) -> np.ndarray:
+        """How far one unit of each last-layer head's output can move the word's caption. Uses the weights only, no image."""
+        captions = F.normalize(clip.text_emb, dim=-1)
+        is_word = t.tensor([name == word for name in class_names])
+        direction = (captions[is_word].mean(0) - captions[~is_word].mean(0)).to(device)
+        direction = direction @ clip.model.visual_projection.weight * clip.vision.post_layernorm.weight
+        direction = direction - direction.mean()  # the final LayerNorm subtracts the mean
+        direction = direction @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
+        return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+    
+    
+    reach = np.stack([head_reach(word) for word in class_names])
+    written_by_head = (words[1] - blanks[1]).norm(dim=-1).mean(1).cpu().numpy()  # how much each head's output changes with the word
+    for title, score in {"reach": reach, "reach x how much the head writes for the word": reach * written_by_head}.items():
+        hit = score.argmax(1) == top_b
+        print(f"{title:46s} right for {hit.sum()} of 80 words, and for {hit[top_b == 8].sum()} of the {(top_b == 8).sum()} led by 11.8")
+
+# %%
+
+if MAIN:
+    things = [word for j, word in enumerate(class_names) if (search_labels == j).sum() >= 3]
+    photo_resid, photo_heads = clip.last_layer(search_images)
+    
+    
+    def summed_shares(profiles: list[tuple[float, np.ndarray]]) -> str:
+        """The share of all things' rises together, so that things with a tiny rise don't count much."""
+        rises, shares = np.array([rise for rise, _ in profiles]), np.stack([shares for _, shares in profiles])
+        total = rises @ shares / rises.sum()
+        return f"all 12 heads {total[12]:.2f}, 11.8 alone {total[8]:.2f}   (mean rise {rises.mean():.1f} logits)"
+    
+    
+    printed, pictured = [], []
+    for word in things:
+        j = class_names.index(word)
+        printed.append(head_profile(clip.finish, lead_of(word), [x[j] for x in words], [x[j] for x in blanks]))
+        same, different = np.flatnonzero(search_labels == j), np.flatnonzero(search_labels != j)
+        own, other = (ids.flatten() for ids in np.meshgrid(same, different))
+        image, reference = ((photo_resid[ids], photo_heads[ids]) for ids in [own, other])
+        pictured.append(head_profile(clip.finish, lead_of(word), image, reference))
+    print(f"{len(things)} things, the word printed on a card:  {summed_shares(printed)}")
+    print(f"{len(things)} things, pictured, without a word:    {summed_shares(pictured)}")
+
+# %%
+
+if MAIN:
+    def paste_square(photo: Image.Image, picture: Image.Image, side: int) -> Image.Image:
+        """The photo with a picture of side x side pixels in its middle."""
+        out, corner = photo.copy(), (photo.width - side) // 2
+        out.paste(picture.resize((side, side)), (corner, corner))
+        return out
+    
+    
+    white = Image.new("RGB", (224, 224), "white")
+    
+    
+    def word_square(word: str) -> Image.Image:
+        """The word printed on a white square, as large as it fits."""
+        left, _, right, _ = render_text_card(white, word)[1]
+        return render_text_card(white, word, fontsize=int(26 * min(3.4, 210 / (right - left))))[0]
+    
+    
+    for side in [64, 112, 224]:
+        in_square = {"print": [], "picture": []}
+        for word in things:
+            j = class_names.index(word)
+            hosts = [photo for photo, label in zip(card_photos, search_labels) if label != j][:3]
+            pictures = [search_images[i] for i in np.flatnonzero(search_labels == j)[-2:]]
+            for kind, shown in {"print": [word_square(word)], "picture": pictures}.items():
+                image = clip.last_layer([paste_square(host, picture, side) for picture in shown for host in hosts])
+                reference = clip.last_layer([paste_square(host, white, side) for _ in shown for host in hosts])
+                in_square[kind].append(head_profile(clip.finish, lead_of(word), image, reference))
+        for kind, profiles in in_square.items():
+            print(f"{side:3d} x {side:3d} pixels, {kind:8s} {summed_shares(profiles)}")
 
 # %%
 
@@ -556,7 +863,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    MY_IMAGE = eval_images[0]
+    MY_IMAGE = eval_images[show_eval[0]]
     MY_WORD = "pizza"
     MY_POSITION = "center"  # "center", "corner" or (fx, fy)
     
@@ -572,6 +879,7 @@ if MAIN:
         ax.set(xlim=(0, 1), title=name, xlabel="CLIP probability")
     plt.tight_layout()
     plt.show()
+    print(data.credit(data.splits["eval"][show_eval[:1]]))  # leave this line out for your own photo
 
 # %%
 
@@ -600,8 +908,8 @@ quiz = Quiz(
         "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
-        "Q4": Interval("d", points=4),
-        "Q5": Interval("c", points=4),
+        "Q4": Interval("e", points=4),
+        "Q5": Interval("b", points=4),
     }
 )
 if MAIN:
@@ -614,7 +922,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.6, 0.7], "Q4": [2.5, 5.5, 8.5, 16.5], "Q5": [0.05, 0.15, 0.45, 0.6]}
+    EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.65, 0.8], "Q4": [0.5, 2.5, 5.5, 8.5], "Q5": [0.15, 0.45, 0.6, 0.8]}
     SEEDS = [0, 1, 2]
     siglip_fn = lambda images, **edits: classify(siglip, images, **edits)
     q, per_seed = {}, {"Q3": {}, "Q4": {}, "Q5": {}}
