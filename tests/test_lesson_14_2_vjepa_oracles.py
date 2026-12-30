@@ -19,7 +19,11 @@ PART = "chapter14_jepa_world_models.exercises.part2_vjepa"
 
 @pytest.fixture(scope="module")
 def sol():
-    return importlib.import_module(PART + ".solutions")
+    module = importlib.import_module(PART + ".solutions")
+    # `two_speed_path` builds on the lesson's `rolling`, which only exists once the notebook has run.
+    end = module.matched_paths(0.015, 0.05, module.utils.WIDE_BAR[0])[0][7]
+    module.rolling = lambda speed, last_frame=7: end + speed * (t.arange(16) - last_frame)
+    return module
 
 
 @pytest.fixture(scope="module")
@@ -55,8 +59,8 @@ def fails(test, *args):
 
 
 # (test name, solution names, a wrong variant: (solution name, old source, new source)). These are mistakes a learner could plausibly make.
-MATCHED, SHUFFLED = ["matched_paths"], ["shuffled_contrast"]
-DETECTOR, CONTRAST, PREDICT, SCAN = ["fit_ball_detector", "ball_map"], ["path_contrast"], ["predict_masked_tokens"], ["scan_speeds"]
+MATCHED, SHUFFLED, TWO_SPEEDS = ["matched_paths"], ["shuffled_contrast"], ["two_speed_path"]
+DETECTOR, CONTRAST, PREDICT = ["fit_ball_detector", "ball_map"], ["path_contrast"], ["predict_masked_tokens"]
 CASES = [
     # the last visible place is worked out for the fast ball, or without the extra step, or on the wrong side of the bar's edge
     ("test_matched_paths", MATCHED, ("matched_paths", "radius - slow", "radius - fast")),
@@ -100,11 +104,19 @@ CASES = [
     ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "places(visible_idx)", "places(t.arange(len(visible_idx)))")),
     ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "places(t.cat([visible_idx, masked_idx]))", "places(t.arange(h.shape[1]))")),
     ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "h[:, len(visible_idx) :]", "h[:, : len(masked_idx)]")),
-    ("test_scan_speeds", SCAN, ("scan_speeds", "share = cols - low", "share = 0 * cols")),
-    ("test_scan_speeds", SCAN, ("scan_speeds", "start_col + speeds", "start_col - speeds")),
-    ("test_scan_speeds", SCAN, ("scan_speeds", ").mean(-1)", ").amax(-1)")),
-    ("test_scan_speeds", SCAN, ("scan_speeds", ").mean(-1)", ").sum(-1)")),
-    ("test_scan_speeds", SCAN, ("scan_speeds", ".clamp(0, last)", ".clamp(min=0)")),
+    # `inside` to either side of the middle, backwards, or added to the first frame's place; `between` per slice instead of per frame
+    ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "[-0.5, 0.5]", "[-1.0, 1.0]")),
+    ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "[-0.5, 0.5]", "[0.5, -0.5]")),
+    ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "[-0.5, 0.5]", "[0.0, 1.0]")),
+    ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", ".mean(1, keepdim=True)", "[:, :1]")),
+    ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "rolling(between)", "rolling(between / 2)")),
+    # too small a hop; a neighbour that glides, that isn't there, or that covers the ball; a flicker too bright for a picture
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", "0.045 * (-1.0)", "0.01 * (-1.0)")),
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", "0.045 * (-1.0) ** t.arange(len(x), device=x.device)", "0.05 * (t.arange(len(x), device=x.device) - 7)")),
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", " + utils.draw_clip(hops, neighbour, size) - scene.background", "")),
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", "scene.y + (0.4 if scene.y < 0.5 else -0.4)", "scene.y")),
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", " - scene.background", "")),
+    ("test_jerky_film", ["jerky_film"], ("jerky_film", "color=(0.7, 0.7, 0.7)", "color=(1.3, 1.3, 1.3)")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
     # a predictor that never looks at the context, skips its blocks or the last of them, or forgets where the visible tokens are
@@ -134,11 +146,12 @@ CASES = [
 @pytest.mark.parametrize("test_name,names,wrong", CASES, ids=[f"{c[0]}:{c[2][0]}:{i}" for i, c in enumerate(CASES)])
 def test_solution_passes_and_wrong_variant_fails(sol, tests_mod, test_name, names, wrong):
     test = getattr(tests_mod, test_name)
-    good = [getattr(sol, n) for n in names]
+    more = [sol.rolling] if test_name == "test_two_speed_path" else []
+    good = [getattr(sol, n) for n in names] + more
     test(*good)  # the real solution passes
     bad_name, old, new = wrong
     bad = variant(sol, bad_name, old, new)
-    args = [bad if n == bad_name else getattr(sol, n) for n in names]
+    args = [bad if n == bad_name else getattr(sol, n) for n in names] + more
     assert fails(test, *args), f"{test_name} accepted a wrong {bad_name} (replacing {old!r})"
 
 
@@ -563,6 +576,67 @@ def test_the_ball_share_is_one_for_a_perfect_predictor_and_zero_for_a_lazy_one(s
     assert abs(sol.ball_share(model, clips, mask)[2] - 1) < 0.05
 
 
+def test_the_line_search_reads_the_speed_of_a_planted_line(sol):
+    """`scan_speeds` is given to the learner: compare it with numpy's interpolation."""
+    speeds, steps = t.linspace(-0.05, 0.05, 21) * 16, 2 * t.arange(4) + 1.5
+    maps = t.exp(-((t.arange(16) - (5.8 + speeds[[2, 10, 16]][:, None] * steps)[..., None]) ** 2) / 2)
+    maps = t.cat([maps, t.rand(2, 4, 16, generator=t.Generator().manual_seed(0))])
+    out = sol.scan_speeds(maps, 5.8, speeds, steps)
+    want = [[np.mean([np.interp(5.8 + v * s, np.arange(16), row) for s, row in zip(steps.tolist(), one.numpy())]) for v in speeds.tolist()] for one in maps]
+    assert np.allclose(out.numpy(), want, atol=1e-5) and out[:3].argmax(1).tolist() == [2, 10, 16]
+
+
+def test_two_motions_in_one_film(sol):
+    """Every frame twice (`inside` = 0), and the same stutter one frame later (`inside` = 2 `between`): quiz question 2."""
+    twice, later = sol.two_speed_path(0.03, 0.0), sol.two_speed_path(0.03, 0.06)
+    assert t.allclose(twice[::2], twice[1::2]) and t.allclose(later[1:-1:2], later[2::2])
+    assert t.allclose(twice[2:-1:2] - twice[:-3:2], later[3::2] - later[1:-2:2]), "both films have the same jumps"
+
+
+def test_a_jerky_film_may_look_like_anything(sol, tests_mod):
+    """Any design passes that leaves the ball alone, jerks enough and doesn't glide."""
+    utils = sol.utils
+
+    def ball_of(x, scene, size):
+        film = utils.draw_clip(x, scene, size)
+        return film, (film - scene.background).abs().amax(1, keepdim=True) > 1e-4
+
+    def flicker(x, scene, size, bar=None, show_through=0.0):
+        film, ball = ball_of(x, scene, size)
+        return t.where(ball, film, film + 0.12 * (t.arange(len(x), device=x.device) % 2)[:, None, None, None])
+
+    def noise(x, scene, size, bar=None, show_through=0.0):
+        film, ball = ball_of(x, scene, size)
+        return t.where(ball, film, (film + 0.15 * t.randn_like(film)).clamp(0, 1))
+
+    def tiles(x, scene, size, bar=None, show_through=0.0):  # a chequered stripe at the edge whose tiles swap colours
+        film, ball = ball_of(x, scene, size)
+        cell = t.arange(size, device=x.device) // 8
+        board = ((cell[:, None] + cell + t.arange(len(x), device=x.device)[:, None, None]) % 2)[:, None].float().expand_as(film)
+        stripe = (t.arange(size, device=x.device) < size // 12)[:, None]
+        return t.where(ball | ~stripe, film, board)
+
+    def glide(x, scene, size, bar=None, show_through=0.0):  # a wide white curtain that moves evenly
+        film, ball = ball_of(x, scene, size)
+        column = (t.arange(size, device=x.device) + 0.5) / size
+        curtain = (column < 0.08 * t.arange(1, len(x) + 1, device=x.device)[:, None])[:, None, None]
+        return t.where(ball | ~curtain, film, 1.0)
+
+    def noisy_ball(x, scene, size, bar=None, show_through=0.0):
+        film = utils.draw_clip(x, scene, size)
+        return (film + 0.15 * t.randn_like(film)).clamp(0, 1)
+
+    def frozen_noise(x, scene, size, bar=None, show_through=0.0):  # the same grain in every frame
+        film, ball = ball_of(x, scene, size)
+        return t.where(ball, film, (film + 0.15 * t.randn_like(film[:1])).clamp(0, 1))
+
+    for film in (flicker, noise, tiles):
+        tests_mod.test_jerky_film(film)
+    for film, complaint in [(glide, "glides"), (noisy_ball, "the ball has to look"), (frozen_noise, "changes less")]:
+        with pytest.raises(AssertionError, match=complaint):
+            tests_mod.test_jerky_film(film)
+
+
 def test_other_correct_solutions_pass(sol, tests_mod):
     """Correct answers written another way than ours (the experiments and the no-code exercise have no test)."""
     utils, Block = sol.utils, sol.utils.Block
@@ -599,12 +673,9 @@ def test_other_correct_solutions_pass(sol, tests_mod):
         flat = [x[:, list(slices)].mean(1, keepdim=True).expand(-1, x.shape[1], -1) for x in (slow_maps, fast_maps)]
         return sol.path_contrast(*flat, slow_col, fast_col, slices)
 
-    def scan_speeds(maps, start_col, speeds, steps):
-        out = t.zeros(len(maps), len(speeds))
-        for n, one in enumerate(maps):
-            for v, speed in enumerate(speeds):
-                out[n, v] = float(np.mean([np.interp(start_col + speed.item() * steps[k].item(), np.arange(maps.shape[-1]), one[k].numpy()) for k in range(len(steps))]))
-        return out
+    def two_speed_path(between, inside):  # one frame at a time, from the place in frame 7
+        end = sol.rolling(0.0)[7].item()
+        return t.tensor([end + between * (2 * (f // 2) - 6.5) + inside * (0.5 if f % 2 else -0.5) for f in range(16)])
 
     class VideoPredictor(t.nn.Module):
         def __init__(self, grid, d_model=96, d_pred=64, depth=2, heads=4):
@@ -622,6 +693,6 @@ def test_other_correct_solutions_pass(sol, tests_mod):
     tests_mod.test_path_contrast(path_contrast)
     tests_mod.test_still_maps(still_maps)
     tests_mod.test_shuffled_contrast(shuffled_contrast)
-    tests_mod.test_scan_speeds(scan_speeds)
+    tests_mod.test_two_speed_path(two_speed_path, sol.rolling)
     tests_mod.test_video_predictor(VideoPredictor)
     tests_mod.test_fit_ball_detector(fit_ball_detector, ball_map)

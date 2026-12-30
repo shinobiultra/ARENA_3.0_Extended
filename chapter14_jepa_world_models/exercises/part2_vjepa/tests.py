@@ -239,24 +239,43 @@ def _library_predictor(model, context: Tensor, visible: list[Tensor], masked: li
     return out
 
 
-def test_scan_speeds(scan_speeds: Callable) -> None:
-    speeds, steps = t.linspace(-0.05, 0.05, 21) * 16, 2 * t.arange(4) + 1.5
-    true = [2, 10, 16]  # which candidate each map follows: a bright spot, three columns wide, that moves along that path
-    maps = t.exp(-((t.arange(16) - (5.8 + speeds[true][:, None] * steps)[..., None]) ** 2) / 2)
-    out = scan_speeds(maps, 5.8, speeds, steps)
-    assert out.shape == (3, 21), f"one score per map and candidate speed: [3, 21], got {tuple(out.shape)}"
-    assert out.argmax(1).tolist() == true, f"the best candidate should be the speed the map was drawn with: {true}, got {out.argmax(1).tolist()}"
-    assert t.allclose(scan_speeds(t.ones(2, 4, 16), 5.8, speeds, steps), t.ones(2, 21), atol=1e-5), "on a map that is 1 everywhere, every line should score 1: take the average over the time slices, not the sum"
-    # Between two columns, read off the straight line between their scores.
-    ramp = t.arange(16.0).expand(1, 4, 16)
-    want = (5.8 + speeds[:, None] * steps).clamp(0, 15).mean(1)
-    assert t.allclose(scan_speeds(ramp, 5.8, speeds, steps)[0], want, atol=1e-4), "a path that runs between two columns should score in between them (linear interpolation), and one that leaves the picture stays at its edge"
-    want = (12.0 + speeds[:, None] * steps).clamp(0, 15).mean(1)
-    assert t.allclose(scan_speeds(ramp, 12.0, speeds, steps)[0], want, atol=1e-4), "a path that leaves the picture on the right stays in the last column"
-    late = t.zeros(1, 4, 16)
-    late[0, 3] = 4.0
-    assert t.allclose(scan_speeds(late, 5.8, speeds, steps), t.ones(1, 21), atol=1e-5), "average over all time slices"
-    _ok("test_scan_speeds")
+def test_two_speed_path(two_speed_path: Callable, rolling: Callable) -> None:
+    path = two_speed_path(0.04, 0.0)
+    assert isinstance(path, Tensor) and path.shape == (16,), f"one place per frame: expected a tensor of shape [16], got {getattr(path, 'shape', type(path))}"
+    for speed in [0.045, -0.03, 0.0]:
+        assert t.allclose(two_speed_path(speed, speed), rolling(speed), atol=1e-5), f"with the same speed twice the ball rolls evenly: two_speed_path({speed}, {speed}) should be rolling({speed})"
+    for between, inside in [(0.045, -0.045), (0.03, 0.0), (0.0, 0.045), (-0.03, 0.06)]:
+        pairs = two_speed_path(between, inside).reshape(8, 2)
+        steps = pairs[:, 1] - pairs[:, 0]
+        assert t.allclose(steps, t.full((8,), inside), atol=1e-5), f"from the first to the second frame of every slice the ball should move by inside = {inside:+.3f}, got {steps[0].item():+.3f}"
+        middles = pairs.mean(1)
+        gaps = middles[1:] - middles[:-1]
+        assert t.allclose(gaps, t.full((7,), 2 * between), atol=1e-5), f"between = {between:+.3f} is a speed per frame, and from slice to slice it's two frames: the middles should be {2 * between:+.3f} apart, got {gaps[0].item():+.3f}"
+        assert t.allclose(middles, rolling(between).reshape(8, 2).mean(1), atol=1e-5), "the middle of every slice should be where it is for `rolling(between)`, whatever `inside` is"
+    _ok("test_two_speed_path")
+
+
+def test_jerky_film(jerky_film: Callable) -> None:
+    device = "cuda" if t.cuda.is_available() else "cpu"
+    frame = t.arange(16, device=device)
+    per_step = lambda clip, gap=1: (clip[gap:] - clip[:-gap]).pow(2).sum(tuple(range(1, clip.ndim))).mean().item()  # noqa: E731
+    for scene, speed in zip(utils.random_scenes(8, seed=3), [0.045, -0.045, 0.03, -0.03] * 2):
+        x = 0.395 + speed * (frame - 7)
+        even = utils.draw_clip(x, scene, 128)
+        film = jerky_film(x, scene, 128)
+        assert film.shape == even.shape, f"the film should have the shape of `utils.draw_clip(x, scene, size)`, {list(even.shape)}, got {list(film.shape)}"
+        even, film = even[:8], film[:8].to(even)  # what the model gets to see
+        assert -1e-3 <= film.min() and film.max() <= 1 + 1e-3, f"the values of a picture lie between 0 and 1, got {film.min().item():.2f} to {film.max().item():.2f}"
+        ball = (even - scene.background).abs().amax(1, keepdim=True) > 1e-4
+        off = ((film - even).abs() * ball).max().item()
+        assert off < 1e-3, f"the ball has to look exactly as `utils.draw_clip` draws it, but some of its pixels are off by {off:.2f}. Does something cover it, or does the noise fall on the ball too?"
+        disagree = utils.draw_clip(x - speed * (2 * (frame % 2) - 1), scene, 128)[:8]  # the same slices, but backwards inside
+        needed, change = per_step(disagree), per_step(film)
+        assert change >= needed, f"from frame to frame the picture changes less ({change:.0f}) than in the film whose two motions disagree ({needed:.0f}): make it jerk more"
+        rest = film.permute(0, 2, 3, 1)[:, ~ball.any(0)[0]]  # every pixel that the ball never touches
+        one, two = per_step(rest), per_step(rest, 2)
+        assert two <= 1.3 * one, "something in your film glides along evenly: two frames apart it has changed more than from one frame to the next. Let it jump to and fro, or at random"
+    _ok("test_jerky_film")
 
 
 # ---------------------------------------------------------------- Parts 4 and 5: your own V-JEPA

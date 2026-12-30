@@ -8,6 +8,7 @@ MAIN = __name__ == "__main__"
 import copy
 import itertools
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -425,15 +426,11 @@ if MAIN:
 def scan_speeds(maps: Tensor, start_col: float, speeds: Tensor, steps: Tensor) -> Tensor:
     """Average score of each map [scenes, time, columns] along the line of every candidate speed: [scenes, speeds]."""
     last = maps.shape[-1] - 1
-    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]
+    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]; a line that leaves the picture stays at its edge
     low = cols.floor().long().clamp(max=last - 1)
     share = cols - low
     time = t.arange(maps.shape[1])
     return ((1 - share) * maps[:, time, low] + share * maps[:, time, low + 1]).mean(-1)
-
-
-if MAIN:
-    tests.test_scan_speeds(scan_speeds)
 
 # %%
 
@@ -477,6 +474,75 @@ if MAIN:
                 f"true speed {speed:+.3f}, the model sees {label:13s}: speed {found.nanmean().item():+.3f}, from {(~found.isnan()).sum().item():2d} of 16 maps with a trace; "
                 f"brightest score in slice 4 {maps[:, 0].amax(1).mean().item():.2f}"
             )
+
+# %%
+
+def two_speed_path(between: float, inside: float) -> Tensor:
+    """The path of a ball that moves at speed `between` from time slice to time slice, and at speed `inside` within each of them: [16]."""
+    middles = rolling(between).reshape(8, 2).mean(1, keepdim=True)
+    return (middles + inside * t.tensor([-0.5, 0.5])).flatten()
+
+
+if MAIN:
+    tests.test_two_speed_path(two_speed_path, rolling)
+
+# %%
+
+if MAIN:
+    motion_maps, motion_speeds = {}, {}
+    for between in [-0.045, 0.0, 0.045]:
+        for inside in [-0.045, 0.0, 0.045]:
+            path = two_speed_path(between, inside)
+            seen = ball_map(ball_tokens(path, scenes[held_out], bar=None), detector)[:, :4]
+            predicted = ball_map(predicted_tokens(path, scenes[held_out]), detector)
+            motion_maps[between, inside] = t.cat([seen, predicted], dim=1).mean(0)
+            motion_speeds[between, inside] = mean_and_interval(implied_speeds(predicted))
+            speed, low, high = motion_speeds[between, inside]
+            print(f"from slice to slice {between:+.3f}, inside every slice {inside:+.3f}: predicted ball moves at {speed:+.3f} ({low:+.3f}, {high:+.3f})")
+    utils.plot_motion_grid(motion_maps)
+    plt.show()
+
+# %%
+
+def change_per_step(clip: Tensor) -> float:
+    """How much the picture changes from one frame to the next: squared differences, added up over all pixels, averaged over the steps between frames 0 to 7."""
+    return (clip[1:8] - clip[:7]).pow(2).sum((1, 2, 3)).mean().item()
+
+
+def jerky_film(x: Tensor, scene: utils.Scene, size: int, bar: tuple[float, float] | None = None, show_through: float = 0.0) -> Tensor:
+    """A clip [frames, 3, size, size] with the same ball as in `utils.draw_clip(x, scene, size)`, in a picture that jerks from frame to frame."""
+    # Our idea: a gray ball at another height that hops to and fro.
+    neighbour = replace(scene, y=scene.y + (0.4 if scene.y < 0.5 else -0.4), color=(0.7, 0.7, 0.7))
+    hops = 0.5 + 0.045 * (-1.0) ** t.arange(len(x), device=x.device)
+    return utils.draw_clip(x, scene, size) + utils.draw_clip(hops, neighbour, size) - scene.background
+
+
+if MAIN:
+    tests.test_jerky_film(jerky_film)
+
+# %%
+
+if MAIN:
+    films = {  # the speed inside every slice (times the speed from slice to slice), and the function that draws the film
+        "an evenly rolling ball": (1, utils.draw_clip),
+        "the same ball, your jerky film": (1, jerky_film),
+        "the ball itself blinks": (1, utils.draw_blinking_ball),
+        "the ball itself hops": (1, utils.draw_hopping_ball),
+        "the two motions disagree": (-1, utils.draw_clip),
+    }
+    looks = {name: draw(two_speed_path(0.045, inside * 0.045), scenes[held_out][0], 256) for name, (inside, draw) in films.items()}
+    utils.plot_clip_strip(list(looks.values()), [name.replace(" ", "\n", 2) for name in looks], frames=(3, 4, 5, 6, 7), title="what the model gets to see")
+    plt.show()
+    
+    film_speeds = {}
+    print("speed of the predicted ball, in percent of the true speed (balls to the left and to the right)")
+    for name, (inside, draw) in films.items():
+        change = np.mean([change_per_step(draw(two_speed_path(0.045, inside * 0.045), scene, 256)) for scene in scenes[held_out]])
+        for speed in [0.03, 0.045]:
+            both_ways = [implied_speeds(ball_map(predicted_tokens(two_speed_path(v, inside * v), scenes[held_out], draw=draw), detector)) / v for v in (-speed, speed)]
+            film_speeds[name, speed] = mean_and_interval(100 * t.stack(both_ways).nanmean(0))
+        slow, fast = (f"{mean:4.0f}% ({low:.0f}% to {high:.0f}%)" for mean, low, high in (film_speeds[name, speed] for speed in [0.03, 0.045]))
+        print(f"  {name:31s} at 0.030: {slow:22s} at 0.045: {fast:22s} change per step {change:5.0f}")
 
 # %%
 

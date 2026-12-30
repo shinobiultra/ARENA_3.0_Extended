@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import matplotlib.pyplot as plt
@@ -101,6 +101,18 @@ def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | Non
     empty = t.where(in_bar, scene.bar_gray, scene.background)[None, None]
     clip = empty + opacity * (t.tensor(scene.color, device=x.device)[None, :, None, None] - empty)
     return clip.flip(-1) if scene.mirrored else clip
+
+
+def draw_blinking_ball(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+    """Like `draw_clip` without a bar, but in every second frame the ball is much closer to the gray of the background."""
+    clip = draw_clip(x, scene, size)
+    strength = 1 - 0.6 * (t.arange(len(x), device=x.device) % 2)
+    return scene.background + (clip - scene.background) * strength[:, None, None, None]
+
+
+def draw_hopping_ball(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+    """Like `draw_clip` without a bar, but the ball also hops up and down, by 0.045 picture heights from frame to frame."""
+    return t.cat([draw_clip(x[f : f + 1], replace(scene, y=scene.y + (0.0225 if f % 2 else -0.0225)), size) for f in range(len(x))])
 
 
 def token_columns(x: Tensor, columns: int = 16) -> Tensor:
@@ -241,6 +253,26 @@ def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_sli
         ax.plot(cols.numpy(), rows, ":" if stays else "-", color="white" if stays else next(colors), lw=2, marker="o", ms=3, label=label)
     ax.set(xlim=(-0.5, columns - 0.5), xticks=range(0, columns, 5), yticks=rows, xlabel="column", ylabel="time slice")
     return image
+
+
+def plot_motion_grid(maps: dict[tuple[float, float], Tensor]) -> plt.Figure:
+    """One ball map [8 slices, 16 columns] per film, seen above the dashed line and predicted below it. The keys are (speed from slice to slice, speed inside every slice)."""
+    rows, columns = (sorted({key[k] for key in maps}) for k in (0, 1))
+    fig, axes = plt.subplots(len(rows), len(columns), figsize=(9.6, 9), sharex=True, sharey=True, layout="constrained")
+    name = lambda speed: "← to the left" if speed < 0 else "to the right →" if speed > 0 else "not at all"  # noqa: E731
+    for i, between in enumerate(rows):
+        for j, inside in enumerate(columns):
+            image = draw_trace(axes[i, j], maps[between, inside], {})
+            axes[i, j].axhline(3.5, color="white", ls="--", lw=1)
+            axes[i, j].set(xlabel="column" if i == len(rows) - 1 else "", ylabel="")
+            if i == 0:
+                axes[i, j].set_title(name(inside), fontsize=12)
+        axes[i, 0].set_ylabel(f"{name(between)}\n\ntime slice", fontsize=12)
+    axes[0, 0].text(15.3, 3.65, "predicted from here on", color="white", fontsize=8, ha="right", va="top")
+    fig.suptitle("How the ball moves inside every time slice", fontsize=13)
+    fig.supylabel("How the ball moves from slice to slice", fontsize=13)
+    fig.colorbar(image, ax=axes, label="ball score", shrink=0.5)
+    return fig
 
 
 # The simple rules that compete with the predictor in Part 4. They are told the true places of the ball, so they never misread a picture.

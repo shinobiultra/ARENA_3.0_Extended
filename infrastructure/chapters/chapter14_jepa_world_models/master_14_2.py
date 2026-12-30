@@ -122,6 +122,7 @@ V-JEPA 2 has a second half that fills in what's missing. You'll run it on a clip
 >
 > - Run a released predictor on any set of hidden tokens
 > - Measure the speed at which a trace moves, and compare it with the speed of the ball
+> - Pull two cues apart that always agree in real films, and rule out that your film is merely odd
 > - Find an experiment that separates two explanations before you run it
 
 ### 4️⃣ Change what it learns from
@@ -186,6 +187,7 @@ MAIN = __name__ == "__main__"
 import copy
 import itertools
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -1794,35 +1796,9 @@ r'''
 
 The two paths in the figure were drawn by us. Let's ask without telling: which straight line through the map collects the most signal? Lay a line over the map, slide it sideways and turn it. Every angle stands for a speed.
 (The same trick finds straight lines in photographs. It's called the Hough transform.)
-'''
 
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `scan_speeds`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-A line that passes column `start_col` with speed $v$ (in columns per frame) is over column `start_col + v * steps[k]` in the $k$-th time slice of the map. Read off the map's score there and average over the slices.
-
-- The column is a fraction. Read between two columns by linear interpolation: 0.3 of the way from column 7 to column 8 means 0.7 times the score of column 7 plus 0.3 times the score of column 8.
-- A path that leaves the picture stays at its edge (clamp the column to the range from 0 to the last column).
-
-Return `[scenes, speeds]`.
-
-<details><summary>Hint</summary>
-
-Work out the column for every speed and time slice first, as a table `[speeds, time]`. Split each into a whole column and the fraction left over. If you index `maps` with the time slices and with that table of whole columns, what shape comes out? And what is to the right of the last column?
-
-</details>
+`scan_speeds` below does it for one starting column. A line that passes column `start_col` with speed $v$ is over column `start_col + v * steps[k]` in the $k$-th slice, usually between two columns, so it reads the score there by linear interpolation. Then it averages over the slices.
+`line_scores` slides the line sideways, and `implied_speeds` picks the speed whose best line scores highest.
 '''
 
 
@@ -1830,27 +1806,14 @@ Work out the column for every speed and time slice first, as a table `[speeds, t
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def scan_speeds(maps: Tensor, start_col: float, speeds: Tensor, steps: Tensor) -> Tensor:
-#     """Average score of each map [scenes, time, columns] along the line of every candidate speed: [scenes, speeds]."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
 def scan_speeds(maps: Tensor, start_col: float, speeds: Tensor, steps: Tensor) -> Tensor:
     """Average score of each map [scenes, time, columns] along the line of every candidate speed: [scenes, speeds]."""
     last = maps.shape[-1] - 1
-    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]
+    cols = (start_col + speeds[:, None] * steps).clamp(0, last)  # [speeds, time]; a line that leaves the picture stays at its edge
     low = cols.floor().long().clamp(max=last - 1)
     share = cols - low
     time = t.arange(maps.shape[1])
     return ((1 - share) * maps[:, time, low] + share * maps[:, time, low + 1]).mean(-1)
-# END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_scan_speeds(scan_speeds)
-# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -1996,10 +1959,309 @@ true speed +0.045, the model sees slice 0 only : speed -0.001, from 16 of 16 map
 
 <details><summary>Answer</summary>
 
-From **comparing time slices**. With a single slice the predicted ball stands still, whichever slice it is and whichever way the ball rolls: all four speeds are within 0.001 of zero.
+Not from a single slice. The predicted ball then stands still, whichever slice it is and whichever way the ball rolls: all four speeds are within 0.001 of zero.
 
 It isn't that the model has lost the ball. There's a trace in every one of the 64 maps, and with slice 3 it's nearly as bright as before (0.84 and 0.86). So from one slice the model knows that there's a ball, but not that it rolls.
-Yet the ball moves by 11.5 pixels between the two frames of a token, and you'd see at once which way it goes. Either the tokens don't say so, or the predictor doesn't use it. This experiment can't tell the two apart.
+Yet the ball moves by 11.5 pixels between the two frames of a token, and you'd see at once which way it goes.
+
+It's tempting to say: "so the model only compares slices, and what happens inside them doesn't matter". But all we've shown is that one slice isn't *enough*. When there are four slices, the motion inside them could still count.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A film that disagrees with itself
+
+In every real film, the two frames inside a slice and the step to the next slice show the same motion. So a normal film can't tell us which of the two the model uses. But we draw our own films. We can let the ball move at one speed from slice to slice, and at another speed inside every slice.
+
+Take `between = 0.045` and `inside = -0.045`. From each slice to the next the ball gets 0.09 further to the right, like our fast ball. But between the two frames of every slice it takes a step back to the left.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `two_speed_path`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Return the ball's place in each of the 16 frames. Both speeds are in picture widths per frame.
+
+- `between`: the middle of every time slice, which is the average of the ball's places in its two frames, is where a ball has it that rolls evenly at this speed. `rolling(between)` is that ball's path.
+- `inside`: from the first to the second frame of every slice, the ball moves by this much.
+
+With the same number twice, you should get `rolling(speed)` back.
+
+<details><summary>Hint</summary>
+
+Put the 16 places into a table with one row per time slice. What's the middle of a row? And how far from the middle are the ball's two places, if they're `inside` apart?
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def two_speed_path(between: float, inside: float) -> Tensor:
+#     """The path of a ball that moves at speed `between` from time slice to time slice, and at speed `inside` within each of them: [16]."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def two_speed_path(between: float, inside: float) -> Tensor:
+    """The path of a ball that moves at speed `between` from time slice to time slice, and at speed `inside` within each of them: [16]."""
+    middles = rolling(between).reshape(8, 2).mean(1, keepdim=True)
+    return (middles + inside * t.tensor([-0.5, 0.5])).flatten()
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_two_speed_path(two_speed_path, rolling)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now nine films: from slice to slice the ball moves to the left, not at all, or to the right, and so it does inside the slices. The model sees frames 0 to 7 of each and predicts the rest.
+
+**Make a prediction first.** Here are three simple ideas of how the model might get its speed:
+
+- **It compares slices.** Then the predicted ball follows `between`, whatever happens inside.
+- **It reads the motion inside the tokens,** once there are enough of them. Then it follows `inside`.
+- **It adds up all the motion it sees.** Then one motion alone moves the ball at half the speed, and two opposite ones cancel.
+
+Sketch the nine futures for the idea you believe in, or for one of your own. Then run the cell.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+motion_maps, motion_speeds = {}, {}
+for between in [-0.045, 0.0, 0.045]:
+    for inside in [-0.045, 0.0, 0.045]:
+        path = two_speed_path(between, inside)
+        seen = ball_map(ball_tokens(path, scenes[held_out], bar=None), detector)[:, :4]
+        predicted = ball_map(predicted_tokens(path, scenes[held_out]), detector)
+        motion_maps[between, inside] = t.cat([seen, predicted], dim=1).mean(0)
+        motion_speeds[between, inside] = mean_and_interval(implied_speeds(predicted))
+        speed, low, high = motion_speeds[between, inside]
+        print(f"from slice to slice {between:+.3f}, inside every slice {inside:+.3f}: predicted ball moves at {speed:+.3f} ({low:+.3f}, {high:+.3f})")
+utils.plot_motion_grid(motion_maps)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html,st-dropdown[Click to see the expected output]]
+
+r'''
+<img src="media/two_motions.png" width="820">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GRID</pre>
+
+</details>
+
+##### Question - which of the three ideas survives?
+
+<details><summary>Answer</summary>
+
+None of them. The ball rolls on in only two of the nine films, at the top left and at the bottom right. In these two, both motions point the same way.
+
+Look at the bottom row. Above the dashed line the trace slants in all three panels, and you can hardly tell them apart. Below it, the ball rolls on in one of them and stops in the other two. So the model doesn't just compare slices. The middle row shows that motion inside the slices isn't enough either.
+And if the model added up what it sees, one motion alone would give half the speed, about 0.02. It gives 0.003 at most.
+
+This looks more like an **and** than like a sum: the ball has to move inside the slices *and* from slice to slice, in the same way.
+
+The middle panel of the bottom row deserves a second look. With `inside = 0` every picture is shown twice. That's what you get when somebody saves a film of 15 pictures per second as one of 30. You'd hardly notice, but the predicted ball all but stops.
+
+We repeated the grid with balls at 0.015 and 0.03, at three places, on 48 other scenes, and with digits instead of balls. Where the two motions agreed, the predicted ball had 0.7 to 1.4 times the true speed. Where they didn't, it had at most a third of it.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Or is the film just too jerky?
+
+There's a boring explanation for the grid. In a film whose two motions disagree, the ball jerks. Perhaps the model gives up on every film that looks odd, and the motions have nothing to do with it.
+
+To rule that out we need a film that is at least as jerky, but in which the ball rolls evenly.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - film an even ball in a jerky picture
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Write `jerky_film`, a stand-in for `utils.draw_clip`. What jerks in it is up to you. The test checks four things, in the eight frames the model gets to see:
+
+- The ball looks exactly as `utils.draw_clip` draws it, in every pixel. It's the rest of the picture that jerks.
+- The picture changes at least as much from frame to frame as in the film `two_speed_path(v, -v)`. We add up the squared differences of all pixels.
+- The rest really jerks. Something that glides along evenly doesn't count.
+- It's a picture: all values are between 0 and 1.
+
+`bar` and `show_through` are only there because `predicted_tokens` passes them on. You can ignore them. Put new tensors on the device of `x`.
+
+<details><summary>Hint 1</summary>
+
+What could be in the picture besides the ball? It may be another object, or the whole background. If you add an object, keep it away from the ball's height `scene.y`, because our maps read the two rows of tokens there.
+
+</details>
+
+<details><summary>Hint 2</summary>
+
+`utils.draw_clip` can draw a second ball as well: give it another path, and a copy of the scene with another height and colour (`dataclasses.replace`). Which path jumps to and fro?
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def change_per_step(clip: Tensor) -> float:
+    """How much the picture changes from one frame to the next: squared differences, added up over all pixels, averaged over the steps between frames 0 to 7."""
+    return (clip[1:8] - clip[:7]).pow(2).sum((1, 2, 3)).mean().item()
+
+
+# EXERCISE
+# def jerky_film(x: Tensor, scene: utils.Scene, size: int, bar: tuple[float, float] | None = None, show_through: float = 0.0) -> Tensor:
+#     """A clip [frames, 3, size, size] with the same ball as in `utils.draw_clip(x, scene, size)`, in a picture that jerks from frame to frame."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def jerky_film(x: Tensor, scene: utils.Scene, size: int, bar: tuple[float, float] | None = None, show_through: float = 0.0) -> Tensor:
+    """A clip [frames, 3, size, size] with the same ball as in `utils.draw_clip(x, scene, size)`, in a picture that jerks from frame to frame."""
+    # Our idea: a gray ball at another height that hops to and fro.
+    neighbour = replace(scene, y=scene.y + (0.4 if scene.y < 0.5 else -0.4), color=(0.7, 0.7, 0.7))
+    hops = 0.5 + 0.045 * (-1.0) ** t.arange(len(x), device=x.device)
+    return utils.draw_clip(x, scene, size) + utils.draw_clip(hops, neighbour, size) - scene.background
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_jerky_film(jerky_film)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now compare. Next to your film we put two others in which the ball rolls evenly to the side, but something odd happens **to the ball itself**: in one it gets darker in every second frame, in the other it also hops up and down.
+
+**Make a prediction first:** in which of the films does the predicted ball roll on?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+films = {  # the speed inside every slice (times the speed from slice to slice), and the function that draws the film
+    "even ball": (1, utils.draw_clip),
+    "even ball, your jerky film": (1, jerky_film),
+    "the ball itself blinks": (1, utils.draw_blinking_ball),
+    "the ball itself hops": (1, utils.draw_hopping_ball),
+    "the two motions disagree": (-1, utils.draw_clip),
+}
+looks = {name: draw(two_speed_path(0.045, inside * 0.045), scenes[held_out][0], 256) for name, (inside, draw) in films.items()}
+utils.plot_clip_strip(list(looks.values()), list(looks), frames=(3, 4, 5, 6, 7), title="what the model gets to see")
+plt.show()
+
+film_speeds = {}
+print("speed of the predicted ball, in percent of the true speed (balls to the left and to the right)")
+for name, (inside, draw) in films.items():
+    change = np.mean([change_per_step(draw(two_speed_path(0.045, inside * 0.045), scene, 256)) for scene in scenes[held_out]])
+    for speed in [0.03, 0.045]:
+        both_ways = [implied_speeds(ball_map(predicted_tokens(two_speed_path(v, inside * v), scenes[held_out], draw=draw), detector)) / v for v in (-speed, speed)]
+        film_speeds[name, speed] = mean_and_interval(100 * t.stack(both_ways).nanmean(0))
+    slow, fast = (f"{mean:4.0f}% ({low:.0f}% to {high:.0f}%)" for mean, low, high in (film_speeds[name, speed] for speed in [0.03, 0.045]))
+    print(f"  {name:26s} at 0.030: {slow:22s} at 0.045: {fast:22s} change per step {change:5.0f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html,st-dropdown[Click to see the expected output]]
+
+r'''
+<img src="media/films.png" width="620">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FILMS</pre>
+
+(The second line is for our film. Yours will differ a little.)
+
+</details>
+
+##### Question - so what does the model need to see?
+
+<details><summary>Answer</summary>
+
+An even *ball*, not an even picture. From frame to frame our jerky film changes about twice as much as the film whose two motions disagree (2548 against 1364). Still, the predicted ball keeps most of its speed (87% and 69%), and in the other film it stands still (-3% and -6%). So the jerks alone aren't what stops the ball.
+TODO_PHASE
+
+What happens to the ball itself does matter. When it hops up and down, its motion to the side is as even as before, but little of the speed is left (8% and 23%). Even a ball that only blinks loses more than half of its speed.
+
+So here's our best summary: the predicted ball rolls on if the ball in the film moves evenly. The step inside a token and the step to the next token have to tell the same story. The blinking ball shows that this isn't the whole story.
+
+It's less silly than it looks. In real films the two motions always agree, so training never told the model what to do when they don't.
+
+We also don't know *where* the speed gets lost. Perhaps the encoder doesn't write it into its tokens. Or perhaps it does, and the predictor doesn't use it.
 
 </details>
 '''
@@ -2202,7 +2464,8 @@ r'''
 
 - With its future cut out and no bar in the picture, V-JEPA 2's predictor carries a ball on into frames it was never shown, in the right direction and at roughly the right speed. What it needs for that was in the encoder's tokens of the *past*.
 - The search gave zero speed on our time-averaged maps. Check a measurement of motion on something that doesn't move, and watch for ties.
-- It reads the speed by comparing time slices. From a single slice it predicts a ball that stands still.
+- A single time slice isn't enough to move the ball, and comparing slices isn't enough either. The ball rolls on only if its motion inside the slices and its motion from slice to slice agree. If they don't, it stands still.
+- It isn't the jerks that stop it: an even ball rolls on in a picture that jerks all over.
 - When the ball rolls behind a bar, the predictor's trace of it shrinks to a twentieth, and when it rolls in front of the same bar, it doesn't. Two explanations are left: training never asked for hidden balls, or the past doesn't show enough of this one.
 - Look at the parts of a checkpoint before you trust a library's defaults. Nine of the ten mask tokens here had never been trained.
 '''
@@ -3483,7 +3746,8 @@ Every claim should come with the experiment that carries it. These are ours:
 | --- | --- |
 | A detector for visible balls finds no trace of the hidden ball in V-JEPA 2's encoder. (Final-layer tokens at the ball's place, one direction, 16 held-out scenes.) | The three numbers of the hidden balls, next to ghosts at 5% that we did find (Part 2) |
 | The tokens behind the bar carry a trace of the *past*. We couldn't show that any of it is about the ball's place. | A refitted detector that works for slow against fast, and loses most of its signal for two balls of the same speed (Part 2) |
-| The predictor carries a ball on into frames it was never shown, at roughly the right speed, by comparing time slices. | The signature figure, seven speeds, and the test with a single slice (Part 3) |
+| The predictor carries a ball on into frames it was never shown, at roughly the right speed. | The signature figure, and seven speeds (Part 3) |
+| It does so only if the ball's motion inside the time slices and its motion between them agree. | Nine films with two speeds each, and even balls in jerky pictures (Part 3) |
 | Behind a bar, about a twentieth of that trace is left, and the bar itself isn't the reason. | The same bar with the ball in front of it (Part 3) |
 | The tokens of the past are enough to follow this ball behind the bar, if training asks for it. | A predictor trained on what is there, next to its answer sheet, two controls and some simple rules (Part 4). *How* it follows the ball is open. |
 | A falling loss can mean that the target has become empty. | The best constant answer, next to the loss (Part 5) |
@@ -3524,7 +3788,7 @@ A wrong answer here isn't a failure. It's the most useful thing that can happen 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, where two things you know pull in different directions.
 
-**Scoring.** The right answer earns full points and any other answer earns nothing. There are 12 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right answer earns full points and any other answer earns nothing. There are 13 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -3532,8 +3796,8 @@ A wrong answer here isn't a failure. It's the most useful thing that can happen 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Q1 and Q2 are about V-JEPA 2's own predictor and a ball that rolls to the right at 0.045 picture widths per frame, without a bar.
-The model sees time slices 0 to 3, and `implied_speeds` measures how fast its predicted ball moves in slices 4 to 7. You know this experiment from Part 3, where the predicted ball moved at 0.040.
+**The baseline.** Q1 and Q2 are about V-JEPA 2's own predictor and films without a bar.
+The model sees time slices 0 to 3, and `implied_speeds` measures how fast its predicted ball moves in slices 4 to 7. You know this experiment from Part 3: for a ball that rolls to the right at 0.045, the predicted ball moved at 0.040.
 
 Q3 and Q4 are about the small predictors you trained in Part 4, and Q5 is about the small V-JEPA of Part 5.
 
@@ -3571,24 +3835,25 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Half the past &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+## Q2. The same film, one frame later &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The model saw frames 0 to 7, which are four time slices, before it had to predict. You've also seen what it does with a single slice.
+**From the lesson.** With `inside = 0` every picture is shown twice: frames 0 and 1 are the same, frames 2 and 3 are the same, and so on. The predicted ball hardly moved.
 
-**This question changes.** It sees the last two of them only, frames 4 to 7.
+**This question changes.** The same stutter starts one frame later. Now frames 1 and 2 are the same, frames 3 and 4 are the same, and so on. If you played the two films, you couldn't tell them apart.
 
 ```diff
-+ time_slice = t.arange(8 * 16 * 16) // (16 * 16)
-- tokens = predicted_tokens(rolling(0.045), new_scenes)
-+ tokens = predicted_tokens(rolling(0.045), new_scenes, hidden=(time_slice != 2) & (time_slice != 3))
-  implied_speeds(ball_map(tokens, detector)).mean()
+- path = two_speed_path(between=0.03, inside=0.0)
++ path = two_speed_path(between=0.03, inside=0.06)
+  implied_speeds(ball_map(predicted_tokens(path, new_scenes), detector)).mean()
 ```
 
-**How fast does the predicted ball move, compared with the ball that was predicted from all four slices?**
+We ran it for balls to the right and to the left, and took the mean of the two speeds.
+
+**How fast does the predicted ball move, compared with a ball that rolls evenly at 0.03?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 20% | 20% to 45% | 45% to 70% | 70% to 90% | 90% or more |
+| below 15% | 15% to 35% | 35% to 70% | 70% to 90% | 90% or more |
 '''
 
 
@@ -3722,7 +3987,7 @@ from quiz import Interval, Quiz, Word
 
 quiz = Quiz({
     "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
-    "Q2": Interval("d", points=2),
+    "Q2": Interval("c", points=3),
     "Q3": Interval("a", points=3),
     "Q4": Interval("b", points=2),
     "Q5": Interval("e", points=3),
@@ -3751,15 +4016,19 @@ If you chose `vanishes`, you expected the detector to be blind to anything but b
 </details>
 
 <details>
-<summary>Reveal - Q2: half the past</summary>
+<summary>Reveal - Q2: the same film, one frame later</summary>
 
-The predicted ball moves at 0.032, which is **79%** of the speed it gets from all four slices.
+It moves at **51%** of the even ball's speed (46% to 57% in the five sets of 16 scenes). When the first two pictures were the same, it was only 9%.
 
-**Answer: d.**
+**Answer: c.**
 
-**The mental model.** To know a speed you need two looks at the ball at different times. You saw in Part 3 that this model doesn't find them inside a single slice: it compares slices. Two slices are enough for one comparison, so most of the speed is there. The other two slices make it a bit better.
+**The mental model.** To you the two films look the same. To the model they don't, because it cuts every film into pairs of frames, and the first pair begins at frame 0.
+In the first film both frames of a pair are the same picture. No token contains any motion, and the ball jumps from pair to pair. In the second film every jump happens inside a pair. Each token now shows a ball that moves the right way, but twice as fast as it moves from pair to pair.
+The two motions agree in their direction and not in their size, and about half of the speed is left. So the *and* from Part 3 isn't all or nothing.
 
-If you chose a, you expected two slices to be as useless as one. If you chose c, you reasoned "half the past, half the speed", but the speed isn't a sum over slices. If you chose e, you were nearly right.
+If you chose a, you relied on the two films being the same. They are for you, but not for the model. If you chose d or e, you expected the right direction inside the tokens to be enough.
+
+One warning: 51% is a mean over two directions. At 0.03 they're close to each other, but when we tried 0.045, the ball kept 67% of the true speed to the right and only 32% to the left. We don't know why.
 </details>
 <details>
 <summary>Reveal - Q3: in front of the bar</summary>
@@ -3845,16 +4114,22 @@ digits = utils.load_mnist_digits(len(new_scenes), seed=3)
 quiz_maps = {
     "the lesson's ball": ball_map(predicted_tokens(rolling(0.045), new_scenes), detector),
     "a digit": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=utils.draw_digits(digits)), detector),
-    "two slices": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=(time_slice != 2) & (time_slice != 3)), detector),
-    "one slice": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=time_slice != 3), detector),
 }
 speed_per_set = {name: implied_speeds(maps).reshape(5, 16).nanmean(1).tolist() for name, maps in quiz_maps.items()}
 peak_score = {name: maps.mean(0)[1:].amax(1).mean().item() for name, maps in quiz_maps.items()}
 print("speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7")
 for name, speeds in speed_per_set.items():
     print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak_score[name]:.2f}")
-percent = {name: [100 * x / y for x, y in zip(speed_per_set[name], speed_per_set["the lesson's ball"])] for name in ["two slices", "one slice"]}
-print(f"speed from two slices, in percent of the speed from four: {np.mean(percent['two slices']):.0f}%   ({', '.join(f'{x:.0f}%' for x in percent['two slices'])})")
+
+stutter = {}
+print("balls that roll or stutter at 0.03: speed of the predicted ball, to the right and to the left")
+for name, inside in [("rolls evenly", 0.03), ("every picture twice", 0.0), ("one frame later", 0.06)]:
+    both_ways = t.stack([implied_speeds(ball_map(predicted_tokens(two_speed_path(way * 0.03, way * inside), new_scenes), detector)) for way in (1, -1)])
+    stutter[name] = (both_ways * t.tensor([[1], [-1]])).nanmean(0).reshape(5, 16).nanmean(1)
+    print(f"  {name:20s} {both_ways[0].nanmean():+.3f} {both_ways[1].nanmean():+.3f}")
+percent = {name: (100 * speeds / stutter["rolls evenly"]).tolist() for name, speeds in stutter.items()}
+for name in ["every picture twice", "one frame later"]:
+    print(f"  {name}, in percent of the even ball's speed: {np.mean(percent[name]):.0f}%   for each set of 16 scenes: {', '.join(f'{x:.0f}%' for x in percent[name])}")
 
 in_front = [film([path] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8, on_top_from=0) for path in [slow_path, fast_path]]
 front_contrast, front_peak = {}, {}
@@ -3891,22 +4166,22 @@ print(
 # The written key must match what these runs produced.
 EDGES = {
     "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
-    "Q2": [20, 45, 70, 90],
+    "Q2": [15, 35, 70, 90],
     "Q3": [0.1, 0.3, 0.5, 0.8],
     "Q4": [0.3, 0.6, 1.2, 2.5],
     "Q5": [0.3, 0.6, 0.9, 1.1],
 }
-quiz_values = {"Q2": percent["two slices"], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
+quiz_values = {"Q2": percent["one frame later"], "Q3": front_contrast["what will be seen"], "Q4": both_balls, "Q5": final_ratio["batch, constant 1"]}
 utils.plot_quiz_runs(
     {
         "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
-        "Q2: half the past": {"4 slices": [100.0], "*2 slices": percent["two slices"], "1 slice": percent["one slice"]},
+        "Q2: one frame later": {"rolls\nevenly": [100.0], "pictures\ntwice": percent["every picture twice"], "*one frame\nlater": percent["one frame later"]},
         "Q3: in front of the bar": {"*trained on\nseen": front_contrast["what will be seen"], "trained on\nthere": front_contrast["what is there"]},
         "Q4: lost early": {"lost in 7": columns_off["last seen in frame 7"], "lost in 3": columns_off["last seen in frame 3"], "*both": both_balls},
         "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
     },
     EDGES,
-    ylabels=["predicted speed", "speed, % of four slices", "path contrast", "columns off", "loss / lazy loss"],
+    ylabels=["predicted speed", "speed, % of the even ball", "path contrast", "columns off", "loss / lazy loss"],
 )
 plt.show()
 for name, values in quiz_values.items():
@@ -3966,7 +4241,8 @@ The key matches the runs: {'Q1': 'moves', 'Q2': 'd', 'Q3': 'a', 'Q4': 'b', 'Q5':
 
 ## What this quiz tested
 
-- **The predictor carries on what it sees, whatever it looks like** (Q1), as long as it can compare two time slices (Q2).
+- **The predictor carries on what it sees, whatever it looks like** (Q1).
+- **The model doesn't see the film as you do. It sees pairs of frames**, and where the pairs begin can decide what it predicts (Q2).
 - **A model learns from the examples it gets, not from the name we give to the target** (Q3).
 - **A predictor that had to be right about many moments has learned something that reaches beyond them** (Q4), at least a little.
 - **A small constant decides which differences a loss can see** (Q5).
@@ -4001,7 +4277,7 @@ r'''
 
 - **Does it come out again?** Let the ball pass behind a narrow bar and cut the future while it's hidden. Does the predictor bring it back on the other side? Run the control first: a ball that passes *in front of* the narrow bar.
   In our own attempts that one got lost near the far edge of the bar too, and then a missing hidden ball tells you nothing.
-- **Shake the ball.** Swap the two frames of every time slice. From slice to slice nothing changes, but inside each token the ball now rolls backwards. When we tried it at a speed of 0.045, the predicted ball stood still (-0.002, on 80 scenes). A single slice doesn't move the ball at all, so why can it stop one? Which step of the model gives up?
+- **Who gives up?** When the ball's two motions disagree, the predicted ball stands still. Is the speed already missing from the encoder's tokens of the past, or does the predictor ignore it? Fit a linear read-out of the speed on the tokens of evenly rolling balls, then apply it to the tokens of the nine films.
 - **Real occlusions.** Film a ball rolling behind a book, once slowly and once fast, and cut the clips so that their endings match. How closely can you match two real clips? What do you do about the frames that aren't identical?
 - **Surprise.** Garrido et al. (2025) show V-JEPA pairs of videos, one of them physically impossible, and measure how far its prediction is from what happens next. A model without a trace of the hidden ball can still pass such a test. How?
 - **Find the speedometer.** The predictor needs the speed of the ball. Patch the encoder's tokens of the slow clip into the fast clip, one time slice at a time, and see when the predicted ball changes its speed. ([1.4.1] introduces activation patching.)
