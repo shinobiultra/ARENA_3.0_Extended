@@ -657,7 +657,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "A < B = C"
+    "Q3": "",  # "a" to "e"
     "Q4": "",
     "Q5a": "",  # "accuracy", "margin", "both" or "neither"
     "Q5b": "",  # "a" to "e"
@@ -677,9 +677,9 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("d", points=2),
-        "Q2": Interval("d", points=3),
-        "Q3": Ranking("A = C < B"),
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("a", points=3),
         "Q4": Interval("e", points=4),
         "Q5a": Word("margin", points=2, choices=("accuracy", "margin", "both", "neither")),
         "Q5b": Interval("d", points=2),
@@ -696,11 +696,12 @@ if MAIN:
     
     
     def recovery_start(curve: dict[int, float], reference: float, tol: float = 0.05) -> int:
-        """The first start layer from which the accuracy stays within `tol` of `reference` (at it and every later start)."""
-        return min(L for L in curve if all(a >= reference - tol for M, a in curve.items() if M >= L))
+        """First start within tolerance through the end, or one past the last tested layer if none qualifies."""
+        return min((L for L in curve if all(a >= reference - tol for M, a in curve.items() if M >= L)), default=max(curve) + 1)
     
     
-    EDGES = {"Q1": [8, 12, 16, 20], "Q2": [0.1, 0.3, 0.5, 0.75], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5b": [0.1, 0.3, 0.5, 0.8]}
+    EDGES = {"Q1": [12, 16, 19, 21], "Q2": [0.45, 0.75, 0.85, 0.95], "Q3": [-0.20, -0.05, 0.05, 0.20],
+             "Q4": [0.2, 0.4, 0.6, 0.8], "Q5b": [0.1, 0.3, 0.5, 0.8]}
     q = {}
     
     # Q1: LLaVA-OneVision's knockout curve
@@ -761,7 +762,9 @@ if MAIN:
         assert letter(q[name], EDGES[name]) == quiz.questions[name].key, f"{name}: {q[name]}"
     for value in q4_halves:
         assert letter(value, EDGES["Q4"]) == quiz.questions["Q4"].key, f"Q4 half: {value}"
-    assert Ranking.from_values(q["Q3"], eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: {q['Q3']}"
+    q3_gap = max(q["Q3"]["A"], q["Q3"]["C"]) - q["Q3"]["B"]
+    assert letter(q3_gap, EDGES["Q3"]) == quiz.questions["Q3"].key, f"Q3 gap: {q3_gap}"
+    assert Ranking.from_values(q["Q3"], eps=0.05).grade("A = C < B")[0] == 3, f"Q3 order: {q['Q3']}"
     assert q["Q5a"] == quiz.questions["Q5a"].key, f"Q5a: {q['Q5a']}"
     
     qwen_start = recovery_start(knockout["qwen"]["image"], baselines["qwen"]["with the image"])

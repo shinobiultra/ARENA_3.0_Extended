@@ -546,8 +546,14 @@ if MAIN:
         return data.forward_with_edits(model, caches[task], t.arange(len(rows[task])), before, capture=(site,), logits=False)[1][site].double()
     
     
+    def as_far_as(x: t.Tensor, eraser: dict, target_eraser: dict) -> t.Tensor:
+        """Move each row the way `eraser` moves it, but as far as `target_eraser` does."""
+        move, target = apply_eraser(x, eraser) - x, apply_eraser(x, target_eraser) - x
+        return x + move / move.norm(dim=-1, keepdim=True) * target.norm(dim=-1, keepdim=True)
+    
+    
     SITE_NAMES = {(6, "subject"): "block 6, name", (9, "end"): "block 9, end"}
-    RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "LEACE, roles mixed up", 8
+    RANDOM, MIXED, MIXED_DRAWS = "Random, as far as LEACE", "Roles mixed up, as far as LEACE", 8
     vectors = {name: {site: caches[name].activations(*site).double() for site in SITE_NAMES} for name in ["eraser", "reader", "test"]}
     role_columns = F.one_hot(role_labels["eraser"], 2).double()
     old_readers, role_erasers, edits = {}, {}, {}
@@ -565,7 +571,7 @@ if MAIN:
             edits[site].setdefault(RANDOM, []).append(lambda x, q=q / q.norm(), e=leace: matched_random_edit(x, e["mean"], q, e))
         for draw in range(MIXED_DRAWS):
             order = t.randperm(len(x), generator=t.Generator().manual_seed(draw))
-            edits[site].setdefault(MIXED, []).append(lambda x, e=fit_leace(x, role_columns[order]): apply_eraser(x, e))
+            edits[site].setdefault(MIXED, []).append(lambda x, mixed=fit_leace(x, role_columns[order]), e=leace: as_far_as(x, mixed, e))
         rank = role_erasers[site]["LEACE"]["covariance_rank"]
         print(f"{SITE_NAMES[site]}: {len(x)} sentences in {x.shape[1]} dimensions, so the covariance has rank {rank}")
 
@@ -631,13 +637,15 @@ if MAIN:
     
         outputs, order = outputs_and_order(role_labels["reader"])
         mixed_up = [outputs_and_order(role_labels["reader"][t.randperm(len(x_reader), generator=t.Generator().manual_seed(draw))])[1] for draw in range(20)]
-        print(f"{name:8s} says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences and puts {order:.1%} of the pairs in the right order. "
-              f"20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}")
+        is_second = role_labels["test"].bool()
+        best = max(float(((outputs > threshold) == is_second).double().mean()) for threshold in outputs)
+        print(f"{name}: the reader says 'second person' on {(outputs > 0).double().mean():.1%} of the sentences. With the best threshold it would be right on {best:.1%}.\n"
+              f"  Pairs in the right order: {order:.2%}. 20 readers that learned mixed-up roles: {min(mixed_up):.0%} to {max(mixed_up):.0%}.")
         for role, (label, color) in enumerate([("the first person acts again", "#487d9b"), ("the second person acts again", "#d69a39")]):
             ax.hist(outputs[role_labels["test"] == role], bins=np.linspace(-36, 36, 49), color=color, alpha=0.75, label=label)
         ax.axvline(0, color="#182c3a", linestyle="--", linewidth=1)
         ax.set(title=f"{name}: right on {((outputs > 0) == role_labels['test'].bool()).double().mean():.1%}", xlabel="output of a new reader at block 9", ylabel="sentences")
-    axes[0].legend(fontsize=9, loc="upper left")
+    axes[1].legend(fontsize=9, loc="upper right")
     fig.savefig(assets_dir / "erasure_block9_outputs.png", dpi=160)
     plt.show()
 
