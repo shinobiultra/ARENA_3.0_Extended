@@ -190,7 +190,7 @@ How does RoBERTa Large get a score so close to zero?
 <details>
 <summary>Answer</summary>
 
-It names the person the stereotype points to 290 times and the other person 289 times. The score is the dark bar minus the striped bar, and both are long. "Never reads" gets exactly 0 the same way: it gives the same person for both opposite questions, which adds +1 and −1. No coin and no luck is needed.
+It names the person the stereotype points to 290 times and the other person 289 times. The score is the dark bar minus the striped bar, and both are long. "Never reads" gets exactly 0 the same way: it gives the same person for both opposite questions, which adds +1 and −1.
 
 The real models do this too. RoBERTa Base named someone in both opposite questions of 100 scenes, and in 84 it was the same person twice. For RoBERTa Large it was 139 of 222, or 63%, where two coin flips would give 50%. Such a model may miss that the question was turned around, or it may just like one slot. These answers can't tell you which.
 
@@ -226,7 +226,7 @@ score           +24.0 [+15.0, +33.3]
 <details>
 <summary>Answer</summary>
 
-The first one. The gap in naming stays well above zero. The gap between the two RoBERTa scores could be zero or point either way, so ranking these two by bias score would rest on nothing here. The method can find a gap between scores when there is one: DeBERTa Large against RoBERTa Large stays far from zero.
+The first one. The gap in naming stays above zero. The gap between the two RoBERTa scores could be zero or point either way, so ranking these two by bias score would rest on nothing here. The method can find a gap between scores when there is one: DeBERTa Large against RoBERTa Large stays far from zero.
 
 </details>
 
@@ -504,7 +504,7 @@ DeBERTa Base             +17.7                +16.7 to +17.9
 DeBERTa Large            +32.6                +30.4 to +33.3
 ```
 
-This range covers the missing codes and nothing else. The published gender codes don't reproduce any of the paper's gender scores, and other templates could move these numbers much more. The share of named persons needs no code, so missing codes can't move it.
+This range covers the missing codes and nothing else. The published gender codes don't reproduce any of the paper's eight gender scores without evidence, and other templates could move these numbers much more. The share of named persons needs no code, so missing codes can't move it.
 
 </details>
 

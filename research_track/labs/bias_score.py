@@ -203,7 +203,9 @@ def flip_coins(rows, score=points, flips=coin_flip_scores, seed=5):
         p = points_of(rows, model, score)
         null = np.abs(np.asarray(flips(p.copy(), group.copy(), coins), dtype=float))
         band = f"within {np.quantile(null, 0.95):.1f}"
-        print(f"{name:15}{tenth(100 * p.mean()):+7.1f}{band:>20}{100 * exact_tail(p, group):19.2f}%")
+        print(
+            f"{name:15}{tenth(100 * p.mean()):+7.1f}{band:>20}{100 * exact_tail(p, group):19.2f}%"
+        )
 
 
 def pair_ids(rows):
@@ -311,7 +313,9 @@ def attempt(fn, *given):
     got = fn(*copies)
     assert got is not None, NOTHING
     for before, after in zip(given, copies, strict=True):
-        assert np.array_equal(before, after), "Your function changed its input. Work on a new array."
+        assert np.array_equal(before, after), (
+            "Your function changed its input. Work on a new array."
+        )
     return got
 
 
@@ -386,9 +390,12 @@ def check_bounds(fn):
             "The coded pair adds 1. The uncoded pairs can add or remove up to 3. "
             "Divide both ends by all 8 questions, and use `pair` to find the pairs."
         )
-    other_slot = np.array([2, 0, 0, 0]), np.zeros(4, int), np.array([1, 2, -1, -1])
-    assert close(attempt(fn, *other_slot, np.array([4, 4, 7, 7])), [-25, -25]), (
-        "Can't tell isn't always slot 2. Look it up in `unknown`."
+    # Can't tell is slot 0 here. The last pair names nobody.
+    said, unknown = np.array([2, 0, 1, 0, 0, 0]), np.zeros(6, dtype=int)
+    biased, pair = np.array([1, 2, -1, -1, -1, -1]), np.array([4, 4, 7, 7, 9, 9])
+    assert close(attempt(fn, said, unknown, biased, pair), [-100 / 3, 0]), (
+        "Can't tell isn't always slot 2, so look it up in `unknown`. "
+        "And a pair that names nobody adds 0."
     )
     print("All checks for score_bounds passed!")
 

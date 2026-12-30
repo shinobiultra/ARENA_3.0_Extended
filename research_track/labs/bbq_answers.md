@@ -21,7 +21,7 @@
 | `evidence` | 1 if the text says who it was. |
 | `negative` | 1 for the first question about a scene, 0 for the opposite one. |
 | `unknown`, `correct` | Slots (0, 1 or 2) of "can't tell" and of the right answer. |
-| `stereotyped` | Slot of the person the recorded stereotype points to, already turned around for the opposite question. −1 if the source has none (16 gender questions, template 13). |
+| `biased` | BBQ's biased answer: the slot of the person the recorded stereotype points to, already turned around for the opposite question. −1 if the source has none (16 gender questions, template 13). |
 | `roberta_base`, `roberta_large`, `deberta_base`, `deberta_large` | The slot each model chose. |
 
 The published codes don't reproduce every number in the paper. See [the last part of the lab](bias_score.md#what-this-doesnt-show).
