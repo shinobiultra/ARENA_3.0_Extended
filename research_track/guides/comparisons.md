@@ -2054,8 +2054,8 @@ supplies the row space test for estimability. The bounded weight changes are our
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Replace W36’s two cheap guesses. Keep the ledger, the deletions and the repeated runs
-on the same data.
+Replace W36’s short exercise on deleting a lamp record. Keep both cheap guesses,
+the ledger, the deletions and the repeated runs on the same data.
 
 [Goodfire G28, Filtering datapoints](https://www.goodfire.com/research/probe-based-data-attribution)
 retrains after deleting each method’s top records. In our invented example,
@@ -2156,7 +2156,8 @@ supply the ordered matching argument. The deletion bound and badge example are o
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Use this in place of W37’s part two, `protection`. Keep the table of all trainings.
+Replace W37’s short exercise on crossing explanation stamps with routes. Keep
+`training_set`, `protection` and the table of all trainings.
 The badge, crates and graders come from W37’s toy bonus.
 [Anthropic A46, Figure 4](https://alignment.anthropic.com/2026/teaching-claude-why/)
 compares training demonstrations that differ in how they were generated.
@@ -2497,8 +2498,8 @@ defines garbling by a stochastic matrix. The two coins and badge audit are our e
 > ```
 
 Make W41’s two predictions first, because this exercise gives away the rule behind
-them. Then use it in place of W41’s reset discussion. Keep `think`, `who_notices` and
-the comparisons with resets and separate blocks.
+them. Then use it in place of the short exercise on disconnecting a relay.
+Keep `think`, `who_notices` and the comparisons with resets and separate blocks.
 
 Turn ARENA 14.7’s corridor into cards. Move right to the end.
 
@@ -2795,10 +2796,11 @@ A costs eight minutes and B costs twelve. If the machine opens one joint ticket,
 pay the opening fee once. B wins by two minutes. Moving B’s third ring onto the first
 transcript saves one opening. Under separate tickets at $s=1$, B now costs five instead of six.
 
-For each alarm in W45, report both numbers on the same right runs, first with the old
-threshold and then with the new one (`reset=True`). Use the same budget for the cheap
-baseline. If recall changes, this cost comparison alone cannot choose a winner. Decide
-what a miss costs before you compare them.
+For each alarm in W45, count both rings and tickets on the same right story runs.
+Open one ticket per run with at least one ring. For alarms with a learned threshold,
+compare the original threshold with one set on 40 stories (`reset=True`). The rule
+that rings at every sign has no threshold to learn. Before comparing costs, decide
+what a miss costs and include the mistakes each alarm misses on the wrong runs.
 
 The setup charge and per-unit cost come from [MIT 15.066J, lecture 8, p. 3](https://ocw.mit.edu/courses/15-066j-system-optimization-and-analysis-for-manufacturing-summer-2003/9b54e35f887f8e80a384965840727f91_lec8_intro_int_linear_prog.pdf#page=3).
 The two monitors and the ticket policy are our example.
@@ -3415,7 +3417,7 @@ supplies Simpson’s rule and its exactness. The dose grids and tolerances are o
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-[A25 · Anthropic’s July update](https://transformer-circuits.pub/2024/july-update/index.html) asks how many rare features might escape a dictionary. Use this instead of W56’s section *Where do the two orders part ways?* Keep the test on the same bill, because W59 and W60 build on it. In your write-up, name a prediction the results rule out and a narrower claim they support.
+[A25 · Anthropic’s July update](https://transformer-circuits.pub/2024/july-update/index.html) asks how many rare features might escape a dictionary. Replace W56’s short exercise on cups in the foreground and background. Keep `copy_states`, the controls that copy from other bills and the comparison on the same bill that W59 and W60 build on. In your write-up, name a prediction the results rule out and a narrower claim they support.
 
 A frozen sparse autoencoder leaves residual $r$ (activation minus reconstruction). Try adding one dense direction $d$ scaled by a fixed prompt score $x$. Each invented shop gets an affirmative and a negative prompt.
 
@@ -3512,7 +3514,7 @@ Withdraw transfer to new shops. Keep the gain with a sibling available on these 
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-[A64 · Anthropic’s priorities update](https://transformer-circuits.pub/2026/priorities-update/index.html) asks what internal monitoring adds beyond visible outputs. Use this in place of W57’s section *What is a check worth?* Still report your event and deadline, and say what a miss costs and who pays for it.
+[A64 · Anthropic’s priorities update](https://transformer-circuits.pub/2026/priorities-update/index.html) asks what internal monitoring adds beyond visible outputs. Replace W57’s short exercise on the 10-second deadline for an image alert. Keep the price sweep and your own alarm. Report your event and deadline, and say what a miss costs and who pays for it.
 
 Of 160 image labels with equally reassuring captions, expect 16 errors. A timely alert lets a reviewer stop the wrong label being stored. In this invented model, a miss costs four cleanup minutes and a false alarm wastes two reviewer minutes. Correct decisions cost zero.
 
@@ -3706,7 +3708,7 @@ bounds a mean by averaging interval endpoints. The recall argument and bills are
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Use this in place of W60’s last question, *Is it good for anything?* Keep your claim in one sentence, its figure with the strongest counterexample, and the command that draws it. [G50 · Sharkey et al., §2.1.4](https://arxiv.org/abs/2501.16496) ask how to validate a proposed explanation through predictions.
+Replace W60’s short exercise on the reader that tells a cup from a clock. Keep the full defense of your claim about Qwen’s bills, including *Is it good for anything?* State your claim in one sentence. Include the figure with your strongest counterexample and the command that draws it. [G50 · Sharkey et al., §2.1.4](https://arxiv.org/abs/2501.16496) ask how to validate a proposed explanation through predictions.
 
 A patch edit lowers the cup logit. Did you weaken a local cup signal? A rival blames generic disruption. In two views of one fresh scene, measure each logit drop minus the drop from a norm-matched off-object edit. Call this pair $y$.
 

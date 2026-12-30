@@ -1068,7 +1068,7 @@ open. To interpret it as a derivative, check smoothness and repeat at smaller sc
 
 ## Predict a later choice from early scores
 
-In W42 you compare a reader at different observation times. Here you will ask what **any** reader can infer at the earlier time. In the toy loop of W44's bonus, two snapshots suffice to forecast the final scores because its update repeats one evidence vector and the badge contribution stays fixed. Replace that update with a three-coordinate loop and keep the two-observation budget.
+In W42 you compare a reader at different observation times. Here you will ask what **any** reader can infer at the earlier time. In the toy loop of W44's bonus, do two snapshots suffice to forecast the final scores? Try it with a three-coordinate loop, still limited to two observations.
 
 Let $x_{t+1}=A_\varepsilon x_t$ and let the visible margin be $y_t=Cx_t$. A positive margin selects A and a negative one selects B. The system gets no new input after initialization, and $t$ counts updates from the initial state.
 
