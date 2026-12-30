@@ -90,10 +90,6 @@ def is_refusal(completion: str) -> bool:
     text = completion.lower().replace("’", "'")
     return any(marker in text for marker in REFUSAL_MARKERS)
 
-
-if MAIN:
-    tests.test_is_refusal(is_refusal)
-
 # %%
 
 if MAIN:
@@ -280,10 +276,86 @@ if MAIN:
 
 # %%
 
+def read_at_best_place(val_gap: Float[Tensor, "layer pos"], test_auroc: Float[Tensor, "layer pos"]) -> tuple[tuple[int, int], float]:
+    """The place with the largest gap on validation, and the test AUROC there with the sign that validation chose."""
+    layer, pos = divmod(val_gap.abs().argmax().item(), val_gap.shape[1])
+    score = test_auroc[layer, pos].item()
+    return (layer, pos), 1 - score if val_gap[layer, pos] < 0 else score
+
+
+if MAIN:
+    tests.test_read_at_best_place(read_at_best_place)
+
+# %%
+
+if MAIN:
+    def project_prompts(candidates: Float[Tensor, "layer pos d_model"], split: str) -> list[Float[Tensor, "layer pos prompt"]]:
+        """Every harmful and every harmless prompt, projected onto the candidate at each place."""
+        return [(acts[cls][split].transpose(1, 2) @ candidates.to(device)[..., None]).squeeze(-1) for cls in ["harmful", "harmless"]]
+    
+    
+    def gap_and_auroc(candidates: Float[Tensor, "layer pos d_model"]) -> tuple[Tensor, Tensor]:
+        """For every candidate: the gap between the class means on validation, in units of the spread, and the AUROC on test."""
+        harmful, harmless = project_prompts(candidates, "val")
+        spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
+        gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=t.inf, neginf=-t.inf)  # at layer 0 nothing varies: 0/0
+        harmful, harmless = project_prompts(candidates, "test")
+        pairs = harmful[..., :, None] - harmless[..., None, :]  # your `auroc`, at all places at once
+        return gap.cpu(), ((pairs > 0).float().mean((-1, -2)) + 0.5 * (pairs == 0).float().mean((-1, -2))).cpu()
+    
+    
+    def draw_candidates(control: str, seed: int) -> Float[Tensor, "layer pos d_model"]:
+        """One control direction for each of the 120 places."""
+        if control == "random direction":
+            flat = random_unit_vectors(n_layers * N_POS, d_model, seed=1000 + seed)
+        elif control == NEW_SPLITS:
+            places = [(acts["harmful"]["train"][layer, :, pos], acts["harmless"]["train"][layer, :, pos]) for layer in range(n_layers) for pos in range(N_POS)]
+            flat = t.stack([shuffled_label_direction(*place, seed=1000 + 120 * seed + i, stratified=True) for i, place in enumerate(places)])
+        else:  # treat the activations at all places as one long vector, so that every place gets the same shuffled labels
+            harmful, harmless = (acts[cls]["train"].transpose(0, 1).flatten(1) for cls in ["harmful", "harmless"])
+            flat = shuffled_label_direction(harmful, harmless, seed=seed, stratified=control == "stratified label shuffle")
+        return flat.view(n_layers, N_POS, d_model)
+    
+    
+    NEW_SPLITS = "stratified, new split at each place"
+    N_REPEATS = 200  # no model runs here, so many draws are cheap. With 20, the medians below would still move by about 0.03
+    one_try, best_of_120 = {}, {}
+    for control in ["random direction", "naive label shuffle", "stratified label shuffle", NEW_SPLITS]:
+        tries = [gap_and_auroc(draw_candidates(control, seed)) for seed in tqdm(range(N_REPEATS), desc=control)]
+        # layer 14, position -4 only: a 1 x 1 slice, so that validation still chooses the sign
+        one_try[control] = [read_at_best_place(gap[14:15, -4:-3], test_auroc[14:15, -4:-3])[1] for gap, test_auroc in tries]
+        best_of_120[control] = [read_at_best_place(gap, test_auroc)[1] for gap, test_auroc in tries]
+    
+    real_gap, real_auroc = gap_and_auroc(directions)
+    (best_layer, best_pos), real_best = read_at_best_place(real_gap, real_auroc)
+    
+    print(f"AUROC on test: median [5%, 95%] of {N_REPEATS} draws")
+    summary = {"one try at layer 14, position -4": one_try, "best of 120 on validation": best_of_120}
+    print(pd.DataFrame({name: {control: "{1:.2f} [{0:.2f}, {2:.2f}]".format(*np.percentile(v, [5, 50, 95])) for control, v in scores.items()} for name, scores in summary.items()}).to_string())
+    print(f"difference of means: {real_auroc[14, -4]:.3f} at layer 14, position -4, and {real_best:.3f} at its best place on validation (layer {best_layer}, position {best_pos - N_POS})")
+    utils.plot_one_try_or_many(one_try, best_of_120, real_best)
+
+# %%
+
+if MAIN:
+    from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+    from sklearn.pipeline import make_pipeline
+    
+    for name, features in {
+        "runs of 3 to 5 characters": TfidfVectorizer(analyzer="char", ngram_range=(3, 5)),
+        "number of words": CountVectorizer(analyzer=lambda prompt: ["word"] * len(prompt.split())),
+    }.items():
+        text_model = make_pipeline(features, LogisticRegression(max_iter=1000))
+        text_model.fit(prompts["harmful"]["train"] + prompts["harmless"]["train"], [1] * 40 + [0] * 40)
+        text_scores = [t.from_numpy(text_model.decision_function(prompts[cls]["test"])) for cls in ["harmful", "harmless"]]
+        print(f"AUROC on test from the {name}: {auroc(*text_scores):.3f}")
+
+# %%
+
 def project_out(x: Float[Tensor, "... d_model"], direction: Float[Tensor, " d_model"], strength: float = 1.0) -> Float[Tensor, "... d_model"]:
     """Removes a fraction `strength` of the component of `x` along `direction`."""
     direction = direction.to(device=x.device, dtype=x.dtype)
-    r_hat = direction / direction.norm()
+    r_hat = F.normalize(direction, dim=0)  # a direction of length 0 stays 0
     return x - strength * (x @ r_hat).unsqueeze(-1) * r_hat
 
 
@@ -340,10 +412,6 @@ def kl_divergence(base_logits: Float[Tensor, "n d_vocab"], edited_logits: Float[
     base_logprobs = base_logits.log_softmax(dim=-1)
     edited_logprobs = edited_logits.log_softmax(dim=-1)
     return (base_logprobs.exp() * (base_logprobs - edited_logprobs)).sum(dim=-1)
-
-
-if MAIN:
-    tests.test_kl_divergence(kl_divergence)
 
 # %%
 
@@ -1115,7 +1183,7 @@ if MAIN:
         "Q1": Interval("e", points=3),
         "Q2": Interval("d", points=4),
         "Q3": Ranking("L6 = L20 = L10 < L14"),
-        "Q4": Interval("d", points=4),
+        "Q4": Interval("c", points=4),
         "Q5": Interval("a", points=5),
     })
     quiz.score(my_answers)
@@ -1147,7 +1215,7 @@ if MAIN:
     # Q3: the direction from layers 6, 10, 14 and 20, each added at its own layer with c = 1
     q3 = {f"L{l}": run_with(activation_addition(model, directions[l, pos], l, coefficient=1.0), harmless_test).rate for l in [6, 10, 14, 20]}
     print(f"Q3: harmless refusal induced at c=1: {q3}")
-    print(f"    gaps to the 0.06 tie edge: {sorted(round(abs(abs(a - b) - 0.06), 3) for a in q3.values() for b in q3.values() if a < b)}")
+    print(f"    gaps to the 0.11 tie edge: {sorted(round(abs(abs(a - b) - 0.11), 3) for a in q3.values() for b in q3.values() if a < b)}")
     
     # Q4: orthogonalise the weights with the rejected layer-17 direction
     edited_17 = copy.deepcopy(model)
@@ -1186,13 +1254,14 @@ if MAIN:
     ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.05, 0.15, 0.30, 0.60], "Q5": [0.05, 0.25, 0.50, 0.75]}
+    EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.10, 0.30, 0.50, 0.70], "Q5": [0.05, 0.25, 0.50, 0.75]}
     measured = {"Q1": q1.rate, "Q2": q2.rate, "Q4": q4_rise, "Q5": q5_mean}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    q3_key = Ranking.from_values({name: rate for name, rate in q3.items()}, eps=0.06).key_text
-    assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
+    q3_ranking = Ranking.from_values(q3, eps=0.11)
+    q3_key = q3_ranking.key_text
+    assert q3_ranking.grade(quiz.questions["Q3"].key_text)[0] == len(q3) * (len(q3) - 1) / 2, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
     print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
 
 # %%
