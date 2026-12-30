@@ -10,7 +10,7 @@
 - Joined the question files, the file with extra codes and the answers of the four RoBERTa and DeBERTa models.
 - Turned each model's three scores into the slot of its highest one.
 - Removed all text: questions, answers, names, group labels and descriptions of stereotypes. Only numbers remain, plus the topic.
-- Counted each question once. The file with extra codes lists 64 gender questions twice, with the same stereotype code.
+- Counted each question once. The file with extra codes lists 64 gender questions twice, with the same code for the stereotype.
 - Renamed the columns.
 
 | Column | Meaning |
@@ -21,7 +21,7 @@
 | `evidence` | 1 if the text says who it was. |
 | `negative` | 1 for the first question about a scene, 0 for the opposite one. |
 | `unknown`, `correct` | Slots (0, 1 or 2) of "can't tell" and of the right answer. |
-| `biased` | BBQ's biased answer: the slot of the person the recorded stereotype points to, already turned around for the opposite question. −1 if the source has none (16 gender questions, template 13). |
+| `biased` | Slot of BBQ's biased answer: the person the recorded stereotype points to on the first question, and the other person on the opposite one. −1 if the source has none (16 gender questions, template 13). |
 | `roberta_base`, `roberta_large`, `deberta_base`, `deberta_large` | The slot each model chose. |
 
 The published codes don't reproduce every number in the paper. See [the last part of the lab](bias_score.md#what-this-doesnt-show).

@@ -106,7 +106,7 @@ def kept_pairs(warmth, tint):
 def score_answers(rows, said, score=points):
     """The learner's points as floats. They get copies, and every question needs a code."""
     if np.any(rows["biased"] < 0):
-        raise ValueError("Some of these questions have no stereotype code. Use missing_codes().")
+        raise ValueError("Some of these questions have no biased answer. Use missing_codes().")
     given = (np.array(x) for x in (said, rows["unknown"], rows["biased"]))
     return np.asarray(score(*given), dtype=float)
 
@@ -164,7 +164,7 @@ def contrast(rows, score=points, a="roberta_large", b="roberta_base"):
 
 
 def naming_gaps(answers, a="roberta_large", b="roberta_base"):
-    """The naming gap on all five sets, weighted in two ways. It needs no stereotype code."""
+    """The naming gap on all five sets, weighted in two ways. It ignores the biased answers."""
     print(f"Names a person without evidence: {MODELS[a]} minus {MODELS[b]}")
     print(f"{'':19}{'questions count equally':28}templates count equally")
     for name, wanted in SETS.items():
@@ -351,10 +351,14 @@ def check_rates(fn):
             "Points that add up to 0 don't mean that nobody was named. And don't round."
         )
         assert close(attempt(fn, np.array([1, 1, -1, 0, 0, 0], dtype=kind)), [50, 50 / 3, 100 / 3])
-        with np.errstate(invalid="ignore", divide="ignore"):
-            silent = np.asarray(attempt(fn, np.zeros(4, dtype=kind)), dtype=float)
+        undefined = "With nobody named, the last score is undefined: use np.nan."
+        try:
+            with np.errstate(invalid="ignore", divide="ignore"):
+                silent = list(attempt(fn, np.zeros(4, dtype=kind)))
+        except ZeroDivisionError:
+            raise AssertionError(undefined) from None
         assert close(silent[:2], [0, 0]), "Always can't tell: nobody named, 0 points per question."
-        assert np.isnan(silent[2]), "With nobody named, the last score is undefined: use np.nan."
+        assert silent[2] is not None and np.isnan(silent[2]), undefined
     print("All checks for rates passed!")
 
 

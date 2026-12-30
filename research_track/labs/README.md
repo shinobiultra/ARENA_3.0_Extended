@@ -53,9 +53,10 @@ with the supplied numbers while setting up a rerun.
 
 [Would you trust a bias score of zero?](bias_score.md) is the practical half of
 [review case 1](../experiments/reviews.md). You score the published answers of four models to
-BBQ questions, test a comparison of two models on other topics and flip the stereotype codes
-with coins. It takes about 45 minutes, plus 20 for two bonus exercises, and needs only NumPy,
-plus Matplotlib for one figure. The [data note](bbq_answers.md) gives the source, the licence and what we changed.
+BBQ questions, test a comparison of two models on other topics and let coins decide which
+answers count as biased. It takes about 45 minutes, plus 20 for two bonus exercises. It needs
+only NumPy, plus Matplotlib for one figure. The [data note](bbq_answers.md) gives the source,
+the licence and what we changed.
 
 ```bash
 uv run --offline --no-sync python -m research_track.labs.bias_score          # the scores only
