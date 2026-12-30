@@ -358,3 +358,71 @@ def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor
     fig.legend(handles=handles, loc="outside lower center", ncols=4, frameon=False, fontsize=9.5)
     fig.suptitle("Which photos survive an attack at 1/255?", fontsize=12)
     plt.show()
+
+
+def show_pixels(pictures: list[t.Tensor], titles: list[str], credit: str, title: str):
+    """A row of images given as pixel values (values outside 0..1 are clipped for display only)."""
+    fig, axes = plt.subplots(1, len(pictures), figsize=(2.6 * len(pictures), 3.3), constrained_layout=True)
+    for ax, pixels, label in zip(axes, pictures, titles):
+        _picture(ax, pixels, label)
+    fig.suptitle(title, fontsize=11)
+    _credit(fig, credit)
+    plt.show()
+
+
+def plot_radii(radii_of_right: t.Tensor, n: int, lengths: dict[str, float]):
+    """Share of all n photos with a right answer that is guaranteed up to each length, and the lengths of some changes."""
+    radii = radii_of_right.cpu()
+    x = np.linspace(0, max(lengths.values()) * 1.12, 500)
+    y = [100 * (radii >= r).sum().item() / n for r in x]
+    fig, ax = plt.subplots(figsize=(8.0, 4.0), constrained_layout=True)
+    ax.fill_between(x, y, color=PALE_BLUE, alpha=0.6, lw=0)
+    ax.plot(x, y, color=BLUE, lw=2)
+    for (name, length), height in zip(lengths.items(), (92, 80, 92)):
+        ax.axvline(length, color=ORANGE, lw=1.5, ls="--")
+        ax.annotate(name, (length, height), xytext=(5, 0), textcoords="offset points", fontsize=9, color=INK, va="center")
+    ax.set(xlabel="length of the change (Euclidean)", ylabel=f"right answer, guaranteed (% of {n} photos)", ylim=(0, 100), xlim=(0, x[-1] * 1.12))
+    ax.set_title("How far the promise reaches, and how long some changes are")
+    _tidy(ax)
+    plt.show()
+
+
+def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_to: float):
+    """Share of answers that stay the same against the size of the change; the proven zone is shaded."""
+    n = len(next(iter(kept.values()))[0])
+    fig, ax = plt.subplots(figsize=(8.0, 4.2), constrained_layout=True)
+    left, right = sizes[0] / 1.35, sizes[-1] * 1.35
+    ax.axvspan(left, proven_up_to, color=AQUA, alpha=0.14, lw=0)
+    for (name, values), colour, marker in zip(kept.items(), (ORANGE, BLUE), ("o", "s")):
+        shares = [100 * v.float().mean().item() for v in values]
+        ax.plot(sizes, shares, color=colour, marker=marker, lw=2, ms=7, markeredgecolor="white", label=name)
+    ax.set_xscale("log")
+    ax.set_xticks(sizes, [f"{s:g}" for s in sizes])
+    ax.minorticks_off()
+    ax.text(left * 1.06, 6, "proven for the vote,\nwhatever the attack", fontsize=9, color=INK)
+    ax.text(proven_up_to * 1.06, 6, "no proof here,\nonly the attacks we ran", fontsize=9, color=INK)
+    ax.set(xlim=(left, right), ylim=(-3, 104), xlabel="largest change per pixel value, in steps of 1/255", ylabel=f"answer unchanged (% of {n} photos)")
+    ax.set_title("Attacking plain CLIP and the vote on the same photos")
+    ax.legend(frameon=False, fontsize=9, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    _tidy(ax)
+    plt.show()
+
+
+def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]], unit: str):
+    """One panel per interval question: grey lines are the edges, the orange dot is this run, diamonds are lesson numbers."""
+    fig, axes = plt.subplots(1, len(values), figsize=(3.9 * len(values), 2.7), constrained_layout=True)
+    for ax, (name, value) in zip(np.atleast_1d(axes), values.items()):
+        cut = edges[name]
+        right = max(cut[-1] * 1.35, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
+        bounds = [0, *cut, right]
+        for edge in cut:
+            ax.axvline(edge, color="#c2c2c2", lw=0.8)
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.88, "abcde"[i], ha="center", color="#666666", fontsize=10)
+        for label, ref in reference.get(name, []):
+            ax.plot([ref], [0.3], "D", color=GREY, ms=7)
+            ax.annotate(label, (ref, 0.3), xytext=(0, -15), textcoords="offset points", ha="center", fontsize=8, color="#666666")
+        ax.plot([value], [0.6], "o", color=ORANGE, ms=10)
+        ax.set(title=f"{name}: {value:g} ({'abcde'[sum(value >= e for e in cut)]})", xlim=(0, right), ylim=(0, 1), yticks=[], xlabel=unit)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+    plt.show()

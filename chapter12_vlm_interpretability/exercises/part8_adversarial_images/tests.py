@@ -265,3 +265,93 @@ def test_no_gradient(no_gradient: Callable):
     one_pixel = lambda x: t.stack([x[:, 0, 0, 0], -x[:, 0, 0, 0]], 1)
     assert not no_gradient(one_pixel, images, labels).any(), "One pixel with a gradient is enough for an attack to start"
     print("All tests in `test_no_gradient` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Part 3
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _phi(z: float) -> float:
+    """Share of a standard bell curve below z."""
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def test_noisy_votes(noisy_votes: Callable):
+    # One pixel value decides: name 1 above 0.5, name 2 otherwise. At 0.55 with noise 0.1, name 1 should get a share of Phi(0.5) = 0.69.
+    # Name 2 wins by a mile when it wins, so averaging scores instead of counting votes would give it everything.
+    def scores_fn(x):
+        high = (x[:, 0, 0, 0] > 0.5).float()
+        return t.stack([t.full_like(high, -1.0), high, 1000 * (1 - high) - 0.5, t.full_like(high, -2.0)], 1)
+
+    image = t.full((3, 4, 4), 0.55)
+    before = image.clone()
+    n = 4000
+    votes = noisy_votes(scores_fn, image, 0.1, n, t.Generator().manual_seed(0))
+    assert t.equal(image, before), "Don't change `image` in place"
+    assert votes.shape == (4,), f"Return one count per name, shape (4,), also for names without votes; got {tuple(votes.shape)}"
+    assert (votes == votes.round()).all() and votes.sum() == n, f"The counts should be whole numbers that add up to n = {n}, got {votes.tolist()}"
+    share, expected = votes[1].item() / n, _phi(0.5)
+    assert abs(share - expected) < 0.035, f"Name 1 should win about {expected:.0%} of the votes here, not {share:.0%}. Does every copy get fresh noise, and does every copy get one vote?"
+    assert noisy_votes(scores_fn, image, 0.1, 130, t.Generator().manual_seed(0), batch_size=50).sum() == 130, "The last batch may be smaller than the others"
+    assert noisy_votes(scores_fn, image, 0.001, 50, t.Generator().manual_seed(0)).tolist() == [0, 50, 0, 0], "`sigma` is the standard deviation of the noise"
+    seen = []
+    noisy_votes(lambda x: (seen.append(x.clone()), scores_fn(x))[1], image, 0.1, 64, t.Generator().manual_seed(0))
+    noise = t.cat(seen) - image
+    assert abs(noise.std().item() - 0.1) < 0.01, "Every value of every copy needs its own Gaussian noise with standard deviation `sigma`"
+    assert (noise[0] - noise[1]).abs().max() > 0.01, "Every copy needs fresh noise"
+    print("All tests in `test_noisy_votes` passed!")
+
+
+def test_certify(certify: Callable):
+    votes = lambda **counts: t.tensor([counts.get(f"n{i}", 0) for i in range(6)])
+    # All 256 votes agree: the bound is 0.001^(1/256)
+    name, radius = certify(votes(n3=64), votes(n3=256), 0.25)
+    assert name == 3 and isinstance(name, int), f"Expected the name 3 as an int, got {name!r}"
+    lowest = 0.001 ** (1 / 256)
+    z = next(z / 10000 for z in range(50000) if _phi(z / 10000) >= lowest)
+    two_sided = next(z / 10000 for z in range(50000) if _phi(z / 10000) >= 0.0005 ** (1 / 256))
+    assert abs(radius - 0.25 * two_sided) > 1e-3, "That's the lower end of a two-sided interval. Only one side matters here, so it gets the whole alpha"
+    assert abs(radius - 0.25 * z) < 1e-3, f"All 256 votes agree at sigma = 0.25: expected a radius of {0.25 * z:.3f}, got {radius:.3f}"
+    # Any other count: at the bound, k or more votes happen with probability alpha (summed by brute force)
+    for k, n, alpha in [(240, 256, 0.001), (90, 100, 0.01), (60, 64, 0.05)]:
+        name, radius = certify(votes(n1=9, n2=1), votes(n1=k, n4=n - k), 1.0, alpha)
+        p = _phi(radius)
+        tail = sum(math.comb(n, j) * p**j * (1 - p) ** (n - j) for j in range(k, n + 1))
+        assert name == 1 and abs(tail / alpha - 1) < 0.02, f"{k} of {n} votes, alpha = {alpha}: at your bound, {k} or more votes happen with probability {tail:.2g}"
+    # The first votes choose the name, the second ones only measure it
+    name, radius = certify(votes(n3=40, n5=24), votes(n3=40, n5=216), 0.25)
+    assert name != 5, "The first set of votes chooses the name. Using the second set for both favours a lucky name"
+    assert (name, radius) == (None, 0.0), "Name 3 has only 40 of 256 votes, so there is no guarantee: return (None, 0.0)"
+    # 140 of 256 is a majority in the sample, but the bound is below 1/2
+    assert certify(votes(n0=64), votes(n0=140, n1=116), 0.25) == (None, 0.0), "If the lower bound isn't above 1/2, return (None, 0.0)"
+    assert certify(votes(n0=64), votes(n1=256), 0.25) == (None, 0.0), "The candidate got no votes in the second set: return (None, 0.0)"
+    print("All tests in `test_certify` passed!")
+
+
+def test_attack_the_vote(attack_the_vote: Callable):
+    # The stand-in for CLIP has a small dent at the photo: right there, its scores point the wrong way. Over noisy copies the dent averages out.
+    direction = t.randn(48, generator=t.Generator().manual_seed(0)).sign()
+    dent = lambda z: z - 3 * z * (-(z**2) / 0.02).exp()
+
+    def scores_fn(x):
+        z = (x - 0.5).flatten(1) @ direction.to(x.device) / 48
+        return t.stack([10 * dent(z) + 1, -10 * dent(z), t.full_like(z, -50.0)], 1)
+
+    images, names, eps = 0.5 + t.zeros(2, 3, 4, 4), t.tensor([0, 1]), 0.3
+    before = images.clone()
+    copies = attack_the_vote(scores_fn, images, names, eps, 2.0, t.Generator().manual_seed(0), draws=32, steps=12)
+    assert t.equal(images, before), "Don't change `images` in place"
+    assert copies.shape == images.shape, f"Return one copy per image, shape {tuple(images.shape)}, not {tuple(copies.shape)}"
+    assert (copies - images).abs().max() <= eps + 1e-6, "No value may move by more than eps"
+    push = ((copies - images).flatten(1) @ direction / (48 * eps)).tolist()  # -1 is best for the first image, +1 for the second
+    assert push[0] < -0.5 and push[1] > 0.5, (
+        f"Your attack reaches {-push[0]:.0%} and {push[1]:.0%} of what is possible on the two test images. Does it follow the gradient at the image itself? "
+        "Attack scores that are averaged over noisy copies, and push the margin of the names in `names` down"
+    )
+    batches = []
+    attack_the_vote(lambda x: (batches.append(x.detach().clone()), scores_fn(x))[1], images, names, eps, 0.5, t.Generator().manual_seed(0), draws=4, steps=3)
+    noise = [b - b.mean() for b in batches if len(b) == 8]
+    assert len(noise) >= 3, "Each of the 2 images should be scored as `draws` = 4 noisy copies, 8 in all"
+    assert (noise[0] - noise[1]).abs().max() > 0.1, "Draw fresh noise every time the scores are asked for"
+    print("All tests in `test_attack_the_vote` passed!")

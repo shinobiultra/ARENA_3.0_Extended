@@ -405,3 +405,124 @@ if MAIN:
         print(f"  {name:<24}{cells[0]:<40}{cells[1]}")
 
 # %%
+
+@t.no_grad()
+def noisy_votes(
+    scores_fn: Callable, image: Float[Tensor, "3 h w"], sigma: float, n: int, generator: t.Generator, batch_size: int = 128
+) -> Int[Tensor, "names"]:
+    """How many of n noisy copies of the image get each name."""
+    votes = 0
+    for start in range(0, n, batch_size):
+        shape = (min(batch_size, n - start), *image.shape)
+        noise = sigma * t.randn(shape, generator=generator, device=image.device)
+        scores = scores_fn(image + noise)
+        votes = votes + scores.argmax(-1).bincount(minlength=scores.shape[-1])
+    return votes
+
+
+if MAIN:
+    tests.test_noisy_votes(noisy_votes)
+
+# %%
+
+if MAIN:
+    SIGMA, FIRST, SECOND = 0.25, 64, 256
+    vote_generator = t.Generator(device).manual_seed(0)
+    votes = noisy_votes(plain_scores, images[EXAMPLE], SIGMA, SECOND, vote_generator)
+    print(f"{SECOND} votes on the example photo ({good.names[labels[EXAMPLE]]}):", {good.names[k]: votes[k].item() for k in votes.argsort(descending=True)[:4].tolist() if votes[k] > 0})
+    
+    noisy = images[EXAMPLE] + SIGMA * t.randn((3, *images.shape[1:]), generator=vote_generator, device=device)
+    answers = utils.scores_of(plain_scores, noisy).argmax(-1).tolist()
+    utils.show_pixels([images[EXAMPLE], *noisy], ["the photo", *[f"a noisy copy\nCLIP says: {good.names[k]}" for k in answers]], good.credit(EXAMPLE), "What the voters see")
+
+# %%
+
+def certify(
+    first_votes: Int[Tensor, "names"], second_votes: Int[Tensor, "names"], sigma: float, alpha: float = 0.001
+) -> tuple[int | None, float]:
+    """The vote's answer and the length of change it is guaranteed to withstand, or (None, 0.0) if there's no guarantee."""
+    name = first_votes.argmax().item()
+    k, n = second_votes[name].item(), second_votes.sum().item()
+    lowest_share = beta.ppf(alpha, k, n - k + 1) if k > 0 else 0.0
+    if lowest_share <= 0.5:
+        return None, 0.0
+    return name, float(sigma * norm.ppf(lowest_share))
+
+
+if MAIN:
+    tests.test_certify(certify)
+
+# %%
+
+if MAIN:
+    results = []
+    for image in tqdm(photos.pixels, leave=False):
+        first = noisy_votes(plain_scores, image, SIGMA, FIRST, vote_generator)
+        second = noisy_votes(plain_scores, image, SIGMA, SECOND, vote_generator)
+        results.append(certify(first, second, SIGMA))
+    vote_names = t.tensor([-1 if name is None else name for name, _ in results], device=device)
+    radii = t.tensor([radius for _, radius in results], device=device)
+    vote_right = vote_names == photos.labels
+    
+    print(f"Plain CLIP names    {utils.count_text(named_right)} right")
+    print(f"The vote names      {utils.count_text(vote_right)} right, {((vote_names >= 0) & ~vote_right).sum()} wrong, and gives no answer on {(vote_names < 0).sum()}")
+    lengths = {f"{size:g}/255": size / 255 * math.sqrt(images[0].numel()) for size in (0.31, 1)}
+    ten_step_length = (attacked - images).flatten(1).norm(dim=1).median().item()
+    print(f"\nLength of a change that moves every value by 0.31/255: {lengths['0.31/255']:.3f}, by 1/255: {lengths['1/255']:.3f}")
+    print(f"Median length of your ten-step changes in Part 1:      {ten_step_length:.3f}")
+    print(f"Largest radius of all {len(photos)} photos:                      {radii.max():.3f}")
+    utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_length, "every value by 1/255": lengths["1/255"]})
+
+# %%
+
+def attack_the_vote(
+    scores_fn: Callable,
+    images: Float[Tensor, "batch 3 h w"],
+    names: Int[Tensor, "batch"],
+    eps: float,
+    sigma: float,
+    generator: t.Generator,
+    draws: int = 8,
+    steps: int = 20,
+) -> Float[Tensor, "batch 3 h w"]:
+    """Copies made to turn the vote away from `names`: many steps on scores averaged over fresh noise."""
+    def noisy_scores(x):
+        repeated = x.repeat_interleave(draws, dim=0)
+        noise = sigma * t.randn(repeated.shape, generator=generator, device=x.device)
+        return scores_fn(repeated + noise).view(len(x), draws, -1).mean(1)
+
+    return many_steps(noisy_scores, images, names, eps, steps=steps, loss_fn=lambda scores, names: -margin(scores, names))
+
+
+if MAIN:
+    tests.test_attack_the_vote(attack_the_vote)
+
+# %%
+
+if MAIN:
+    covered = radii >= lengths["0.31/255"]
+    x, vote_before = photos.pixels[covered], vote_names[covered]
+    plain_before = utils.scores_of(plain_scores, x).argmax(-1)
+    VOTE_SIZES = [0.1, 0.2, 0.31, 0.5, 1, 2, 4]
+    
+    
+    def vote_answers(copies: Tensor) -> tuple[Tensor, Tensor]:
+        """The vote's answer for each copy, from fresh votes, and the share of votes its earlier answer still gets."""
+        counts = t.stack([noisy_votes(plain_scores, copy, SIGMA, SECOND, vote_generator) for copy in copies])
+        return counts.argmax(1), counts.gather(1, vote_before[:, None])[:, 0] / SECOND
+    
+    
+    print(f"{len(x)} photos have a radius that covers 0.31/255\n")
+    print("size (1/255)   plain CLIP keeps   the vote keeps   lowest share of votes left")
+    kept = {"plain CLIP": [], "the vote": []}
+    for size in tqdm(VOTE_SIZES, leave=False):
+        for_clip = utils.in_batches(your_attack, plain_scores, x, plain_before, size / 255)
+        for_vote = utils.in_batches(attack_the_vote, plain_scores, x, vote_before, size / 255, batch_size=4, sigma=SIGMA, generator=vote_generator)
+        (answer_a, share_a), (answer_b, share_b) = vote_answers(for_clip), vote_answers(for_vote)
+        kept["plain CLIP"].append(utils.still_right(plain_scores, for_clip, plain_before))
+        kept["the vote"].append((answer_a == vote_before) & (answer_b == vote_before))
+        lowest = min(share_a.min().item(), share_b.min().item())
+        print(f"{size:>12g}{kept['plain CLIP'][-1].sum():>19}{kept['the vote'][-1].sum():>17}{lowest:>29.0%}")
+    utils.plot_promise(kept, VOTE_SIZES, SIGMA * norm.ppf(0.001 ** (1 / SECOND)) * 255 / math.sqrt(images[0].numel()))
+
+# %%
