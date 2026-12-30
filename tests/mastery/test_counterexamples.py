@@ -131,17 +131,19 @@ def test_answered_text():
     assert "**One.**" in text and "4 right, 1 wrong, 7 declined" in text
 
 
+def pooled(scores):
+    r = logic.correlation(logic.RATINGS, scores)
+    assert r is not None
+    return r
+
+
 def test_lengths_text():
-    reversed_inside = [
-        logic.correlation(logic.RATINGS, s)
-        for s in product(range(1, 10), repeat=6)
-        if s[0] > s[1] > s[2] and s[3] > s[4] > s[5]
-    ]
-    best = logic.correlation(logic.RATINGS, (3, 2, 1, 9, 8, 7))
-    assert max(reversed_inside) == pytest.approx(best)
+    wrong_order = [(a, b, c) for a, b, c in product(range(1, 10), repeat=3) if a > b > c]
+    best = max(pooled(short + long) for short, long in product(wrong_order, repeat=2))
+    assert best == pytest.approx(pooled((3, 2, 1, 9, 8, 7)))
     assert logic.signed(best) == "0.79"
-    assert logic.signed(logic.correlation(logic.RATINGS, (2, 2, 2, 8, 8, 8))) == "0.93"
-    assert logic.signed(logic.correlation(logic.RATINGS, (7, 8, 9, 1, 2, 3))) == "−0.79"
+    assert logic.signed(pooled((2, 2, 2, 8, 8, 8))) == "0.93"
+    assert logic.signed(pooled((7, 8, 9, 1, 2, 3))) == "−0.79"
     puzzle = PUZZLES["lengths"]
     assert "0.79" in puzzle.revealed and "0.93" in puzzle.revealed and "−0.79" in puzzle.answer
 

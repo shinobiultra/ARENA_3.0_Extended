@@ -318,14 +318,18 @@ PUZZLES = {
             ),
             links=(
                 (
-                    "W30 has a trained reader that may say *unknown*. You choose when to pass its "
-                    "answers on, and compare two readers that give the same number of answers.",
+                    (
+                        "W30 has a trained reader that may say *unknown*. You choose when to pass its "
+                        "answers on, and compare two readers that give the same number of answers."
+                    ),
                     "Open W30",
                     "?week=W30&guide=block",
                 ),
                 (
-                    "The first review case asks the same about a bias benchmark, where *unknown* can be "
-                    "the right answer.",
+                    (
+                        "The first review case asks the same about a bias benchmark, where *unknown* can be "
+                        "the right answer."
+                    ),
                     "Open the review cases",
                     "?week=W54&guide=reviews",
                 ),
@@ -378,8 +382,10 @@ PUZZLES = {
             ),
             links=(
                 (
-                    "The bonus of lesson 0.6 does this with real human ratings of 60 pairs of definitions. "
-                    "Its groups are kinds of pairs.",
+                    (
+                        "The bonus of lesson 0.6 does this with real human ratings of 60 pairs of definitions. "
+                        "Its groups are kinds of pairs."
+                    ),
                     "Open the bonus of 0.6",
                     "?section=0.6&part=8",
                 ),
@@ -427,8 +433,10 @@ PUZZLES = {
             limits="Six photos show what is possible, not how often it happens.",
             links=(
                 (
-                    "The short W48 exercise compares both orders for six saved answers of a real "
-                    "vision-language model.",
+                    (
+                        "The short W48 exercise compares both orders for six saved answers of a real "
+                        "vision-language model."
+                    ),
                     "Open the W48 exercise",
                     "?week=W48&guide=exercise",
                 ),
@@ -483,8 +491,10 @@ PUZZLES = {
             ),
             links=(
                 (
-                    "Lesson 9.1 builds this control from 80 requests to a chat model, next to one that "
-                    "takes half of each class and next to random directions.",
+                    (
+                        "Lesson 9.1 builds this control from 80 requests to a chat model, next to one that "
+                        "takes half of each class and next to random directions."
+                    ),
                     "Open lesson 9.1",
                     "?section=9.1&part=2",
                 ),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from html import escape
 
 import streamlit as st
@@ -110,7 +110,7 @@ def answered_picture(state: State) -> None:
     table(("", "Under 65", "65 or over"), rows)
 
 
-def table(head: tuple[str, ...], rows: list[tuple[str, ...]]) -> None:
+def table(head: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> None:
     lines = [head, ("---", *("--:" for _ in head[1:])), *rows]
     st.markdown("\n".join("| " + " | ".join(cells) + " |" for cells in lines))
 
