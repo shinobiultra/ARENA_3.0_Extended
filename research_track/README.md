@@ -43,6 +43,8 @@ Choose **Open the extended experiment** below a week's investigation to work thr
 
 ## A week with one question
 
+In W05 you also choose a question of your own, and you [take it through the year](guides/thesis.md). Each step takes the place of something else in its week.
+
 1. **Start with a prediction, 30 minutes.** Draw the comparison and give the cheapest rival. Include the five-minute statistics problem.
 2. **Read twice for 45 minutes each.** Pick the focus item first. A paper, a demo and its implementation can all serve the same question. Use an older idea under a changed assumption.
 3. **Run one investigation, two hours.** Derive a tiny case, inspect both conditions and change one assumption. Keep the cases paired. A replication requires the stated method, model and evaluation. Label a smaller calculation as an example and carry unfinished work forward.
@@ -73,7 +75,7 @@ Want to work inside your notebook? [Six math experiments](guides/math_cases.md) 
 | [W26–30](http://127.0.0.1:18505/?week=W26) | [Read a hidden state](guides/lenses.md) | Compare readers using the same target, site and information. |
 | [W31–35](http://127.0.0.1:18505/?week=W31) | [Alter the grader](guides/shaping.md) | Check for a policy that always picks one side. |
 | [W36–40](http://127.0.0.1:18505/?week=W36) | [Find where behavior changed](guides/monitoring.md) | Compare every change with what a second run of the same setup gives. |
-| [W41–45](http://127.0.0.1:18505/?week=W41) | [Recover an alternative](guides/thesis.md) | Find out whether a network uses what a reader can find in it. Then take an alarm to questions it wasn't tuned on. Try the 11.3 Bonus. |
+| [W41–45](http://127.0.0.1:18505/?week=W41) | [Recover an alternative](guides/thesis.md#project-a--what-remains-of-the-runner-up) | Find out whether a network uses what a reader can find in it. Then take an alarm to questions it wasn't tuned on. Try the 11.3 Bonus. |
 | [W46–50](http://127.0.0.1:18505/?week=W46) | [Test visual reliance](vision/README.md) | Change an object, the text and the prior separately. Group by scene. |
 | [W51–55](http://127.0.0.1:18505/?week=W51) | [Review and reproduce a claim](experiments/reviews.md) | Rebuild one result and write down every choice that its write-up left out. |
 | [W56–60](http://127.0.0.1:18505/?week=W56) | [Defend the evidence](guides/viva.md) | Ask a second analyst to recover one figure. Defend the narrowest surviving claim. |
@@ -84,6 +86,6 @@ Want to work inside your notebook? [Six math experiments](guides/math_cases.md) 
 - [Whiteboard mathematics](guides/math.md) and [eight historical experiments](guides/lineage.md)
 - [Measurement quiz](experiments/quiz.md), [mechanism quiz](guides/quiz.md) and [worked oral exam](guides/viva.md)
 - [CPU lab commands](labs/README.md), [released-model extensions](guides/frontier.md) and [visual interventions](guides/scenes.md)
-- [Research exercises](experiments/README.md), [twenty more questions](experiments/ideas.md) and [three thesis directions](guides/thesis.md)
+- [Research exercises](experiments/README.md), [twenty more questions](experiments/ideas.md) and [three thesis projects](guides/thesis.md#three-projects-to-start-from)
 
 The reader places 213 assignments across 60 weeks, with six revisits in the final two weeks. Three source pairs share a return while preserving both reading tasks. The 210 source targets and 26 mathematical ideas give 708 core returns. Eight optional historical readings add 24 returns. The four optional paper cases have their own conditional slots.

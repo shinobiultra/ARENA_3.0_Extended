@@ -125,7 +125,7 @@
         "A62"
       ],
       "investigation": "Compare a text-only reader and a donor-conditioned reader with abstentions enabled.",
-      "output": "Score unanswerable cases, risk at matched coverage and confidence under donor swaps.",
+      "output": "Score unanswerable cases, risk at matched coverage and confidence under donor swaps. Then run the comparison that separates your own claim from its simpler story.",
       "check": "Report selective error at equal coverage plus a frozen-threshold transfer test. Retain unanswered cases.",
       "statistics": {
         "family": "Averaging",

@@ -119,7 +119,7 @@
         "G48"
       ],
       "investigation": "Use experiment 4 in Five Experiments for a decoder permutation. Center both error rewards by hand and expose an independent meaning check.",
-      "output": "Run Lab 4. Plot external truth against reconstruction. Pick one endpoint for later.",
+      "output": "Run Lab 4. Plot external truth against reconstruction. Then choose your question for the year: the result of W01 to W05 that surprised you most, taken one step further.",
       "check": "Show one case of improved reconstruction with worse semantic truth. Keep full NLA training as an extension.",
       "statistics": {
         "family": "Many tries",

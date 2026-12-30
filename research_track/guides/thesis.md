@@ -1,5 +1,69 @@
 # Which question deserves a paper?
 
+One that you've tried to break for months, and that still stands. You can have one by W56 without extra hours, because each step takes the place of something else in its week.
+
+| Week | Your step | In place of | Time |
+|:--|:--|:--|--:|
+| [W05](../blocks/B01/README.md#w05--can-a-good-score-reward-bad-language) | Choose the result that surprised you most, and go one step further | the sentence for your note | 5 minutes |
+| [W15](../blocks/B03/README.md#w15--does-the-representation-have-to-be-linear) | Build the simplest other story | the bonus | 30 minutes |
+| [W30](../blocks/B06/README.md#w30--can-the-reader-say-unknown) | Run a comparison in which the two disagree | nothing, it's part of the week | 1 hour |
+| [W45](../blocks/B09/README.md#w45--can-a-monitor-transfer) | Keep the question, or let it go | the bonus | 15 minutes |
+| [W55](../blocks/B11/README.md#w55--would-you-get-my-number-from-my-paragraph) | Let someone else get your strongest number from your recipe | the bonus | 30 minutes |
+| [W56 to W60](../blocks/B12/README.md) | Ask each week's question of what's left, then say what could still test it | the bonus | 20 minutes each |
+
+**You may change your question.** Most first questions aren't good ones, and you'll know much more by W15 and W30. Then go back one step only, and name the new question's simplest rival before you run anything.
+
+**Letting go counts as a success,** if you can say why. "The simpler story is enough, and here is the comparison" is a result. So is "nothing I can run would settle this".
+
+You need no new notebook. Everything fits into the [experiment note](note.md) that you already keep.
+
+## What can still test your claim?
+
+An example that helped you choose a claim can't test it any more. It doesn't matter in which week you saw it, or what you measured on it. So before you count a result as support, ask what was new in it.
+
+| What was new | What you learn |
+|:--|:--|
+| Other examples | Does it hold beyond your list? |
+| Another model, or the same one trained again | Does it hold beyond this one network? |
+| Another prompt or measure, with the same examples | Does it depend on how you ask? |
+| Another person, with your recipe and your examples | Did you write down what matters? |
+
+All four are worth having. But only the first gives you more examples. At the end of W55 you'll count a case from this course in which three results agree.
+
+## How one of our claims shrank
+
+We put this path together afterwards, from results in this course. Each part gives away the weeks in its title, so do those first.
+
+<details>
+<summary>W04 to W27 · A surprise, a simpler story and a comparison</summary>
+
+**The surprise, W04.** Take *Italy*'s state from a sentence about wine, add one shared step and put it in place of *France*. GPT-2 says *Rome*. It works for all 36 countries. So here's a claim: *the state at a country's name holds its capital.*
+
+**The simpler story, W26.** The state only says "something Cuban", and the question says "a capital goes here". You built that: two lists of scores, added up, without ever putting *Cuba*'s state into the question. The sum names 36 of 42 capitals. With the state in the question it's 33.
+
+**A comparison, W27.** If the first blocks have to look up the capital, you shouldn't find it before they have run. But you do. In the word's own vector, the capital is among the ten best words for 43 of 46 countries. After four blocks, the lens you built finds 41.
+
+**Keep it, or let it go?** Let it go. The state may hold the capital, but none of these results shows more than the name gives away. A smaller claim is left: *with the copied state, GPT-2 names the capital about as often as with the typed name.*
+
+</details>
+
+<details>
+<summary>W55 · A second lab, new countries and the sentence that's left</summary>
+
+**A second lab.** Follow our paragraph in 64 sensible ways, and you get anything from 0% to 79%. So the recipe belongs in the claim: the start token comes before the name, and we take the state after four blocks and put it in after one.
+
+**Other countries.** On our 42 countries, the copied state gets 33 capitals and so does the typed name. On 48 others it's 22 against 24, a gap of −4 points [−12.5, +4.2] over countries. (For long capitals we only check the first token.) So 79% belonged to our list, and "about as often" still stands, though the typed name could be more than ten points ahead.
+
+**What we'd sign.** *In GPT-2 Small, with this recipe and this prompt, a country's copied state leads to its capital about as often as the typed name: 33 and 33 times in 42, 22 and 24 times in 48.* That's a long way from "holds its capital".
+
+**What could still test it?** None of these 90 names, because their results wrote the sentence. We'd need countries from none of our lists, or another model. And we'd have to say first how large a gap would sink it.
+
+</details>
+
+## Three projects to start from
+
+Has nothing surprised you enough? Start here.
+
 A model answers A when you give it one clue. A later clue changes the answer to B or C depending on the first input. Could you tell which alternative it had available before seeing the second clue? Start with a synthetic update task. Then try the same paired comparison in vision, in training, or in a monitor.
 
 These are proposed studies. Treat novelty as open. Read the closest studies and their public reviews to find a rival account you can test.
@@ -66,8 +130,3 @@ Cross fixed visible budget and recurrent steps only in a model exposing both con
 **First six sessions.** Write two rival computations and a distinguishing table. Generate a pilot with one hundred synthetic worlds. Get the symbolic oracle and the deliberately lossy model working. Fit a small readout and a metadata-only baseline. Try the paired intervention. Finally exchange the identity, language or direction of the update. Each step should leave an inspectable artifact. If the oracle is indistinguishable from the cheap baseline, fix the task before fitting anything larger.
 
 **When a result looks exciting.** Write the strongest possible objection, an analysis that would prove it right, and a figure that would make you abandon the main claim. Check a public review, rebuttal and later version of a related paper. Record the date, exact figure, metric and revision. Compare a direct reproduction on the stated model with a partial replication of one result and an analogue on a new architecture. Label them accordingly.
-
-**Year-scale milestone.** Have someone else reproduce a figure using your code and data. Give them one clean model and one with a planted, harmless shortcut under opaque labels. Can they identify which is which and name the evidence they would distrust? Teach the failed case alongside the successful one. A professional standard is being able to explain precisely when your favorite method should lose.
-
-
-For the smallest working cases, try the [retained-belief exercise](../experiments/experiments.md), the [matched visual worlds](scenes.md) and the [monitoring audit](monitoring.md). Use the [qualifying exam](viva.md) to choose which prerequisite to practice before scaling a study.

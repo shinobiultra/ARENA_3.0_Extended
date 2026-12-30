@@ -55,6 +55,6 @@ In the [badge transformer](dynamics.md), the same small model learns to complete
 | Can a model see one thing and report another? | [Matched visual scenes](scenes.md) and [the monitoring audit](monitoring.md) |
 | Can you derive a result and test where it fails? | [Math workshop](math_studio.md), [six NumPy experiments](math_cases.md) and [CPU lab commands](../labs/README.md) |
 | How can you check your understanding? | [Mathematics M01–M26](math.md), [six predictions on changed cases](quiz.md) and the [qualifying exam](viva.md) |
-| Where could you start a research project? | [Thesis designs](thesis.md) and [a short experiment note](note.md) |
+| How does a question of your own grow over the year? | [One question from W05 to W60, and three projects](thesis.md) and [a short experiment note](note.md) |
 
 Use the [optional research track](../README.md) for the 60 active weeks, reading links, activities and scheduled returns. You can start the visual and lens investigations immediately, then revisit their comparisons with stricter controls in the later blocks. Fit active weeks around deadlines. Keep a single main replication in progress and let longer experiments span multiple weeks.

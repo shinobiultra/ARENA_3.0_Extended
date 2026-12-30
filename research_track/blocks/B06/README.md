@@ -1136,13 +1136,13 @@ A reader that fails doesn't settle it, either. In W29's second exercise, a probe
 
 </details>
 
-**Now one of your own.** Take an hour for it, on another day if you like. In W01 we asked you to note the control you'd run next. Pick one that you never ran, from any week.
+**Now one of your own.** Take an hour for it, on another day if you like. You chose a claim in W05 and built a simpler story for it in W15. (If you know a better question by now, take that one, and name its strongest rival first.)
 
-1. Which claim does it test, and what is the strongest rival?
-2. Find a case where the two disagree: another sentence, word or layer. Write down what each of them predicts, and which result would leave you undecided.
+1. Find a case where the two disagree: another sentence, word or layer. Take examples that you haven't looked at. The ones that gave you the idea fit both stories.
+2. Write down what each of them predicts, and which result would leave you undecided.
 3. Run it. Several weeks have a function for your own words, such as `w29.try_sentences` here or `w24b.try_sentence` in B05.
 
-Which sentence in your old note would you take back now?
+Which sentence in your old note would you take back now? ([One of our claims, up to this point](../../guides/thesis.md#how-one-of-our-claims-shrank))
 
 ### Bonus · The same question in the badge model
 
