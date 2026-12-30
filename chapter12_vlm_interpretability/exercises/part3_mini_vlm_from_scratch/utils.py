@@ -301,6 +301,18 @@ def plot_scene_gallery(images: np.ndarray, captions: list[str], ncols: int = 4, 
     plt.show()
 
 
+def _patch_axes(centred: t.Tensor) -> t.Tensor:
+    """Three leading directions of the centred reference patches, as columns."""
+    # The demo has only 784 rows. A reduced SVD avoids a random approximation
+    # and leaves the learner's random state untouched.
+    _, _, vh = t.linalg.svd(centred, full_matrices=False)
+    axes = vh[:3]
+    # Either sign describes the same direction. Put its largest loading on
+    # the positive side so a sign flip doesn't invert an entire colour channel.
+    pivots = axes.gather(1, axes.abs().argmax(dim=1, keepdim=True))
+    return (axes * pivots.sign()).T
+
+
 def plot_patch_pca(images: np.ndarray, features: t.Tensor, reference_features: t.Tensor | None = None) -> None:
     """
     With two arguments, fit raw PCA jointly on the displayed scenes and show two rows.
@@ -322,8 +334,8 @@ def plot_patch_pca(images: np.ndarray, features: t.Tensor, reference_features: t
         shown = features.float().cpu()
         flat = shown.reshape(-1, shown.shape[-1])
         centre = flat.mean(0)
-        _, _, v = t.pca_lowrank(flat - centre, q=3, center=False)
-        projection = ((flat - centre) @ v[:, :3]).reshape(len(images), PATCH_GRID, PATCH_GRID, 3)
+        v = _patch_axes(flat - centre)
+        projection = ((flat - centre) @ v).reshape(len(images), PATCH_GRID, PATCH_GRID, 3)
         lo, hi = projection.flatten(0, 2).quantile(0.02, dim=0), projection.flatten(0, 2).quantile(0.98, dim=0)
         projection = ((projection - lo) / (hi - lo).clamp_min(t.finfo(projection.dtype).eps)).clamp(0, 1).numpy()
         fig, axes = plt.subplots(2, len(images), figsize=(2.8 * len(images), 5.6), squeeze=False)
@@ -345,11 +357,11 @@ def plot_patch_pca(images: np.ndarray, features: t.Tensor, reference_features: t
         offset = position_mean if subtract else 0
         flat_ref = (ref - offset).reshape(-1, ref.shape[-1])
         centre = flat_ref.mean(0)
-        _, _, v = t.pca_lowrank(flat_ref - centre, q=3, center=False)
-        proj = ((features.float().cpu() - offset).reshape(-1, ref.shape[-1]) - centre) @ v[:, :3]
+        v = _patch_axes(flat_ref - centre)
+        proj = ((features.float().cpu() - offset).reshape(-1, ref.shape[-1]) - centre) @ v
         proj = proj.reshape(n, PATCH_GRID, PATCH_GRID, 3)
         lo, hi = proj.flatten(0, 2).quantile(0.02, dim=0), proj.flatten(0, 2).quantile(0.98, dim=0)
-        proj = ((proj - lo) / (hi - lo)).clamp(0, 1).numpy()
+        proj = ((proj - lo) / (hi - lo).clamp_min(t.finfo(proj.dtype).eps)).clamp(0, 1).numpy()
         for i in range(n):
             axes[row, i].imshow(proj[i], interpolation="nearest")
             axes[row, i].set_title(f"top-3 PCs as RGB: {title}", fontsize=7)
