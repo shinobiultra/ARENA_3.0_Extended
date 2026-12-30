@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import matplotlib.patheffects as patheffects
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
@@ -222,6 +223,15 @@ def scores_of(scores_fn: Callable, images: t.Tensor, batch_size: int = 64) -> t.
     return t.cat([scores_fn(batch) for batch in images.split(batch_size)])
 
 
+def margin_gradient(scores_fn: Callable, images: t.Tensor, labels: t.Tensor) -> t.Tensor:
+    """The g of the straight-line formula: how fast the margin rises when each pixel value rises."""
+    images = images.detach().clone().requires_grad_()
+    scores = scores_fn(images)
+    right = scores.gather(1, labels[:, None])[:, 0]
+    best_other = scores.scatter(1, labels[:, None], -t.inf).amax(1)
+    return t.autograd.grad((right - best_other).sum(), images)[0]
+
+
 def still_right(scores_fn: Callable, images: t.Tensor, labels: t.Tensor, batch_size: int = 64) -> t.Tensor:
     """For each photo: is the highest score still the right name's? Boolean, shape (n,)."""
     return scores_of(scores_fn, images, batch_size).argmax(-1) == labels
@@ -383,7 +393,8 @@ def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor
     n, k = len(order), len(scales)
     colours = ListedColormap([ORANGE, PALE_BLUE, DEEP_BLUE])
     fig, axes = plt.subplots(1, len(survive), figsize=(5.6 * len(survive), 6.2), constrained_layout=True, sharey=True)
-    predicted = {"fill": False, "hatch": "////", "edgecolor": "black", "lw": 1.8}
+    halo = [patheffects.Stroke(linewidth=2.4, foreground="white"), patheffects.Normal()]  # a white rim, to see the frame on every colour
+    predicted = {"fill": False, "edgecolor": "black", "lw": 1.2, "path_effects": halo}
     for column, (ax, (name, grid)) in enumerate(zip(np.atleast_1d(axes), survive.items())):
         state = grid[order].int()
         if column == 0:
@@ -395,7 +406,7 @@ def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor
             top, bottom = (ranked < low).sum().item(), (ranked <= high).sum().item()
             if top == n:
                 continue  # every photo lies below the band
-            ax.add_patch(Rectangle((j + 0.03, top), 0.94, max(bottom - top, 0.5), **predicted))
+            ax.add_patch(Rectangle((j + 0.03, top - 0.3), 0.94, bottom - top + 0.6, **predicted))  # just outside its photos
         ax.set_xticks(np.arange(k) + 0.5, [f"x{s:g}" for s in scales])
         counts = grid.sum(0).tolist()
         span = f"{counts[0]} of {n} survive, at every scale" if len(set(counts)) == 1 else f"{min(counts)} to {max(counts)} of {n} survive"
@@ -431,7 +442,7 @@ def plot_radii(radii_of_right: t.Tensor, n: int, lengths: dict[str, float]):
     """Share of all n photos with a right answer that is guaranteed up to each length, and the lengths of some changes."""
     radii = radii_of_right.cpu()
     x = np.linspace(0, max(lengths.values()) * 1.12, 500)
-    y = [100 * (radii >= r).sum().item() / n for r in x]
+    y = [100 * (radii > r).sum().item() / n for r in x]
     fig, ax = plt.subplots(figsize=(8.0, 4.0), constrained_layout=True)
     ax.fill_between(x, y, color=PALE_BLUE, alpha=0.6, lw=0)
     ax.plot(x, y, color=BLUE, lw=2)

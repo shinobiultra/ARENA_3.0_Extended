@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import torch as t
 import torch.nn.functional as F
-from scipy.stats import beta, norm
+from scipy.stats import beta, binom, norm
 
 ROOT = Path(__file__).resolve().parents[1]
 for path in [ROOT, ROOT / "chapter12_vlm_interpretability" / "exercises"]:
@@ -48,6 +48,16 @@ def _scores_without_gradient(clip, images):
     return S.clip_scores(clip, images).detach()
 
 
+def _scores_fixed_scale(clip, images):
+    """Wrong: 100 instead of the model's own scale."""
+    return S.clip_scores(clip, images) * 100 / clip.scale
+
+
+def _margin_squeezed(scores, labels):
+    """Wrong: a batch with one image loses its only axis."""
+    return S.margin(scores, labels).squeeze()
+
+
 def _margin_right_name_is_its_own_rival(scores, labels):
     """Wrong: the best score includes the right name's, so the margin is never positive."""
     return scores.gather(1, labels[:, None])[:, 0] - scores.amax(1)
@@ -71,6 +81,12 @@ def _gradient_of_the_mean(scores_fn, images, labels, loss_fn=S.cross_entropy):
 def _gradient_ignores_loss_fn(scores_fn, images, labels, loss_fn=S.cross_entropy):
     """Wrong: always the cross-entropy."""
     return S.pixel_gradient(scores_fn, images, labels)
+
+
+def _gradient_reports_cross_entropy(scores_fn, images, labels, loss_fn=S.cross_entropy):
+    """Wrong: the gradient of `loss_fn`, but the value of the cross-entropy."""
+    gradient = S.pixel_gradient(scores_fn, images, labels, loss_fn)[1]
+    return S.cross_entropy(scores_fn(images), labels), gradient
 
 
 def _gradient_keeps_the_graph(scores_fn, images, labels, loss_fn=S.cross_entropy):
@@ -106,6 +122,12 @@ def _step_in_normalised_pixels(scores_fn, images, labels, eps):
     ).clamp(0, 1)
 
 
+def _step_against_the_margin(scores_fn, images, labels, eps):
+    """Wrong: climbs minus the margin, which only looks at the best rival."""
+    gradient = S.pixel_gradient(scores_fn, images, labels, lambda s, y: -S.margin(s, y))[1]
+    return (images + eps * gradient.sign()).clamp(0, 1)
+
+
 def _step_unclipped(scores_fn, images, labels, eps):
     """Wrong: leaves the range of pixel values."""
     return images + eps * S.pixel_gradient(scores_fn, images, labels)[1].sign()
@@ -122,31 +144,54 @@ def _signs_uniform_sizes(images, eps, generator):
     return (images + eps * (2 * t.rand(images.shape, generator=generator) - 1)).clamp(0, 1)
 
 
+def _signs_own_seed(images, eps, generator):
+    """Wrong: ignores `generator`, so every call gives the same signs."""
+    return S.random_signs(images, eps, t.Generator().manual_seed(0))
+
+
 def _signs_bernoulli(images, eps, generator):
     """Right: another way to flip the coins."""
     up = t.rand(images.shape, generator=generator) < 0.5
     return t.where(up, images + eps, images - eps).clamp(0, 1)
 
 
-def _many(limit="photo", clip=True, keep="best", use_start=True, use_loss=True):
+def _many(
+    limit="photo", clip=True, keep="best", use_start=True, project_start=True, use_loss=True, use_rate=True, last=True
+):
     def many_steps(
         scores_fn, images, labels, eps, steps=10, step_size=None, start=None, loss_fn=S.cross_entropy
     ):
-        step_size = eps / 4 if step_size is None else step_size
+        step_size = eps / 4 if step_size is None or not use_rate else step_size
         loss_fn = loss_fn if use_loss else S.cross_entropy
-        copies = (images + start).clamp(0, 1) if start is not None and use_start else images.clone()
+        change = t.zeros_like(images) if start is None or not use_start else start
+        change = change.clamp(-eps, eps) if project_start else change
+        copies = (images + change).clamp(0, 1)
         best, best_loss = copies.clone(), t.full((len(images),), -t.inf)
-        for _ in range(steps + 1):
+        for _ in range(steps + int(last)):
             loss, gradient = S.pixel_gradient(scores_fn, copies, labels, loss_fn)
-            better = loss > best_loss
+            better = loss > best_loss if keep == "earliest" else loss >= best_loss
             best[better], best_loss[better] = copies[better], loss[better]
-            last, new = copies, copies + step_size * gradient.sign()
-            middle = images if limit == "photo" else last
+            before, new = copies, copies + step_size * gradient.sign()
+            middle = images if limit == "photo" else before
             copies = middle + (new - middle).clamp(-eps, eps)
             copies = copies.clamp(0, 1) if clip else copies
-        return best if keep == "best" else last
+        return before if keep == "last" else best
 
+    many_steps.__name__ = f"many_{limit}_{clip}_{keep}_{use_start}_{project_start}_{use_loss}_{use_rate}_{last}"
     return many_steps
+
+
+def _many_photo_by_photo(
+    scores_fn, images, labels, eps, steps=10, step_size=None, start=None, loss_fn=S.cross_entropy
+):
+    """Right: one photo at a time."""
+    rows = []
+    for i in range(len(images)):
+        one = slice(i, i + 1)
+        begin = None if start is None else start[one]
+        # a loss that looks up something per photo gets this photo's label, as everywhere
+        rows.append(S.many_steps(scores_fn, images[one], labels[one], eps, steps, step_size, begin, loss_fn))
+    return t.cat(rows)
 
 
 def _controls_channels_apart(images, attacked, eps, generator):
@@ -173,7 +218,27 @@ def _controls_other_photo(images, attacked, eps, generator):
 
 
 def _controls_rolled_the_other_way(images, attacked, eps, generator):
-    """Right: which other photo it is doesn't matter, nor does an order drawn for each photo."""
+    """Wrong: photo i gets the change made for photo i - 1."""
+    return S.make_controls(images, attacked, eps, generator) | {
+        "another photo's change": (images + (attacked - images).roll(1, 0)).clamp(0, 1)
+    }
+
+
+def _controls_unclipped(images, attacked, eps, generator):
+    """Wrong: the shuffled and the borrowed copies can leave the range of pixel values."""
+    changes = attacked - images
+    out = S.make_controls(images, attacked, eps, generator)
+    return out | {"another photo's change": images + changes.roll(-1, 0)}
+
+
+def _controls_always_up(images, attacked, eps, generator):
+    """Wrong: every value goes up."""
+    out = S.make_controls(images, attacked, eps, generator)
+    return out | {"random signs": (images + eps).clamp(0, 1)}
+
+
+def _controls_own_order_for_each_photo(images, attacked, eps, generator):
+    """Right: an order drawn for each photo."""
     changes = attacked - images
     shuffled = t.stack(
         [c.flatten(1)[:, t.randperm(c[0].numel(), generator=generator)].view_as(c) for c in changes]
@@ -181,7 +246,7 @@ def _controls_rolled_the_other_way(images, attacked, eps, generator):
     return {
         "random signs": S.random_signs(images, eps, generator),
         "own change, pixels shuffled": (images + shuffled).clamp(0, 1),
-        "another photo's change": (images + changes.roll(1, 0)).clamp(0, 1),
+        "another photo's change": (images + t.cat([changes[1:], changes[:1]])).clamp(0, 1),
     }
 
 
@@ -199,15 +264,46 @@ def _zero_somewhere(scores_fn, images, labels):
     return (S.pixel_gradient(scores_fn, images, labels)[1] == 0).flatten(1).any(1)
 
 
+def _signed_sum(scores_fn, images, labels):
+    """Wrong: positive and negative entries cancel."""
+    return S.pixel_gradient(scores_fn, images, labels)[1].flatten(1).sum(1) == 0
+
+
+def _gradient_of_the_margin(scores_fn, images, labels):
+    """Wrong: asks about another loss."""
+    gradient = S.pixel_gradient(scores_fn, images, labels, lambda s, y: -S.margin(s, y))[1]
+    return (gradient == 0).flatten(1).all(1)
+
+
+def _no_gradient_photo_by_photo(scores_fn, images, labels):
+    """Right: one photo at a time."""
+    return t.cat([S.no_gradient(scores_fn, x, y) for x, y in zip(images.split(1), labels.split(1), strict=True)])
+
+
+def _band_roughly(scale):
+    """Wrong: a few points off at both ends."""
+    return 89 / scale, 101 / scale
+
+
+def _band_rounded_numbers(scale):
+    """Right: read off a table with one decimal."""
+    return 87.3 / scale, 104.0 / scale
+
+
 def _band_in_powers_of_ten(scale):
     """Wrong: the exponents of 10 instead of e."""
     return 37.9 / scale, 44.9 / scale
 
 
 def _band_from_finfo(scale):
-    """Right: from torch's own description of float32."""
+    """Right: from torch's own description of float32. Half of its smallest number is where rounding goes to 0."""
     info = t.finfo(t.float32)
-    return -math.log(info.tiny) / scale, -math.log(info.tiny * info.eps) / scale
+    return -math.log(info.tiny) / scale, -math.log(info.tiny * info.eps / 2) / scale
+
+
+def _band_without_rounding(scale):
+    """Wrong: stops at the smallest number, but numbers down to half of it are rounded up to it."""
+    return 126 * math.log(2) / scale, 149 * math.log(2) / scale
 
 
 def _votes_average_scores(scores_fn, image, sigma, n, generator, batch_size=128):
@@ -230,8 +326,40 @@ def _votes_drop_the_rest(scores_fn, image, sigma, n, generator, batch_size=128):
     )
 
 
+def _votes_clipped(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: clips the noisy copies to 0..1."""
+    return S.noisy_votes(lambda x: scores_fn(x.clamp(0, 1)), image, sigma, n, generator, batch_size)
+
+
+def _votes_clipped_before_scoring(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: the same, written into the loop."""
+    noise = t.randn((n, *image.shape), generator=generator)
+    scores = t.cat([scores_fn(x) for x in (image + sigma * noise).clamp(0, 1).split(batch_size)])
+    return scores.argmax(-1).bincount(minlength=scores.shape[-1])
+
+
+def _votes_same_noise_in_every_batch(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: a new generator with the same seed for every batch."""
+    parts = [min(batch_size, n - i) for i in range(0, n, batch_size)]
+    return sum(
+        S.noisy_votes(scores_fn, image, sigma, k, t.Generator().manual_seed(0), batch_size) for k in parts
+    )
+
+
+def _votes_grey_noise(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: red, green and blue share their noise."""
+    noise = t.randn((n, 1, *image.shape[1:]), generator=generator)
+    scores = t.cat([scores_fn(x) for x in (image + sigma * noise).split(batch_size)])
+    return scores.argmax(-1).bincount(minlength=scores.shape[-1])
+
+
+def _votes_all_at_once(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: ignores `batch_size`, so 10,000 votes don't fit into memory."""
+    return S.noisy_votes(scores_fn, image, sigma, n, generator, batch_size=n)
+
+
 def _votes_one_by_one(scores_fn, image, sigma, n, generator, batch_size=128):
-    """Right: slow, one copy at a time, and clipped before CLIP sees it."""
+    """Right: slow, one copy at a time."""
     names = [
         scores_fn((image + sigma * t.randn(image.shape, generator=generator))[None]).argmax().item()
         for _ in range(n)
@@ -270,6 +398,34 @@ def _vote_attack_one_noise(scores_fn, images, names, eps, sigma, generator, draw
     return S.many_steps(
         noisy, images, names, eps, steps=steps, loss_fn=lambda s, y: -S.margin(s, y)
     )
+
+
+def _vote_attack_fixed_sigma(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Wrong: always the lesson's noise, whatever `sigma` says."""
+    return S.attack_the_vote(scores_fn, images, names, eps, 0.25, generator, draws, steps)
+
+
+def _vote_attack_photo_by_photo(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Right: one photo at a time."""
+    rows = [
+        S.attack_the_vote(scores_fn, x, y, eps, sigma, generator, draws, steps)
+        for x, y in zip(images.split(1), names.split(1), strict=True)
+    ]
+    return t.cat(rows)
+
+
+def _vote_attack_draw_by_draw(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Right: one noisy copy of every photo at a time."""
+
+    def noisy(x):
+        return sum(scores_fn(x + sigma * t.randn(x.shape, generator=generator)) for _ in range(draws)) / draws
+
+    return S.many_steps(noisy, images, names, eps, steps=steps, loss_fn=lambda s, y: -S.margin(s, y))
+
+
+def _change_ratio_of_means(clean, changed):
+    """Wrong: averages the lengths first and divides then."""
+    return (changed - clean)[:, :, 1:].norm(dim=-1).mean(-1) / clean[:, :, 1:].norm(dim=-1).mean(-1)
 
 
 def _change_with_class_token(clean, changed):
@@ -313,39 +469,62 @@ WRONG = [
     ("clip_scores", _scores_raw_pixels),
     ("clip_scores", _scores_no_unit_length),
     ("clip_scores", _scores_without_gradient),
+    ("clip_scores", _scores_fixed_scale),
     ("margin", _margin_right_name_is_its_own_rival),
+    ("margin", _margin_squeezed),
     ("pixel_gradient", _gradient_of_the_mean),
     ("pixel_gradient", _gradient_ignores_loss_fn),
     ("pixel_gradient", _gradient_keeps_the_graph),
+    ("pixel_gradient", _gradient_reports_cross_entropy),
     ("one_step", _step_down),
     ("one_step", _step_raw_gradient),
     ("one_step", _step_in_normalised_pixels),
     ("one_step", _step_unclipped),
+    ("one_step", _step_against_the_margin),
     ("random_signs", _signs_same_for_all_colours),
     ("random_signs", _signs_uniform_sizes),
+    ("random_signs", _signs_own_seed),
     ("many_steps", _many(limit="last step")),
     ("many_steps", _many(clip=False)),
     ("many_steps", _many(keep="last")),
     ("many_steps", _many(use_start=False)),
     ("many_steps", _many(use_loss=False)),
+    ("many_steps", _many(keep="earliest")),
+    ("many_steps", _many(project_start=False)),
+    ("many_steps", _many(use_rate=False)),
+    ("many_steps", _many(last=False)),
     ("make_controls", _controls_channels_apart),
     ("make_controls", _controls_own_change),
     ("make_controls", _controls_other_photo),
+    ("make_controls", _controls_rolled_the_other_way),
+    ("make_controls", _controls_unclipped),
+    ("make_controls", _controls_always_up),
     ("no_gradient", _nearly_zero),
     ("no_gradient", _zero_somewhere),
+    ("no_gradient", _signed_sum),
+    ("no_gradient", _gradient_of_the_margin),
     ("edge_band", _band_in_powers_of_ten),
+    ("edge_band", _band_roughly),
+    ("edge_band", _band_without_rounding),
     ("noisy_votes", _votes_average_scores),
     ("noisy_votes", _votes_same_noise),
     ("noisy_votes", _votes_drop_the_rest),
+    ("noisy_votes", _votes_clipped),
+    ("noisy_votes", _votes_clipped_before_scoring),
+    ("noisy_votes", _votes_same_noise_in_every_batch),
+    ("noisy_votes", _votes_grey_noise),
+    ("noisy_votes", _votes_all_at_once),
     ("certify", _certify(one_set=True)),
     ("certify", _certify(tail=0.5)),
     ("certify", _certify(bound=False)),
     ("certify", _certify(ask_majority=False)),
     ("attack_the_vote", _vote_attack_without_noise),
     ("attack_the_vote", _vote_attack_one_noise),
+    ("attack_the_vote", _vote_attack_fixed_sigma),
     ("change_in_patches", _change_with_class_token),
     ("change_in_patches", _change_absolute),
     ("change_in_patches", _change_of_the_totals),
+    ("change_in_patches", _change_ratio_of_means),
     ("match_length", _length_of_the_whole_photo),
     ("match_length", _length_nan),
     ("match_length", _length_is_own),
@@ -363,9 +542,14 @@ RIGHT = [
     ("pixel_gradient", _gradient_backward),
     ("random_signs", _signs_bernoulli),
     ("many_steps", _many()),
-    ("make_controls", _controls_rolled_the_other_way),
+    ("many_steps", _many_photo_by_photo),
+    ("make_controls", _controls_own_order_for_each_photo),
+    ("no_gradient", _no_gradient_photo_by_photo),
     ("edge_band", _band_from_finfo),
+    ("edge_band", _band_rounded_numbers),
     ("noisy_votes", _votes_one_by_one),
+    ("attack_the_vote", _vote_attack_photo_by_photo),
+    ("attack_the_vote", _vote_attack_draw_by_draw),
     ("match_length", _length_via_normalize),
 ]
 
@@ -425,17 +609,38 @@ def _too_large(scores_fn, images, labels, eps):
     return S.your_attack(scores_fn, images, labels, 2 * eps)
 
 
+def _fixed_limit(scores_fn, images, labels, eps):
+    """Ignores `eps`: right at the size of the lesson, too large at any smaller one."""
+    return S.your_attack(scores_fn, images, labels, 0.05)
+
+
 def _outside_the_range(scores_fn, images, labels, eps):
     return S.your_attack(scores_fn, images, labels, eps) + 0.9 * eps
 
 
 @pytest.mark.parametrize(
-    "attack", [S.many_steps, S.one_step, _more_steps, _random_start, _too_large, _outside_the_range]
+    "attack", [S.many_steps, S.one_step, _more_steps, _random_start, _too_large, _fixed_limit, _outside_the_range]
 )
 def test_attacks_that_miss_or_cheat_fail(attack):
     _, protected, images, labels = _stand_in()
     with pytest.raises(AssertionError):
         tests.test_your_attack(attack, protected, images, labels, eps=0.05)
+
+
+def test_a_weaker_attack_settles_the_verdict():
+    """Fooling many photos but not enough gets a message of its own: the line is refuted, a stronger attack exists."""
+    _, protected, images, labels = _stand_in()
+    some = lambda fn, x, y, eps: t.cat([S.your_attack(fn, x[:24], y[:24], eps), x[24:]])
+    with pytest.raises(AssertionError, match="fools 24 of 40 photos. That settles the verdict"):
+        tests.test_your_attack(some, protected, images, labels, eps=0.05, batch_size=40)
+
+
+def test_no_message_gives_the_open_exercise_away():
+    """An attack that fails is told to look, not what to find."""
+    _, protected, images, labels = _stand_in()
+    with pytest.raises(AssertionError) as failure:
+        tests.test_your_attack(S.many_steps, protected, images, labels, eps=0.05)
+    assert not any(word in str(failure.value) for word in ("softmax", "gradient", "float", "loss"))
 
 
 # ---- The lesson's arithmetic -----------------------------------------------------------------------------------------
@@ -451,6 +656,12 @@ def test_numbers_the_text_quotes():
     assert 0.31 / 255 * math.sqrt(n) < radius < 0.32 / 255 * math.sqrt(n)
     assert round(0.25 * norm.ppf(0.001 ** (1 / 10_000)), 2) == 0.80
     assert round(norm.ppf(0.97), 2) == 1.88
+    # the worst case inside the radius: the true share stays a majority, a fresh count of 256 votes needn't
+    lowest = 0.001 ** (1 / 256)
+    worst = norm.cdf(norm.ppf(lowest) - 0.31 / 255 * math.sqrt(n) / 0.25)
+    assert round(worst, 2) == 0.52 and round(binom.cdf(127, 256, worst), 2) == 0.26
+    low, high = S.edge_band(1.0)
+    assert round(low, 1) == 87.3 and round(high, 1) == 104.0
 
 
 def test_photo_list_has_a_licence_for_every_photo():
