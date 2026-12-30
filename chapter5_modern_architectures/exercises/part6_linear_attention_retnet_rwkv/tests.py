@@ -13,6 +13,10 @@ def test_kernel_attention_parallel(fn):
         try:fn(q*sign,q,v)
         except ValueError:pass
         else:raise AssertionError("Negative features must be rejected")
+    rng=np.random.default_rng(0);q,k,v=rng.random((5,3)),rng.random((5,3)),rng.normal(size=(5,2))
+    for t,out in enumerate(fn(q,k,v)):
+        w=np.array([sum(q[t]*k[s]) for s in range(t+1)])
+        np.testing.assert_allclose(out,sum(w[s]*v[s] for s in range(t+1))/w.sum(),err_msg=f"wrong at token {t} when queries and keys differ")
     print("All tests in test_kernel_attention_parallel passed!")
 
 def test_kernel_attention_recurrent(fn):
@@ -90,6 +94,23 @@ def test_rwkv_block(fn):
             weights=history+[np.exp(w["bonus"][c]+keys[t,c])]
             memory[t,c]=sum(weights[j]*values[j,c] for j in range(t+1))/sum(weights)
     np.testing.assert_allclose(fn(x,w),x+(gates*memory)@w["O"],rtol=1e-12,atol=1e-12)
+    # Both halves at once, with every weight random and none of them zero or equal to another one.
+    rng=np.random.default_rng(0);T,d,hidden=6,3,5
+    w={name:rng.uniform(.1,.9,d) for name in ["mix_k","mix_v","mix_r","mix_ck","mix_cr","decay"]}
+    w|={name:rng.normal(size=d) for name in ["bonus","ln1_b","ln2_b"]}|{name:rng.uniform(.5,2,d) for name in ["ln1_w","ln2_w"]}
+    w|={name:rng.normal(size=(d,d)) for name in ["K","V","R","O","CR"]}|{"CK":rng.normal(size=(d,hidden)),"CV":rng.normal(size=(hidden,d))}
+    x=rng.normal(size=(T,d));sigmoid=lambda a:1/(1+np.exp(-a))
+    def normed(a,half):return (a-a.mean(-1,keepdims=True))/np.sqrt(a.var(-1,keepdims=True)+1e-5)*w[f"ln{half}_w"]+w[f"ln{half}_b"]
+    def mixed(a,name):return np.array([w[name]*a[t]+(1-w[name])*(a[t-1] if t else 0) for t in range(T)])
+    z=normed(x,1);keys,values=mixed(z,"mix_k")@w["K"],mixed(z,"mix_v")@w["V"]
+    memory=np.empty((T,d))
+    for t in range(T):
+        weights=np.array([np.exp(keys[j])*w["decay"]**(t-1-j) for j in range(t)]+[np.exp(w["bonus"]+keys[t])])
+        memory[t]=(weights*values[:t+1]).sum(0)/weights.sum(0)
+    middle=x+(sigmoid(mixed(z,"mix_r")@w["R"])*memory)@w["O"]
+    z=normed(middle,2)
+    want=middle+sigmoid(mixed(z,"mix_cr")@w["CR"])*(np.maximum(mixed(z,"mix_ck")@w["CK"],0)**2@w["CV"])
+    np.testing.assert_allclose(fn(x,w),want,rtol=1e-9,err_msg="Wrong with all weights in use. Does channel mixing see the stream after time mixing? Do both layer norms use their scale and shift, and both shifts their own mix?")
     print("All tests in test_rwkv_block passed!")
 
 # ---------------------------------------------------------------- RWKV horizons, and recall against the number of pairs
@@ -125,6 +146,14 @@ def test_linear_attention_torch(fn):
             np.testing.assert_allclose(state[b].numpy(),sum(np.outer(phi(kn[b,s]),vn[b,s]) for s in range(seq)),rtol=1e-9)
     v2=v.clone();v2[:,-1]+=100
     np.testing.assert_allclose(fn(q,k,v2)[0][:,:-1].numpy(),fn(q,k,v)[0][:,:-1].numpy(),err_msg="causal: a later value must not change an earlier output")
+    inputs={"q":q,"k":k,"v":v};a,b=t.randn(2,11,4,generator=g,dtype=t.float64),t.randn(2,4,4,generator=g,dtype=t.float64)
+    def loss(**x):
+        out,state=fn(**x);return (a*out).sum()+(b*state).sum()
+    leaves={name:x.clone().requires_grad_() for name,x in inputs.items()};loss(**leaves).backward()
+    for name,x in inputs.items():
+        assert leaves[name].grad is not None,f"The model trains through this function, but no gradient reaches `{name}`"
+        nudge=1e-6*t.randn(x.shape,generator=g,dtype=t.float64);up,down=(loss(**{**inputs,name:x+sign*nudge}) for sign in (1,-1))
+        np.testing.assert_allclose((leaves[name].grad*nudge).sum().item(),((up-down)/2).item(),rtol=1e-4,atol=1e-10,err_msg=f"The gradient of `{name}` is wrong: is a part of it detached?")
     print("All tests in test_linear_attention_torch passed!")
 
 def test_recall_vs_pairs(fn,mqar_fn=None):
@@ -150,6 +179,7 @@ def test_recall_vs_pairs(fn,mqar_fn=None):
     shuf=fn({"reader":[Reader()]},(2,8),shuffle_values=True)["reader"][0]
     assert shuf[1]<.25,"with the values shuffled among the pairs, a perfect reader drops towards chance"
     assert shuf[0]>shuf[1],"at 2 pairs a shuffle often leaves a value in place; at 8 it almost never does"
+    assert .4<shuf[0]<.66,"at 2 pairs, a shuffle within each sequence leaves the values in place about half of the time: draw a new order for every sequence, and don't mix sequences"
     print("All tests in test_recall_vs_pairs passed!")
 
 
@@ -266,7 +296,10 @@ def test_transplant_update(fn):
 
         The logits start from a number that isn't zero, and both this number and the gain of the read depend on the sequence the model is run on.
         So it matters which run is patched. The sign changes from question to question and from write to write.
+        The readout is slightly curved, so the effect of one write depends on all the others: leaving them out shows, too.
         """
+
+        weight = t.ones((), dtype=t.float64, requires_grad=True)
 
         def written(self, batch):
             n_writes = batch.keys.shape[1] - batch.n_facts
@@ -284,22 +317,26 @@ def test_transplant_update(fn):
         def __call__(self, batch, written=None):
             written = self.written(batch) if written is None else written
             start = self.mood(batch)[:, None, None] * t.linspace(-2, 3, 16, dtype=t.float64)
-            return start + t.einsum("bfs,bsc->bfc", self.gains(batch, written.shape[1]), written)
+            straight = start + self.weight * t.einsum("bfs,bsc->bfc", self.gains(batch, written.shape[1]), written)
+            return straight + 0.1 * straight**2
 
     model, batch = ToyModel(), utils.overwrite_batch(6, 4, seed=3)
     swap = utils.swap_old_value(batch, seed=1)
     before, twin_before = batch.values.clone(), swap.batch.values.clone()
     change = fn(model, batch, swap)
     assert tuple(change.shape) == (6, 4, 16), f"Expected one number per question and value, shape (6, 4, 16), got {tuple(change.shape)}"
+    assert not change.requires_grad, "The result still carries gradients, and the next cells can't turn it into numpy. Keep the line `@t.no_grad()` above the function"
     donor, original = model.written(swap.batch), model.written(batch)
-    gains = model.gains(batch, original.shape[1])
+    gains, mood = model.gains(batch, original.shape[1]), model.mood(batch)
     for b in range(6):
         position = int(swap.update[b])
         for f in range(4):
-            expected = gains[b, f, position] * (donor[b, position] - original[b, position])
+            before_patch = mood[b] * t.linspace(-2, 3, 16, dtype=t.float64) + sum(gains[b, f, s] * original[b, s] for s in range(original.shape[1]))
+            after_patch = before_patch + gains[b, f, position] * (donor[b, position] - original[b, position])
+            expected = (after_patch + 0.1 * after_patch**2) - (before_patch + 0.1 * before_patch**2)
             np.testing.assert_allclose(
                 change[b, f].numpy(), expected.numpy(), atol=1e-9,
-                err_msg="Wrong change. Run the ORIGINAL batch with the twin's vector at swap.update and nowhere else, and subtract the original run without a transplant. Keep the sign.",
+                err_msg="Wrong change. Run the ORIGINAL batch with the twin's vector at swap.update and its own vectors everywhere else, and subtract the original run without a transplant. Keep the sign.",
             )
     assert t.equal(batch.values, before) and t.equal(swap.batch.values, twin_before), "Don't change the batches"
     print("All tests in `test_transplant_update` passed!")

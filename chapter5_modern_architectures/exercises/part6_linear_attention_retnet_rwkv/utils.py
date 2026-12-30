@@ -246,14 +246,16 @@ class OldValueSwap:
     other_old: Tensor  # (batch,) the other old value; it appears nowhere in the original sequence
     update: Tensor  # (batch,) the position of that fact's second write, the update
     query: Tensor  # (batch,) which of the questions asks for that fact
+    changed: Tensor  # (batch,) the position of the write that was changed
     neither: Tensor  # (batch, N_VALUES) True for the values that appear in neither of the two sequences
 
 
 def swap_old_value(batch: OverwriteBatch, seed: int = 0, change_untouched: bool = False) -> OldValueSwap:
     """Pick one replaced fact per sequence and change only the value of its FIRST write, to a value the sequence doesn't contain.
 
-    change_untouched=True is a control: the same new value goes into another fact, the untouched one that was written first.
-    `update` and `query` still belong to the replaced fact.
+    change_untouched=True is a control: the same new value goes into another fact, one that is never replaced. We take the one that was written
+    before `update` and lies closest to the replaced fact's first write, so that both changes are equally old on average.
+    `update` and `query` still belong to the replaced fact. If no such fact was written before `update`, `changed` lies after it: leave these sequences out.
     """
     gen = t.Generator().manual_seed(seed)
     rows, n_writes = t.arange(len(batch.keys)), batch.keys.shape[1] - batch.n_facts
@@ -266,12 +268,41 @@ def swap_old_value(batch: OverwriteBatch, seed: int = 0, change_untouched: bool 
     values, old, changed = batch.values.clone(), batch.old.clone(), query
     if change_untouched:
         written_at = (batch.keys[:, None, :n_writes] == batch.keys[:, n_writes:, None]).float().argmax(-1)  # (batch, facts)
-        changed = written_at.masked_fill(batch.updated, n_writes).argmin(-1)
+        distance = (written_at - first[:, None]).abs() + n_writes * (written_at > update[:, None])
+        changed = distance.masked_fill(batch.updated, 10 * n_writes).argmin(-1)
         first = written_at[rows, changed]
     values[rows, first] = other_old
     old[rows, changed] = other_old
     neither = ~used & (t.arange(N_VALUES) != other_old[:, None])
-    return OldValueSwap(replace(batch, values=values, old=old), other_old, update, query, neither)
+    return OldValueSwap(replace(batch, values=values, old=old), other_old, update, query, first, neither)
+
+
+def writes_between(batch: OverwriteBatch) -> Tensor:
+    """For every question: how many writes lie between the two writes of its fact, (batch, facts). It is -1 for a fact that was written once."""
+    n_writes = batch.keys.shape[1] - batch.n_facts
+    same = batch.keys[:, None, :n_writes] == batch.keys[:, n_writes:, None]
+    return (same * t.arange(1, n_writes + 1)).argmax(-1) - same.float().argmax(-1) - 1
+
+
+def strength_only_write(batch: OverwriteBatch, swap: OldValueSwap, seed: int = 0) -> tuple[Tensor, Tensor, Callable[[Tensor], Tensor]]:
+    """A write at red -> C, built by hand, whose direction never depends on the old value. Only its strength does.
+
+    Every sequence has a vector h of random signs, with 0 at C. The write is strength * (3 C + h), and the strength is 0.05 if h has a plus at the
+    old value, and 0.95 if it has a minus. Returns the write for the old value A, the one for the twin's old value F (both (batch, N_VALUES)),
+    and the readout: a function from the write to the logits at red.
+    """
+    rows = t.arange(len(batch.keys))
+    old, new = (F.one_hot(x[rows, swap.query], N_VALUES).float() for x in (batch.old, batch.answers))
+    signs = (t.rand(new.shape, generator=t.Generator().manual_seed(seed)) < 0.5).float() * 2 - 1
+    h = signs * (1 - new)
+
+    def write(value: Tensor) -> Tensor:
+        return (0.5 - 0.45 * (h * value).sum(-1, keepdim=True)) * (3 * new + h)
+
+    def logits(vectors: Tensor) -> Tensor:
+        return 4 * F.layer_norm(old + new - 0.5 * h + vectors, (N_VALUES,))
+
+    return write(old), write(F.one_hot(swap.other_old, N_VALUES).float()), logits
 
 
 class OverwriteLM(nn.Module):
@@ -365,7 +396,7 @@ class OverwriteLM(nn.Module):
 
 
 def sum_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor, keep: Tensor) -> Tensor:
-    """A plain sum with a learned write strength: nothing is ever taken away."""
+    """A plain sum with a learned write strength: what is stored never fades, and no write looks at it."""
     return (q @ k.transpose(-1, -2)).tril() @ (write * v)
 
 
@@ -442,22 +473,40 @@ def plot_replace_and_keep(results: dict[str, np.ndarray], n_facts, title: str, x
     plt.show()
 
 
-def plot_old_value_maps(maps: list[np.ndarray], title: str) -> None:
+def _draw_map(ax, m: np.ndarray, limit: float, title: str):
+    letters = [chr(ord("a") + i) for i in range(N_VALUES)]
+    ax.set(xticks=range(0, N_VALUES, 3), xticklabels=letters[::3], yticks=range(0, N_VALUES, 3), yticklabels=letters[::3], title=title)
+    return ax.imshow(m, cmap="RdBu", vmin=-limit, vmax=limit)
+
+
+def plot_old_value_maps(maps: list[np.ndarray]) -> None:
     """One 16 x 16 map per trained model. Row: red's old value in the twin. Column: the value whose logit changes when we ask for red."""
     fig, axes = plt.subplots(1, len(maps), figsize=(13.5, 3.5), sharey=True, layout="constrained")
     limit = max(float(np.abs(m).max()) for m in maps)
-    letters = [chr(ord("a") + i) for i in range(N_VALUES)]
     for seed, (ax, m) in enumerate(zip(axes, maps)):
-        image = ax.imshow(m, cmap="RdBu", vmin=-limit, vmax=limit)
-        ax.set(xticks=range(0, N_VALUES, 3), xticklabels=letters[::3], yticks=range(0, N_VALUES, 3), yticklabels=letters[::3], title=f"seed {seed}")
+        image = _draw_map(ax, m, limit, f"seed {seed}")
     axes[0].set_ylabel("red's old value in the twin")
     fig.supxlabel("value whose logit changes when we ask for red", fontsize=10)
     fig.colorbar(image, ax=axes, label="change in the logit", shrink=0.85)
-    fig.suptitle(title, fontsize=12)
+    fig.suptitle("The value that falls is red's old value in the twin (five trained models)", fontsize=12)
     plt.show()
 
 
-def plot_transplant(at_red: np.ndarray, at_untouched: np.ndarray, names: list[str], lead: np.ndarray, lead_one_layer: float, title: str) -> None:
+def plot_split_maps(rows: dict[str, list[np.ndarray]], columns: list[str]) -> None:
+    """The same maps for several kinds of transplants. rows[name] holds one map for each column."""
+    fig, axes = plt.subplots(len(rows), len(columns), figsize=(9.5, 3.1 * len(rows)), sharex=True, sharey=True, layout="constrained")
+    limit = max(float(np.abs(m).max()) for maps in rows.values() for m in maps)
+    for i, (name, maps) in enumerate(rows.items()):
+        for ax, m, column in zip(axes[i], maps, columns):
+            image = _draw_map(ax, m, limit, column if i == 0 else "")
+        axes[i, 0].set_ylabel(f"{name}\n\nred's old value in the twin", fontsize=9)
+    fig.supxlabel("value whose logit changes when we ask for red", fontsize=10)
+    fig.colorbar(image, ax=axes, label="change in the logit", shrink=0.7)
+    fig.suptitle("What each part of the twin's vector does", fontsize=12)
+    plt.show()
+
+
+def plot_transplant(at_red: np.ndarray, at_untouched: np.ndarray, names: list[str], lead: np.ndarray, lead_one_layer: float) -> None:
     """Left: how the transplant changes the logits of some values, one dot per model. Right: C's lead over A, with the own and with the twin's write.
 
     at_red and at_untouched have shape (models, values), lead has shape (models, 2).
@@ -477,6 +526,6 @@ def plot_transplant(at_red: np.ndarray, at_untouched: np.ndarray, names: list[st
     right.axhline(0, color="black", linewidth=1, linestyle="--")
     right.set(xlim=(-0.35, 1.35), xticks=[0, 1], xticklabels=["with its own write", "with the twin's write"], ylabel="logit of C minus logit of A, asked for red", title="How far C is ahead of A")
     right.legend(frameon=False, fontsize=9)
-    fig.suptitle(title, fontsize=12)
+    fig.suptitle("With the twin's write, A comes back and C loses a good part of its lead (five trained models)", fontsize=12)
     plt.tight_layout()
     plt.show()

@@ -499,10 +499,20 @@ if MAIN:
         scores["equally loud"].append(replaced_and_untouched(model, eight, written=written * length.mean() / length))
         loudness.append((length[:, -2].mean() / length[:, 0].mean()).item())  # the very last write is the extra fact
     
+    many = utils.overwrite_batch(4096, 8, seed=123)
+    between = utils.writes_between(many)[many.updated]  # how many writes lie between the two writes of a replaced fact
+    by_distance = []
+    for model in overwrite_models["sum"]:
+        with t.no_grad():
+            right = (model(many).argmax(-1) == many.answers)[many.updated].float()
+        by_distance.append([right[(between >= low) & (between <= high)].mean().item() for low, high in ((0, 1), (2, 4), (5, 99))])
+    
     print("one layer of sum, 8 facts, median of five seeds     replaced   untouched")
     for name, runs in scores.items():
         print(f"  {name:<48}{np.median(runs, 0)[0]:>10.2f}{np.median(runs, 0)[1]:>12.2f}")
     print("length of the last fact's vector over the first one's, five seeds:", np.round(loudness, 1).tolist())
+    near, middle, far = np.median(by_distance, 0)
+    print(f"replaced facts by the number of writes between their two: 0 or 1 {near:.2f}, 2 to 4 {middle:.2f}, 5 or more {far:.2f}")
 
 # %%
 
@@ -547,13 +557,13 @@ if MAIN:
 
 # %%
 
+@t.no_grad()
 def transplant_update(model, batch, swap) -> Tensor:
     """Change in every logit at every question, after transplanting the twin's update vector into the original run."""
     rows = t.arange(len(swap.update))
-    with t.no_grad():
-        vectors = model.written(batch).clone()
-        vectors[rows, swap.update] = model.written(swap.batch)[rows, swap.update]
-        return model(batch, written=vectors) - model(batch)
+    vectors = model.written(batch).clone()
+    vectors[rows, swap.update] = model.written(swap.batch)[rows, swap.update]
+    return model(batch, written=vectors) - model(batch)
 
 
 if MAIN:
@@ -566,23 +576,26 @@ if MAIN:
     swap = utils.swap_old_value(batch)
     rows, ask_red = t.arange(len(swap.query)), swap.query  # swap.query: which of the questions asks for red
     
-    maps = []
-    for model in overwrite_models["two layers of sum"]:
-        change = transplant_update(model, batch, swap)[rows, ask_red]  # (batch, 16)
-        maps.append(np.stack([change[swap.other_old == f].mean(0).numpy() for f in range(utils.N_VALUES)]))
     
+    def old_value_map(change):
+        """Sort the sequences by F and average. `change` has shape (batch, 16), the map (16, 16)."""
+        return np.stack([change[swap.other_old == f].mean(0).numpy() for f in range(utils.N_VALUES)])
+    
+    
+    maps = [old_value_map(transplant_update(model, batch, swap)[rows, ask_red]) for model in overwrite_models["two layers of sum"]]
     on_diagonal = np.eye(utils.N_VALUES, dtype=bool)
     print("change in the logits when we ask for red")
     for seed, m in enumerate(maps):
         diagonal, rest = m[on_diagonal], m[~on_diagonal]
         print(f"  seed {seed}: on the diagonal {diagonal.mean():+.2f} ({diagonal.min():+.2f} to {diagonal.max():+.2f}), everywhere else {rest.mean():+.2f} ({rest.min():+.2f} to {rest.max():+.2f})")
-    utils.plot_old_value_maps(maps, "One write moved from the twin into the original run: five trained models")
+    utils.plot_old_value_maps(maps)
 
 # %%
 
 if MAIN:
     A, C, F_twin = batch.old[rows, ask_red], batch.answers[rows, ask_red], swap.other_old
     other_fact = utils.swap_old_value(batch, change_untouched=True)
+    usable = other_fact.changed < swap.update  # sequences with an untouched fact before red → C
     
     
     def by_value(logits):
@@ -606,14 +619,16 @@ if MAIN:
         at_untouched.append(by_value(change[~batch.updated].view(len(rows), -1, utils.N_VALUES).mean(1)))
         (lead_before, right_before), (lead_after, right_after) = lead_and_score(intact), lead_and_score(intact + change[rows, ask_red])
         lead.append((lead_before, lead_after))
-        control = transplant_update(model, batch, other_fact)[rows, ask_red, F_twin].mean().item()
+        control = transplant_update(model, batch, other_fact)[rows, ask_red, F_twin][usable].mean().item()
         a, new, f, neither = at_red[-1]
         print(f"seed {seed} {a:>+6.2f}  {new:>+6.2f}  {f:>+6.2f}  {neither:>+9.2f}       |{lead_before:>8.2f}{lead_after:>10.2f}    |{right_before:>8.2f}{right_after:>10.2f}    |{control:>+9.2f}")
     with t.no_grad():
         one_layer = np.median([lead_and_score(model(batch)[rows, ask_red]) for model in overwrite_models["sum"]], 0)
+    age_red, age_other = ((swap.update - x.changed)[usable].float().mean() for x in (swap, other_fact))
+    print(f"the other fact: {usable.sum()} of {len(rows)} sequences have one, changed {age_other:.1f} writes before red → C on average (red → A: {age_red:.1f})")
     print(f"one layer of sum, for comparison: C is {one_layer[0]:.2f} ahead of A, and the answer in {one_layer[1]:.2f} of the sequences (median of five seeds)")
     names = ["A\nred's old value", "C\nred's new value", "F\nred's old value\nin the twin", "values in\nneither sequence"]
-    utils.plot_transplant(np.array(at_red), np.array(at_untouched), names, np.array(lead), one_layer[0], "The twin's write in the original run, five trained models")
+    utils.plot_transplant(np.array(at_red), np.array(at_untouched), names, np.array(lead), one_layer[0])
 
 # %%
 
@@ -631,9 +646,51 @@ if MAIN:
         print(f"{f'seed {seed}':<26}{first[0, 0]:>+12.1f}{first[1, 1]:>+12.1f}  |{second[0, 0]:>+12.1f}{second[1, 1]:>+12.1f}{second[1, 0]:>+14.2f}")
     print("red → C on A with the first read hidden:", " ".join(f"{x:+.2f}" for x in pushes_hidden[:, 1, 1, 0]))
     print("red → C on A in one layer of sum:       ", " ".join(f"{x:+.2f}" for x in pushes_one[:, 0, 1, 0]))
-    print("share of A's own push that red → C takes away:", " ".join(f"{-p[1, 1, 0] / p[:, 0, 0].sum():.0%}" for p in pushes))
+    print("red → A on A in the second memory, first read hidden:", " ".join(f"{x:+.1f}" for x in pushes_hidden[:, 1, 0, 0]))
+    print("red → C on A, as a share of what red → A adds to A:", " ".join(f"{-p[1, 1, 0] / p[:, 0, 0].sum():.0%}" for p in pushes))
     intact, hidden = (np.median([replaced_and_untouched(model, eight, hide_first_read=hide) for model in two_layers], 0) for hide in (False, True))
     print(f"8 facts, replaced / untouched: {intact[0]:.2f} / {intact[1]:.2f}, with the first read hidden {hidden[0]:.2f} / {hidden[1]:.2f}")
+
+# %%
+
+if MAIN:
+    def three_transplants(own, twin):
+        """The twin's vector, its direction at our own length, and our own direction at its length. All (batch, d)."""
+        own_length, twin_length = own.norm(dim=-1, keepdim=True), twin.norm(dim=-1, keepdim=True)
+        return {"the whole vector": twin, "only its direction": twin / twin_length * own_length, "only its length": own / own_length * twin_length}
+    
+    
+    def take_apart(name, logits_with, own, twin):
+        """Print and return what the three transplants do. `logits_with` turns the vectors at red → C into the logits at red."""
+        before = logits_with(own)
+        after = {part: logits_with(vectors) for part, vectors in three_transplants(own, twin).items()}
+        pushes_on_F = "".join(f"{(x - before)[rows, F_twin].mean():>+10.2f}" for x in after.values())
+        leads, scores = zip(*(lead_and_score(x) for x in (before, *after.values())))
+        print(f"{name:<14}{pushes_on_F}  |" + "".join(f"{x:>10.2f}" for x in leads) + "  |" + "".join(f"{x:>10.2f}" for x in scores))
+        return [old_value_map(x - before) for x in after.values()]
+    
+    
+    @t.no_grad()
+    def logits_at_red(model, vectors):
+        """The logits at red, with `vectors` written at red → C and everything else as it is."""
+        written = model.written(batch).clone()
+        written[rows, swap.update] = vectors
+        return model(batch, written=written)[rows, ask_red]
+    
+    
+    print(f"{'':<14}{'change in the logit of F':>30}  |{'C ahead of A':>40}  |{'C is the answer':>40}")
+    three = f"{'whole':>10}{'direction':>10}{'length':>10}"
+    print(f"{'':<14}{three}  |{'before':>10}{three}  |{'before':>10}{three}")
+    own, twin, readout = utils.strength_only_write(batch, swap)
+    by_hand_maps = take_apart("built by hand", readout, own, twin)
+    split_maps, length_ratios = [], []
+    for seed, model in enumerate(two_layers):
+        with t.no_grad():
+            own, twin = (model.written(x)[rows, swap.update] for x in (batch, swap.batch))
+        split_maps.append(take_apart(f"seed {seed}", lambda vectors: logits_at_red(model, vectors), own, twin))
+        length_ratios.append(np.quantile((twin.norm(dim=-1) / own.norm(dim=-1)).numpy(), (0.05, 0.95)))
+    print("length of the twin's vector over the original one's, middle 90% of the sequences:", ", ".join(f"{low:.2f} to {high:.2f}" for low, high in length_ratios))
+    utils.plot_split_maps({"built by hand": by_hand_maps, "five trained models, mean": list(np.mean(split_maps, 0))}, list(three_transplants(own, twin)))
 
 # %%
 

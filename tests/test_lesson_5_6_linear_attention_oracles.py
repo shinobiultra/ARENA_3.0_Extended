@@ -44,7 +44,10 @@ def test_wrong_kernel_attention_and_retention_fail():
         weights = q @ k.T
         return weights / np.maximum(weights.sum(1, keepdims=True), 1e-9) @ v
 
-    for wrong in (with_zero_for_every_empty_row_forgotten, not_causal):
+    def queries_as_keys(q, k, v):
+        return sol.kernel_attention_parallel(q, q, v)
+
+    for wrong in (with_zero_for_every_empty_row_forgotten, not_causal, queries_as_keys):
         fails(lesson_tests.test_kernel_attention_parallel, wrong)
 
     def reads_before_writing(q, k, v):
@@ -157,7 +160,13 @@ def test_wrong_linear_attention_fails():
         out, _ = sol.linear_attention_torch(q, k, v)
         return out, (F.elu(k) + 1)[:, :, :, None] * v[:, :, None, :]
 
-    for wrong in (non_causal, unnormalized, relu_features, state_grows):
+    def detached(name):
+        def fn(q, k, v):
+            inputs = {"q": q, "k": k, "v": v}
+            return sol.linear_attention_torch(**{**inputs, name: inputs[name].detach()})
+        return fn
+
+    for wrong in (non_causal, unnormalized, relu_features, state_grows, *(detached(name) for name in "qkv")):
         fails(lesson_tests.test_linear_attention_torch, wrong)
 
 
@@ -174,21 +183,54 @@ def test_wrong_recall_evaluations_fail():
     def ignores_shuffle(models, pairs, shuffle_values=False):
         return sol.recall_vs_pairs(models, pairs, shuffle_values=False)
 
-    for wrong in (over_all_positions, ignores_shuffle):
+    def shuffled_by(new_values):
+        def fn(models, pairs, shuffle_values=False):
+            if not shuffle_values:
+                return sol.recall_vs_pairs(models, pairs)
+            out = {name: np.zeros((len(runs), len(pairs))) for name, runs in models.items()}
+            for j, n in enumerate(pairs):
+                b, asked = sol.mqar_batch(256, n, seed=10_000 + n), slice(n, None)
+                values = t.cat([new_values(b.values[:, :n]), b.values[:, n:]], 1)
+                for name, runs in models.items():
+                    out[name][:, j] = [float((m(b.keys, values).argmax(-1) == b.answers)[:, asked].float().mean()) for m in runs]
+            return out
+        return fn
+
+    gen = t.Generator().manual_seed(0)
+    lesson_tests.test_recall_vs_pairs(shuffled_by(lambda v: v.gather(1, t.rand(v.shape, generator=gen).argsort(-1))), sol.mqar_batch)
+    across_sequences = shuffled_by(lambda v: v[t.randperm(len(v), generator=gen)])
+    everywhere = shuffled_by(lambda v: v.flatten()[t.randperm(v.numel(), generator=gen)].view_as(v))
+    one_order_for_all = shuffled_by(lambda v: v.flip(1))
+    for wrong in (over_all_positions, ignores_shuffle, across_sequences, everywhere, one_order_for_all):
         fails(lesson_tests.test_recall_vs_pairs, wrong, sol.mqar_batch)
 
 
-def test_wrong_rwkv_block_without_affine_fails():
-    def identity_norms(x, w):
-        return sol.rwkv_block(x, {k: v for k, v in w.items() if not k.startswith("ln")})
+def test_wrong_rwkv_blocks_fail():
+    def variant(channel_input="after", channel_mixes=("mix_ck", "mix_cr"), affine=(True, True), gate_mix="mix_r"):
+        def fn(x, w):
+            def norm(x, half):
+                z = (x - x.mean(-1, keepdims=True)) / np.sqrt(x.var(-1, keepdims=True) + 1e-5)
+                return z * w.get(f"ln{half}_w", 1) + w.get(f"ln{half}_b", 0) if affine[half - 1] else z
 
-    # the existing block test has no norm affines, so check the new keys directly: scale and bias must matter
-    x = np.random.default_rng(0).normal(size=(5, 4))
-    w = {k: 0.5 for k in ["mix_k", "mix_v", "mix_r", "mix_ck", "mix_cr", "decay"]} | {"bonus": 0.0}
-    for k in ["K", "V", "R", "O", "CK", "CV", "CR"]:
-        w[k] = np.eye(4)
-    shifted = {**w, "ln1_w": 2.0, "ln1_b": 0.3, "ln2_w": 0.5, "ln2_b": -0.2}
-    assert not np.allclose(sol.rwkv_block(x, shifted), identity_norms(x, shifted))
+            z = norm(x, 1)
+            gate = 1 / (1 + np.exp(-(sol.time_mix(z, w[gate_mix]) @ w["R"])))
+            memory = sol.rwkv_wkv(sol.time_mix(z, w["mix_k"]) @ w["K"], sol.time_mix(z, w["mix_v"]) @ w["V"], w["decay"], w["bonus"])
+            after = x + (gate * memory) @ w["O"]
+            z = norm(after if channel_input == "after" else x, 2)
+            return after + sol.rwkv_channel_mix(*(sol.time_mix(z, w[mix]) for mix in channel_mixes), w["CK"], w["CV"], w["CR"])
+
+        return fn
+
+    lesson_tests.test_rwkv_block(variant())
+    for wrong in (
+        dict(channel_input="block"),
+        dict(channel_mixes=("mix_ck", "mix_ck")),
+        dict(channel_mixes=("mix_cr", "mix_ck")),
+        dict(affine=(False, True)),
+        dict(affine=(True, False)),
+        dict(gate_mix="mix_k"),
+    ):
+        fails(lesson_tests.test_rwkv_block, variant(**wrong))
 
 
 # ---------------------------------------------------------------- Part 4: replace one fact, keep the rest
@@ -317,7 +359,8 @@ def test_delta_mixer_accepts_a_loop_and_rejects_wrong_ones():
         fails(lesson_tests.test_delta_mixer, wrong)
 
 
-def transplant_variant(everywhere=False, run_on_twin=False, twin_receives=False, sign=1, absolute=False, subtract=True):
+def transplant_variant(everywhere=False, run_on_twin=False, twin_receives=False, sign=1, absolute=False, subtract=True, only_the_update=False, centred=False):
+    @t.no_grad()
     def fn(model, batch, swap):
         rows = t.arange(len(swap.update))
         receiver, donor = (swap.batch, batch) if twin_receives else (batch, swap.batch)
@@ -326,8 +369,15 @@ def transplant_variant(everywhere=False, run_on_twin=False, twin_receives=False,
             vectors = model.written(donor)
         else:
             vectors[rows, swap.update] = model.written(donor)[rows, swap.update]
+        intact = model.written(receiver)
+        if only_the_update:  # all other writes left out of both runs
+            alone = t.zeros_like(vectors)
+            alone[rows, swap.update] = 1
+            vectors, intact = vectors * alone, intact * alone
         patched = model(swap.batch if run_on_twin else receiver, written=vectors)
-        change = sign * (patched - model(receiver)) if subtract else patched
+        change = sign * (patched - model(receiver, written=intact)) if subtract else patched
+        if centred:
+            change = change - change.mean(-1, keepdim=True)
         return change.abs() if absolute else change
 
     return fn
@@ -343,6 +393,8 @@ def transplant_variant(everywhere=False, run_on_twin=False, twin_receives=False,
         dict(run_on_twin=True),
         dict(twin_receives=True),
         dict(twin_receives=True, sign=-1),
+        dict(only_the_update=True),
+        dict(centred=True),
     ],
     ids=str,
 )
@@ -352,6 +404,7 @@ def test_wrong_transplants_fail(wrong):
 
 
 def test_transplant_accepts_a_loop_and_wants_all_logits():
+    @t.no_grad()
     def loop(model, batch, swap):
         vectors, donors = model.written(batch).clone(), model.written(swap.batch)
         for b, position in enumerate(swap.update.tolist()):
@@ -361,6 +414,8 @@ def test_transplant_accepts_a_loop_and_wants_all_logits():
     lesson_tests.test_transplant_update(loop)
     lesson_tests.test_transplant_update(transplant_variant())
     fails(lesson_tests.test_transplant_update, lambda model, batch, swap: loop(model, batch, swap)[t.arange(len(swap.update)), :, swap.other_old])
+    with pytest.raises(AssertionError, match="no_grad"):
+        lesson_tests.test_transplant_update(loop.__wrapped__)
 
 
 def test_streams_and_batches_say_what_they_promise():
@@ -389,16 +444,42 @@ def test_streams_and_batches_say_what_they_promise():
     # the control twin changes one write of a fact that was never replaced; everything about red stays
     control = utils.swap_old_value(batch, change_untouched=True)
     assert t.equal(control.update, swap.update) and t.equal(control.query, swap.query) and t.equal(control.other_old, swap.other_old)
+    between = utils.writes_between(batch)
     for b in range(32):
         (place,) = (batch.values[b] != control.batch.values[b]).nonzero().flatten().tolist()
         asked = (batch.keys[b, n_writes:] == batch.keys[b, place]).nonzero().item()
-        assert not batch.updated[b, asked] and control.batch.values[b, place] == swap.other_old[b]
+        assert not batch.updated[b, asked] and control.batch.values[b, place] == swap.other_old[b] and control.changed[b] == place
+        # it comes before the update and as close to red's first write as possible, if there is such a fact at all
+        red, update = int(swap.changed[b]), int(swap.update[b])
+        assert batch.values[b, red] != swap.batch.values[b, red] and between[b, swap.query[b]] == update - red - 1
+        single = [i for i in range(n_writes - 1) if batch.keys[b, : n_writes].tolist().count(int(batch.keys[b, i])) == 1]
+        earlier = [i for i in single if i < update]
+        if earlier:
+            assert place < update and abs(place - red) == min(abs(i - red) for i in earlier)
+        else:
+            assert place > update
+        for f in range(6):
+            places = (batch.keys[b, :n_writes] == batch.keys[b, n_writes + f]).nonzero().flatten().tolist()
+            assert between[b, f] == places[-1] - places[0] - 1
     # shuffling keeps the questions, the answers, the facts and the last write
     shuffled = utils.shuffle_writes(batch, seed=4)
     assert t.equal(shuffled.keys[:, n_writes - 1:], batch.keys[:, n_writes - 1:]) and t.equal(shuffled.values[:, n_writes - 1:], batch.values[:, n_writes - 1:])
     assert t.equal(shuffled.answers, batch.answers) and not t.equal(shuffled.keys, batch.keys)
     pairs = [sorted(zip(x.keys[b, :n_writes].tolist(), x.values[b, :n_writes].tolist())) for x in (batch, shuffled) for b in range(32)]
     assert pairs[:32] == pairs[32:]
+
+
+def test_the_write_built_by_hand_only_changes_its_strength():
+    """The check of the last experiment: here the length must carry everything and the direction nothing, although the map has a diagonal."""
+    batch = sol.utils.overwrite_batch(2048, 8, seed=77)
+    swap = sol.utils.swap_old_value(batch)
+    own, twin, logits = sol.utils.strength_only_write(batch, swap)
+    assert t.allclose(F.cosine_similarity(own, twin, dim=-1), t.ones(2048), atol=1e-5)
+    lengths = [x.norm(dim=-1, keepdim=True) for x in (own, twin)]
+    whole, direction, length = (logits(x) - logits(own) for x in (twin, twin / lengths[1] * lengths[0], own / lengths[0] * lengths[1]))
+    assert direction.abs().max() < 1e-4 and t.allclose(length, whole, atol=1e-4)
+    rows, others = t.arange(2048), ~F.one_hot(swap.other_old, 16).bool()
+    assert whole[rows, swap.other_old].mean() < -2 and abs(whole[others].mean()) < 0.3
 
 
 def test_a_perfect_reader_gets_half_of_the_replaced_facts_after_shuffling():
