@@ -596,7 +596,8 @@ most active other latent, mean of 12 letters: 2.8 where the letter's latent is o
 
 No. Those words reach nearly as far along the S direction: 12.6 against 13.8. And on average, the most active of a word's other latents writes more of it: 5.8, against 1.4 where the S latent is on. For `short` it's 9.7. S is no exception: in all 12 letters, that average is higher where the letter's own latent is silent. (On `song` and `stone`, both write a part.)
 
-These are averages over groups of words, and they don't say *why*. Perhaps those other latents have taken over the letter. But the silent words are also the commoner ones, and common words may simply have stronger latents of their own, which happen to reach along the S direction as well. And we found that direction ourselves: nobody has shown yet that Gemma looks at it when it spells. For that, we have to take something away.
+These are averages over groups of words, and they don't say *why*. Perhaps those other latents have taken over the letter. But the silent words are also the commoner ones, and common words may simply have stronger latents of their own, which happen to reach along the S direction as well.
+And we found that direction ourselves: nobody has shown yet that Gemma looks at it when it spells. For that, we have to take something away.
 </details>
 '''
 
@@ -1789,7 +1790,8 @@ Before the first run of this experiment, we wrote down what we'd ask for. Then w
 
 The first miss: before the cut, the same words only reach 0.67. So the clean condition already missed this bar, and we should have checked that before we set it. The cut makes Gemma a little less sure of the word, though it stays the first choice.
 
-The second miss is a real limit. In the separate run, we wrote nearly every other letter into every word, which gives 3,054 pairs of a word and a new letter. Then we looked for the words whose own vectors are nearest to the forged one (by distance or by angle, whichever ranks a word higher). If one of the 20 nearest begins with the new letter, that letter comes out in 55% of the pairs, and otherwise in 30%. That's 25 points.
+The second miss is a real limit. In the separate run, we wrote nearly every other letter into every word, which gives 3,054 pairs of a word and a new letter.
+Then we looked for the words whose own vectors are nearest to the forged one (by distance or by angle, whichever ranks a word higher). If one of the 20 nearest begins with the new letter, that letter comes out in 55% of the pairs, and otherwise in 30%. That's 25 points.
 Some letters are easier to forge than others, though, so we had fixed the comparison *within* each new letter. That gives the 20 points in the table.
 
 It gets weaker step by step: 63% if the nearest word with the new letter is among the first 5, 56% if it's number 6 to 10, then 48% (11 to 20), 33% (21 to 50) and 20% (further away). So the neighbours of a word go together with how easily its spelling can be forged. That's an association: we haven't changed the neighbours of any word, and we don't know what's behind it.
