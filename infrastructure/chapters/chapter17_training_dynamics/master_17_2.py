@@ -72,7 +72,10 @@ r'''
 
 You say `D`, because you remember what followed the first `C`. A transformer can do this with attention, but there's a catch. From the last `C`, a head has to look at the **first `D`**. If it looks at the earlier `C`, it copies the wrong letter. How can a head find the token *after* a match?
 
-First you'll build a circuit of two heads that does it. You set every weight, so you know the truth, and you can check whether your measurements find it. Then you'll look for copying heads in Pythia-14M, a small language model that was trained ten times and saved again and again along the way. Does one head do the copying there, do several share it, or does it depend on when you look?
+First you'll build a circuit of two heads that does it. You set every weight, so you know the truth, and you can check
+whether your measurements find it. Then you'll look for copying heads in Pythia-14M, a small language model that was
+trained ten times and saved again and again along the way. Does one head do the copying there, do several share it, or
+does it depend on when you look?
 
 In this section you will:
 
@@ -766,7 +769,10 @@ right at both steps: 190</pre>
 
 The two checkpoints are 79,000 training steps apart. They get the same number of prompts right, and mostly the same prompts.
 
-To look inside, we remove one head at a time and count again. "Remove" needs a choice. Setting a head's output to zero would also take away what the head adds to every prompt alike, and the later layers rely on that. So we replace the output by its **mean over all prompts**. Whatever the head says about *this* prompt is gone, the rest stays. You met this as mean ablation in [1.2] Intro to Mech Interp.
+To look inside, we remove one head at a time and count again. "Remove" needs a choice. Setting a head's output to zero
+would also take away what the head adds to every prompt alike, and the later layers rely on that. So we replace the
+output by its **mean over all prompts**. Whatever the head says about *this* prompt is gone, the rest stays. You met
+this as mean ablation in [1.2] Intro to Mech Interp.
 '''
 
 # ! CELL TYPE: markdown
@@ -1591,11 +1597,17 @@ r'''
 
 <details><summary>Answer</summary>
 
-They test whether *any* old weights would bring the old leader back. They don't. L4H0 and L4H3 hardly matter at the last position, and their old weights change little. L2H0 and L3H2 do matter. Their old weights don't fit well and cost the model 35 right answers, but it still loses more without L4H1. That second control is the stronger one, because it shows that a misfit alone doesn't flip the order.
+They test whether *any* old weights would bring the old leader back. They don't. L4H0 and L4H3 hardly matter at the
+last position, and their old weights change little. L2H0 and L3H2 do matter. Their old weights don't fit well and cost
+the model 35 right answers, but it still loses more without L4H1. That second control is the stronger one, because it
+shows that a misfit alone doesn't flip the order.
 
 So the weights of L4H1 and L4H2 carry a good part of the change, but perhaps not all of it. In the patched model 84 answers are left without L4H2, and at step 96,000 it was 43. The surroundings may explain the rest.
 
-A control can also fail. We first tried the same transplant from step 64,000 into step 143,000. The old leader came back there as well, but the old weights of L4H0 and L4H3 alone took the model from 209 right answers to 54. Over that distance old weights no longer fit, whatever heads they belong to, and the experiment shows nothing. So we chose two checkpoints right around the crossing.
+A control can also fail. We first tried the same transplant from step 64,000 into step 143,000. The old leader came
+back there as well, but the old weights of L4H0 and L4H3 alone took the model from 209 right answers to 54. Over that
+distance old weights no longer fit, whatever heads they belong to, and the experiment shows nothing. So we chose two
+checkpoints right around the crossing.
 
 And this is one run. In two of the three other runs where we tried it, the result was less clear.
 
