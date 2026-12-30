@@ -1,0 +1,726 @@
+{
+ "web texts": 1330,
+ "dictionary": {
+  "explained": 0.501,
+  "mean": 0.814,
+  "interval": [
+   0.781,
+   0.845
+  ]
+ },
+ "sets": {
+  "our pages": [
+   {
+    "directions": 388,
+    "right words": {
+     "mean": 0.728,
+     "interval": [
+      0.696,
+      0.762
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.086,
+     "interval": [
+      -0.125,
+      -0.046
+     ]
+    },
+    "right words with 216": 0.126
+   },
+   {
+    "directions": 383,
+    "right words": {
+     "mean": 0.834,
+     "interval": [
+      0.804,
+      0.861
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.02,
+     "interval": [
+      -0.019,
+      0.058
+     ]
+    },
+    "right words with 216": 0.204
+   },
+   {
+    "directions": 391,
+    "right words": {
+     "mean": 0.837,
+     "interval": [
+      0.802,
+      0.87
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.023,
+     "interval": [
+      -0.01,
+      0.054
+     ]
+    },
+    "right words with 216": 0.211
+   },
+   {
+    "directions": 411,
+    "right words": {
+     "mean": 0.746,
+     "interval": [
+      0.711,
+      0.78
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.068,
+     "interval": [
+      -0.103,
+      -0.033
+     ]
+    },
+    "right words with 216": 0.135
+   },
+   {
+    "directions": 421,
+    "right words": {
+     "mean": 0.727,
+     "interval": [
+      0.697,
+      0.76
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.087,
+     "interval": [
+      -0.124,
+      -0.049
+     ]
+    },
+    "right words with 216": 0.092
+   },
+   {
+    "directions": 431,
+    "right words": {
+     "mean": 0.826,
+     "interval": [
+      0.784,
+      0.865
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.012,
+     "interval": [
+      -0.03,
+      0.052
+     ]
+    },
+    "right words with 216": 0.177
+   },
+   {
+    "directions": 423,
+    "right words": {
+     "mean": 0.798,
+     "interval": [
+      0.764,
+      0.829
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.016,
+     "interval": [
+      -0.053,
+      0.022
+     ]
+    },
+    "right words with 216": 0.121
+   },
+   {
+    "directions": 355,
+    "right words": {
+     "mean": 0.814,
+     "interval": [
+      0.779,
+      0.849
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.0,
+     "interval": [
+      -0.035,
+      0.035
+     ]
+    },
+    "right words with 216": 0.213
+   },
+   {
+    "directions": 370,
+    "right words": {
+     "mean": 0.754,
+     "interval": [
+      0.717,
+      0.789
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.06,
+     "interval": [
+      -0.094,
+      -0.026
+     ]
+    },
+    "right words with 216": 0.152
+   },
+   {
+    "directions": 406,
+    "right words": {
+     "mean": 0.792,
+     "interval": [
+      0.759,
+      0.823
+     ]
+    },
+    "more than the dictionary": {
+     "mean": -0.022,
+     "interval": [
+      -0.057,
+      0.014
+     ]
+    },
+    "right words with 216": 0.148
+   }
+  ],
+  "web text": [
+   {
+    "directions": 483,
+    "right words": {
+     "mean": 0.848,
+     "interval": [
+      0.814,
+      0.88
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.034,
+     "interval": [
+      -0.003,
+      0.071
+     ]
+    },
+    "right words with 216": 0.122
+   },
+   {
+    "directions": 495,
+    "right words": {
+     "mean": 0.94,
+     "interval": [
+      0.921,
+      0.958
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.126,
+     "interval": [
+      0.094,
+      0.16
+     ]
+    },
+    "right words with 216": 0.086
+   },
+   {
+    "directions": 449,
+    "right words": {
+     "mean": 0.936,
+     "interval": [
+      0.921,
+      0.952
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.122,
+     "interval": [
+      0.091,
+      0.154
+     ]
+    },
+    "right words with 216": 0.295
+   },
+   {
+    "directions": 460,
+    "right words": {
+     "mean": 0.929,
+     "interval": [
+      0.909,
+      0.948
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.115,
+     "interval": [
+      0.083,
+      0.151
+     ]
+    },
+    "right words with 216": 0.207
+   },
+   {
+    "directions": 517,
+    "right words": {
+     "mean": 0.821,
+     "interval": [
+      0.785,
+      0.852
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.007,
+     "interval": [
+      -0.033,
+      0.045
+     ]
+    },
+    "right words with 216": 0.031
+   },
+   {
+    "directions": 413,
+    "right words": {
+     "mean": 0.948,
+     "interval": [
+      0.935,
+      0.962
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.135,
+     "interval": [
+      0.103,
+      0.167
+     ]
+    },
+    "right words with 216": 0.52
+   },
+   {
+    "directions": 454,
+    "right words": {
+     "mean": 0.94,
+     "interval": [
+      0.921,
+      0.957
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.126,
+     "interval": [
+      0.096,
+      0.156
+     ]
+    },
+    "right words with 216": 0.274
+   },
+   {
+    "directions": 484,
+    "right words": {
+     "mean": 0.879,
+     "interval": [
+      0.849,
+      0.905
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.065,
+     "interval": [
+      0.027,
+      0.103
+     ]
+    },
+    "right words with 216": 0.136
+   },
+   {
+    "directions": 484,
+    "right words": {
+     "mean": 0.952,
+     "interval": [
+      0.937,
+      0.967
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.139,
+     "interval": [
+      0.109,
+      0.17
+     ]
+    },
+    "right words with 216": 0.126
+   },
+   {
+    "directions": 479,
+    "right words": {
+     "mean": 0.908,
+     "interval": [
+      0.885,
+      0.931
+     ]
+    },
+    "more than the dictionary": {
+     "mean": 0.094,
+     "interval": [
+      0.06,
+      0.129
+     ]
+    },
+    "right words with 216": 0.121
+   }
+  ]
+ },
+ "bits": {
+  "naming the features": 616.178,
+  "our pages": {
+   "dictionary": [
+    {
+     "step": 1,
+     "bits": 626.443,
+     "explained": 0.498,
+     "right words": {
+      "mean": 0.811,
+      "interval": [
+       0.78,
+       0.841
+      ]
+     }
+    },
+    {
+     "step": 1.5,
+     "bits": 545.98,
+     "explained": 0.494,
+     "right words": {
+      "mean": 0.803,
+      "interval": [
+       0.77,
+       0.834
+      ]
+     }
+    },
+    {
+     "step": 2,
+     "bits": 484.474,
+     "explained": 0.489,
+     "right words": {
+      "mean": 0.791,
+      "interval": [
+       0.754,
+       0.825
+      ]
+     }
+    },
+    {
+     "step": 3,
+     "bits": 392.045,
+     "explained": 0.474,
+     "right words": {
+      "mean": 0.76,
+      "interval": [
+       0.721,
+       0.794
+      ]
+     }
+    },
+    {
+     "step": 4,
+     "bits": 324.947,
+     "explained": 0.454,
+     "right words": {
+      "mean": 0.728,
+      "interval": [
+       0.688,
+       0.768
+      ]
+     }
+    },
+    {
+     "step": 6,
+     "bits": 235.837,
+     "explained": 0.406,
+     "right words": {
+      "mean": 0.648,
+      "interval": [
+       0.61,
+       0.686
+      ]
+     }
+    }
+   ],
+   "PCA": [
+    {
+     "step": 6,
+     "bits": 1045.168,
+     "explained": 0.607,
+     "right words": {
+      "mean": 0.97,
+      "interval": [
+       0.958,
+       0.981
+      ]
+     }
+    },
+    {
+     "step": 8,
+     "bits": 718.137,
+     "explained": 0.347,
+     "right words": {
+      "mean": 0.91,
+      "interval": [
+       0.891,
+       0.928
+      ]
+     }
+    },
+    {
+     "step": 9,
+     "bits": 582.457,
+     "explained": 0.219,
+     "right words": {
+      "mean": 0.807,
+      "interval": [
+       0.776,
+       0.837
+      ]
+     }
+    },
+    {
+     "step": 10,
+     "bits": 466.464,
+     "explained": 0.099,
+     "right words": {
+      "mean": 0.624,
+      "interval": [
+       0.583,
+       0.662
+      ]
+     }
+    },
+    {
+     "step": 12,
+     "bits": 290.827,
+     "explained": -0.102,
+     "right words": {
+      "mean": 0.268,
+      "interval": [
+       0.234,
+       0.299
+      ]
+     }
+    }
+   ]
+  },
+  "web text": {
+   "dictionary": [
+    {
+     "step": 1,
+     "bits": 623.611,
+     "explained": 0.498,
+     "right words": {
+      "mean": 0.811,
+      "interval": [
+       0.78,
+       0.841
+      ]
+     }
+    },
+    {
+     "step": 1.5,
+     "bits": 542.099,
+     "explained": 0.494,
+     "right words": {
+      "mean": 0.803,
+      "interval": [
+       0.77,
+       0.834
+      ]
+     }
+    },
+    {
+     "step": 2,
+     "bits": 480.054,
+     "explained": 0.489,
+     "right words": {
+      "mean": 0.791,
+      "interval": [
+       0.754,
+       0.825
+      ]
+     }
+    },
+    {
+     "step": 3,
+     "bits": 387.213,
+     "explained": 0.474,
+     "right words": {
+      "mean": 0.76,
+      "interval": [
+       0.721,
+       0.794
+      ]
+     }
+    },
+    {
+     "step": 4,
+     "bits": 319.31,
+     "explained": 0.454,
+     "right words": {
+      "mean": 0.728,
+      "interval": [
+       0.688,
+       0.768
+      ]
+     }
+    },
+    {
+     "step": 6,
+     "bits": 228.74,
+     "explained": 0.406,
+     "right words": {
+      "mean": 0.648,
+      "interval": [
+       0.61,
+       0.686
+      ]
+     }
+    }
+   ],
+   "PCA": [
+    {
+     "step": 6,
+     "bits": 908.655,
+     "explained": 0.607,
+     "right words": {
+      "mean": 0.97,
+      "interval": [
+       0.958,
+       0.981
+      ]
+     }
+    },
+    {
+     "step": 8,
+     "bits": 620.672,
+     "explained": 0.347,
+     "right words": {
+      "mean": 0.91,
+      "interval": [
+       0.891,
+       0.928
+      ]
+     }
+    },
+    {
+     "step": 9,
+     "bits": 504.243,
+     "explained": 0.219,
+     "right words": {
+      "mean": 0.807,
+      "interval": [
+       0.776,
+       0.837
+      ]
+     }
+    },
+    {
+     "step": 10,
+     "bits": 405.79,
+     "explained": 0.099,
+     "right words": {
+      "mean": 0.624,
+      "interval": [
+       0.583,
+       0.662
+      ]
+     }
+    },
+    {
+     "step": 12,
+     "bits": 256.668,
+     "explained": -0.102,
+     "right words": {
+      "mean": 0.268,
+      "interval": [
+       0.234,
+       0.299
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "ranks": {
+  "draws": 5,
+  "share of the difference": {
+   "nothing else": 0.395,
+   "swapped lists": 0.424,
+   "repeated lists": 0.852
+  },
+  "added": {
+   "PCA's next": {
+    "directions": 266.0,
+    "explained": 0.272,
+    "right words": {
+     "mean": 0.269,
+     "interval": [
+      0.235,
+      0.302
+     ],
+     "right": 990,
+     "of": 3680,
+     "draws": [
+      0.269,
+      0.269,
+      0.269,
+      0.269,
+      0.269
+     ]
+    }
+   },
+   "the difference's": {
+    "directions": 266.0,
+    "explained": 0.532,
+    "right words": {
+     "mean": 0.836,
+     "interval": [
+      0.809,
+      0.863
+     ],
+     "right": 3078,
+     "of": 3680,
+     "draws": [
+      0.829,
+      0.818,
+      0.826,
+      0.84,
+      0.87
+     ]
+    }
+   },
+   "same error": {
+    "directions": 406.8,
+    "explained": 0.533,
+    "right words": {
+     "mean": 0.792,
+     "interval": [
+      0.756,
+      0.83
+     ],
+     "right": 2915,
+     "of": 3680,
+     "draws": [
+      0.793,
+      0.799,
+      0.799,
+      0.776,
+      0.793
+     ]
+    }
+   }
+  }
+ }
+}

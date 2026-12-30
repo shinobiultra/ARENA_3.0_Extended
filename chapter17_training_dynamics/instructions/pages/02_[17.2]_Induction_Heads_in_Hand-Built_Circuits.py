@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Build a copying circuit', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Measure more than an attention stripe', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Intervene on the mechanism', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'From fixed circuits to training checkpoints', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Build a copying circuit', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Measure more than an attention stripe', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Intervene on the mechanism', 'icon': '3-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Which heads copy in a trained model?', 'icon': '4-circle-fill', 'subtitle': '(45%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
