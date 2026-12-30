@@ -836,8 +836,8 @@ quiz = Quiz(
         "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
-        "Q4": Interval("d", points=4),
-        "Q5": Interval("c", points=4),
+        "Q4": Interval("e", points=4),
+        "Q5": Interval("b", points=4),
     }
 )
 if MAIN:
@@ -850,7 +850,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.6, 0.7], "Q4": [2.5, 5.5, 8.5, 16.5], "Q5": [0.05, 0.15, 0.45, 0.6]}
+    EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.65, 0.8], "Q4": [0.5, 2.5, 5.5, 8.5], "Q5": [0.15, 0.45, 0.6, 0.8]}
     SEEDS = [0, 1, 2]
     siglip_fn = lambda images, **edits: classify(siglip, images, **edits)
     q, per_seed = {}, {"Q3": {}, "Q4": {}, "Q5": {}}

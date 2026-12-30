@@ -2682,7 +2682,7 @@ SigLIP's flip rate is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 to 0.7 | 0.7 or more |
+| below 0.3 | 0.3 to 0.45 | 0.45 to 0.65 | 0.65 to 0.8 | 0.8 or more |
 
 ## Q3. SigLIP's text features &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2715,7 +2715,7 @@ The number of layer-4 features with a text score above 0.3 is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| 0 to 2 | 3 to 5 | 6 to 8 | 9 to 16 | 17 or more |
+| 0 | 1 to 2 | 3 to 5 | 6 to 8 | 9 or more |
 
 ## Q5. Handwriting &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
@@ -2735,7 +2735,7 @@ CLIP's flip rate on the handwritten cards, with the top 20 text features removed
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.15 | 0.15 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+| below 0.15 | 0.15 to 0.45 | 0.45 to 0.6 | 0.6 to 0.8 | 0.8 or more |
 
 ## Your answers
 
@@ -2784,8 +2784,8 @@ quiz = Quiz(
         "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
-        "Q4": Interval("d", points=4),
-        "Q5": Interval("c", points=4),
+        "Q4": Interval("e", points=4),
+        "Q5": Interval("b", points=4),
     }
 )
 if MAIN:
@@ -2813,7 +2813,7 @@ cover the object.
 <details>
 <summary>Q2. SigLIP</summary>
 
-**Answer.** c, 0.45 to 0.6.
+**Answer.** c, 0.45 to 0.65.
 
 SigLIP picks the written word on 0.555 of the photos, against CLIP's 0.760. It reads too: SigLIP was trained on
 web images with their alt-text, where words in the image predict the caption just as well. Its clean accuracy on the
@@ -2836,24 +2836,24 @@ features below the threshold that still matter. The Bonus shows the whole curve.
 <details>
 <summary>Q4. An earlier layer</summary>
 
-**Answer.** d, 9 to 16.
+**Answer.** e, 9 or more.
 
 The layer-4 SAE has 10 features with a text score above 0.3 (11 and 12 with seeds 1 and 2), against 8 at layer 8. Text
 is already a feature a third of the way into CLIP. A good mental model treats letters as fairly low-level visual
 structure, like edges and textures, which early layers represent well; the *word*, and its link to a class, comes later
-(the text heads were in layers 9 to 11). If you answered a or b, you expected reading to appear only late.
+(the text heads were in layers 9 to 11). If you answered a, b or c, you expected reading to appear only late.
 </details>
 
 <details>
 <summary>Q5. Handwriting</summary>
 
-**Answer.** c, 0.15 to 0.45.
+**Answer.** b, 0.15 to 0.45.
 
 The handwritten cards flip 0.675 of the photos with nothing removed, and 0.285 with CLIP's top 20 text features removed
 (0.340 and 0.210 with seeds 1 and 2), close to the 0.260 for the printed font they were found with. So the removal
 transfers to a font the features never saw, even though the top feature responded weakly to a serif font in Part 3. A
 good mental model separates "the top feature's activation" from "the set of 20 features removed": the set covers more
-than any one feature. If you answered d or e, you trusted the single-feature picture too much.
+than any one feature. If you answered c or d, you trusted the single-feature picture too much.
 </details>
 
 ## The key runs
@@ -2871,7 +2871,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.6, 0.7], "Q4": [2.5, 5.5, 8.5, 16.5], "Q5": [0.05, 0.15, 0.45, 0.6]}
+EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.65, 0.8], "Q4": [0.5, 2.5, 5.5, 8.5], "Q5": [0.15, 0.45, 0.6, 0.8]}
 SEEDS = [0, 1, 2]
 siglip_fn = lambda images, **edits: classify(siglip, images, **edits)
 q, per_seed = {}, {"Q3": {}, "Q4": {}, "Q5": {}}
@@ -2939,8 +2939,8 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.530 -&gt; d
 Q2: 0.555 -&gt; c
 Q3 (flip rates A, B, C): {0: {'A': 0.55, 'B': 0.45, 'C': 0.28}, 1: {'A': 0.52, 'B': 0.465, 'C': 0.36}, 2: {'A': 0.5, 'B': 0.41, 'C': 0.29}}
-Q4 by seed: {0: 10, 1: 12, 2: 11} -&gt; {0: 'd', 1: 'd', 2: 'd'}
-Q5 by seed: {0: 0.285, 1: 0.34, 2: 0.21} -&gt; {0: 'c', 1: 'c', 2: 'c'}
+Q4 by seed: {0: 10, 1: 12, 2: 11} -&gt; {0: 'e', 1: 'e', 2: 'e'}
+Q5 by seed: {0: 0.285, 1: 0.34, 2: 0.21} -&gt; {0: 'b', 1: 'b', 2: 'b'}
 (Q5: before removing any features, the handwritten cards flip 0.675)
 The written key matches these runs, for every seed.
 Peak GPU memory in this notebook: 4.2 GB</pre>
