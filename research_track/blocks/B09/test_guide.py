@@ -1,6 +1,7 @@
 """Every number in the guide comes from the saved results, and none of them too early."""
 
 import json
+import math
 import re
 from functools import cache
 
@@ -448,8 +449,7 @@ def test_w44_quotes_the_alarm():
         f" ({percent(wrong[zero + 1])}) and in just {round(right[zero + 1] * pairs)}"
         f" of their right partners ({percent(right[zero + 1])})",
         f"Orange and blue come from the {saved['questions with both']} questions",
-        f"Why do these two lines reach {percent(wrong[zero])}, when the alarm catches"
-        f" {percent(caught['all mistakes'][0])}",
+        f"That's why the orange and blue lines reach {percent(wrong[zero])}",
         f"rings before only {percent(lone[0])} of the first mistakes"
         f" ({interval(lone)}, because ten",
         f"has just gone wrong in {percent(twice['the first ring was at a mistake'])} of the cases",
@@ -457,6 +457,89 @@ def test_w44_quotes_the_alarm():
         f"That finds {percent(twice['share of all mistakes'])} of all mistakes",
         f"In {percent(saved['the wrong token had more than half'][0])} of the mistakes, the model"
         " had put more than half of its bets on the wrong token",
+    )
+
+
+def test_w44_recounts_the_misses_from_the_runs():
+    """Find each first difference one token at a time, independently of the alarm code."""
+    plain = sums.saved_runs("plain")
+    runs = plain.pick(plain.question >= w45.SET)
+    result = w44.experiment()
+    right, errors = set(), {}
+    for i, question in enumerate(runs.question.tolist()):
+        tokens = zip(runs.written[i].tolist(), runs.right[i].tolist(), strict=True)
+        for at, (written, expected) in enumerate(tokens):
+            if written != expected:
+                missed = float(runs.hesitation[i, at]) <= result["threshold"]
+                chance = math.exp(-float(runs.surprise[i, at]))
+                answer = runs.text(i).removesuffix("<|im_end|>").splitlines()[-1]
+                errors.setdefault(question, []).append((missed, at, written, chance, answer))
+                break
+        else:
+            right.add(question)
+
+    saved = core.saved("W44")
+    mixed = sum(row[0] for q in errors.keys() & right for row in errors[q])
+    assert (
+        mixed == result["missed in questions with both"] == saved["missed in questions with both"]
+    )
+    key = "the questions without a right run"
+    rows = core.readable(result[key])
+    assert rows == saved[key]
+    assert [row["question"] for row in rows] == sorted(errors.keys() - right)
+    for row in rows:
+        missed, places, tokens, chances, answers = zip(*errors[row["question"]], strict=True)
+        assert row["wrong runs"] == len(missed) and row["missed"] == sum(missed)
+        assert row["places"] == len(set(places)) and row["wrong tokens"] == len(set(tokens))
+        assert row["answers"] == len(set(answers))
+        assert row["chance of the wrong token"] == core.readable([min(chances), max(chances)])
+
+    details = " ".join(w44.details(result).split())
+    assert "3 of 291" in details and "167 5/16 2 2 56.5% to 98.6% 4" in details
+    assert "5/16" not in w44.summary(result)
+
+
+def test_w44_counts_the_mistakes_without_a_ring():
+    saved = core.saved("W44")
+    ten = saved["the questions without a right run"]
+    here = [row for row in ten if row["missed"]]
+    few, rest = saved["missed in questions with both"], sum(row["missed"] for row in here)
+    silent = [row for row in here if row["missed"] == row["wrong runs"]]
+    heard = [row for row in ten if not row["missed"]]
+    least = min(row["chance of the wrong token"][0] for row in silent)
+    most = max(row["chance of the wrong token"][1] for row in heard)
+    assert len(ten) == saved["questions without a right run"] and len(heard) == 4 and most < least
+    assert sorted(row["chance of the wrong token"][1] for row in heard)[-2] < 0.95
+    assert few + rest == round(
+        saved["runs that go wrong"] * (1 - saved["mistakes with a ring"]["all mistakes"][0])
+    )
+    prompt = guide("W44").split("Which mistakes does the alarm miss?")[1]
+    question, answer = prompt.split("<details><summary>Answer</summary>", 1)
+    assert (
+        str(few + rest) not in question
+        and f"It misses {few + rest}" in answer.split("</details>")[0]
+    )
+    assert len(here) == 6 and len(silent) == 5
+    silent_misses = sum(row["missed"] for row in silent)
+    (partial,) = [row for row in here if row["missed"] < row["wrong runs"]]
+    assert silent_misses == 80 and partial["missed"] == 5 and rest == 85
+    assert all(row["places"] == row["wrong tokens"] == 1 for row in silent)
+    assert all(row["wrong runs"] == 16 for row in silent)
+    assert sum(row["answers"] == 1 for row in silent) == 3
+    assert_quoted(
+        "W44",
+        f"It misses {few + rest} of the {saved['runs that go wrong']}. Only {few} of them are in"
+        f" the {saved['questions with both']} questions with both kinds of run",
+        "On how many does the alarm miss at least one first mistake?",
+        f"Those {rest} misses come from just six questions. On ten questions no run is right",
+        "On five of these ten it never rings in time",
+        "All 16 runs go wrong at the same place, with the same token",
+        f"at least {100 * least:.1f}% of its bets on it",
+        "On four others every run goes wrong as well, but the alarm always rings",
+        f"on one of them only slightly less ({100 * most:.1f}%)",
+        f"The alarm missed {partial['missed']} of its {partial['wrong runs']} mistakes",
+        f"5 × 16 = {silent_misses} misses, and the sixth brings us to {rest}",
+        "on three of the five questions, all 16 runs agree on the same wrong answer",
     )
 
 
