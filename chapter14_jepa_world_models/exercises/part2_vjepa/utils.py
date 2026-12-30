@@ -103,16 +103,11 @@ def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | Non
     return clip.flip(-1) if scene.mirrored else clip
 
 
-def draw_blinking_ball(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
-    """Like `draw_clip` without a bar, but in every second frame the ball is much closer to the gray of the background."""
-    clip = draw_clip(x, scene, size)
-    strength = 1 - 0.6 * (t.arange(len(x), device=x.device) % 2)
-    return scene.background + (clip - scene.background) * strength[:, None, None, None]
-
-
-def draw_hopping_ball(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
-    """Like `draw_clip` without a bar, but the ball also hops up and down, by 0.045 picture heights from frame to frame."""
-    return t.cat([draw_clip(x[f : f + 1], replace(scene, y=scene.y + (0.0225 if f % 2 else -0.0225)), size) for f in range(len(x))])
+def draw_hopping_neighbour(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+    """Like `draw_clip` without a bar, and at another height a gray ball hops to and fro in every frame, by 0.09 picture widths."""
+    neighbour = replace(scene, y=scene.y + (0.4 if scene.y < 0.5 else -0.4), color=(0.7, 0.7, 0.7))
+    hops = 0.5 + 0.045 * (-1.0) ** t.arange(len(x), device=x.device)
+    return draw_clip(x, scene, size) + draw_clip(hops, neighbour, size) - scene.background
 
 
 def token_columns(x: Tensor, columns: int = 16) -> Tensor:
@@ -272,6 +267,30 @@ def plot_motion_grid(maps: dict[tuple[float, float], Tensor]) -> plt.Figure:
     fig.suptitle("How the ball moves inside every time slice", fontsize=13)
     fig.supylabel("How the ball moves from slice to slice", fontsize=13)
     fig.colorbar(image, ax=axes, label="ball score", shrink=0.5)
+    return fig
+
+
+def plot_pauses(maps: dict[str, Tensor], kept: dict[str, tuple[float, float, float]]) -> plt.Figure:
+    """Top: one ball map [8 slices, 16 columns] per film, with a small arrow where the ball pauses. Below each: the speed the predicted ball keeps, in percent (mean, low, high).
+
+    The first film has no pause, and in film number k + 1 the ball pauses between frames k and k + 1."""
+    fig, axes = plt.subplots(2, len(maps), figsize=(1.75 * len(maps), 5.6), sharey="row", height_ratios=[1.5, 1], layout="constrained")
+    for k, (name, scores) in enumerate(maps.items()):
+        top, bottom = axes[:, k]
+        image = draw_trace(top, scores, {})
+        top.axhline(3.5, color="white", ls="--", lw=1)
+        top.set(title=name, xlabel="column", ylabel="time slice" if k == 0 else "")
+        if k > 0:
+            top.annotate("", (3.2 if k < 4 else 8.8, (k - 1) / 2), (0 if k < 4 else 12, (k - 1) / 2), arrowprops=dict(arrowstyle="->", color="white", lw=1.5))
+        mean, low, high = kept[name]
+        color = "gray" if k == 0 else "#d95f02" if k % 2 else "#1b9e77"
+        bottom.bar(0, mean, color=color, yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], capsize=4)
+        bottom.text(0, max(high, 0) + 4, f"{mean:.0f}%", ha="center", fontsize=11)
+        bottom.set(xlim=(-0.8, 0.8), ylim=(-8, 118), xticks=[], xlabel="" if k == 0 else "inside a pair" if k % 2 else "between pairs")
+        bottom.axhline(0, color="black", lw=0.8)
+    axes[1, 0].set_ylabel("speed that's left (%)")
+    axes[0, 0].text(15.3, 3.65, "predicted from here on", color="white", fontsize=7, ha="right", va="top")
+    fig.colorbar(image, ax=axes[0], label="ball score")
     return fig
 
 

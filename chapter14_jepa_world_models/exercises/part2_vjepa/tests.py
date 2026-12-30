@@ -255,27 +255,19 @@ def test_two_speed_path(two_speed_path: Callable, rolling: Callable) -> None:
     _ok("test_two_speed_path")
 
 
-def test_jerky_film(jerky_film: Callable) -> None:
-    device = "cuda" if t.cuda.is_available() else "cpu"
-    frame = t.arange(16, device=device)
-    per_step = lambda clip, gap=1: (clip[gap:] - clip[:-gap]).pow(2).sum(tuple(range(1, clip.ndim))).mean().item()  # noqa: E731
-    for scene, speed in zip(utils.random_scenes(8, seed=3), [0.045, -0.045, 0.03, -0.03] * 2):
-        x = 0.395 + speed * (frame - 7)
-        even = utils.draw_clip(x, scene, 128)
-        film = jerky_film(x, scene, 128)
-        assert film.shape == even.shape, f"the film should have the shape of `utils.draw_clip(x, scene, size)`, {list(even.shape)}, got {list(film.shape)}"
-        even, film = even[:8], film[:8].to(even)  # what the model gets to see
-        assert -1e-3 <= film.min() and film.max() <= 1 + 1e-3, f"the values of a picture lie between 0 and 1, got {film.min().item():.2f} to {film.max().item():.2f}"
-        ball = (even - scene.background).abs().amax(1, keepdim=True) > 1e-4
-        off = ((film - even).abs() * ball).max().item()
-        assert off < 1e-3, f"the ball has to look exactly as `utils.draw_clip` draws it, but some of its pixels are off by {off:.2f}. Does something cover it, or does the noise fall on the ball too?"
-        disagree = utils.draw_clip(x - speed * (2 * (frame % 2) - 1), scene, 128)[:8]  # the same slices, but backwards inside
-        needed, change = per_step(disagree), per_step(film)
-        assert change >= needed, f"from frame to frame the picture changes less ({change:.0f}) than in the film whose two motions disagree ({needed:.0f}): make it jerk more"
-        rest = film.permute(0, 2, 3, 1)[:, ~ball.any(0)[0]]  # every pixel that the ball never touches
-        one, two = per_step(rest), per_step(rest, 2)
-        assert two <= 1.3 * one, "something in your film glides along evenly: two frames apart it has changed more than from one frame to the next. Let it jump to and fro, or at random"
-    _ok("test_jerky_film")
+def test_stumbling_path(stumbling_path: Callable, rolling: Callable) -> None:
+    path = stumbling_path(0.03, ())
+    assert isinstance(path, Tensor) and path.shape == (16,), f"one place per frame: expected a tensor of shape [16], got {getattr(path, 'shape', type(path))}"
+    assert t.allclose(path, rolling(0.03), atol=1e-5), "without a pause the ball rolls evenly: stumbling_path(0.03, ()) should be rolling(0.03)"
+    for speed, pauses in [(0.045, (6,)), (-0.045, (0,)), (0.03, (2, 4)), (-0.03, (1, 3, 5))]:
+        path = stumbling_path(speed, pauses)
+        steps = (path[1:] - path[:-1])[:7]
+        still = [f for f in range(7) if abs(steps[f].item()) < 1e-5]
+        assert still == list(pauses), f"with pauses = {pauses} the ball should stay where it is from frame f to frame f + 1 for these f, but it does so for {still}"
+        moving = steps[[f for f in range(7) if f not in pauses]]
+        assert t.allclose(moving, t.full_like(moving, speed), atol=1e-5), f"every other step should be {speed:+.3f}, got {[round(step, 3) for step in moving.tolist()]}: a pause isn't made up for later"
+        assert abs(path[7] - rolling(speed)[7]) < 1e-5, f"in frame 7 the ball should be where all our balls are, at {rolling(speed)[7].item():.3f}, got {path[7].item():.3f}"
+    _ok("test_stumbling_path")
 
 
 # ---------------------------------------------------------------- Parts 4 and 5: your own V-JEPA

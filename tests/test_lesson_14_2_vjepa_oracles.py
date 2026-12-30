@@ -110,13 +110,11 @@ CASES = [
     ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "[-0.5, 0.5]", "[0.0, 1.0]")),
     ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", ".mean(1, keepdim=True)", "[:, :1]")),
     ("test_two_speed_path", TWO_SPEEDS, ("two_speed_path", "rolling(between)", "rolling(between / 2)")),
-    # too small a hop; a neighbour that glides, that isn't there, or that covers the ball; a flicker too bright for a picture
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", "0.045 * (-1.0)", "0.01 * (-1.0)")),
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", "0.045 * (-1.0) ** t.arange(len(x), device=x.device)", "0.05 * (t.arange(len(x), device=x.device) - 7)")),
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", " + utils.draw_clip(hops, neighbour, size) - scene.background", "")),
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", "scene.y + (0.4 if scene.y < 0.5 else -0.4)", "scene.y")),
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", " - scene.background", "")),
-    ("test_jerky_film", ["jerky_film"], ("jerky_film", "color=(0.7, 0.7, 0.7)", "color=(1.3, 1.3, 1.3)")),
+    # the pause one frame late; the start fixed instead of frame 7; the ball catches up after a pause; it only slows down
+    ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "if f in pauses", "if f - 1 in pauses")),
+    ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "x - x[LAST_FRAME] + rolling(speed)[LAST_FRAME]", "x + rolling(speed)[0]")),
+    ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "for f in range(15)", "* (1 + (f - 1 in pauses)) for f in range(15)")),
+    ("test_stumbling_path", ["stumbling_path"], ("stumbling_path", "0.0 if f", "speed / 2 if f")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
     # a predictor that never looks at the context, skips its blocks or the last of them, or forgets where the visible tokens are
@@ -146,7 +144,7 @@ CASES = [
 @pytest.mark.parametrize("test_name,names,wrong", CASES, ids=[f"{c[0]}:{c[2][0]}:{i}" for i, c in enumerate(CASES)])
 def test_solution_passes_and_wrong_variant_fails(sol, tests_mod, test_name, names, wrong):
     test = getattr(tests_mod, test_name)
-    more = [sol.rolling] if test_name == "test_two_speed_path" else []
+    more = [sol.rolling] if test_name in ("test_two_speed_path", "test_stumbling_path") else []
     good = [getattr(sol, n) for n in names] + more
     test(*good)  # the real solution passes
     bad_name, old, new = wrong
@@ -586,55 +584,30 @@ def test_the_line_search_reads_the_speed_of_a_planted_line(sol):
     assert np.allclose(out.numpy(), want, atol=1e-5) and out[:3].argmax(1).tolist() == [2, 10, 16]
 
 
-def test_two_motions_in_one_film(sol):
-    """Every frame twice (`inside` = 0), and the same stutter one frame later (`inside` = 2 `between`): quiz question 2."""
-    twice, later = sol.two_speed_path(0.03, 0.0), sol.two_speed_path(0.03, 0.06)
-    assert t.allclose(twice[::2], twice[1::2]) and t.allclose(later[1:-1:2], later[2::2])
-    assert t.allclose(twice[2:-1:2] - twice[:-3:2], later[3::2] - later[1:-2:2]), "both films have the same jumps"
+def test_the_deciding_films_differ_only_in_where_the_pauses_fall(sol):
+    """In the nine films of the grid, "the motions agree" means "the ball rolls evenly". The three films with two pauses pull this apart."""
+    for between in (-0.045, 0.0, 0.045):
+        for inside in (-0.045, 0.0, 0.045):
+            steps = sol.two_speed_path(between, inside)[:8].diff()
+            assert t.allclose(steps[::2], t.tensor(inside), atol=1e-5) and t.allclose(steps[1::2], t.tensor(2 * between - inside), atol=1e-5)
+    films = {pauses: ((path := sol.stumbling_path(0.045, pauses)[:8]) - path[0]) / 0.045 for pauses in [(1, 3), (2, 4), (3, 5)]}
+    want = {(1, 3): [0, 1, 1, 2, 2, 3, 4, 5], (2, 4): [0, 1, 2, 2, 3, 3, 4, 5], (3, 5): [0, 1, 2, 3, 3, 4, 4, 5]}  # as printed in the lesson
+    slopes = []
+    for pauses, path in films.items():
+        assert t.allclose(path, t.tensor(want[pauses]).float(), atol=1e-4)
+        middles = path.reshape(4, 2).mean(1)
+        slopes.append((middles @ t.tensor([-1.5, -0.5, 0.5, 1.5]) / 5).item())
+    assert np.allclose(slopes, slopes[0], atol=1e-4), "a straight line through the four slices gives the same speed for all three"
 
 
-def test_a_jerky_film_may_look_like_anything(sol, tests_mod):
-    """Any design passes that leaves the ball alone, jerks enough and doesn't glide."""
-    utils = sol.utils
-
-    def ball_of(x, scene, size):
-        film = utils.draw_clip(x, scene, size)
-        return film, (film - scene.background).abs().amax(1, keepdim=True) > 1e-4
-
-    def flicker(x, scene, size, bar=None, show_through=0.0):
-        film, ball = ball_of(x, scene, size)
-        return t.where(ball, film, film + 0.12 * (t.arange(len(x), device=x.device) % 2)[:, None, None, None])
-
-    def noise(x, scene, size, bar=None, show_through=0.0):
-        film, ball = ball_of(x, scene, size)
-        return t.where(ball, film, (film + 0.15 * t.randn_like(film)).clamp(0, 1))
-
-    def tiles(x, scene, size, bar=None, show_through=0.0):  # a chequered stripe at the edge whose tiles swap colours
-        film, ball = ball_of(x, scene, size)
-        cell = t.arange(size, device=x.device) // 8
-        board = ((cell[:, None] + cell + t.arange(len(x), device=x.device)[:, None, None]) % 2)[:, None].float().expand_as(film)
-        stripe = (t.arange(size, device=x.device) < size // 12)[:, None]
-        return t.where(ball | ~stripe, film, board)
-
-    def glide(x, scene, size, bar=None, show_through=0.0):  # a wide white curtain that moves evenly
-        film, ball = ball_of(x, scene, size)
-        column = (t.arange(size, device=x.device) + 0.5) / size
-        curtain = (column < 0.08 * t.arange(1, len(x) + 1, device=x.device)[:, None])[:, None, None]
-        return t.where(ball | ~curtain, film, 1.0)
-
-    def noisy_ball(x, scene, size, bar=None, show_through=0.0):
-        film = utils.draw_clip(x, scene, size)
-        return (film + 0.15 * t.randn_like(film)).clamp(0, 1)
-
-    def frozen_noise(x, scene, size, bar=None, show_through=0.0):  # the same grain in every frame
-        film, ball = ball_of(x, scene, size)
-        return t.where(ball, film, (film + 0.15 * t.randn_like(film[:1])).clamp(0, 1))
-
-    for film in (flicker, noise, tiles):
-        tests_mod.test_jerky_film(film)
-    for film, complaint in [(glide, "glides"), (noisy_ball, "the ball has to look"), (frozen_noise, "changes less")]:
-        with pytest.raises(AssertionError, match=complaint):
-            tests_mod.test_jerky_film(film)
+def test_the_neighbour_leaves_the_ball_alone(sol):
+    x = sol.stumbling_path(0.045, ())
+    for scene in sol.utils.random_scenes(16, seed=3):
+        even, film = sol.utils.draw_clip(x, scene, 128), sol.utils.draw_hopping_neighbour(x, scene, 128)
+        ball = (even - scene.background).abs().amax(1, keepdim=True) > 1e-4
+        assert ((film - even).abs() * ball).max() < 1e-5 and 0 <= film.min() and film.max() <= 1 + 1e-5
+        rest = (film - even).flatten(1)
+        assert rest[0].abs().sum() > 0 and t.allclose(rest[0], rest[2], atol=1e-5) and not t.allclose(rest[0], rest[1], atol=0.1)
 
 
 def test_other_correct_solutions_pass(sol, tests_mod):
@@ -677,6 +650,12 @@ def test_other_correct_solutions_pass(sol, tests_mod):
         end = sol.rolling(0.0)[7].item()
         return t.tensor([end + between * (2 * (f // 2) - 6.5) + inside * (0.5 if f % 2 else -0.5) for f in range(16)])
 
+    def stumbling_path(speed, pauses):  # backwards from frame 7, and forwards from there
+        x = sol.rolling(speed).clone()
+        for f in reversed(range(7)):
+            x[f] = x[f + 1] - speed * (f not in pauses)
+        return x
+
     class VideoPredictor(t.nn.Module):
         def __init__(self, grid, d_model=96, d_pred=64, depth=2, heads=4):
             super().__init__()
@@ -694,5 +673,6 @@ def test_other_correct_solutions_pass(sol, tests_mod):
     tests_mod.test_still_maps(still_maps)
     tests_mod.test_shuffled_contrast(shuffled_contrast)
     tests_mod.test_two_speed_path(two_speed_path, sol.rolling)
+    tests_mod.test_stumbling_path(stumbling_path, sol.rolling)
     tests_mod.test_video_predictor(VideoPredictor)
     tests_mod.test_fit_ball_detector(fit_ball_detector, ball_map)
