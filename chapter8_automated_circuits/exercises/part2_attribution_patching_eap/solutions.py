@@ -1047,11 +1047,11 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking, Word
+    from quiz import Interval, Quiz, Ranking
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
-        "Q1": "",  # "yes" or "no"
+        "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
         "Q3": "",
         "Q4": "",  # e.g. "C < A = B"
@@ -1069,8 +1069,8 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Word("yes", points=2, choices=("yes", "no")),
-        "Q2": Interval("c", points=4),
+        "Q1": Interval("a", points=2),
+        "Q2": Interval("e", points=4),
         "Q3": Interval("c", points=4),
         "Q4": Ranking("C < A < B"),
         "Q5": Interval("d", points=5),
@@ -1140,13 +1140,11 @@ if MAIN:
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q2": [0.60, 0.85, 0.97, 0.99], "Q3": [0.5, 0.95, 1.05, 1.5], "Q5": [0.60, 0.85, 0.93, 0.97]}
-    measured = {"Q2": mean(q2_r), "Q3": mean(q3_ratios["EAP-IG, 10 steps"]), "Q5": mean(q5_r)}
+    EDGES = {"Q1": [0.0001, 0.001, 0.01, 0.1], "Q2": [0.20, 0.60, 0.80, 0.90], "Q3": [0.5, 0.95, 1.05, 1.5], "Q5": [0.60, 0.85, 0.93, 0.97]}
+    measured = {"Q1": max(q1_diffs), "Q2": mean(q2_r), "Q3": mean(q3_ratios["EAP-IG, 10 steps"]), "Q5": mean(q5_r)}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    q1_word = "yes" if max(q1_diffs) < 1e-4 else "no"
-    assert quiz.questions["Q1"].key == q1_word, f"Q1: the key says {quiz.questions['Q1'].key}, but the runs say {q1_word}"
     q4_runs = {"A": mean(q4_faith["EAP"]), "B": mean(q4_faith["EAP-IG (5 steps)"]), "C": mean(q4_faith["random edges"])}
     q4_key = Ranking.from_values(q4_runs, eps=0.03)
     assert quiz.questions["Q4"].key_text == q4_key.key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, but the runs say {q4_key.key_text}"

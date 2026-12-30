@@ -998,14 +998,14 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking, Word
+    from quiz import Interval, Quiz, Ranking
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
-        "Q1": "",  # "yes" or "no"
+        "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
-        "Q3": "",  # for example "B < A < C"
-        "Q4": "",  # "yes" or "no"
+        "Q3": "",  # for example "A < B = C"
+        "Q4": "",  # "a" to "e"
         "Q5": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -1020,10 +1020,10 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Word("no", points=2, choices=("yes", "no")),
+        "Q1": Interval("b", points=2),
         "Q2": Interval("c", points=4),
         "Q3": Ranking.from_values({"A": 0.377, "B": 0.036, "C": 0.932}, eps=0.05),
-        "Q4": Word("yes", points=4, choices=("yes", "no")),
+        "Q4": Interval("e", points=4),
         "Q5": Interval("d", points=5),
     })
     quiz.score(my_answers)
@@ -1099,7 +1099,12 @@ if MAIN:
     print(f"Q5: top PC share, 128 units {[round(r['pc1'], 3) for r in q5_wider]} (median {quiz_median(q5_wider, 'pc1'):.3f}); 32 units {[round(r['pc1'], 3) for r in q2_wide]}; "
           f"shuffled recovered, 128 units {[round(r['shuffled'], 3) for r in q5_wider]}, 32 units {[round(r['shuffled'], 3) for r in q2_wide]}")
     
-    EDGES = {"Q2": [0.10, 0.20, 0.35, 0.50], "Q5": [0.50, 0.80, 0.93, 0.975]}
+    EDGES = {
+        "Q1": [0.75, 0.90, 0.95, 0.99],
+        "Q2": [0.10, 0.20, 0.35, 0.50],
+        "Q4": [0.10, 0.50, 0.75, 0.90],
+        "Q5": [0.50, 0.80, 0.93, 0.975],
+    }
     utils.plot_quiz_runs(
         q1={"n": list(range(5, 61)), "lower_bound": q1_lower, "threshold": THRESHOLD, "marked": [20, q1_first_n]},
         q2={"runs": {"top 2 of 8 units\n(the question)": [r["units_2"] for r in q2_narrow], "top 8 of 32 units\n(same seeds)": [r["units_8"] for r in q2_wide]}, "edges": EDGES["Q2"]},
@@ -1110,16 +1115,18 @@ if MAIN:
     
     # The written key must match what these runs produced.
     measured = {
-        "Q1": "yes" if q1_supported else "no",
+        "Q1": interval_of(clopper_pearson(20, 20)[0], EDGES["Q1"]),
         "Q2": interval_of(quiz_median(q2_narrow, "units_2"), EDGES["Q2"]),
-        "Q4": "yes" if min(r["shuffled_swap"] for r in q34) >= 0.9 else "no",
+        "Q4": interval_of(min(r["shuffled_swap"] for r in q34), EDGES["Q4"]),
         "Q5": interval_of(quiz_median(q5_wider, "pc1"), EDGES["Q5"]),
     }
     for name, value in measured.items():
         assert quiz.questions[name].key == value, f"{name}: the key says {quiz.questions[name].key}, but the runs say {value}"
     q3_medians = {"A": quiz_median(q34, "units_8"), "B": quiz_median(q34, "random_dirs"), "C": quiz_median(q34, "shuffled")}
     assert quiz.questions["Q3"].key_text == Ranking.from_values(q3_medians, eps=0.05).key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_medians}"
-    # every seed must agree with the median, so that no answer depends on the seed
+    assert not q1_supported, "Q1: the decision map now supports H1 for at least one outcome"
+    # Check all five seeds, including the lowest swap rate in Q4.
+    assert all(interval_of(r["shuffled_swap"], EDGES["Q4"]) == measured["Q4"] for r in q34)
     assert all(EDGES["Q2"][1] < r["units_2"] < EDGES["Q2"][2] for r in q2_narrow) and all(EDGES["Q5"][2] < r["pc1"] < EDGES["Q5"][3] for r in q5_wider)
     assert all(r["units_8"] < r["shuffled"] and r["random_dirs"] < r["units_8"] and r["shuffled"] - r["units_8"] > 0.05 for r in q34)
     print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, quiz.questions["Q3"].key_text)

@@ -1029,8 +1029,8 @@ quiz = Quiz(
         "Q1": Interval("c", points=1),
         "Q2": Interval("c", points=2),
         "Q3": Interval("d", points=2),
-        "Q4": Interval("d", points=2),
-        "Q5": Interval("d", points=3),
+        "Q4": Interval("b", points=2),
+        "Q5": Interval("e", points=3),
     }
 )
 quiz.score(my_answers)
@@ -1041,8 +1041,8 @@ if MAIN:
     EDGES_Q1 = [0.01, 0.03, 0.06, 0.2]
     EDGES_Q2 = [0.1, 0.3, 0.5, 0.8]
     EDGES_Q3 = [0.2, 0.5, 0.65, 0.8]
-    EDGES_Q4 = [0.1, 0.25, 0.4, 0.6]
-    EDGES_Q5 = [0.5, 0.75, 0.9, 0.95]
+    EDGES_Q4 = [0.25, 0.55, 0.7, 0.85]
+    EDGES_Q5 = [0.25, 0.5, 0.75, 0.9]
     
     
     def interval(value: float, edges: list[float]) -> str:

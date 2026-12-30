@@ -493,7 +493,7 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking, Word
+    from quiz import Interval, Quiz, Ranking
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
@@ -501,7 +501,7 @@ if MAIN:
         "Q2": "",  # e.g. "D < C < A = B", from lowest to highest
         "Q3": "",
         "Q4": "",
-        "Q5": "",  # "yes" or "no"
+        "Q5": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
@@ -518,8 +518,8 @@ if MAIN:
         "Q1": Interval("b", points=3),
         "Q2": Ranking("D < E = C < B < A"),
         "Q3": Interval("c", points=4),
-        "Q4": Interval("c", points=5),
-        "Q5": Word("yes", points=4, choices=("yes", "no")),
+        "Q4": Interval("d", points=5),
+        "Q5": Interval("e", points=4),
     })
     quiz.score(my_answers)
 
@@ -571,8 +571,8 @@ if MAIN:
     q5 = {variant: [evaluate_real_sae(train_real_sae(variant, x2_train, k=32, seed=s), eval_tokens, x2_eval, HOOK2, SCALE2) for s in (0, 1)] for variant in ("topk", "batchtopk")}
     for variant, results in q5.items():
         print(f"Q5: layer 2, {utils.LABELS[variant]} (k=32): L0 {[round(r['l0'], 1) for r in results]}, loss recovered {[round(r['recovered'], 4) for r in results]}")
-    q5_batchtopk_wins = all(b["recovered"] > a["recovered"] for a, b in zip(q5["topk"], q5["batchtopk"]))
-    q5_topk_wins = all(a["recovered"] > b["recovered"] for a, b in zip(q5["topk"], q5["batchtopk"]))
+    q5_gaps = [100 * (b["recovered"] - a["recovered"]) for a, b in zip(q5["topk"], q5["batchtopk"], strict=True)]
+    q5_value = sum(q5_gaps) / len(q5_gaps)
     
     utils.plot_quiz_runs(
         q1={"k = 2": toy_runs["topk"][0]["recovered"], "k = 1 (median)": q1_value},
@@ -583,13 +583,13 @@ if MAIN:
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [1.5, 3.5, 5.5, 6.5], "Q3": [0.50, 0.70, 0.875, 0.96], "Q4": [0.60, 0.80, 0.92, 0.97]}
-    measured = {"Q1": q1_value, "Q3": q3_value, "Q4": q4_value}
+    EDGES = {"Q1": [1.5, 3.5, 5.5, 6.5], "Q3": [0.50, 0.70, 0.875, 0.96], "Q4": [0.60, 0.70, 0.80, 0.90], "Q5": [-0.5, -0.1, 0.1, 0.5]}
+    measured = {"Q1": q1_value, "Q3": q3_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
     assert Ranking.from_values(q2_values, eps=0.03).key_text == quiz.questions["Q2"].key_text, f"Q2: the key says {quiz.questions['Q2'].key_text}, the runs say {Ranking.from_values(q2_values, eps=0.03).key_text}"
-    assert (quiz.questions["Q5"].key == "yes") == q5_batchtopk_wins and (quiz.questions["Q5"].key == "no") == q5_topk_wins, "Q5: the key disagrees with the runs, or the two seeds disagree"
+    assert all(interval_of(gap, EDGES["Q5"]) == quiz.questions["Q5"].key for gap in q5_gaps), "Q5: check the gap for each seed"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if device.type == "cuda":
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")

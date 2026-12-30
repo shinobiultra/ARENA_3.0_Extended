@@ -1908,7 +1908,7 @@ The correspondence accuracy for DINOv2-small is:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.5 | 0.5 to 0.62 | 0.62 to 0.8 | 0.8 or more |
+| below 0.6 | 0.6 to 0.75 | 0.75 to 0.8 | 0.8 to 0.9 | 0.9 or more |
 
 ## Q3. Do registers make ordinary tokens global too? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -1959,7 +1959,7 @@ The balanced figure-ground accuracy on the cats is:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.6 | 0.6 to 0.75 | 0.75 to 0.85 | 0.85 to 0.95 | 0.95 or more |
+| below 0.6 | 0.6 to 0.7 | 0.7 to 0.8 | 0.8 to 0.85 | 0.85 or more |
 
 ## Your answers
 
@@ -2006,10 +2006,10 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("b", points=3),
         "Q3": Ranking("B = C < A"),
         "Q4": Interval("d", points=4),
-        "Q5": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -2035,11 +2035,11 @@ The artifact tokens aren't a smooth tail that thins out as you raise the bar: th
 <details>
 <summary>Q2. A bigger rotation</summary>
 
-**Answer.** d, 0.62 to 0.8.
+**Answer.** b, 0.6 to 0.75.
 
 At 30° DINOv2-small still matches 0.688 of the patches to their true partner (within one cell), after 0.772 at 15°.
 Correspondence falls off gradually with the size of the warp rather than collapsing: the features describe what a patch shows, and a rotated ear is still an ear.
-If you answered a or b, you expected features trained without rotations to break as soon as the photo turns; if e, you expected no loss at all.
+If you answered a, you expected the larger turn to cost at least 17 percentage points. If you answered c, you expected about the same accuracy as at 15°.
 </details>
 
 <details>
@@ -2067,11 +2067,10 @@ If you answered a or b, you treated any edit under the object as destructive; th
 <details>
 <summary>Q5. A borrowed PCA</summary>
 
-**Answer.** d, 0.85 to 0.95.
+**Answer.** e, 0.85 or more.
 
-A PCA fitted on 15 dog photos, applied to 10 cat photos, separates the cat from its surroundings with a balanced accuracy of 0.919,.
-Whatever the first three components encode, it isn't specific to dogs: the object-and-background split they make holds on cats as well as on the photos they were fitted on.
-(The colours themselves needn't match, because a component's sign is arbitrary, which is why the score is a nearest-centroid accuracy, not a colour match.) If you answered b or c, you expected a PCA to be specific to what it was fitted on; e, that it would be perfect.
+The PCA fitted on 15 dog photos gives a balanced accuracy of 0.919 on the 10 cat photos. The first three components still let us separate foreground from background on these cats.
+If you answered b or c, you may have expected the components to pick out dog-specific details. Remember what the nearest-centroid score measures. The colours needn't match across photos for foreground and background to separate within each one.
 </details>
 
 ## The key runs
@@ -2088,7 +2087,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.3, 0.5, 0.62, 0.8], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.75, 0.85, 0.95]}
+EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.6, 0.75, 0.8, 0.9], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.7, 0.8, 0.85]}
 EPS_Q3 = 0.1
 q = {}
 
@@ -2130,7 +2129,7 @@ if t.cuda.is_available():
     print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
 REFERENCE = {
     "Q1": [("factor 2.5", outliers["dinov2-base"].float().mean().item())],
-    "Q2": [(w, acc["DINOv2", w][0]) for w in WARPS],
+    "Q2": [("Part 2 warps" if w == "rotate 15°" else "", acc["DINOv2", w][0]) for w in WARPS],
     "Q4": [("unedited", iou_clean.mean()), ("other photo", sam_table.iloc[1, 0])],
     "Q5": [("all photos", fg["DINOv2"])],
 }
@@ -2153,9 +2152,9 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.0006 -&gt; c
-Q2: 0.6881 -&gt; d
+Q2: 0.6881 -&gt; b
 Q4: 0.6895 -&gt; d
-Q5: 0.9189 -&gt; d
+Q5: 0.9189 -&gt; e
 Q3 accuracy over 3 draws: A: 0.768 (0.754-0.777), B: 0.432 (0.409-0.447), C: 0.524 (0.511-0.534)
 Q1 counts 158 of 256000 tokens; Q4's masks cover 0.78 of the object's area (unedited: 0.52).
 Q5 uses 15 dog photos to fit and 10 cat photos to score.
@@ -2168,7 +2167,8 @@ Peak GPU memory in this notebook: 8.1 GB</pre>
 <summary>Help - how should I read this figure?</summary>
 
 Each interval question has a panel: the five intervals a to e, the key run's value (red dot) and, as grey diamonds, the
-numbers from the lesson the question builds on. The Q3 panel shows the three accuracies being ranked.
+numbers from the lesson the question builds on. The Q2 diamonds nearly overlap. From left to right they show the
+0.7 crop, the 15° rotation and the flip. The Q3 panel shows the three accuracies being ranked.
 </details>
 
 **What this quiz tested.**

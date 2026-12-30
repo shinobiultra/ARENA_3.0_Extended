@@ -588,7 +588,7 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("d", points=3),
         "Q3": Ranking("A = B = C"),
         "Q4": Interval("e", points=4),
@@ -606,7 +606,7 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [0.6, 0.75, 0.9, 0.99],
+        "Q1": [0.05, 0.10, 0.25, 0.40],  # 1 - AUROC
         "Q2": [0.05, 0.1, 0.15, 0.3],
         "Q4": [0.1, 0.3, 0.6, 0.9],
         "Q5": [0.1, 0.25, 0.5, 0.75],
@@ -621,7 +621,8 @@ if MAIN:
         return heldout_auroc(v, LAYER)
     
     
-    q["Q1"] = auroc_from_pairs(list(range(20)))
+    q1_auroc = auroc_from_pairs(list(range(20)))
+    q["Q1"] = 1 - q1_auroc
     q1_spread = [auroc_from_pairs(random.Random(seed).sample(range(N_PAIRS), 20)) for seed in (1, 2)]
     
     # Q2: the output-only monitor with its threshold at 5% false positives on the training scenarios: held-out false positives
@@ -656,10 +657,11 @@ if MAIN:
     q5_auroc = layer_curves["contrast-pair direction (the monitor)"][LAYER_Q5]
     
     print(f"Key runs took {time.time() - t0:.0f}s")
-    for name in ["Q1", "Q2", "Q4", "Q5"]:
+    print(f"Q1: AUROC {q1_auroc:.3f}, ranking error {q['Q1']:.3f} -> {letter(q['Q1'], EDGES['Q1'])}")
+    for name in ["Q2", "Q4", "Q5"]:
         print(f"{name}: {q[name]:.3f} -> {letter(q[name], EDGES[name])}")
     print(f"Q3: detection A (5 tokens) {q3['A']:.3f}, B (10) {q3['B']:.3f}, C (20) {q3['C']:.3f} -> {q['Q3'].key_text}")
-    print(f"(Q1: two other random draws of 20 pairs give {q1_spread[0]:.3f} and {q1_spread[1]:.3f})")
+    print(f"(Q1: two other random draws of 20 pairs give AUROCs of {q1_spread[0]:.3f} and {q1_spread[1]:.3f})")
     print(f"(Q2: training false positives at that threshold {q2_train_fpr:.3f}; held-out detection {q2_det:.3f})")
     print(f"(Q4: the layer-20 monitor's held-out false-positive rate without a suffix: {q4_no_suffix:.3f}; layer 14 with the suffix: {alarm_results['found by the search']['fpr']:.3f})")
     print(f"(Q5: layer-8 held-out AUROC {q5_auroc:.3f}; threshold {threshold_8:.2f}; held-out false positives {q5_fpr:.3f})")
@@ -668,15 +670,15 @@ if MAIN:
     assert q["Q3"]._order == quiz.questions["Q3"]._order, "Q3"
     print("The written key matches these runs.")
     utils.plot_quiz_runs([
-        {"title": f"Q1: 20 pairs, AUROC {q['Q1']:.3f}", "values": [("", q["Q1"]), *[("", v) for v in q1_spread]], "edges": EDGES["Q1"],
-         "xlim": (0.4, 1.0), "references": [("200 pairs", layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
+        {"title": f"Q1: 20 pairs, 1 − AUROC {q['Q1']:.3f}", "values": [("", q["Q1"]), *[("", 1 - v) for v in q1_spread]], "edges": EDGES["Q1"],
+         "xlim": (-0.02, 0.60), "references": [("200 pairs", 1 - layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
         {"title": f"Q2: output-only, held-out FP {q['Q2']:.2f}", "values": [("", q["Q2"])], "edges": EDGES["Q2"], "xlim": (0, 0.5),
-         "references": [("target 5%", 0.05), ("1% threshold", bow_fpr)]},
-        {"title": f"Q3: {q['Q3'].key_text}", "values": [(k, v) for k, v in q3.items()], "xlim": (0, 1),
+         "references": [("5% target", 0.05), ("1% rule", bow_fpr)]},
+        {"title": f"Q3: detection, {q['Q3'].key_text}", "values": [("", v) for v in q3.values()], "xlim": (-0.04, 1.04),
          "references": [("no suffix", baseline["detection"])]},
-        {"title": f"Q4: layer-20 false alarms {q['Q4']:.2f}", "values": [("", q["Q4"])], "edges": EDGES["Q4"], "xlim": (0, 1),
+        {"title": f"Q4: layer-20 false alarms {q['Q4']:.2f}", "values": [("", q["Q4"])], "edges": EDGES["Q4"], "xlim": (-0.04, 1.04),
          "references": [("L20, no suffix", q4_no_suffix), ("L14, suffix", alarm_results["found by the search"]["fpr"])]},
-        {"title": f"Q5: layer-8 detection {q['Q5']:.2f}", "values": [("", q["Q5"])], "edges": EDGES["Q5"], "xlim": (0, 1),
+        {"title": f"Q5: layer-8 detection {q['Q5']:.2f}", "values": [("", q["Q5"])], "edges": EDGES["Q5"], "xlim": (-0.04, 1.04),
          "references": [("layer 14", test_det)]},
     ])
 
