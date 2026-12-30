@@ -210,8 +210,9 @@ def check(function: Callable) -> None:
         if (low, high) != (fits[0], fits[-1]):
             wrong.append((case, (low, high), fits))
     if wrong:
+        # Show the smallest case that has a few answers in it.
         (first, last, both), (low, high), fits = min(
-            wrong, key=lambda row: sum(map(sum, row[0][0]))
+            wrong, key=lambda row: (sum(row[0][0][0]) < 4, sum(map(sum, row[0][0])))
         )
         hints = [
             h for f, h in slips.items() if all(answer == f(*case) for case, answer, _ in wrong)
