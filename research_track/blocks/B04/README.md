@@ -551,9 +551,9 @@ You can check that directly. Subtract the states of the same word in a repeated 
 
 **So what does the dictionary buy?** Fewer numbers per word. On the pages it takes 46, and PCA 216 for the same error. On the lists it takes 62, and PCA 355 to 517 for the same error in the second pass.
 
-It doesn't buy more right words. At that error, PCA gets 9 points fewer to 2 more than the dictionary if it learned from our pages (ten sets), and 1 to 14 more if it learned from web text (ten sets).
+It doesn't buy more right words. At that error, PCA gets 9 points fewer to 2 more than the dictionary if it learned from our pages (ten sets), and 1 to 14 more if it learned from web text (ten sets). These ranges aren't limits: four other web samples, cut from the middle of their texts, went from 10 fewer to 13 more.
 
-Nor does it clearly buy fewer bits. Naming a word's features, out of 24,576, takes about 620 bits. If we round the numbers of both and give both a good code, 80% right words cost 500 to 600 bits per word either way.
+Nor does it clearly buy fewer bits. As a plain list, the indices of a word's features take about 620 bits. A better code gives common features and values short names. If we round the numbers of both copies and use such a code for both, 80% right words cost roughly 500 to 600 bits per word either way.
 
 (This is one layer and the same 32 test lists. With other words in the test, the swap takes the right words from 83% to 26%. The bits and the sets of texts come from `w17_texts`, which takes about 4 minutes and isn't in the notebook.)
 
