@@ -1,7 +1,7 @@
 """Plumbing for [6.2] Gemma Scope and Feature Steering: pinned model and SAE names, the prompt sets, hooks and plots.
 
-The methods the lesson teaches (the SAE loader, the reconstruction and density checks, feature selection, AUC and its
-null, direct logit attribution, steering, ablation, the dose curve and the activation shift) are the learner's own code
+The methods the lesson teaches (the SAE loader, the reconstruction report, feature selection, AUC and its null, direct
+logit attribution, steering, ablation, the dose curve, the square of pushes and words and the activation shift) are the learner's own code
 in the notebook. Everything here is bookkeeping around them.
 """
 
@@ -92,6 +92,17 @@ def prompts_and_labels(split: dict) -> tuple[list[str], t.Tensor]:
     """All prompts of a split (technical first) and a bool tensor that is True for the technical ones."""
     prompts = split["technical"] + split["narrative"]
     return prompts, t.tensor([True] * len(split["technical"]) + [False] * len(split["narrative"]))
+
+
+def same_phrases_two_subjects(tokenizer, n_subjects: int = 4, seed: int = 2) -> tuple[dict[str, list[str]], list[int]]:
+    """Every technical phrase after `n_subjects` random technical and `n_subjects` random narrative subjects (prompts of one
+    phrase stand together), and for each prompt how many tokens at its end belong to the phrase, the full stop included."""
+    rng = random.Random(seed)
+    prompts = {}
+    for kind, subjects in (("technical", TECH_SUBJECTS), ("narrative", NARRATIVE_SUBJECTS)):
+        prompts[kind] = [f"Explain how {_clauses([subject], [phrase])[0]}." for phrase in TECH_PREDICATES for subject in rng.sample(subjects, n_subjects)]
+    lengths = [len(tokenizer(f" {phrase}.", add_special_tokens=False)["input_ids"]) for phrase in TECH_PREDICATES for _ in range(n_subjects)]
+    return prompts, lengths
 
 
 # --- loading ----------------------------------------------------------------------------------------------------------
@@ -284,7 +295,7 @@ def random_directions(n: int, d_model: int, seed: int = 0) -> t.Tensor:
 
 # --- plots ----------------------------------------------------------------------------------------------------------------
 
-COLORS = {"feature": "#c0392b", "random feature": "#2471a3", "random direction": "#7f8c8d", "own words": "#1e8449", "chat": "#c0392b", "base": "#2471a3"}
+COLORS = {"feature": "#c0392b", "random feature": "#2471a3", "random direction": "#7f8c8d", "chat": "#c0392b", "base": "#2471a3"}
 
 
 def plot_auc_with_null(auc: float, null: np.ndarray, matched_aucs: Sequence[float], near_miss_auc: float | None = None) -> None:
@@ -324,7 +335,7 @@ def plot_logit_effects(tokens_top: list[str], effects_top: list[float], tokens_b
 
 
 def plot_dose_curve(coefficients: Sequence[float], curves: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], perplexity: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], base_perplexity: float) -> None:
-    """The lesson's signature figure: target score (left) and perplexity on neutral text (right) against the steering
+    """Target score (left) and perplexity on neutral text (right) against the steering
     coefficient, for the feature and its two controls. Each entry is (mean, low, high) over the control draws."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), sharex=True)
     for ax, data, ylabel in ((axes[0], curves, "change in the target score (logit contrast)"), (axes[1], perplexity, "perplexity on neutral text")):
@@ -360,6 +371,24 @@ def plot_against_feature(panels: Sequence[tuple[str, np.ndarray, str]], feature_
         ax.set_ylabel("% of them")
     axes[-1].set_xlabel(f"{xlabel} at +300 (red line: the selected feature, {feature_effect:+.2f})")
     plt.tight_layout()
+    plt.show()
+
+
+def plot_push_squares(panels: dict[str, t.Tensor], column: int, feature: int, limit: float = 4.0) -> None:
+    """The lesson's signature figure: one square per group, on one colour scale. A row is the direction we push along, a column
+    the direction whose words we score. A thin frame marks the selected feature's column in the first square."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(14, 7), layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.12, h_pad=0.2)
+    for ax, (name, square) in zip(axes, panels.items()):
+        image = ax.imshow(square, cmap="RdBu_r", vmin=-limit, vmax=limit, interpolation="nearest")
+        ax.set_title(name, fontsize=12, pad=24)
+        ax.set_xlabel("whose words we score")
+        ax.set_ylabel("the direction we push along")
+        ax.set_xticks([])
+        ax.set_yticks([])
+    axes[0].add_patch(plt.Rectangle((column - 0.5, -0.5), 1, len(panels[next(iter(panels))]), fill=False, edgecolor="black", lw=1.4, clip_on=False))
+    axes[0].annotate(f"feature {feature}'s words", (column, -0.8), xytext=(column + 3, -3.2), fontsize=10, va="center", annotation_clip=False, arrowprops={"arrowstyle": "->"})
+    fig.colorbar(image, ax=axes, extend="both", shrink=0.85, label="change in the contrast between those words at +300")
     plt.show()
 
 
