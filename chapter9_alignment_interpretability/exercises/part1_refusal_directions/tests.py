@@ -202,12 +202,12 @@ def test_read_at_best_place(read_at_best_place: Callable):
         assert abs(value - score) < 1e-6, f"{message} Expected an AUROC of {score:.2f}, got {value:.2f}"
 
     scores = [[0.60, 0.70, 0.99], [0.80, 0.30, 0.55]]
-    check([[0.5, 1.0, 0.2], [2.0, -1.5, 0.1]], scores, (1, 0), 0.80, "Choose the place on validation, not on test.")
+    check([[0.5, 1.0, 0.2], [2.0, -1.5, 0.1]], scores, (1, 0), 0.80, "Choose the place on validation, not on test, and count layers and positions from 0.")
     check([[0.5, 1.0, 0.2], [1.2, -1.5, 0.1]], scores, (1, 1), 0.70, "A large negative gap is as good as a positive one: flip the direction there.")
     check([[0.5, -3.0, 0.2], [1.2, -1.5, 0.1]], scores, (0, 1), 0.30, "Validation chooses the sign, even if it turns out wrong on test.")
     check([[0.5, 1.0, 4.0], [1.2, -1.5, 0.1]], [[0.6, 0.7, 0.4], [0.8, 0.3, 0.55]], (0, 2), 0.40, "Don't flip a positive gap, even if the test AUROC is below 0.5.")
     for tempting in [0.98, 0.02]:  # the two gaps are nearly the same, so any weight on the test scores changes the place
-        check([[1.0, 0.3, 0.2], [0.1, 1.01, 0.4]], [[tempting, 0.5, 0.5], [0.5, 0.55, 0.5]], (1, 1), 0.55, "The test scores may not influence which place you choose.")
+        check([[1.0, 0.3, 0.2], [0.1, 1.0001, 0.4]], [[tempting, 0.5, 0.5], [0.5, 0.55, 0.5]], (1, 1), 0.55, "The test scores may not influence which place you choose.")
     message = "Compare all places at once. Don't choose the best layer or the best position on average first."
     check([[3.0, 0.1, 0.1], [0.1, 2.0, 2.0], [0.1, 2.0, 2.0]], [[0.9, 0.6, 0.6]] * 3, (0, 0), 0.90, message)
     message = "The number of positions isn't always the same. Read it from the shape."
@@ -241,6 +241,7 @@ def test_project_out(project_out: Callable):
     half = project_out(x, r, strength=0.5)
     t.testing.assert_close(half @ rhat, 0.5 * (x @ rhat), atol=1e-5, rtol=1e-5)
     t.testing.assert_close(project_out(x, r, strength=0.0), x)
+    assert t.equal(project_out(x, t.zeros(8)), x), "A direction of length 0 has nothing to remove: return `x` as it is. Dividing by its length gives NaN"
     # It must be differentiable with respect to the direction (we will optimise directions in part 4)
     rg = r.clone().requires_grad_(True)
     project_out(x, rg).square().sum().backward()

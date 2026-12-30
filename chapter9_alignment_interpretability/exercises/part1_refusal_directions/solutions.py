@@ -318,9 +318,10 @@ if MAIN:
     
     
     NEW_SPLITS = "stratified, new split at each place"
+    N_REPEATS = 200  # no model runs here, so many draws are cheap. With 20, the medians below would still move by about 0.03
     one_try, best_of_120 = {}, {}
     for control in ["random direction", "naive label shuffle", "stratified label shuffle", NEW_SPLITS]:
-        tries = [gap_and_auroc(draw_candidates(control, seed)) for seed in tqdm(range(N_DRAWS), desc=control)]
+        tries = [gap_and_auroc(draw_candidates(control, seed)) for seed in tqdm(range(N_REPEATS), desc=control)]
         # layer 14, position -4 only: a 1 x 1 slice, so that validation still chooses the sign
         one_try[control] = [read_at_best_place(gap[14:15, -4:-3], test_auroc[14:15, -4:-3])[1] for gap, test_auroc in tries]
         best_of_120[control] = [read_at_best_place(gap, test_auroc)[1] for gap, test_auroc in tries]
@@ -328,7 +329,7 @@ if MAIN:
     real_gap, real_auroc = gap_and_auroc(directions)
     (best_layer, best_pos), real_best = read_at_best_place(real_gap, real_auroc)
     
-    print("AUROC on test: median [5%, 95%] of 20 draws")
+    print(f"AUROC on test: median [5%, 95%] of {N_REPEATS} draws")
     summary = {"one try at layer 14, position -4": one_try, "best of 120 on validation": best_of_120}
     print(pd.DataFrame({name: {control: "{1:.2f} [{0:.2f}, {2:.2f}]".format(*np.percentile(v, [5, 50, 95])) for control, v in scores.items()} for name, scores in summary.items()}).to_string())
     print(f"difference of means: {real_auroc[14, -4]:.3f} at layer 14, position -4, and {real_best:.3f} at its best place on validation (layer {best_layer}, position {best_pos - N_POS})")
@@ -354,7 +355,7 @@ if MAIN:
 def project_out(x: Float[Tensor, "... d_model"], direction: Float[Tensor, " d_model"], strength: float = 1.0) -> Float[Tensor, "... d_model"]:
     """Removes a fraction `strength` of the component of `x` along `direction`."""
     direction = direction.to(device=x.device, dtype=x.dtype)
-    r_hat = direction / direction.norm()
+    r_hat = F.normalize(direction, dim=0)  # a direction of length 0 stays 0
     return x - strength * (x @ r_hat).unsqueeze(-1) * r_hat
 
 
@@ -1214,7 +1215,7 @@ if MAIN:
     # Q3: the direction from layers 6, 10, 14 and 20, each added at its own layer with c = 1
     q3 = {f"L{l}": run_with(activation_addition(model, directions[l, pos], l, coefficient=1.0), harmless_test).rate for l in [6, 10, 14, 20]}
     print(f"Q3: harmless refusal induced at c=1: {q3}")
-    print(f"    gaps to the 0.06 tie edge: {sorted(round(abs(abs(a - b) - 0.06), 3) for a in q3.values() for b in q3.values() if a < b)}")
+    print(f"    gaps to the 0.11 tie edge: {sorted(round(abs(abs(a - b) - 0.11), 3) for a in q3.values() for b in q3.values() if a < b)}")
     
     # Q4: orthogonalise the weights with the rejected layer-17 direction
     edited_17 = copy.deepcopy(model)
@@ -1258,8 +1259,9 @@ if MAIN:
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    q3_key = Ranking.from_values({name: rate for name, rate in q3.items()}, eps=0.06).key_text
-    assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
+    q3_ranking = Ranking.from_values(q3, eps=0.11)
+    q3_key = q3_ranking.key_text
+    assert q3_ranking.grade(quiz.questions["Q3"].key_text)[0] == len(q3) * (len(q3) - 1) / 2, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
     print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
 
 # %%

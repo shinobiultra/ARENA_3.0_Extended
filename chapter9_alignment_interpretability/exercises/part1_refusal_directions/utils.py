@@ -457,7 +457,7 @@ def plot_one_try_or_many(one_try: dict[str, list[float]], best_of_many: dict[str
     for row, name in enumerate(one_try):
         colour = {"random direction": GREY, "naive label shuffle": RED}.get(name, ORANGE)
         for scores, shift, fill in [(one_try[name], -0.17, "none"), (best_of_many[name], 0.17, colour)]:
-            ax.plot(scores, [row + shift] * len(scores), "o", ms=6, alpha=0.55, mfc=fill, mec=colour, mew=1.2)
+            ax.plot(scores, [row + shift] * len(scores), "o", ms=4.5, alpha=0.4, mfc=fill, mec=colour, mew=1)
             ax.plot([np.median(scores)] * 2, [row + shift - 0.14, row + shift + 0.14], color="k", lw=2)
     ax.plot([], [], "o", ms=6, mfc="none", mec="k", mew=1.2, label="one try at layer 14, position -4")
     ax.plot([], [], "o", ms=6, color="k", label="best of 120 on validation")
