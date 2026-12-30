@@ -683,6 +683,17 @@ chapters:
           New section. DINO/DINOv2 patch features: PCA visualisations, part correspondence across images, attention maps
           and register tokens / high-norm artifacts; SAM image-encoder features and what the mask decoder reads from them.
           Probing and patching patch tokens.
+      - number: "12.8"
+        title: Adversarial Images
+        dir: part8_adversarial_images
+        description: "Move every pixel of a photo by at most one step of brightness and look for the change that hurts CLIP most, against changes of the same size with random signs, shuffled pixels and another photo's pattern. Add one line meant to protect CLIP and decide with an attack of your own whether it does. Then build a classifier that votes under noise, work out how large a change it is guaranteed to withstand, and attack it inside that radius."
+        sources: []
+        requirements: []
+        prerequisites: ["12.1"]
+        brief: >
+          New section. Signed gradient attacks on zero-shot CLIP at 1/255 with controls of the same size; a larger output
+          scale as a defence that only stops the gradient; the predicted and measured edge where float32 rounds it to 0;
+          randomized smoothing with a certificate, attacked inside its radius.
 
   chapter13_image_generation_interpretability:
     number: 13
@@ -1259,6 +1270,7 @@ route:
       - {section: "12.5"}
       - {section: "12.6"}
       - {section: "12.7"}
+      - {section: "12.8"}
       - {section: "15.5"}
       - {section: "13.1", core: true}
       - {section: "13.2"}
