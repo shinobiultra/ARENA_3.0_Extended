@@ -42,6 +42,15 @@ def test_a_download_may_need_all_four_attempts(monkeypatch, tmp_path):
     tries, needed = [], 5
     with pytest.raises(RuntimeError, match="b.jpg"):
         common._fetch("b.jpg")
+    assert len(tries) == 4
+
+    # Another study finishes downloading the same photo during the first backoff.
+    def fill_cache(seconds):
+        (tmp_path / "c.jpg").write_bytes(b"cached")
+
+    monkeypatch.setattr(common.time, "sleep", fill_cache)
+    tries.clear()
+    assert common._fetch("c.jpg").read_bytes() == b"cached" and len(tries) == 1
 
 
 # ---- W46 -------------------------------------------------------------------------------------------------------------

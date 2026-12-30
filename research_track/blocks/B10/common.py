@@ -134,9 +134,9 @@ def _fetch(name: str) -> Path:
     DATA.mkdir(exist_ok=True)
     (DATA / ".gitignore").write_text("*\n")
     path = DATA / name
-    if path.exists():
-        return path
     for attempt in range(4):
+        if path.exists():
+            return path
         try:
             partial = path.with_suffix(".part")
             urllib.request.urlretrieve(IMAGE_URL.format(name), partial)

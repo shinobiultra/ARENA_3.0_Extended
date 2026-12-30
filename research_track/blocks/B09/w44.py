@@ -403,6 +403,24 @@ def details(result: dict) -> str:
     ]
     for name, row in result["mistakes with a ring"].items():
         lines.append(f"  {name:<44}{between(row)}")
+    mixed = result["missed in questions with both"]
+    pairs = result["wrong runs in questions with both"]
+    lines += [
+        "",
+        f"First mistakes missed in questions with both kinds of run: {mixed} of {pairs}",
+        "",
+        "Questions without a right run. Count distinct places, wrong tokens and final answers.",
+        "Chance is the probability the model gave the token it drew at the first mistake.",
+        "  question    missed    places    tokens             chance    answers",
+    ]
+    for row in result["the questions without a right run"]:
+        missed = f"{row['missed']}/{row['wrong runs']}"
+        low, high = row["chance of the wrong token"]
+        chance = f"{low:.1%}" if low == high else f"{low:.1%} to {high:.1%}"
+        lines.append(
+            f"{row['question']:>10}{missed:>10}{row['places']:>10}{row['wrong tokens']:>10}"
+            f"{chance:>19}{row['answers']:>11}"
+        )
     share, twice = result["the wrong token had more than half"], result["two rings in a row"]
     lines += [
         "",

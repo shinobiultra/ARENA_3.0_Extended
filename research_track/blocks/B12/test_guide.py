@@ -69,7 +69,7 @@ GIVEN = {
     # our forecast, an example, how sure Qwen is of its two totals for the opening bill, a price on
     # that bill, a sum that the text works out, the pairs of our first try, and the two lotteries
     # by hand (`test_the_two_lotteries_by_hand`)
-    "w56": "80 70 78 33 82 109 131 0.78 0.67 0.52 0.33 0.22 0.07 88",
+    "w56": "80 70 78 33 82 109 131 0.78 0.67 0.5226 0.33 0.22 0.0726 88",
     # 6.7 / 0.8 = 8.4, a fifth, the alarms we tried, three times 99, and the bills of each length
     "w57": "8.4 0.2 16 297 400",
     # the largest number for 4 bits, blocks in Qwen, and a cut-off that the cell prints as 0.037
@@ -124,7 +124,14 @@ def test_the_two_lotteries_by_hand():
         first, second = w56.WAYS[way](torch.tensor([0.78, 0.33])).tolist()
         assert words.format(round(100 * first / (first + second))) in text
     assert "Cut by the same factor, and the odds stay 78 to 33." in text
-    assert "0.78 × 0.67 = 0.52" in text and "0.33 × 0.22 = 0.07" in text
+    a, b = 0.78, 0.33
+    only_a, only_b = a * (1 - b), b * (1 - a)
+    assert f"{a} × {1 - b:.2f} = {only_a:.4f}" in text
+    assert f"{b} × {1 - a:.2f} = {only_b:.4f}" in text
+    assert f"divide {only_a:.4f} by {only_a:.4f} + {only_b:.4f}" in text
+    # The unconditioned probability also includes the chance that neither wins.
+    first, second = w56.WAYS["dice thrown again"](torch.tensor([0.78, 0.33])).tolist()
+    assert first + second < 1 and round(100 * first) == 70
 
 
 def test_the_guide_shows_what_the_cells_print(printed):

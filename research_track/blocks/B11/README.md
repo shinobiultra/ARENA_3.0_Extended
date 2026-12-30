@@ -258,7 +258,7 @@ python -m research_track.blocks.B11.w52
 
 Was the map too high or too low? And what must the third row be, whatever GPT-2 does?
 
-All heads together cost 7.1, but the first two rows add up to 10.5. Which two rows do add up to 7.1? And why those?
+All heads together cost 7.1, but the first two rows add up to 10.5. Which two rows add up to 7.1 to one decimal place? Do those two swaps really hold everything else fixed?
 
 <details><summary>Help - how should I interpret this?</summary>
 
@@ -268,7 +268,9 @@ All heads together cost 7.1, but the first two rows add up to 10.5. Which two ro
 
 So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
-That's why the first and the last row add up to 7.1: 6.3 for the five, and 0.8 for what the others do without them. The second row counts the five again. But are the two rows a fair pair? In the last row the five are held, while in the first the other 715 are free to react. So we held those, too, and swapped only the five. It's 6.3 again. So when neither group can react to the other, the costs add up on average. (In a single sentence, they can be off by about a logit.) Inside the five they don't: one at a time they come to 5.4, together to 6.3.
+The first and last rows add up to 7.1 at the precision shown. Beware of the second row. Even though we didn't swap the five, their inputs changed, so their outputs could change too.
+
+Are the first and last rows a fair pair? In the last row we hold the five fixed. In the first the other 715 are free to react. So we held those at their original outputs and swapped only the five. It's 6.3 again. Keep two more decimal places and compare the two swaps with everything else held fixed. They cost 6.316 and 0.755 logits on average, against 7.095 for swapping everything. The gap is about 0.023 before rounding. In a single sentence the sum can be off by about a logit. Even within the five, one at a time they come to 5.4, together to 6.3.
 
 The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. For the other control, we drew eight sets of five heads at *cabinet*, matching the five layer by layer and excluding the top 20 cells on this same map. None of the sets changes the lead by more than 0.1. The brackets above keep the ranking fixed.
 
@@ -663,13 +665,26 @@ The five induction heads don't do the looking up alone, though. Three of the eig
 
 </details>
 
-**One more look at the middle column.** There, both ways lead to the answer. GPT-2 gets 59% without the five induction heads, and also 59% without the five function-vector heads. Maybe it uses the rule on some of these prompts and looks up the others, each as well as in the outer columns. Could such a mix give 59% in both rows?
+**Can the model be getting by with just one trick at a time?** Here are the three sets we ran. Use our 480 random pairs for the lookup column, even if you ran a smaller sample.
+
+| Heads silenced | Lookup only (480) | Both ways (240) | Rule only (240) |
+|:--|--:|--:|--:|
+| Five induction heads | 16% | 59% | 64% |
+| Five function-vector heads | 83% | 59% | 8% |
+
+In the middle, GPT-2 gets 59% without the five induction heads, and also 59% without the five function-vector heads. Suppose it chooses a strategy before we silence any heads, uses the rule on some prompts and looks up the others, and scores as in the outer columns. Use the same mix for both rows. Could it reach 59% in both?
 
 <details><summary>Answer</summary>
 
-No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. Change the mix, and one number rises while the other falls. They meet at about 42%, and no mix does better in both rows.
+No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. With a fraction `r` using the rule, the two percentages are roughly `16 + 48r` and `83 − 75r`. They meet at about 42%, and no mix does better in both rows. This rules out that fixed mix. It leaves open a model that changes strategy when we silence a head.
 
-Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. That isn't just damage: we drew eight sets of 24 to 34 other heads that hurt ordinary text about as much, and without those it's still right in 51 to 136. So on many prompts, GPT-2 can do without either group, but not without both. If an answer survives without some heads, that doesn't show they had no part in it.
+Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. Only 2 of those 4 belong to the 96. That leaves 94 prompts where both single removals succeed and the joint removal fails. How many of those 94 did GPT-2 get right with all its heads?
+
+Take a prompt ending in `cold:`. The examples include `cold: colder`, but the last one is `low: lower`. GPT-2 says `lower`. Remove either group alone and it says `colder`. Remove both and it says `cold`. It would be odd to credit the two groups with protecting an answer GPT-2 got wrong in the first place.
+
+On a CPU replay, the intact model got 89 of the 94 right. Those 89 are the cases where each single removal preserves a correct answer and the joint removal loses it. The two groups of five share head 6.9, so removing both means silencing nine different heads.
+
+Could equally costly changes also leave just 4 of the 240 right? We drew eight sets of 24 to 34 other heads that hurt ordinary text about as much, and without those it's still right in 51 to 136 of the 240. That weakens one alternative. Matching damage on ordinary text doesn't guarantee equal damage on this task.
 
 </details>
 

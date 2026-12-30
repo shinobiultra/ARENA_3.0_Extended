@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 from collections.abc import Callable, Sequence
 from functools import cache, partial
+from io import BytesIO
 from itertools import combinations, cycle
 
 import matplotlib.pyplot as plt
@@ -486,6 +488,12 @@ def ranked(scores: Tensor) -> list[Head]:
     return [divmod(i, scores.shape[1]) for i in scores.flatten().argsort(descending=True).tolist()]
 
 
+def other_heads(chosen: dict) -> list[Head]:
+    """Keep the saved draw order, excluding both top tens even if the rankings changed."""
+    listed = {tuple(head) for name in SILENCED for head in chosen[name]}
+    return [head for head in map(tuple, chosen["drawn from"]) if head not in listed]
+
+
 def choose() -> dict:
     """Find the two kinds of heads, and other heads that cost ordinary prediction just as much."""
     _, model = core.load()
@@ -498,9 +506,9 @@ def choose() -> dict:
     induction, task = induction_scores(), task_scores(choosing)
     chosen = {"induction": ranked(induction)[:10], "task": ranked(task)[:10]}
     print(chosen, flush=True)
-    # The heads on neither list, not even as number 20, in the order in which we drew from them.
-    # It comes from an earlier version of the first ranking, and another order gives other sets.
-    others = [tuple(head) for head in core.saved("W54_heads")["drawn from"]]
+    # Keep the original pool for future runs. Its order affects which sets are drawn.
+    chosen["drawn from"] = core.saved("W54_heads")["drawn from"]
+    others = other_heads(chosen)
     chooser, tried = random.Random(0), []
     for _ in range(TRIED):
         heads = chooser.sample(others, chooser.randint(5, 16))
@@ -523,7 +531,6 @@ def choose() -> dict:
         "testing": testing,
         "no examples": bare,
         "exchanged answers": wrong,
-        "drawn from": others,
         **chosen,
     }
 
@@ -607,48 +614,68 @@ def compare(chosen: dict) -> dict:
         for number in (3, 4)
     }
     for name, asked in variants(chosen["testing"]).items():
-        found["looked up"][name] = {
-            kind: few_shot(silent(heads, average), asked)
+        hits = {
+            kind: solved(silent(heads, average), asked)
             for kind, heads in ({"nothing": []} | five).items()
         }
-    sets = [as_costly(chosen, average, seed) for seed in range(SETS)]
-    found["looked up"]["two ways, prompt by prompt"] = either_way(chosen, average, sets)
+        found["looked up"][name] = {kind: sum(row) / len(row) for kind, row in hits.items()}
+        if name == "two ways":
+            target = cost(both_fives(chosen), average, 16)
+            controls = [as_costly(chosen, average, seed, target) for seed in range(SETS)]
+            found["looked up"]["two ways, prompt by prompt"] = either_way(
+                chosen, average, controls, asked, hits
+            )
     return found
 
 
-def as_costly(chosen: dict, average: Tensor, seed: int) -> dict:
+def as_costly(chosen: dict, average: Tensor, seed: int, target: float | None = None) -> dict:
     """Draw other heads until they cost ordinary text about as much as both fives together.
 
-    That takes 24 to 34 of them. We compare the costs on 16 texts.
+    Try up to TRIED sets of 24 to 34 heads per seed. We compare the costs on 16 texts.
     """
-    chooser, others = random.Random(seed), [tuple(head) for head in chosen["drawn from"]]
-    target = cost(both_fives(chosen), average, 16)
-    while True:
+    chooser, others = random.Random(seed), other_heads(chosen)
+    if target is None:
+        target = cost(both_fives(chosen), average, 16)
+    if not math.isfinite(target):
+        raise RuntimeError(f"Non-finite cost for the two groups together: {target}")
+    for _ in range(TRIED):
         heads = chooser.sample(others, chooser.randint(24, 34))
         found = cost(heads, average, 16)
+        if not math.isfinite(found):
+            raise RuntimeError(f"Non-finite control cost for seed {seed}: {found}")
         if abs(found - target) < 0.05:
             return {"heads": heads, "cost": found, "cost of both fives": target}
+    raise RuntimeError(f"No control matched cost {target:.4f} in {TRIED} draws for seed {seed}.")
 
 
 def both_fives(chosen: dict) -> list[Head]:
     return sorted({tuple(head) for name in SILENCED for head in chosen[name][:REMOVED]})
 
 
-def either_way(chosen: dict, average: Tensor, sets: Sequence[dict]) -> dict:
+def either_way(
+    chosen: dict,
+    average: Tensor,
+    sets: Sequence[dict],
+    asked: Sequence[tuple[str, int]],
+    hits: dict[str, list[bool]],
+) -> dict:
     """If you can look the answer up or use the rule, which prompts need which heads?
 
     `sets` holds other heads that cost ordinary text as much as both fives together.
     """
-    asked = variants(chosen["testing"])["two ways"]
     right = lambda heads: torch.tensor(solved(silent(heads, average), asked))
-    first, second = (chosen[name][:REMOVED] for name in SILENCED)
-    without_first, without_second = right(first), right(second)
+    # Reuse the predictions behind the three percentages, in the same prompt order.
+    induction, task = (torch.tensor(hits[name]) for name in SILENCED)
+    either = induction & task
     without_both = right(both_fives(chosen))
     return {
         "prompts": len(asked),
-        "right without either five": int((without_first & without_second).sum()),
+        "right without either five": int(either.sum()),
         "right without both fives": int(without_both.sum()),
-        "right all three times": int((without_first & without_second & without_both).sum()),
+        "right all three times": int((either & without_both).sum()),
+        "right intact and after each single removal, wrong jointly": int(
+            (torch.tensor(hits["nothing"]) & either & ~without_both).sum()
+        ),
         "others": [one | {"right": int(right(one["heads"]).sum())} for one in sets],
     }
 
@@ -1028,16 +1055,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     if options.look and options.save:
         parser.error("--look prints examples and cannot be used with --save")
 
+    # Finish computing and serializing every requested result before replacing any of them.
+    pending: dict[str, bytes] = {}
+
     def save_losses(chosen: dict) -> None:
         run = silent(chosen["induction"][:REMOVED], average_outputs())
         found = {"nothing": usual_losses("test"), "induction": text_losses(run, texts("test"))}
         kept = {name: losses.half().cpu().numpy() for name, losses in found.items()}
-        np.savez_compressed(core.HERE / "results" / "W54_losses.npz", **kept)
-        saved_losses.cache_clear()
+        if not all(np.isfinite(row).all() for row in kept.values()):
+            raise RuntimeError("Non-finite test losses in W54_losses.npz")
+        archive = BytesIO()
+        np.savez_compressed(archive, **kept)
+        pending["W54_losses.npz"] = archive.getvalue()
 
     def save(name: str, made: dict) -> None:
-        text = json.dumps(core.readable(made)) + "\n"
-        (core.HERE / "results" / f"{name}.json").write_text(text, encoding="utf-8")
+        text = json.dumps(core.readable(made), allow_nan=False) + "\n"
+        pending[f"{name}.json"] = text.encode("utf-8")
 
     if options.look:
         print(look())
@@ -1054,7 +1087,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         if options.choose:
             if options.save:
                 save("W54_heads", chosen)
-                saved_heads.cache_clear()
             else:
                 print(json.dumps(core.readable(chosen)))
         if options.compare:
@@ -1066,6 +1098,13 @@ def main(argv: Sequence[str] | None = None) -> None:
                 print(json.dumps(core.readable(made)))
     else:
         core.command("W54", experiment, summary, draw, save=options.save)
+
+    for name, data in pending.items():
+        (core.HERE / "results" / name).write_bytes(data)
+    if "W54_heads.json" in pending:
+        saved_heads.cache_clear()
+    if "W54_losses.npz" in pending:
+        saved_losses.cache_clear()
 
 
 if __name__ == "__main__":

@@ -668,6 +668,12 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more, heads):
         [some[name] for name in w54.SILENCED]
         for some in (average, {name: more[name]["few-shot"] for name in w54.SILENCED})
     )
+    for name, title in (
+        ("induction", "Five induction heads"),
+        ("task", "Five function-vector heads"),
+    ):
+        rates = [average[name], middle[name], more[name]["few-shot"]]
+        assert f"| {title} | {' | '.join(map(percent, rates))} |" in GUIDE
     mixes = [
         [share * a + (1 - share) * b for a, b in zip(rule, pairs, strict=True)]
         for share in torch.linspace(0, 1, 1001).tolist()
@@ -689,15 +695,22 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more, heads):
     )
     sizes = [len(one["heads"]) for one in others]
     assert f"eight sets of {min(sizes)} to {max(sizes)} other heads that hurt" in GUIDE
-    assert f"In {each['right without either five']} of the {each['prompts']}, GPT-2" in GUIDE
+    either, all_three = each["right without either five"], each["right all three times"]
+    assert f"In {either} of the {each['prompts']}, GPT-2" in GUIDE
     few = each["right without both fives"]
-    assert f"it's right in only {few} of the {each['prompts']}. That isn't just" in GUIDE
-    assert 10 * few < low and each["right all three times"] <= few
+    assert f"it's right in only {few} of the {each['prompts']}." in GUIDE
+    assert 10 * few < low and 0 <= all_three <= min(few, either)
+    assert f"Only {all_three} of those {few} belong to the {either}." in GUIDE
+    assert f"That leaves {either - all_three} prompts where both single removals succeed" in GUIDE
+    intact = each["right intact and after each single removal, wrong jointly"]
+    assert 0 < intact < either - all_three
+    assert f"the intact model got {intact} of the {either - all_three} right" in GUIDE
+    assert set(heads["induction"][:5]) & set(heads["task"][:5]) == {(6, 9)}
     alike = {percent(middle[name]) for name in w54.SILENCED}
     assert "gets {} without the five induction heads, and also {} without".format(
         *(2 * [*alike])
     ) in GUIDE  # fmt: skip
-    assert f"without those it's still right in {low} to {high}." in GUIDE
+    assert f"without those it's still right in {low} to {high} of the {each['prompts']}." in GUIDE
 
 
 def test_the_cliff_in_the_figure(more, heads):

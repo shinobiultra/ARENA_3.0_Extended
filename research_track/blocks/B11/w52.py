@@ -211,18 +211,28 @@ def swap(
     donor: Sequence[Tensor] | None = None,
 ) -> dict:
     """Swap these cells in one run of all sentences. What does the map say, and what happens?"""
+    row, _ = swap_with_changes(patch_together, cells, donor)
+    return row
+
+
+def swap_with_changes(
+    patch_together: Callable[..., Tensor], cells: Sequence[Cell], donor: Sequence[Tensor] | None
+) -> tuple[dict, Tensor]:
+    """Keep the per-sentence changes from the same forward pass as the summary."""
     data = all_sentences()
     with torch.no_grad():
         scores = patch_together(data.model, data.tokens, donor or data.donor, list(cells))
     margin = data.score(scores)
-    mean, low, high = data.by_noun(data.margin - margin)
-    return {
+    changes = data.margin - margin
+    mean, low, high = data.by_noun(changes)
+    row = {
         "cells": len(cells),
         "map": sum(effects()[layer, head, p - 1].item() for layer, head, p in cells),
         "together": mean,
         "interval": [low, high],
         "wrong verb": (margin < 0).double().mean().item(),
     }
+    return row, changes
 
 
 def hold(cells: Sequence[Cell]) -> list[Tensor]:
@@ -232,23 +242,6 @@ def hold(cells: Sequence[Cell]) -> list[Tensor]:
     for layer, head, position in cells:
         held[layer][:, position, head] = data.outputs[layer][:, position, head]
     return held
-
-
-def not_additive(
-    patch_together: Callable[..., Tensor], first: Sequence[Cell], second: Sequence[Cell]
-) -> list[float]:
-    """Swap all cells, then each group with the other one held. Do the two add up?
-
-    Returns the smallest and the largest difference over the sentences.
-    """
-    data = all_sentences()
-    with torch.no_grad():
-        every, one, other = (
-            data.margin - data.score(patch_together(data.model, data.tokens, donor, list(CELLS)))
-            for donor in (data.donor, hold(second), hold(first))
-        )
-    gaps = every - one - other
-    return [gaps.min().item(), gaps.max().item()]
 
 
 @core.cleans_up
@@ -264,12 +257,15 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     strong = {(layer, head) for layer, head, _ in top}
     away = [cell for cell in CELLS if cell[:2] not in strong]  # these heads at no word at all
     rows["the 139 other heads"] = swap(patch_together, away)
-    frozen = swap(patch_together, CELLS, hold(top))
+    frozen, other_changes = swap_with_changes(patch_together, CELLS, hold(top))
     rows["the 715, five held"] = frozen | {
         name: rows["the other 715"][name] for name in ("cells", "map")
     }
     # The five again, but now the other 715 can't react to them.
-    alone = swap(patch_together, CELLS, hold(rest))
+    alone, five_changes = swap_with_changes(patch_together, CELLS, hold(rest))
+    # The twin has the same last token. Swapping every head write at that token
+    # reproduces its margin, so we can use the twin run already in the cache.
+    gaps = (data.margin - data.other) - five_changes - other_changes
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
         free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranking[:20]]
@@ -288,7 +284,7 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
         ],
         "rows": rows,
         "the five, 715 held": alone | {name: rows["the five"][name] for name in ("cells", "map")},
-        "all minus the two groups, per sentence": not_additive(patch_together, top, rest),
+        "all minus the two groups, per sentence": [gaps.min().item(), gaps.max().item()],
         "five other heads": controls,
         "map runs": measured["runs"],
         "map seconds": measured["seconds"],

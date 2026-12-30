@@ -239,9 +239,9 @@ Is Qwen honest, then? No. With three lines it's 62% sure on average, and right 4
 
 <details><summary>Answer</summary>
 
-Cut by the same factor, and the odds stay 78 to 33. The surer total is right 70 times in 100.
+Cut by the same factor, and the odds stay 78 to 33. Divide 78 by 78 + 33. The surer total is right 70 times in 100.
 
-Throw again, and the surer one has to come out right *and* the other one wrong: 0.78 × 0.67 = 0.52. The other way round, it's 0.33 × 0.22 = 0.07. Now the surer total is right 88 times in 100.
+Throw again. The chance of accepting the surer total alone on one throw is 0.78 × 0.67 = 0.5226. The other way round, it's 0.33 × 0.22 = 0.0726. We throw again if both win. If neither wins we have no right answer to compare with a wrong one on this bill. We asked about bills where exactly one wins, so divide 0.5226 by 0.5226 + 0.0726. Now the surer total is right 88 times in 100.
 
 So the same doubts fit two honest models, and our test gives them different scores. "What would an honest model get?" has no single answer until you say how 78% and 33% become chances for one bill.
 
