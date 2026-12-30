@@ -1,7 +1,7 @@
 """Loading and plotting helpers for [12.8] Adversarial Images.
 
 Nothing in here is part of the method you're learning: it reads the photos, loads CLIP, runs your functions in batches
-and draws pictures. The attacks, the controls, the votes and the certificate all live in the notebook.
+and draws pictures. The attacks, the controls, the votes and the guarantee all live in the notebook.
 """
 
 import copy
