@@ -255,3 +255,20 @@ def test_the_printed_report_has_both_parts(capsys):
     overlap.report()
     out = capsys.readouterr().out
     assert "143 to 155" in out and "5 to 57" in out and "24 to 24" in out and "21 to 21" in out
+
+
+def test_text_is_not_a_number():
+    with pytest.raises(AssertionError, match="Return two numbers"):
+        overlap.check(lambda *case: tuple(str(value) for value in overlap.interval(*case)))
+
+
+def test_a_function_that_changes_its_input_prints_the_same_report(capsys):
+    def careless(first, last, both):
+        answer = overlap.interval(first, last, both)
+        first[0][1] = last[0][1] = 0
+        return answer
+
+    overlap.report()
+    expected = capsys.readouterr().out
+    overlap.report(careless)
+    assert capsys.readouterr().out == expected

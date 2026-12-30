@@ -219,7 +219,7 @@ def check(function: Callable) -> None:
         # Copies, so that a function that changes its input can't change the next case.
         answer = function(*([list(row) for row in table] for table in case))
         try:
-            low, high = (float(value) for value in answer)
+            low, high = (float(value + 0.0) for value in answer)  # text isn't a number
         except TypeError, ValueError:
             raise AssertionError(
                 f"Return two numbers, the fewest and the most. You returned {answer!r}."
@@ -275,8 +275,14 @@ def known_cases() -> list[tuple[str, str, tuple[Table, ...], int]]:
     return rows
 
 
+def on_copies(function: Callable) -> Callable:
+    """The function on copies of the tables, so that it can't change what we print next to it."""
+    return lambda *case: function(*([list(row) for row in table] for table in case))
+
+
 def known(function: Callable = interval) -> None:
     """Try a bound where the overlap is known: W38's 60 questions about invented things."""
+    function = on_copies(function)
     print("W38 · 60 questions about invented things. Without a request, 38 got a made-up answer.")
     print("We tried each request on its own. How many of the 38 does it stop?\n")
     print(f"{'':45}{'':>5}{'both, by':>10}{'both, from':>12}{'your':>10}{'both,':>9}")
@@ -293,6 +299,7 @@ def known(function: Callable = interval) -> None:
 
 def report(function: Callable = interval) -> None:
     """Print the nine settings of the paper, then the cases with a known overlap."""
+    function = on_copies(function)
     print("The paper · how many answers does the instruction stop when it comes first, when it")
     print("comes last, and in both places?\n")
     print(f"{'':<41}{'':>5}{'':>6}{'both, by':>11}{'both, from':>13}{'both, from':>14}")
@@ -313,6 +320,7 @@ def report(function: Callable = interval) -> None:
 
 def draw(function: Callable = interval, path: str | Path | None = None) -> Figure:
     """All nine settings: the range from two tables, your range from three, and the shuffle."""
+    function = on_copies(function)
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch

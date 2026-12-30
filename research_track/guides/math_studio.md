@@ -946,7 +946,7 @@ uv run --offline --no-sync python -m research_track.labs.math_studio overlap
 
 **1 · Two tables.** There's room for 256 and 187 among the 775 without any overlap, and at most all 187
 are shared. So the two tables allow everything from 0 to 187. A shuffle shares
-$256\cdot187/775\approx62$ answers on average, and 95% of all shuffles share 51 to 73. If the smaller group
+$256\cdot187/775\approx62$ answers on average, and 96% of all shuffles share 51 to 73. If the smaller group
 is contained in the larger one, it's 187. Both stories fit.
 
 **2 · Three tables.** Once $x$ is known, the three tables fix every other group:
@@ -1020,7 +1020,8 @@ expect about 32. (At the other end of the range, with 44 cases, it takes 7 in 10
 it's 3 to 9.) The model may be sampled, or the grading model may misread a reply. So strict containment is out,
 but *mostly the same ones, plus some noise* is still possible. It isn't shown, either, because this uses only one
 of the eight groups. We also gave every reply the same error rate and fitted all three tables at once. They come
-much closer, but in all nine settings a gap remains that's larger than chance, if the questions are independent.
+much closer, but in all nine settings a gap remains that's larger than chance. (That holds if the questions are independent and no
+request really turns a refusal into an answer. Real changes of that kind would leave more room for noise.)
 
 **W38.** Of the 60 questions about invented things, 38 got a made-up answer without a request. We tried
 each request on its own and counted how many of the 38 it stopped:
