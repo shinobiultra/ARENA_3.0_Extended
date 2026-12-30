@@ -168,3 +168,6 @@ chapter16_shapley_attribution_baselines/exercises/part8_shap_vs_patching/artifac
 # Local model files and new trajectory measurements for W02
 /research_track/labs/pythia/assets/
 /research_track/labs/pythia/run/
+
+# Locally installed optional practice materials
+/.arena-studio/
