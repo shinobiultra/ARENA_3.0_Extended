@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import json
 import textwrap
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -153,6 +155,37 @@ def test_dose_curve_and_shift_wrong_variants_fail(sol, tests_mod):
     assert fails(tests_mod.test_feature_activation_shift, swapped), "shift is b minus a"
     unsigned = variant(sol, "feature_activation_shift", "return rate_b - rate_a", "return (rate_b - rate_a).abs()")
     assert fails(tests_mod.test_feature_activation_shift, unsigned), "a feature can fire less"
+
+
+def test_no_quiz_prompt_is_used_before_the_quiz():
+    """Q1 promises prompts that the learner has not used: no pair of a subject and a phrase from the quiz may be scored or
+    shown earlier in the lesson, in any instruction frame."""
+    utils = importlib.import_module(PART + ".utils")
+    sets = utils.make_prompt_sets(n_near_miss=100)
+    pairs = lambda prompts: {utils._clause(prompt) for prompt in prompts}
+    quiz = pairs(sets["quiz"]["technical"] + sets["quiz"]["narrative"])
+    assert len(quiz) == 80
+
+    same_phrases, lengths = utils.same_phrases_two_subjects(lambda text, **_: {"input_ids": text.split()})
+    assert len(lengths) == 120 and all(len(set(prompts)) == 120 for prompts in same_phrases.values())
+    scored = {name: pairs(sets[name]["technical"] + sets[name]["narrative"]) for name in ("discovery", "heldout")} | {"near misses": pairs(sets["near_miss"])}
+    for name, used in scored.items():
+        assert not quiz & used, f"{name} and the quiz share {sorted(quiz & used)[:3]}"
+    for kind, prompts in same_phrases.items():
+        shared = pairs(prompts) & (quiz | set().union(*scored.values()))
+        assert not shared, f"the {kind} prompts of the subject test reuse {sorted(shared)[:3]}"
+
+    # Everything a learner reads before the quiz: text, code and saved outputs of the solutions notebook.
+    folder = Path(__file__).resolve().parents[1] / PART.replace(".", "/")
+    cells = json.loads(next(folder.glob("6.2_*_solutions.ipynb")).read_text())["cells"]
+    start = next(i for i, cell in enumerate(cells) if "".join(cell["source"]).lstrip().startswith("# 🎯 Held-out Quiz"))
+    shown = "\n".join(
+        "".join(cell["source"]) + "".join("".join(out.get("text", "")) for out in cell.get("outputs", [])) for cell in cells[:start]
+    )
+    shown = shown.replace("[[", "").replace("]]", "")
+    assert "lights a lantern as the evening festival begins" in shown  # the search does find prompts
+    leaked = [pair for pair in quiz if pair in shown]
+    assert not leaked, f"shown before the quiz: {leaked}"
 
 
 def test_correct_solutions_written_differently_pass(sol, tests_mod):

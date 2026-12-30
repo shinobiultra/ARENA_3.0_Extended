@@ -59,6 +59,11 @@ def _clauses(subjects: Sequence[str], predicates: Sequence[str]) -> list[str]:
     return [f"{'an' if s[0] in 'aeiou' and not s.startswith('unit') else 'a'} {s} {p}" for s in subjects for p in predicates]
 
 
+def _clause(prompt: str) -> str:
+    """The subject and what it does, without the instruction frame: "a baker counts the boats" for "Explain how a baker counts the boats."."""
+    return prompt.split(" how ", 1)[1].removesuffix(".")
+
+
 def make_prompt_sets(n_per_class: int = 40, n_near_miss: int = 10) -> dict:
     """Prompts for the lesson: discovery, held-out and quiz sets with `n_per_class` technical and narrative prompts each,
     and `n_near_miss` near misses.
@@ -96,11 +101,16 @@ def prompts_and_labels(split: dict) -> tuple[list[str], t.Tensor]:
 
 def same_phrases_two_subjects(tokenizer, n_subjects: int = 4, seed: int = 2) -> tuple[dict[str, list[str]], list[int]]:
     """Every technical phrase after `n_subjects` random technical and `n_subjects` random narrative subjects (prompts of one
-    phrase stand together), and for each prompt how many tokens at its end belong to the phrase, the full stop included."""
+    phrase stand together), and for each prompt how many tokens at its end belong to the phrase, the full stop included.
+    Pairs of a subject and a phrase that occur in any set of `make_prompt_sets` are left out, the quiz and all 100 near
+    misses included."""
+    sets = make_prompt_sets(n_near_miss=100)
+    taken = {_clause(p) for name in ("discovery", "heldout", "quiz") for kind in sets[name].values() for p in kind} | {_clause(p) for p in sets["near_miss"]}
     rng = random.Random(seed)
     prompts = {}
     for kind, subjects in (("technical", TECH_SUBJECTS), ("narrative", NARRATIVE_SUBJECTS)):
-        prompts[kind] = [f"Explain how {_clauses([subject], [phrase])[0]}." for phrase in TECH_PREDICATES for subject in rng.sample(subjects, n_subjects)]
+        fresh = {phrase: [clause for clause in _clauses(subjects, [phrase]) if clause not in taken] for phrase in TECH_PREDICATES}
+        prompts[kind] = [f"Explain how {clause}." for phrase in TECH_PREDICATES for clause in rng.sample(fresh[phrase], n_subjects)]
     lengths = [len(tokenizer(f" {phrase}.", add_special_tokens=False)["input_ids"]) for phrase in TECH_PREDICATES for _ in range(n_subjects)]
     return prompts, lengths
 

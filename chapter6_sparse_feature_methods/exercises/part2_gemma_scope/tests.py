@@ -83,7 +83,7 @@ def test_feature_selection(select_feature_by_mean_difference: Callable):
     labels = t.tensor([True, True, False, False, False])
     chosen = select_feature_by_mean_difference(scores, labels)
     assert isinstance(chosen, int), f"return a Python int, not {type(chosen).__name__}"
-    assert chosen == 0, f"feature 0 is on for the labelled prompts only: expected 0, got {chosen} (feature 2 fires on the *other* class, and feature 3 equally on both)"
+    assert chosen == 0, f"feature 0 has the largest positive mean difference: expected 0, got {chosen} (feature 2 fires on the *other* class, and feature 3 equally on both)"
     assert select_feature_by_mean_difference(scores, ~labels) == 2, "with the labels flipped, feature 2 is the one"
     print("All tests in `test_feature_selection` passed!")
 

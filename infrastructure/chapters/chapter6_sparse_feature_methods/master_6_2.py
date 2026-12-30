@@ -442,7 +442,7 @@ If you predicted "above 0.95" for the loss, you were right. If you predicted an 
 r'''
 ### How often does each feature fire?
 
-A feature's **density** is the fraction of tokens on which it fires. It's the average you just took for L0, over tokens instead of features.
+A feature's **density** is the fraction of tokens on which it fires. The densities of all features add up to L0.
 Features with density zero on a large sample are candidates for being dead. Densities matter again in Parts 2 and 4, where a control has to fire about as often as the feature it is compared with.
 '''
 
@@ -589,7 +589,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-How well does a score separate two classes? The **AUC** is the probability that a randomly chosen technical prompt scores higher than a randomly chosen narrative one: 1 for a perfect detector, 0.5 for a coin flip.
+How well does a score separate two classes? The **AUC** pairs every technical prompt with every narrative one, and is the share of pairs in which the technical prompt scores higher, with a tie counting as half a win: 1 for a perfect detector, 0.5 for a coin flip.
 Implement `roc_auc(scores, labels)` for one feature (a 1-D tensor of scores). Compare every positive with every negative: a win counts 1, a **tie counts one half**.
 Many of our scores are exactly zero (the feature is off), so how ties are counted changes the answer.
 '''
@@ -737,7 +737,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The held-out AUC of feature 16 is 0.904: a random technical prompt outscores a random narrative one 90% of the time. The shuffled-label null is centred at 0.503 and its largest value in 200 shuffles is 0.658, so 0.904 is far outside what chance gives.
+The held-out AUC of feature 16 is 0.904: the technical prompt wins in 90.4% of the pairs, with a tie counting as half a win. (The feature stays at zero on 7 of the 40 technical prompts, so many pairs are ties.) The shuffled-label null is centred at 0.503 and its largest value in 200 shuffles is 0.658, so 0.904 is far outside what chance gives.
 The feature's AUC fell from 0.948 on the discovery prompts to 0.904 on the held-out ones, which is what choosing the best of 16,384 features on a sample should cost.
 
 The 76 features of the same density are a second control. 17 of them never fire on these prompts, so their AUC is 0.5 whatever they mean. The others run from 0.008 to 0.875.
@@ -792,15 +792,15 @@ r'''
 <summary>Answer - which of the two wins?</summary>
 
 On the held-out prompts the list wins, with an AUC of 1.000 against 0.904. Every technical prompt contains at least one of its 138 words, and no narrative prompt does.
-The held-out prompts are new sentences made of old phrases, so a list of words can hardly miss. A high held-out AUC says that a feature goes with our label. It doesn't say that we needed an SAE to find it.
+The held-out prompts are new combinations, but nearly all of them reuse a subject or a phrase from the discovery prompts, so a list of words can hardly miss. A high held-out AUC says that a feature goes with our label. It doesn't say that we needed an SAE to find it.
 
-On the 100 near misses the list gets 0.814 and the feature 0.770. The list leads by 0.044, but the interval runs from -0.083 to +0.179, so these prompts can't tell us which of the two is better. (Many of them share a phrase, so if anything the interval is too narrow.)
-Neither is a good detector here: 94 of the 100 contain a word from the list, and 50 fire the feature.
+On the 100 near misses the list gets 0.814 and the feature 0.770. The list leads by 0.044, but the interval runs from -0.083 to +0.179, so these prompts can't tell us which of the two is better.
+Of the 100, 94 contain at least one word from the list, and 50 fire the feature. All of them are drawn from the same 30 subjects and 30 phrases, so none of this says anything about other topics or styles.
 
 Now compare that with the ten near misses above. They are the first ten of these hundred, only one of them fired the feature, and its AUC of 0.899 looked like a clear strength. It was a small sample.
 </details>
 
-The list gives a word the same point wherever it stands. **Does the feature, too, fire on the same words whatever comes before them?** We take each of the 30 technical phrases, put four technical and four narrative subjects in front of it, and look only at the tokens of the phrase itself.
+The list gives a word the same point wherever it stands. **Does the feature, too, fire on the same words whatever comes before them?** We take each of the 30 technical phrases, put four technical and four narrative subjects in front of it, and look only at the tokens of the phrase itself, up to its full stop. No other set of prompts in this lesson uses these pairs, the quiz included.
 '''
 
 # ! CELL TYPE: code
@@ -819,7 +819,8 @@ for kind, prompts in same_phrases.items():
     on_phrase[kind] = t.stack([values[-length:, FEATURE].max() for values, length in zip(phrase_acts, phrase_lengths)]).view(30, 4).cpu()
     print(f"after a {kind} subject, the feature fires on the phrase in {int((on_phrase[kind] > 0).sum())} of 120 prompts")
 gain = on_phrase["technical"].mean(1) - on_phrase["narrative"].mean(1)
-print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation after a technical subject, {int((gain < 0).sum())} after a narrative one, and {int((gain == 0).sum())} get none after either")
+silent = t.cat([on_phrase["technical"], on_phrase["narrative"]], dim=1).max(1).values == 0
+print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation after a technical subject, {int((gain < 0).sum())} after a narrative one, and {int(silent.sum())} get none after any subject")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -827,11 +828,11 @@ print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation 
 
 r'''
 <details>
-<summary>Answer - what does the feature know that the list doesn't?</summary>
+<summary>Answer - does it matter what comes before?</summary>
 
-It knows something about what came before. After a technical subject the feature fires on the phrase in 90 of 120 prompts, and after a narrative one in 52 of 120, on the very same words. Of the 30 phrases, 22 get a higher mean activation after a technical subject, and 5 after a narrative one.
+It does, for this feature. After a technical subject the feature fires on the phrase in 93 of 120 prompts, and after a narrative one in 56 of 120, on the very same words. Of the 30 phrases, 22 get a higher mean activation after a technical subject, and 7 after a narrative one.
 For example, it fires at 90 on ' file' when a unit test compares the two versions, and not at all when a beekeeper does.
-The feature reads the residual stream after layer 13, and by then the model has read the words before the phrase. A list of words can't do that, however long it is.
+The feature reads the residual stream after layer 13, and by then the model has read the words before the phrase. The list gives the phrase itself the same points both times.
 
 It's a tendency, not a rule. You can look for exceptions in "Your own prompt" at the end of this part: keep the end of a sentence, and change who does it.
 </details>
@@ -1457,9 +1458,9 @@ r'''
 Implement `push_square`, which returns the square. Entry `(i, j)` says how far a push along direction `i` moves the contrast between direction `j`'s own words:
 
 - direction `j`'s words are the ones it moves most by its **direct effect** (Part 3). `pick_words(effects, True)` returns the ids of the readable words with the largest effects, and `pick_words(effects, False)` those with the smallest;
-- `changes[i]` holds the change of every token's logit after a push along direction `i`. The contrast is its mean over the words that direction `j` raises, minus its mean over the words that direction `j` lowers.
+- `changes[i]` holds the change of every token's logit after a push along direction `i`. The contrast is its mean over the words that direction `j` raises, minus its mean over the words that direction `j` lowers. `changes` is on the CPU, and the square should be, too.
 
-**Make a prediction first:** a random direction is a list of random numbers, and means nothing to anybody. But it, too, has six words that it raises most. How many of the 200 random directions will move their own words further than feature 16 moves its own: none, about ten, about seventy, or nearly all? And why might a random direction do well at this at all?
+**Make a prediction first:** a random direction is a list of random numbers, and means nothing to anybody. How many of the 200 random directions will move their own words further than feature 16 moves its own: none, about ten, about seventy, or nearly all? Write down your reason, too.
 '''
 
 # ! CELL TYPE: code
@@ -1556,21 +1557,21 @@ r'''
 # ! TAGS: []
 
 r'''
-The frame marks feature 16's column, the only one that the dose curve looks at. **What do you see in the rest of the square that the framed column can't tell you?**
+The frame marks feature 16's column, the only one that the dose curve looks at. **What do you see in the rest of the square that the framed column can't tell you? And why do the random directions do as well as they do?** Settle on a reason before you open the answer.
 
 <details>
 <summary>Answer - what does the dose curve show, then?</summary>
 
 Both squares have a diagonal: nearly everyone moves their own words, and the random directions do it too. The diagonal is the largest entry in 35 of the 77 columns on the left, and in 50 of 77 on the right. If the pushes had nothing to do with the words, it would be about 1.
 
-So feature 16 stands out in its own column because everyone tends to stand out in theirs. 73 of the 200 random directions move their own words further than feature 16 moves its own, and so do 45 of the 76 features. The medians are +1.85 and +2.45, so feature 16's +2.10 is an ordinary result.
+So feature 16 stands out in its own column, but so do many others in theirs. 73 of the 200 random directions move their own words further than feature 16 moves its own, and so do 45 of the 76 features. The medians are +1.85 and +2.45, so feature 16's +2.10 is an ordinary result.
 
 Why does a direction without any meaning do so well? We chose its words as the ones it pushes hardest. Push along it, and they move, almost whatever the direction is. For feature 16, the direct effect from Part 3 predicts +2.55 without running any of the layers after 13.
 
 The dose curve still shows something: the push gets through those 12 layers, it grows in step with the dose, and we know what it costs. It doesn't show that feature 16 does this better than other directions.
 
 Why does the diagonal win fewer columns on the left? Look along the rows: a few features push everybody's words hard, up or down. Three of them (153, 5619 and 296) win 26 of the 42 columns that the diagonal loses.
-Divide every row by its own size, and the difference is gone: the diagonal then wins 54 columns for the features and 52 for the random directions.
+If we divide every row by its own size, the diagonal wins 54 columns for the features and 52 for the random directions. Dividing changes the question, though: we now ask how specific a push is, not how strong.
 </details>
 
 ### Words that the prompts choose
@@ -1706,8 +1707,8 @@ Removing everything the feature adds at the tokens where it fires lowers the sco
 27 of the 76 other features never fire on these prompts. Nothing was removed there, so their effect is exactly 0, and averaging over them would only make the controls look harmless.
 Of the 49 that fire, most change little, and none lowers the target as much as feature 16 (the next is 533, with -0.119, though it fires on all 40 prompts). But two raise it by more than 0.1 when they are removed: 575 by 0.587 and 153 by 0.342. They had been holding these words down.
 
-So the feature does something causal, to the contrast between its own words.
-On the words that the prompts chose, nothing falls (+0.034). So the effect we found is on the feature's own words, not on technical words in general.
+So the feature does something causal: without it, the contrast between its own words changes by -0.353.
+The contrast between the words that the prompts chose changes by +0.034, so there we see no drop. What we found is an effect on the feature's own words, not on technical words in general.
 Steering by +300 moved the score by 2.1, six times as far as ablation: adding 300 units is a far bigger edit than removing what the feature adds by itself.
 </details>
 
@@ -1717,7 +1718,7 @@ We implemented steering and ablation as edits of the residual stream, drew the d
 At +300, feature 16 raises the contrast between its own words (the six it writes up against the six it writes down) by 2.1, more than any of the 76 features of its density does.
 But the square of pushes and words has a diagonal for everyone: 73 of 200 random directions move the contrast between *their* own words further. So the dose curve shows that steering works, not that this feature steers better than others.
 On words that the prompts chose, feature 16 comes 10th of 77, where a random pick would come about 39th.
-Steering isn't free, and its cost grows faster than its effect. Removing the feature lowers the score of its own words on technical prompts, and leaves the words that the prompts chose as they were.
+Steering isn't free, and its cost grows faster than its effect. Removing the feature on technical prompts changes the contrast between its own words by -0.353, and the contrast between the words that the prompts chose by +0.034.
 '''
 
 # ! CELL TYPE: markdown
