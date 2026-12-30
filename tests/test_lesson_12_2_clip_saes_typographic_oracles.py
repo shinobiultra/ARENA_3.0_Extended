@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
+import numpy as np
 import pytest
 import torch as t
 import torch.nn.functional as F
@@ -187,30 +188,6 @@ def _head_score_flip_sign(
     )
 
 
-def _lead_best_other(image_emb, target_emb, other_embs, scale):
-    """Wrong: compares with the strongest other caption instead of their mean."""
-    logits = S.contrastive_logits(image_emb, other_embs, scale)
-    return S.contrastive_logits(image_emb, target_emb[None], scale)[:, 0] - logits.max(-1).values
-
-
-def _lead_mean_caption(image_emb, target_emb, other_embs, scale):
-    """Wrong: averages the other captions' embeddings first, then normalises the average."""
-    texts = t.stack([target_emb, other_embs.mean(0)])
-    logits = S.contrastive_logits(image_emb, texts, scale)
-    return logits[:, 0] - logits[:, 1]
-
-
-def _lead_batch_mean(image_emb, target_emb, other_embs, scale):
-    """Wrong: averages the other captions over the images as well."""
-    others = S.contrastive_logits(image_emb, other_embs, scale).mean()
-    return S.contrastive_logits(image_emb, target_emb[None], scale)[:, 0] - others
-
-
-def _lead_raw_dot(image_emb, target_emb, other_embs, scale):
-    """Wrong: dot products instead of cosine similarities."""
-    return scale * (image_emb @ target_emb - (image_emb @ other_embs.T).mean(-1))
-
-
 def _swap_in_place(finish, lead, resid, heads, ref_heads, which):
     """Wrong: overwrites the caller's head outputs."""
     before = lead(finish(resid, heads))
@@ -256,6 +233,42 @@ def _swap_per_image(finish, lead, resid, heads, ref_heads, which):
     swapped = heads.clone()
     swapped[:, which] = ref_heads[:, which]
     return lead(finish(resid, heads)) - lead(finish(resid, swapped))
+
+
+def _profile_same_resid(finish, lead, image, reference):
+    """Wrong: the rise keeps the image's own residual stream, so it only covers the heads."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    small = (lead(finish(*image)) - lead(finish(image[0], reference[1]))).mean().item()
+    return small, shares * rise / small
+
+
+def _profile_raw_drops(finish, lead, image, reference):
+    """Wrong: returns the drops instead of the shares."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    return rise, shares * rise
+
+
+def _profile_sum_as_last(finish, lead, image, reference):
+    """Wrong: adds the single heads up instead of swapping them together."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    return rise, np.append(shares[:-1], shares[:-1].sum())
+
+
+def _profile_single_heads(finish, lead, image, reference):
+    """Wrong: leaves out the swap of all heads."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    return rise, shares[:-1]
+
+
+def _profile_of_all_drops(finish, lead, image, reference):
+    """Wrong: divides by the drop of all heads instead of the rise."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    return rise, shares / shares[-1]
+
+
+def _profile_flipped(finish, lead, image, reference):
+    """Wrong: image and reference are exchanged."""
+    return S.head_profile(finish, lead, reference, image)
 
 
 def _tradeoff_transposed(classify_fn, edits, sets):
@@ -392,10 +405,6 @@ CASES = [
         {"head_text_score": _head_score_flip_sign},
         "sign",
     ),
-    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_best_other}, "best-other"),
-    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_mean_caption}, "mean-caption"),
-    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_batch_mean}, "batch-mean"),
-    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_raw_dot}, "raw-dot"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_in_place}, "in-place"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_the_others}, "others"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_zero}, "zero"),
@@ -403,6 +412,22 @@ CASES = [
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_sign}, "sign"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_batch_rows}, "batch-rows"),
     ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_per_image}, "per-image"),
+    ("test_head_profile", ("head_profile",), {"head_profile": _profile_same_resid}, "same-resid"),
+    ("test_head_profile", ("head_profile",), {"head_profile": _profile_raw_drops}, "raw-drops"),
+    ("test_head_profile", ("head_profile",), {"head_profile": _profile_sum_as_last}, "sum-as-last"),
+    (
+        "test_head_profile",
+        ("head_profile",),
+        {"head_profile": _profile_single_heads},
+        "single-heads",
+    ),
+    (
+        "test_head_profile",
+        ("head_profile",),
+        {"head_profile": _profile_of_all_drops},
+        "of-all-drops",
+    ),
+    ("test_head_profile", ("head_profile",), {"head_profile": _profile_flipped}, "flipped"),
     (
         "test_tradeoff_curve",
         ("tradeoff_curve",),
@@ -447,18 +472,6 @@ def test_wrong_variant_fails(test_name, names, replaced, label):
         getattr(tests, test_name)(*_arguments(names, replaced))
 
 
-def _lead_one_at_a_time(image_emb, target_emb, other_embs, scale):
-    """Right: a loop over the captions, with explicit norms."""
-    cosine = lambda text: image_emb @ text / (image_emb.norm(dim=-1) * text.norm())
-    return scale * (cosine(target_emb) - sum(cosine(text) for text in other_embs) / len(other_embs))
-
-
-def _lead_stacked(image_emb, target_emb, other_embs, scale):
-    """Right: all captions in one matrix, the target first."""
-    logits = S.contrastive_logits(image_emb, t.cat([target_emb[None], other_embs]), scale)
-    return logits[:, 0] - logits[:, 1:].mean(1)
-
-
 def _swap_with_mask(finish, lead, resid, heads, ref_heads, which):
     """Right: t.where with a mask over heads, returned as a 0-d tensor."""
     mask = t.zeros(heads.shape[1], dtype=t.bool)
@@ -475,13 +488,32 @@ def _swap_with_loop(finish, lead, resid, heads, ref_heads, which):
     return float((lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean())
 
 
+def _profile_as_tensor(finish, lead, image, reference):
+    """Right: the same numbers as tensors, with a 0-d rise."""
+    rise, shares = S.head_profile(finish, lead, image, reference)
+    return t.tensor(rise), t.tensor(shares)
+
+
+def _profile_by_hand(finish, lead, image, reference):
+    """Right: without swap_drop, and with the shares in a list."""
+    (resid, heads), (ref_resid, ref_heads) = image, reference
+    full = lead(finish(resid, heads)).mean()
+    rise = full - lead(finish(ref_resid, ref_heads)).mean()
+    shares = []
+    for h in range(heads.shape[1]):
+        swapped = t.cat([heads[:, :h], ref_heads[:, h : h + 1], heads[:, h + 1 :]], 1)
+        shares.append(float((full - lead(finish(resid, swapped)).mean()) / rise))
+    shares.append(float((full - lead(finish(resid, ref_heads)).mean()) / rise))
+    return float(rise), shares
+
+
 @pytest.mark.parametrize(
     "test_name,function",
     [
-        ("test_caption_lead", _lead_one_at_a_time),
-        ("test_caption_lead", _lead_stacked),
         ("test_swap_drop", _swap_with_mask),
         ("test_swap_drop", _swap_with_loop),
+        ("test_head_profile", _profile_as_tensor),
+        ("test_head_profile", _profile_by_hand),
     ],
 )
 def test_other_right_answers_pass(test_name, function):

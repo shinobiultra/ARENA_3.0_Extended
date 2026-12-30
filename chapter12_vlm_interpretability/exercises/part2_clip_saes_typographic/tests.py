@@ -319,22 +319,6 @@ def test_head_text_score(head_text_score: Callable, mean_ablate_heads: Callable)
     print("All tests in `test_head_text_score` passed!")
 
 
-def test_caption_lead(caption_lead: Callable):
-    emb = t.tensor([[2.0, 0.0], [0.0, 3.0], [1.0, 1.0]])
-    target, others = t.tensor([5.0, 0.0]), t.tensor([[0.0, 1.0], [0.0, 4.0], [-2.0, 0.0]])
-    out = caption_lead(emb, target, others, 10.0)
-    assert out.shape == (3,), f"Expected one number per image, shape (3,), got {tuple(out.shape)}"
-    s = float(10 / np.sqrt(2))
-    # cosines with the target: 1, 0, 0.707; with the others: (0, 0, -1), (1, 1, 0), (0.707, 0.707, -0.707)
-    want = t.tensor([10 + 10 / 3, -20 / 3, s - s / 3])
-    raw = 10 * (emb @ target - (emb @ others.T).mean(-1))
-    assert not t.allclose(out.float(), raw), "Use cosine similarities: the lengths of the embeddings shouldn't matter"
-    best_other = t.tensor([10.0, -10.0, 0.0])
-    assert not t.allclose(out.float(), best_other), "Subtract the mean logit of the other captions, not the highest one"
-    t.testing.assert_close(out.float(), want, msg=lambda m: f"Expected the target's logit minus the mean logit of the others.\n{m}")
-    print("All tests in `test_caption_lead` passed!")
-
-
 def test_swap_drop(swap_drop: Callable):
     t.manual_seed(0)
     resid, heads, ref = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 3, 2)
@@ -358,6 +342,38 @@ def test_swap_drop(swap_drop: Callable):
     out = swap_drop(finish, lead, resid, heads, heads.clone(), [0, 1])
     assert abs(float(out)) < 1e-6, "Swapping in identical head outputs should change nothing"
     print("All tests in `test_swap_drop` passed!")
+
+
+def test_head_profile(head_profile: Callable):
+    t.manual_seed(1)
+    resid, heads, ref_resid, ref_heads = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 6), t.randn(5, 3, 2)
+    # A small "rest of the layer" that mixes the heads, so that swapping them together isn't the sum of the single swaps
+    mix = t.randn(6, 6)
+    finish = lambda r, z: t.tanh(r + z.flatten(-2) @ mix) + 0.3 * (r + z.flatten(-2) @ mix) ** 2
+    weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
+    lead = lambda emb: emb @ weights
+    before = [x.clone() for x in (resid, heads, ref_resid, ref_heads)]
+    out = head_profile(finish, lead, (resid, heads), (ref_resid, ref_heads))
+    assert len(out) == 2, "Return two things: the rise and the shares"
+    rise, shares = out
+    full = lead(finish(resid, heads)).mean().item()
+    want_rise = full - lead(finish(ref_resid, ref_heads)).mean().item()
+    assert np.ndim(rise) == 0, "The rise is a single number, averaged over the images"
+    assert abs(float(rise) - (full - lead(finish(resid, ref_heads)).mean().item())) > 1e-4, "The rise compares two whole images: use the reference's own `resid` as well"
+    assert abs(float(rise) - want_rise) < 1e-4, f"Expected a rise of {want_rise:.4f}, got {float(rise):.4f}"
+    shares = np.asarray(shares, dtype=float)
+    assert shares.shape == (4,), f"With 3 heads, expected 4 shares (each head, then all together), got shape {shares.shape}"
+    want = []
+    for which in ([0], [1], [2], [0, 1, 2]):
+        z = heads.clone()
+        z[:, which] = ref_heads[:, which]
+        want.append(full - lead(finish(resid, z)).mean().item())
+    assert not np.allclose(shares, want, atol=1e-4), "Divide the drops by the rise, so that they become shares"
+    want = np.array(want) / want_rise
+    assert not np.isclose(shares[3], want[:3].sum(), atol=1e-4), "The last share swaps all heads at once. It isn't the sum of the others"
+    assert np.allclose(shares, want, atol=1e-4), f"Expected shares {want.round(3)}, got {shares.round(3)}"
+    assert all(t.equal(a, b) for a, b in zip(before, (resid, heads, ref_resid, ref_heads))), "Don't modify the inputs in place"
+    print("All tests in `test_head_profile` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
