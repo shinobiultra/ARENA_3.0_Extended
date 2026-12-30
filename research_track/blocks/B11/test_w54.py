@@ -662,7 +662,7 @@ def test_the_guide_quotes_the_random_pairs(more):
     assert "GPT-2 finds {:.0f} and {:.0f}% again.".format(*(100 * back[n] for n in "34")) in GUIDE
 
 
-def test_no_mix_of_both_ways_explains_the_middle_column(more):
+def test_no_mix_of_both_ways_explains_the_middle_column(more, heads):
     average, middle = more["looked up"]["average"], more["looked up"]["two ways"]
     pairs, rule = (
         [some[name] for name in w54.SILENCED]
@@ -679,15 +679,25 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more):
     assert f"They meet at about {percent(best)}, and no mix does better in both" in GUIDE
     assert best < 0.45 < min(middle[name] for name in w54.SILENCED)
     each = more["looked up"]["two ways, prompt by prompt"]
-    low, high = min(each["others"]), max(each["others"])
+    others = each["others"]
+    low, high = (pick(one["right"] for one in others) for pick in (min, max))
+    listed = {tuple(head) for name in w54.SILENCED for head in heads[name]}
+    assert len(others) == w54.SETS and all(
+        abs(one["cost"] - one["cost of both fives"]) < 0.05
+        and len({tuple(head) for head in one["heads"]} - listed) == len(one["heads"])
+        for one in others
+    )
+    sizes = [len(one["heads"]) for one in others]
+    assert f"eight sets of {min(sizes)} to {max(sizes)} other heads that hurt" in GUIDE
     assert f"In {each['right without either five']} of the {each['prompts']}, GPT-2" in GUIDE
     few = each["right without both fives"]
-    assert f"it's right in only {few} of the {each['prompts']}. (Silence 12 to 16" in GUIDE
+    assert f"it's right in only {few} of the {each['prompts']}. That isn't just" in GUIDE
+    assert 10 * few < low and each["right all three times"] <= few
     alike = {percent(middle[name]) for name in w54.SILENCED}
     assert "gets {} without the five induction heads, and also {} without".format(
         *(2 * [*alike])
     ) in GUIDE  # fmt: skip
-    assert f"still right in {low} to {high}.)" in GUIDE
+    assert f"without those it's still right in {low} to {high}." in GUIDE
 
 
 def test_the_cliff_in_the_figure(more, heads):

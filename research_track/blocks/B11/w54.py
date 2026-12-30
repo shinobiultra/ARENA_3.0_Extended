@@ -611,23 +611,45 @@ def compare(chosen: dict) -> dict:
             kind: few_shot(silent(heads, average), asked)
             for kind, heads in ({"nothing": []} | five).items()
         }
-    found["looked up"]["two ways, prompt by prompt"] = either_way(chosen, average)
+    sets = [as_costly(chosen, average, seed) for seed in range(SETS)]
+    found["looked up"]["two ways, prompt by prompt"] = either_way(chosen, average, sets)
     return found
 
 
-def either_way(chosen: dict, average: Tensor) -> dict:
-    """If you can look the answer up or use the rule, which prompts need which heads?"""
+def as_costly(chosen: dict, average: Tensor, seed: int) -> dict:
+    """Draw other heads until they cost ordinary text about as much as both fives together.
+
+    That takes 24 to 34 of them. We compare the costs on 16 texts.
+    """
+    chooser, others = random.Random(seed), [tuple(head) for head in chosen["drawn from"]]
+    target = cost(both_fives(chosen), average, 16)
+    while True:
+        heads = chooser.sample(others, chooser.randint(24, 34))
+        found = cost(heads, average, 16)
+        if abs(found - target) < 0.05:
+            return {"heads": heads, "cost": found, "cost of both fives": target}
+
+
+def both_fives(chosen: dict) -> list[Head]:
+    return sorted({tuple(head) for name in SILENCED for head in chosen[name][:REMOVED]})
+
+
+def either_way(chosen: dict, average: Tensor, sets: Sequence[dict]) -> dict:
+    """If you can look the answer up or use the rule, which prompts need which heads?
+
+    `sets` holds other heads that cost ordinary text as much as both fives together.
+    """
     asked = variants(chosen["testing"])["two ways"]
     right = lambda heads: torch.tensor(solved(silent(heads, average), asked))
     first, second = (chosen[name][:REMOVED] for name in SILENCED)
     without_first, without_second = right(first), right(second)
+    without_both = right(both_fives(chosen))
     return {
         "prompts": len(asked),
         "right without either five": int((without_first & without_second).sum()),
-        "right without both fives": int(right(sorted({*first, *second})).sum()),
-        "others": [
-            int(right([tuple(head) for head in heads]).sum()) for _, heads in chosen["others"]
-        ],
+        "right without both fives": int(without_both.sum()),
+        "right all three times": int((without_first & without_second & without_both).sum()),
+        "others": [one | {"right": int(right(one["heads"]).sum())} for one in sets],
     }
 
 

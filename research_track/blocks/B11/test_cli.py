@@ -77,7 +77,8 @@ def test_compare_uses_both_the_new_heads_and_the_new_tasks(monkeypatch, tmp_path
     monkeypatch.setattr(w54, "texts", lambda use: use)
     monkeypatch.setattr(w54, "usual_losses", lambda use: torch.zeros(1, 511))
     seen, losses, both = [], [], []
-    monkeypatch.setattr(w54, "either_way", lambda chosen, average: both.append(chosen))
+    monkeypatch.setattr(w54, "as_costly", lambda chosen, average, seed: seed)
+    monkeypatch.setattr(w54, "either_way", lambda chosen, average, sets: both.append(chosen))
 
     def text_losses(run, rows):
         if rows == "test":
