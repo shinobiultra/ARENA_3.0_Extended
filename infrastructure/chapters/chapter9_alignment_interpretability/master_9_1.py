@@ -208,7 +208,7 @@ Replicating on another model, harmfulness versus refusal, defences that target t
 r'''
 ## Setup code
 
-The whole lesson, quiz included, runs in about 5½ minutes on a laptop RTX 5090 and peaked at about 7 GB of GPU memory.
+The whole lesson, quiz included, runs in about 6 minutes on a laptop RTX 5090 and peaked at about 7 GB of GPU memory.
 It needs about 4 GB of GPU memory at least, and it works on CPU, but the generation sweeps are slow there (we haven't timed it).
 The downloads are Qwen2.5-0.5B-Instruct (about 1 GB), a small parquet file of prompts and 100 Pile documents. The saved outputs and figures below were produced on a CUDA GPU.
 '''
@@ -1283,7 +1283,7 @@ r'''
 random direction                                   0.69 [0.43, 0.82]         0.89 [0.82, 0.98]
 naive label shuffle                                0.94 [0.50, 0.99]         0.96 [0.75, 1.00]
 stratified label shuffle                           0.79 [0.48, 0.97]         0.81 [0.71, 0.97]
-stratified, new split at each place                0.79 [0.40, 0.95]         0.95 [0.88, 0.99]
+stratified, new split at each place                0.79 [0.40, 0.95]         0.94 [0.88, 0.99]
 difference of means: 0.996 at layer 14, position -4, and 0.999 at its best place on validation (layer 23, position -1)</pre>
 </details>
 
@@ -1295,7 +1295,7 @@ above (0.94), although it means nothing. The test prompts took no part in the ch
 them.
 
 The two stratified rows show that the number of *different* tries counts. With one split of the labels for all 120 places, the tries resemble each other, and choosing hardly helps (0.79 to 0.81). With a new
-split at each place, the same control gets to 0.95. The naive shuffle reads well even with one try, for the reason you met above: by luck, it often contains a chunk of the real direction.
+split at each place, the same control gets to 0.94. The naive shuffle reads well even with one try, for the reason you met above: by luck, it often contains a chunk of the real direction.
 
 Our direction still stays ahead of the middle draw of every control here: 0.996 at layer 14, position -4, and 0.999 at its best place. So the training labels do add something. But the fair lead over a random
 direction is 1.00 against 0.89, not against 0.69. If you report a best layer, say how many candidates you had, and let the control choose as well.
@@ -2166,7 +2166,7 @@ comparison, not a guarantee that the resulting direction is inert.
 One more thing isn't equal. We chose our direction from 120 candidates, and each control had one try, at the place where ours works best. In the dose-response figure, that choice can't have flattered our
 direction, because the test prompts took no part in it. The scatter plot uses the validation prompts that we chose with, so there it may have helped a little. The bigger problem is on the other side: a control
 with one try is easier to beat, as you saw for reading in part 1️⃣. So read the gap to the controls as the most that the labels can explain. A complete check would repeat the whole sweep for every shuffle of the
-labels, at about half a minute each. We don't run it here.
+labels, at up to a minute each. We don't run it here.
 
 <details>
 <summary>Question - which control is the right comparison for the real direction?</summary>
