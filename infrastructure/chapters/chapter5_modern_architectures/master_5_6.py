@@ -5,11 +5,12 @@
 r'''
 ```python
 [
-    {"title": "A memory instead of an attention matrix", "icon": "1-circle-fill", "subtitle": "(20%)"},
+    {"title": "A memory instead of an attention matrix", "icon": "1-circle-fill", "subtitle": "(15%)"},
     {"title": "Retention in three forms", "icon": "2-circle-fill", "subtitle": "(15%)"},
     {"title": "Inside an RWKV-4 block", "icon": "3-circle-fill", "subtitle": "(20%)"},
-    {"title": "What does the memory remember?", "icon": "4-circle-fill", "subtitle": "(10%)"},
-    {"title": "Where does a fixed-size memory run out?", "icon": "5-circle-fill", "subtitle": "(25%)"},
+    {"title": "What does the memory remember?", "icon": "4-circle-fill", "subtitle": "(5%)"},
+    {"title": "Where does a fixed-size memory run out?", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "Replace one fact, keep the rest", "icon": "6-circle-fill", "subtitle": "(20%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(5%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
@@ -40,7 +41,7 @@ r'''
 Write `red → A`, then `blue → B`, then overwrite `red → C`. Ask for red. Should a memory answer A, C, or a mixture?
 Now try a different challenge. Write a value under each of 64 **distinct** keys and ask for them all in a new order. Can a single fixed-size matrix keep the values separate, or will some queries pick up pieces of other answers?
 
-We'll start with NumPy examples you can work through by hand. In Part 3 we'll also open a released RWKV-4 checkpoint. In Part 5 we'll train three tiny PyTorch models on 4 to 64 pairs and test them on up to 128. Everything runs on a CPU.
+We'll start with NumPy examples you can work through by hand. In Part 3 we'll also open a released RWKV-4 checkpoint. In Part 5 we'll train three tiny PyTorch models on 4 to 64 pairs and test them on up to 128, and in Part 6 five more on facts that change. Everything runs on a CPU.
 
 In this section you will:
 
@@ -49,6 +50,8 @@ In this section you will:
 - build an RWKV-4 block, load the released 169M weights and compare it with `transformers`
 - measure how quickly the weights on old writes decay in each RWKV channel
 - train softmax, linear and retention models at the same width and plot recall against the number of pairs, with shuffled values as a control
+- build a memory that looks before it writes, and test which memories can replace one fact and keep the others
+- open up a trained two-layer model and find out what it writes when a fact changes
 '''
 
 # ! CELL TYPE: markdown
@@ -98,12 +101,11 @@ You'll build the pieces of an RWKV-4 block (token shift, the stable weighted ave
 
 ### 4️⃣ What does the memory remember?
 
-You'll go back to the overwrite puzzle, and compare four readouts on twelve exact episodes, one of them with the values shuffled.
+You'll go back to the overwrite puzzle, and compare three readouts on twelve exact episodes.
 
 > ##### Learning Objectives
 >
-> - Generate the overwrite episodes and shuffle values as a control
-> - Measure recall for kernel attention, retention and softmax
+> - Compare kernel attention, retention and softmax on the same overwrites
 > - Explain why the readouts that tie or leak give the answers they do
 
 ### 5️⃣ Where does a fixed-size memory run out?
@@ -116,13 +118,24 @@ You'll train softmax, linear and retention models of the same size and compare t
 > - Implement linear attention in PyTorch and check its state is d × d
 > - Compare three mixers against chance and a shuffled-value control
 
-### 🎯 Held-out Quiz
+### 6️⃣ Replace one fact, keep the rest
 
-Five questions about decay, width and sequence length. Use the measurements you've made to explain your predictions.
+You'll build a memory that looks at what it holds before it writes, and race it against a sum and a well-chosen decay. Then five trained models try the same task, and you'll test an explanation of how one of them does it.
 
 > ##### Learning Objectives
 >
-> - Predict how decay, memory size and length change recall
+> - Implement the delta rule, one write at a time and for a whole sequence at once
+> - Measure replaced and untouched facts apart, against a fairly tuned opponent
+> - Work out how fast each memory loses a fact that nobody touched
+> - Transplant a single write between two runs, to tell two explanations apart
+
+### 🎯 Held-out Quiz
+
+Five questions about decay, width, the step of a write and memory horizons. Use the measurements you've made to explain your predictions.
+
+> ##### Learning Objectives
+>
+> - Predict how decay, memory size and the step size change recall
 > - Name the result of this lesson that your prediction rests on
 > - Find the place where your picture of fixed-size memory breaks
 
@@ -138,8 +151,8 @@ A list of what this lesson doesn't show, an anomaly hunt, open questions and fur
 r'''
 ## Setup code
 
-Everything runs on a CPU. The first four parts take seconds. Part 3 downloads the released RWKV-4 169M checkpoint (about 0.7 GB, once), and Part 5 trains nine tiny models.
-A full run of the notebook, quiz runs included, took 2 minutes 15 seconds on the CPU of a 24-core Intel Core Ultra 9 285HX laptop, with the checkpoint already downloaded.
+Everything runs on a CPU. The first four parts take seconds. Part 3 downloads the released RWKV-4 169M checkpoint (about 0.7 GB, once), Part 5 trains nine tiny models, and Part 6 trains 25.
+A full run of the notebook, quiz runs included, took RUN_TIME on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is one training cell in Part 6.
 '''
 
 # ! CELL TYPE: code
@@ -1503,30 +1516,9 @@ r'''
 Now return to the overwrite puzzle. We freeze twelve three-write episodes: old red value A, B, C or D; a blue distractor; and a different new red value.
 All ordered unequal old/new value pairs occur once, so tie-breaking cannot favor the newest value systematically. Keys are exact one-hot tags. Each episode is a deterministic unit illustration, not a training/test benchmark.
 
-Compare four readouts on the same writes and query: undamped normalized kernel attention, retention with gamma
-0.5, softmax content attention with temperature 0.1 and retention after shuffling the values. Decode by `argmax`,
-with NumPy's first-index tie rule. We care about both the token and the underlying coefficients: an answer can
-be correct because of a tie rule. Shuffled values are a broken-binding control, not another memory
-architecture.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `last_write_episodes`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return a list of dictionaries containing `keys` `(3,2)`, `values` `(3,n_values)`, `query` `(2,)` and integer `answer`. Keys are red, blue, red. Choose the distractor `(old+1)%n_values`. The target is the newest red value.
-Enumerate pairs in increasing order of `old`, then increasing order of `new`, skipping equal pairs. The order matters because we use the episode index as the shuffle seed.
-Require at least two values. This explicit generator lets you inspect every evaluation item rather than relying on an opaque task helper.
+Compare three readouts on the same writes and query: undamped normalized kernel attention, retention with gamma
+0.5 and softmax content attention with temperature 0.1. Decode by `argmax`, with NumPy's first-index tie rule.
+We care about both the token and the underlying coefficients: an answer can be correct because of a tie rule.
 '''
 
 # ! CELL TYPE: code
@@ -1534,163 +1526,18 @@ Require at least two values. This explicit generator lets you inspect every eval
 # ! TAGS: []
 
 def last_write_episodes(n_values=4):
-    """Enumerate all unequal old/new value pairs with a distractor."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if n_values<2:
-        raise ValueError("Need at least two values")
-    episodes=[]
+    """All pairs of an old and a different new red value, with a blue write in between."""
+    episodes = []
     for old in range(n_values):
         for new in range(n_values):
-            if old==new:continue
-            episodes.append(dict(keys=np.array([[1.,0.],[0.,1.],[1.,0.]]),values=np.eye(n_values)[[old,(old+1)%n_values,new]],query=np.array([1.,0.]),answer=new))
+            if old != new:
+                episodes.append(dict(
+                    keys=np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]),  # red, blue, red
+                    values=np.eye(n_values)[[old, (old + 1) % n_values, new]],
+                    query=np.array([1.0, 0.0]),
+                    answer=new,
+                ))
     return episodes
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_last_write_episodes(last_write_episodes)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Enumerate ordered pairs, not combinations. We need both directions to expose the argmax tie rule.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The independent fixture should print `All tests in test_last_write_episodes passed!`.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `shuffle_values`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Use a local `np.random.default_rng(seed)` and its `permutation` method to shuffle whole rows. Return a new array and leave the input untouched. Some rows may stay put by chance, so a shuffled binding can still give the right answer.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def shuffle_values(values, seed=0):
-    """Break key/value binding by permuting complete value rows."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    order=np.random.default_rng(seed).permutation(len(values))
-    return np.array(values[order],copy=True)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_shuffle_values(shuffle_values)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Shuffle row indices once. Shuffling each value channel separately creates invalid mixtures rather than a broken-binding control.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The independent fixture should print `All tests in test_shuffle_values passed!`.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `recall_accuracy`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-`scores` has shape `(episodes,values)` and `answers` `(episodes,)`. Return correct count divided by the number of episodes. Reject an empty cohort or inconsistent axes. `np.argmax` chooses the first maximum; keep this rule fixed.
-The complete score table will reveal ties, so an apparently successful result cannot hide ambiguity behind a single percentage.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def recall_accuracy(scores, answers):
-    """Top-1 accuracy with first-index tie breaking and explicit denominator."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    scores=np.asarray(scores);answers=np.asarray(answers)
-    if scores.ndim!=2 or len(scores)==0 or answers.shape!=(len(scores),) or not np.isfinite(scores).all() or np.any((answers<0)|(answers>=scores.shape[1])):
-        raise ValueError("Invalid recall cohort")
-    return float(np.mean(scores.argmax(-1)==answers))
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_recall_accuracy(recall_accuracy)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-The denominator is all twelve episodes, including ties and failures. Do not filter to cases a method already answers correctly.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The independent fixture should print `All tests in test_recall_accuracy passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1706,26 +1553,28 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-episodes=last_write_episodes();names=["kernel average","retention γ=.5","softmax content","shuffled bindings"]
-all_scores={name:[] for name in names};rows=[]
-for index,e in enumerate(episodes):
-    qs=np.repeat(e["query"][None,:],3,axis=0);k,v=e["keys"],e["values"]
-    scores=[kernel_attention_parallel(qs,k,v)[-1],retention_parallel(qs,k,v,.5)[-1],causal_softmax_attention(qs,k,v,.1)[-1],retention_parallel(qs,k,shuffle_values(v,index),.5)[-1]]
-    rows.append({"old":chr(65+v[0].argmax()),"new/target":chr(65+e["answer"]),**{name:chr(65+score.argmax()) for name,score in zip(names,scores)}})
-    for name,score in zip(names,scores):all_scores[name].append(score)
-answers=np.array([e["answer"] for e in episodes]);accuracies=[recall_accuracy(np.array(all_scores[name]),answers) for name in names]
+episodes = last_write_episodes()
+names = ["kernel average", "retention γ=.5", "softmax content"]
+all_scores, rows = {name: [] for name in names}, []
+for e in episodes:
+    qs, k, v = np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"]
+    scores = [kernel_attention_parallel(qs, k, v)[-1], retention_parallel(qs, k, v, 0.5)[-1], causal_softmax_attention(qs, k, v, 0.1)[-1]]
+    rows.append({"old": "ABCD"[v[0].argmax()], "new/target": "ABCD"[e["answer"]], **{name: "ABCD"[score.argmax()] for name, score in zip(names, scores)}})
+    for name, score in zip(names, scores):
+        all_scores[name].append(score)
+answers = np.array([e["answer"] for e in episodes])
+accuracies = [float((np.array(all_scores[name]).argmax(-1) == answers).mean()) for name in names]
 display(pd.DataFrame(rows))
-fig,axes=plt.subplots(1,2,figsize=(12,4))
-axes[0].bar(names,accuracies)
-axes[0].set(ylim=(0,1.05),ylabel="correct / 12 episodes",title="Latest-write recall on the exact frozen cohort")
-axes[0].tick_params(axis="x",rotation=25)
-matrix=np.array([all_scores[name][0] for name in names])
-im=axes[1].imshow(matrix,aspect="auto",cmap="viridis")
-axes[1].set(xticks=range(4),xticklabels=list("ABCD"),yticks=range(4),yticklabels=names,xlabel="answer value",
-            title="Episode 0: coefficients, including the broken-binding control")
-fig.colorbar(im,ax=axes[1],label="readout coefficient")
-fig.tight_layout();plt.show()
-print(dict(zip(names,accuracies)))
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+axes[0].bar(names, accuracies)
+axes[0].set(ylim=(0, 1.05), ylabel="correct / 12 episodes", title="Is the latest red value read?")
+matrix = np.array([all_scores[name][0] for name in names])
+im = axes[1].imshow(matrix, aspect="auto", cmap="viridis")
+axes[1].set(xticks=range(4), xticklabels=list("ABCD"), yticks=range(3), yticklabels=names, xlabel="answer value", title="Episode 0 (red → A, blue → B, red → B): coefficients")
+fig.colorbar(im, ax=axes[1], label="readout coefficient")
+fig.tight_layout()
+plt.show()
+print(dict(zip(names, accuracies)))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1759,9 +1608,9 @@ Now compare the two ways a memory can go wrong. When you write twice under the s
 
 ## Summary of 4️⃣
 
-- On the twelve overwrite episodes the kernel average gets 6 right, retention (γ = 0.5) 12, softmax content attention 9 and shuffled bindings 6.
+- On the twelve overwrite episodes the kernel average gets 6 right, retention (γ = 0.5) 12 and softmax content attention 9.
 - Decay gives the newer red write more weight. Softmax gives the two red writes equal weight, but blue sometimes tips the balance.
-- The shuffled control keeps some answers correct by coincidence. Compare each permuted row with its original before interpreting that score.
+- We only asked for red. What a decay does to blue, and to many other facts, is the question of Part 6.
 '''
 
 # ! CELL TYPE: markdown
@@ -1835,7 +1684,7 @@ Draw `n_pairs` **distinct** keys from `range(utils.N_KEYS)` for each sequence an
 The next `n_pairs` positions show a stored key in a random order (each stored key once), with the value `utils.N_VALUES` (a "?" mark). `answers` is -100 at the first `n_pairs` positions, and at a query position the value written under that key.
 Use `torch.Generator().manual_seed(seed)` so the same seed gives the same batch.
 
-Distinct keys matter: with a repeated key the right answer would be ambiguous (which write do we want?), which is Part 4's overwrite question, not this one.
+Distinct keys matter: with a repeated key the right answer would be ambiguous (which write do we want?), which is the overwrite question of Parts 4 and 6, not this one.
 '''
 
 # ! CELL TYPE: code
@@ -2097,7 +1946,7 @@ r'''
 
 - At model width 32, linear attention and retention answer 0.970 and 1.000 of the queries at 4 pairs, and fall to 0.484 and 0.523 at 64 pairs and about a third at 128. Softmax attention is at 1.000 throughout.
 - Shuffling the values gives a mean across models and seeds of 0.276 at 4 pairs and 0.074 at 128. The gap from intact recall shows how much this task depends on the bindings.
-- Recall falls gradually as we add pairs to the fixed-size memory. Softmax keeps perfect recall here with a cache that grows with the sequence. Next you'll test how much widening the linear model helps.
+- Recall falls gradually as we add pairs to the fixed-size memory. Softmax keeps perfect recall here with a cache that grows with the sequence. Next you'll test what a smaller memory costs.
 '''
 
 # ! CELL TYPE: markdown
@@ -2107,16 +1956,16 @@ r'''
 r'''
 ## Try it yourself
 
-**Make a prediction first:** a linear-attention model with a 64 × 64 memory instead of 32 × 32. At 64 pairs, will it be right on about half of its queries, or on more?
+**Make a prediction first:** a linear-attention model with a 16 × 16 memory instead of 32 × 32, so a quarter of the numbers. At 64 pairs the larger one was right on about half of its queries. Will the smaller one keep a quarter of that, half of it, or more?
 
-Change `TRY_D` and run. Then change only `TRY_PAIRS` to 128.
+Run the cell. Then change only `TRY_PAIRS`, to 16 or 128.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-TRY_D, TRY_PAIRS = 64, 64
+TRY_D, TRY_PAIRS = 16, 64
 try_models = {"linear": [utils.TinyRecallLM(MIXERS["linear"], TRY_D, seed) for seed in SEEDS]}
 for seed, model in zip(SEEDS, try_models["linear"]):
     utils.train_recall_lm(model, mqar_batch, seed=seed)
@@ -2132,15 +1981,715 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">linear, d = 64, 64 pairs: recall [0.802, 0.796, 0.789] (mean 0.796); at d = 32 it was 0.484</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-At 64 pairs, mean recall rises from 0.484 to 0.796, with all three wider runs between 0.789 and 0.802. Doubling the width quadruples the number of entries in the memory matrix. It also widens the embeddings and projections, raising the parameter count from 13,488 to 35,152.
+At 64 pairs the smaller memory is right on 0.300 of the queries, against 0.484 with the larger one. A quarter of the numbers keeps more than half of the recall. The width also changes the embeddings and projections, so the smaller model has fewer parameters, too.
 How could you vary the size of the memory while holding the number of learned parameters fixed?
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 6️⃣ Replace one fact, keep the rest
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+In Part 4 you overwrote red, and a decay gave the right answer every time. But we never asked for blue. In Part 5 every key was written only once. Now we want both at the same time: `red → C` should replace A, and everything else should stay.
+
+A decay can't tell red from blue. It shrinks the whole memory at every write. Here is another idea: **before you write, look at what the memory already says for this key, and write only the difference.**
+$$S \leftarrow S + \eta\; k\,\big(v - k^\top S\big)^\top$$
+
+$k^\top S$ is what the memory says for the key $k$ now, and $v$ is what it should say. The keys have length 1, and $\eta$ is the step size. With $\eta = 1$, reading $k$ right after the write gives exactly $v$.
+This is the **delta rule**, from 1960. Take away the term $k^\top S$ and you have the plain sum of Part 1. That one term is the subject of this part.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `delta_memory`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+`keys` has shape `(writes, d)`, and every key has length 1. `values` has shape `(writes, n_values)`. Start with an empty memory, go through the writes in order and apply the delta rule to each. Return the final memory `S` of shape `(d, n_values)`, as in Part 1.
+Don't change the inputs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def delta_memory(keys, values, step=1.0):
+    """Write every (key, value) pair with the delta rule and return the memory, shape (key, value)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    S = np.zeros((keys.shape[1], values.shape[1]))
+    for k, v in zip(keys, values):
+        S = S + step * np.outer(k, v - k @ S)
+    return S
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_delta_memory(delta_memory)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+What does the memory say for `k` before this write? It's one vector-matrix product, the same one you'd use to read it.
+</details>
+
+<details>
+<summary>Help - my first write is right, but the third one isn't</summary>
+
+Do you read the memory as it is now, or as it was at the start? Every write has to look at the newest memory.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Red, blue, red again
+
+We write red → A, blue → B, red → C into three memories: the plain sum, retention with γ = 0.5 and the delta rule. In Part 4 the keys for red and blue had nothing in common. Here they overlap a little, as keys in a real model do: red is (1, 0) and blue is (0.6, 0.8), so red · blue = 0.6.
+
+**Make a prediction first:** we ask every memory for red **and** for blue. Which of the three gets both right?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def sum_memory(keys, values):
+    return keys.T @ values
+
+
+def decay_memory(gamma):
+    """Retention's final state for one decay, as a function of the writes."""
+    return lambda keys, values: retention_recurrent(keys, keys, values, gamma)[1]
+
+
+overlap = 0.6  # red . blue
+red, blue = np.array([1.0, 0.0]), np.array([overlap, np.sqrt(1 - overlap**2)])
+keys, values = np.array([red, blue, red]), np.eye(3)  # red -> A, blue -> B, red -> C
+rows = []
+for name, write in {"sum": sum_memory, "retention, γ = 0.5": decay_memory(0.5), "delta rule": delta_memory}.items():
+    S = write(keys, values)
+    for colour, key, right in (("red", red, "C"), ("blue", blue, "B")):
+        read = np.round(key @ S, 6)
+        best = [letter for letter, x in zip("ABC", read) if x == read.max()]
+        rows.append({"memory": name, "asked for": colour, "A": read[0], "B": read[1], "C": read[2], "answer": " or ".join(best), "right answer": right})
+print(pd.DataFrame(rows).to_string(index=False, float_format=lambda x: f"{x:.2f}"))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RED_BLUE</pre>
+</details>
+
+Only one memory gets both. But look at its answer for blue: 0.64 for B and 0.60 for C. That's close. Nobody ever wrote C under blue, so where does it come from?
+
+<details>
+<summary>Answer</summary>
+
+From the overlap. The last write adds something along the red key, and blue shares 0.6 of that direction. So 0.6 of the new C shows up when you read blue. The delta rule makes the read under **its own** key exact, and disturbs every other key as much as the two overlap.
+
+Retention has the same leak and also halves blue's own B. Now the leak is larger than what's left of B, and blue answers C. The sum loses nothing, but it can't choose between A and C for red.
+</details>
+
+**Try it yourself.** Change `overlap` in the cell above. From which overlap on does the delta memory answer C for blue? Find it by trying, then on paper.
+
+<details>
+<summary>Answer</summary>
+
+With overlap $o$, the delta memory reads blue as $1-o^2$ for B and $o$ for C. The two are equal at $o = (\sqrt{5}-1)/2 \approx 0.618$, the golden ratio. Our 0.6 was close to the edge.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `replace_and_keep`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Three writes are an example, not a measurement. `utils.fact_stream(n_facts, d, seed)` makes a longer list: `n_facts` random keys of length 1, each with one of 16 values. Half of the facts are written a second time with another value, at a random later place. A stream has these fields:
+
+- `keys` `(writes, d)` and `values` `(writes, 16)`: all writes, in order
+- `fact_keys` `(n_facts, d)`: the key of each fact
+- `latest` `(n_facts,)`: the value written last under each key. That's the right answer.
+- `updated` `(n_facts,)`: `True` for the facts that were written twice
+
+`write` is a function from `(keys, values)` to a memory `S`, such as `delta_memory`. For every stream, build the memory, ask for **all** facts, and take the value with the largest read.
+Return two numbers over all streams together: the share of right answers for the replaced facts, and the share for the untouched ones. One number would hide what we want to see.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def replace_and_keep(write, streams):
+    """Return (accuracy on the replaced facts, accuracy on the untouched facts)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    right, updated = [], []
+    for stream in streams:
+        S = write(stream.keys, stream.values)
+        right.append((stream.fact_keys @ S).argmax(-1) == stream.latest)
+        updated.append(stream.updated)
+    right, updated = np.concatenate(right), np.concatenate(updated)
+    return float(right[updated].mean()), float(right[~updated].mean())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_replace_and_keep(replace_and_keep)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+One matrix product reads all facts of a stream at once. Collect the right/wrong flags of all streams first, and average at the end.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A fair race
+
+A decay has a knob, and a badly chosen decay is an easy opponent. So for every number of facts we try twelve decays on **other** streams and keep the one whose smaller score is best. The delta rule gets no tuning: its step stays at 1. All memories have 64 × 16 numbers.
+
+**Make a prediction first:** at 32 facts, how many of the replaced facts does each memory get right? And which memory keeps the untouched facts best at 128 facts, twice as many as the keys have dimensions?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+D_KEY, N_FACTS = 64, (8, 16, 32, 64, 128)
+GAMMAS = 1 - np.logspace(-2.6, -0.5, 12)
+
+
+def best_decay(n_facts):
+    """The decay whose smaller score is best, chosen on streams that aren't used again."""
+    tuning = [utils.fact_stream(n_facts, D_KEY, seed=50_000 + i) for i in range(30)]
+    return max(GAMMAS, key=lambda gamma: min(replace_and_keep(decay_memory(gamma), tuning)))
+
+
+race = {name: np.zeros((3, len(N_FACTS), 2)) for name in ("sum", "decay (tuned)", "delta rule")}
+chosen = {n: best_decay(n) for n in N_FACTS}
+for block in range(3):  # three separate sets of 40 streams
+    for j, n in enumerate(N_FACTS):
+        streams = [utils.fact_stream(n, D_KEY, seed=1000 * block + i) for i in range(40)]
+        for name, write in {"sum": sum_memory, "decay (tuned)": decay_memory(chosen[n]), "delta rule": delta_memory}.items():
+            race[name][block, j] = replace_and_keep(write, streams)
+
+print("chosen decays:", {n: round(float(gamma), 3) for n, gamma in chosen.items()})
+print(f"{'replaced / untouched':<22}" + "".join(f"{str(n) + ' facts':>14}" for n in N_FACTS))
+for name, runs in race.items():
+    print(f"{name:<22}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in runs.mean(0)))
+utils.plot_replace_and_keep(race, N_FACTS, "One memory of 64 x 16 numbers, half of the facts written twice", "facts in the memory")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/replace_and_keep.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RACE</pre>
+</details>
+
+Each of the three is bad at something. What is it, and why?
+
+<details>
+<summary>Answer</summary>
+
+- **The sum can't replace.** It reads the new value half of the time, at every size up to 64. That isn't really a measurement: A and C lie in the matrix with the same weight, whatever the keys are, so it has to be a coin toss. But the sum is the best at keeping: 0.91 of the untouched facts at 64 facts, and 0.71 at 128.
+- **The decay has to compromise.** A fast one replaces well and loses the rest. A slow one keeps the rest and mixes up old and new. The best compromise gets 0.84 on both sides at 32 facts.
+- **The delta rule does both, as long as there is room:** 0.98 and 0.96 at 32 facts. At 64 facts it keeps 0.77 of the untouched facts, the same as the decay and far behind the sum. At 128 it keeps 0.45, the least of the three.
+
+So the delta rule loses facts that nobody replaced. Why? That's the next exercise.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - how long does an untouched fact last? (no code)
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+The delta rule never fades anything on purpose. Still, it loses untouched facts that the sum keeps. Work out why, with step 1:
+
+1. A fact was written under the key $k$ and reads with strength 1. Now something else is written under another key $k'$. What is the strength of the first fact afterwards? (Only follow the first fact: set the new value to zero.)
+2. For random keys of length 1 in $d$ dimensions, $(k\cdot k')^2$ is $1/d$ on average. What is left after $m$ more writes?
+3. What is left in the plain sum after $m$ more writes? And with a decay γ?
+4. Which facts does the delta memory lose first?
+
+<details>
+<summary>Hint</summary>
+
+The write changes the memory by $k'(0 - k'^\top S)^\top$. Read that change with $k$: how much of $k'$ does $k$ see, and how much of the first fact did $k'$ see?
+</details>
+
+<details>
+<summary>Answer</summary>
+
+1. The strength goes from 1 to $1-(k\cdot k')^2$. The overlap counts twice: once when $k'$ reads the old fact, once when $k$ reads the correction.
+2. About $(1-1/d)^m \approx e^{-m/d}$. After $d$ writes a bit more than a third is left.
+3. In the sum, all of it, always. With a decay, $\gamma^m$.
+4. The oldest. So the delta memory forgets, too, but its clock is set by $d$ and not by a knob, and it forgets only what overlaps with the new key. The fact under the same key has $k\cdot k'=1$ and goes completely. That's the overwrite.
+</details>
+
+The next cell checks 2 and 4.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rng = np.random.default_rng(0)
+print("what is left of one fact after m more writes (d = 64)")
+for m in (16, 64, 128):
+    left = []
+    for _ in range(100):
+        keys = rng.normal(size=(m + 1, D_KEY))
+        keys /= np.linalg.norm(keys, axis=1, keepdims=True)
+        values = np.zeros((m + 1, 1))
+        values[0] = 1  # only the first write says something
+        left.append((keys[0] @ delta_memory(keys, values)).item())
+    print(f"  m = {m:>3}: measured {np.mean(left):.2f}, (1 - 1/d)^m = {(1 - 1 / D_KEY) ** m:.2f}")
+
+streams = [utils.fact_stream(64, D_KEY, seed=90_000 + i) for i in range(200)]
+print("untouched facts at 64 facts, right answers by the number of writes since")
+print(f"{'':<16}{'0 to 31':>10}{'32 to 63':>10}{'64 to 95':>10}")
+for name, write in {"sum": sum_memory, "decay (tuned)": decay_memory(chosen[64]), "delta rule": delta_memory}.items():
+    hits, ages = [], []
+    for stream in streams:
+        right = (stream.fact_keys @ write(stream.keys, stream.values)).argmax(-1) == stream.latest
+        hits.append(right[~stream.updated])
+        ages.append(stream.age[~stream.updated])
+    hits, ages = np.concatenate(hits), np.concatenate(ages)
+    print(f"{name:<16}" + "".join(f"{hits[(ages >= low) & (ages < low + 32)].mean():>10.2f}" for low in (0, 32, 64)))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_AGE</pre>
+</details>
+
+<details>
+<summary>Help - how should I read the second table?</summary>
+
+The sum keeps facts of every age equally well (0.91 to 0.92). The delta rule and the decay both read the newest facts best (0.97 and 0.98) and are down to about half for the oldest. The decay fades everything by a fixed factor, and the delta rule loses a little to every overlap. At this size the result looks the same.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Give the sum every chance
+
+So far the keys were random and we fixed the rule by hand. A trained model can choose its keys, its values and how strongly it writes. Maybe the plain sum can then replace facts, too?
+
+It needs one thing first. Write the same facts in another order, and the sum ends up with exactly the same matrix. So it can't know which value came last, and no training can change that. That's why every model below also gets a **position** at each write.
+
+We train five small models. Each memory has 32 × 32 numbers:
+
+- **sum**: learned keys and values, and a learned write strength between 0 and 1 at every token
+- **sum + 1 gate**: before each write, the token also chooses a number between 0 and 1 that multiplies the whole memory. It can forget when it wants to, not at a fixed rate. (This is the idea of the matrix memory in [5.7] Griffin, xLSTM, Hyena and Hybrid Models.)
+- **sum + 32 gates**: the same with one number for each of the 32 key channels. It can clear some rows of the memory and leave the others alone.
+- **delta rule**: the same as the sum, but it writes the difference
+- **two layers of sum**: two sum memories, one after the other, so two matrices instead of one
+
+You write the delta rule. A loop over the tokens would be slow to train, so here is a trick. Every write adds something along its own key, so a delta memory is also a sum: $S_t = \sum_{s\le t} k_s u_s^\top$. It just writes other vectors $u_s$ than the values:
+$$u_t = \beta_t\Big(v_t - \sum_{s<t}(k_t\cdot k_s)\,u_s\Big)$$
+Here $\beta_t$ is the write strength, and the sum in the brackets is what the memory says for $k_t$ before the write. Each $u_t$ needs only earlier ones, so this is a **triangular** system of equations. Bring all $u$ to one side, and `t.linalg.solve_triangular` finds them in one call.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `delta_mixer`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+`q`, `k` and `v` have shape `(batch, seq, d)`, and all `q` and `k` have length 1. `write` has shape `(batch, seq, 1)` and holds $\beta_t$. Return what every position reads from the delta memory right after its own write, shape `(batch, seq, d)`.
+
+1. Bring all $u$ in the equation above to one side: what is the matrix $M$ in $Mu = \beta v$?
+2. Solve for $u$.
+3. Read with `q`, exactly as from a sum memory that wrote `u`.
+
+A loop over the positions is also a correct answer and passes the test, but the training below will take longer.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def delta_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor) -> Tensor:
+    """What every position reads from a delta-rule memory, computed for all positions at once."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    earlier = (k @ k.transpose(-1, -2)).tril(-1)  # overlap of every key with the keys before it
+    system = t.eye(k.shape[1], dtype=k.dtype, device=k.device) + write * earlier
+    u = t.linalg.solve_triangular(system, write * v, upper=False)
+    return (q @ k.transpose(-1, -2)).tril() @ u
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_delta_mixer(delta_mixer)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Row $t$ of the system says: $u_t$ plus something times the earlier $u_s$ equals $\beta_t v_t$. What stands on the diagonal of $M$, and what stands below it? Which rows does $\beta$ multiply?
+</details>
+
+<details>
+<summary>Help - why may the read include the diagonal, but the system may not?</summary>
+
+A position reads after its own write, so its own $u_t$ counts. But the difference it writes is taken from the memory **before** the write.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Each model trains for 1,500 steps on 4 to 64 facts, half of them written twice. `utils.overwrite_batch` makes the writes and then asks once for every fact. As a control, we also shuffle the order of the writes after the right answers are fixed. The cell trains 25 models, five seeds of each kind, so it takes a few minutes.
+
+**Make a prediction first:** at 8 facts, which of the five get above 0.95 on the replaced **and** the untouched facts?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+OVERWRITE_MODELS = {  # name: (memory, layers, keep gates)
+    "sum": (utils.sum_mixer, 1, 1),  # has a gate, but doesn't use it
+    "sum + 1 gate": (utils.gated_mixer, 1, 1),
+    "sum + 32 gates": (utils.channel_gated_mixer, 1, D_MODEL),
+    "delta rule": (lambda q, k, v, write, keep: delta_mixer(q, k, v, write), 1, 1),
+    "two layers of sum": (utils.sum_mixer, 2, 1),
+}
+N_TRAINED, FIVE_SEEDS = (4, 8, 16, 32, 64), range(5)
+
+
+def replaced_and_untouched(model, n_facts, shuffle_order=False, **kwargs):
+    """The two scores of `replace_and_keep`, for a trained model on 512 fresh sequences."""
+    batch = utils.overwrite_batch(512, n_facts, seed=10_000 + n_facts, shuffle_order=shuffle_order)
+    with t.no_grad():
+        right = model(batch, **kwargs).argmax(-1) == batch.answers
+    return float(right[batch.updated].float().mean()), float(right[~batch.updated].float().mean())
+
+
+overwrite_models = {name: [] for name in OVERWRITE_MODELS}
+for name, (mixer, n_layers, n_gates) in OVERWRITE_MODELS.items():
+    for seed in tqdm(FIVE_SEEDS, desc=name, leave=False):
+        model = utils.OverwriteLM(mixer, D_MODEL, seed, n_layers, n_gates)
+        overwrite_models[name].append(utils.train_overwrite_lm(model, seed=seed))
+trained = {name: np.array([[replaced_and_untouched(model, n) for n in N_TRAINED] for model in runs]) for name, runs in overwrite_models.items()}
+no_order = {name: np.median([replaced_and_untouched(model, 8, shuffle_order=True) for model in runs], 0) for name, runs in overwrite_models.items()}
+
+print("parameters:", {name: sum(p.numel() for p in runs[0].parameters()) for name, runs in overwrite_models.items()})
+print(f"{'replaced / untouched':<20}" + "".join(f"{str(n) + ' facts':>14}" for n in N_TRAINED) + f"{'8, order shuffled':>20}" + "    (median of five seeds)")
+for name, runs in trained.items():
+    print(f"{name:<20}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in np.median(runs, 0)) + f"{no_order[name][0]:>13.2f} /{no_order[name][1]:>5.2f}")
+print("the smaller of the two scores, lowest and highest of five seeds")
+for name, runs in trained.items():
+    print(f"{name:<20}" + "".join(f"{low:>8.2f}-{high:.2f}" for low, high in zip(runs.min(-1).min(0), runs.min(-1).max(0))))
+utils.plot_replace_and_keep(trained, N_TRAINED, "Trained models: can a memory learn to replace one fact?", "facts in the memory")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/learned_overwrite.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINED</pre>
+</details>
+
+32 gates can clear the rows that red uses. Why isn't that enough here? And when would it be?
+
+<details>
+<summary>Answer</summary>
+
+Clearing red's rows works if red has rows of its own. With 32 channels, at most 32 keys can have that, and here there are 256 possible keys. So red shares its rows with many others, and clearing them hurts those, too. With a few keys that don't overlap, the gates would be enough, and no memory would have to look at itself before a write.
+
+The 32 gates do help. At 8 facts they get 0.86 of the replaced facts right, against 0.77 for the sum and 0.76 for a single gate. One of the five seeds trained badly: that's the lowest thin green line. The delta rule gets 0.98. It doesn't clear rows. It removes what is stored along one direction, and that direction can be any key.
+
+With the order of the writes shuffled, every model is down to about half on the replaced facts, and the untouched ones stay as they were. So all of them use the order. At 64 facts, twice as many as there are channels, all five are close together.
+
+And the two layers of sum get between 0.92 and 1.00 at 8 facts, depending on the seed. Neither layer looks into its own memory before it writes. How do they do it?
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Has it invented the delta rule?
+
+Two plain sums, one after the other, come close to your delta rule, and in some seeds they beat it. Nobody told them how. At the write red → C, the first layer can read what red was. So the second layer *could* write C minus A. But there is a simpler explanation:
+
+- **It subtracts.** The second layer writes C and takes away A.
+- **It shouts.** The first layer only notices that red has been written before. The second layer then writes C louder, and C beats A.
+
+Both give the right answer. They disagree on one point: does the second layer's write depend on **which** old value it was?
+
+So we make a twin of each sequence. Only the first red write is different: red → F instead of red → A, with a value F that appears nowhere in the original. We run the twin and take out one single vector, the one its second layer writes at red → C. We put it into the original run in place of the original vector. Everything else stays, so the original run never sees an F.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - transplant one write
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+You get a `model`, a `batch` and `swap = utils.swap_old_value(batch)`, which has these fields:
+
+- `swap.batch`: the twins. In each sequence one fact's first value was changed.
+- `swap.update` `(batch,)`: the position of that fact's second write (red → C)
+- `swap.other_old` `(batch,)`: the twin's old value (F)
+
+And the model offers two calls:
+
+- `model.written(batch)` returns what the last layer writes, shape `(batch, writes, d)`.
+- `model(batch, written=vectors)` runs the model with `vectors` in place of what its last layer would write. It returns logits of shape `(batch, facts, 16)`, one row for each question.
+
+Return the change in **F's logit** at every question, shape `(batch, facts)`: with the transplant minus without it. Transplant only the vector at `swap.update`.
+
+**Make a prediction first:** when we ask for red, does F's logit rise, fall or stay the same? What does each of the two explanations say? And what happens when we ask for a fact nobody touched?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def transplant_update(model, batch, swap) -> Tensor:
+    """Change in the logit of the twin's old value at every question, after transplanting the twin's update vector."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    rows = t.arange(len(swap.update))
+    with t.no_grad():
+        vectors = model.written(batch).clone()
+        vectors[rows, swap.update] = model.written(swap.batch)[rows, swap.update]
+        change = model(batch, written=vectors) - model(batch)
+    return change[rows, :, swap.other_old]
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_transplant_update(transplant_update)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+This is activation patching with a single position. Which run is the patched one, and which one only donates a vector? You need one position per sequence, and it differs from sequence to sequence: index with two tensors.
+</details>
+
+<details>
+<summary>Help - my result has the shape (batch, batch, facts)</summary>
+
+`x[:, position]` with a tensor of positions takes all of these positions from every sequence. To take one position from each, index the sequences with `t.arange(batch)`, too.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+batch = utils.overwrite_batch(2048, 8, seed=77)
+swap = utils.swap_old_value(batch)
+rows = t.arange(len(swap.query))
+at_red, at_untouched = [], []
+for model in overwrite_models["two layers of sum"]:
+    change = transplant_update(model, batch, swap)
+    at_red.append(change[rows, swap.query].mean().item())
+    at_untouched.append(change[~batch.updated].mean().item())
+
+print("change in F's logit after the transplant")
+for seed, (red_change, untouched_change) in enumerate(zip(at_red, at_untouched)):
+    print(f"  seed {seed}: asked for red {red_change:+.2f}, asked for a fact nobody touched {untouched_change:+.2f}")
+intact = np.median([replaced_and_untouched(model, 8) for model in overwrite_models["two layers of sum"]], 0)
+hidden = np.median([replaced_and_untouched(model, 8, hide_first_read=True) for model in overwrite_models["two layers of sum"]], 0)
+print(f"8 facts, replaced / untouched, median of five seeds: {intact[0]:.2f} / {intact[1]:.2f}")
+print(f"the same if the second layer can't see what the first one reads during the writes: {hidden[0]:.2f} / {hidden[1]:.2f}")
+utils.plot_transplant(at_red, at_untouched, "What one transplanted write does to F (one line per trained model)")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/transplanted_write.png" width="640">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+</details>
+
+Which explanation is right? And why did we need an F that never appears?
+
+<details>
+<summary>Answer</summary>
+
+**It subtracts.** With the twin's vector, F's logit falls by 1.9 to 2.9 when we ask for red, in all five models. The original sequence never contained an F. So the vector says "C, and not F", and in the original run it says "C, and not A". A model that only shouts would write the same vector in both runs, and nothing would change.
+
+At facts nobody touched, F moves by -0.29 to +0.10. The minus sits under red's key, where it belongs.
+
+F has to be new, or we couldn't tell. A's logit can be low for many reasons, but nothing else in the original run could push F down.
+
+The last two lines test the other half of the explanation. If the second layer can't see what the first one reads during the writes, the replaced facts fall from 0.94 to 0.57, and the untouched ones stay at 0.97. So the first layer looks, and the second one writes new minus old. The model has put together **your delta rule** from two parts that can't do it alone.
+
+Two limits: this doesn't say that subtracting is *all* it does. It may also write C a bit louder. And we don't need to run the test on one layer of sum. Its write sees only its own token, so the change is exactly zero by construction.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 6️⃣
+
+| What we claim | What shows it |
+|---|---|
+| A sum keeps facts but can't replace one. A decay buys one with the other. The delta rule does both until the memory gets crowded. | The race at 32 facts: 0.48 / 0.99, 0.84 / 0.84 and 0.98 / 0.96. At 128 facts the delta rule keeps the least. |
+| The delta rule loses $1/d$ of an old fact with every other write. | After 64 writes with $d = 64$, 0.37 is left. The formula says 0.36. |
+| Gates can't stand in for it when many keys share the channels. | Trained models at 8 facts, replaced: 0.86 with 32 gates, 0.98 with the delta rule. |
+| Two layers of plain sums learn to subtract the old value. | One transplanted vector lowers F's logit at red, and hardly anywhere else, in five of five models. |
+
+The delta rule isn't only a toy. In the released Qwen3.5-0.8B, 18 of the 24 layers use it, together with a gate for the whole memory.
 '''
 
 # ! CELL TYPE: markdown
@@ -2156,7 +2705,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built three memories, loaded a released RWKV and trained three tiny models on recall. We ran five more experiments, changing one thing each time, and we haven't shown you any of them. Before you see them, predict them.
+You've built four memories, loaded a released RWKV and trained tiny models on recall and on facts that change. We ran five more experiments, changing one thing each time, and we haven't shown you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
@@ -2173,7 +2722,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 0.05 of each other.
+**Scoring.** Every question asks for an interval. The right one gives full points, any other gives nothing.
 The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
@@ -2182,7 +2731,7 @@ The score is for you: it isn't saved or sent anywhere. Expect to get around half
 > You should spend up to 20 minutes on this quiz.
 > ```
 
-**The measures.** Questions 1 and 2 are about **accuracy on the twelve overwrite episodes** of Part 4 (a number from 0 to 1). Questions 3 and 4 are about **recall at the queries**, as in Part 5; "your run" means seed 0, and a number averaged over seeds says so (seeds 0, 1, 2).
+**The measures.** Questions 1 and 2 are about **accuracy on the twelve overwrite episodes** of Part 4 (a number from 0 to 1). Question 3 is about **recall at the queries**, as in Part 5, averaged over seeds 0, 1 and 2. Question 4 is about the **replaced facts** in Part 6's race between hand-set memories. Question 5 is a number of tokens.
 '''
 
 # ! CELL TYPE: markdown
@@ -2220,7 +2769,7 @@ Retention's accuracy on the twelve episodes is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.25 | 0.25 to 0.45 | 0.45 to 0.55 | 0.55 to 0.75 | 0.75 or more |
+| below 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 to 0.95 | 0.95 or more |
 
 ## Q3. A bigger memory &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
@@ -2239,18 +2788,22 @@ Its recall at 64 pairs is in:
 |---|---|---|---|---|
 | below 0.5 | 0.5 to 0.65 | 0.65 to 0.75 | 0.75 to 0.9 | 0.9 or more |
 
-## Q4. Twice as many pairs as you trained on &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. Half a step &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The three models trained on up to 64 pairs, and the figure ran to 128 for the first time.
+**From the lesson.** With step 1, your delta memory read 0.86 of the replaced facts right at 64 facts.
 
-**This question changes.** You compare the three at 128 pairs, averaged over seeds 0, 1 and 2.
+**This question changes.** The memory now writes only half of the difference, every time.
 
 ```diff
-- recall_vs_pairs(recall_models, (4, 8, 16, 32, 64))
-+ recall_vs_pairs(recall_models, (128,))   # A: softmax   B: linear   C: retention
+- replace_and_keep(delta_memory, streams)
++ replace_and_keep(lambda keys, values: delta_memory(keys, values, step=0.5), streams)     # 64 facts
 ```
 
-**Rank A, B and C** by recall, lowest first, for example `A < B = C`. Use `=` for runs within 0.05 of each other.
+Its share of right answers on the **replaced** facts is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 to 0.88 | 0.88 or more |
 
 ## Q5. How far back does the last layer remember? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
@@ -2284,7 +2837,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
-    "Q4": "",  # e.g. "A < B = C"
+    "Q4": "",  # "a" to "e"
     "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -2308,14 +2861,14 @@ r'''
 # ! TAGS: [main]
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
-        "Q2": Interval("c", points=3),
+        "Q2": Interval("b", points=3),
         "Q3": Interval("d", points=4),
-        "Q4": Ranking("B = C < A"),
+        "Q4": Interval("e", points=3),
         "Q5": Interval("c", points=3),
     }
 )
@@ -2350,12 +2903,12 @@ If you chose d or lower, you expected a slow decay to let the old write compete.
 | retention, γ = 1.0 | 0.500 (6 of 12) |
 | kernel average (Part 4) | 0.500 |
 
-**Answer: c.** With no decay, retention answers 6 of 12, the same as the kernel average.
+**Answer: b.** With no decay, retention answers 6 of 12, the same as the kernel average.
 
 **The mental model.** Without a decay the old and the new red write have equal weight, the readout is a tie between their values, and `argmax` picks the lower index: right when the new value sorts first, wrong when the old one does, which is half of the ordered pairs.
 Part 4's try-it cell showed this tie for one episode.
 
-If you chose d or e, you took retention itself to prefer recent writes; it's the decay that does.
+If you chose c or higher, you took retention itself to prefer recent writes; it's the decay that does.
 </details>
 
 <details>
@@ -2375,19 +2928,19 @@ If you chose e, you expected the memory to hold up to d pairs perfectly, and the
 </details>
 
 <details>
-<summary>Reveal - Q4: twice as many pairs as you trained on</summary>
+<summary>Reveal - Q4: half a step</summary>
 
-| model | recall at 128 pairs, mean over seeds 0, 1, 2 |
-| --- | --- |
-| A: softmax | 1.000 |
-| B: linear | 0.323 |
-| C: retention | 0.329 |
+| delta rule, 64 facts | replaced | untouched |
+| --- | --- | --- |
+| step 1 | 0.864 | 0.760 |
+| step 0.5 | 0.920 | 0.897 |
 
-**Answer: `B = C < A`.** B and C are 0.006 apart, well inside the tolerance of 0.05, and A is 0.67 above both.
+**Answer: e.** Half a step is better, and on both kinds of facts.
 
-**The mental model.** The figure: softmax stays at 1.000 as the pairs grow, and the fixed-size memories fall. At 128 pairs, four times the memory's width, both are at about a third. Retention was ahead of linear attention at 64 pairs (0.523 against 0.484), but by 128 that is gone.
+**The mental model.** Follow red with step 0.5. The first write leaves 0.5 of A. The second one removes half of what is there and adds half of C: 0.25 of A and 0.5 of C. So C counts twice as much as A, like a decay that hits only red. That's enough, because the answer is the largest value, not an exact one.
+And each write now disturbs the other keys less. In your derivation, a fact loses only half as much with every other write.
 
-If you wrote `B < C`, you extended the 64-pair gap. If you put softmax level with the others, you expected it to run out of room too, which it doesn't at this size: it keeps every key and value.
+If you chose b or c, you expected half a step to leave an even mix of A and C. If you chose d, you saw that C still wins, but not that a smaller step also makes less noise.
 </details>
 
 <details>
@@ -2415,7 +2968,8 @@ r'''
 ## What this quiz tested
 
 - **Decay is what makes a memory prefer the recent** (Q1, Q2): with any γ below 1 retention answers all twelve overwrites, and with γ = 1 it ties, as the kernel average does (0.500).
-- **A fixed-size memory runs out in proportion to its size** (Q3, Q4): a 64 × 64 memory holds more pairs than a 32 × 32 one (0.796 against 0.484 at 64 pairs), and at 128 pairs both linear attention and retention are at about a third while softmax is perfect.
+- **A bigger memory holds more pairs** (Q3): 0.796 for a 64 × 64 memory against 0.484 for a 32 × 32 one at 64 pairs.
+- **A write has to win, not to be exact** (Q4): with half a step the new value still counts twice as much as the old one, and the other facts are disturbed less (0.920 and 0.897 against 0.864 and 0.760).
 - **Memory horizons grow with depth in RWKV-4 169M** (Q5): the median channel of the last layer forgets after 470 tokens, against 3 in the first.
 
 ## Try it yourself - reproduce one result
@@ -2473,8 +3027,8 @@ def letter(value: float, edges: list[float]) -> str:
 def overwrite_accuracy(gamma: float) -> float:
     """Retention's accuracy on the twelve overwrite episodes of Part 4."""
     episodes = last_write_episodes()
-    scores = [retention_parallel(np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"], gamma)[-1] for e in episodes]
-    return recall_accuracy(np.array(scores), np.array([e["answer"] for e in episodes]))
+    right = [retention_parallel(np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"], gamma)[-1].argmax() == e["answer"] for e in episodes]
+    return float(np.mean(right))
 
 
 q1, q2 = overwrite_accuracy(0.9), overwrite_accuracy(1.0)
@@ -2484,25 +3038,27 @@ for seed, model in zip(SEEDS, q3_models["linear"]):
     model.eval()
 q3_runs = recall_vs_pairs(q3_models, (64,))["linear"][:, 0]
 q3 = float(q3_runs.mean())
-q4 = {letter_: float(recall[name][:, PAIRS.index(128)].mean()) for letter_, name in zip("ABC", ("softmax", "linear", "retention"))}
+q4_streams = [utils.fact_stream(64, D_KEY, seed=200_000 + i) for i in range(200)]
+half_step = replace_and_keep(lambda keys, values: delta_memory(keys, values, step=0.5), q4_streams)
+full_step = replace_and_keep(delta_memory, q4_streams)
+q4 = half_step[0]
 q5 = float(np.median(horizons[11]))
 
 print(f"Q1: retention, gamma 0.9, twelve episodes: {q1:.3f}")
 print(f"Q2: retention, gamma 1.0, twelve episodes: {q2:.3f}   (kernel average: 0.500)")
 print(f"Q3: linear, d = 64, 64 pairs, seeds 0 to 2: {np.round(q3_runs, 3).tolist()}  mean {q3:.3f}")
-print("Q4: 128 pairs, mean over 3 seeds: " + ", ".join(f"{k} {v:.3f}" for k, v in q4.items()))
+print(f"Q4: delta rule, 64 facts, replaced / untouched: step 0.5 {half_step[0]:.3f} / {half_step[1]:.3f}, step 1 {full_step[0]:.3f} / {full_step[1]:.3f}")
 print(f"Q5: RWKV-4 169M, layer 11, median horizon: {q5:.0f} tokens")
 utils.plot_quiz_runs(
-    {"Q1\nγ 0.9": q1, "Q2\nγ 1.0": q2, "Q3\nlinear d=64\n64 pairs": q3, "Q4 A\nsoftmax\n128 pairs": q4["A"], "Q4 B\nlinear": q4["B"], "Q4 C\nretention": q4["C"]},
+    {"Q1\nγ 0.9": q1, "Q2\nγ 1.0": q2, "Q3\nlinear d=64\n64 pairs": q3, "Q4\nstep 0.5\nreplaced": q4, "step 0.5\nuntouched": half_step[1], "step 1\nreplaced": full_step[0], "step 1\nuntouched": full_step[1]},
     "Accuracy in the quiz runs (Q5 is a number of tokens: see above)", "accuracy or recall", {"guessing among 16 values": 1 / utils.N_VALUES},
 )
 
 # the written key must still be what these runs produce
 assert letter(q1, [0.25, 0.5, 0.75, 0.99]) == quiz.questions["Q1"].key, "Q1 key has drifted"
-assert letter(q2, [0.25, 0.45, 0.55, 0.75]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+assert letter(q2, [0.4, 0.6, 0.8, 0.95]) == quiz.questions["Q2"].key, "Q2 key has drifted"
 assert letter(q3, [0.5, 0.65, 0.75, 0.9]) == quiz.questions["Q3"].key, "Q3 key has drifted"
-ranking = Ranking.from_values(q4, eps=0.05)
-assert ranking.grade(quiz.questions["Q4"].key_text)[0] == ranking.out_of, "Q4 key has drifted"
+assert letter(q4, [0.3, 0.45, 0.6, 0.88]) == quiz.questions["Q4"].key, "Q4 key has drifted"
 assert letter(q5, [100, 250, 700, 2000]) == quiz.questions["Q5"].key, "Q5 key has drifted"
 print("The written key matches these runs.")
 
@@ -2522,19 +3078,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: retention, gamma 0.9, twelve episodes: 1.000
-Q2: retention, gamma 1.0, twelve episodes: 0.500   (kernel average: 0.500)
-Q3: linear, d = 64, 64 pairs, seeds 0 to 2: [0.802, 0.796, 0.789]  mean 0.796
-Q4: 128 pairs, mean over 3 seeds: A 1.000, B 0.323, C 0.329
-Q5: RWKV-4 169M, layer 11, median horizon: 470 tokens
-The written key matches these runs.</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 </details>
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
 Each bar is one quiz run. Q1 and Q2 are accuracy on the twelve overwrite episodes: 1.000 with γ = 0.9 and 0.500 with γ = 1.0. Q3 is linear attention with a 64-dimensional memory at 64 pairs (0.796).
-The three bars for Q4 are the models at 128 pairs: softmax at 1.000, linear attention and retention at 0.323 and 0.329, against the dotted line of guessing (0.0625). Q5 is a number of tokens (470) and isn't in the figure.
+The four bars on the right belong to Q4, the delta rule at 64 facts: 0.920 of the replaced and 0.897 of the untouched facts with step 0.5, and 0.864 and 0.760 with step 1. The dotted line is guessing (0.0625). Q5 is a number of tokens (470) and isn't in the figure.
 </details>
 '''
 
@@ -2556,6 +3107,7 @@ r'''
 - **Model size and training.** The main comparison uses one layer, width 32, 13,488 parameters and 1,500 steps per run. The point where recall reaches half depends on those choices. The wider model changes both memory size and parameter count.
 - **One layer, one head, one decay.** Retention here has a single γ = 0.99 and no rotation; the real RetNet has several heads with different decays and a gated stack. RWKV's per-channel decays, which Part 3 reads, are exactly what this retention model lacks.
 - **Recall is one task.** A fixed-size memory can be a good fit for other tasks (the state-tracking of 5.5) and a poor one for recall. Nothing here ranks the architectures as language models.
+- **Part 6 is one small task.** We chose the learning rate after a first look at the results. With one three times smaller, the delta rule also wins at 8 and 16 facts, but at 64 facts it falls behind the models with gates. In the race with random keys, its lead over the tuned decay shrinks with the memory: about 0.13 at 32 facts with 64-dimensional keys, about 0.10 at 16 facts with 32-dimensional ones.
 - **The RWKV check covers four blocks of the released model.** We compared blocks 1 to 4 on a 16-token prompt, not the embedding, the first block's extra layer norm, the later blocks' rescaling, the output head or generation.
 - **A horizon is a threshold on a coefficient, not a context length.** A large key can make an old write matter long after its weight has fallen below 1%.
 
@@ -2563,6 +3115,8 @@ r'''
 
 Why is the shuffled-value control above chance (1/16) at 4 pairs, and why does it come down as the pairs go up? Work out what a model that reads the memory perfectly scores when the values are permuted among 4 pairs, then among 64.
 Then change the **task**, not the seed: ask for the *first* value written under a key that is written twice. Predict which of the three models is hurt, before you run it.
+
+**A released model.** Qwen3.5-0.8B has 18 layers with a gated delta rule and 6 with ordinary attention. We gave the base model lists of six facts with one change. It mostly repeated the newest value on the list, whatever we asked for, so there was nothing to explain. Does a larger model, or one tuned to follow instructions, replace one fact and keep the others? And which of the two kinds of layers does it?
 
 **Open questions.** Does linear attention with a larger feature map (more dimensions after the map, as in Based) hold more pairs at the same parameter count? Where does the recall of the real RWKV-4 169M give out on this task, with the pairs written as text?
 
@@ -2574,5 +3128,8 @@ Then change the **task**, not the seed: ask for the *first* value written under 
 - [Zoology: Measuring and Improving Recall in Efficient Language Models](https://arxiv.org/abs/2312.04927): the multi-query associative recall task.
 - [Simple linear attention language models balance the recall-throughput tradeoff](https://arxiv.org/abs/2402.18668) (Based): recall against state size.
 - [RWKV-LM](https://github.com/BlinkDL/RWKV-LM): the official implementation.
+- [Linear Transformers Are Secretly Fast Weight Programmers](https://arxiv.org/abs/2102.11174): linear attention as a memory that is written to, and the delta rule for changing one entry.
+- [Parallelizing Linear Transformers with the Delta Rule over Sequence Length](https://arxiv.org/abs/2406.06484) (DeltaNet): how to train it without a loop over the tokens.
+- [Gated Delta Networks](https://arxiv.org/abs/2412.06464): the delta rule together with a decay gate, the form used in released models.
 '''
 

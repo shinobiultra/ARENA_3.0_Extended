@@ -350,67 +350,44 @@ if MAIN:
 # %%
 
 def last_write_episodes(n_values=4):
-    """Enumerate all unequal old/new value pairs with a distractor."""
-    if n_values<2:
-        raise ValueError("Need at least two values")
-    episodes=[]
+    """All pairs of an old and a different new red value, with a blue write in between."""
+    episodes = []
     for old in range(n_values):
         for new in range(n_values):
-            if old==new:continue
-            episodes.append(dict(keys=np.array([[1.,0.],[0.,1.],[1.,0.]]),values=np.eye(n_values)[[old,(old+1)%n_values,new]],query=np.array([1.,0.]),answer=new))
+            if old != new:
+                episodes.append(dict(
+                    keys=np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]),  # red, blue, red
+                    values=np.eye(n_values)[[old, (old + 1) % n_values, new]],
+                    query=np.array([1.0, 0.0]),
+                    answer=new,
+                ))
     return episodes
 
-
-if MAIN:
-    tests.test_last_write_episodes(last_write_episodes)
-
-# %%
-
-def shuffle_values(values, seed=0):
-    """Break key/value binding by permuting complete value rows."""
-    order=np.random.default_rng(seed).permutation(len(values))
-    return np.array(values[order],copy=True)
-
-
-if MAIN:
-    tests.test_shuffle_values(shuffle_values)
-
-# %%
-
-def recall_accuracy(scores, answers):
-    """Top-1 accuracy with first-index tie breaking and explicit denominator."""
-    scores=np.asarray(scores);answers=np.asarray(answers)
-    if scores.ndim!=2 or len(scores)==0 or answers.shape!=(len(scores),) or not np.isfinite(scores).all() or np.any((answers<0)|(answers>=scores.shape[1])):
-        raise ValueError("Invalid recall cohort")
-    return float(np.mean(scores.argmax(-1)==answers))
-
-
-if MAIN:
-    tests.test_recall_accuracy(recall_accuracy)
-
 # %%
 
 if MAIN:
-    episodes=last_write_episodes();names=["kernel average","retention γ=.5","softmax content","shuffled bindings"]
-    all_scores={name:[] for name in names};rows=[]
-    for index,e in enumerate(episodes):
-        qs=np.repeat(e["query"][None,:],3,axis=0);k,v=e["keys"],e["values"]
-        scores=[kernel_attention_parallel(qs,k,v)[-1],retention_parallel(qs,k,v,.5)[-1],causal_softmax_attention(qs,k,v,.1)[-1],retention_parallel(qs,k,shuffle_values(v,index),.5)[-1]]
-        rows.append({"old":chr(65+v[0].argmax()),"new/target":chr(65+e["answer"]),**{name:chr(65+score.argmax()) for name,score in zip(names,scores)}})
-        for name,score in zip(names,scores):all_scores[name].append(score)
-    answers=np.array([e["answer"] for e in episodes]);accuracies=[recall_accuracy(np.array(all_scores[name]),answers) for name in names]
+    episodes = last_write_episodes()
+    names = ["kernel average", "retention γ=.5", "softmax content"]
+    all_scores, rows = {name: [] for name in names}, []
+    for e in episodes:
+        qs, k, v = np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"]
+        scores = [kernel_attention_parallel(qs, k, v)[-1], retention_parallel(qs, k, v, 0.5)[-1], causal_softmax_attention(qs, k, v, 0.1)[-1]]
+        rows.append({"old": "ABCD"[v[0].argmax()], "new/target": "ABCD"[e["answer"]], **{name: "ABCD"[score.argmax()] for name, score in zip(names, scores)}})
+        for name, score in zip(names, scores):
+            all_scores[name].append(score)
+    answers = np.array([e["answer"] for e in episodes])
+    accuracies = [float((np.array(all_scores[name]).argmax(-1) == answers).mean()) for name in names]
     display(pd.DataFrame(rows))
-    fig,axes=plt.subplots(1,2,figsize=(12,4))
-    axes[0].bar(names,accuracies)
-    axes[0].set(ylim=(0,1.05),ylabel="correct / 12 episodes",title="Latest-write recall on the exact frozen cohort")
-    axes[0].tick_params(axis="x",rotation=25)
-    matrix=np.array([all_scores[name][0] for name in names])
-    im=axes[1].imshow(matrix,aspect="auto",cmap="viridis")
-    axes[1].set(xticks=range(4),xticklabels=list("ABCD"),yticks=range(4),yticklabels=names,xlabel="answer value",
-                title="Episode 0: coefficients, including the broken-binding control")
-    fig.colorbar(im,ax=axes[1],label="readout coefficient")
-    fig.tight_layout();plt.show()
-    print(dict(zip(names,accuracies)))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    axes[0].bar(names, accuracies)
+    axes[0].set(ylim=(0, 1.05), ylabel="correct / 12 episodes", title="Is the latest red value read?")
+    matrix = np.array([all_scores[name][0] for name in names])
+    im = axes[1].imshow(matrix, aspect="auto", cmap="viridis")
+    axes[1].set(xticks=range(4), xticklabels=list("ABCD"), yticks=range(3), yticklabels=names, xlabel="answer value", title="Episode 0 (red → A, blue → B, red → B): coefficients")
+    fig.colorbar(im, ax=axes[1], label="readout coefficient")
+    fig.tight_layout()
+    plt.show()
+    print(dict(zip(names, accuracies)))
 
 # %%
 
@@ -512,7 +489,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    TRY_D, TRY_PAIRS = 64, 64
+    TRY_D, TRY_PAIRS = 16, 64
     try_models = {"linear": [utils.TinyRecallLM(MIXERS["linear"], TRY_D, seed) for seed in SEEDS]}
     for seed, model in zip(SEEDS, try_models["linear"]):
         utils.train_recall_lm(model, mqar_batch, seed=seed)
@@ -522,12 +499,206 @@ if MAIN:
 
 # %%
 
+def delta_memory(keys, values, step=1.0):
+    """Write every (key, value) pair with the delta rule and return the memory, shape (key, value)."""
+    S = np.zeros((keys.shape[1], values.shape[1]))
+    for k, v in zip(keys, values):
+        S = S + step * np.outer(k, v - k @ S)
+    return S
+
+
+if MAIN:
+    tests.test_delta_memory(delta_memory)
+
+# %%
+
+if MAIN:
+    def sum_memory(keys, values):
+        return keys.T @ values
+    
+    
+    def decay_memory(gamma):
+        """Retention's final state for one decay, as a function of the writes."""
+        return lambda keys, values: retention_recurrent(keys, keys, values, gamma)[1]
+    
+    
+    overlap = 0.6  # red . blue
+    red, blue = np.array([1.0, 0.0]), np.array([overlap, np.sqrt(1 - overlap**2)])
+    keys, values = np.array([red, blue, red]), np.eye(3)  # red -> A, blue -> B, red -> C
+    rows = []
+    for name, write in {"sum": sum_memory, "retention, γ = 0.5": decay_memory(0.5), "delta rule": delta_memory}.items():
+        S = write(keys, values)
+        for colour, key, right in (("red", red, "C"), ("blue", blue, "B")):
+            read = np.round(key @ S, 6)
+            best = [letter for letter, x in zip("ABC", read) if x == read.max()]
+            rows.append({"memory": name, "asked for": colour, "A": read[0], "B": read[1], "C": read[2], "answer": " or ".join(best), "right answer": right})
+    print(pd.DataFrame(rows).to_string(index=False, float_format=lambda x: f"{x:.2f}"))
+
+# %%
+
+def replace_and_keep(write, streams):
+    """Return (accuracy on the replaced facts, accuracy on the untouched facts)."""
+    right, updated = [], []
+    for stream in streams:
+        S = write(stream.keys, stream.values)
+        right.append((stream.fact_keys @ S).argmax(-1) == stream.latest)
+        updated.append(stream.updated)
+    right, updated = np.concatenate(right), np.concatenate(updated)
+    return float(right[updated].mean()), float(right[~updated].mean())
+
+
+if MAIN:
+    tests.test_replace_and_keep(replace_and_keep)
+
+# %%
+
+if MAIN:
+    D_KEY, N_FACTS = 64, (8, 16, 32, 64, 128)
+    GAMMAS = 1 - np.logspace(-2.6, -0.5, 12)
+    
+    
+    def best_decay(n_facts):
+        """The decay whose smaller score is best, chosen on streams that aren't used again."""
+        tuning = [utils.fact_stream(n_facts, D_KEY, seed=50_000 + i) for i in range(30)]
+        return max(GAMMAS, key=lambda gamma: min(replace_and_keep(decay_memory(gamma), tuning)))
+    
+    
+    race = {name: np.zeros((3, len(N_FACTS), 2)) for name in ("sum", "decay (tuned)", "delta rule")}
+    chosen = {n: best_decay(n) for n in N_FACTS}
+    for block in range(3):  # three separate sets of 40 streams
+        for j, n in enumerate(N_FACTS):
+            streams = [utils.fact_stream(n, D_KEY, seed=1000 * block + i) for i in range(40)]
+            for name, write in {"sum": sum_memory, "decay (tuned)": decay_memory(chosen[n]), "delta rule": delta_memory}.items():
+                race[name][block, j] = replace_and_keep(write, streams)
+    
+    print("chosen decays:", {n: round(float(gamma), 3) for n, gamma in chosen.items()})
+    print(f"{'replaced / untouched':<22}" + "".join(f"{str(n) + ' facts':>14}" for n in N_FACTS))
+    for name, runs in race.items():
+        print(f"{name:<22}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in runs.mean(0)))
+    utils.plot_replace_and_keep(race, N_FACTS, "One memory of 64 x 16 numbers, half of the facts written twice", "facts in the memory")
+
+# %%
+
+if MAIN:
+    rng = np.random.default_rng(0)
+    print("what is left of one fact after m more writes (d = 64)")
+    for m in (16, 64, 128):
+        left = []
+        for _ in range(100):
+            keys = rng.normal(size=(m + 1, D_KEY))
+            keys /= np.linalg.norm(keys, axis=1, keepdims=True)
+            values = np.zeros((m + 1, 1))
+            values[0] = 1  # only the first write says something
+            left.append((keys[0] @ delta_memory(keys, values)).item())
+        print(f"  m = {m:>3}: measured {np.mean(left):.2f}, (1 - 1/d)^m = {(1 - 1 / D_KEY) ** m:.2f}")
+    
+    streams = [utils.fact_stream(64, D_KEY, seed=90_000 + i) for i in range(200)]
+    print("untouched facts at 64 facts, right answers by the number of writes since")
+    print(f"{'':<16}{'0 to 31':>10}{'32 to 63':>10}{'64 to 95':>10}")
+    for name, write in {"sum": sum_memory, "decay (tuned)": decay_memory(chosen[64]), "delta rule": delta_memory}.items():
+        hits, ages = [], []
+        for stream in streams:
+            right = (stream.fact_keys @ write(stream.keys, stream.values)).argmax(-1) == stream.latest
+            hits.append(right[~stream.updated])
+            ages.append(stream.age[~stream.updated])
+        hits, ages = np.concatenate(hits), np.concatenate(ages)
+        print(f"{name:<16}" + "".join(f"{hits[(ages >= low) & (ages < low + 32)].mean():>10.2f}" for low in (0, 32, 64)))
+
+# %%
+
+def delta_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor) -> Tensor:
+    """What every position reads from a delta-rule memory, computed for all positions at once."""
+    earlier = (k @ k.transpose(-1, -2)).tril(-1)  # overlap of every key with the keys before it
+    system = t.eye(k.shape[1], dtype=k.dtype, device=k.device) + write * earlier
+    u = t.linalg.solve_triangular(system, write * v, upper=False)
+    return (q @ k.transpose(-1, -2)).tril() @ u
+
+
+if MAIN:
+    tests.test_delta_mixer(delta_mixer)
+
+# %%
+
+if MAIN:
+    OVERWRITE_MODELS = {  # name: (memory, layers, keep gates)
+        "sum": (utils.sum_mixer, 1, 1),  # has a gate, but doesn't use it
+        "sum + 1 gate": (utils.gated_mixer, 1, 1),
+        "sum + 32 gates": (utils.channel_gated_mixer, 1, D_MODEL),
+        "delta rule": (lambda q, k, v, write, keep: delta_mixer(q, k, v, write), 1, 1),
+        "two layers of sum": (utils.sum_mixer, 2, 1),
+    }
+    N_TRAINED, FIVE_SEEDS = (4, 8, 16, 32, 64), range(5)
+    
+    
+    def replaced_and_untouched(model, n_facts, shuffle_order=False, **kwargs):
+        """The two scores of `replace_and_keep`, for a trained model on 512 fresh sequences."""
+        batch = utils.overwrite_batch(512, n_facts, seed=10_000 + n_facts, shuffle_order=shuffle_order)
+        with t.no_grad():
+            right = model(batch, **kwargs).argmax(-1) == batch.answers
+        return float(right[batch.updated].float().mean()), float(right[~batch.updated].float().mean())
+    
+    
+    overwrite_models = {name: [] for name in OVERWRITE_MODELS}
+    for name, (mixer, n_layers, n_gates) in OVERWRITE_MODELS.items():
+        for seed in tqdm(FIVE_SEEDS, desc=name, leave=False):
+            model = utils.OverwriteLM(mixer, D_MODEL, seed, n_layers, n_gates)
+            overwrite_models[name].append(utils.train_overwrite_lm(model, seed=seed))
+    trained = {name: np.array([[replaced_and_untouched(model, n) for n in N_TRAINED] for model in runs]) for name, runs in overwrite_models.items()}
+    no_order = {name: np.mean([replaced_and_untouched(model, 8, shuffle_order=True) for model in runs], 0) for name, runs in overwrite_models.items()}
+    
+    print("parameters:", {name: sum(p.numel() for p in runs[0].parameters()) for name, runs in overwrite_models.items()})
+    print(f"{'replaced / untouched':<20}" + "".join(f"{str(n) + ' facts':>14}" for n in N_TRAINED) + f"{'8, order shuffled':>20}")
+    for name, runs in trained.items():
+        print(f"{name:<20}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in runs.mean(0)) + f"{no_order[name][0]:>13.2f} /{no_order[name][1]:>5.2f}")
+    print("the smaller of the two scores, lowest and highest of five seeds")
+    for name, runs in trained.items():
+        print(f"{name:<20}" + "".join(f"{low:>8.2f}-{high:.2f}" for low, high in zip(runs.min(-1).min(0), runs.min(-1).max(0))))
+    utils.plot_replace_and_keep(trained, N_TRAINED, "Trained models: can a memory learn to replace one fact?", "facts in the memory")
+
+# %%
+
+def transplant_update(model, batch, swap) -> Tensor:
+    """Change in the logit of the twin's old value at every question, after transplanting the twin's update vector."""
+    rows = t.arange(len(swap.update))
+    with t.no_grad():
+        vectors = model.written(batch).clone()
+        vectors[rows, swap.update] = model.written(swap.batch)[rows, swap.update]
+        change = model(batch, written=vectors) - model(batch)
+    return change[rows, :, swap.other_old]
+
+
+if MAIN:
+    tests.test_transplant_update(transplant_update)
+
+# %%
+
+if MAIN:
+    batch = utils.overwrite_batch(2048, 8, seed=77)
+    swap = utils.swap_old_value(batch)
+    rows = t.arange(len(swap.query))
+    at_red, at_untouched = [], []
+    for model in overwrite_models["two layers of sum"]:
+        change = transplant_update(model, batch, swap)
+        at_red.append(change[rows, swap.query].mean().item())
+        at_untouched.append(change[~batch.updated].mean().item())
+    
+    print("change in F's logit after the transplant")
+    for seed, (red_change, untouched_change) in enumerate(zip(at_red, at_untouched)):
+        print(f"  seed {seed}: asked for red {red_change:+.2f}, asked for a fact nobody touched {untouched_change:+.2f}")
+    intact = np.mean([replaced_and_untouched(model, 8) for model in overwrite_models["two layers of sum"]], 0)
+    hidden = np.mean([replaced_and_untouched(model, 8, hide_first_read=True) for model in overwrite_models["two layers of sum"]], 0)
+    print(f"8 facts, replaced / untouched: {intact[0]:.2f} / {intact[1]:.2f}")
+    print(f"the same if the second layer can't see what the first one reads during the writes: {hidden[0]:.2f} / {hidden[1]:.2f}")
+    utils.plot_transplant(at_red, at_untouched, "One transplanted write: what does it say about F?")
+
+# %%
+
 if MAIN:
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
         "Q3": "",  # "a" to "e"
-        "Q4": "",  # e.g. "A < B = C"
+        "Q4": "",  # "a" to "e"
         "Q5": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -542,14 +713,14 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
+    from quiz import Interval, Quiz
     
     quiz = Quiz(
         {
             "Q1": Interval("e", points=2),
-            "Q2": Interval("c", points=3),
+            "Q2": Interval("b", points=3),
             "Q3": Interval("d", points=4),
-            "Q4": Ranking("B = C < A"),
+            "Q4": Interval("e", points=3),
             "Q5": Interval("c", points=3),
         }
     )
@@ -578,8 +749,8 @@ if MAIN:
     def overwrite_accuracy(gamma: float) -> float:
         """Retention's accuracy on the twelve overwrite episodes of Part 4."""
         episodes = last_write_episodes()
-        scores = [retention_parallel(np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"], gamma)[-1] for e in episodes]
-        return recall_accuracy(np.array(scores), np.array([e["answer"] for e in episodes]))
+        right = [retention_parallel(np.repeat(e["query"][None, :], 3, axis=0), e["keys"], e["values"], gamma)[-1].argmax() == e["answer"] for e in episodes]
+        return float(np.mean(right))
     
     
     q1, q2 = overwrite_accuracy(0.9), overwrite_accuracy(1.0)
@@ -589,25 +760,27 @@ if MAIN:
         model.eval()
     q3_runs = recall_vs_pairs(q3_models, (64,))["linear"][:, 0]
     q3 = float(q3_runs.mean())
-    q4 = {letter_: float(recall[name][:, PAIRS.index(128)].mean()) for letter_, name in zip("ABC", ("softmax", "linear", "retention"))}
+    q4_streams = [utils.fact_stream(64, D_KEY, seed=200_000 + i) for i in range(200)]
+    half_step = replace_and_keep(lambda keys, values: delta_memory(keys, values, step=0.5), q4_streams)
+    full_step = replace_and_keep(delta_memory, q4_streams)
+    q4 = half_step[0]
     q5 = float(np.median(horizons[11]))
     
     print(f"Q1: retention, gamma 0.9, twelve episodes: {q1:.3f}")
     print(f"Q2: retention, gamma 1.0, twelve episodes: {q2:.3f}   (kernel average: 0.500)")
     print(f"Q3: linear, d = 64, 64 pairs, seeds 0 to 2: {np.round(q3_runs, 3).tolist()}  mean {q3:.3f}")
-    print("Q4: 128 pairs, mean over 3 seeds: " + ", ".join(f"{k} {v:.3f}" for k, v in q4.items()))
+    print(f"Q4: delta rule, 64 facts, replaced / untouched: step 0.5 {half_step[0]:.3f} / {half_step[1]:.3f}, step 1 {full_step[0]:.3f} / {full_step[1]:.3f}")
     print(f"Q5: RWKV-4 169M, layer 11, median horizon: {q5:.0f} tokens")
     utils.plot_quiz_runs(
-        {"Q1\nγ 0.9": q1, "Q2\nγ 1.0": q2, "Q3\nlinear d=64\n64 pairs": q3, "Q4 A\nsoftmax\n128 pairs": q4["A"], "Q4 B\nlinear": q4["B"], "Q4 C\nretention": q4["C"]},
+        {"Q1\nγ 0.9": q1, "Q2\nγ 1.0": q2, "Q3\nlinear d=64\n64 pairs": q3, "Q4\nstep 0.5\nreplaced": q4, "step 0.5\nuntouched": half_step[1], "step 1\nreplaced": full_step[0], "step 1\nuntouched": full_step[1]},
         "Accuracy in the quiz runs (Q5 is a number of tokens: see above)", "accuracy or recall", {"guessing among 16 values": 1 / utils.N_VALUES},
     )
     
     # the written key must still be what these runs produce
     assert letter(q1, [0.25, 0.5, 0.75, 0.99]) == quiz.questions["Q1"].key, "Q1 key has drifted"
-    assert letter(q2, [0.25, 0.45, 0.55, 0.75]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    assert letter(q2, [0.4, 0.6, 0.8, 0.95]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     assert letter(q3, [0.5, 0.65, 0.75, 0.9]) == quiz.questions["Q3"].key, "Q3 key has drifted"
-    ranking = Ranking.from_values(q4, eps=0.05)
-    assert ranking.grade(quiz.questions["Q4"].key_text)[0] == ranking.out_of, "Q4 key has drifted"
+    assert letter(q4, [0.3, 0.45, 0.6, 0.88]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     assert letter(q5, [100, 250, 700, 2000]) == quiz.questions["Q5"].key, "Q5 key has drifted"
     print("The written key matches these runs.")
 

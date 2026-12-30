@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import matplotlib.pyplot as plt
@@ -146,3 +146,257 @@ def load_rwkv_tokenizer():
     from transformers import AutoTokenizer
 
     return AutoTokenizer.from_pretrained("RWKV/rwkv-4-169m-pile", revision=RWKV_REVISION)
+
+
+# ---------------------------------------------------------------- Part 6: replace one fact, keep the rest
+
+
+@dataclass(frozen=True)
+class FactStream:
+    """Facts written into one memory, one after the other. Half of them are written a second time, with another value."""
+
+    keys: np.ndarray  # (writes, d) the unit key of every write, in order
+    values: np.ndarray  # (writes, N_VALUES) the one-hot value of every write
+    fact_keys: np.ndarray  # (facts, d) the key of every fact
+    latest: np.ndarray  # (facts,) the value written last under that key: the right answer
+    old: np.ndarray  # (facts,) the value written first; the same as `latest` if the fact was never updated
+    updated: np.ndarray  # (facts,) True if the fact was written twice
+    age: np.ndarray  # (facts,) how many writes came after the fact's last write
+
+
+def fact_stream(n_facts: int, d: int = 64, seed: int = 0) -> FactStream:
+    """Random unit keys, random values, and n_facts // 2 updates at random places (always after the first write of that key).
+
+    The very last write is an extra fact that isn't in `fact_keys`: the delta rule reads its last write exactly by construction, so we don't ask for it.
+    """
+    rng = np.random.default_rng(seed)
+    n_updates = n_facts // 2
+    fact_keys = rng.normal(size=(n_facts, d))
+    fact_keys /= np.linalg.norm(fact_keys, axis=1, keepdims=True)
+    old = rng.integers(N_VALUES, size=n_facts)
+    updated = np.arange(n_facts) < n_updates
+    latest = np.where(updated, (old + rng.integers(1, N_VALUES, size=n_facts)) % N_VALUES, old)
+    order = rng.permutation(np.concatenate([np.arange(n_facts), np.arange(n_updates)]))
+    seen, written = set(), []
+    for fact in order:
+        written.append(latest[fact] if fact in seen else old[fact])
+        seen.add(fact)
+    last = {fact: position for position, fact in enumerate(order)}
+    age = np.array([len(order) - last[fact] for fact in range(n_facts)])
+    extra = rng.normal(size=d)
+    keys = np.vstack([fact_keys[order], extra / np.linalg.norm(extra)])
+    values = np.eye(N_VALUES)[written + [int(rng.integers(N_VALUES))]]
+    return FactStream(keys, values, fact_keys, latest, old, updated, age)
+
+
+@dataclass(frozen=True)
+class OverwriteBatch:
+    """Writes, then one query for every fact. The model sees `keys` and `values`; the rest is for scoring."""
+
+    keys: Tensor  # (batch, writes + facts) key ids
+    values: Tensor  # (batch, writes + facts) value ids; N_VALUES (a "?" mark) at a query
+    n_facts: int  # the last n_facts positions are the queries
+    answers: Tensor  # (batch, facts) the latest value of the fact each query asks for
+    old: Tensor  # (batch, facts) its first value
+    updated: Tensor  # (batch, facts) True if the fact was written twice
+
+
+def overwrite_batch(batch: int, n_facts: int, seed: int = 0, shuffle_order: bool = False) -> OverwriteBatch:
+    """n_facts distinct keys, half of them written twice, in random order; then every key is asked for once.
+
+    As in `fact_stream`, the last write is an extra fact that nobody asks for.
+
+    shuffle_order=True shuffles the writes AFTER the answers were fixed, so the order no longer says which value is the latest.
+    """
+    gen = t.Generator().manual_seed(seed)
+    n_updates = n_facts // 2
+    n_writes = n_facts + n_updates
+    keys, extra_key = t.rand(batch, N_KEYS, generator=gen).argsort(-1)[:, : n_facts + 1].split([n_facts, 1], 1)
+    order = t.rand(batch, n_writes, generator=gen).argsort(-1)
+    fact = t.cat([t.arange(n_facts), t.arange(n_updates)]).expand(batch, n_writes).gather(1, order)
+    is_update = (fact[:, :, None] == fact[:, None, :]).tril(-1).any(-1)
+    old = t.randint(N_VALUES, (batch, n_facts), generator=gen)
+    new = (old + t.randint(1, N_VALUES, (batch, n_facts), generator=gen)) % N_VALUES
+    values = t.where(is_update, new.gather(1, fact), old.gather(1, fact))
+    latest = t.where(t.arange(n_facts) < n_updates, new, old)
+    if shuffle_order:
+        again = t.rand(batch, n_writes, generator=gen).argsort(-1)
+        fact, values = fact.gather(1, again), values.gather(1, again)
+    ask = t.rand(batch, n_facts, generator=gen).argsort(-1)
+    extra_value = t.randint(N_VALUES, (batch, 1), generator=gen)
+    return OverwriteBatch(
+        keys=t.cat([keys.gather(1, fact), extra_key, keys.gather(1, ask)], 1),
+        values=t.cat([values, extra_value, t.full((batch, n_facts), N_VALUES)], 1),
+        n_facts=n_facts, answers=latest.gather(1, ask), old=old.gather(1, ask), updated=ask < n_updates,
+    )
+
+
+@dataclass(frozen=True)
+class OldValueSwap:
+    """The same writes as a batch, except that in every sequence ONE replaced fact had another old value."""
+
+    batch: OverwriteBatch  # the changed sequences
+    other_old: Tensor  # (batch,) the other old value; it appears nowhere in the original sequence
+    update: Tensor  # (batch,) the position of that fact's second write, the update
+    query: Tensor  # (batch,) which of the questions asks for that fact
+
+
+def swap_old_value(batch: OverwriteBatch, seed: int = 0) -> OldValueSwap:
+    """Pick one replaced fact per sequence and change only the value of its FIRST write, to a value the sequence doesn't contain."""
+    gen = t.Generator().manual_seed(seed)
+    rows, n_writes = t.arange(len(batch.keys)), batch.keys.shape[1] - batch.n_facts
+    query = (t.rand(batch.updated.shape, generator=gen) * batch.updated).argmax(-1)
+    same_key = batch.keys[:, :n_writes] == batch.keys[rows, n_writes + query][:, None]
+    places = same_key * t.arange(1, n_writes + 1)
+    update, first = places.argmax(-1), same_key.float().argmax(-1)
+    used = F.one_hot(batch.values[:, :n_writes], N_VALUES).any(1)
+    other_old = (t.rand(used.shape, generator=gen) * ~used).argmax(-1)
+    values = batch.values.clone()
+    values[rows, first] = other_old
+    old = batch.old.clone()
+    old[rows, query] = other_old
+    return OldValueSwap(replace(batch, values=values, old=old), other_old, update, query)
+
+
+class OverwriteLM(nn.Module):
+    """TinyRecallLM with three additions, the same for every memory: positions, a learned write strength and learned keep gates.
+
+    `mixer(q, k, v, write, keep)` gets unit queries and keys (batch, seq, d), values (batch, seq, d), a write strength (batch, seq, 1) and
+    n_gates keep gates (batch, seq, n_gates), all between 0 and 1. It returns what each position reads; a mixer that has no use for the gates
+    ignores them. With n_layers=2 the second memory sees what the first one read.
+    """
+
+    MAX_WRITES = 97
+
+    def __init__(self, mixer: Callable[..., Tensor], d_model: int = 32, seed: int = 0, n_layers: int = 1, n_gates: int = 1):
+        super().__init__()
+        t.manual_seed(seed)
+        self.mixer = mixer
+        self.key_emb, self.value_emb = nn.Embedding(N_KEYS, d_model), nn.Embedding(N_VALUES + 1, d_model)
+        self.pos_emb = nn.Embedding(self.MAX_WRITES + 1, d_model)  # the last one marks "this is a query"
+        self.layers = nn.ModuleList()
+        for _ in range(n_layers):
+            layer = nn.ModuleDict({name: nn.Linear(d_model, d_model, bias=False) for name in ("q", "k", "v", "o")})
+            layer["write"], layer["keep"], layer["norm"] = nn.Linear(d_model, 1), nn.Linear(d_model, n_gates), nn.LayerNorm(d_model)
+            nn.init.constant_(layer["keep"].bias, 4.0)  # start by keeping 98% per step
+            self.layers.append(layer)
+        self.final_norm, self.head = nn.LayerNorm(d_model), nn.Linear(d_model, N_VALUES)
+
+    def _run(self, batch: OverwriteBatch, written: Tensor | None, hide_first_read: bool) -> tuple[Tensor, Tensor]:
+        n_writes = batch.keys.shape[1] - batch.n_facts
+        pos = t.cat([t.arange(n_writes), t.full((batch.n_facts,), self.MAX_WRITES)])
+        x = self.key_emb(batch.keys) + self.value_emb(batch.values) + self.pos_emb(pos)
+        for i, layer in enumerate(self.layers):
+            z = layer["norm"](x)
+            q, k = F.normalize(layer["q"](z), dim=-1), F.normalize(layer["k"](z), dim=-1)
+            v, write = layer["v"](z), t.sigmoid(layer["write"](z))
+            last = (write * v)[:, :n_writes]
+            if written is not None and i == len(self.layers) - 1:
+                v, write = t.cat([written, (write * v)[:, n_writes:]], 1), t.ones_like(write)
+            read = layer["o"](F.layer_norm(self.mixer(q, k, v, write, t.sigmoid(layer["keep"](z))), z.shape[-1:]))
+            if hide_first_read and i == 0:
+                read = t.cat([t.zeros_like(read[:, :n_writes]), read[:, n_writes:]], 1)
+            x = x + read
+        return self.head(self.final_norm(x[:, n_writes:])), last
+
+    def forward(self, batch: OverwriteBatch, written: Tensor | None = None, hide_first_read: bool = False) -> Tensor:
+        """Logits at the questions, (batch, facts, N_VALUES).
+
+        written: vectors (batch, writes, d) to put in the place of what the last layer writes (for sum memories only).
+        hide_first_read: during the writes, the second layer doesn't get to see what the first one read. The questions are left alone.
+        """
+        return self._run(batch, written, hide_first_read)[0]
+
+    def written(self, batch: OverwriteBatch) -> Tensor:
+        """What the last layer adds to its memory at every write: write strength times value, (batch, writes, d)."""
+        return self._run(batch, None, False)[1]
+
+
+def sum_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor, keep: Tensor) -> Tensor:
+    """A plain sum with a learned write strength: nothing is ever taken away."""
+    return (q @ k.transpose(-1, -2)).tril() @ (write * v)
+
+
+def gated_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor, keep: Tensor) -> Tensor:
+    """The sum with one keep gate: before every write the whole memory is multiplied by a number the token chooses."""
+    log_keep = keep.clamp(min=1e-9).log().cumsum(1)
+    kept = (log_keep - log_keep.transpose(-1, -2)).clamp(max=0).exp()  # product of the gates between a write and the read
+    return ((q @ k.transpose(-1, -2)).tril() * kept) @ (write * v)
+
+
+def channel_gated_mixer(q: Tensor, k: Tensor, v: Tensor, write: Tensor, keep: Tensor, chunk: int = 16) -> Tensor:
+    """The sum with one keep gate for each of the d key channels, so a token can clear some rows of the memory and leave the others.
+
+    Computed chunkwise, as retention in Part 2: parallel within a chunk, and the memory is carried from chunk to chunk.
+    """
+    written, log_keep = write * v, keep.clamp(min=1e-9).log()
+    memory, reads = q.new_zeros(q.shape[0], q.shape[2], v.shape[2]), []
+    for start in range(0, q.shape[1], chunk):
+        part = slice(start, start + chunk)
+        gates = log_keep[:, part].cumsum(1)  # log of what is kept from the start of the chunk up to each position, per channel
+        kept = (gates[:, :, None] - gates[:, None]).clamp(max=0).exp()
+        weights = t.einsum("btc,btsc,bsc->bts", q[:, part], kept, k[:, part]).tril()
+        reads.append(weights @ written[:, part] + (q[:, part] * gates.exp()) @ memory)
+        memory = memory * gates[:, -1, :, None].exp() + (k[:, part] * (gates[:, -1:] - gates).exp()).transpose(-1, -2) @ written[:, part]
+    return t.cat(reads, 1)
+
+
+def train_overwrite_lm(model: OverwriteLM, fact_counts=(4, 8, 16, 32, 64), steps: int = 1500, batch_size: int = 64, lr: float = 1e-2, seed: int = 0) -> OverwriteLM:
+    """Train on a random number of facts at every step. Returns the model in eval mode."""
+    rng = np.random.default_rng(seed)
+    opt = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    sched = t.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
+    for _ in range(steps):
+        batch = overwrite_batch(batch_size, int(rng.choice(fact_counts)), seed=int(rng.integers(1 << 31)))
+        loss = F.cross_entropy(model(batch).flatten(0, 1), batch.answers.flatten())
+        opt.zero_grad()
+        loss.backward()
+        t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        sched.step()
+    return model.eval()
+
+
+REPLACE_STYLE = {
+    "sum": (ORANGE, "-"), "decay (tuned)": (GREEN, "-"), "sum + 1 gate": (GREY, "-"), "sum + 32 gates": (GREEN, "-"), "delta rule": (RED, "-"), "two layers of sum": (PURPLE, "-"),
+}
+
+
+def plot_replace_and_keep(results: dict[str, np.ndarray], n_facts, title: str, xlabel: str) -> None:
+    """Two panels on one scale: the facts that were replaced, and the facts nobody touched. results[name] has shape (runs, sizes, 2).
+
+    One thin line per run, the median run thick, so a single bad run doesn't move the thick line.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2), sharey=True)
+    for ax, column, panel in zip(axes, (0, 1), ("Facts that were replaced: is the new value read?", "Facts nobody touched: are they still there?")):
+        for name, runs in results.items():
+            color, line = REPLACE_STYLE[name]
+            runs = np.asarray(runs)[:, :, column]
+            ax.plot(n_facts, runs.T, line, color=color, linewidth=0.8, alpha=0.45)
+            ax.plot(n_facts, np.median(runs, 0), line, marker="o", color=color, linewidth=2, label=name)
+        ax.axhline(0.5, color=GREY, linestyle="--", linewidth=1, label="both values known, order not")
+        ax.axhline(1 / N_VALUES, color=GREY, linestyle=":", linewidth=1, label="guessing")
+        ax.set(xscale="log", xticks=list(n_facts), xticklabels=[str(n) for n in n_facts], ylim=(0, 1.03), xlabel=xlabel, title=panel)
+        ax.minorticks_off()
+    axes[0].set_ylabel("share of right answers")
+    axes[1].legend(frameon=False, fontsize=8, loc="lower left")
+    fig.suptitle(title, fontsize=12)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_transplant(own: np.ndarray, untouched: np.ndarray, title: str) -> None:
+    """One line per trained model: how the transplanted old value's logit changes at the fact's own question and at untouched facts."""
+    fig, ax = plt.subplots(figsize=(7.4, 4.6))
+    for left, right in zip(own, untouched):
+        ax.plot([0, 1], [left, right], "-", color=GREY, linewidth=1, zorder=1)
+    ax.scatter(np.zeros(len(own)), own, color=PURPLE, s=70, zorder=2)
+    ax.scatter(np.ones(len(untouched)), untouched, color=ORANGE, s=70, zorder=2)
+    ax.axhline(0, color="black", linewidth=1, linestyle="--", zorder=0)
+    ax.text(-0.42, 0.04, "'it shouts' predicts no change", va="bottom", ha="left", fontsize=9)
+    low, high = min(0, *own, *untouched), max(0, *own, *untouched)
+    margin = 0.15 * (high - low + 1e-6)
+    ax.set(xlim=(-0.45, 1.45), ylim=(low - margin, high + margin), xticks=[0, 1], xticklabels=["asked for red\n(the fact that was replaced)", "asked for facts\nnobody touched"],
+           ylabel="change in F's logit", title=title)
+    plt.tight_layout()
+    plt.show()

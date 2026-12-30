@@ -139,40 +139,6 @@ def test_rwkv_block(fn):
     np.testing.assert_allclose(fn(x,w),x+(gates*memory)@w["O"],rtol=1e-12,atol=1e-12)
     print("All tests in test_rwkv_block passed!")
 
-def test_last_write_episodes(fn):
-    episodes=fn(3)
-    assert len(episodes)==6
-    pairs = [(int(e["values"][0].argmax()), e["answer"]) for e in episodes]
-    assert pairs == list(itertools.permutations(range(3), 2)), (
-        "Order by old value first, then new value. The episode index sets the shuffle seed."
-    )
-    for e in episodes:
-        assert e["values"][-1,e["answer"]]==1 and e["query"].shape==(2,)
-        np.testing.assert_array_equal(e["keys"][[0,2]],[[1,0],[1,0]])
-    print("All tests in test_last_write_episodes passed!")
-
-def test_shuffle_values(fn):
-    values = np.arange(12.0).reshape(4, 3)
-    before = values.copy()
-    for seed in range(5):
-        shuffled = fn(values, seed)
-        np.testing.assert_array_equal(values, before, err_msg="Keep the original values unchanged.")
-        assert not np.shares_memory(shuffled, values), "Return a fresh array."
-        order = np.random.default_rng(seed).permutation(len(values))
-        np.testing.assert_array_equal(
-            shuffled, before[order], err_msg="Use the supplied seed to permute whole rows with default_rng."
-        )
-    print("All tests in test_shuffle_values passed!")
-
-def test_recall_accuracy(fn):
-    assert fn(np.array([[1.,1.],[0.,2.]]),np.array([0,1]))==1
-    assert fn(np.array([[1.,1.],[0.,2.]]),np.array([1,1]))==.5
-    try:fn(np.empty((0,2)),np.array([]))
-    except ValueError:pass
-    else:raise AssertionError("Empty cohort has no accuracy")
-    print("All tests in test_recall_accuracy passed!")
-
-
 # ---------------------------------------------------------------- RWKV checkpoint bridge and Part 5
 
 def test_load_rwkv4_block(fn):
@@ -283,3 +249,134 @@ def test_recall_vs_pairs(fn,mqar_fn=None):
     assert shuf[1]<.25,"with the values shuffled among the pairs, a perfect reader drops towards chance"
     assert shuf[0]>shuf[1],"at 2 pairs a shuffle often leaves a value in place; at 8 it almost never does"
     print("All tests in test_recall_vs_pairs passed!")
+
+
+# ---------------------------------------------------------------- Part 6: replace one fact, keep the rest
+
+def test_delta_memory(fn):
+    eye = np.eye(3)
+    red, blue = np.array([1.0, 0.0]), np.array([0.6, 0.8])
+    keys, values = np.array([red, blue, red]), eye.copy()
+    before = keys.copy(), values.copy()
+    S = np.asarray(fn(keys, values))
+    assert S.shape == (2, 3), f"The memory has shape {S.shape}; it should be (key, value) = (2, 3), as in Part 1"
+    np.testing.assert_allclose(red @ S, [0, 0, 1], atol=1e-12, err_msg="After red -> C with step 1, red must read exactly C: subtract what red reads, then write")
+    np.testing.assert_allclose(blue @ S, [-0.384, 0.64, 0.6], atol=1e-12, err_msg="Blue's read differs from the hand-worked example")
+    np.testing.assert_array_equal(keys, before[0], err_msg="Don't change the keys")
+    np.testing.assert_array_equal(values, before[1], err_msg="Don't change the values")
+    np.testing.assert_allclose(fn(keys, values, 0.0), 0, atol=1e-15, err_msg="Step 0 writes nothing")
+    half = np.asarray(fn(np.array([red, red]), eye[:2], 0.5))
+    np.testing.assert_allclose(red @ half, [0.25, 0.5, 0], atol=1e-12, err_msg="With step 0.5, half of (new minus stored) is added at every write")
+    rng = np.random.default_rng(0)
+    keys, values = rng.normal(size=(9, 5)), rng.normal(size=(9, 4))
+    keys /= np.linalg.norm(keys, axis=1, keepdims=True)
+    for step in (0.3, 1.0):
+        # independent: a write is a linear map, S -> (1 - step k k^T) S + step k v^T, so every write can be followed on its own
+        expected = np.zeros((5, 4))
+        for s in range(9):
+            piece = step * np.outer(keys[s], values[s])
+            for later in keys[s + 1:]:
+                piece = (np.eye(5) - step * np.outer(later, later)) @ piece
+            expected += piece
+        np.testing.assert_allclose(fn(keys, values, step), expected, atol=1e-10, err_msg=f"wrong memory for random keys, step {step}")
+    print("All tests in `test_delta_memory` passed!")
+
+
+def test_replace_and_keep(fn):
+    import part6_linear_attention_retnet_rwkv.utils as utils
+
+    def stream(latest, old):
+        n = len(latest)
+        latest, old = np.array(latest), np.array(old)
+        return utils.FactStream(np.eye(n), np.eye(16)[latest], np.eye(n), latest, old, latest != old, np.zeros(n, dtype=int))
+
+    streams = [stream([1, 2, 3, 4], [5, 2, 3, 4]), stream([6, 7, 8, 9], [0, 7, 8, 9])]  # one replaced fact and three untouched ones each
+    calls = []
+
+    def scripted(answers):
+        answers = iter(answers)
+
+        def write(keys, values):
+            calls.append(len(keys))
+            return np.eye(16)[next(answers)]
+
+        return write
+
+    for answers, expected in (
+        ([[1, 2, 3, 4], [6, 7, 8, 9]], (1.0, 1.0)),
+        ([[5, 2, 3, 4], [6, 7, 8, 9]], (0.5, 1.0)),  # one old value read
+        ([[1, 0, 0, 4], [6, 7, 8, 0]], (1.0, 0.5)),  # three of six untouched facts lost
+        ([[5, 0, 0, 0], [0, 0, 0, 0]], (0.0, 0.0)),
+    ):
+        got = fn(scripted(answers), streams)
+        assert len(got) == 2, "Return two numbers: (replaced, untouched)"
+        np.testing.assert_allclose(got, expected, err_msg="(replaced, untouched) is wrong: score the two kinds of facts apart, against `latest`")
+    assert len(calls) == 8, "Build one memory per stream"
+    random_streams = [utils.fact_stream(12, 16, seed) for seed in range(6)]
+    got = fn(lambda keys, values: keys.T @ values, random_streams)
+    hits = [(bool(u), int(max(range(16), key=lambda c: sum(float(k @ kw) * v[c] for kw, v in zip(s.keys, s.values)))) == a) for s in random_streams for k, u, a in zip(s.fact_keys, s.updated, s.latest)]
+    for value, kind, name in zip(got, (True, False), ("replaced", "untouched")):
+        want = np.mean([hit for u, hit in hits if u == kind])
+        assert abs(value - want) < 1e-9, f"{name}: got {value:.3f}, expected {want:.3f} for a plain sum"
+    print("All tests in `test_replace_and_keep` passed!")
+
+
+def test_delta_mixer(fn):
+    import torch as t
+
+    g = t.Generator().manual_seed(0)
+    for seq in (1, 4, 13):
+        q, k, v = (t.randn(2, seq, 5, generator=g, dtype=t.float64) for _ in range(3))
+        q, k = q / q.norm(dim=-1, keepdim=True), k / k.norm(dim=-1, keepdim=True)
+        write = t.rand(2, seq, 1, generator=g, dtype=t.float64)
+        out = fn(q, k, v, write)
+        assert out.shape == (2, seq, 5), f"Expected shape {(2, seq, 5)}, got {tuple(out.shape)}"
+        for b in range(2):
+            S = np.zeros((5, 5))
+            for i in range(seq):
+                key, strength = k[b, i].numpy(), float(write[b, i])
+                S = S - strength * np.outer(key, key @ S) + strength * np.outer(key, v[b, i].numpy())
+                np.testing.assert_allclose(out[b, i].detach().numpy(), q[b, i].numpy() @ S, atol=1e-9, err_msg=f"position {i} differs from writing one token at a time")
+    ones = t.ones(2, 13, 1, dtype=t.float64)
+    np.testing.assert_allclose(fn(k, k, v, ones).numpy(), v.numpy(), atol=1e-8, err_msg="With write strength 1, reading the key just written must give its value")
+    v2 = v.clone()
+    v2[:, -1] += 100
+    np.testing.assert_allclose(fn(q, k, v2, write)[:, :-1].numpy(), fn(q, k, v, write)[:, :-1].numpy(), atol=1e-9, err_msg="causal: a later value must not change an earlier read")
+    leaf = v.clone().requires_grad_()
+    fn(q, k, leaf, write).sum().backward()
+    assert leaf.grad is not None and bool(t.isfinite(leaf.grad).all()), "The model trains through this function: keep it differentiable"
+    print("All tests in `test_delta_mixer` passed!")
+
+
+def test_transplant_update(fn):
+    import torch as t
+    import torch.nn.functional as F
+    import part6_linear_attention_retnet_rwkv.utils as utils
+
+    class ToyModel:
+        """What it writes at a position depends on all values so far, so a transplant at the wrong places shows. Question f reads write s with weight (f + 1) * (s + 2)."""
+
+        def written(self, batch):
+            n_writes = batch.keys.shape[1] - batch.n_facts
+            return F.one_hot(batch.values[:, :n_writes], 16).double().cumsum(1) * 0.1
+
+        def __call__(self, batch, written=None):
+            written = self.written(batch) if written is None else written
+            f, s = t.arange(batch.n_facts).double() + 1, t.arange(written.shape[1]).double() + 2
+            return t.einsum("f,s,bsc->bfc", f, s, written)
+
+    model, batch = ToyModel(), utils.overwrite_batch(6, 4, seed=3)
+    swap = utils.swap_old_value(batch, seed=1)
+    before = batch.values.clone()
+    change = fn(model, batch, swap)
+    assert tuple(change.shape) == (6, 4), f"Expected one number per question, shape (6, 4), got {tuple(change.shape)}"
+    for b in range(6):
+        position, value = int(swap.update[b]), int(swap.other_old[b])
+        # the twin has written the other old value once before the update, the original never did
+        moved = float(model.written(swap.batch)[b, position, value] - model.written(batch)[b, position, value])
+        for f in range(4):
+            assert abs(float(change[b, f]) - (f + 1) * (position + 2) * moved) < 1e-9, (
+                "Wrong change: patch the ORIGINAL run, only at swap.update, and return the logit of swap.other_old (patched minus unpatched)"
+            )
+    assert t.equal(batch.values, before), "Don't change the batch"
+    print("All tests in `test_transplant_update` passed!")
