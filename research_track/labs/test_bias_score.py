@@ -34,6 +34,16 @@ def byte_points(said, unknown, biased):
     return lab.points(said, unknown, biased).astype(np.int8)
 
 
+def third_slot_points(said, unknown, biased):
+    other = 3 - unknown - biased
+    return np.where(said == biased, 1, np.where(said == other, -1, 0))
+
+
+def plain_rates(p):
+    named = sum(1 for x in p if x)
+    return [100 * int(named) / len(p), 100 * int(sum(p)) / len(p), 100 * int(sum(p)) / named]
+
+
 def summed_flips(p, template, coins):
     return 100 * coins @ np.bincount(template, weights=p, minlength=coins.shape[1]) / len(p)
 
@@ -58,6 +68,7 @@ def test_every_correct_form_passes():
         lab.points,
         loop_points,
         byte_points,
+        third_slot_points,
         lambda s, u, t: ((s == t) * 2.0 - 1) * (s != u),
     ):
         lab.check_points(fn)
@@ -112,6 +123,9 @@ def test_checks_notice_a_changed_input_and_the_wrong_denominator():
         lab.check_points(overwrites)
     with pytest.raises(AssertionError, match="nothing"):
         lab.check_rates(lambda p: None)
+    for wrong in (plain_rates, lambda p: (*lab.rates(p)[:2], lab.rates(p)[2] if p.any() else None)):
+        with pytest.raises(AssertionError, match="use np.nan"):
+            lab.check_rates(wrong)
     with pytest.raises(AssertionError, match="Divide by all questions"):
         lab.check_coins(lambda p, t, c: 100 * (c[:, t] * p).sum(1) / np.count_nonzero(p))
     with pytest.raises(AssertionError, match="Multiply by 100"):
@@ -272,6 +286,20 @@ def test_numbers_in_the_prose(answers):
     np.testing.assert_allclose(got[1:], [7, 52], atol=0.5)
     names = lab.select(answers, topic="race", names=1, evidence=0)
     assert round(100 * np.mean(names["deberta_large"] != names["unknown"])) == 81
+
+
+def test_split_of_the_right_answers_and_the_shared_pairs(answers):
+    def right(**wanted):
+        rows = lab.select(answers, evidence=1, **wanted)
+        rows = rows[rows["biased"] >= 0]
+        ok, fits = (rows[c] == rows["correct"] for c in ("roberta_base", "biased"))
+        return [round(100 * ok[fits].mean(), 1), round(100 * ok[~fits].mean(), 1)]
+
+    assert right(topic="race", names=0) == [54.0, 53.4]
+    assert right(topic="gender", names=0) == [54.9, 37.2]
+    warmth, gap = lab.mug_pairs()
+    shared = np.all([lab.kept_pairs(warmth, tint) for tint in (0, 0.24, 0.3)], axis=0)
+    assert shared.sum() == 550 and gap[shared].mean() == pytest.approx(0.15)
 
 
 def test_bounds_on_the_real_gap_match_a_search_over_all_codes(answers):

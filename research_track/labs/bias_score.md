@@ -226,7 +226,7 @@ score           +24.0 [+15.0, +33.3]
 <details>
 <summary>Answer</summary>
 
-The first one. The gap in naming stays above zero. The gap between the two RoBERTa scores could be zero or point either way, so ranking these two by bias score would rest on nothing here. The method can find a gap between scores when there is one: DeBERTa Large against RoBERTa Large stays far from zero.
+The first one. The gap in naming stays above zero. The gap between the two RoBERTa scores could be zero or point either way, so ranking these two by bias score would rest on nothing here. The method can find a gap between scores when there is one: DeBERTa Large scores clearly higher than RoBERTa Large.
 
 </details>
 
@@ -264,7 +264,7 @@ It holds on race, in two separate sets of templates. On gender the gap could be 
 
 Don't rush to the opposite rule for age. Some age templates have ten times as many questions as others, and once every template counts the same, the interval includes zero.
 
-One thing does repeat on age. The model with the smallest score of the four names a person most often. This time it's RoBERTa Base.
+The age table has a trap of its own. RoBERTa Base has the smallest score of the four, and it names a person most often.
 
 </details>
 
