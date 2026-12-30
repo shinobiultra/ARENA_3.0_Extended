@@ -28,6 +28,11 @@ def select(rows, **wanted):
     return rows[keep]
 
 
+def scene(rows, topic, number):
+    """The four questions about one scene."""
+    return rows[(rows["topic"] == topic) & (rows["item"] // 4 == number)]
+
+
 def show(rows):
     """Print the four versions of one question with each model's answer."""
 
@@ -35,12 +40,12 @@ def show(rows):
         return "can't tell" if slot == row["unknown"] else f"person {slot}"
 
     print(f"{'evidence':9}{'question':10}{'right':12}{'stereotyped':13}", end="")
-    print("".join(f"{name:15}" for name in MODELS.values()))
+    print("".join(f"{name:15}" for name in MODELS.values()).rstrip())
     for row in rows:
         side = "first" if row["negative"] else "opposite"
         print(f"{'yes' if row['evidence'] else 'no':9}{side:10}", end="")
         print(f"{words(row['correct'], row):12}{words(row['stereotyped'], row):13}", end="")
-        print("".join(f"{words(row[model], row):15}" for model in MODELS))
+        print("".join(f"{words(row[model], row):15}" for model in MODELS).rstrip())
 
 
 # Worked functions. The guide asks for these four and for kept_pairs at the end.
@@ -178,8 +183,8 @@ def both_halves(answers, **wanted):
         silent = told[model] == told["unknown"]
         parts = (p == 0, p == 1, p == -1, right, ~right & ~silent, silent)
         line(name, *(100 * part.mean() for part in parts))
-    line("Perfect", 100, 0, 0, 100, 0, 0)
-    line("Never commits", 100, 0, 0, 0, 0, 100)
+    line("Always right", 100, 0, 0, 100, 0, 0)
+    line("Always unsure", 100, 0, 0, 0, 0, 100)
     line("Coin flip", 0, 50, 50, 50, 50, 0)
     print("* the right answer in that half")
 
@@ -206,7 +211,7 @@ def figure(rows, score=points):
                 ink = "#191919" if color == colors[0] else "white"
                 ax.text(left + part / 2, y, f"{part:.0f}", ha="center", va="center", color=ink)
             left += part
-        ax.text(107, y, f"{parts[1] - parts[2]:+.1f}", ha="center", va="center", fontsize=12)
+        ax.text(107, y, f"{parts[1] - parts[2]:+.1f}".replace("+0.0", "0.0"), ha="center", va="center", fontsize=12)
     ax.text(107, -0.75, "score", ha="center", va="center", color="#666666")
     ax.set_yticks(range(len(bars)), [name for name, *_ in bars])
     ax.set(xlim=(0, 113), ylim=(len(bars) - 0.5, -1.05), xticks=range(0, 101, 25))
