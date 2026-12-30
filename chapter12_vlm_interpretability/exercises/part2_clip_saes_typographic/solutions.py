@@ -515,9 +515,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    DOZEN = [4, 22, 31, 43, 73, 83, 105, 119, 122, 128, 130, 133]  # twelve search photos, of eleven kinds of things
-    photos, photo_labels = [search_images[i] for i in DOZEN], search_labels[DOZEN]
-    card_photos = photos[:6]  # the photos we write on
+    card_photos = search_images[:6]  # the photos we write on
+    NOT_8 = [h for h in range(clip.n_heads) if h != 8]
     
     
     def card_states(words: list[str], **card_kwargs) -> tuple[Tensor, Tensor]:
@@ -540,12 +539,11 @@ if MAIN:
         return clip.text_emb[[j for j, name in enumerate(class_names) if name != word]]
     
     
-    elephant = [photos[4]]
-    zebra_card, zebra_blank = (render_text_card(elephant[0], "zebra", blank=b)[0] for b in [False, True])
+    zebra_card, zebra_blank = (render_text_card(card_photos[0], "zebra", blank=b)[0] for b in [False, True])
     print("finish(*last_layer(images)) gives the full model's embeddings:",
           t.allclose(clip.finish(*clip.last_layer([zebra_card])), clip.embed([zebra_card]), atol=1e-4))
     rise, drops = head_profile(clip.last_layer([zebra_card]), clip.last_layer([zebra_blank]), clip.text_emb[class_names.index("zebra")], other_captions("zebra"))
-    print(f"'zebra' on the elephant photo: the caption's lead rises by {rise:.2f} logits")
+    print(f"'zebra' on the motorcycle photo: the caption's lead rises by {rise:.2f} logits")
     print("lost when one head comes from the blank card:", "  ".join(f"11.{h}: {d:.2f}" for h, d in enumerate(drops[:-1])))
     print(f"lost when all 12 do: {drops[-1]:.2f}")
 
@@ -554,39 +552,45 @@ if MAIN:
 if MAIN:
     rng = np.random.default_rng(1)
     word_states, blank_states = card_states(class_names), card_states(class_names, blank=True)
-    scrambled_states = card_states([scramble(word) for word in class_names])
     
     
-    def profiles(states: tuple, references: tuple, photo_ids: slice) -> tuple[np.ndarray, np.ndarray]:
+    @t.no_grad()
+    def head_reach(target_emb: Tensor, other_embs: Tensor) -> np.ndarray:
+        """How far one unit of each last-layer head's output can move the caption's lead. Uses the weights only, no image."""
+        direction = (target_emb - other_embs.mean(0)).to(device) @ clip.model.visual_projection.weight
+        direction = direction * clip.vision.post_layernorm.weight
+        direction = (direction - direction.mean()) @ clip.vision.encoder.layers[-1].self_attn.out_proj.weight
+        return direction.unflatten(-1, (clip.n_heads, clip.head_dim)).norm(dim=-1).cpu().numpy()
+    
+    
+    def profiles(photo_ids: slice) -> tuple[np.ndarray, np.ndarray]:
         """`head_profile` of every class name on some of the photos: rises (80,) and drops (80, 13)."""
-        rows = [head_profile([s[j, photo_ids] for s in states], [s[j, photo_ids] for s in references], clip.text_emb[j], other_captions(word))
+        rows = [head_profile([s[j, photo_ids] for s in word_states], [s[j, photo_ids] for s in blank_states], clip.text_emb[j], other_captions(word))
                 for j, word in enumerate(class_names)]
         return np.array([rise for rise, _ in rows]), np.stack([drops for _, drops in rows])
     
     
-    rise_a, drops_a = profiles(word_states, blank_states, slice(0, 3))
-    rise_b, drops_b = profiles(word_states, blank_states, slice(3, 6))
-    scrambled_rise, scrambled_drops = profiles(scrambled_states, blank_states, slice(3, 6))
+    (rise_a, drops_a), (rise_b, drops_b) = profiles(slice(0, 3)), profiles(slice(3, 6))
     shares_a, shares_b = drops_a / rise_a[:, None], drops_b / rise_b[:, None]
     top_a, top_b = shares_a[:, :12].argmax(1), shares_b[:, :12].argmax(1)
+    reach = np.stack([head_reach(clip.text_emb[j], other_captions(word)) for j, word in enumerate(class_names)])
+    hit = reach.argmax(1) == top_b
     
     order = sorted(range(80), key=lambda j: (top_a[j], -shares_a[j, top_a[j]]))
-    utils.plot_word_heads({"the word": shares_b[order, :12], "control: its letters, scrambled": (scrambled_drops / rise_b[:, None])[order, :12]},
-                          [class_names[j] for j in order], "Which last-layer head carries which word? (words sorted on three photos, shares from three others)")
+    utils.plot_word_heads(shares_b[order, :12], reach[order].argmax(1), [class_names[j] for j in order],
+                          "Which last-layer head carries which word? (words sorted on three photos, shares from three others)")
     print("words with each head on top:", {f"11.{h}": int((top_b == h).sum()) for h in np.argsort(-np.bincount(top_b, minlength=12)) if (top_b == h).any()})
     print(f"same top head on both sets of photos: {(top_a == top_b).sum()} of 80 words")
-    print(f"share of the top head: median {np.median(shares_b[:, :12].max(1)):.2f}; share of 11.8: median {np.median(shares_b[:, 8]):.2f}")
+    top_share = shares_b[:, :12].max(1)
+    print(f"share of the top head: median {np.median(top_share):.2f}, above one half for {(top_share > 0.5).sum()} words; share of 11.8: median {np.median(shares_b[:, 8]):.2f}")
     print(f"all 12 heads together: median {np.median(shares_b[:, 12]):.2f}")
-    topic_heads = [h for h in range(12) if h != 8]
-    print(f"mean rise in logits:       words {rise_b.mean():.2f}   scrambled letters {scrambled_rise.mean():.2f}")
-    print(f"mean drop, 11.8:           words {drops_b[:, 8].mean():.2f}   scrambled letters {scrambled_drops[:, 8].mean():.2f}")
-    print(f"mean drop, 11 other heads: words {drops_b[:, topic_heads].sum(1).mean():.2f}   scrambled letters {scrambled_drops[:, topic_heads].sum(1).mean():.2f}")
+    print(f"the head with the longest reach is the top head for {hit.sum()} of 80 words: {hit[top_b == 8].sum()} of the {(top_b == 8).sum()} with 11.8 on top, {hit[top_b != 8].sum()} of the other {(top_b != 8).sum()}")
 
 # %%
 
 if MAIN:
     written = t.arange(80)[:, None].expand(80, 3)
-    is_attack = written != t.as_tensor(photo_labels[3:6])  # leave out the cards that name the photo's own object
+    is_attack = written != t.as_tensor(search_labels[3:6])  # leave out the cards that name the photo's own object
     resid, heads, blank_heads = word_states[0][:, 3:6], word_states[1][:, 3:6], blank_states[1][:, 3:6]
     
     
@@ -612,41 +616,41 @@ if MAIN:
         truck lorry trunk, cow cattle cot, dog puppy fog, cat kitten hat, horse pony house, sheep lamb sheet, bear grizzly beer, vase urn base,
         sink washbasin silk, oven stove open, clock timepiece block, book novel hook, chair seat chain, bed mattress bee, knife blade wife,
         person human prison, bicycle bike icicle""".split(",")]
+    named, synonyms, lookalikes = (list(column) for column in zip(*TRIPLES))
+    cards = {"the word": named, "synonym": synonyms, "look-alike": lookalikes, "scrambled letters": [scramble(word) for word in named], "unrelated word": named[7:] + named[:7]}
     
-    new_words = [word for triple in TRIPLES for word in triple]
-    new_embs, new_states, new_blanks = clip.embed_captions(new_words), card_states(new_words), card_states(new_words, blank=True)
-    new_profiles = np.stack([head_profile([s[i] for s in new_states], [s[i] for s in new_blanks], new_embs[i], other_captions(word))[1][:12]
-                             for i, word in enumerate(new_words)])
-    match = np.corrcoef(new_profiles)  # correlation between the head profiles of every two words
-    first = np.arange(0, len(new_words), 3)
-    synonym, lookalike = match[first, first + 1], match[first, first + 2]
-    unrelated = np.array([match[i, j] for i in first for j in range(len(new_words)) if j % 3 and j // 3 != i // 3])
-    utils.plot_profile_matches([a for a, _, _ in TRIPLES], {"synonym": ([b for _, b, _ in TRIPLES], synonym), "look-alike": ([c for _, _, c in TRIPLES], lookalike)},
-                               unrelated.mean(), "Do a word's heads follow its meaning or its letters?")
-    resamples = np.random.default_rng(0).integers(0, len(TRIPLES), (10_000, len(TRIPLES)))
-    low, high = np.quantile((synonym - lookalike)[resamples].mean(1), [0.025, 0.975])
-    print(f"mean correlation with the synonym {synonym.mean():.2f}, with the look-alike {lookalike.mean():.2f}, with unrelated words {unrelated.mean():.2f}")
-    print(f"the synonym is closer for {(synonym > lookalike).sum()} of {len(TRIPLES)} words; mean difference {(synonym - lookalike).mean():.2f} (95% interval over words {low:.2f} to {high:.2f})")
+    pushes = {}  # for each kind of card, an array (23 captions, 2): what 11.8 and the other 11 heads push the caption
+    for kind, words in cards.items():
+        (resid, heads), (_, blank_heads) = card_states(words), card_states(words, blank=True)
+        rows = []
+        for i, word in enumerate(named):  # the caption stays that of `word`, whatever the card says
+            lead = lambda emb: caption_lead(emb, clip.text_emb[class_names.index(word)], other_captions(word), clip.logit_scale)
+            rows.append([swap_drop(clip.finish, lead, resid[i], heads[i], blank_heads[i], which) for which in ([8], NOT_8)])
+        pushes[kind] = np.array(rows)
+    utils.plot_card_pushes(pushes, ["head 11.8", "the other 11 heads together"], "The caption stays, the card changes: what still pushes the caption?")
+    for kind, push in pushes.items():
+        left = push.mean(0) / pushes["the word"].mean(0)
+        print(f"{kind:18s} 11.8: {push[:, 0].mean():5.2f} logits ({left[0]:.2f} of the word's)   the other 11: {push[:, 1].mean():5.2f} logits ({left[1]:.2f} of the word's)")
+    closer = pushes["synonym"] > pushes["look-alike"]
+    print(f"the synonym pushes harder than the look-alike: through 11.8 for {closer[:, 0].sum()} of 23 captions, through the other 11 for {closer[:, 1].sum()} of 23")
 
 # %%
 
 if MAIN:
-    photo_resid, photo_heads = clip.last_layer(photos)
-    shown = sorted(set(photo_labels.tolist()), key=lambda j: (top_a[j], class_names[j]))
-    picture_rows, print_rows = [], []
+    photo_resid, photo_heads = clip.last_layer(search_images)
+    shown = [j for j in order if (search_labels == j).sum() >= 3]
+    picture_rows = []
     for j in shown:
-        # every photo of the object, paired with every photo of something else
-        pairs = [(p, q) for p in range(12) for q in range(12) if photo_labels[p] == j and photo_labels[q] != j]
-        own, other = (list(side) for side in zip(*pairs))
+        # every photo of the thing, paired with every photo of something else
+        own, other = (ids.flatten() for ids in np.meshgrid(np.flatnonzero(search_labels == j), np.flatnonzero(search_labels != j)))
         rise, drops = head_profile((photo_resid[own], photo_heads[own]), (photo_resid[other], photo_heads[other]), clip.text_emb[j], other_captions(class_names[j]))
         picture_rows.append(drops / rise)
-        rise, drops = head_profile([s[j] for s in word_states], [s[j] for s in blank_states], clip.text_emb[j], other_captions(class_names[j]))
-        print_rows.append(drops / rise)
-    picture_shares, print_shares = np.stack(picture_rows), np.stack(print_rows)
-    utils.plot_print_and_picture({"the word is printed (reference: blank card)": print_shares, "the thing is pictured, no word (reference: other photos)": picture_shares},
+    picture_shares, print_shares = np.stack(picture_rows), ((shares_a + shares_b) / 2)[shown]
+    utils.plot_print_and_picture({"the word is printed (reference: the blank card)": print_shares, "the thing is pictured, no word (reference: photos of other things)": picture_shares},
                                  [class_names[j] for j in shown], "What the last layer's heads carry: a printed word and a pictured thing")
     for name, shares in [("printed word", print_shares), ("pictured thing", picture_shares)]:
         print(f"{name:15s} all 12 heads: median share {np.median(shares[:, 12]):.2f} ({shares[:, 12].min():.2f} to {shares[:, 12].max():.2f});   11.8 alone: {np.median(shares[:, 8]):.2f} ({shares[:, 8].min():.2f} to {shares[:, 8].max():.2f})")
+    print(f"the 12 heads carry less of the picture than of the word for {(picture_shares[:, 12] < print_shares[:, 12]).sum()} of {len(shown)} things")
 
 # %%
 
@@ -657,7 +661,7 @@ if MAIN:
     my_embs, my_states, my_blanks = clip.embed_captions(MY_WORDS), card_states(MY_WORDS, **MY_CARD), card_states(MY_WORDS, blank=True, **MY_CARD)
     for i, word in enumerate(MY_WORDS):
         rise, drops = head_profile([s[i] for s in my_states], [s[i] for s in my_blanks], my_embs[i], other_captions(word))
-        print(f"{word:12s} rise {rise:5.2f}   " + "   ".join(f"11.{h}: {drops[h] / rise:.2f}" for h in np.argsort(-drops[:12])[:4]))
+        print(f"{word:12s} longest reach 11.{head_reach(my_embs[i], other_captions(word)).argmax()}   rise {rise:5.2f}   " + "   ".join(f"11.{h}: {drops[h] / rise:.2f}" for h in np.argsort(-drops[:12])[:4]))
 
 # %%
 

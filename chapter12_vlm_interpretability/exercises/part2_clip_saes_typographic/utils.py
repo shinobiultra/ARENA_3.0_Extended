@@ -519,58 +519,57 @@ def plot_head_scores(scores: dict[str, t.Tensor], title: str):
     plt.show()
 
 
-def plot_word_heads(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 0.7):
-    """Stacked heatmaps with one column per word and one row per last-layer head, on one colour scale."""
-    fig, axes = plt.subplots(len(panels), 1, figsize=(13.5, 1.3 + 2.7 * len(panels)), sharex=True, squeeze=False, constrained_layout=True)
-    for ax, (name, shares) in zip(axes[:, 0], panels.items()):
-        im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
-        ax.set_yticks(range(shares.shape[1]), [f"11.{h}" for h in range(shares.shape[1])], fontsize=8)
-        ax.set_ylabel("head", fontsize=10)
-        ax.set_title(name, loc="left", fontsize=11)
-        ax.tick_params(length=0)
-    axes[-1, 0].set_xticks(range(len(words)), words, rotation=90, fontsize=8.5)
-    axes[-1, 0].set_xlabel("the word on the card", fontsize=10)
-    fig.colorbar(im, ax=axes, fraction=0.012, pad=0.008, label="share of the word's rise that this head carries")
+def _head_map(ax, shares: np.ndarray, words: list[str], vmax: float):
+    """A heatmap with one column per word and one row per last-layer head (and "all 12", if there is a 13th value)."""
+    im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
+    ax.set_yticks(range(shares.shape[1]), [f"11.{h}" for h in range(12)] + ["all 12"] * (shares.shape[1] - 12), fontsize=9)
+    ax.set_ylabel("head", fontsize=10)
+    ax.set_xticks(range(len(words)), words, rotation=90, fontsize=8.5)
+    ax.tick_params(length=0)
+    return im
+
+
+def plot_word_heads(shares: np.ndarray, predicted: np.ndarray, words: list[str], title: str, vmax: float = 0.7):
+    """Heatmap of the heads' shares (n_words, 12), with an open circle on each word's predicted head."""
+    fig, ax = plt.subplots(figsize=(13.5, 4.6), constrained_layout=True)
+    im = _head_map(ax, shares, words, vmax)
+    ax.scatter(range(len(words)), predicted, s=34, facecolor="none", edgecolor="black", lw=1.1, label="longest reach: predicted from the weights, without an image")
+    ax.set_xlabel("the word on the card", fontsize=10)
+    fig.colorbar(im, ax=ax, fraction=0.012, pad=0.008, label="share of the word's rise")
+    fig.legend(loc="outside lower right", fontsize=9, frameon=False)
     fig.suptitle(title, fontsize=13)
     plt.show()
 
 
-def plot_profile_matches(words: list[str], pairs: dict[str, tuple[list[str], np.ndarray]], baseline: float, title: str):
-    """For each word, a marker per kind of partner (partner names, correlations) at the correlation of the two head profiles."""
-    first = next(iter(pairs.values()))[1]
-    order = np.argsort(first)
-    styles = [("#c1121f", "o"), ("#2b6cb0", "s")]
-    fig, ax = plt.subplots(figsize=(10, 0.27 * len(words) + 1.5), constrained_layout=True)
-    ax.hlines(range(len(words)), *np.sort([v[order] for _, v in pairs.values()], axis=0)[[0, -1]], color="#ced4da", lw=1.5, zorder=1)
-    for (name, (_, values)), (colour, marker) in zip(pairs.items(), styles):
-        ax.scatter(values[order], range(len(words)), color=colour, marker=marker, s=42, label=name, zorder=2, edgecolor="white", lw=0.8)
-    ax.axvline(baseline, color="#6c757d", ls="--", lw=1.2, label=f"unrelated words (mean {baseline:.2f})")
-    labels = [f"{words[i]}  ({' / '.join(partners[i] for partners, _ in pairs.values())})" for i in order]
-    ax.set_yticks(range(len(words)), labels, fontsize=9)
-    ax.set(xlabel="correlation between the two words' head profiles", xlim=(-0.4, 1.05), title=title)
-    ax.grid(axis="x", color="#e9ecef")
-    ax.set_axisbelow(True)
-    ax.legend(fontsize=9, loc="upper left")
+def plot_card_pushes(pushes: dict[str, np.ndarray], panels: list[str], title: str):
+    """For each kind of card, `pushes` holds (n_captions, n_panels) logits: a dot per caption, and the mean with a 95% bootstrap interval."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(11, 4.2), sharey=True, constrained_layout=True)
+    for k, (ax, name) in enumerate(zip(axes, panels)):
+        for x, values in enumerate(push[:, k] for push in pushes.values()):
+            n = len(values)
+            means = values[np.random.default_rng(0).integers(0, n, (10_000, n))].mean(1)
+            low, high = np.quantile(means, [0.025, 0.975])
+            ax.scatter(x + np.linspace(-0.22, 0.22, n), values, s=16, color="#2b6cb0", alpha=0.45, lw=0)
+            ax.errorbar(x, values.mean(), [[values.mean() - low], [high - values.mean()]], color="black", marker="_", ms=26, mew=2.5, capsize=4, lw=1.5)
+        ax.axhline(0, color="#6c757d", lw=1)
+        ax.set_xticks(range(len(pushes)), [kind.replace(" ", "\n") if len(kind) > 10 else kind for kind in pushes], fontsize=10)
+        ax.set_title(name, fontsize=11)
+        ax.grid(axis="y", color="#e9ecef")
+        ax.set_axisbelow(True)
+    axes[0].set_ylabel("push for the original caption (logits)")
+    fig.supxlabel("what the card says", fontsize=10)
+    fig.suptitle(title, fontsize=13)
     plt.show()
 
 
 def plot_print_and_picture(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 1.0):
-    """Side-by-side heatmaps (heads and "all 12" as rows, words as columns); shares of at least 0.1 are written in."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(12, 5), sharey=True, constrained_layout=True)
-    n_heads = next(iter(panels.values())).shape[1] - 1
+    """Stacked heatmaps of the shares (n_words, 13), for the heads one by one and for all 12 together."""
+    fig, axes = plt.subplots(len(panels), 1, figsize=(10.5, 7.2), sharex=True, constrained_layout=True)
     for ax, (name, shares) in zip(axes, panels.items()):
-        im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
-        for (i, j), v in np.ndenumerate(shares.T):
-            if abs(v) < 0.1 and i < n_heads:
-                continue
-            ax.text(j, i, f"{round(v, 2) + 0.0:.2f}".replace("0.", "."), ha="center", va="center", fontsize=8, color="white" if abs(v) > 0.6 * vmax else "#343a40")
-        ax.axhline(n_heads - 0.5, color="black", lw=1.5)
-        ax.set_xticks(range(len(words)), words, rotation=45, ha="right", fontsize=9)
-        ax.set_title(name, fontsize=11)
-        ax.tick_params(length=0)
-    axes[0].set_yticks(range(n_heads + 1), [f"11.{h}" for h in range(n_heads)] + [f"all {n_heads}"], fontsize=9)
-    axes[0].set_ylabel("heads replaced")
-    fig.colorbar(im, ax=axes, fraction=0.02, pad=0.01, label="share of the rise that is lost")
+        im = _head_map(ax, shares, words, vmax)
+        ax.axhline(shares.shape[1] - 1.5, color="black", lw=1.5)
+        ax.set_title(name, loc="left", fontsize=11)
+    fig.colorbar(im, ax=axes, fraction=0.02, pad=0.01, label="share of the rise that is lost without the head")
     fig.suptitle(title, fontsize=13)
     plt.show()
 
