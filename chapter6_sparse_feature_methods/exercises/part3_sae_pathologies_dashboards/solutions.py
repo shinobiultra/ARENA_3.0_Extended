@@ -1,12 +1,14 @@
 # %%
 
 
+import math
 import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import torch as t
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
@@ -219,10 +221,11 @@ if MAIN:
             winner[c] = who_holds_it(holes[c], x, codes, W_dec, latents[c], drop)
     print(f"{len(holes)} letters, {sum(len(rows) for rows in holes.values())} holes: {' '.join(LETTERS[c] for c in holes)}\n")
     
-    print("word        winner  drop on A  drop on B   the winner is most active on")
-    for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:12]:
+    n_on = (codes["A"] > 0).sum(0)  # for each latent, the number of words it's on for
+    print("word        winner  drop on A  drop on B   on for   most active on")
+    for i, latent, drop_a, drop_b in list(zip(holes[S].tolist(), *(winner[S][key].tolist() for key in ["latent", "drop_A", "drop_B"])))[:16]:
         examples = ", ".join(word for word, _ in dashboard(codes["A"][:, latent], words, k=5)["top"])
-        print(f"{words[i]:<10} {latent:>7} {drop_a:>10.2f} {drop_b:>10.2f}   {examples}")
+        print(f"{words[i]:<10} {latent:>7} {drop_a:>10.2f} {drop_b:>10.2f} {n_on[latent]:>8,}   {examples}")
 
 # %%
 
@@ -233,20 +236,21 @@ if MAIN:
     
     
     generator = t.Generator().manual_seed(0)
-    wrong_without = {"nothing": {}, "the winner": {}, "a random latent": {}}
+    wrong_without = {"nothing": {}, "the winner": {}, "the most active latent": {}, "a random latent": {}}
     for c, rows in holes.items():
-        candidates = (codes["B"][rows] > 0).float().index_fill(1, t.tensor(latents[c], device=device), 0)
-        candidates.scatter_(1, winner[c]["latent"][:, None], 0)
-        others = t.multinomial(candidates.cpu(), 1, generator=generator).to(device)
+        most_active = codes["A"][rows].argmax(1)
+        candidates = (codes["B"][rows] > 0).float()
+        candidates.scatter_(1, t.stack([winner[c]["latent"], most_active], dim=1), 0)
+        others = t.multinomial(candidates.cpu(), 1, generator=generator)[:, 0].to(device)
         wrong_without["nothing"][c] = share_wrong(gemma.answer(word_ids[rows], "B"), rows)
-        for name, chosen in [("the winner", winner[c]["latent"][:, None]), ("a random latent", others)]:
-            edited = delete_latents(x["B"][rows], codes["B"][rows], W_dec, chosen)
+        for name, chosen in [("the winner", winner[c]["latent"]), ("the most active latent", most_active), ("a random latent", others)]:
+            edited = delete_latents(x["B"][rows], codes["B"][rows], W_dec, chosen[:, None])
             wrong_without[name][c] = share_wrong(gemma.answer(word_ids[rows], "B", replace=edited), rows)
     
-    print("deleted            wrong first letters on prompt B, mean over letters [95% interval]")
+    print("deleted                   wrong first letters on prompt B, mean over letters [95% interval]")
     for name, by_letter in wrong_without.items():
         mean, low, high = utils.interval_over_letters(list(by_letter.values()))
-        print(f"{name:<18} {mean:>5.0%} [{low:.0%}, {high:.0%}]")
+        print(f"{name:<25} {mean:>5.0%} [{low:.0%}, {high:.0%}]")
 
 # %%
 
@@ -381,6 +385,9 @@ if MAIN:
     for k in range(5):
         group = was_right & (fifth == k)
         print(f"{piece_length[group].min():>10.1f} to {piece_length[group].max():<10.1f} {broke[group].float().mean():>12.0%}")
+    winners = t.cat([winner[c]["latent"] for c in holes])
+    for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
+        print(f"letter piece {name:<14}: {group.float().mean():>4.0%} of the holes; half of their winners are on for more than {n_on[winners[group]].median():,} words")
     utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
 
 # %%
@@ -470,6 +477,109 @@ if MAIN:
 
 # %%
 
+my_answers = {  # one letter each, "a" to "e"; for Q5 a ranking such as "A < B = C"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=2),
+        "Q2": Interval("e", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("d", points=3),
+        "Q5": Ranking("C < B < A"),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    EDGES = {"Q1": [0.10, 0.18, 0.26, 0.40], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
+    
+    
+    def wrong_after(removed: dict[int, Tensor]) -> float:
+        """The share of wrong first letters on prompt B, averaged over the letters, when `removed[c]` is subtracted from letter c's holes."""
+        return np.mean([share_wrong(gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - removed[c]), rows) for c, rows in holes.items()])
+    
+    
+    letter_pieces = {c: split_contribution(contribution[c], letter_direction[c])[0] for c in holes}
+    q = {}
+    
+    # Q1: the whole contribution goes, and the letter piece comes back
+    q["Q1"] = wrong_after({c: contribution[c] - letter_pieces[c] for c in holes})
+    
+    # Q2: honest pays for both directions, the hole pays for the diagonal
+    length_s, length_w = 1, 5
+    q["Q2"] = (length_s + length_w) - math.hypot(length_s, length_w)
+    
+    # Q3: the same S-words, but each one counts as often as it occurs
+    s_words = (~train & (letter == S) & spelled["A"]).nonzero().flatten()
+    s_latent_on = (codes["A"][s_words][:, latents[S]] > 0).any(1).float()
+    occurrences = utils.count_in_text(gemma, word_ids)[s_words]
+    q["Q3"] = ((s_latent_on * occurrences).sum() / occurrences.sum()).item()
+    
+    # Q4: ten times the letter piece
+    q["Q4"] = wrong_after({c: 10 * letter_pieces[c] for c in holes})
+    
+    # Q5: a vector as long as the letter piece, along the direction of the letter in second place
+    second_letter_vector = {}
+    for c, rows in holes.items():
+        _, second = runner_up(answers["B"].letter_logits[rows], letter[rows])
+        direction = t.stack([x["A"][train & (letter == k)].mean(0) - x["A"][train & (letter != k)].mean(0) for k in second.tolist()])
+        second_letter_vector[c] = letter_pieces[c].norm(dim=1, keepdim=True) * direction / direction.norm(dim=1, keepdim=True)
+    q["Q5"] = {
+        "A": wrong_after(letter_pieces),
+        "B": wrong_after({c: letter_pieces[c] + second_letter_vector[c] for c in holes}),
+        "C": wrong_after(second_letter_vector),
+    }
+    
+    for name, value in q.items():
+        if name == "Q5":
+            key = Ranking.from_values(value, eps=0.03).key_text
+            print(f"Q5: {({run: round(float(v), 3) for run, v in value.items()})} -> {key}")
+            assert key == quiz.questions["Q5"].key_text, name
+        else:
+            key = "abcde"[sum(value >= edge for edge in EDGES[name])]
+            print(f"{name}: {value:.3f} -> {key}")
+            assert key == quiz.questions[name].key, name
+    print("The written key matches these runs.\n")
+    
+    ten_times = t.cat([gemma.answer(word_ids[rows], "B", replace=x["B"][rows] - 10 * letter_pieces[c]).top_token != gemma.letter_ids[c] for c, rows in holes.items()])
+    print(f"Q3: {len(s_words)} words, which occur {int(occurrences.sum()):,} times. Every word counted once: {s_latent_on.mean():.3f}")
+    print(f"Q4: letter piece shorter than 2: {ten_times[piece_length < 2].float().mean():.3f} wrong, 2 or longer: {ten_times[piece_length >= 2].float().mean():.3f}")
+    print(f"Q5: with nothing deleted: {np.mean(list(wrong['nothing'].values())):.3f}")
+    
+    lesson = {
+        "Q1": ("the whole contribution", np.mean(list(wrong_without["the winner"].values()))),
+        "Q2": ("both lengths 1", 2 - math.sqrt(2)),
+        "Q3": ("every word once", s_latent_on.mean().item()),
+        "Q4": ("the piece once", q["Q5"]["A"]),
+        "Q5": ("nothing", np.mean(list(wrong["nothing"].values()))),
+    }
+    xlabels = {"Q1": "wrong first letters", "Q2": "saved on every occurrence", "Q3": "S latent on", "Q4": "wrong first letters", "Q5": "wrong first letters"}
+    utils.plot_quiz_runs(q, EDGES, lesson, xlabels, {name: quiz.questions[name].key_text if name == "Q5" else quiz.questions[name].key for name in q})
+    if device == "cuda":
+        print(f"peak GPU memory of the whole lesson: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
+
+# %%
+
 if MAIN:
     ATTN_LAYER, HALF = 5, 40
     attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
@@ -548,16 +658,24 @@ if MAIN:
 # %%
 
 if MAIN:
-    probe = utils.train_letter_probe(x["A"][train], letter[train])  # one weight vector per letter
-    right_letters = (utils.apply_probe(probe, x["A"][~train]).argmax(1) == letter[~train]).float().mean()
-    print(f"the probe recognises the first letter of {right_letters:.1%} of the held-out words\n")
-    print("direction          length of the letter piece   wrong without it")
-    for name, direction in [("mean difference", letter_direction), ("probe", {c: probe.weight[c] - probe.weight.mean(0) for c in holes})]:
+    def cut_along(direction: dict[int, Tensor]) -> tuple[float, float]:
+        """The mean length of the letter pieces along these directions, and the share of wrong first letters without them."""
         lengths, errors = [], []
         for c, rows_c in holes.items():
             piece, _ = split_contribution(contribution[c], direction[c])
             lengths.append(piece.norm(dim=1).mean().item())
             errors.append(share_wrong(gemma.answer(word_ids[rows_c], "B", replace=x["B"][rows_c] - piece), rows_c))
-        print(f"{name:<18} {sum(lengths) / len(lengths):>26.1f} {sum(errors) / len(errors):>18.0%}")
+        return np.mean(lengths), np.mean(errors)
+    
+    
+    print("direction               held-out words read   cosine with ours   length of the letter piece   wrong without it")
+    print(f"{'mean difference':<23} {'':>19} {1:>18.2f} {cut_along(letter_direction)[0]:>28.1f} {cut_along(letter_direction)[1]:>18.0%}")
+    for l2 in [1e-1, 1e-3, 1e-5]:
+        probe = utils.train_letter_probe(x["A"][train], letter[train], l2=l2)  # one weight vector per letter
+        read = (utils.apply_probe(probe, x["A"][~train]).argmax(1) == letter[~train]).float().mean()
+        direction = {c: probe.weight[c] - probe.weight.mean(0) for c in holes}
+        cosine = np.mean([t.cosine_similarity(direction[c], letter_direction[c], dim=0).item() for c in holes])
+        length, errors = cut_along(direction)
+        print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {length:>28.1f} {errors:>18.0%}")
 
 # %%

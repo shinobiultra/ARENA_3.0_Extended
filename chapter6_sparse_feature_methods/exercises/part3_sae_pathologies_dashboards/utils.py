@@ -1,8 +1,12 @@
 """Plumbing for 6.3: a fast Gemma 2 2B with one place to edit, the released dictionaries, word lists and plots."""
 
+import contextlib
+import io
+import logging
 import math
 import re
 import string
+import warnings
 from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
@@ -11,6 +15,28 @@ import torch as t
 from matplotlib.patches import FancyBboxPatch
 
 LETTERS = string.ascii_uppercase
+
+
+@contextlib.contextmanager
+def quiet():
+    """No progress bars, banners or warnings from the libraries while something loads. Errors still come through."""
+    import datasets
+    import transformers
+
+    bars = transformers.utils.logging.is_progress_bar_enabled()
+    transformers.utils.logging.disable_progress_bar()
+    datasets.disable_progress_bars()
+    before = logging.root.manager.disable
+    logging.disable(logging.WARNING)
+    try:
+        with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+            warnings.simplefilter("ignore")
+            yield
+    finally:
+        logging.disable(before)
+        datasets.enable_progress_bars()
+        if bars:
+            transformers.utils.logging.enable_progress_bar()
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Gemma 2 2B, and what we ask it
@@ -59,9 +85,10 @@ class Gemma:
         self.device = device
         self.tokenizer = tokenizer or AutoTokenizer.from_pretrained(name, revision=revision)
         if model is None:  # use_kernels=False: plain PyTorch operations instead of compiled code from the Hub
-            model = AutoModelForCausalLM.from_pretrained(
-                name, revision=revision, dtype=t.bfloat16, attn_implementation="eager", use_kernels=False
-            )
+            with quiet():
+                model = AutoModelForCausalLM.from_pretrained(
+                    name, revision=revision, dtype=t.bfloat16, attn_implementation="eager", use_kernels=False
+                )
         self.model = model.to(device).eval().requires_grad_(False)
         self.W_U = self.model.get_output_embeddings().weight  # Gemma uses the same matrix to embed and to unembed
         self.letter_ids = t.tensor(self.tokenizer.convert_tokens_to_ids([f"▁{c}" for c in LETTERS]), device=device)
@@ -201,14 +228,16 @@ def load_gpt2(device: str):
     """GPT-2 Small, frozen."""
     from sae_lens import HookedSAETransformer
 
-    return HookedSAETransformer.from_pretrained("gpt2", device=device).eval().requires_grad_(False)
+    with quiet():
+        return HookedSAETransformer.from_pretrained("gpt2", device=device).eval().requires_grad_(False)
 
 
 def load_sae(release: str, sae_id: str, device: str):
     """A released SAE from sae-lens, frozen."""
     from sae_lens import SAE
 
-    sae = SAE.from_pretrained(release, sae_id, device=device)
+    with quiet():
+        sae = SAE.from_pretrained(release, sae_id, device=device)
     if isinstance(sae, tuple):
         sae = sae[0]
     return sae.eval().requires_grad_(False)
@@ -251,7 +280,8 @@ def pile_tokens(model, n_sequences: int = 128, length: int = 128) -> t.Tensor:
     """The first `n_sequences` texts of pile-10k (pinned), tokenized with BOS and cut to `length` tokens."""
     from datasets import load_dataset
 
-    dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
+    with quiet():
+        dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
     return model.to_tokens(dataset["text"][:n_sequences], truncate=True)[:, :length]
 
 
@@ -277,8 +307,9 @@ def render_with_sae_vis(sae, model, tokens: t.Tensor, latent: int, filename: str
     """Render sae-vis's dashboard for one latent to an HTML file and return its path."""
     from sae_vis import SaeVisConfig, SaeVisData
 
-    data = SaeVisData.create(sae=sae, model=model, tokens=tokens, cfg=SaeVisConfig(features=[latent]), verbose=False)
-    data.save_feature_centric_vis(filename=filename, verbose=False)
+    with quiet():
+        data = SaeVisData.create(sae=sae, model=model, tokens=tokens, cfg=SaeVisConfig(features=[latent]), verbose=False)
+        data.save_feature_centric_vis(filename=filename, verbose=False)
     return filename
 
 
@@ -286,7 +317,8 @@ def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Te
     """How often each word occurs in the first `n_texts` texts of pile-10k (the first 20,000 characters of each)."""
     from datasets import load_dataset
 
-    dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
+    with quiet():
+        dataset = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])
     counts = t.zeros(gemma.W_U.shape[0], dtype=t.long)
     for start in range(0, n_texts, 100):
         texts = [text[:20_000] for text in dataset["text"][start : min(start + 100, n_texts)]]
@@ -429,6 +461,35 @@ def plot_coverage(panels: dict[str, dict[str, t.Tensor]], controls: dict[str, t.
         ax.grid(axis="y", alpha=0.3)
         ax.legend(frameon=False, fontsize=8.5, loc="center left", bbox_to_anchor=(1, 0.5))
     axes[0].set_ylabel("words with a letter latent on\n(mean over letters)")
+    plt.show()
+
+
+def plot_quiz_runs(runs: dict, edges: dict, lesson: dict, xlabels: dict, keys: dict) -> None:
+    """One panel per question: the quiz's run in orange, the lesson's run it changes in grey, thin lines at the interval edges."""
+    fig, axes = plt.subplots(1, len(runs), figsize=(3.4 * len(runs), 2.9), constrained_layout=True)
+    for ax, (name, value) in zip(axes, runs.items()):
+        label, before = lesson[name]
+        ax.set_title(f"{name}: {keys[name]}", fontsize=12, color=DARK)
+        ax.spines[["top", "right"]].set_visible(False)
+        if isinstance(value, dict):
+            bars = [(label, before, GRAY)] + [(run, v, ORANGE) for run, v in value.items()]
+            for i, (text, v, color) in enumerate(bars):
+                ax.bar(i, v, color=color, width=0.7)
+                ax.text(i, v + 0.01, f"{v:.0%}", ha="center", fontsize=9, color=DARK)
+            ax.set_xticks(range(len(bars)), [text for text, _, _ in bars])
+            ax.set(ylabel=xlabels[name], ylim=(0, max(v for _, v, _ in bars) * 1.2))
+            continue
+        for edge in edges[name]:
+            ax.axvline(edge, color=GRAY, lw=0.8)
+        bounds = [0, *edges[name], 1]
+        for low, high, choice in zip(bounds, bounds[1:], "abcde"):
+            ax.text((low + high) / 2, 0.92, choice, ha="center", va="center", color=GRAY, fontsize=11)
+        ax.plot([value], [0.62], "o", color=ORANGE, ms=11)
+        ax.text(value, 0.72, f"{value:.2f}", ha="center", fontsize=10, color=DARK)
+        ax.plot([before], [0.28], "D", color=GRAY, ms=8)
+        side = "right" if before > 0.6 else "left" if before < 0.4 else "center"
+        ax.text(before, 0.1, f"lesson: {label}", ha=side, fontsize=9, color=DARK)
+        ax.set(xlim=(-0.02, 1.02), ylim=(0, 1), yticks=[], xlabel=xlabels[name])
     plt.show()
 
 
