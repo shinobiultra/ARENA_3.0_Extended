@@ -7,6 +7,7 @@ import statistics
 import subprocess
 import sys
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
@@ -97,8 +98,17 @@ def test_check_accepts_correct_answers(answer, capsys):
 
 
 @pytest.mark.parametrize("form", [int, torch.tensor, lambda token: torch.tensor([[token]])])
-def test_an_answer_may_hold_numbers_or_tensors(form, capsys):
-    said = w53.load()[0]("Try the ginger tea.").input_ids
+def test_an_answer_may_hold_numbers_or_tensors(form, capsys, monkeypatch):
+    # Exercise turn_up's conversion before decoding, even without the practice checkpoint.
+    def decode(tokens):
+        assert all(type(token) is int for token in tokens)
+        return bytes(tokens).decode("ascii")
+
+    monkeypatch.setattr(w53, "load", lambda: (SimpleNamespace(decode=decode), None))
+    monkeypatch.setattr(w53, "tuned", lambda name: None)
+    monkeypatch.setattr(w53, "ask", lambda question: torch.tensor([[1]]))
+    monkeypatch.setattr(w53, "stop", lambda: 0)
+    said = b"Try the ginger tea."
     w53.turn_up(lambda *given: [form(token) for token in said], questions=["Any idea?"])
     assert capsys.readouterr().out.count(": Try the ginger tea.\n") == 2
 
