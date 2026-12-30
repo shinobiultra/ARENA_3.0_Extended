@@ -354,6 +354,18 @@ def test_percentile_of_claim(percentile_of_claim: Callable):
 # Part 5: the subspace-patching illusion
 
 
+def test_swap_last(swap_last: Callable):
+    """Compare with the two original rows, even if the hook edits its input in place."""
+    for pos, d in [(1, 3), (4, 5)]:
+        original = t.arange(2 * d * pos, dtype=t.float64).reshape(2, d, pos).transpose(1, 2)
+        got = swap_last(original.clone(), hook=None)
+        assert isinstance(got, t.Tensor) and got.shape == original.shape, "Return the whole [2, pos, d] tensor."
+        t.testing.assert_close(got[:, :-1], original[:, :-1], msg="Only exchange the vectors at the final position.")
+        t.testing.assert_close(got[0, -1], original[1, -1], msg="The first prompt should get the second prompt's vector.")
+        t.testing.assert_close(got[1, -1], original[0, -1], msg="Did the first write change the vector you saved?")
+    print("All tests in `test_swap_last` passed!")
+
+
 def hand_network_fixture():
     """Three units. Unit 0 is *disconnected* (it varies with the input but the readout ignores it), unit 1 is *dormant*
     (the readout reads it, but it is 0 on every input) and unit 2 is the real mechanism (read, and it varies)."""
