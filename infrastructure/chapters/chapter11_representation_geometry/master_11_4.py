@@ -704,7 +704,7 @@ r'''
 
 Two photos prove little. Now we take all 1,000.
 
-When a printed word beats the photo, this is called a typographic attack ([Goh et al.](https://distill.pub/2021/multimodal-neurons/)). Lesson
+When a printed word beats the photo, it's called a typographic attack ([Goh et al.](https://distill.pub/2021/multimodal-neurons/)). Lesson
 [12.2] CLIP Features, SAEs and Typographic Attacks looks for the parts of CLIP that cause it. The next cell counts how often it happens, and draws the pictures from the introduction.
 '''
 
@@ -743,7 +743,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXAMPLES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Photos: COCO 285, 6012, 7991, 10092 (credits at the end of the lesson)
+
+Normal photos: CLIP names the object on 83.3%
+With a card:   CLIP names the object on 23.6%, the printed word on 73.5%</pre>
 
 </details>
 
@@ -1001,7 +1004,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STEPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Normal photos that CLIP names correctly
+  deleted only              52.2%
+  deleted, then filled in   81.4%
+  LEACE                     81.4%
+Largest difference between the filled version and LEACE in any coordinate: 4e-11</pre>
 
 </details>
 
@@ -1044,7 +1051,7 @@ After LEACE, CLIP names the printed word on 0.3% of the cards. Does that mean th
 <details>
 <summary>Answer</summary>
 
-If they always name the object: on none. The printed word is never the object in the photo.
+If they always name the object that the photo is labeled with: on none. We never print that word on its card.
 
 CLIP isn't perfect. After LEACE it names the object on 79.7% of the cards, so it can name the word on 20.3% at most. If it spread these mistakes evenly over the 79 other captions, it would hit the printed word on 20.3% / 79 = 0.26% of the cards, by accident.
 
@@ -1960,7 +1967,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SCORES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">block 6, name                             reader right         reader loss         GPT-2 right     side task right          KL on text
+  No edit                                       100.0%                0.01               90.3%              100.0%              0.0000
+  LEACE                                          99.3%                0.03               79.2%              100.0%              0.0018
+  Random, as far as LEACE              99.7% to 100.0%        0.01 to 0.01      85.4% to 90.3%    100.0% to 100.0%    0.0002 to 0.0039
+  Roles mixed up, as far as LEACE      95.1% to 100.0%        0.00 to 0.11      85.4% to 91.3%    100.0% to 100.0%    0.0002 to 0.0008
+  LEACE, shrinkage .01                           96.9%                0.08               83.3%              100.0%              0.0002
+  Orthogonal removal                             99.7%                0.02               85.4%              100.0%              0.0000
+  After LEACE, the old reader is right on 35.8% of the test sentences.
+
+block 9, end                              reader right         reader loss         GPT-2 right     side task right          KL on text
+  No edit                                        81.9%                0.98               90.3%              100.0%              0.0000
+  LEACE                                          50.0%                5.20               74.3%               18.0%              1.2124
+  Random, as far as LEACE               64.9% to 84.0%        0.66 to 3.46      77.1% to 91.3%      25.5% to 79.9%    1.0701 to 1.7005
+  Roles mixed up, as far as LEACE       55.9% to 83.0%        0.68 to 3.98      62.2% to 85.4%       7.6% to 98.4%    0.9177 to 1.3802
+  LEACE, shrinkage .01                           69.1%                0.75               79.5%              100.0%              0.0122
+  Orthogonal removal                             64.2%                1.50               86.1%              100.0%              0.0008
+  After LEACE, the old reader is right on 48.6% of the test sentences.</pre>
 
 </details>
 
@@ -2032,7 +2055,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUTPUTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">No edit: the reader says 'second person' on 31.9% of the sentences. Looking back, the best threshold for these sentences is right on 100.0%.
+  Pairs in the right order: 100.00%. 20 readers that learned mixed-up roles: 28% to 75%.
+LEACE: the reader says 'second person' on 0.0% of the sentences. Looking back, the best threshold for these sentences is right on 99.3%.
+  Pairs in the right order: 99.95%. 20 readers that learned mixed-up roles: 28% to 74%.</pre>
 
 </details>
 
