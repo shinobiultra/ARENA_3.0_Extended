@@ -8,7 +8,7 @@ from html import escape
 import streamlit as st
 
 from mastery_hub import counterexamples as logic
-from mastery_hub.counterexamples import BROKEN, HOLDS, PUZZLES, UNTESTED, Puzzle, State
+from mastery_hub.counterexamples import BROKEN, HOLDS, PUZZLES, Puzzle, State
 
 # Both hues keep a contrast of 3:1 on the light and the dark page. Shape or a sign repeats
 # what each of them says, and everything else is drawn in the color of the text.
