@@ -245,3 +245,11 @@ def test_correct_solutions_written_differently_pass(sol, tests_mod):
 def test_search_wrong_variant_fails(sol, tests_mod):
     always = variant(sol, "greedy_token_search", "if float(distances[winner]) < best_distance:", "if True:")
     assert fails(tests_mod.test_greedy_token_search, always), "a greedy search never accepts a worse prompt"
+
+
+def test_return_types_that_would_crash_a_later_cell_fail(sol, tests_mod):
+    """Right numbers in a type that the notebook can't use further down have to fail here, with a message."""
+    dose_curve, auc = sol.steering_dose_curve, sol.roc_auc
+    assert fails(tests_mod.test_steering_dose_curve, lambda *args: dose_curve(*args).tolist(), sol.steer_residual)
+    assert fails(tests_mod.test_steering_dose_curve, lambda *args: t.tensor(dose_curve(*args)), sol.steer_residual)
+    assert fails(tests_mod.test_roc_auc, lambda scores, labels: t.tensor(auc(scores, labels)))

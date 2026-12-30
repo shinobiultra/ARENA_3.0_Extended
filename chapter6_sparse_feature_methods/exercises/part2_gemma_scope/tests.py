@@ -92,6 +92,8 @@ def test_roc_auc(roc_auc: Callable):
     from sklearn.metrics import roc_auc_score
 
     labels = t.tensor([True, True, False, False, True, False])
+    auc = roc_auc(t.tensor([0.9, 0.8, 0.2, 0.1, 0.7, 0.3]), labels)
+    assert isinstance(auc, float), f"return a Python float, not a {type(auc).__name__}"
     assert abs(roc_auc(t.tensor([0.9, 0.8, 0.2, 0.1, 0.7, 0.3]), labels) - 1.0) < 1e-9, "a perfect separator has AUC 1"
     assert abs(roc_auc(t.tensor([0.1, 0.2, 0.8, 0.9, 0.3, 0.7]), labels) - 0.0) < 1e-9, "a perfectly wrong separator has AUC 0"
     tied = t.tensor([1.0, 1.0, 1.0, 1.0])
@@ -221,7 +223,7 @@ def test_steering_dose_curve(steering_dose_curve: Callable, steer_residual: Call
         return float(out[0, 0, 0]), float(out[0, 0, 2]) + 100.0
 
     curve = steering_dose_curve(measure, direction, [-1.0, 0.0, 2.0, 5.0], steer_residual)
-    curve = np.asarray(curve)
+    assert isinstance(curve, np.ndarray), f"return a NumPy array, not a {type(curve).__name__}: later cells index it with curve[..., column]"
     assert curve.shape == (4, 2), f"one (target, perplexity) pair per coefficient: expected shape (4, 2), got {curve.shape}"
     message = "each edit must add its own coefficient * direction to the residual stream it is given, which is 7 everywhere here"
     np.testing.assert_allclose(curve[:, 0], [5.0, 7.0, 11.0, 17.0], err_msg=f"{message} (a closure that remembers only the last coefficient gives [17, 17, 17, 17])")
