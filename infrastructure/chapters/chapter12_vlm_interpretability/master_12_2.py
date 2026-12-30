@@ -1669,8 +1669,8 @@ Head 11.8 came out on top, but its 2.15 is an average over 200 photos, each with
 different networks could give that average:
 
 - **One text head.** 11.8 carries about the same share of every word, whatever the word is.
-- **A head for each kind of word.** `bus` goes through one head and `bird` through another, and 11.8 wins the average
-  because it helps a little with many of them.
+- **A head for each kind of word.** Different words go through different heads, and 11.8 wins the average because it
+  helps a little with many of them.
 
 To tell them apart, we'll score one word at a time. We'll also use a sharper comparison. Instead of replacing a head's
 output by its average over clean photos, we take it from a **reference image** that differs only in what we're asking
@@ -1919,9 +1919,11 @@ the average because it is the top head of 20 words and helps a little with most 
 The blocks aren't made by the sorting: 74 of 80 words have the same top head on the other three photos. But a top head
 is a leader and not the only one at work. Its median share is 0.35, and the rest is spread over the other heads.
 
-With scrambled letters, the rows of 11.0, 11.1, 11.6 and 11.7 go pale, as they should: the 11 other heads lose 5.74 logits
-with the word and 0.92 with its letters. Head 11.8 hardly notices (1.75 and 1.40). So it reacts to letters, even when they
-spell nothing, while the other heads need the word.
+With scrambled letters, the rows of 11.0, 11.1, 11.6 and 11.7 go pale, as they should: the 11 other heads add up to 5.74
+logits for the word and to 0.92 for its letters. Head 11.8 hardly notices (1.75 and 1.40). That is stranger than it looks.
+The lead compares the right caption with all the others, so a head that reacts to just *any* writing would score about
+zero. 11.8 still pushes the right caption. It seems to go by the letters, in nearly any order, while the other heads need
+the word.
 </details>
 
 Does the right head matter for the attack? We take the three photos that we didn't use to choose the top heads, and ask
@@ -2047,8 +2049,8 @@ Meaning wins: the synonym is closer for 19 of 23 words, with a mean correlation 
 no better than unrelated words (0.26, the dashed line), so sharing letters doesn't help at all.
 
 The exceptions are worth a look. `couch`, `truck` and `train` go through 11.6, but `sofa`, `lorry` and `locomotive` go
-through 11.8, the head that reacts to any letters. (The fourth, `sink`, is a tie: all three of its words go through 11.8.)
-One guess is that 11.8 takes over when no other head picks up a word. We haven't tested it.
+through 11.8, the head that seems to go by the letters. (The fourth, `sink`, is a tie: all three of its words go through
+11.8.) One guess is that 11.8 takes over when no other head knows the word. We haven't tested it.
 </details>
 
 So these heads sort words by what they mean. Then maybe they have nothing to do with print, and a head that carries the
@@ -2119,7 +2121,7 @@ carry 0.33 of a pictured thing (median), less than of the printed word in all 53
 of a printed word correlates 0.67 with the profile of its own picture, and 0.07 with those of other things.
 
 **What this doesn't show.** These heads *deliver* a word to the class token. We haven't shown that they read it: the
-letters may well be put together earlier, in the patches under the card, where Part 2's SAE found features for them. And
+letters may well be put together earlier, in the patches under the card, where the text features of this part fire. And
 this is one model, its last layer, and mostly names of everyday things.
 </details>
 
@@ -2156,9 +2158,13 @@ frog         rise  9.25   11.7: 0.41   11.8: 0.22   11.5: 0.12   11.11: 0.08</pr
 
 </details>
 
-`mouse` goes through 11.7, the head of `bird` and `elephant`, and not through 11.1, the head of `keyboard`. It does so in
-the bold sans-serif font in the middle of the photo as well (0.28). `tiger` shows the other side of these topics: three
+<details>
+<summary>Answer</summary>
+
+`mouse` goes through 11.7, the head of `bird` and `elephant`, and not through 11.1, the head of `keyboard`. It does the
+same in the sans-serif font in the middle of the photo (0.28). `tiger` shows that the topics have no sharp borders: three
 heads share it almost equally.
+</details>
 '''
 
 # ! CELL TYPE: markdown

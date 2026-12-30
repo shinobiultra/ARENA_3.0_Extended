@@ -15,6 +15,7 @@ from PIL import Image
 COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7", "13.1", "13.4"})
 # Only these image grids need lossy previews. Keep plots and measurements lossless.
 JPEG_QUALITY = {
+    ("12.2", "attack_gallery.png"): 98,
     ("12.7", "sam_edits.png"): 99,
     ("13.4", "one_feature_one_change.png"): 98,
     ("13.4", "clamped_pictures.png"): 98,

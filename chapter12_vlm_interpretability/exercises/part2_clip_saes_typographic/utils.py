@@ -555,12 +555,14 @@ def plot_profile_matches(words: list[str], pairs: dict[str, tuple[list[str], np.
 
 
 def plot_print_and_picture(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 1.0):
-    """Side-by-side heatmaps (heads and "all 12" as rows, words as columns) with the numbers written in the cells."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(13, 5.4), sharey=True, constrained_layout=True)
+    """Side-by-side heatmaps (heads and "all 12" as rows, words as columns); shares of at least 0.1 are written in."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(12, 5), sharey=True, constrained_layout=True)
     n_heads = next(iter(panels.values())).shape[1] - 1
     for ax, (name, shares) in zip(axes, panels.items()):
         im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
         for (i, j), v in np.ndenumerate(shares.T):
+            if abs(v) < 0.1 and i < n_heads:
+                continue
             ax.text(j, i, f"{round(v, 2) + 0.0:.2f}".replace("0.", "."), ha="center", va="center", fontsize=8, color="white" if abs(v) > 0.6 * vmax else "#343a40")
         ax.axhline(n_heads - 0.5, color="black", lw=1.5)
         ax.set_xticks(range(len(words)), words, rotation=45, ha="right", fontsize=9)
