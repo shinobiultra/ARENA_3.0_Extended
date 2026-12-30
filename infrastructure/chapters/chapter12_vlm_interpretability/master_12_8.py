@@ -2572,7 +2572,7 @@ If you chose d or e, you went by how many photos the vote names right. That says
 
 The gradient is exactly 0 on 5 photos in float64, 82 in bfloat16 and 82 in float32. What counts is the smallest number a format can hold, and that depends on the bits for the *exponent*. float64 has 11
 and reaches down to about $e^{-744}$, so only photos with a margin above 7 points fall silent. That C comes first follows from this. bfloat16 and float32 have 8 bits each, so they should give up at nearly the same margin,
-although bfloat16 stores far fewer digits. That they tie, photo for photo or nearly so, is what we measured.
+although bfloat16 stores far fewer digits. That their counts tie is what we measured.
 
 If you put A last, you went by the digits. They decide how exact the gradient is. The attack only needs its sign.
 

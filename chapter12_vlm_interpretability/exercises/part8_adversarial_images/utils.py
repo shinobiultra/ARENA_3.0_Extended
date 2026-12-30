@@ -205,6 +205,8 @@ def ratio_text(a: t.Tensor, b: t.Tensor, draws: int = 4000) -> str:
 
 def in_format(clip: ImageModel, dtype: t.dtype) -> ImageModel:
     """A copy of the model that calculates in another number format, such as `t.bfloat16`."""
+    # On many processors PyTorch's fast library (oneDNN) has no gradients in bfloat16, so that format uses the plain code
+    t.backends.mkldnn.set_flags(dtype != t.bfloat16)
     model = copy.deepcopy(clip.model).to(dtype)
     return ImageModel(model, clip.text_emb.to(dtype), clip.scale, clip.mean.to(dtype), clip.std.to(dtype))
 
