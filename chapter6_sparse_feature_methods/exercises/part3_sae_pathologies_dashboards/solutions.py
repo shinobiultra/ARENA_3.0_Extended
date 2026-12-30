@@ -366,6 +366,8 @@ if MAIN:
     
     pairs = [(words[i], LETTERS[k].lower()) for c in holes for i, k in zip(holes[c][broken[c]].tolist(), said[c][broken[c]].tolist())]
     print(f"\nin all letters, {len(pairs)} words broke; for {sum(k in word[1:] for word, k in pairs) / len(pairs):.0%} of them, the wrong answer is a later letter of the same word")
+    no_letter = sum((~t.isin(cuts[c]["only the letter piece"].top_token, gemma.letter_ids)).sum().item() for c in holes)
+    print(f"answers that aren't a letter at all: {no_letter}")
 
 # %%
 
@@ -398,7 +400,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    piece_length = t.cat([contribution[c] @ letter_direction[c] / letter_direction[c].norm() for c in holes])
+    piece_length = t.cat([(contribution[c] @ letter_direction[c] / letter_direction[c].norm()).abs() for c in holes])
     was_right = t.cat([cuts[c]["nothing"].top_token == gemma.letter_ids[c] for c in holes])
     fifth = t.bucketize(piece_length, t.quantile(piece_length[was_right], t.tensor([0.2, 0.4, 0.6, 0.8], device=device)))
     print("length of the letter piece    words that break")
@@ -410,6 +412,127 @@ if MAIN:
     for name, group in [("shorter than 2", piece_length < 2), ("2 or longer", piece_length >= 2)]:
         print(f"{name:<16} {group.float().mean():>19.0%} {n_on['A'][winners[group]].median():>48,} {n_on['B'][winners[group]].median():>10,}")
     utils.plot_breaks(piece_length[was_right], lead[was_right], broke[was_right], [words[i] for i in rows[was_right].tolist()], label=["short", "small", "special"])
+
+# %%
+
+if MAIN:
+    def fails_without(removed: dict[int, Tensor]) -> Bool[Tensor, "hole"]:
+        """For every hole of every letter: right when nothing is deleted, wrong on prompt B after `removed[c]` is subtracted."""
+        wrong_now = [gemma.answer(word_ids[r], "B", replace=x["B"][r] - removed[c]).top_token != gemma.letter_ids[c] for c, r in holes.items()]
+        return t.cat(wrong_now) & was_right
+    
+    
+    without_whole = fails_without(contribution)
+    print(f"without the whole contribution {without_whole.sum()} words fail, without the letter piece {broke.sum()}")
+    print(f"of the words that fail without the whole contribution, {broke[without_whole].float().mean():.0%} also fail without the letter piece")
+    
+    generator, shuffled = t.Generator().manual_seed(2), []
+    for _ in range(20):  # each word gets a letter piece as long as that of some other word with the same letter
+        borrowed = {c: contribution[c][t.randperm(len(r), generator=generator).to(device)] for c, r in holes.items()}
+        without_borrowed = fails_without({c: split_contribution(borrowed[c], letter_direction[c])[0] for c in holes})
+        shuffled.append(without_borrowed[without_whole].float().mean().item())
+    print(f"... and without a letter piece borrowed from another word of the same letter: {np.mean(shuffled):.0%} (at most {max(shuffled):.0%} in 20 draws)")
+
+# %%
+
+def save_the_lookup() -> dict[str, tuple[float, float]]:
+    """The place of each word: (letter S, everything else)."""
+    return {"short": (1.0, 5.0), "hat": (0.0, 5.0), "sand": (1.0, 0.0)}
+
+
+if MAIN:
+    tests.test_save_the_lookup(save_the_lookup)
+
+# %%
+
+if MAIN:
+    places = save_the_lookup()
+    toy_short = t.tensor([places["short"]])
+    toy = compare_cuts(toy_short, t.tensor([1.0, 0.0]), {}, lambda removed: utils.nearest_word(toy_short - removed, places))
+    for name, nearest in toy.items():
+        print(f"delete {name:<24} the nearest word is {nearest[0]:<6} so the model says {nearest[0][0].upper()}")
+
+# %%
+
+def swap_letter_piece(
+    contribution: Float[Tensor, "word d_model"],
+    direction: Float[Tensor, "d_model"],
+    new_direction: Float[Tensor, "word d_model"],
+    factor: float = 1.0,
+) -> Float[Tensor, "word d_model"]:
+    """The contribution, with another letter's piece in the place of its own. Each word has a new direction of its own."""
+    letter_piece, rest = split_contribution(contribution, direction)
+    length = letter_piece.norm(dim=1, keepdim=True)
+    return rest + factor * length * new_direction / new_direction.norm(dim=1, keepdim=True)
+
+
+if MAIN:
+    tests.test_swap_letter_piece(swap_letter_piece)
+
+# %%
+
+if MAIN:
+    at = holes[S].tolist().index(short)
+    row, own_contribution = holes[S][[at]], contribution[S][[at]]
+    base = x["B"][row] - own_contribution
+    table_word = words.index("table")
+    versions = {"short, untouched": x["B"][row], "without its S": base + split_contribution(own_contribution, letter_direction[S])[1]}
+    for new in "TPMAC":
+        versions[f"S replaced by {new}"] = base + swap_letter_piece(own_contribution, letter_direction[S], letter_direction[LETTERS.index(new)][None])
+    versions["the whole vector of table"] = x["B"][[table_word]]
+    
+    forged = []
+    print("the vector at the word        begins with   written again is")
+    for name, vector in versions.items():
+        begins, again = (gemma.tokenizer.decode(gemma.answer(word_ids[row], prompt, replace=vector).top_token).strip() for prompt in ["B", "B, written again"])
+        forged.append((name, begins, again))
+        print(f"{name:<29} {begins:<13} {again}")
+
+# %%
+
+if MAIN:
+    generator = t.Generator().manual_seed(3)
+    studied_letters = list(holes)
+    vectors = {name: [] for name in ["nothing changed", "whole vector of another word", "letter piece deleted", "letter piece replaced", "replaced, twice as long"]}
+    new_letters, other_words = [], []
+    held_out = (~train & spelled["B"]).nonzero().flatten()
+    for c, r in holes.items():
+        _, second_choice = runner_up(answers["B"].letter_logits[r], letter[r])
+        options = [[k for k in studied_letters if k not in (c, s)] for s in second_choice.tolist()]
+        new = t.tensor([o[int(t.randint(len(o), (1,), generator=generator))] for o in options], device=device)
+        pool = held_out[letter[held_out] != c]
+        other = pool[t.randint(len(pool), (len(r),), generator=generator).to(device)]
+        new_direction = t.stack([letter_direction[k] for k in new.tolist()])
+        base = x["B"][r] - contribution[c]
+        vectors["nothing changed"].append(x["B"][r])
+        vectors["whole vector of another word"].append(x["B"][other])
+        vectors["letter piece deleted"].append(base + split_contribution(contribution[c], letter_direction[c])[1])
+        vectors["letter piece replaced"].append(base + swap_letter_piece(contribution[c], letter_direction[c], new_direction))
+        vectors["replaced, twice as long"].append(base + swap_letter_piece(contribution[c], letter_direction[c], new_direction, factor=2))
+        new_letters.append(new)
+        other_words.append(other)
+    
+    new_letters, other_words = t.cat(new_letters), t.cat(other_words)
+    says = {name: {q: gemma.answer(word_ids[rows], q, replace=t.cat(v)).top_token for q in ["B", "B, written again"]} for name, v in vectors.items()}
+    start = says["nothing changed"]
+    fair = (start["B"] == gemma.letter_ids[own]) & (start["B, written again"] == word_ids[rows]) & (piece_length >= 2)
+    print(f"{fair.sum()} holes with a letter piece of at least 2, on which Gemma gets both answers right\n")
+    print("                                begins with            written again is")
+    print("the vector at the word          old letter  written   old word   word written in")
+    two_questions = {}
+    for name, answer in says.items():
+        whole_vector = name == "whole vector of another word"
+        old_letter, old_word = (answer["B"] == gemma.letter_ids[own])[fair], (answer["B, written again"] == word_ids[rows])[fair]
+        target = letter[other_words] if whole_vector else new_letters
+        new_letter = f"{(answer['B'] == gemma.letter_ids[target])[fair].float().mean():.0%}" if whole_vector or "replaced" in name else "-"
+        new_word = f"{(answer['B, written again'] == word_ids[other_words])[fair].float().mean():.0%}" if whole_vector else "-"
+        two_questions[name] = (old_letter.float().mean().item(), old_word.float().mean().item())
+        print(f"{name:<30} {two_questions[name][0]:>11.0%} {new_letter:>8} {two_questions[name][1]:>10.0%} {new_word:>17}")
+    
+    fooled = fair & (says["letter piece deleted"]["B"] != gemma.letter_ids[own])
+    still = (says["letter piece deleted"]["B, written again"] == word_ids[rows])[fooled].float().mean()
+    print(f"\nof the {fooled.sum()} words that get a wrong first letter when the letter piece is deleted, {still:.0%} are written again correctly")
+    utils.plot_two_questions(forged, two_questions)
 
 # %%
 
@@ -467,12 +590,14 @@ if MAIN:
         return [c for c in range(26) if (~train & usable & (letter == c)).sum() >= 75]
     
     
+    MIN_GAINS = [0.03, 0.01, 0.003]  # we'll look at the first one now, and at the others later
     GEMMA_TITLE, GPT2_TITLE = "Gemma 2 2B: from dense to sparse", "GPT-2 Small: from narrow to wide"
-    coverage = {GEMMA_TITLE: {}, GPT2_TITLE: {}}
+    sweep = {gain: {GEMMA_TITLE: {}, GPT2_TITLE: {}} for gain in MIN_GAINS}
     gemma_letters = studied(letter, train, spelled["A"])
     for l0 in utils.GemmaScope.SPARSITIES:
         fires = utils.GemmaScope(l0, device).encode(x["A"]) > 0
-        coverage[GEMMA_TITLE][f"{l0} on"] = coverage_by_commonness(fires, letter, train, spelled["A"], gemma_letters)
+        for gain in MIN_GAINS:
+            sweep[gain][GEMMA_TITLE][f"{l0} on"] = coverage_by_commonness(fires, letter, train, spelled["A"], gemma_letters, min_gain=gain)
     
     gpt2 = utils.load_gpt2(device)
     gpt2_ids, gpt2_words = utils.gpt2_words(gpt2.tokenizer)
@@ -484,8 +609,10 @@ if MAIN:
     for width in utils.SPLITTING_WIDTHS:
         sae = utils.load_sae(utils.SPLITTING_RELEASE, f"{utils.SPLITTING_HOOK}_{width}", device)
         fires = utils.fires_on(sae, gpt2_x)
-        coverage[GPT2_TITLE][f"{width:,} latents"] = coverage_by_commonness(fires, gpt2_letter, gpt2_train, everything, gpt2_letters)
+        for gain in MIN_GAINS:
+            sweep[gain][GPT2_TITLE][f"{width:,} latents"] = coverage_by_commonness(fires, gpt2_letter, gpt2_train, everything, gpt2_letters, min_gain=gain)
     
+    coverage = sweep[0.03]
     for title, family in coverage.items():
         print(f"{title} ({len(next(iter(family.values()))['own'])} letters)")
         print(f"{'':<16} covered: all  commonest fifth  rarest fifth   precision   another letter's latents: commonest, rarest fifth")
@@ -496,6 +623,58 @@ if MAIN:
         {title: {name: result["own"] for name, result in family.items()} for title, family in coverage.items()},
         {title: t.stack([result["other"].mean(0) for result in family.values()]).mean(0) for title, family in coverage.items()},
     )
+
+# %%
+
+def split_without_holes(n_own: int = 100) -> Bool[Tensor, "word latent"]:
+    """Which latents are on for each word with the letter, commonest first. No latent is ever on for any other word."""
+    common = n_own // 5
+    fires = t.zeros(n_own, 6, dtype=t.bool)
+    fires[common:, 0] = True  # one latent for all the rarer words
+    for k in range(5):  # and five small ones share the common words
+        fires[k * common // 5 : (k + 1) * common // 5, 1 + k] = True
+    return fires
+
+
+if MAIN:
+    tests.test_split_without_holes(split_without_holes)
+
+# %%
+
+if MAIN:
+    toy_own = split_without_holes()
+    toy_fires = t.cat([toy_own, toy_own, t.zeros(200, toy_own.shape[1], dtype=t.bool)])  # training words, held-out words, words with other letters
+    toy_letter = t.tensor([0] * 200 + [1] * 200)
+    toy_train = t.tensor(([True] * 100 + [False] * 100) * 2)
+    print("coverage of the toy, from the commonest fifth to the rarest")
+    for gain in MIN_GAINS:
+        fifths = coverage_by_commonness(toy_fires, toy_letter, toy_train, t.ones(400, dtype=t.bool), [0, 1], min_gain=gain)["own"][0]
+        print(f"    min_gain {gain:<6}", " ".join(f"{share:.2f}" for share in fifths))
+
+# %%
+
+if MAIN:
+    print("covered, commonest / rarest fifth   " + "".join(f"min_gain {gain:<9}" for gain in MIN_GAINS))
+    for title in coverage:
+        for name in coverage[title]:
+            fifths = [sweep[gain][title][name]["own"].mean(0) for gain in MIN_GAINS]
+            print(f"{title.split(':')[0]:<12} {name:<22} " + "".join(f"{own[0]:.2f} / {own[-1]:.2f}       " for own in fifths))
+    lowest = {gain: sum(bool(result["own"].mean(0).argmin() == 0) for family in sweep[gain].values() for result in family.values()) for gain in MIN_GAINS}
+    print("dictionaries in which the commonest fifth is covered least:", ", ".join(f"{n} of 11 (min_gain {gain})" for gain, n in lowest.items()))
+    
+    
+    def small_latents(title: str, activations: Float[Tensor, "word latent"], words: list[str], is_s: Bool[Tensor, "word"], train: Bool[Tensor, "word"], n: int = 5) -> None:
+        """The first `n` latents that a lenient search for S adds to the strict one."""
+        strict, lenient = (find_letter_latents(activations[train] > 0, is_s[train], gain) for gain in (0.03, 0.003))
+        print(f"\n{title}: the strict search finds {len(strict)} S latents, the lenient one {len(lenient)}. Some that were turned down:")
+        for latent in [j for j in lenient if j not in strict][:n]:
+            on = activations[:, latent] > 0
+            print(f"    on for {on.sum():>4} words, {is_s[on].float().mean():>4.0%} with S: {', '.join(word for word, _ in dashboard(activations[:, latent], words, k=7)['top'])}")
+    
+    
+    small_latents("Gemma, 28 on", utils.GemmaScope(28, device).encode(x["A"]), words, letter == S, train)
+    small_latents("GPT-2, 24,576 latents", utils.encode_words(sae, gpt2_x), gpt2_words, gpt2_letter == S, gpt2_train)
+    utils.plot_min_gain(sweep)
 
 # %%
 

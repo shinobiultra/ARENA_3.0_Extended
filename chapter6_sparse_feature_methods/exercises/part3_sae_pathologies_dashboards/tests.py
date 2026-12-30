@@ -1,6 +1,7 @@
 """Tests for 6.3. Each test takes your function and checks it on small cases with known answers."""
 
 import itertools
+import math
 
 import numpy as np
 import torch as t
@@ -282,6 +283,48 @@ def test_runner_up(runner_up):
     print("All tests in `test_runner_up` passed!")
 
 
+def test_save_the_lookup(save_the_lookup):
+    places = save_the_lookup()
+    assert set(places) == {"short", "hat", "sand"}, "return a place for each of the three words: short, hat and sand"
+    assert tuple(map(float, places["short"])) == (1.0, 5.0), "`short` stays at (1, 5)"
+    for deleted, removed, want in [
+        ("nothing", (0, 0), "S"),
+        ("the letter piece", (1, 0), "H"),
+        ("the rest", (0, 5), "S"),
+        ("the rest, shortened to length 1", (0, 1), "S"),
+    ]:
+        left = (1 - removed[0], 5 - removed[1])
+        distance = {word: math.dist(left, place) for word, place in places.items()}
+        nearest = min(distance, key=distance.get)
+        assert sorted(distance.values())[1] - min(distance.values()) > 1e-6, f"delete {deleted}: two words are equally near to {left}"
+        assert nearest[0].upper() == want, f"delete {deleted}: `short` ends up at {left}, the nearest word is `{nearest}`, but Gemma says {want}"
+    print("All tests in `test_save_the_lookup` passed!")
+
+
+def test_swap_letter_piece(swap_letter_piece):
+    generator = t.Generator().manual_seed(6)
+    contribution, new = t.randn(6, 10, generator=generator), 3 * t.randn(6, 10, generator=generator)
+    direction = 0.3 * t.randn(10, generator=generator)
+    contribution[2] = 0  # a latent that is off writes nothing, so there is nothing to replace
+    before = [v.clone() for v in (contribution, direction, new)]
+    unit = direction / direction.norm()
+    along = [float(row @ unit) for row in contribution]
+    assert min(along) < 0 < max(along)
+    for factor in (1.0, 2.5):
+        out = swap_letter_piece(contribution, direction, new, factor)
+        assert out.shape == contribution.shape and out.isfinite().all(), "one finite vector per word"
+        for i in range(6):
+            written = out[i] - (contribution[i] - along[i] * unit)  # what was added to the rest
+            message = "the new piece is `factor` times as long as the word's old letter piece, however long the directions are"
+            np.testing.assert_allclose(written.norm().item(), factor * abs(along[i]), atol=1e-5, rtol=1e-4, err_msg=message)
+            if along[i]:
+                message = "the rest stays as it is, and the new piece points along the word's own row of `new_direction`, never against it"
+                assert t.cosine_similarity(written, new[i], dim=0) > 0.9999, message
+    assert t.equal(swap_letter_piece(contribution, direction, new), swap_letter_piece(contribution, direction, new, 1.0)), "factor is 1 by default"
+    assert all(t.equal(a, b) for a, b in zip(before, (contribution, direction, new))), "don't change the inputs"
+    print("All tests in `test_swap_letter_piece` passed!")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Part 4: would a better dictionary help?
 # ---------------------------------------------------------------------------------------------------------------------
@@ -349,6 +392,30 @@ def test_coverage_by_commonness(coverage_by_commonness):
         strict = coverage_by_commonness(fires, letter, train, usable, [0, 1, 2], n_bins=4, min_gain=0.5)
         assert (strict["own"] <= out["own"]).all() and strict["own"].sum() < out["own"].sum(), "hand `min_gain` on to `find_letter_latents`"
     print("All tests in `test_coverage_by_commonness` passed!")
+
+
+def _strict_search(fires, is_letter, min_gain):
+    """The search of `find_letter_latents`, to judge the table without the reader's own function."""
+    chosen, best, covered = [], 0.0, t.zeros(len(fires), dtype=t.bool)
+    while True:
+        f1 = [2 * (is_letter & (covered | on)).sum().item() / ((covered | on).sum() + is_letter.sum()).item() for on in fires.T]
+        latent = int(np.argmax(f1))
+        if f1[latent] - best < min_gain:
+            return covered
+        chosen, best, covered = [*chosen, latent], f1[latent], covered | fires[:, latent]
+
+
+def test_split_without_holes(split_without_holes):
+    for n_own in (100, 200):
+        fires = split_without_holes(n_own)
+        assert fires.shape[0] == n_own and fires.dtype == t.bool, "a table of booleans with one row for every word"
+        assert fires.any(1).all(), "no holes: every word needs at least one latent that's on"
+        others = t.zeros(2 * n_own, fires.shape[1], dtype=t.bool)
+        found = _strict_search(t.cat([fires, others]), t.arange(3 * n_own) < n_own, 0.03)[:n_own].float()
+        first, *rest = (part.mean().item() for part in found.tensor_split(5))
+        assert first <= 0.05, f"the strict search should miss the commonest fifth, but it covers {first:.0%} of it"
+        assert min(rest) >= 0.9, f"the strict search should cover the other four fifths, but in one of them it covers only {min(rest):.0%}"
+    print("All tests in `test_split_without_holes` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

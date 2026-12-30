@@ -291,6 +291,45 @@ _compare_controls_not_normalised = _compare_with(
 )
 
 
+# save_the_lookup and swap_letter_piece
+
+
+def _lookup_elsewhere():
+    return {"hat": (-0.5, 5.5), "short": (1.0, 5.0), "sand": (2.0, -1.0)}
+
+
+def _swap_word_by_word(contribution, direction, new_direction, factor=1.0):
+    out = []
+    for row, new in zip(contribution, new_direction):
+        size = row @ direction / (direction @ direction)
+        out.append(row - size * direction + factor * abs(size) * direction.norm() * t.nn.functional.normalize(new, dim=0))
+    return t.stack(out)
+
+
+def _swap_keeps_the_old_piece(contribution, direction, new_direction, factor=1.0):
+    piece, rest = solutions.split_contribution(contribution, direction)
+    return solutions.swap_letter_piece(contribution, direction, new_direction, factor) + piece
+
+
+def _swap_new_direction_not_normalised(contribution, direction, new_direction, factor=1.0):
+    piece, rest = solutions.split_contribution(contribution, direction)
+    return rest + factor * piece.norm(dim=1, keepdim=True) * new_direction
+
+
+def _swap_keeps_the_sign(contribution, direction, new_direction, factor=1.0):
+    piece, rest = solutions.split_contribution(contribution, direction)
+    size = (contribution @ direction / direction.norm())[:, None]
+    return rest + factor * size * t.nn.functional.normalize(new_direction, dim=1)
+
+
+def _swap_scales_the_rest(contribution, direction, new_direction, factor=1.0):
+    return factor * solutions.swap_letter_piece(contribution, direction, new_direction)
+
+
+def _swap_ignores_the_factor(contribution, direction, new_direction, factor=1.0):
+    return solutions.swap_letter_piece(contribution, direction, new_direction)
+
+
 # coverage_by_commonness
 
 
@@ -369,6 +408,37 @@ def _coverage_from(latents, fires, letter, train, usable, letters, n_bins):
     return {key: t.stack(values) for key, values in out.items()}
 
 
+# split_without_holes
+
+
+def _split_one_latent_per_common_word(n_own=100):
+    common = n_own // 5
+    fires = t.zeros(n_own, common + 1, dtype=t.bool)
+    fires[:common, :common] = t.eye(common, dtype=t.bool)
+    fires[common:, common] = True
+    return fires
+
+
+def _split_with_holes(n_own=100):
+    fires = solutions.split_without_holes(n_own)
+    return fires[:, :1]
+
+
+def _split_in_two_halves(n_own=100):
+    fires = t.zeros(n_own, 2, dtype=t.bool)
+    fires[: n_own // 5, 0] = True
+    fires[n_own // 5 :, 1] = True
+    return fires
+
+
+def _split_the_rare_words(n_own=100):
+    return solutions.split_without_holes(n_own).flip(0)
+
+
+def _split_everything_small(n_own=100):
+    return t.eye(n_own, dtype=t.bool)
+
+
 # Bonus
 
 
@@ -419,7 +489,10 @@ RIGHT = {
     "split_contribution": _split_with_a_projector,
     "compare_cuts": _compare_word_by_word,
     "runner_up": _runner_up_by_sorting,
+    "save_the_lookup": _lookup_elsewhere,
+    "swap_letter_piece": _swap_word_by_word,
     "coverage_by_commonness": _coverage_with_numpy,
+    "split_without_holes": _split_one_latent_per_common_word,
     "head_contributions": _heads_in_a_loop,
     "head_logit_effects": _effects_in_a_loop,
 }
@@ -459,6 +532,19 @@ WRONG = {
         _runner_up_masks_with_zero,
         _runner_up_in_place,
     ],
+    "save_the_lookup": [
+        lambda: {"short": (1.0, 5.0), "hat": (0.0, 0.0), "sand": (1.0, 0.0)},  # nothing with H near (0, 5)
+        lambda: {"short": (1.0, 5.0), "hat": (-0.1, 4.4), "sand": (9.0, 9.0)},  # `hat` is nearest to (1, 0) as well
+        lambda: {"short": (1.0, 5.0), "hat": (0.9, 4.2), "sand": (1.0, 0.0)},  # `hat` catches the shortened rest too
+        lambda: {"short": (5.0, 1.0), "hat": (5.0, 0.0), "sand": (0.0, 1.0)},  # moved `short`
+    ],
+    "swap_letter_piece": [
+        _swap_keeps_the_old_piece,
+        _swap_new_direction_not_normalised,
+        _swap_keeps_the_sign,
+        _swap_scales_the_rest,
+        _swap_ignores_the_factor,
+    ],
     "coverage_by_commonness": [
         _coverage_counts_unusable_words,
         _coverage_rarest_first,
@@ -471,6 +557,7 @@ WRONG = {
         _coverage_control_is_zero,
         _coverage_control_is_the_letter_before,
     ],
+    "split_without_holes": [_split_with_holes, _split_in_two_halves, _split_the_rare_words, _split_everything_small],
     "head_contributions": [_heads_axes_swapped, _heads_shared_equally, _heads_first_rows_for_all],
     "head_logit_effects": [_effects_axes_swapped, _effects_summed_over_heads, _effects_same_head_for_all],
 }

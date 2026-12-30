@@ -270,6 +270,11 @@ def fires_on(sae, acts: t.Tensor, batch_size: int = 4096) -> t.Tensor:
     return t.cat([sae.encode(acts[i : i + batch_size]) > 0 for i in range(0, len(acts), batch_size)])
 
 
+def encode_words(sae, acts: t.Tensor, batch_size: int = 4096) -> t.Tensor:
+    """The activations of a sae-lens SAE, shape (words, latents), in half precision to save memory."""
+    return t.cat([sae.encode(acts[i : i + batch_size]).half() for i in range(0, len(acts), batch_size)])
+
+
 def induction_tokens(model, n_sequences: int = 64, half_length: int = 40, seed: int = 0) -> t.Tensor:
     """[BOS, r_1..r_n, r_1..r_n]: random tokens repeated once, so the second half can be predicted by induction."""
     generator = t.Generator().manual_seed(seed)
@@ -327,6 +332,12 @@ def count_in_text(gemma: Gemma, word_ids: t.Tensor, n_texts: int = 1000) -> t.Te
         tokens = t.tensor([i for ids in gemma.tokenizer(texts, add_special_tokens=False).input_ids for i in ids])
         counts += t.bincount(tokens, minlength=len(counts))
     return counts.to(word_ids.device)[word_ids].float()
+
+
+def nearest_word(vectors: t.Tensor, places: dict[str, tuple[float, float]]) -> list[str]:
+    """A model that only looks words up: for each vector, the word whose place is nearest."""
+    distances = t.cdist(vectors, t.tensor(list(places.values()), dtype=vectors.dtype))
+    return [list(places)[i] for i in distances.argmin(dim=1).tolist()]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -446,6 +457,33 @@ def plot_every_direction(table: t.Tensor, letters: list[str]) -> None:
     plt.show()
 
 
+def plot_two_questions(forged: list[tuple[str, str, str]], shares: dict[str, tuple[float, float]]) -> None:
+    """Two questions about the same vector: one word with its answers, and the share of all words that keep each answer."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(14.5, 5.2), constrained_layout=True, width_ratios=[1, 1.15])
+    left.text(0.62, -0.85, "begins with", ha="center", fontsize=10, color=DARK)
+    left.text(0.86, -0.85, "written again is", ha="center", fontsize=10, color=DARK)
+    first, word = forged[0][1:]
+    for row, (name, begins, again) in enumerate(forged):
+        left.text(0, row, name, va="center", fontsize=11, color=DARK)
+        left.text(0.62, row, begins, ha="center", va="center", fontsize=22, weight="bold", color=DARK if begins == first else ORANGE)
+        left.text(0.86, row, again, ha="center", va="center", fontsize=15, color=BLUE if again == word else ORANGE)
+        left.axhline(row + 0.5, color=GRAY, lw=0.5, alpha=0.6)
+    left.set(xlim=(0, 1), ylim=(len(forged) - 0.4, -1.2), title=f"One vector, two questions: `{word}`")
+    left.axis("off")
+    for row, (name, (letter_kept, word_kept)) in enumerate(shares.items()):
+        for offset, share, color in [(-0.19, letter_kept, ORANGE), (0.19, word_kept, BLUE)]:
+            right.barh(row + offset, share, height=0.34, color=color)
+            right.text(share + 0.01, row + offset, f"{share:.0%}", va="center", fontsize=10, color=color)
+    right.set_yticks(range(len(shares)), list(shares), fontsize=11)
+    right.invert_yaxis()
+    right.spines[["top", "right"]].set_visible(False)
+    right.xaxis.set_major_formatter(lambda value, _: f"{value:.0%}")
+    right.set(xlim=(0, 1.1), title="All words: does the answer stay?")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in (ORANGE, BLUE)]
+    fig.legend(handles, ["still begins with its own letter", "still written again correctly"], loc="outside lower right", ncols=2, frameon=False)
+    plt.show()
+
+
 def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[str], label: list[str]) -> None:
     """Every word by the length of its letter piece and the lead of the right letter, coloured by what the cut did."""
     length, lead, broke = length.cpu(), lead.cpu(), broke.cpu()
@@ -476,6 +514,24 @@ def plot_coverage(panels: dict[str, dict[str, t.Tensor]], controls: dict[str, t.
         ax.grid(axis="y", alpha=0.3)
         ax.legend(frameon=False, fontsize=8.5, loc="center left", bbox_to_anchor=(1, 0.5))
     axes[0].set_ylabel("words with a letter latent on\n(mean over letters)")
+    plt.show()
+
+
+def plot_min_gain(sweep: dict[float, dict[str, dict[str, dict]]]) -> None:
+    """Coverage of the commonest and the rarest fifth in every dictionary, for each threshold of the search."""
+    families = next(iter(sweep.values()))
+    fig, axes = plt.subplots(1, len(families), figsize=(6.2 * len(families), 4.2), sharey=True, constrained_layout=True)
+    for ax, title in zip(axes, families):
+        names = [name.split()[0] for name in families[title]]
+        for (gain, results), style in zip(sweep.items(), ["-", "--", ":"]):
+            fifths = t.stack([result["own"].mean(0).cpu() for result in results[title].values()])
+            for column, label, color in [(-1, "rarest", BLUE), (0, "commonest", ORANGE)]:
+                ax.plot(fifths[:, column], style, marker="o", ms=5, color=color, label=f"{label} fifth, min_gain {gain}")
+        ax.set_xticks(range(len(names)), names)
+        ax.set(title=title, ylim=(0, 1.02), xlabel="latents on per word" if title.startswith("Gemma") else "width of the dictionary")
+        ax.grid(axis="y", alpha=0.3)
+    axes[0].set_ylabel("words with a letter latent on\n(mean over letters)")
+    axes[-1].legend(frameon=False, fontsize=9, loc="center left", bbox_to_anchor=(1, 0.5))
     plt.show()
 
 
