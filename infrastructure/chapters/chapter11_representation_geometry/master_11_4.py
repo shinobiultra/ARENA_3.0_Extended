@@ -1386,7 +1386,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                          CLIP names the word    a new reader does
+No edit                                 73.5%                99.9%
+LEACE, words mixed up                   69.5%                99.7%
+LEACE                                    0.3%                18.6%
+Orthogonal removal                       0.7%                19.2%</pre>
 
 </details>
 
