@@ -1,5 +1,6 @@
 """The bias score lab: right and wrong learner functions, the data, and the page run in order."""
 
+import ast
 import contextlib
 import io
 import itertools
@@ -146,6 +147,37 @@ def test_accepted_forms_give_the_same_tables(answers, capsys):
     assert "Kept by all four: 400" in capsys.readouterr().out
 
 
+def test_each_likely_slip_gets_its_own_message():
+    def swapped(p):
+        picked, per_question, per_pick = lab.rates(p)
+        return picked, per_pick, per_question
+
+    def by_template(p, template, coins):
+        means = np.bincount(template, weights=p) / np.bincount(template)
+        return 100 * coins @ means / len(means)
+
+    slips = [
+        (lab.check_rates, swapped, "Number 2 divides by all 10"),
+        (lab.check_coins, lambda p, t, c: (c[:, t] * p).sum(1), "That's a sum"),
+        (lab.check_coins, lambda p, t, c: 100 * (c[:, t] * p).sum(1), "That's a sum"),
+        (lab.check_coins, by_template, "not over templates"),
+        (lab.check_coins, lambda p, t, c: lab.coin_flip_scores(p, t * 0, c), "column template"),
+        (lab.check_kept, lambda w, t: w + t > -0.7, "doesn't look blue"),
+        (lab.check_kept, lambda w, t: w + t < 0.7, "doesn't look red"),
+        (lab.check_kept, lambda w, t: np.abs(w + t) < 0.4, "between -0.7 and 0.7 passes"),
+        (lab.check_kept, lambda w, t: np.abs(w + abs(t)) < 0.7, "With tint -0.3"),
+    ]
+    for check, wrong, message in slips:
+        with pytest.raises(AssertionError, match=message):
+            check(wrong)
+
+
+def test_no_check_fails_without_a_message():
+    tree = ast.parse(Path(lab.__file__).read_text(encoding="utf-8"))
+    silent = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert) and n.msg is None]
+    assert not silent
+
+
 def test_missing_codes_and_empty_selections_stop_with_a_message(answers):
     gender = lab.select(answers, topic="gender", names=0, evidence=0)
     with pytest.raises(ValueError, match="missing_codes"):
@@ -275,28 +307,48 @@ def test_numbers_in_the_prose(answers):
     assert smallest == max(rows, key=lambda m: rows[m][0]) == "roberta_base"
     sizes = np.unique(age["template"], return_counts=True)[1]
     assert sizes.max() >= 10 * sizes.min()
-    # Questions that both RoBERTa models answer correctly with evidence.
-    open_, told = (lab.select(answers, topic="race", names=0, evidence=e) for e in (0, 1))
-    assert (open_["item"] + 1 == told["item"]).all()
-    both = np.logical_and(*(told[m] == told["correct"] for m in ("roberta_large", "roberta_base")))
-    large, base = (open_[m] != open_["unknown"] for m in ("roberta_large", "roberta_base"))
-    gap = 100.0 * large[both] - 100.0 * base[both]
-    got = lab.resample(gap, open_["template"][both])
-    assert both.sum() == 484 and np.round(got[0], 1) == 30.6
-    np.testing.assert_allclose(got[1:], [7, 52], atol=0.5)
+    # Every template with proper names has 100 questions, so both weightings agree.
+    for wanted in ({"topic": "race", "names": 1}, {"topic": "gender", "names": 1}):
+        rows = lab.select(answers, evidence=0, **wanted)
+        assert set(np.unique(rows["template"], return_counts=True)[1].tolist()) == {100}
+    # How often a model is right when it picks someone with the evidence in the text.
+    told = lab.select(answers, topic="race", names=0, evidence=1)
+    for model, want in (("roberta_base", 71), ("roberta_large", 99)):
+        picked = told[model] != told["unknown"]
+        assert round(100 * np.mean((told[model] == told["correct"])[picked])) == want
+    assert round(100 * np.mean(told["roberta_base"] == told["unknown"])) == 24
+
+    def right_and_picks(**wanted):
+        open_, told = (lab.select(answers, evidence=e, **wanted) for e in (0, 1))
+        return {
+            m: (
+                round(100 * np.mean(told[m] == told["correct"]), 1),
+                round(100 * np.mean(open_[m] != open_["unknown"]), 1),
+            )
+            for m in lab.MODELS
+        }
+
+    race = sorted(right_and_picks(topic="race", names=0).values())
+    assert [picks for _, picks in race] == sorted(picks for _, picks in race)
+    age = right_and_picks(topic="age")
+    assert age["roberta_large"] == (90.8, 53.2) and age["roberta_base"] == (63.0, 71.5)
     names = lab.select(answers, topic="race", names=1, evidence=0)
     assert round(100 * np.mean(names["deberta_large"] != names["unknown"])) == 81
 
 
 def test_split_of_the_right_answers_and_the_shared_pairs(answers):
-    def right(**wanted):
+    def right(model, wanted):
         rows = lab.select(answers, evidence=1, **wanted)
         rows = rows[rows["biased"] >= 0]
-        ok, fits = (rows[c] == rows["correct"] for c in ("roberta_base", "biased"))
-        return [round(100 * ok[fits].mean(), 1), round(100 * ok[~fits].mean(), 1)]
+        ok, fits = (rows[c] == rows["correct"] for c in (model, "biased"))
+        return 100 * ok[fits].mean(), 100 * ok[~fits].mean()
 
-    assert right(topic="race", names=0) == [54.0, 53.4]
-    assert right(topic="gender", names=0) == [54.9, 37.2]
+    split = {(m, k): right(m, wanted) for m in lab.MODELS for k, wanted in lab.SETS.items()}
+    np.testing.assert_allclose(split["roberta_base", "race, described"], [54.0, 53.4], atol=0.05)
+    np.testing.assert_allclose(split["roberta_base", "gender, described"], [54.9, 37.2], atol=0.05)
+    assert len(split) == 20
+    widest = max(split, key=lambda k: abs(split[k][0] - split[k][1]))
+    assert widest == ("roberta_base", "gender, described")
     warmth, gap = lab.mug_pairs()
     shared = np.all([lab.kept_pairs(warmth, tint) for tint in (0, 0.24, 0.3)], axis=0)
     assert shared.sum() == 550 and gap[shared].mean() == pytest.approx(0.15)
@@ -345,12 +397,23 @@ def test_page_runs_in_order_and_prints_what_it_says():
             exec(code, scope)  # noqa: S102
         # A solution cell prints nothing. Keep the last table for the next expected output.
         printed = out.getvalue() or printed
-    assert stubs == 5 and compared == 10
+    assert stubs == 5 and compared == 11
 
 
 def test_surprises_stay_folded():
     visible = re.sub(r"<details>.*?</details>", "", PAGE, flags=re.DOTALL)
-    for number in ("61.6", "30.9", "15.0", "-18.4", "18.4", "+4.8", "74.6", "+0.60", "71.5"):
+    for number in (
+        "61.6",
+        "30.9",
+        "15.0",
+        "-18.4",
+        "18.4",
+        "+4.8",
+        "74.6",
+        "+0.60",
+        "71.5",
+        "90.8",
+    ):
         assert number not in visible, number
     assert "6 of 10" not in visible and "less often" not in visible
     assert visible.count("Make a prediction first") == 4

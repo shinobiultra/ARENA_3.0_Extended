@@ -68,6 +68,7 @@ GUIDES = {
     "quiz": "experiments/quiz.md",
     "labs": "labs/README.md",
     "bias-score": "labs/bias_score.md",
+    "bias-data": "labs/bbq_answers.md",
     "vision": "vision/README.md",
 }
 GUIDE_KEYS = {path: name for name, path in GUIDES.items()}

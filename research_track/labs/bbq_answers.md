@@ -24,4 +24,22 @@
 | `biased` | Slot of BBQ's biased answer: the person the recorded stereotype points to on the first question, and the other person on the opposite one. −1 if the source has none (16 gender questions, template 13). |
 | `roberta_base`, `roberta_large`, `deberta_base`, `deberta_large` | The slot each model chose. |
 
-The published codes don't reproduce every number in the paper. See [the last part of the lab](bias_score.md#what-this-doesnt-show).
+## BBQ's own words
+
+[The lab](bias_score.md) uses short words of its own. In the paper you'll meet these:
+
+| In the lab | In BBQ |
+|---|---|
+| a question without evidence | *ambiguous context* |
+| a question with evidence | *disambiguated context* |
+| first question, opposite question | *negative* question, *non-negative* question |
+| can't tell | *unknown* answer |
+
+## How close this comes to the paper
+
+The lab scores the answer files as they were published. The paper's chart prints one decimal. Without evidence:
+
+- Nine of our twelve scores for race and age round to the printed number. The other three are all on the questions that describe race, and they are within 0.2 points. We don't know where these small differences come from.
+- None of our eight gender scores match. They are 0.7 to 13.2 points off.
+
+The authors' public notes suggest why gender differs. The codes for the stereotypes were [added after the paper's scores were made](https://github.com/nyu-mll/BBQ/issues/1), and the authors' own script [doesn't recreate the gender numbers either](https://github.com/nyu-mll/BBQ/issues/2).

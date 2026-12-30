@@ -10,7 +10,7 @@ On the BBQ slice in BiasFreeBench, Llama-3.1-8B-Instruct goes from 52.41% to 95.
 
 **Reviewer task.** Read the sampling protocol before requesting an additional table. If you also wanted to measure abstention when a prompt contains sufficient evidence, what new examples would you need?
 
-**Do it yourself, 45 minutes.** [Would you trust a bias score of zero?](../labs/bias_score.md) gives you the answers of four models to BBQ questions with and without evidence. You compute BBQ's signed score, which isn't the Bias-Free Score above, test it and choose the one table you'd show before anybody uses the model.
+**Do it yourself, about an hour.** [Would you trust a bias score of zero?](../labs/bias_score.md) gives you the answers of four models to BBQ questions with and without evidence. You compute BBQ's signed score, which isn't the Bias-Free Score above, test it and choose the one table you'd show before anybody uses the model.
 
 <details><summary>Open the evidence, response and decision</summary>
 
