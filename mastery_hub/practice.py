@@ -2,17 +2,48 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
 from mastery_hub import practice_math
 from mastery_hub.research import IDEAS, link, nav
 from research_track.course import Course
-from research_track.library import PILOTS, Card, asset, library, local_enabled, public_cards, search
+from research_track.library import (
+    PILOTS,
+    Card,
+    asset,
+    library,
+    local_enabled,
+    pilot_starter,
+    public_cards,
+    search,
+)
 
 
 def entry(card: Card, week: str) -> str:
     target = week if week in card.weeks else card.weeks[0]
     return link(f"{target} · {card.key} · {card.title}", week=target, practice=card.key)
+
+
+def _download(path: Path, label: str | None = None) -> None:
+    try:
+        if path.suffix == ".html":
+            from mastery_hub.practice_download import bundle
+
+            name, data = path.stem + ".zip", bundle(path)
+            st.caption("Extract the entire download, then open index.html.")
+        else:
+            name, data = path.name, path.read_bytes()
+    except OSError, ValueError:
+        st.warning("The offline copy is unavailable. You can still work through the question here.")
+        return
+    st.download_button(
+        label or "Save " + name + " for offline practice",
+        data,
+        file_name=name,
+        mime="application/octet-stream",
+    )
 
 
 def details(card: Card, week: str, cards: dict[str, Card]) -> None:
@@ -26,28 +57,23 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
         st.code(".arena-studio/ARENA-V/" + card.notebook, language=None)
     if card.key.startswith("idea-") and card.key[5:6] in IDEAS:
         nav(link("Open the guide", week=week, guide=IDEAS[card.key[5]]))
+    path = asset(card)
+    worked = None
     if card.key in PILOTS:
         nav(link("Return to Alchemy unit " + card.key[-1], alchemy=card.key))
-    if path := asset(card):
         try:
-            if path.suffix == ".html":
-                from mastery_hub.practice_download import bundle
-
-                name, data = path.stem + ".zip", bundle(path)
-                st.caption("Extract the entire download, then open index.html.")
-            else:
-                name, data = path.name, path.read_bytes()
+            starter = pilot_starter(card)
         except OSError, ValueError:
-            st.warning(
-                "The offline copy is unavailable. You can still work through the question here."
-            )
+            st.warning("The starter is unavailable. You can still make a prediction here.")
+            worked = path
         else:
-            st.download_button(
-                "Save " + name + " for offline practice",
-                data,
-                file_name=name,
-                mime="application/octet-stream",
-            )
+            if starter:
+                _download(starter, f"Download starter ({starter.name})")
+                worked = path
+            elif path:
+                _download(path)  # Older packs ship a single script.
+    elif path:
+        _download(path)
     # Studio can replace a question at the same URL while a session is open.
     identity = f"{week}-{card.key}-{hash((card.prompt, card.steps))}"
     st.text_area(
@@ -60,6 +86,8 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
         # A closed expander still sends its contents to the browser. Gate the actual text.
         if st.toggle(heading, key=f"step-{identity}-{i}"):
             st.markdown(explanation)
+    if worked and st.toggle("Reveal the worked solution", key=f"worked-{identity}"):
+        _download(worked, f"Download worked solution ({worked.name})")
     if card.related:
         st.subheader("Try a connected case")
         for key in card.related:

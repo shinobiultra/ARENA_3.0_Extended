@@ -194,6 +194,24 @@ def pilot_available(unit: str) -> bool:
         return False
 
 
+def pilot_starter(card: Card) -> Path | None:
+    """Only fall back to a legacy script if the starter is absent and unadvertised."""
+    if card.key not in PILOTS or not local_enabled():
+        return None
+    path = LOCAL / "pilots" / f"{card.key}_exercise.py"
+    try:
+        info = path.stat(follow_symlinks=False)
+    except FileNotFoundError:
+        # A partial install must not make a worked solution the first download.
+        advertised = path.name in card.prompt or path.name in card.title
+        if advertised or any(path.name in text for step in card.steps for text in step):
+            raise
+        return None
+    if not stat.S_ISREG(info.st_mode) or path.resolve() != path:
+        raise ValueError("Missing or linked pilot starter")
+    return path
+
+
 def asset(card: Card) -> Path | None:
     """Only serve known pilot scripts and math pages from a trusted local install."""
     if not local_enabled():
