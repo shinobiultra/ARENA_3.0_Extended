@@ -247,7 +247,8 @@ if MAIN:
         on_phrase[kind] = t.stack([values[-length:, FEATURE].max() for values, length in zip(phrase_acts, phrase_lengths)]).view(30, 4).cpu()
         print(f"after a {kind} subject, the feature fires on the phrase in {int((on_phrase[kind] > 0).sum())} of 120 prompts")
     gain = on_phrase["technical"].mean(1) - on_phrase["narrative"].mean(1)
-    print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation after a technical subject, {int((gain < 0).sum())} after a narrative one, and {int((gain == 0).sum())} get none after either")
+    silent = t.cat([on_phrase["technical"], on_phrase["narrative"]], dim=1).max(1).values == 0
+    print(f"of the 30 phrases, {int((gain > 0).sum())} get a higher mean activation after a technical subject, {int((gain < 0).sum())} after a narrative one, and {int(silent.sum())} get none after any subject")
 
 # %%
 
