@@ -24,9 +24,11 @@ def nav(*links: str) -> None:
 
 
 def picture(body: str, width: int, height: int, label: str) -> None:
-    st.html(
+    # st.html would drop the drawing without a warning. Markdown keeps it.
+    st.markdown(
         f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{escape(label, quote=True)}" '
-        f'style="width:100%;max-width:{width * 1.3:.0f}px;font-size:13px" fill="currentColor">{body}</svg>'
+        f'style="width:100%;max-width:{width * 1.3:.0f}px;font-size:13px" fill="currentColor">{body}</svg>',
+        unsafe_allow_html=True,
     )
 
 
@@ -84,7 +86,9 @@ def answered_picture(state: State) -> None:
             else:
                 fill, sign, ink = "none", "–", "currentColor"
             edge = 'stroke="currentColor" stroke-opacity=".5"' if fill == "none" else ""
-            body += f'<rect x="{x + 1}" y="{y}" width="23" height="23" rx="3" fill="{fill}" {edge}/>'
+            body += (
+                f'<rect x="{x + 1}" y="{y}" width="23" height="23" rx="3" fill="{fill}" {edge}/>'
+            )
             body += f'<text x="{x + 12.5}" y="{y + 16.5}" text-anchor="middle" fill="{ink}">{sign}</text>'
     label = "; ".join(
         f"{name}: {r} right, {w} wrong, {logic.ASKED - r - w} declined" for name, (r, w) in groups
@@ -93,7 +97,8 @@ def answered_picture(state: State) -> None:
     st.caption("✓ right · ✗ wrong · – declined. One square is one question.")
     columns = [(r, w, logic.ASKED - r - w) for _, (r, w) in groups]
     rows = [
-        (name, *(str(c[i]) for c in columns)) for i, name in enumerate(("Right", "Wrong", "Declined"))
+        (name, *(str(c[i]) for c in columns))
+        for i, name in enumerate(("Right", "Wrong", "Declined"))
     ]
     rows.append(
         (
@@ -144,7 +149,9 @@ def lengths_picture(state: State) -> None:
         body += line(*at(x[0], trend(x[0])), *at(x[-1], trend(x[-1])), ink)
         body += "".join(mark(*at(a, b), first) for a, b in zip(x, y, strict=True))
     pairs = ", ".join(f"{a} and {b}" for a, b in zip(logic.RATINGS, state, strict=True))
-    picture(body, 292, 268, f"Rating and score of each answer, the three short ones first: {pairs}.")
+    picture(
+        body, 292, 268, f"Rating and score of each answer, the three short ones first: {pairs}."
+    )
     st.caption("● short · ■ long, each with its own trend line. Dashed: the trend over all six.")
 
 
@@ -159,13 +166,19 @@ def orders_inputs(puzzle: Puzzle) -> None:
 
 def orders_picture(state: State) -> None:
     st.markdown("**So these are the model's replies**")
-    rows = [
-        (f"Order {o + 1}", *(f"{said} {'✓' if state[6 * o + i] else '✗'}" for i, said in enumerate(letters)))
-        for o, letters in enumerate(logic.replies(state))
-    ]
+    first, second = logic.replies(state)
     changed = logic.changed_photos(state)
-    rows.append(("Changes?", *("**yes**" if i + 1 in changed else "no" for i in range(6))))
-    table(("", *(f"{i + 1} {photo}" for i, photo in enumerate(logic.PHOTOS))), rows)
+    rows = [
+        (
+            f"{i + 1} {photo}",
+            f"{first[i]} {'✓' if state[i] else '✗'}",
+            f"{second[i]} {'✓' if state[i + 6] else '✗'}",
+            "**yes**" if i + 1 in changed else "no",
+        )
+        for i, photo in enumerate(logic.PHOTOS)
+    ]
+    table(("Photo", "Order 1", "Order 2", "Changes?"), rows)
+    st.caption("✓ right · ✗ wrong")
 
 
 def request(i: int) -> str:
@@ -208,7 +221,9 @@ def shuffle_picture(state: State) -> None:
         if state[i]:
             body += f'<circle cx="{x}" cy="{y}" r="12" fill="none" stroke="currentColor" stroke-width="2"/>'
         body += text(x + 15, y + 5, str(i + 1))
-    body += arrow(logic.TRUE_LABELS, 'stroke="currentColor" stroke-width="2" stroke-dasharray="6 5"')
+    body += arrow(
+        logic.TRUE_LABELS, 'stroke="currentColor" stroke-width="2" stroke-dasharray="6 5"'
+    )
     if sum(state) == 4:
         body += arrow(state, solid)
     called = logic.listed([request(i) for i in range(8) if state[i]] or ["none"])
@@ -267,7 +282,9 @@ def example(puzzle: Puzzle) -> str:
         "answered": ("right answers", "wrong answers"),
         "lengths": tuple(f"the answer rated {r}" for r in logic.RATINGS),
     }.get(puzzle.key)
-    changes = [(i, b) for i, (a, b) in enumerate(zip(puzzle.start, puzzle.example, strict=True)) if a != b]
+    changes = [
+        (i, b) for i, (a, b) in enumerate(zip(puzzle.start, puzzle.example, strict=True)) if a != b
+    ]
     if names:
         what = logic.listed([f"{names[i]} to {value}" for i, value in changes])
         return f"From the start, change {what}."
@@ -290,16 +307,22 @@ def render(query) -> None:
     )
     keys = query.get_all("puzzle") if hasattr(query, "get_all") else [query.get("puzzle")]
     chosen = PUZZLES.get(keys[0]) if len(keys) == 1 else None
-    for n, puzzle in enumerate(PUZZLES.values(), start=1):
-        name = f"{n}. {puzzle.title}"
-        nav(f"**{name}**" if puzzle is chosen else link(name, f"?puzzle={puzzle.key}"))
+    names = [(p, f"{n}. {p.title}") for n, p in enumerate(PUZZLES.values(), start=1)]
+    st.markdown(
+        "<br>".join(
+            f"<b>{escape(name)}</b>" if p is chosen else link(name, f"?puzzle={p.key}")
+            for p, name in names
+        ),
+        unsafe_allow_html=True,
+    )
     if chosen is None:
         st.info("Choose one of the four puzzles above.")
         return
     st.header(chosen.title)
     st.caption("Invented numbers · about five minutes")
     st.markdown(chosen.story)
-    st.markdown(f"> **The claim.** {chosen.claim}")
+    with st.container(border=True):
+        st.markdown(f"**The claim:** “{chosen.claim}”")
     st.markdown(f"**Make a prediction first:** {chosen.prediction}")
     board(chosen)
     with st.expander("Hint"):

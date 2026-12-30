@@ -116,9 +116,7 @@ def correlation(x: State, y: State) -> float | None:
 def lengths_check(state: State) -> str:
     if covariance(RATINGS, state) <= 0:
         return UNTESTED
-    ranks_one = (
-        covariance(RATINGS[:3], state[:3]) > 0 or covariance(RATINGS[3:], state[3:]) > 0
-    )
+    ranks_one = covariance(RATINGS[:3], state[:3]) > 0 or covariance(RATINGS[3:], state[3:]) > 0
     return HOLDS if ranks_one else BROKEN
 
 
