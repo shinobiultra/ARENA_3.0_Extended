@@ -284,6 +284,14 @@ def test_swapping_every_cell_gives_the_twins_answer():
                for a, b in zip(data.texts, data.twins, strict=True))  # fmt: skip
 
 
+def test_the_two_groups_add_up_on_average_only():
+    top = w52.ranked()[: w52.TOP]
+    rest = [cell for cell in w52.CELLS if cell not in top]
+    found = w52.not_additive(w52.patch_together, top, rest)
+    saved = core.saved("W52")["map"]["all minus the two groups, per sentence"]
+    assert found == pytest.approx(saved, abs=0.01)
+
+
 def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
     five, rest, zero, *_ = w52.experiment(broken())["rows"].values()
     assert five["together"] == pytest.approx(6.3, abs=0.05)

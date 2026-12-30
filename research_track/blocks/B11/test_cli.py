@@ -40,6 +40,7 @@ def test_new_map_is_used_without_saving_it(monkeypatch, tmp_path):
     monkeypatch.setattr(w52, "sentences", lambda: data)
     monkeypatch.setattr(w52, "hold", lambda cells: [])
     monkeypatch.setattr(w52, "swap", lambda *args: {"cells": 0, "map": 0, "together": 0})
+    monkeypatch.setattr(w52, "not_additive", lambda *args: [0, 0])
     seen = {}
     monkeypatch.setattr(w52, "summary", seen.update)
     before = w52.ranked()[0]

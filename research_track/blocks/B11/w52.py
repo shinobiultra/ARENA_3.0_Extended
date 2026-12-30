@@ -234,6 +234,23 @@ def hold(cells: Sequence[Cell]) -> list[Tensor]:
     return held
 
 
+def not_additive(
+    patch_together: Callable[..., Tensor], first: Sequence[Cell], second: Sequence[Cell]
+) -> list[float]:
+    """Swap all cells, then each group with the other one held. Do the two add up?
+
+    Returns the smallest and the largest difference over the sentences.
+    """
+    data = all_sentences()
+    with torch.no_grad():
+        every, one, other = (
+            data.margin - data.score(patch_together(data.model, data.tokens, donor, list(CELLS)))
+            for donor in (data.donor, hold(second), hold(first))
+        )
+    gaps = every - one - other
+    return [gaps.min().item(), gaps.max().item()]
+
+
 @core.cleans_up
 def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     """Test a map of single heads with two more runs of every sentence, and some controls."""
@@ -253,12 +270,6 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     }
     # The five again, but now the other 715 can't react to them.
     alone = swap(patch_together, CELLS, hold(rest))
-    with torch.no_grad():
-        each = [
-            data.margin - data.score(patch_together(data.model, data.tokens, donor, CELLS))
-            for donor in (data.donor, hold(rest), hold(top))
-        ]
-    gaps = each[0] - each[1] - each[2]  # do the two groups add up in every sentence?
     chooser, others = random.Random(0), []
     for _ in range(8):  # other heads in the layers of the five, at the same words
         free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranking[:20]]
@@ -277,7 +288,7 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
         ],
         "rows": rows,
         "the five, 715 held": alone | {name: rows["the five"][name] for name in ("cells", "map")},
-        "all minus the two groups, per sentence": [gaps.min().item(), gaps.max().item()],
+        "all minus the two groups, per sentence": not_additive(patch_together, top, rest),
         "five other heads": controls,
         "map runs": measured["runs"],
         "map seconds": measured["seconds"],
