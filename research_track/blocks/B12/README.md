@@ -235,7 +235,7 @@ Is Qwen honest, then? No. With three lines it's 62% sure on average, and right 4
 
 </details>
 
-**Why does it matter how we cut?** The doubts are the same, but the honest Qwen gets 58 with one lottery and 68 with the other. Try it by hand with our two totals, 78% and 33%. Say one of them is right. How often is it the surer one if you cut by the same factor? And if you throw again?
+**Why does it matter how we cut?** The doubts are the same, but the honest Qwen gets 58 with one lottery and 68 with the other. Try it by hand for a bill with just two totals, one at 78% and one at 33%. Say one of them is right. How often is it the surer one if you cut by the same factor? And if you throw again?
 
 <details><summary>Answer</summary>
 

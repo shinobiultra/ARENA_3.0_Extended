@@ -572,9 +572,9 @@ And afterwards? At the very next token the alarm rings in 127 of the 291 wrong r
 
 <details><summary>Answer</summary>
 
-The ones where the model is sure and wrong, and they come from just six questions. On ten questions no run is right, and there the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). On five of these ten it never rings in time. All 16 runs go wrong at the same place, with the same token, and the model had put more than 97% of its bets on it.
+The ones where the model is sure and wrong, and they come from just six questions. On ten questions no run is right, and there the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). On five of these ten it never rings in time. All 16 runs go wrong at the same place, with the same token, and the model had put at least 97.6% of its bets on it. On four others every run goes wrong as well, but the alarm always rings. The model had bet less there, on one of them only slightly less (97.4%).
 
-Where a run could go either way, the model hesitates. That's why the orange and blue lines reach 99%. But we picked those questions *because* sampling gave us both outcomes. Where the model is sure and wrong, there's hardly anything to hear. Asking again doesn't help much, either: on three of the five questions, all 16 runs agree on the same wrong answer.
+Where a run could go either way, the model hesitates. That's why the orange and blue lines reach 99%. But we picked those questions *because* sampling gave us both outcomes. Where it puts nearly all its bets on the wrong token, there's hardly anything to hear. Asking again doesn't help much, either: on three of the five questions, all 16 runs agree on the same wrong answer.
 
 </details>
 

@@ -134,13 +134,13 @@ def _fetch(name: str) -> Path:
     DATA.mkdir(exist_ok=True)
     (DATA / ".gitignore").write_text("*\n")
     path = DATA / name
+    if path.exists():
+        return path
     for attempt in range(4):
-        if path.exists():
-            return path
         try:
             partial = path.with_suffix(".part")
             urllib.request.urlretrieve(IMAGE_URL.format(name), partial)
-            partial.rename(path)
+            return partial.rename(path)
         except OSError:
             time.sleep(2**attempt)
     raise RuntimeError(f"Could not download {name}")
@@ -169,7 +169,7 @@ def load_photos(
     """Openly licensed COCO val2017 photos where one object clearly dominates.
 
     The main object covers `smallest` to `largest` of the centre crop, it is the only one of its category, and no other
-    category covers more than a third of its area. At most `per_class` photos per category, in image-id order.
+    single object covers more than a third of its area. At most `per_class` photos per category, in image-id order.
     """
     from PIL import Image
 

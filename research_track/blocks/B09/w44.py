@@ -161,7 +161,7 @@ def experiment(
             },
         },
         "missed in questions with both": int((missed & both).sum()),
-        "missed in questions without a right run": silent_questions(runs, mistake, missed & ~both),
+        "the questions without a right run": never_right(runs, mistake, missed),
         "rings in a right run": price,
         "goes wrong at a ring, and elsewhere": risk(alarm, threshold, mistake),
         "two rings in a row": two_in_a_row(alarm, threshold, mistake),
@@ -174,12 +174,15 @@ def experiment(
     }
 
 
-def silent_questions(runs: Runs, mistake: Tensor, missed: Tensor) -> list[dict]:
-    """Which questions do these missed mistakes come from, and how sure was the model there?"""
+def never_right(runs: Runs, mistake: Tensor, missed: Tensor) -> list[dict]:
+    """In each question that no run gets right: does the alarm ring, and how sure is the model?
+
+    `missed` says for every wrong run whether its first mistake came without a ring.
+    """
     wrong = (mistake >= 0).nonzero()[:, 0]
     place, asked = mistake[wrong], runs.question[wrong]
     found = []
-    for question in asked[missed].unique():
+    for question in asked[~torch.isin(asked, runs.question[mistake < 0])].unique():
         here = asked == question
         rows, at = wrong[here], place[here]
         texts = [runs.text(row, 0, int((runs.written[row] >= 0).sum())) for row in rows.tolist()]
@@ -190,7 +193,10 @@ def silent_questions(runs: Runs, mistake: Tensor, missed: Tensor) -> list[dict]:
                 "missed": int(missed[here].sum()),
                 "places": len(at.unique()),
                 "wrong tokens": len(runs.written[rows, at].unique()),
-                "least chance of the wrong token": (-runs.surprise[rows, at]).exp().min().item(),
+                "chance of the wrong token": [
+                    (-runs.surprise[rows, at]).exp().min().item(),
+                    (-runs.surprise[rows, at]).exp().max().item(),
+                ],
                 "answers": len({text.split("Answer:")[-1] for text in texts}),
             }
         )

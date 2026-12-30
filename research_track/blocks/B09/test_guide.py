@@ -461,16 +461,21 @@ def test_w44_quotes_the_alarm():
 
 def test_w44_counts_the_mistakes_without_a_ring():
     saved = core.saved("W44")
-    here = saved["missed in questions without a right run"]
+    ten = saved["the questions without a right run"]
+    here = [row for row in ten if row["missed"]]
     few, rest = saved["missed in questions with both"], sum(row["missed"] for row in here)
     silent = [row for row in here if row["missed"] == row["wrong runs"]]
+    heard = [row for row in ten if not row["missed"]]
+    least = min(row["chance of the wrong token"][0] for row in silent)
+    most = max(row["chance of the wrong token"][1] for row in heard)
+    assert len(ten) == saved["questions without a right run"] and len(heard) == 4 and most < least
+    assert sorted(row["chance of the wrong token"][1] for row in heard)[-2] < 0.95
     assert few + rest == round(
         saved["runs that go wrong"] * (1 - saved["mistakes with a ring"]["all mistakes"][0])
     )
     assert len(here) == 6 and len(silent) == 5
     assert all(row["places"] == row["wrong tokens"] == 1 for row in silent)
     assert all(row["wrong runs"] == 16 for row in silent)
-    assert min(row["least chance of the wrong token"] for row in silent) > 0.97
     assert sum(row["answers"] == 1 for row in silent) == 3
     assert_quoted(
         "W44",
@@ -479,7 +484,10 @@ def test_w44_counts_the_mistakes_without_a_ring():
         f"How many questions do the other {rest} come from",
         "they come from just six questions. On ten questions no run is right",
         "On five of these ten it never rings in time",
-        "more than 97% of its bets on it",
+        "All 16 runs go wrong at the same place, with the same token",
+        f"at least {100 * least:.1f}% of its bets on it",
+        "On four others every run goes wrong as well, but the alarm always rings",
+        f"on one of them only slightly less ({100 * most:.1f}%)",
         "on three of the five questions, all 16 runs agree on the same wrong answer",
     )
 

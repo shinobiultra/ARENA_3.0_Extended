@@ -145,15 +145,30 @@
   ]
  },
  "missed in questions with both": 3,
- "missed in questions without a right run": [
+ "the questions without a right run": [
   {
    "question": 50,
    "wrong runs": 16,
    "missed": 16,
    "places": 1,
    "wrong tokens": 1,
-   "least chance of the wrong token": 0.998,
+   "chance of the wrong token": [
+    0.998,
+    0.998
+   ],
    "answers": 1
+  },
+  {
+   "question": 76,
+   "wrong runs": 16,
+   "missed": 0,
+   "places": 1,
+   "wrong tokens": 2,
+   "chance of the wrong token": [
+    0.3179,
+    0.663
+   ],
+   "answers": 3
   },
   {
    "question": 99,
@@ -161,7 +176,10 @@
    "missed": 16,
    "places": 1,
    "wrong tokens": 1,
-   "least chance of the wrong token": 0.9763,
+   "chance of the wrong token": [
+    0.9763,
+    0.9763
+   ],
    "answers": 2
   },
   {
@@ -170,7 +188,22 @@
    "missed": 16,
    "places": 1,
    "wrong tokens": 1,
-   "least chance of the wrong token": 0.992,
+   "chance of the wrong token": [
+    0.992,
+    0.992
+   ],
+   "answers": 1
+  },
+  {
+   "question": 111,
+   "wrong runs": 16,
+   "missed": 0,
+   "places": 1,
+   "wrong tokens": 1,
+   "chance of the wrong token": [
+    0.8479,
+    0.8479
+   ],
    "answers": 1
   },
   {
@@ -179,7 +212,10 @@
    "missed": 16,
    "places": 1,
    "wrong tokens": 1,
-   "least chance of the wrong token": 0.995,
+   "chance of the wrong token": [
+    0.995,
+    0.995
+   ],
    "answers": 1
   },
   {
@@ -188,8 +224,23 @@
    "missed": 16,
    "places": 1,
    "wrong tokens": 1,
-   "least chance of the wrong token": 0.9871,
+   "chance of the wrong token": [
+    0.9871,
+    0.9871
+   ],
    "answers": 3
+  },
+  {
+   "question": 149,
+   "wrong runs": 16,
+   "missed": 0,
+   "places": 1,
+   "wrong tokens": 1,
+   "chance of the wrong token": [
+    0.9493,
+    0.9493
+   ],
+   "answers": 1
   },
   {
    "question": 167,
@@ -197,8 +248,23 @@
    "missed": 5,
    "places": 2,
    "wrong tokens": 2,
-   "least chance of the wrong token": 0.565,
+   "chance of the wrong token": [
+    0.565,
+    0.9861
+   ],
    "answers": 4
+  },
+  {
+   "question": 168,
+   "wrong runs": 16,
+   "missed": 0,
+   "places": 1,
+   "wrong tokens": 1,
+   "chance of the wrong token": [
+    0.9743,
+    0.9743
+   ],
+   "answers": 2
   }
  ],
  "rings in a right run": [

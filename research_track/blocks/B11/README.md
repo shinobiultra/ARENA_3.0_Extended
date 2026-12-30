@@ -268,7 +268,7 @@ All heads together cost 7.1, but the first two rows add up to 10.5. Which two ro
 
 So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
-That's why the first and the last row add up to 7.1: 6.3 for the five, and 0.8 for what the others do without them. The second row counts the five again. But are the two rows a fair pair? In the last row the five are held, while in the first the other 715 are free to react. So we held those, too, and swapped only the five. It's 6.3 again. So when neither group can react to the other, the costs add up. Inside the five they don't: one at a time they come to 5.4, together to 6.3.
+That's why the first and the last row add up to 7.1: 6.3 for the five, and 0.8 for what the others do without them. The second row counts the five again. But are the two rows a fair pair? In the last row the five are held, while in the first the other 715 are free to react. So we held those, too, and swapped only the five. It's 6.3 again. So when neither group can react to the other, the costs add up on average. (In a single sentence, they can be off by about a logit.) Inside the five they don't: one at a time they come to 5.4, together to 6.3.
 
 The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. For the other control, we drew eight sets of five heads at *cabinet*, matching the five layer by layer and excluding the top 20 cells on this same map. None of the sets changes the lead by more than 0.1. The brackets above keep the ranking fixed.
 
@@ -667,7 +667,7 @@ The five induction heads don't do the looking up alone, though. Three of the eig
 
 <details><summary>Answer</summary>
 
-No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. Change the mix, and one number rises while the other falls. They meet at 42%, so no mix gets both above that.
+No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. Change the mix, and one number rises while the other falls. They meet at about 42%, and no mix does better in both rows.
 
 Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. (Silence 12 to 16 other heads, and it's still right in 67 to 160.) So for many prompts, either way is enough. If an answer survives without some heads, that doesn't show they had no part in it.
 

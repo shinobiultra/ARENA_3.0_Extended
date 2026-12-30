@@ -676,7 +676,7 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more):
     assert "Half and half gives {:.0f}% without the induction heads and {:.0f}% without".format(
         *(100 * share for share in half)
     ) in GUIDE  # fmt: skip
-    assert f"They meet at {percent(best)}, so no mix gets both above that." in GUIDE
+    assert f"They meet at about {percent(best)}, and no mix does better in both" in GUIDE
     assert best < 0.45 < min(middle[name] for name in w54.SILENCED)
     each = more["looked up"]["two ways, prompt by prompt"]
     low, high = min(each["others"]), max(each["others"])

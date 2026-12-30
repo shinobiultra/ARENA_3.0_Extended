@@ -102,6 +102,10 @@
    ],
    "wrong verb": 1.0
   },
+  "all minus the two groups, per sentence": [
+   -1.161354,
+   0.875572
+  ],
   "five other heads": [
    -0.03281,
    -0.030551,

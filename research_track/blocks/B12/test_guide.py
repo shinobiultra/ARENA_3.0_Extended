@@ -123,6 +123,7 @@ def test_the_two_lotteries_by_hand():
     ):
         first, second = w56.WAYS[way](torch.tensor([0.78, 0.33])).tolist()
         assert words.format(round(100 * first / (first + second))) in text
+    assert "Cut by the same factor, and the odds stay 78 to 33." in text
     assert "0.78 × 0.67 = 0.52" in text and "0.33 × 0.22 = 0.07" in text
 
 
