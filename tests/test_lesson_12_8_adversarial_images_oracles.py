@@ -21,7 +21,7 @@ S = importlib.import_module(f"{LESSON}.solutions")
 
 SOLUTIONS = (
     "clip_scores margin pixel_gradient one_step random_signs many_steps make_controls edge_band no_gradient "
-    "noisy_votes certify attack_the_vote change_in_patches match_length"
+    "noisy_votes certify attack_the_vote change_in_patches no_limit"
 ).split()
 
 
@@ -475,24 +475,20 @@ def _change_of_the_totals(clean, changed):
     )
 
 
-def _length_of_the_whole_photo(other, own):
-    """Wrong: one factor per photo."""
-    return other * (own.flatten(1).norm(dim=1) / other.flatten(1).norm(dim=1))[:, None, None]
+def _no_limit_but_small_steps(scores_fn, images, labels, eps):
+    return S.many_steps(scores_fn, images, labels, 1.0, step_size=eps / 4)
 
 
-def _length_nan(other, own):
-    """Wrong: divides by zero where the other change does nothing."""
-    return other * own.norm(dim=-1, keepdim=True) / other.norm(dim=-1, keepdim=True)
+def _no_limit_still_limited(scores_fn, images, labels, eps):
+    return S.many_steps(scores_fn, images, labels, eps)
 
 
-def _length_is_own(other, own):
-    """Wrong: hands back the photo's own change."""
-    return own
+def _no_limit_other_loss(scores_fn, images, labels, eps):
+    return S.many_steps(scores_fn, images, labels, 1.0, loss_fn=lambda scores, labels: -S.margin(scores, labels))
 
 
-def _length_via_normalize(other, own):
-    """Right: unit length first."""
-    return F.normalize(other, dim=-1) * own.norm(dim=-1, keepdim=True)
+def _no_limit_bigger_steps(scores_fn, images, labels, eps):
+    return S.many_steps(scores_fn, images, labels, 1.0, step_size=0.5)
 
 
 def _certify_sets_swapped(first_votes, second_votes, sigma, alpha=0.001):
@@ -603,9 +599,9 @@ WRONG = [
     ("change_in_patches", _change_absolute),
     ("change_in_patches", _change_of_the_totals),
     ("change_in_patches", _change_ratio_of_means),
-    ("match_length", _length_of_the_whole_photo),
-    ("match_length", _length_nan),
-    ("match_length", _length_is_own),
+    ("no_limit", _no_limit_but_small_steps),
+    ("no_limit", _no_limit_still_limited),
+    ("no_limit", _no_limit_other_loss),
 ]
 
 
@@ -630,7 +626,7 @@ RIGHT = [
     ("certify", _certify_with_binomtest),
     ("attack_the_vote", _vote_attack_photo_by_photo),
     ("attack_the_vote", _vote_attack_draw_by_draw),
-    ("match_length", _length_via_normalize),
+    ("no_limit", _no_limit_bigger_steps),
 ]
 
 

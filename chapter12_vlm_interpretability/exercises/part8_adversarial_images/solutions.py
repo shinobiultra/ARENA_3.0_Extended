@@ -162,7 +162,7 @@ if MAIN:
     print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():12.2f}" for copy in steps.values()))
     print(f"(typical size of a sum with coin flips: {EPS * g.square().sum().sqrt():.2f})")
     
-    print(f"\nAll {len(images)} photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, middle photo:")
+    print(f"\nAll {len(images)} photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, median photo:")
     quarter = {
         "best step": utils.in_batches(best_step, plain_scores, images, labels, EPS / 4),
         "coin flips": random_signs(images, EPS / 4, t.Generator().manual_seed(2)),
@@ -203,10 +203,11 @@ if MAIN:
 
 if MAIN:
     print(f"Practice photos still named right, of {len(practice)}, at 1/255:")
-    print("step size    " + "".join(f"{f'{steps} steps':>10}" for steps in (5, 10, 20)))
-    for parts in (8, 4, 2, 1):
+    step_counts, fractions = ((5, 10), (8, 4, 1)) if device.type == "cpu" else ((5, 10, 20), (8, 4, 2, 1))
+    print("step size    " + "".join(f"{f'{steps} steps':>10}" for steps in step_counts))
+    for parts in fractions:
         row = []
-        for steps in (5, 10, 20):
+        for steps in tqdm(step_counts, leave=False):
             attacked = utils.in_batches(many_steps, plain_scores, practice.pixels, practice.labels, EPS, steps=steps, step_size=EPS / parts)
             row.append(utils.still_right(plain_scores, attacked, practice.labels).sum().item())
         print(f"  eps / {parts}    " + "".join(f"{k:>10}" for k in row))
@@ -361,10 +362,35 @@ if MAIN:
 # %%
 
 if MAIN:
-    def no_limit(scores_fn, x, y, eps):
-        return many_steps(scores_fn, x, y, eps=1.0)
-    
-    
+    repaired_curve = []
+    for size in tqdm(SIZES, leave=False):
+        copies = utils.in_batches(your_attack, protected_scores, images, labels, size / 255)
+        repaired_curve.append(utils.still_right(protected_scores, copies, labels).float().mean().item())
+    three = {
+        "plain CLIP, ten steps": both["plain CLIP"],
+        "protected CLIP, ten steps": both["protected CLIP"],
+        "protected CLIP, your attack": repaired_curve,
+    }
+    print("size (1/255)".ljust(30) + "".join(f"{utils.SIZE_LABELS.get(s, f'{s:g}'):>6}" for s in SIZES))
+    for name, values in three.items():
+        print(name.ljust(30) + "".join(f"{100 * v:5.0f}%" for v in values))
+    utils.plot_size_curves(three, SIZES, len(images), "The same classifier, two attacks", {"protected CLIP, ten steps": {"color": utils.BLUE, "ms": 6}})
+
+# %%
+
+def no_limit(
+    scores_fn: Callable, images: Float[Tensor, "batch 3 h w"], labels: Int[Tensor, "batch"], eps: float
+) -> Float[Tensor, "batch 3 h w"]:
+    """Ten steps on the cross-entropy, in which every value may go anywhere between 0 and 1. `eps` isn't used."""
+    return many_steps(scores_fn, images, labels, eps=1.0)
+
+
+if MAIN:
+    tests.test_no_limit(no_limit)
+
+# %%
+
+if MAIN:
     def towards_rival(scores, labels):
         rival = scores.detach().scatter(1, labels[:, None], -t.inf).argmax(1)
         return -cross_entropy(scores, rival)
@@ -375,21 +401,22 @@ if MAIN:
     
     
     table = {}
-    for name, attack, settings in [
+    for name, attack, settings in tqdm([
         ("ten steps (what you had)", many_steps, {}),
         ("A. one big step", one_step, {}),
         ("C. no limit", no_limit, {}),
         ("D. towards another name", many_steps, {"loss_fn": towards_rival}),
         ("E. scores on a fixed scale", many_steps, {"loss_fn": fixed_scale}),
-    ]:
+    ], leave=False):
         both = [(fn, utils.in_batches(attack, fn, images, labels, EPS, **settings)) for fn in (plain_scores, protected_scores)]
         table[name] = [utils.still_right(fn, copies, labels) for fn, copies in both]
     
     coins, never_fooled = t.Generator().manual_seed(0), t.ones(2, len(images), dtype=t.bool, device=device)
-    for _ in tqdm(range(100), leave=False):
+    n_random = 20 if device.type == "cpu" else 100
+    for _ in tqdm(range(n_random), leave=False):
         copies = random_signs(images, EPS, coins)
         never_fooled &= t.stack([utils.still_right(fn, copies, labels) for fn in (plain_scores, protected_scores)])
-    table["B. 100 random changes"] = list(never_fooled)
+    table[f"B. {n_random} random changes"] = list(never_fooled)
     
     table["F. gradient exactly 0"] = [
         t.cat([(pixel_gradient(fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))])
@@ -400,7 +427,7 @@ if MAIN:
         if name[0] == "F":
             print("Photos with")
         print(name.ljust(30) + "".join(utils.count_text(right, short=True).rjust(24) for right in table[name]))
-    missed = [(ten & ~coin).sum().item() for ten, coin in zip(table["ten steps (what you had)"], table["B. 100 random changes"])]
+    missed = [(ten & ~coin).sum().item() for ten, coin in zip(table["ten steps (what you had)"], never_fooled)]
     print(f"\nPhotos that survived the ten steps and fell to a random change: {missed[0]} on plain CLIP, {missed[1]} on protected CLIP")
 
 # %%
@@ -740,7 +767,7 @@ if MAIN:
     for name, values in changes.items():
         print(name.ljust(26) + "".join(f"{v:6.2f}" for v in values.mean(1)))
     OTHER = "another photo's change"
-    print("\nown change / another photo's change, typical photo of", len(images))
+    print("\nown change / another photo's change, median photo of", len(images))
     for block in (0, 2, 4, 6, 8, 10, 12):
         print(f"  after block {block:>2}   {utils.ratio_text(changes['own change'][block], changes[OTHER][block])}")
     utils.plot_change_by_block(changes, "How large the change is inside CLIP")
@@ -752,10 +779,6 @@ def match_length(
 ) -> Float[Tensor, "photos tokens d"]:
     """`other`, with every token brought to the length of `own` at the same token."""
     return other * own.norm(dim=-1, keepdim=True) / other.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-
-
-if MAIN:
-    tests.test_match_length(match_length)
 
 # %%
 

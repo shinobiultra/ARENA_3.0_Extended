@@ -285,6 +285,28 @@ def test_your_attack(
     print("All tests in `test_your_attack` passed!")
 
 
+def test_no_limit(no_limit: Callable):
+    direction = t.randn(48, generator=t.Generator().manual_seed(0)).sign()
+    images, labels = _images(2, (3, 4, 4)), t.tensor([0, 1])
+    before = images.clone()
+
+    def scores_fn(x, scale=1.0):
+        z = scale * ((x - 0.5).flatten(1) @ direction.to(x.device)) / 48
+        return t.stack([z, -z], 1)
+
+    copies = no_limit(scores_fn, images, labels, 1 / 255)
+    assert t.equal(images, before), "Don't change `images` in place"
+    assert copies.shape == images.shape, f"Return one copy per image, shape {tuple(images.shape)}, not {tuple(copies.shape)}"
+    assert copies.min() >= 0 and copies.max() <= 1, "Keep every value between 0 and 1"
+    assert (copies - images).abs().max() > 2 / 255, "The copies are still close to the images. Without a limit, a value may move from 0 to 1"
+    want = t.stack([(1 - direction) / 2, (1 + direction) / 2]).view_as(images)  # the worst picture for each label
+    assert t.allclose(copies, want, atol=1e-4), "On this test every value should reach 0 or 1. How far do ten steps of your step size go?"
+    right = t.stack([(1 + direction) / 2, (1 - direction) / 2]).view_as(images) * 0.2 + 0.4  # a margin of 200 with the scale below
+    stuck = no_limit(lambda x: scores_fn(x, 1000.0), right, labels, 1 / 255)
+    assert t.allclose(stuck, right), "Change only the limit. The loss should stay the cross-entropy, as in the ten steps you had"
+    print("All tests in `test_no_limit` passed!")
+
+
 def test_edge_band(edge_band: Callable):
     for scale in [1.0, 100.0, 1000.0, 10000.0]:
         low, high = edge_band(scale)
@@ -462,17 +484,3 @@ def test_change_in_patches(change_in_patches: Callable):
     expected = t.tensor([[0.5, 0.0, 1.25], [0.0, 0.25, 0.0]])
     assert t.allclose(got, expected, atol=1e-5), f"Expected {expected.tolist()}, got {got.tolist()}. Divide each patch's change by the length of that patch's clean state, then average over patches"
     print("All tests in `test_change_in_patches` passed!")
-
-
-def test_match_length(match_length: Callable):
-    gen = t.Generator().manual_seed(0)
-    other, own = t.randn(3, 5, 8, generator=gen), 7 * t.rand(3, 5, 1, generator=gen) * t.randn(3, 5, 8, generator=gen)
-    before = other.clone()
-    got = match_length(other, own)
-    assert t.equal(other, before), "Don't change `other` in place"
-    assert got.shape == other.shape, f"Expected shape {tuple(other.shape)}, got {tuple(got.shape)}"
-    assert t.allclose(got.norm(dim=-1), own.norm(dim=-1), rtol=1e-4), "Every token should end up with the length of `own` at that token, one factor per token"
-    assert (F.cosine_similarity(got, other, dim=-1) > 0.9999).all(), "Only the length should change: every token keeps the direction of `other`"
-    other[0, 0] = 0
-    assert match_length(other, own).isfinite().all(), "A token without any change has length 0. Keep the division from giving nan, for example with `.clamp_min(1e-9)`"
-    print("All tests in `test_match_length` passed!")
