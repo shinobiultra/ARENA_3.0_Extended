@@ -169,42 +169,6 @@
    }
   }
  },
- "PCA, other directions for each word": {
-  "damage on the pages": {
-   "mean": 0.306,
-   "interval": [
-    0.258,
-    0.35
-   ]
-  },
-  "per text": [
-   0.372,
-   0.35,
-   0.122,
-   0.43,
-   0.352,
-   0.24,
-   0.247,
-   0.353,
-   0.228,
-   0.384,
-   0.256,
-   0.334
-  ],
-  "explained on the pages": 0.747,
-  "explained on the lists": 0.635,
-  "right words": {
-   "mean": 0.933,
-   "interval": [
-    0.918,
-    0.948
-   ]
-  },
-  "numbers": [
-   97,
-   170
-  ]
- },
  "answers": {
   "should be": [
    "part",

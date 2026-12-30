@@ -206,30 +206,17 @@ def test_guide_quotes_the_saved_result():
         for count in (w17c.KEPT, w17c.FEWER)
     )
     (goal,), (low_goal,) = ({f"{row['explained']:.0%}" for row in part} for part in (same, fewer))
-    many = result["curves"][w17c.NOTHING][-1]
-    at_its_error = own["PCA at its error"]
+    of_same, of_fewer = (tuple(map(percent, part)) for part in (same, fewer))
+    counts = [f"{row['directions']:.0f}" for row in same]
     quotes = [
-        f"with {w17c.KEPT} directions GPT-2 got {percent(nothing, 0)} of the words right",
         f"A starts *{first}*, B starts *{second}*",
-        f"With repeated lists, GPT-2 gets {percent(repeated)} of the words right",
-        f"and with swapped lists {percent(swapped)}",
+        f"With our pages alone, {w17c.KEPT} directions gave {percent(nothing)} right words",
+        f"With repeated lists it's {percent(repeated)}, and with swapped lists {percent(swapped)}",
         f"all {result['lists that gain, at least']} test lists do better with the repeated ones",
-        (
-            f"To explain {goal}, PCA needs {same[0]['directions']:.0f} directions with repeated "
-            f"lists, {same[1]['directions']:.0f} with swapped ones and "
-            f"{same[2]['directions']:.0f} with our pages alone"
-        ),
-        "Then GPT-2 gets {}, {} and {} right".format(*map(percent, same)),
-        f"At {low_goal} explained, the same three get "
-        + "{}, {} and {}".format(*map(percent, fewer)),
-        f"With {many['directions']:.0f} directions, our pages alone are enough for "
-        + percent(many, 0),
-        f"it takes {own['numbers']} for {percent(own, 0)} right words",
-        f"PCA gets there with {w17c.KEPT} if it has seen lists repeat",
-        (
-            f"it needs {at_its_error['directions']:.0f} for the dictionary's error in the second "
-            f"pass, and gets {percent(at_its_error, 0)}"
-        ),
+        f"At {goal} explained, GPT-2 gets {of_same[0]} right with repeated lists",
+        f"repeated lists ({counts[0]} directions), {of_same[1]} with swapped ones ({counts[1]})",
+        f"and {of_same[2]} with our pages alone ({counts[2]})",
+        f"At {low_goal}, the same three get " + "{}, {} and {}".format(*of_fewer),
         f"from {percent(exchanged[w17c.REPEATED], 0)} to {percent(exchanged[w17c.SWAPPED], 0)}",
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -266,8 +253,7 @@ def test_both_steps_start_from_the_same_pca():
 def test_the_answers_stay_folded():
     text = build_notebooks.exercise_text("W17c")
     seen = re.sub(r"(?s)<details>.*?</details>", "", text)
-    # The 13% are the result of the step before, and 80% is a supposition.
-    assert re.findall(r"[\d.]+%", seen) == ["13%", "13%", "80%"]
+    assert not re.search(r"\d%|216", seen)
 
 
 def test_the_saved_result_can_be_drawn():

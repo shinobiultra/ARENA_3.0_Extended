@@ -232,67 +232,24 @@ def test_guide_quotes_the_saved_result():
         return w17.percent(found["right words"]["mean"])
 
     same, paid = alone[w17b.SAME], alone[w17b.PAID]
-    picked = result[w17b.PER_WORD]
-    total = result["lists"] * (w17.ITEMS - 1)
-
-    def correct(found):
-        # With 736 guesses, the saved three decimals identify a unique integer count.
-        rate = found["right words"]["mean"]
-        (hits,) = [n for n in range(total + 1) if round(n / total, 3) == rate]
-        return hits
-
-    fixed_hits, picked_hits = correct(paid), correct(picked)
-    extra = same["more damage than the dictionary"]
-    low, high = extra["interval"]
     quotes = [
         row("Dictionary", own),
         row("PCA, as many numbers", alone[w17b.MANY]),
         row("PCA, same error on the pages", same),
         row("PCA, same error on the lists", paid),
-        f"needs {own['numbers'][1]} numbers per word instead of {own['numbers'][0]}",
         f"as {own['numbers'][0]} numbers",
         f"`elsewhere` is `[{alone['states']}, 768]`",
         f"With {same['numbers'][0]} numbers, PCA matches the dictionary's error on the pages",
         f"gets {right_words(own)} of the words right with the dictionary's copy",
         f"{right_words(same)} with PCA's",
-        (
-            f"PCA explains only {same['explained on the lists']:.0%}, and the dictionary "
-            f"{own['explained on the lists']:.0%}"
-        ),
         f"With {paid['numbers'][1]} numbers, PCA has the dictionary's error on both passes",
         f"GPT-2 gets {right_words(paid)} right",
         f"We chose {paid['numbers'][1]} on these very lists",
         f"it takes {own['numbers'][0]}, and PCA {same['numbers'][0]} for the same error",
-        f"it takes {own['numbers'][1]} for {right_words(own)} right words",
-        f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
-        f"this rival takes {picked['numbers'][0]} numbers plus direction indices",
-        f"Then {picked['numbers'][1]} numbers plus direction indices are enough",
-        f"GPT-2 gets {picked_hits} of {total} words right ({right_words(picked)})",
-        (
-            f"That's {picked_hits - fixed_hits} more than with the same {paid['numbers'][1]} "
-            f"directions for every word ({fixed_hits} right)"
-        ),
+        f"On the lists it takes {own['numbers'][1]}",
     ]
-    assert abs(picked["explained on the lists"] - paid["explained on the lists"]) < 0.002
     assert not [quote for quote in quotes if quote not in text]
-    assert low < 0 < high
     assert own["damage on the pages"] == core.saved("W16")["stand-ins"][w16.COPY]["divergence"]
-
-
-def test_pca_can_pick_its_directions_for_each_word():
-    """Each state lies along one of six directions. One set for all words needs all six of them, and
-    a set for each word needs one."""
-    generator = torch.Generator().manual_seed(0)
-    axis = torch.linalg.qr(torch.randn(40, 40, generator=generator)).Q
-    which = torch.arange(3000) % 6
-    sign = torch.randn(3000, generator=generator).sign()
-    words = (sign * (2 + 0.3 * which))[:, None] * axis[which]
-    states, elsewhere = words[:600], words[600:]
-    copy = states + 0.5 * axis[which[:600] + 10]
-    new, count = w17b.chosen_per_word(states, elsewhere, copy)
-    assert count == 1 and w17b.rival(states, elsewhere, copy, 1)[2] == 6
-    assert (new - states).square().sum() <= (states - copy).square().sum()
-    assert_close(new, states, atol=0.3, rtol=0)
 
 
 def test_the_other_lists_share_no_word_with_the_test():
