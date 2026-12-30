@@ -1,7 +1,10 @@
 """Checks of W17's longer run: other texts for PCA, the price in bits, and the ranks."""
 
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("matplotlib")
 
 from . import build_notebooks, course_text, w17_texts, w17b, w17c
 from . import gpt2_core as core
@@ -37,7 +40,10 @@ def test_no_code_beats_the_entropy():
 
 
 def test_the_first_set_of_pages_is_the_one_of_the_week():
-    pieces = course_text.windows()[12:]
+    try:
+        pieces = course_text.windows()[12:]
+    except OSError:
+        pytest.skip("GPT-2's tokenizer is not in the local cache")
     week = course_text.windows(12 + w17b.FIT_PAGES)[12:]
     assert torch.equal(pieces[: w17_texts.PIECES], week)
     assert len(pieces) >= max(w17_texts.SETS * w17_texts.PIECES, w17_texts.CODING)
