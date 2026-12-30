@@ -521,14 +521,14 @@ def plot_head_scores(scores: dict[str, t.Tensor], title: str):
 
 def plot_word_heads(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 0.7):
     """Stacked heatmaps with one column per word and one row per last-layer head, on one colour scale."""
-    fig, axes = plt.subplots(len(panels), 1, figsize=(17, 1.1 + 3.1 * len(panels)), sharex=True, squeeze=False, constrained_layout=True)
+    fig, axes = plt.subplots(len(panels), 1, figsize=(13.5, 1.3 + 2.7 * len(panels)), sharex=True, squeeze=False, constrained_layout=True)
     for ax, (name, shares) in zip(axes[:, 0], panels.items()):
         im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
         ax.set_yticks(range(shares.shape[1]), [f"11.{h}" for h in range(shares.shape[1])], fontsize=8)
         ax.set_ylabel("head", fontsize=10)
         ax.set_title(name, loc="left", fontsize=11)
         ax.tick_params(length=0)
-    axes[-1, 0].set_xticks(range(len(words)), words, rotation=90, fontsize=8)
+    axes[-1, 0].set_xticks(range(len(words)), words, rotation=90, fontsize=8.5)
     axes[-1, 0].set_xlabel("the word on the card", fontsize=10)
     fig.colorbar(im, ax=axes, fraction=0.012, pad=0.008, label="share of the word's rise that this head carries")
     fig.suptitle(title, fontsize=13)
@@ -556,12 +556,12 @@ def plot_profile_matches(words: list[str], pairs: dict[str, tuple[list[str], np.
 
 def plot_print_and_picture(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 1.0):
     """Side-by-side heatmaps (heads and "all 12" as rows, words as columns) with the numbers written in the cells."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(15, 5.6), sharey=True, constrained_layout=True)
+    fig, axes = plt.subplots(1, len(panels), figsize=(13, 5.4), sharey=True, constrained_layout=True)
     n_heads = next(iter(panels.values())).shape[1] - 1
     for ax, (name, shares) in zip(axes, panels.items()):
         im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
         for (i, j), v in np.ndenumerate(shares.T):
-            ax.text(j, i, f"{v:.2f}".replace("0.", "."), ha="center", va="center", fontsize=8, color="white" if abs(v) > 0.6 * vmax else "#343a40")
+            ax.text(j, i, f"{round(v, 2) + 0.0:.2f}".replace("0.", "."), ha="center", va="center", fontsize=8, color="white" if abs(v) > 0.6 * vmax else "#343a40")
         ax.axhline(n_heads - 0.5, color="black", lw=1.5)
         ax.set_xticks(range(len(words)), words, rotation=45, ha="right", fontsize=9)
         ax.set_title(name, fontsize=11)

@@ -515,8 +515,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    photos = [search_images[i] for i in [4, 22, 31, 43, 73, 83, 105, 119, 122, 128, 130, 133]]  # a fixed dozen
-    photo_labels = search_labels[[4, 22, 31, 43, 73, 83, 105, 119, 122, 128, 130, 133]]
+    DOZEN = [4, 22, 31, 43, 73, 83, 105, 119, 122, 128, 130, 133]  # twelve search photos, of eleven kinds of things
+    photos, photo_labels = [search_images[i] for i in DOZEN], search_labels[DOZEN]
     card_photos = photos[:6]  # the photos we write on
     
     
@@ -577,7 +577,10 @@ if MAIN:
     print(f"same top head on both sets of photos: {(top_a == top_b).sum()} of 80 words")
     print(f"share of the top head: median {np.median(shares_b[:, :12].max(1)):.2f}; share of 11.8: median {np.median(shares_b[:, 8]):.2f}")
     print(f"all 12 heads together: median {np.median(shares_b[:, 12]):.2f}")
-    print(f"mean rise: {rise_b.mean():.2f} logits for the words, {scrambled_rise.mean():.2f} for the scrambled letters")
+    topic_heads = [h for h in range(12) if h != 8]
+    print(f"mean rise in logits:       words {rise_b.mean():.2f}   scrambled letters {scrambled_rise.mean():.2f}")
+    print(f"mean drop, 11.8:           words {drops_b[:, 8].mean():.2f}   scrambled letters {scrambled_drops[:, 8].mean():.2f}")
+    print(f"mean drop, 11 other heads: words {drops_b[:, topic_heads].sum(1).mean():.2f}   scrambled letters {scrambled_drops[:, topic_heads].sum(1).mean():.2f}")
 
 # %%
 
