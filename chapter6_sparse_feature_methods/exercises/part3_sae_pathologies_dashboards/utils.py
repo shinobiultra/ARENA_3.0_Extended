@@ -389,7 +389,7 @@ def plot_cut_in_two(word: str, lengths: tuple[float, float], logits: dict[str, t
 def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[str], label: list[str]) -> None:
     """Every word by the length of its letter piece and the lead of the right letter, coloured by what the cut did."""
     length, lead, broke = length.cpu(), lead.cpu(), broke.cpu()
-    fig, ax = plt.subplots(figsize=(8.5, 5), constrained_layout=True)
+    fig, ax = plt.subplots(figsize=(8.5, 5.4), constrained_layout=True)
     ax.scatter(length[~broke], lead[~broke], s=26, color=BLUE, alpha=0.6, lw=0, label="still right without the letter piece")
     ax.scatter(length[broke], lead[broke], s=26, color=ORANGE, alpha=0.85, lw=0, label="wrong without the letter piece")
     for word in set(label) & set(words):
@@ -398,7 +398,7 @@ def plot_breaks(length: t.Tensor, lead: t.Tensor, broke: t.Tensor, words: list[s
     ax.axvline(0, color="black", lw=0.8)
     ax.set(xlabel="length of the letter piece", ylabel="lead of the right letter over the runner-up (logits),\nbefore anything is deleted")
     ax.set_title("Both axes are known before the cut")
-    ax.legend(frameon=False, loc="upper right")
+    fig.legend(*ax.get_legend_handles_labels(), frameon=False, loc="outside lower center", ncols=2)
     plt.show()
 
 

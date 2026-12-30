@@ -1882,7 +1882,7 @@ n_heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
 z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)
 z_second = z_test[:, 1 + HALF :].flatten(0, 1)
 
-contribution = head_contributions(z_second - attn_sae.b_dec.reshape(n_heads, d_head), attn_sae.W_enc[:, [INDUCTION]])[..., 0].mean(0)
+by_head = head_contributions(z_second - attn_sae.b_dec.reshape(n_heads, d_head), attn_sae.W_enc[:, [INDUCTION]])[..., 0].mean(0)
 clean = utils.encode_hook_z(attn_sae, z_second)[:, INDUCTION].mean().item()
 ablated = []
 for head in range(n_heads):
@@ -1891,9 +1891,9 @@ for head in range(n_heads):
     ablated.append(utils.encode_hook_z(attn_sae, edited)[:, INDUCTION].mean().item())
 print(f"latent {INDUCTION}: mean activation {clean:.2f}, encoder bias {attn_sae.b_enc[INDUCTION]:.2f}")
 print("head         " + " ".join(f"{h:>6}" for h in range(n_heads)))
-print("contribution " + " ".join(f"{c:>+6.2f}" for c in contribution.tolist()))
+print("contribution " + " ".join(f"{c:>+6.2f}" for c in by_head.tolist()))
 print("ablated      " + " ".join(f"{a:>6.2f}" for a in ablated))
-utils.plot_heads(contribution.tolist(), ablated, clean, f"Latent {INDUCTION}: who writes it, and who is missed")
+utils.plot_heads(by_head.tolist(), ablated, clean, f"Latent {INDUCTION}: who writes it, and who is missed")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

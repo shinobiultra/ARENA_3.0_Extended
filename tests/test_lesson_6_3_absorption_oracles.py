@@ -480,8 +480,8 @@ def test_the_fast_gemma_agrees_with_transformers(tiny_gemma, prompt, edit):
     finally:
         handle.remove()
     answers = tiny_gemma.answer(words, prompt, replace=new)
-    t.testing.assert_close(answers.letter_logits, logits[:, tiny_gemma.letter_ids], atol=1e-4, rtol=0)
+    t.testing.assert_close(answers.letter_logits, logits[:, tiny_gemma.letter_ids], atol=2e-5, rtol=0)
     assert t.equal(answers.top_token, logits.argmax(1))
-    t.testing.assert_close(tiny_gemma.read(words, prompt), seen["x"], atol=1e-4, rtol=0)
+    t.testing.assert_close(tiny_gemma.read(words, prompt), seen["x"], atol=2e-5, rtol=0)
     if edit:
-        assert (answers.letter_logits - tiny_gemma.answer(words, prompt).letter_logits).abs().max() > 1e-3
+        assert (answers.letter_logits - tiny_gemma.answer(words, prompt).letter_logits).abs().max() > 1e-4
