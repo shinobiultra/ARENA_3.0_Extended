@@ -1312,13 +1312,13 @@ if MAIN:
         "Q1a_softmax": "",  # "falls", "unchanged", "rises" or "depends"
         "Q1a_sigmoid": "",
         "Q1b": "",  # "a" to "e"
-        "Q2": "",  # e.g. "C < A = D < B"
+        "Q2": "",  # "a" to "e"
         "Q3": "",  # "a" to "e"
         "Q4": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
-        "Q2": "",
+        "Q2": "",  # include your predicted order of A, B, C and D
         "Q3": "",
         "Q4": "",
     }
@@ -1334,7 +1334,7 @@ if MAIN:
             "Q1a_softmax": Word("falls", points=1, choices=("falls", "unchanged", "rises", "depends")),
             "Q1a_sigmoid": Word("unchanged", points=1, choices=("falls", "unchanged", "rises", "depends")),
             "Q1b": Interval("c", points=2),
-            "Q2": Ranking("D < C < A = B"),
+            "Q2": Interval("e", points=6),
             "Q3": Interval("a", points=5),
             "Q4": Interval("d", points=5),
         }
@@ -1394,6 +1394,7 @@ if MAIN:
     
     mean_r1 = lambda key: float(np.mean([r1 for _, r1 in key_runs[key]]))
     q2_means = {"A": mean_r1(("clip", 64, 2e-3)), "B": mean_r1(("clip", 64, 5e-3)), "C": mean_r1(("siglip", 64, 2e-3)), "D": mean_r1(("siglip", 64, 5e-3))}
+    q2_gap = abs(q2_means["B"] - q2_means["D"])
     q3_delta = mean_r1(("siglip", 16, 5e-4)) - mean_r1(("clip", 16, 5e-4))
     q4_loss = float(np.mean([loss for loss, _ in key_runs[("siglip", 64, 5e-3)]]))
     before, after = q1_probabilities("softmax")
@@ -1426,10 +1427,11 @@ if MAIN:
     assert quiz.questions["Q1a_softmax"].key == ("falls" if (after < before - 1e-6).all() else "other"), "Q1a (softmax) key has drifted"
     before, after = q1_probabilities("sigmoid")
     assert quiz.questions["Q1a_sigmoid"].key == ("unchanged" if t.allclose(before, after) else "other"), "Q1a (sigmoid) key has drifted"
-    assert letter(-q1_softmax_change, [2, 5, 15, 30]) == quiz.questions["Q1b"].key, "Q1b key has drifted"
+    assert letter(abs(q1_softmax_change), [2, 5, 15, 30]) == quiz.questions["Q1b"].key, "Q1b key has drifted"
+    assert np.isfinite(q2_gap) and letter(q2_gap, [0.05, 0.20, 0.50, 0.80]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     q2_order = Ranking.from_values(q2_means, eps=0.05)
-    assert q2_order.grade(quiz.questions["Q2"].key_text)[0] == q2_order.out_of, "Q2 key has drifted"
-    assert letter(q3_delta, [-0.20, -0.05, 0.05, 0.20]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+    assert q2_order.grade("D < C < A = B")[0] == q2_order.out_of, "Q2 order in the reveal has drifted"
+    assert letter(q3_delta, [-0.15, -0.05, 0.05, 0.15]) == quiz.questions["Q3"].key, "Q3 key has drifted"
     assert letter(q4_loss, [0.5, 2, 4.5, 5.5]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     print("The written key matches these runs.")
 
