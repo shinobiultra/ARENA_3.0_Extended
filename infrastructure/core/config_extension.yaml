@@ -453,8 +453,8 @@ chapters:
       exercise_dir: part3_sae_pathologies_dashboards
       page_file: 03_[6.3]_Feature_Splitting_Absorption_and_Dashboards.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia.
-      streamlit_description_short: Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia
+      streamlit_description: Find the latent for 'starts with S' in Gemma 2 2B, see which words its dashboard leaves out and what other latents write there, cut the feature of a single word in two to find the piece that the spelling reacts to, build a rival explanation and test it, and look for the same gaps in sparser and denser dictionaries.
+      streamlit_description_short: Find the latent for 'starts with S' in Gemma 2 2B, see which words its dashboard leaves out and what other latents write there, cut the feature of a single word in two to find the piece that the spelling reacts to, build a rival explanation and test it, and look for the same gaps in sparser and denser dictionaries
     - id: 4_transcoders
       number: '6.4'
       title: Transcoders and Attribution Graphs
@@ -738,8 +738,8 @@ chapters:
       exercise_dir: part4_concept_erasure
       page_file: 04_[11.4]_Concept_Erasure.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation.
-      streamlit_description_short: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation
+      streamlit_description: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size.
+      streamlit_description_short: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size
     - id: 5_contrast_consistent_search
       number: '11.5'
       title: Contrast-Consistent Search

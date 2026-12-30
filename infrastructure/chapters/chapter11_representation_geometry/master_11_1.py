@@ -3076,12 +3076,12 @@ If you chose a, you expected the opposite order to be perfectly anti-correlated;
 <details>
 <summary>Reveal - Q3: a smaller perplexity</summary>
 
-At perplexity 2 the trustworthiness is **0.740, 0.746, 0.754, 0.749 and 0.757** over noise seeds 3 to 7 (median 0.749). In Part 5, at perplexities 5, 30 and 100, it was 0.757, 0.796 and 0.669.
+In the saved run, trustworthiness at perplexity 2 was **0.740, 0.746, 0.754, 0.749 and 0.757** over noise seeds 3 to 7 (median 0.749). In Part 5, at perplexities 5, 30 and 100, it was 0.757, 0.796 and 0.669.
 
 **Answer: d.**
 
 **The mental model.** Part 5's pictures of noise were not near the random picture's 0.50: t-SNE keeps some neighbours even when the data has no structure, so every setting we ran fell between 0.67 and 0.80.
-A smaller perplexity doesn't leave that range: at 2 the picture is built from very small neighbourhoods and scores nearly the same as at 5. The five noise draws agree to within 0.02, so the interval is not a seed accident.
+A smaller perplexity doesn't leave that range: at 2 the picture is built from very small neighbourhoods and scores nearly the same as at 5. The five scores shown here span 0.017 and all fall in the same interval. Exact scores can change with the numerical libraries even when the seeds match. When you rerun it, compare the interval first, then the spread.
 
 If you chose a, b or c, you expected a picture of noise to be near the random picture's 0.50 (or the PCA picture's 0.61), but t-SNE's objective makes it better than that.
 If you chose e, you expected a very local picture to keep nearly every neighbour; the structured clusters in Part 5 reached 0.93 at best.

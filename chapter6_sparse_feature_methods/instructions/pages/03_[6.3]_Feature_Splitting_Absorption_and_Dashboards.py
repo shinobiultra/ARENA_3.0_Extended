@@ -12,11 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'The toy', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Absorption in GPT-2', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Splitting across widths', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Attention-output features', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'A dashboard that can be wrong', 'icon': '5-circle-fill', 'subtitle': ''},
+    {'title': "A Dashboard You'd Believe", 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Which Latent Does Gemma Need?', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'The Feature, Cut in Two', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Would a Better Dictionary Help?', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

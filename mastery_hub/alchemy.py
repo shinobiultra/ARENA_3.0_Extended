@@ -94,7 +94,13 @@ def render(st, route, root: Path, query) -> None:
         st.info("This checkout is missing a companion notebook.")
         return
     exercise = json.loads(books["exercises"].read_text(encoding="utf-8"))
-    count = sum("exercise-definition" in c["metadata"].get("tags", []) for c in exercise["cells"])
+    # Written exercises have a heading but no tagged function to implement.
+    count = sum(
+        line.startswith("### Exercise ")
+        for cell in exercise["cells"]
+        if cell["cell_type"] == "markdown"
+        for line in "".join(cell["source"]).splitlines()
+    )
     st.caption(
         f"Unit {unit[-1]} of 7 · {count} exercises · 5 held-out questions · CPU · optional draft"
     )

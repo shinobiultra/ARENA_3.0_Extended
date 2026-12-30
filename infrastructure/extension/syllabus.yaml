@@ -203,16 +203,17 @@ chapters:
       - number: "6.3"
         title: Feature Splitting, Absorption and Dashboards
         dir: part3_sae_pathologies_dashboards
-        description: "Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia."
+        description: "Find the latent for 'starts with S' in Gemma 2 2B, see which words its dashboard leaves out and what other latents write there, cut the feature of a single word in two to find the piece that the spelling reacts to, build a rival explanation and test it, and look for the same gaps in sparser and denser dictionaries."
         sources: [chapter6_sparse_feature_methods/exercises/part3_sae_pathologies_dashboards]
         requirements: [sparse.feature_splitting_absorption, sparse.attention_output_sae, sparse.feature_dashboards, ui.sae_vis, ui.neuronpedia]
         prerequisites: ["6.1", "1.3.3", "1.2"]
         brief: >
-          New section. Feature splitting across dictionary sizes, feature absorption (e.g. first-letter features,
-          Chanin et al.), attention-output SAEs (Kissane et al.) and attributing features to heads, and building a
-          feature dashboard (activation histogram, top examples, logit effects) with a causal check that the
-          dashboard's story predicts ablation effects. Show how to export to / read from Neuronpedia-style formats and
-          sae-vis without depending on network access for the core exercises.
+          Feature splitting and absorption on first-letter spelling (Chanin et al.) in Gemma 2 2B with Gemma Scope: a
+          small dashboard for "starts with S" and the words it leaves out, deletions chosen on one prompt and measured
+          on another, the contribution of a word's latent cut into a letter piece and the rest with controls of the same
+          length, a word-lookup rival tested with two questions about one vector, and coverage by word frequency across
+          five sparsities with a sweep of the search threshold. Bonus: wider GPT-2 dictionaries, probe directions, and a
+          pointer to 1.3.3 for attention-output SAEs (Kissane et al.), attribution to heads, and sae-vis.
       - number: "6.4"
         title: Transcoders and Attribution Graphs
         dir: part4_transcoders
@@ -578,7 +579,7 @@ chapters:
         sources: [chapter11_representation_geometry/exercises/part4_concept_erasure]
         requirements: [representation.concept_erasure]
         prerequisites: ["1.3.1", "1.4.1", "11.1"]
-        description: "Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation."
+        description: "Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size."
       - number: "11.5"
         title: Contrast-Consistent Search
         dir: part5_contrast_consistent_search
