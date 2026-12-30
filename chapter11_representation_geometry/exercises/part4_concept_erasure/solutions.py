@@ -638,7 +638,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "yes" or "no"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "A < B < C"
+    "Q3": "",
     "Q4": "",
     "Q5": "",
 }
@@ -653,15 +653,15 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
+from quiz import Interval, Quiz, Word
 
 quiz = Quiz(
     {
         "Q1": Word("no", points=1, choices=("yes", "no")),
-        "Q2": Interval("d", points=3),
-        "Q3": Ranking("B = A = C"),
-        "Q4": Interval("b", points=3),
-        "Q5": Interval("c", points=3),
+        "Q2": Interval("d", points=4),
+        "Q3": Interval("e", points=4),
+        "Q4": Interval("b", points=2),
+        "Q5": Interval("c", points=2),
     }
 )
 if MAIN:
@@ -674,7 +674,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [1, 3, 6, 12]}
+    EDGES = {"Q2": [0.55, 0.7, 0.85, 0.97], "Q3": [0.3, 0.6, 0.7, 0.85], "Q4": [0.1, 0.4, 0.6, 0.75], "Q5": [1, 3, 6, 12]}
     key_runs = {}
     
     # Q1: without coupling, the second coordinate is the concept itself.
@@ -690,12 +690,18 @@ if MAIN:
     key_runs["Q2"] = np.mean(one_card)
     print(f"Q2: the reader finds the word on {key_runs['Q2']:.3f} of the new cards (five groups: {min(one_card):.3f} to {max(one_card):.3f})")
     
-    # Q3: the three erasers at block 9 on the repeated name.
-    name_site = (9, "subject")
-    x = caches["eraser"].activations(*name_site).double()
-    three = {"A": fit_orthogonal_eraser(x, role_columns), "B": fit_leace(x, role_columns), "C": fit_leace(x, role_columns, shrinkage=data.SHRINKAGE)}
-    q3 = {name: edit_and_run("test", name_site, lambda x: apply_eraser(x, eraser))["correct"] for name, eraser in three.items()}
-    print("Q3:", {name: round(value, 4) for name, value in q3.items()}, f"without an edit {results[(9, 'end')]['No edit'][0]['GPT-2 names the right person']:.4f}")
+    # Q3: at block 9, the new reader learns from one half of the test sentences. For comparison, from as many reader sentences.
+    end9 = (9, "end")
+    after = {name: apply_eraser(vectors[name][end9], role_erasers[end9]["LEACE"]) for name in ["reader", "test"]}
+    same_kind, other_kind = [], []
+    for draw in range(5):
+        generator = t.Generator().manual_seed(draw)
+        learn, test = t.randperm(len(after["test"]), generator=generator).chunk(2)
+        for scores, name, ids in [(same_kind, "test", learn), (other_kind, "reader", t.randperm(len(after["reader"]), generator=generator)[: len(learn)])]:
+            reader = fit_binary_probe(after[name][ids], role_labels[name][ids], l2=data.PROBE_L2, steps=data.PROBE_STEPS)
+            scores.append(evaluate_binary_probe(after["test"][test], role_labels["test"][test], reader)["accuracy"])
+    key_runs["Q3"] = np.mean(same_kind)
+    print(f"Q3: right on {key_runs['Q3']:.3f} (five halves: {min(same_kind):.3f} to {max(same_kind):.3f}), after {len(learn)} reader sentences on {min(other_kind):.3f} to {max(other_kind):.3f}")
     
     # Q4: LEACE for "is there a card?", fitted on normal photos and cards together.
     objects, card_words_named = [], []
@@ -710,7 +716,7 @@ if MAIN:
     print(f"Q4: CLIP names the object on {key_runs['Q4']:.3f} of the cards (five groups: {min(objects):.3f} to {max(objects):.3f}), the word on {np.mean(card_words_named):.3f}")
     
     # Q5: both erasers in one forward pass.
-    name6, end9 = SITE_NAMES
+    name6 = (6, "subject")
     both = [apply_eraser(vectors_with_edits(task, end9, {name6: role_erasers[name6]["LEACE"]}), role_erasers[end9]["LEACE"]) for task in ["reader", "test"]]
     q5 = new_role_reader(*both)
     key_runs["Q5"] = q5["log_loss"]
@@ -719,14 +725,13 @@ if MAIN:
     assert quiz.questions["Q1"].key == ("yes" if moves[0] < moves[1] - 1e-6 else "no")
     for name, edges in EDGES.items():
         assert letter(key_runs[name], edges) == quiz.questions[name].key, (name, key_runs[name])
-    measured = Ranking.from_values(q3, eps=0.03)
-    assert measured.grade(quiz.questions["Q3"].key_text)[0] == measured.out_of, q3  # every pair of runs agrees with the written key
     print("The written key matches these runs.")
     
-    LESSON_RUNS = {"Q2": [("4 cards", np.mean(found[800, 1000]))], "Q4": [(label, np.mean([shares[name]["object"] for shares in clip_shares])) for label, name in [("no edit", "No edit"), ("LEACE", "LEACE")]],
+    LESSON_RUNS = {"Q2": [("4 cards", np.mean(found[800, 1000]))], "Q3": [(label, results[end9][name][0]["new reader: accuracy"]) for label, name in [("reader sentences", "LEACE"), ("no edit", "No edit")]],
+                   "Q4": [(label, np.mean([shares[name]["object"] for shares in clip_shares])) for label, name in [("no edit", "No edit"), ("LEACE", "LEACE")]],
                    "Q5": [("block 9 alone", results[end9]["LEACE"][0]["new reader: log loss"]), ("guess", math.log(2))]}
-    fig, axes = plt.subplots(1, 3, figsize=(15, 2.8), constrained_layout=True)
-    for ax, (name, edges) in zip(axes, EDGES.items()):
+    fig, axes = plt.subplots(2, 2, figsize=(12, 5), constrained_layout=True)
+    for ax, (name, edges) in zip(axes.flat, EDGES.items()):
         right = 15 if name == "Q5" else 1
         for option, start, end in zip("abcde", [0, *edges], [*edges, right]):
             ax.axvline(end, color="#adb5bd", lw=0.8)
