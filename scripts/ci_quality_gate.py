@@ -23,6 +23,8 @@ HOSTED_CPU_PYTEST_TARGETS = [
     "tests/test_course_surface_audit.py",
     "tests/test_extension_artifact_hygiene.py",
     "tests/test_no_minified_files_audit.py",
+    "tests/test_quiz_calibration.py",
+    "tests/test_quiz_score_output.py",
     "tests/test_build_merged_config.py",
     "tests/test_extension_batch_exit.py",
     "tests/test_extension_lesson_time_limit.py",
