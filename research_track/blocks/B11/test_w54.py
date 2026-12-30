@@ -668,12 +668,15 @@ def test_no_mix_of_both_ways_explains_the_middle_column(more, heads):
         [some[name] for name in w54.SILENCED]
         for some in (average, {name: more[name]["few-shot"] for name in w54.SILENCED})
     )
+    start = "<details><summary>Three sets of prompts and a question about mixtures</summary>"
+    table, rest = GUIDE.split(start)[1].split("</details>", 1)
+    assert "Could it reach 59% in both?" in table and "Half and half gives" in rest
     for name, title in (
         ("induction", "Five induction heads"),
         ("task", "Five function-vector heads"),
     ):
         rates = [average[name], middle[name], more[name]["few-shot"]]
-        assert f"| {title} | {' | '.join(map(percent, rates))} |" in GUIDE
+        assert f"| {title} | {' | '.join(map(percent, rates))} |" in table
     mixes = [
         [share * a + (1 - share) * b for a, b in zip(rule, pairs, strict=True)]
         for share in torch.linspace(0, 1, 1001).tolist()

@@ -568,11 +568,11 @@ And afterwards? At the very next token the alarm rings in 127 of the 291 wrong r
 
 </details>
 
-**Which mistakes does the alarm miss?** It misses 88 of the 451. Only 3 of them are in the 61 questions with both kinds of run. How many questions do the other 85 come from? Guess before you look.
+**Which mistakes does the alarm miss?** Take just the questions the model never gets right. On how many does the alarm miss at least one first mistake? Guess before you look. Add `--details` to the command above to check each question.
 
 <details><summary>Answer</summary>
 
-Those 85 misses come from just six questions. On ten questions no run is right, and there the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). On five of these ten it never rings in time. All 16 runs go wrong at the same place, with the same token, and the model had put at least 97.6% of its bets on it. On four others every run goes wrong as well, but the alarm always rings. The model had bet less there, on one of them only slightly less (97.4%). That leaves one question. The alarm missed 5 of its 16 mistakes. So the five silent questions account for 5 × 16 = 80 misses, and the sixth brings us to 85.
+It misses 88 of the 451. Only 3 of them are in the 61 questions with both kinds of run. That leaves 85. Those 85 misses come from just six questions. On ten questions no run is right, and there the alarm rings before only 47% of the first mistakes (17 to 77%, because ten questions are few). On five of these ten it never rings in time. All 16 runs go wrong at the same place, with the same token, and the model had put at least 97.6% of its bets on it. On four others every run goes wrong as well, but the alarm always rings. The model had bet less there, on one of them only slightly less (97.4%). That leaves one question. The alarm missed 5 of its 16 mistakes. So the five silent questions account for 5 × 16 = 80 misses, and the sixth brings us to 85.
 
 Where a run could go either way, the model hesitates. That's why the orange and blue lines reach 99%. But we picked those questions *because* sampling gave us both outcomes. Where it puts nearly all its bets on the wrong token, there's hardly anything to hear. Asking again doesn't help much, either: on three of the five questions, all 16 runs agree on the same wrong answer.
 

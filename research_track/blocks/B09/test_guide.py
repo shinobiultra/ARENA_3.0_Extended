@@ -513,6 +513,12 @@ def test_w44_counts_the_mistakes_without_a_ring():
     assert few + rest == round(
         saved["runs that go wrong"] * (1 - saved["mistakes with a ring"]["all mistakes"][0])
     )
+    prompt = guide("W44").split("Which mistakes does the alarm miss?")[1]
+    question, answer = prompt.split("<details><summary>Answer</summary>", 1)
+    assert (
+        str(few + rest) not in question
+        and f"It misses {few + rest}" in answer.split("</details>")[0]
+    )
     assert len(here) == 6 and len(silent) == 5
     silent_misses = sum(row["missed"] for row in silent)
     (partial,) = [row for row in here if row["missed"] < row["wrong runs"]]
@@ -524,7 +530,7 @@ def test_w44_counts_the_mistakes_without_a_ring():
         "W44",
         f"It misses {few + rest} of the {saved['runs that go wrong']}. Only {few} of them are in"
         f" the {saved['questions with both']} questions with both kinds of run",
-        f"How many questions do the other {rest} come from",
+        "On how many does the alarm miss at least one first mistake?",
         f"Those {rest} misses come from just six questions. On ten questions no run is right",
         "On five of these ten it never rings in time",
         "All 16 runs go wrong at the same place, with the same token",

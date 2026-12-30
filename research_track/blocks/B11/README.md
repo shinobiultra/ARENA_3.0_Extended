@@ -179,7 +179,7 @@ The rule tells you. It has to fail on every chain longer than one nine, and here
 
 W51 asks if a sparse model can replace the full one. Here is the same question in a toy model that adds up votes. The task gives a vote $e$, and a misleading cue gives $1.5a$, where $a$ is −1 or +1. The dense version sums both, and the answer is yes if the sum is above zero. The sparse version keeps only $e$. In 60 of 64 cases $e$ is ±2, and in the four rare ones it's ±0.25.
 
-Write `solve(before, target, control, rare)` in [exercise.py](exercise.py). The first three arrays hold the scores of the same cases before a swap, after swapping the cue $a$, and after swapping a second cue that neither version uses. `rare` marks the rare cases. For each swap, return the average size of the change, the number of answers that flip, and the number that flip among the rare cases. Use a dictionary with the keys `"target cue"` and `"wrong cue"`.
+Write `solve(before, target, control, rare)` in [exercise.py](exercise.py). The first three arrays hold the scores of the same cases before a swap, after replacing $a$ with $-a$, and after reversing the sign of a second cue that neither version uses. `rare` marks the rare cases. For each swap, return the average size of the change, the number of answers that flip, and the number that flip among the rare cases. Use a dictionary with the keys `"target cue"` and `"wrong cue"`.
 
 **Make a prediction first.** The two versions agree on 62 of 64 cases. How much does each one's score move when you swap $a$?
 
@@ -258,7 +258,7 @@ python -m research_track.blocks.B11.w52
 
 Was the map too high or too low? And what must the third row be, whatever GPT-2 does?
 
-All heads together cost 7.1, but the first two rows add up to 10.5. Which two rows add up to 7.1 to one decimal place? Do those two swaps really hold everything else fixed?
+Which two rows in your table add up to 7.1 to one decimal place? Do those two swaps really hold everything else fixed?
 
 <details><summary>Help - how should I interpret this?</summary>
 
@@ -268,7 +268,7 @@ All heads together cost 7.1, but the first two rows add up to 10.5. Which two ro
 
 So how do the others do it? Mostly through the five. In the second row the five still compute their own outputs, but from words that have changed. The last row holds them at their old outputs. Then the other 715 cost only 0.8 [0.6, 0.9], and no verb flips.
 
-The first and last rows add up to 7.1 at the precision shown. Beware of the second row. Even though we didn't swap the five, their inputs changed, so their outputs could change too.
+All heads together cost 7.1, but the first two rows add up to 10.5. The first and last rows add up to 7.1 at the precision shown. Beware of the second row. Even though we didn't swap the five, their inputs changed, so their outputs could change too.
 
 Are the first and last rows a fair pair? In the last row we hold the five fixed. In the first the other 715 are free to react. So we held those at their original outputs and swapped only the five. It's 6.3 again. Keep two more decimal places and compare the two swaps with everything else held fixed. They cost 6.316 and 0.755 logits on average, against 7.095 for swapping everything. The gap is about 0.023 before rounding. In a single sentence the sum can be off by about a logit. Even within the five, one at a time they come to 5.4, together to 6.3.
 
@@ -276,7 +276,7 @@ The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't 
 
 </details>
 
-**Where are the missing 2.4 logits?** Swap all 144 heads at one word, and do that for each of the five words. The code is ready. Where do you expect the largest gap between the map and the real fall?
+**Where does the gap for the other 715 come from?** Swap all 144 heads at one word, and do that for each of the five words. The code is ready. Where do you expect the largest gap between the map and the real fall?
 
 ```bash
 python -m research_track.blocks.B11.w52 --by-word
@@ -665,7 +665,11 @@ The five induction heads don't do the looking up alone, though. Three of the eig
 
 </details>
 
-**Can the model be getting by with just one trick at a time?** Here are the three sets we ran. Use our 480 random pairs for the lookup column, even if you ran a smaller sample.
+**Can the model be getting by with just one trick at a time?** Make your lookup prediction above before you open the table.
+
+<details><summary>Three sets of prompts and a question about mixtures</summary>
+
+Here are the three sets we ran. Use our 480 random pairs for the lookup column, even if you ran a smaller sample.
 
 | Heads silenced | Lookup only (480) | Both ways (240) | Rule only (240) |
 |:--|--:|--:|--:|
@@ -674,11 +678,17 @@ The five induction heads don't do the looking up alone, though. Three of the eig
 
 In the middle, GPT-2 gets 59% without the five induction heads, and also 59% without the five function-vector heads. Suppose it chooses a strategy before we silence any heads, uses the rule on some prompts and looks up the others, and scores as in the outer columns. Use the same mix for both rows. Could it reach 59% in both?
 
-<details><summary>Answer</summary>
+</details>
+
+<details><summary>Answer to the mixture question</summary>
 
 No. Half and half gives 40% without the induction heads and 46% without the function-vector heads. With a fraction `r` using the rule, the two percentages are roughly `16 + 48r` and `83 − 75r`. They meet at about 42%, and no mix does better in both rows. This rules out that fixed mix. It leaves open a model that changes strategy when we silence a head.
 
-Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. Only 2 of those 4 belong to the 96. That leaves 94 prompts where both single removals succeed and the joint removal fails. How many of those 94 did GPT-2 get right with all its heads?
+Look at the prompts one by one. In 96 of the 240, GPT-2 is right without the induction heads *and* right without the function-vector heads. Silence both groups, and it's right in only 4 of the 240. Only 2 of those 4 belong to the 96. That leaves 94 prompts where both single removals succeed and the joint removal fails. How many of those 94 did GPT-2 get right with all its heads? Before you look, write down a reason it could be fewer than 94.
+
+</details>
+
+<details><summary>Check the intact prediction</summary>
 
 Take a prompt ending in `cold:`. The examples include `cold: colder`, but the last one is `low: lower`. GPT-2 says `lower`. Remove either group alone and it says `colder`. Remove both and it says `cold`. It would be odd to credit the two groups with protecting an answer GPT-2 got wrong in the first place.
 
