@@ -1,6 +1,7 @@
 """Loading and plotting only. The methods live in the notebook."""
 
 import contextlib
+import csv
 import io
 import re
 from pathlib import Path
@@ -88,8 +89,28 @@ def word_prompts(tokenizer, seed=1, n=256, block=24, again=12):
 def load_head_costs():
     """Our own measurements of ten Pythia-14M training runs, made with the functions of this lesson.
 
-    Every array has a last axis of 24 heads (layer 0 first). The axis before it holds two separate sets of 256
-    prompts. `seed1_...` follows one run through 17 checkpoints, the other arrays hold ten runs at nine checkpoints.
+    `head_costs.csv` has one row per run, checkpoint, prompt set and head. Here it becomes arrays. The last axis of
+    `correct_without`, `cost` and `looks` holds the 24 heads (layer 0 first), and the axis before it the two sets of
+    256 prompts, A and B. The arrays called `seed1_...` follow one run through 17 checkpoints. The others hold ten
+    runs at nine checkpoints. `learned` is the first of these at which the right word beats a wrong word of the
+    prompt on at least 75% of the prompts.
     """
-    with np.load(Path(__file__).parent / "head_costs.npz") as f:
-        return {k: f[k] for k in f.files}
+    with open(Path(__file__).parent / "head_costs.csv", newline="") as f:
+        table = {
+            (int(r["run"]), int(r["step"]), r["prompt_set"], int(r["head"])): r for r in csv.DictReader(f)
+        }
+    steps = {run: sorted({key[1] for key in table if key[0] == run}) for run in range(10)}
+
+    def collect(run, at, name, kind):
+        rows = [[[kind(table[run, step, s, head][name]) for head in range(24)] for s in "AB"] for step in at]
+        return np.array(rows)
+
+    out = {"steps": np.array(steps[0]), "seed1_steps": np.array(steps[1])}
+    out["learned"] = np.array([3000 if run == 4 else 2000 for run in range(10)])
+    for name, kind in (("correct", int), ("margin", float), ("correct_without", int), ("cost", float), ("looks", float)):
+        one_value = name in ("correct", "margin")  # the same for all heads, so keep it once
+        every_run = np.stack([collect(run, steps[0], name, kind) for run in range(10)])
+        seed1 = collect(1, steps[1], name, kind)
+        out[name] = every_run[..., 0] if one_value else every_run
+        out[f"seed1_{name}"] = seed1[..., 0] if one_value else seed1
+    return out
