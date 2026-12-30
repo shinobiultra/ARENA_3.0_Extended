@@ -43,7 +43,7 @@
     },
     "W58": {
       "name": "Which test would notice a broken judge?",
-      "host": "17.4",
+      "host": "1.6",
       "guide": "viva.md",
       "focus": "G57",
       "assignments": [

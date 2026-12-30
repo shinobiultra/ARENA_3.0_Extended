@@ -35,7 +35,7 @@ Pick a trace and reconstruct the three comparisons before you open it. Keep the 
 <summary>W39 → W41 → W47 | Predicting a choice and changing it</summary>
 
 - **W39, later that week.** Reconstruct a case where an early answer predicts the final answer well but stopping early loses accuracy. In the toy run, the two answers agreed 94.47% of the time and the late reading added 4.88 percentage points of accuracy. Score eventual agreement and correctness separately.
-- **W41, change the assumption.** Give the same input more internal passes while keeping the one-word readout fixed. Compare carrying votes between passes with resetting them. Predict which result would support the claim that the extra passes use the carried state.
+- **W41, change the assumption.** Give the same input more internal passes while keeping the one-word readout fixed. Compare a loop that carries its state from pass to pass with one that starts over every time. Predict which result would support the claim that the extra passes use the carried state.
 - **W47, transfer.** On matched images, predict separately whether a pre-answer patch readout matches the local object or the later reported noun. Swap only the caption, then only the object, and score answer changes separately from mentions. Use a same-image displaced patch to test localization and keep all comparisons from one scene together. [Matched visual scenes](scenes.md)
 
 </details>
