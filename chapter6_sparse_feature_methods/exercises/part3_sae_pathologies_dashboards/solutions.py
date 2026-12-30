@@ -292,16 +292,25 @@ if MAIN:
 if MAIN:
     letter_latents = {c: t.tensor(latents[c], device=device).expand(len(rows), -1) for c, rows in covered.items()}
     other_latent = {c: codes["A"][rows].index_fill(1, letter_latents[c][0], 0).argmax(1, keepdim=True) for c, rows in covered.items()}
-    wrong_covered = {
-        "nothing": errors_without(covered, nothing),
-        "the letter's latent": errors_without(covered, letter_latents),
-        "the most active other latent": errors_without(covered, other_latent),
-        "both": errors_without(covered, {c: t.cat([letter_latents[c], other_latent[c]], dim=1) for c in covered}),
+    deletions = {
+        "nothing": nothing,
+        "the letter's latent": letter_latents,
+        "the most active other latent": other_latent,
+        "both": {c: t.cat([letter_latents[c], other_latent[c]], dim=1) for c in covered},
     }
+    wrong_covered = {name: errors_without(covered, deleted) for name, deleted in deletions.items()}
     print("words on which the letter's latent is on")
     show_errors(wrong_covered)
-    fewer = sum(wrong_covered["the letter's latent"][c] < wrong_without["the winner"][c] for c in holes)
-    print(f"\nfewer words wrong than in the holes without their winner: {fewer} of {len(holes)} letters")
+    
+    print("\nadded to what's wrong anyway, mean over letters [95% interval]")
+    for name, table, deleted in [("holes, without the winner", wrong_without, "the winner"), ("these words, without the letter's latent", wrong_covered, "the letter's latent")]:
+        mean, low, high = utils.interval_over_letters([table[deleted][c] - table["nothing"][c] for c in holes])
+        print(f"{name:<41} {mean:+.0%} [{low:+.0%}, {high:+.0%}]")
+    
+    print("\nletter margin lost on these words, mean over letters")
+    for name, deleted in deletions.items():
+        lost = [drop("B", rows, delete_latents(x["B"][rows], codes["B"][rows], W_dec, deleted[c])).mean().item() for c, rows in covered.items()]
+        print(f"{name:<29} {np.mean(lost):.2f}")
 
 # %%
 
@@ -481,7 +490,7 @@ if MAIN:
         vectors["replaced, twice as long"].append(base + swap_letter_piece(contribution[c], letter_direction[c], new_direction, factor=2))
         new_letters.append(new)
         other_words.append(other)
-        by_chance.append(chance)
+        by_chance.append(t.full((len(r),), chance))
     
     new_letters, other_words = t.cat(new_letters), t.cat(other_words)
     says = {name: {q: gemma.answer(word_ids[rows], q, replace=t.cat(v)).top_token for q in ["B", "B, written again"]} for name, v in vectors.items()}
@@ -503,7 +512,7 @@ if MAIN:
     fooled = fair & (says["letter piece deleted"]["B"] != gemma.letter_ids[own])
     still = (says["letter piece deleted"]["B, written again"] == word_ids[rows])[fooled].float().mean()
     print(f"\n{fooled.sum()} words get a wrong first letter when the letter piece is deleted; {still:.0%} of these words are written again correctly")
-    print(f"a random guess would hit the new letter in {np.mean(by_chance):.0%} of the cases")
+    print(f"a random guess would hit the new letter in {t.cat(by_chance)[fair.cpu()].mean():.0%} of the cases")
     utils.plot_two_questions(forged, two_questions, int(fair.sum()))
 
 # %%
@@ -744,7 +753,7 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.01, 0.03, 0.15, 0.25], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
+    EDGES = {"Q1": [0.01, 0.03, 0.15, 0.30], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.84]}
     
     
     def wrong_after(removed: dict[int, Tensor]) -> float:
@@ -859,5 +868,36 @@ if MAIN:
         cosine = np.mean([t.cosine_similarity(direction[c], letter_direction[c], dim=0).item() for c in holes])
         length, errors = cut_along(direction)
         print(f"{f'probe, L2 penalty {l2:g}':<23} {read:>19.1%} {cosine:>18.2f} {length:>28.1f} {errors:>18.0%}")
+
+# %%
+
+if MAIN:
+    ATTN_LAYER, HALF, REPEAT_LATENT = 5, 40, 43256
+    attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
+    heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
+    z = utils.hook_z(gpt2, utils.induction_tokens(gpt2, half_length=HALF, seed=1), ATTN_LAYER)[:, 1 + HALF :].flatten(0, 1)  # the repeated half
+    z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)  # ordinary text
+    
+    encoder = attn_sae.W_enc[:, REPEAT_LATENT].reshape(heads, d_head)
+    adds = ((z - attn_sae.b_dec.reshape(heads, d_head)) * encoder).sum(-1).mean(0)
+    still_active = []
+    for head in range(heads):
+        edited = z.clone()
+        edited[:, head] = z_mean[head]
+        still_active.append(utils.encode_hook_z(attn_sae, edited)[:, REPEAT_LATENT].mean().item())
+    print(f"latent {REPEAT_LATENT}: mean activation {utils.encode_hook_z(attn_sae, z)[:, REPEAT_LATENT].mean():.2f}, bias {attn_sae.b_enc[REPEAT_LATENT]:.2f}")
+    print("head                 " + " ".join(f"{h:>5}" for h in range(heads)))
+    print("adds                 " + " ".join(f"{value:>+5.2f}" for value in adds.tolist()))
+    print("activation without it" + " ".join(f"{value:>5.2f}" for value in still_active))
+
+# %%
+
+if MAIN:
+    import tempfile
+    
+    page = Path(tempfile.gettempdir()) / f"latent_{REPEAT_LATENT}.html"
+    utils.render_with_sae_vis(attn_sae, gpt2, utils.pile_tokens(gpt2)[:, :64], REPEAT_LATENT, str(page))
+    print("written to your folder for temporary files, open it in a browser:", page.name)
+    print(f"on Neuronpedia: https://www.neuronpedia.org/gpt2-small/5-att-kk/{REPEAT_LATENT}")
 
 # %%

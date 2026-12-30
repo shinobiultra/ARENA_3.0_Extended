@@ -85,6 +85,11 @@ def _delete_only_the_first(x, codes, W_dec, latents):
     return solutions.delete_latents(x, codes, W_dec, latents[:, :1])
 
 
+def _delete_stacks_one_result_per_latent(x, codes, W_dec, latents):
+    pieces = [codes.gather(1, column[:, None]) * W_dec[column] for column in latents.T]
+    return x - t.stack(pieces).sum(0)  # there's nothing to stack if no latent is listed
+
+
 # runner_up
 
 
@@ -166,6 +171,25 @@ def _holds_two_strongest_only(rows, x, codes, W_dec, skip, drop):
     return solutions.who_holds_it(rows, x, {"A": few, "B": codes["B"]}, W_dec, skip, drop)
 
 
+def _holds_four_strongest_only(rows, x, codes, W_dec, skip, drop):
+    few = codes["A"].clone()
+    few[:, skip] = 0
+    few = few * (few >= few.topk(4, dim=1).values[:, 3:])
+    return solutions.who_holds_it(rows, x, {"A": few, "B": codes["B"]}, W_dec, skip, drop)
+
+
+def _holds_equal_numbers_of_latents(rows, x, codes, W_dec, skip, drop):
+    active = codes["A"][rows] > 0
+    active[:, skip] = False
+    which, latent = active.nonzero(as_tuple=True)
+    pairs = rows[which]
+    drops = drop("A", pairs, solutions.delete_latents(x["A"][pairs], codes["A"][pairs], W_dec, latent[:, None]))
+    drop_a, best = drops.reshape(len(rows), -1).max(dim=1)
+    winner = latent.reshape(len(rows), -1).gather(1, best[:, None])
+    drop_b = drop("B", rows, solutions.delete_latents(x["B"][rows], codes["B"][rows], W_dec, winner))
+    return {"latent": winner[:, 0], "drop_A": drop_a, "drop_B": drop_b}
+
+
 def _holds_untried_drops_are_zero(rows, x, codes, W_dec, skip, drop):
     out = solutions.who_holds_it(rows, x, codes, W_dec, skip, drop)
     nobody = out["drop_A"] < 0  # a table of zeros prefers a latent that was never tried
@@ -243,6 +267,11 @@ def _compare_asks_once_too_often(contribution, direction, controls, ask):
     out = solutions.compare_cuts(contribution, direction, controls, ask)
     ask(contribution)
     return out
+
+
+def _compare_needs_two_controls(contribution, direction, controls, ask):
+    first, second = controls
+    return solutions.compare_cuts(contribution, direction, {first: controls[first], second: controls[second]}, ask)
 
 
 _compare_mean_length = _compare_with(
@@ -352,6 +381,7 @@ WRONG = {
         _delete_from_the_reconstruction,
         _delete_without_activation,
         _delete_only_the_first,
+        _delete_stacks_one_result_per_latent,
     ],
     "who_holds_it": [
         _holds_the_most_active,
@@ -360,6 +390,8 @@ WRONG = {
         _holds_chosen_again_on_b,
         _holds_edits_a_measures_b,
         _holds_two_strongest_only,
+        _holds_four_strongest_only,
+        _holds_equal_numbers_of_latents,
         _holds_untried_drops_are_zero,
         _holds_only_latents_on_in_both,
     ],
@@ -369,6 +401,7 @@ WRONG = {
         _compare_rest_not_shortened,
         _compare_nan_where_the_latent_is_off,
         _compare_asks_once_too_often,
+        _compare_needs_two_controls,
         _compare_mean_length,
         _compare_controls_lose_the_sign,
         _compare_controls_not_normalised,

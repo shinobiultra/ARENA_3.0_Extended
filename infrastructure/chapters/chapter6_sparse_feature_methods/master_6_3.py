@@ -53,7 +53,7 @@ We can find out, because we can ask Gemma. It's small enough to run on a laptop 
 In this section you will:
 
 - find the latents that behave like "starts with S", and check the label against what Gemma can do, word by word;
-- look up which latents write the S into the activation of a word;
+- look up which latents write along the letter's direction in the activation of a word;
 - delete latents one at a time, and look for the ones that the spelling depends on;
 - cut what a latent writes into two pieces, and measure what each piece does, next to cuts of the same size that should do nothing;
 - work out on paper what a dictionary has to gain here, and look for the same gaps in others.
@@ -78,7 +78,7 @@ r'''
 
 ### 1️⃣ A Dashboard You'd Believe
 
-You'll find the latents that act as a detector for a letter, look at the words that their dashboard leaves out, and find out who writes the letter there.
+You'll find the latents that act as a detector for a letter, look at the words that their dashboard leaves out, and see what other latents write there.
 
 > ##### Learning Objectives
 >
@@ -125,7 +125,7 @@ Five runs you haven't seen, each a line or two away from something you ran.
 
 ### ☆ Bonus
 
-Wider dictionaries, a second way to choose the letter's direction, what this lesson doesn't show, and further reading.
+Wider dictionaries, a second way to choose the letter's direction, a dictionary for attention heads, what this lesson doesn't show, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -137,7 +137,7 @@ r'''
 
 The notebook needs a GPU with 14 GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take three to five minutes on a laptop GPU.
 
-The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and 0.8 GB for GPT-2 Small and its dictionaries, which only the Bonus uses. Gemma 2 2B sits behind a licence: accept it once on
+The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and 1.6 GB for GPT-2 Small and its dictionaries, which only the Bonus uses. Gemma 2 2B sits behind a licence: accept it once on
 [its Hugging Face page](https://huggingface.co/google/gemma-2-2b), and log in with `hf auth login`.
 '''
 
@@ -594,11 +594,9 @@ most active other latent, mean of 12 letters: 2.8 where the letter's latent is o
 <details>
 <summary>Answer</summary>
 
-No. Those words reach nearly as far along the S direction: 12.6 against 13.8. But somebody else takes them there. The most active of the word's other latents adds 5.8, against 1.4 where the S latent is on. For `short` it's 9.7. And S is no exception: that latent adds more where the letter's own latent is silent, in all 12 letters.
+No. Those words reach nearly as far along the S direction: 12.6 against 13.8. And on average, the most active of a word's other latents writes more of it: 5.8, against 1.4 where the S latent is on. For `short` it's 9.7. S is no exception: in all 12 letters, that average is higher where the letter's own latent is silent. (On `song` and `stone`, both write a part.)
 
-So the letter has changed hands. `song` and `stone` show that it needn't be all or nothing: there, both write a part.
-
-This is bookkeeping, though. We found a direction in which S-words differ from the others, and nobody has shown yet that Gemma looks at it when it spells.
+These are averages over groups of words, and they don't say *why*. Perhaps those other latents have taken over the letter. But the silent words are also the commoner ones, and common words may simply have stronger latents of their own, which happen to reach along the S direction as well. And we found that direction ourselves: nobody has shown yet that Gemma looks at it when it spells. For that, we have to take something away.
 </details>
 '''
 
@@ -611,7 +609,7 @@ r'''
 
 - The dashboard's best examples all support the label, and the label is still wrong about almost a third of the S-words.
 - A dashboard shows words on which a latent is on. To find the words it misses, you need a list that the latent had no part in, and a way to ask the model.
-- On those words, the S is still in the activation. Another latent writes it, one whose own page you wouldn't have opened.
+- Those words reach almost as far along the S direction as the others. On average, the most active other latent writes more of that where the S latent is silent. That's true in all 12 letters.
 '''
 
 # ! CELL TYPE: markdown
@@ -996,7 +994,7 @@ But two thirds of the words come through. To find out why, we'll have to look *i
 r'''
 And the words on which the letter's latent *is* on? There, the latent with the convincing dashboard is at work. For every hole we took such a word too, one with the same first letter and about as common (that's `covered` from Part 1).
 
-**Make a prediction first:** we delete the letter's latent on its own words. Will Gemma get more of them wrong than the 34% for the holes without their winner, or fewer?
+**Make a prediction first:** we delete the letter's latent on its own words. Will that do more damage than deleting the winner did in the holes (from 5% to 34%), or less?
 '''
 
 # ! CELL TYPE: code
@@ -1005,16 +1003,25 @@ And the words on which the letter's latent *is* on? There, the latent with the c
 
 letter_latents = {c: t.tensor(latents[c], device=device).expand(len(rows), -1) for c, rows in covered.items()}
 other_latent = {c: codes["A"][rows].index_fill(1, letter_latents[c][0], 0).argmax(1, keepdim=True) for c, rows in covered.items()}
-wrong_covered = {
-    "nothing": errors_without(covered, nothing),
-    "the letter's latent": errors_without(covered, letter_latents),
-    "the most active other latent": errors_without(covered, other_latent),
-    "both": errors_without(covered, {c: t.cat([letter_latents[c], other_latent[c]], dim=1) for c in covered}),
+deletions = {
+    "nothing": nothing,
+    "the letter's latent": letter_latents,
+    "the most active other latent": other_latent,
+    "both": {c: t.cat([letter_latents[c], other_latent[c]], dim=1) for c in covered},
 }
+wrong_covered = {name: errors_without(covered, deleted) for name, deleted in deletions.items()}
 print("words on which the letter's latent is on")
 show_errors(wrong_covered)
-fewer = sum(wrong_covered["the letter's latent"][c] < wrong_without["the winner"][c] for c in holes)
-print(f"\nfewer words wrong than in the holes without their winner: {fewer} of {len(holes)} letters")
+
+print("\nadded to what's wrong anyway, mean over letters [95% interval]")
+for name, table, deleted in [("holes, without the winner", wrong_without, "the winner"), ("these words, without the letter's latent", wrong_covered, "the letter's latent")]:
+    mean, low, high = utils.interval_over_letters([table[deleted][c] - table["nothing"][c] for c in holes])
+    print(f"{name:<41} {mean:+.0%} [{low:+.0%}, {high:+.0%}]")
+
+print("\nletter margin lost on these words, mean over letters")
+for name, deleted in deletions.items():
+    lost = [drop("B", rows, delete_latents(x["B"][rows], codes["B"][rows], W_dec, deleted[c])).mean().item() for c, rows in covered.items()]
+    print(f"{name:<29} {np.mean(lost):.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1040,9 +1047,7 @@ fewer words wrong than in the holes without their winner: 11 of 12 letters</pre>
 <details>
 <summary>Answer</summary>
 
-Less than a hole needs its winner: 18% are wrong without it, against 34%. So the latent does matter on its own words, but Gemma still spells four out of five of them without it.
-
-The word's most active other latent matters even less: 4%. But if you delete both, 46% are wrong, far more than 18 and 4 together. It looks as if either of them can stand in for the other. That fits the figure in Part 1, where both of them write a part of the letter on such words. In a hole, only one of the two is left.
+@@ANSWER_COVERED@@
 </details>
 '''
 
@@ -1056,7 +1061,7 @@ r'''
 - For words like `short`, the latent that matters most for the first letter is one whose dashboard says something else: *this is the word `short`*.
 - We picked the winner on one prompt and measured it on another, because the best of a hundred looks good even when nothing is going on. For some words nothing was, and the winner belonged to the prompt.
 - Deleting it makes Gemma misspell about a third of the words, and deleting a random latent changes nothing. So the effect is real, and it's far from the whole story.
-- The letter's own latent isn't indispensable either. On the words it's on for, a second latent often holds the letter too.
+@@SUMMARY_COVERED@@
 '''
 
 # ! CELL TYPE: markdown
@@ -1677,7 +1682,7 @@ for c, r in holes.items():
     vectors["replaced, twice as long"].append(base + swap_letter_piece(contribution[c], letter_direction[c], new_direction, factor=2))
     new_letters.append(new)
     other_words.append(other)
-    by_chance.append(chance)
+    by_chance.append(t.full((len(r),), chance))
 
 new_letters, other_words = t.cat(new_letters), t.cat(other_words)
 says = {name: {q: gemma.answer(word_ids[rows], q, replace=t.cat(v)).top_token for q in ["B", "B, written again"]} for name, v in vectors.items()}
@@ -1699,7 +1704,7 @@ for name, answer in says.items():
 fooled = fair & (says["letter piece deleted"]["B"] != gemma.letter_ids[own])
 still = (says["letter piece deleted"]["B, written again"] == word_ids[rows])[fooled].float().mean()
 print(f"\n{fooled.sum()} words get a wrong first letter when the letter piece is deleted; {still:.0%} of these words are written again correctly")
-print(f"a random guess would hit the new letter in {np.mean(by_chance):.0%} of the cases")
+print(f"a random guess would hit the new letter in {t.cat(by_chance)[fair.cpu()].mean():.0%} of the cases")
 utils.plot_two_questions(forged, two_questions, int(fair.sum()))
 
 # ! CELL TYPE: markdown
@@ -1768,11 +1773,14 @@ Before the first run of this experiment, we wrote down what we'd ask for. Then w
 | words with a wrong first letter are still copied correctly: at least 90% | 99%, and 99% in the separate run |
 | in those words, the right copy has a median probability of at least 0.80 | **missed:** 0.60 |
 | the new letter comes out with a piece of the old length: at least 30% | 48%, and 49% in the separate run |
-| if the new letter isn't among the 20 nearest words, it comes out at most 15 points less often | **missed:** 20 points less (separate run) |
+| if none of the 20 nearest words begins with the new letter, it comes out at most 15 points less often | **missed:** 20 points less (separate run) |
 
-The first miss: before the cut, the same words only reach 0.67, and only one in ten of them passes 0.80. So the bar was out of reach from the start. That explains the miss, but it doesn't undo it. The cut makes Gemma a little less sure of the word, though it stays the first choice.
+The first miss: before the cut, the same words only reach 0.67. So the clean condition already missed this bar, and we should have checked that before we set it. The cut makes Gemma a little less sure of the word, though it stays the first choice.
 
-The second miss is a real limit. The forged letter comes out in 63% of the cases if one of the 5 nearest words begins with it, then in 56% (up to the 10th), 48% (20th), 33% (50th), and 20% if there's none among the 50 nearest. So the neighbours of a word do matter for its spelling, and by more than a bit. We don't know why.
+The second miss is a real limit. In the separate run, we wrote nearly every other letter into every word, which gives 3,054 pairs of a word and a new letter. Then we looked for the words whose own vectors are nearest to the forged one (by distance or by angle, whichever ranks a word higher). If one of the 20 nearest begins with the new letter, that letter comes out in 55% of the pairs, and otherwise in 30%. That's 25 points.
+Some letters are easier to forge than others, though, so we had fixed the comparison *within* each new letter. That gives the 20 points in the table.
+
+It gets weaker step by step: 63% if the nearest word with the new letter is among the first 5, 56% if it's number 6 to 10, then 48% (11 to 20), 33% (21 to 50) and 20% (further away). So the neighbours of a word go together with how easily its spelling can be forged. That's an association: we haven't changed the neighbours of any word, and we don't know what's behind it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1970,7 +1978,7 @@ shorter than 2                   28%                                           1
 <details>
 <summary>Answer</summary>
 
-A word breaks when its letter piece is long and its lead is small, so the orange points fill the lower right corner. Among the words with the longest pieces, 74% break. The others have a lead that the push doesn't use up.
+The longer the letter piece and the smaller the lead, the more often a word breaks, so most of the orange points are in the lower right corner. Among the words with the longest pieces, 74% break. That's a trend and not a forecast for each word: where the two colours mix, these two numbers don't settle it.
 
 At the left edge, the letter piece has a length of about zero. That's more than a quarter of the holes, and you've met their winners before: most of them belong to prompt A, like latent 2854. On prompt B they're off or nearly off,
 so there was nothing to cut. We don't know where Gemma keeps the letter of these words, so we can't claim that every hole is explained this way.
@@ -2096,10 +2104,10 @@ r'''
 
 - What the latent for a word writes has a short piece along the letter's direction and a much longer rest. The spelling reacts when the short piece is missing, and hardly when only the rest is.
 - That alone doesn't rule out a word lookup. A second question about the same vector rules out one version of it, in which a single decision about the word stands behind both answers: Gemma still writes the word correctly while it gets the first letter wrong.
-- You can often forge the letter. How often depends on the words nearby, and we can't explain that part.
+- You can often forge the letter. It works more often if a word with the new letter is nearby, and we can't explain that part.
 - Controls of the same length do next to nothing. It's the direction of the push that matters, and not its size.
 - The wrong answers look like the word's next letters. That's mostly because these letters were Gemma's second choice before the cut.
-- Most words survive the cut, and you can tell beforehand which ones won't: long letter piece, small lead. Equal averages don't mean equal words, so compare the answers word by word.
+- Most words survive the cut. The risk grows with the length of the letter piece and shrinks with the lead, and you know both beforehand. Equal averages don't mean equal words, so compare the answers word by word.
 '''
 
 # ! CELL TYPE: markdown
@@ -2482,11 +2490,11 @@ r'''
 | claim | the experiment behind it |
 |---|---|
 | "Starts with S" is right about the words on the dashboard, and wrong as a description of what Gemma knows. | the wall of S-words that Gemma spells correctly |
-| Where the letter's latent is silent, another latent usually writes a good part of the letter. | the reach along the letter's direction, in 12 letters |
+| Where the letter's latent is silent, the word's most active other latent writes more along the letter's direction, on average. | the reach along that direction, in 12 letters |
 | For a word like `short`, one other latent matters for the first letter: the latent of the word itself. | every latent deleted, chosen on one prompt and measured on another |
 | The spelling reacts to a short piece of what that latent writes, and hardly to the much longer rest alone. | the cut in two, with three controls of the same length |
 | "Which word is it?" and "what does it begin with?" aren't both answered from one shared decision about the word. | two questions about the same vector |
-| In the holes, it's predictable which words survive the cut. | the length of the letter piece against the lead of the right letter |
+| In the holes, the risk of a wrong letter grows with the length of the letter piece and shrinks with the lead. | both numbers, known before the cut, against the broken words |
 | The letter latents we can find cover the commonest words least. | coverage in five sparsities, with a control and three thresholds |
 
 And the label from the introduction? "Starts with S" would be a fine label if it came with a second sentence: *silent on set, small, short and other common words, many of which have latents of their own.*
@@ -2536,7 +2544,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 1% | 1% to 3% | 3% to 15% | 15% to 25% | 25% or more |
+| below 1% | 1% to 3% | 3% to 15% | 15% to 30% | 30% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2606,7 +2614,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 40% | 40% to 55% | 55% to 70% | 70% to 88% | 88% or more |
+| below 40% | 40% to 55% | 55% to 70% | 70% to 84% | 84% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2688,7 +2696,7 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**c, 5%** (2 points), no more than when nothing is deleted.
+**c, 5%** (2 points), about the same as when nothing is deleted.
 
 You could get there with the plot in Part 3. A word breaks when the push uses up its lead, and words with short letter pieces hardly ever broke. So cut every length in half and look up how many words break at the new length: that gives roughly one word in ten. The run gives even less. Part of the reason is the rest, which is gone here as
 well: if you delete half of the letter piece and leave the rest alone, 11% are wrong.
@@ -2735,7 +2743,7 @@ source for the letter. It has one for many words, but a push this strong drowns 
 B deletes the most and does *less* damage than A. An answer is a race between letters. Deleting the letter piece slows down the word's own letter, and the second-placed letter overtakes it. B slows down that one as well, so the word's own letter often stays in front. If
 you ranked B highest, you counted how much was deleted instead of asking who wins the race.
 
-C slows down only the rival. That can't break a word, and it even repairs a few of the 5%.
+C slows down only the rival, and 3% are wrong, against 5% with nothing deleted. That's a share over all the words, so it doesn't show that C never breaks one. For that, you'd have to compare the answers word by word.
 
 </details>
 '''
@@ -2752,7 +2760,7 @@ The cell below runs every quiz question and checks the written key against the r
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES = {"Q1": [0.01, 0.03, 0.15, 0.25], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.88]}
+EDGES = {"Q1": [0.01, 0.03, 0.15, 0.30], "Q2": [0.15, 0.35, 0.55, 0.75], "Q3": [0.10, 0.40, 0.60, 0.80], "Q4": [0.40, 0.55, 0.70, 0.84]}
 
 
 def wrong_after(removed: dict[int, Tensor]) -> float:
@@ -2881,7 +2889,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Wider dictionaries, a second way to choose the letter's direction, what this lesson leaves open, and what to read next.
+Wider dictionaries, a second way to choose the letter's direction, a dictionary for attention heads, what this lesson leaves open, and what to read next.
 '''
 
 # ! CELL TYPE: markdown
@@ -3044,6 +3052,82 @@ This is the story behind our second choice in Part 3: the first direction we tri
 # ! TAGS: []
 
 r'''
+## Optional: a dictionary for attention heads
+
+Dictionaries aren't only trained on the residual stream. Kissane et al. (2024) trained some on the outputs of the 12 heads of one layer of GPT-2 Small, laid side by side before `W_O`. There, every input number belongs to exactly one head. So what goes into a latent's ReLU is a sum with one term per head (plus a bias), and you can ask Part 1's question again: who writes this?
+
+We take a latent of layer 5 that is on when a sequence of random tokens repeats. The cell prints what each head adds to it. Then it does what Part 2 did, and takes something away: it replaces one head's output by its average on ordinary text, and measures how active the latent still is.
+
+**Make a prediction first:** will one head write this latent on its own, or will several share the work? And will the two rows point at the same heads?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ATTN_LAYER, HALF, REPEAT_LATENT = 5, 40, 43256
+attn_sae = utils.load_sae(utils.ATTN_RELEASE, f"blocks.{ATTN_LAYER}.hook_z", device)
+heads, d_head = gpt2.cfg.n_heads, gpt2.cfg.d_head
+z = utils.hook_z(gpt2, utils.induction_tokens(gpt2, half_length=HALF, seed=1), ATTN_LAYER)[:, 1 + HALF :].flatten(0, 1)  # the repeated half
+z_mean = utils.hook_z(gpt2, utils.pile_tokens(gpt2), ATTN_LAYER)[:, 1:].flatten(0, 1).mean(0)  # ordinary text
+
+encoder = attn_sae.W_enc[:, REPEAT_LATENT].reshape(heads, d_head)
+adds = ((z - attn_sae.b_dec.reshape(heads, d_head)) * encoder).sum(-1).mean(0)
+still_active = []
+for head in range(heads):
+    edited = z.clone()
+    edited[:, head] = z_mean[head]
+    still_active.append(utils.encode_hook_z(attn_sae, edited)[:, REPEAT_LATENT].mean().item())
+print(f"latent {REPEAT_LATENT}: mean activation {utils.encode_hook_z(attn_sae, z)[:, REPEAT_LATENT].mean():.2f}, bias {attn_sae.b_enc[REPEAT_LATENT]:.2f}")
+print("head                 " + " ".join(f"{h:>5}" for h in range(heads)))
+print("adds                 " + " ".join(f"{value:>+5.2f}" for value in adds.tolist()))
+print("activation without it" + " ".join(f"{value:>5.2f}" for value in still_active))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+@@HEADS@@
+</details>
+
+[sae-vis](https://github.com/callummcdougall/sae_vis) builds a page like Neuronpedia's on your own machine, from texts that you choose. Here's one for the same latent.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+import tempfile
+
+page = Path(tempfile.gettempdir()) / f"latent_{REPEAT_LATENT}.html"
+utils.render_with_sae_vis(attn_sae, gpt2, utils.pile_tokens(gpt2)[:, :64], REPEAT_LATENT, str(page))
+print("written to your folder for temporary files, open it in a browser:", page.name)
+print(f"on Neuronpedia: https://www.neuronpedia.org/gpt2-small/5-att-kk/{REPEAT_LATENT}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** would you have found out from this page that the latent is on when a sequence repeats? What would you have to add to it? (Think of the list of words in Part 1 that the latent had no part in.)
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Open questions
 
 - **Two features, one latent?** Does the rest say which word this is? Delete it, and ask for the word again with prompt `"B, written again"`. Before you believe the result, delete a push of the same length that belongs to *another* word. When we did this, a good part of the damage came from the length alone.
@@ -3077,5 +3161,5 @@ r'''
 - [Lieberum et al. (2024), *Gemma Scope*](https://arxiv.org/abs/2408.05147): the dictionaries of Parts 1 to 4.
 - [Kissane et al. (2024), *Interpreting Attention Layer Outputs with Sparse Autoencoders*](https://arxiv.org/abs/2406.17759): the same idea for the outputs of attention heads, where you can also ask which head wrote a latent.
 - [Bussmann et al. (2025), *Learning Multi-Level Features with Matryoshka Sparse Autoencoders*](https://arxiv.org/abs/2503.17547): a training method that aims at exactly this problem.
-- [Neuronpedia](https://www.neuronpedia.org/gemma-2-2b/3-gemmascope-res-16k) hosts dashboards for every latent of our main dictionary. They show each latent on running text. [sae-vis](https://github.com/callummcdougall/sae_vis) builds such pages on your own machine.
+- [Neuronpedia](https://www.neuronpedia.org/gemma-2-2b/3-gemmascope-res-16k) hosts dashboards for every latent of our main dictionary. They show each latent on running text.
 '''

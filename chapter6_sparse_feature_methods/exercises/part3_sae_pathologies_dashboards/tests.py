@@ -85,6 +85,8 @@ def test_delete_latents(delete_latents):
     t.testing.assert_close(delete_latents(x, codes, W_dec, t.tensor([[1], [0]])), x)  # both are silent there
     both = delete_latents(x, codes, W_dec, t.tensor([[0, 2], [1, 2]]))
     t.testing.assert_close(both, x - codes @ W_dec, msg=lambda m: "with two latents per word, remove both\n" + m)
+    none = delete_latents(x, codes, W_dec, t.empty(2, 0, dtype=t.long))
+    t.testing.assert_close(none, x, msg=lambda m: "with no latents to delete (`latents` of shape (word, 0)), return the activations as they are\n" + m)
     print("All tests in `test_delete_latents` passed!")
 
 
@@ -166,6 +168,18 @@ def test_who_holds_it(who_holds_it):
     message = "the winner is chosen on prompt A alone, even if that latent is off on prompt B"
     assert out["latent"].tolist() == [2], message
     np.testing.assert_allclose([out["drop_A"][0].item(), out["drop_B"][0].item()], [10.8, 0.0], atol=1e-4, err_msg=message)
+    # Seven latents are on for the first word and two for the second. The first word's winner is only its fifth most active latent.
+    W_dec = t.eye(10)
+    W_dec[5], W_dec[2] = t.eye(10)[0], 0.1 * t.eye(10)[0] + 0.99 * t.eye(10)[2]
+    codes = {p: t.zeros(2, 10) for p in "AB"}
+    for p, scale in [("A", 1.0), ("B", 2.0)]:
+        codes[p][0, [1, 2, 3, 4, 5, 6, 7]] = scale * t.tensor([10.0, 9.0, 8.0, 7.0, 3.0, 2.0, 1.0])
+        codes[p][1, [1, 2]] = scale * t.tensor([6.0, 4.0])
+    x = {p: codes[p] @ W_dec for p in "AB"}
+    out = who_holds_it(t.tensor([0, 1]), x, codes, W_dec, [], lambda p, rows, edited: 2 * (x[p][rows] - edited)[:, 0])
+    message = "words can have different numbers of latents on, and a weakly active latent can be the winner"
+    assert out["latent"].tolist() == [5, 2], f"{message}: expected latents [5, 2], got {out['latent'].tolist()}"
+    np.testing.assert_allclose(out["drop_A"].tolist() + out["drop_B"].tolist(), [6.0, 0.8, 12.0, 1.6], atol=1e-4, err_msg=message)
     print("All tests in `test_who_holds_it` passed!")
 
 
@@ -231,6 +245,8 @@ def test_compare_cuts(compare_cuts):
             cosine = t.cosine_similarity(removed[name][i], other, dim=0).item()
             assert abs(cosine) > 0.999, f"{name}: the vector should lie along the control's direction"
             assert cosine * along[i] > 0, "where the letter piece points backwards, the control must too"
+    without_controls = compare_cuts(contribution, direction, {}, ask)
+    assert list(without_controls) == names[:4], f"with no controls (an empty dictionary), return the first four entries: {names[:4]}"
     print("All tests in `test_compare_cuts` passed!")
 
 
