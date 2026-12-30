@@ -137,6 +137,8 @@ def selected(query) -> tuple[str, str | None] | None:
     ids, guides = values("week"), values("guide")
     if len(ids) != 1 or ids[0] not in WEEKS or "section" in query or "part" in query:
         return None
+    if "practice" in query and (guides or "focus" in query or len(values("practice")) != 1):
+        return None
     if len(guides) > 1:
         return None
     if guides and guides[0] not in GUIDES:
@@ -544,6 +546,7 @@ def readings(course: Course, week: str) -> None:
     row = course.weeks[week]
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
+    nav(link("Choose a practice question", week=week, practice="browse"))
     st.markdown(investigation(course, week))
     optional = list(opportunities(week))
     if week in PAPER_LABS:
@@ -716,6 +719,11 @@ def render(query) -> None:
     week, guide = route
     course = load()
     weekly_nav(course, week)
+    if "practice" in query:
+        from mastery_hub import practice as practice_page
+
+        practice_page.render(course, week, query["practice"])
+        return
     if guide:
         focus = query.get("focus")
         # Wide comparison tables should scroll independently on a phone.

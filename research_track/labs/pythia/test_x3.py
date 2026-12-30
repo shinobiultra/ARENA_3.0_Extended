@@ -8,6 +8,7 @@ import json
 import tempfile
 import time
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -133,6 +134,7 @@ class TestQuartets(unittest.TestCase):
         np.testing.assert_array_equal(stats[3, 2], [7, 7, 7])
         np.testing.assert_array_equal(stats, x3.paired_summary(scores))
 
+    @unittest.skipUnless(find_spec("torch") is not None, "numeric tensor fixture needs PyTorch")
     def test_candidate_gather_with_numeric_tensor(self):
         import torch
 

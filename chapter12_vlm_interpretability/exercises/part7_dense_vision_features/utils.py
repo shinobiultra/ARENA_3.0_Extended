@@ -7,6 +7,7 @@ notebook.
 """
 
 import collections
+import http.client
 import json
 import time
 import urllib.request
@@ -80,6 +81,9 @@ class Coco:
         return [int(i) for i in self.splits[split] if self.labels[i] == label]
 
 
+DOWNLOAD_TIMEOUT = 20  # seconds; without it, one dead connection would block the lesson forever
+
+
 def _download(rows: list[dict], folder: Path) -> list[Path]:
     def fetch(row: dict) -> Path:
         path = folder / row["file_name"]
@@ -88,9 +92,9 @@ def _download(rows: list[dict], folder: Path) -> list[Path]:
                 return path
             try:
                 partial = path.with_suffix(".part")
-                urllib.request.urlretrieve(COCO_IMAGE_URL.format(row["file_name"]), partial)
+                partial.write_bytes(urllib.request.urlopen(COCO_IMAGE_URL.format(row["file_name"]), timeout=DOWNLOAD_TIMEOUT).read())
                 partial.rename(path)
-            except OSError:
+            except (OSError, http.client.HTTPException):  # no answer, or broken off halfway
                 time.sleep(2**attempt)
         if not path.exists():
             raise RuntimeError(f"Could not download {row['file_name']}")

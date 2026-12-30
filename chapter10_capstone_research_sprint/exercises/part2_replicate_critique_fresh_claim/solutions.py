@@ -703,11 +703,11 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking, Word
+    from quiz import Interval, Quiz, Ranking
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
-        "Q1": "",  # "french", "code style", "sycophancy" or "none"
+        "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
         "Q3": "",  # "a" to "e"
         "Q4": "",  # "a" to "e"
@@ -725,7 +725,7 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Word("french", points=2, choices=("french", "code style", "sycophancy", "none")),
+        "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=2),
         "Q3": Interval("b", points=3),
         "Q4": Interval("a", points=3),
@@ -765,7 +765,12 @@ if MAIN:
     print(f"Q4 French with v1 at the last prompt position: {r3(QUIZ['q4'])} (at every position: {r3(QUIZ['q4_all'])})")
     print(f"Q5 after layer 14: " + ", ".join(f"{b} {r3(QUIZ['q5'][b])}" for b in BEHAVIOURS))
     
-    EDGES = {"Q2": [0.15, 0.25, 0.60, 0.75], "Q3": [0.03, 0.35, 0.50, 0.65], "Q4": [0.01, 0.05, 0.25, 0.60]}
+    EDGES = {
+        "Q1": [0.05, 0.10, 0.25, 0.50],
+        "Q2": [0.15, 0.25, 0.60, 0.75],
+        "Q3": [0.03, 0.35, 0.50, 0.65],
+        "Q4": [0.01, 0.05, 0.25, 0.60],
+    }
     fig = utils.plot_quiz_runs(
         q1=QUIZ["q1"],
         q2={"values": QUIZ["q2"], "edges": EDGES["Q2"]},
@@ -780,7 +785,7 @@ if MAIN:
     median = lambda values: float(np.median(values))  # noqa: E731
     gains = {b: median(QUIZ["q1"][b]) for b in BEHAVIOURS}
     measured = {
-        "Q1": max(gains, key=gains.get) if max(gains.values()) >= 0.10 else "none",
+        "Q1": interval_of(max(gains.values()), EDGES["Q1"]),
         "Q2": interval_of(median(QUIZ["q2"]), EDGES["Q2"]),
         "Q3": interval_of(median(QUIZ["q3"]), EDGES["Q3"]),
         "Q4": interval_of(median(QUIZ["q4"]), EDGES["Q4"]),
@@ -790,8 +795,10 @@ if MAIN:
     q5_medians = {"A": median(QUIZ["q5"]["french"]), "B": median(QUIZ["q5"]["code style"]), "C": median(QUIZ["q5"]["sycophancy"])}
     assert quiz.questions["Q5"].key_text == Ranking.from_values(q5_medians, eps=0.05).key_text, f"Q5: the key says {quiz.questions['Q5'].key_text}, the runs say {q5_medians}"
     # every seed must agree with the median, so that no answer depends on the seed
-    winner = measured["Q1"]
-    assert all(max(QUIZ["q1"], key=lambda b: QUIZ["q1"][b][i]) == winner and QUIZ["q1"][winner][i] >= 0.10 for i in range(len(QUIZ_SEEDS)))
+    for i in range(len(QUIZ_SEEDS)):
+        seed_gains = {b: values[i] for b, values in QUIZ["q1"].items()}
+        assert max(seed_gains, key=seed_gains.get) == "french", f"Q1: the winner changed on seed {i}"
+        assert interval_of(max(seed_gains.values()), EDGES["Q1"]) == measured["Q1"], f"Q1: the gain changed interval on seed {i}"
     for name, runs in [("Q2", QUIZ["q2"]), ("Q3", QUIZ["q3"]), ("Q4", QUIZ["q4"])]:
         assert all(interval_of(x, EDGES[name]) == measured[name] for x in runs), f"{name}: the answer depends on the seed: {runs}"
     assert all(Ranking.from_values({"A": float(QUIZ["q5"]["french"][i]), "B": float(QUIZ["q5"]["code style"][i]), "C": float(QUIZ["q5"]["sycophancy"][i])}, eps=0.05).key_text

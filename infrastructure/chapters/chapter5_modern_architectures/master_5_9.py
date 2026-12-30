@@ -2375,7 +2375,7 @@ Tool accuracy on the 30 test requests that need a tool is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.5 | 0.5 to 0.7 | 0.7 to 0.83 | 0.83 to 0.95 | 0.95 or more |
+| below 0.5 | 0.5 to 0.83 | 0.83 to 0.95 | 0.95 to below 1 | exactly 1 |
 
 ## Q3. Steering twice as hard &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2477,7 +2477,7 @@ from quiz import Interval, Quiz
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("d", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Interval("e", points=3),
         "Q4": Interval("b", points=4),
         "Q5": Interval("d", points=4),
@@ -2505,10 +2505,12 @@ different failures, and the threshold alone can't see a tie.
 <details>
 <summary>Reveal - Q2: a 64-dimensional embedding</summary>
 
-**Answer: d (0.900).** At 64 dimensions, re-calibrated gates (threshold 0.21, margin 0.045) still get 27 of the 30
+**Answer: c (0.900).** At 64 dimensions, re-calibrated gates (threshold 0.21, margin 0.045) still get 27 of the 30
 tool requests right, and abstention falls to 0.90. That is no worse than 128 dimensions on tool accuracy. Matryoshka
 training covered 128 and up, but the leading coordinates still carry most of the tool identity below that. It isn't a
 cliff here: the collapse comes further down (0.47 at 32 dimensions in our runs).
+
+If you chose d or e, you expected at most one miss in 30. The router missed three. If you chose a or b, you expected it to miss at least six.
 </details>
 
 <details>
@@ -2570,7 +2572,7 @@ def answer_at_d(item: utils.McqItem) -> utils.McqItem:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 
-EDGES_Q2 = [0.5, 0.7, 0.83, 0.95]
+EDGES_Q2 = [0.5, 0.83, 0.95, 1.0]
 
 EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
 

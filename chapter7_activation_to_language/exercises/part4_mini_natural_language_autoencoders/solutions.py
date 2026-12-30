@@ -1307,9 +1307,9 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz(
     {
         "Q1": Interval("d", points=1),
-        "Q2": Interval("c", points=2),
+        "Q2": Interval("d", points=2),
         "Q3": Interval("c", points=2),
-        "Q4": Interval("c", points=2),
+        "Q4": Interval("b", points=2),
         "Q5": Interval("a", points=3),
     }
 )
@@ -1321,9 +1321,9 @@ if MAIN:
     import functools
     
     EDGES_Q1 = [0.25, 0.5, 0.75, 0.95]
-    EDGES_Q2 = [0.1, 0.25, 0.45, 0.65]
+    EDGES_Q2 = [0.05, 0.1, 0.25, 0.4]
     EDGES_Q3 = [0.65, 0.73, 0.80, 0.86]
-    EDGES_Q4 = [1.5, 3.0, 4.5, 8.0]
+    EDGES_Q4 = [3.0, 4.5, 8.0, 11.0]
     EDGES_Q5 = [0.1, 0.25, 0.5, 0.8]
     
     
