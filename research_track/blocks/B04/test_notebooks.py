@@ -54,11 +54,28 @@ def test_the_solution_is_folded_and_runs(exercise):
 def test_each_exercise_asks_before_it_tells(exercise):
     text = build_notebooks.exercise_text(exercise)
     order = ["**Your move.**", "**Make a prediction first:**", "```bash", "!["]
-    if not exercise.endswith("b"):
+    if exercise in build_notebooks.WEEKS:
         order.append("**Break it.**")
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert build_notebooks.FIRST_ROUND not in text
+
+
+def test_the_last_plot_comes_after_its_question():
+    """W17 looks at one result twice. The second look has a cell and an answer of its own."""
+    cells = build_notebooks.notebook(False).cells
+    ids = [cell.id for cell in cells]
+    place = ids.index("W17c-last")
+    assert ids[place - 2 : place + 2] == [
+        "W17c-run",
+        "W17c-debrief",
+        "W17c-last",
+        "W17c-last-debrief",
+    ]
+    run, question, _, answer = (cell.source for cell in cells[place - 2 : place + 2])
+    assert "result = w17c.experiment(swap_halves=swap_halves)" in run and "draw" not in run
+    assert question.endswith("What would you plot to tell?")
+    assert answer.startswith("<details><summary>Answer</summary>")
 
 
 def test_reporting_distinguishes_the_rules_from_the_samples():
