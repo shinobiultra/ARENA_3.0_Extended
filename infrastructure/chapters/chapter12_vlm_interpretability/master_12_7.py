@@ -256,7 +256,14 @@ print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 r'''
 <img src="media/photos.png" width="900">
-<br><small>Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -508,7 +515,14 @@ print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 r'''
 <img src="media/pca_maps.png" width="900">
-<br><small>Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296, 84170, 1993, 2006 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -770,7 +784,14 @@ print(photo_credits.pointer([coco.image_ids[i0]]))
 
 r'''
 <img src="media/warps.png" width="800">
-<br><small>Photos: COCO 285 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1108,7 +1129,14 @@ print(photo_credits.pointer([coco.image_ids[a_id], coco.image_ids[b_id]]))
 
 r'''
 <img src="media/dog_matches.png" width="800">
-<br><small>Photos: COCO 2006, 84170 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 2006, 84170 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1163,7 +1191,14 @@ print(photo_credits.pointer([coco.image_ids[query_photo], coco.image_ids[other_p
 
 r'''
 <img src="media/query_patch.png" width="700">
-<br><small>Photos: COCO 2006, 84170 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 2006, 84170 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1302,7 +1337,14 @@ print(photo_credits.pointer(coco.image_ids[i] for i in norm_ids))
 
 r'''
 <img src="media/norm_maps.png" width="900">
-<br><small>Photos: COCO 161820, 248810, 154339, 522940 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 161820, 248810, 154339, 522940 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1528,7 +1570,14 @@ print(photo_credits.pointer(coco.image_ids[i] for i in sig_ids))
 
 r'''
 <img src="media/signature.png" width="1000">
-<br><small>Photos: COCO 5477, 26926 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 5477, 26926 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1820,7 +1869,14 @@ print(photo_credits.pointer(coco.image_ids[sam_ids[k]] for k in show))
 
 r'''
 <img src="media/sam_edits.png" width="1000">
-<br><small>Photos: COCO 785, 1993, 5529, 8021, 9483 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 785, 1993, 5529, 8021, 9483 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2317,7 +2373,14 @@ print(photo_credits.pointer(coco.image_ids[i] for i in metamer_ids[:3]))
 
 r'''
 <img src="media/metamers.png" width="600">
-<br><small>Photos: COCO 285, 785, 1296 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 285, 785, 1296 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown

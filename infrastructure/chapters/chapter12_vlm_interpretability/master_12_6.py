@@ -247,7 +247,14 @@ print(photo_credits.pointer(photo_ids[i] for i in shown))
 
 r'''
 <img src="media/photos.png" width="900">
-<br><small>Photos: COCO 785, 872, 1818, 1993, 2006, 7991 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 785, 872, 1818, 1993, 2006, 7991 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1423,7 +1430,14 @@ print(photo_credits.pointer(v["photo_id"] for v in views))
 
 r'''
 <img src="media/signature.png" width="1100">
-<br><small>Photos: COCO 153632, 222299, 9483, 158945 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 153632, 222299, 9483, 158945 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2068,7 +2082,14 @@ try_word("elephant")
 
 r'''
 <img src="media/try_word.png" width="900">
-<br><small>Photos: COCO 239627, 276921, 322895, 490413, 33109, 500049, 110721, 146825, 493334, 344909, 50679, 227686 (credits at the end of the lesson)</small>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 239627, 276921, 322895, 490413, 33109, 500049, 110721, 146825, 493334, 344909, 50679, 227686 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
