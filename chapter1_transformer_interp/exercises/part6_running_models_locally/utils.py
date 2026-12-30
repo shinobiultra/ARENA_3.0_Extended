@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gc
 from collections.abc import Sequence
+from itertools import permutations
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -130,6 +131,75 @@ def sae_features(sae: dict[str, Tensor], resid: Tensor, chunk: int = 4096) -> Te
     return t.cat(out)
 
 
+# --- patching attention heads -------------------------------------------------------------------------------------------------
+
+IOI_TEMPLATES = (
+    "When {A} and {B} went to the store, {S} gave a drink to",
+    "When {A} and {B} went to the shops, {S} gave the bag to",
+    "After {A} and {B} had lunch at the park, {S} handed the book to",
+    "While {A} and {B} were working at the office, {S} passed the letter to",
+)
+IOI_NAMES = ("Mary", "John", "Tom", "James", "Dan", "Martin", "Amy", "Anna", "Mark", "Paul", "Sarah", "Laura", "Peter", "Kate", "Simon", "David")
+
+
+def ioi_pairs(tokenizer, n_pairs: int = 16, seed: int = 0) -> list[dict]:
+    """`n_pairs` pairs of prompts that differ in one name. In `clean` the second name is repeated, so the first name is the
+    likely next word; in `corrupt` it is the other way round. `first` and `second` are the names' token ids."""
+    names_in_order = list(permutations(IOI_NAMES, 2))
+    pairs = []
+    for i, choice in enumerate(np.random.default_rng(seed).permutation(len(names_in_order))[:n_pairs]):
+        first, second = names_in_order[choice]
+        template = IOI_TEMPLATES[i % len(IOI_TEMPLATES)]
+        clean, corrupt = (template.format(A=first, B=second, S=s) for s in (second, first))
+        ids = [tokenizer(text, return_tensors="pt")["input_ids"] for text in (clean, corrupt)]
+        names = [tokenizer(" " + name, add_special_tokens=False)["input_ids"] for name in (first, second)]
+        assert ids[0].shape == ids[1].shape and all(len(name) == 1 for name in names)
+        pairs.append(dict(clean=clean, corrupt=corrupt, clean_ids=ids[0], corrupt_ids=ids[1], first=names[0][0], second=names[1][0]))
+    return pairs
+
+
+@t.no_grad()
+def patch_every_head(model, clean_ids: Tensor, corrupt_ids: Tensor) -> tuple[Tensor, Tensor]:
+    """Patch each attention head of GPT-2 or Gemma 3 on its own, all in one batch of copies of the corrupt prompt. Row 0 is left
+    alone; in row `1 + n_heads * layer + head` that head's output is replaced, at every position, by its output on the clean
+    prompt. The clean outputs come from a batch of the same shape, so the batch size can't be what differs.
+
+    Returns, at the last position and in the model's own precision, the logits, shape (rows, vocab), and the hidden state that
+    the unembedding reads (after the final norm), shape (rows, d_model). GPT-2 Small has 1 + 12 * 12 = 145 rows."""
+    if model.config.model_type == "gpt2":
+        output_matrices, final_norm = [block.attn.c_proj for block in model.transformer.h], model.transformer.ln_f
+        n_heads, width = model.config.n_head, model.config.n_embd // model.config.n_head
+    else:
+        output_matrices, final_norm = [layer.self_attn.o_proj for layer in model.model.layers], model.model.norm
+        n_heads, width = model.config.num_attention_heads, model.config.head_dim
+    n_rows = 1 + len(output_matrices) * n_heads
+    clean_heads: dict[int, Tensor] = {}
+    final_hidden: list[Tensor] = []
+
+    def save(layer: int):
+        return lambda _module, args: clean_heads.__setitem__(layer, args[0][0].clone())
+
+    def patch(layer: int):
+        def hook(_module, args):
+            heads = args[0].clone()  # every head's output side by side, shape (row, position, n_heads * width)
+            for head in range(n_heads):
+                part = slice(head * width, (head + 1) * width)
+                heads[1 + layer * n_heads + head, :, part] = clean_heads[layer][:, part]
+            return (heads,)
+
+        return hook
+
+    for make_hook, ids in ((save, clean_ids), (patch, corrupt_ids)):
+        hooks = [matrix.register_forward_pre_hook(make_hook(layer)) for layer, matrix in enumerate(output_matrices)]
+        hooks.append(final_norm.register_forward_hook(lambda _module, _args, output: final_hidden.append(output[:, -1].clone())))
+        try:
+            logits = model(input_ids=ids.to(model.device).repeat(n_rows, 1), logits_to_keep=1, use_cache=False).logits[:, -1]
+        finally:
+            for hook in hooks:
+                hook.remove()
+    return logits, final_hidden[-1]
+
+
 # --- plots -------------------------------------------------------------------------------------------------------------------
 
 
@@ -173,6 +243,26 @@ def plot_drift_ladder(curves: dict, overlaps: dict, k: int, layer: int) -> None:
     for i, key in enumerate(names):
         right.text(i, overlaps[key] + 0.015, f"{overlaps[key]:.2f}", ha="center", fontsize=9)
     right.set(ylim=(0, 1.1), ylabel=f"share of the reference's top-{k} features kept", title=f"Gemma Scope features at layer {layer}")
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_rounding(reference: Tensor, measured: dict[str, Tensor], steps: dict[str, float], limit: float = 1.3) -> None:
+    """The rounding figure: every patching effect against its fp32 value, one panel per way of reading the same bf16 runs. Where
+    `steps` has a predicted step for a panel, the band around 0 shows everything that is not larger than it."""
+    fig, axes = plt.subplots(1, len(measured), figsize=(15, 5.6), sharex=True, sharey=True)
+    for ax, (title, effects) in zip(axes, measured.items()):
+        zero, flipped = effects == 0, effects.sign() * reference.sign() < 0
+        if title in steps:
+            ax.axhspan(-steps[title], steps[title], color="#f3e3c3", lw=0, zorder=0, label=f"up to the predicted step ({steps[title]:g})")
+        ax.axline((0, 0), slope=1, color="k", lw=0.7, ls=":", label="same as fp32")
+        for mask, color, label in ((~zero & ~flipped, "#4c72b0", "right sign"), (zero, "#dd8452", "exactly 0"), (flipped, "#c44e52", "wrong sign")):
+            ax.scatter(reference[mask], effects[mask], s=11, color=color, alpha=0.6, lw=0, label=f"{label}: {mask.double().mean():.0%}")
+        ax.set(xlim=(-limit, limit), ylim=(-limit, limit), title=title, xlabel="effect in fp32 (logits)")
+        ax.legend(loc="upper left", fontsize=9)
+    axes[0].set_ylabel("effect read from the bf16 runs (logits)")
+    outside = int((reference.abs() > limit).sum())
+    fig.suptitle(f"GPT-2 Small, one dot per patched head and pair of prompts ({outside} of {reference.numel()} lie outside the frame)")
     fig.tight_layout()
     plt.show()
 

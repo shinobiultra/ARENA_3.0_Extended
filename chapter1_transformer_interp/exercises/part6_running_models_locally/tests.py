@@ -301,6 +301,37 @@ def test_feature_agreement(fn):
     print("All tests in test_feature_agreement passed!")
 
 
+def test_sign_errors(fn):
+    reference = t.tensor([0.5, -0.5, 0.2, -3.0, 0.1, 0.0, 0.0, 2.0])
+    measured = t.tensor([0.4, 0.3, 0.0, -2.0, -0.4, 0.5, 0.0, 9.0])
+    got = fn(reference, measured)
+    # six real effects: 0.2 is measured as 0; -0.5 and 0.1 change sign; the two effects that are 0 in the reference have no sign to lose
+    assert abs(got["zero"] - 1 / 6) < 1e-6, f"one of the six real effects is measured as exactly 0, got a share of {got['zero']:.3f} (leave out the entries where the reference is 0)"
+    assert abs(got["flipped"] - 2 / 6) < 1e-6, f"two of the six real effects change sign, got a share of {got['flipped']:.3f} (an effect of exactly 0 is counted in `zero`, not here)"
+    assert abs(got["largest"] - 0.5) < 1e-6, f"the largest real effect that is lost is 0.5 (its reference value, without its sign), got {got['largest']}"
+    clean = fn(reference, reference * 0.9)
+    assert clean["zero"] == 0 and clean["flipped"] == 0 and clean["largest"] == 0, "nothing lost: the shares and the largest lost effect are 0"
+    tiny = fn(t.tensor([[1e-30, -1e-30], [1.0, 1.0]]), t.tensor([[-1e-30, -1e-30], [1.0, 0.0]]))
+    assert abs(tiny["zero"] - 0.25) < 1e-6 and abs(tiny["flipped"] - 0.25) < 1e-6, "compare signs, for any shape: the product of two tiny numbers can round to 0"
+    print("All tests in test_sign_errors passed!")
+
+
+def test_last_step_fp32(fn):
+    rng = t.Generator().manual_seed(5)
+    unembed = t.randn(40, 64, generator=rng) * 0.3
+    hidden = t.randn(30, 64, generator=rng) * 2
+    unembed[:, 0], hidden[:, 0] = -4.0, 20.0  # shifts every logit by -80
+    unembed, hidden = unembed.bfloat16(), hidden.bfloat16()
+    want = hidden.double() @ (unembed[7].double() - unembed[3].double())
+    got = fn(hidden, unembed, 7, 3)
+    assert got.shape == (30,), f"one logit difference per row of `hidden`: expected shape (30,), got {tuple(got.shape)}"
+    assert got.dtype in (t.float32, t.float64), f"return at least fp32, got {got.dtype}"
+    assert not t.allclose(got.double(), -want, atol=1e-3), "the sign is the wrong way round: `first` minus `second`"
+    error = (got.double() - want).abs().max().item()
+    assert error < 1e-3, f"off by up to {error:.3g} logits: something was still computed in bf16. Convert `hidden` and the rows of `unembed` before you multiply or subtract."
+    print("All tests in test_last_step_fp32 passed!")
+
+
 def test_prompt_hash(fn):
     tokens = t.arange(12).reshape(2, 6)
     h = fn(tokens)
