@@ -1162,7 +1162,8 @@ print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean())
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_LOUDEST_TWINS</pre>
+<pre style="white-space: pre-wrap">62% of the 32 loudest features have a twin
+a feature with a twin is on at 1.89% of the words, one without at 0.14%</pre>
 
 </details>
 
@@ -1209,7 +1210,13 @@ for group in ("twins", "others"):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_SWAP</pre>
+<pre style="white-space: pre-wrap">all 32           0.655
+twins swapped    0.597
+twins out        0.368
+others swapped   0.341
+others out       0.368
+the neurons repair 80% of the damage from taking out the twins
+the neurons repair -10% of the damage from taking out the others</pre>
 
 </details>
 
@@ -1262,7 +1269,7 @@ Are twins neurons, then?
 
 They're good copies, but no replacement. A twin has the directions of its neuron and its own switch. It turns on later, and when it's on, it writes less. In a typical pair that's only about 30% as much. Your licence pair is one of the best there are, with 70%, so don't take it for the usual case.
 
-Before our first run we had written down that the swap may cost at most 0.05. On three samples of text it cost 0.054, 0.056 and 0.060 (those runs aren't in this notebook). That's a narrow miss, but a miss. So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
+Before our first run we had written down that the swap may cost at most 0.05. On three other samples of text it cost 0.054, 0.056 and 0.060, and here it's 0.058. That's a narrow miss, but a miss. So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
 
 </details>
 '''
@@ -1320,11 +1327,11 @@ What's your answer to the question in the introduction?
 
 **One, if it has a twin. If not, as many as it has to say.**
 
-Read the last column of each panel first. There the feature brings back at least half of the prediction. With a twin, one neuron does as much at FILL_TWIN_ONE of the places. Without a twin, that happens at FILL_NONE_ONE, and the median is 16 neurons.
+Read the last column of each panel first. There the feature brings back at least half of the prediction. With a twin, one neuron does as much at 74% of the places. Without a twin, that happens at 17%, and the median is 16 neurons.
 
 That the right panel climbs isn't a surprise by itself: whoever does more is harder to match. The surprise is on the left, where it doesn't climb at all. In the first column the feature does next to nothing, so matching it is easy, and one neuron is "enough" at many places for that reason alone.
 
-Two warnings. The ladder has steps, so "16" means more than 8 and at most 16. And we picked places where this MLP matters a lot. At a random word, most features have little to say.
+Two warnings. The ladder has steps, so "16" only means that 8 weren't enough and 16 were. And we picked places where this MLP matters a lot. At a random word, most features have little to say.
 
 </details>
 '''
@@ -1619,13 +1626,17 @@ for kind, row in found_by.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_LINES</pre>
+<pre style="white-space: pre-wrap">               features with a match          neurons with a match
+line at          0.5     0.6     0.7           0.5     0.6     0.7      
+transcoder     14.5%   12.2%   10.7%         24.5%   21.4%   19.2%
+skip           15.7%   13.4%   11.9%         27.5%   24.3%   22.1%
+sae             8.1%    5.6%    0.7%         16.2%   11.2%    1.4%</pre>
 
 </details>
 
 <details><summary>How should I read this?</summary>
 
-At 0.7 it looks as if the SAE had missed the neurons. At 0.5 you see that it matches FILL_SAE_NEURONS of them, against FILL_TC_NEURONS for the transcoder. That's fewer, but far from none. "That write like one" agrees: 8.9% of the SAE's features against 11.7%.
+At 0.7 it looks as if the SAE had missed the neurons. At 0.5 you see that it matches 16% of them, against 25% for the transcoder. That's fewer, but far from none. "That write like one" agrees: 8.9% of the SAE's features against 11.7%.
 
 Why does the SAE read off to the side? A likely reason: it looks for one neuron's part in a *sum*. Other neurons write partly in the same direction, so a good reader turns a little away from them. A transcoder can read what the neuron itself reads. We didn't test this explanation, and matching directions alone don't show that
 an SAE feature really isolates its neuron. For that you'd need a swap, as in Part 3.
@@ -1979,7 +1990,7 @@ r'''
 
 What share of GPT-2's prediction is kept?
 
-**a** below 0.15 · **b** 0.15 to 0.60 · **c** 0.60 to 0.72 · **d** 0.72 to 0.85 · **e** at least 0.85
+**a** below 0.15 · **b** 0.15 to 0.55 · **c** 0.55 to 0.70 · **d** 0.70 to 0.85 · **e** at least 0.85
 '''
 
 # ! CELL TYPE: markdown
@@ -2045,7 +2056,7 @@ r'''
 <details>
 <summary>Reveal - Q1. A stricter line</summary>
 
-**Answer e.** **FILL_Q1** of the twins are left.
+**Answer e.** **80%** of the twins are left.
 
 **The idea that leads there.** The knot. It sits around 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line between them.
 
@@ -2056,7 +2067,7 @@ If you chose a, b or c, you may have expected one group that thins out towards 1
 <details>
 <summary>Reveal - Q2. Picked features</summary>
 
-**Answer c.** The picked features keep **FILL_Q2**. The loudest ones kept 0.65.
+**Answer c.** The picked features keep **0.67**. The loudest ones kept 0.65.
 
 **The idea that leads there.** Picking helps where there is a lot to choose from, and where loud parts get in each other's way. Every neuron is always a little on, 3,072 of them. Only about 70 features are on at a word, and all of them together keep 0.69. So a better choice can't change much.
 
@@ -2067,7 +2078,7 @@ If you chose d, you may have added the neurons' gain of 0.16. It told you someth
 <details>
 <summary>Reveal - Q3. The bargains, once more</summary>
 
-**Answer d.** **FILL_Q3** of them have a twin.
+**Answer d.** **65%** of them have a twin.
 
 **The idea that leads there.** Bargains come first. 19% of the neurons are about 590. If your transcoder copied the best bargains only, nearly all of these 590 would sit in this corner and fill up to 87% of it. In practice it isn't quite that strict.
 
@@ -2078,7 +2089,7 @@ If you chose b, you took the 19% for every corner. If you chose e, you took the 
 <details>
 <summary>Reveal - Q4. Only the wire</summary>
 
-**Answer a.** The share is **FILL_Q4**, far worse than the average MLP. In earlier runs with three random starts it was always between -0.40 and -0.44.
+**Answer a.** The share is **-0.40**, far worse than the average MLP. In earlier runs with three random starts it was always between -0.40 and -0.44.
 
 **The idea that leads there.** Parts that were trained together correct each other. The wire writes a lot that the features were meant to balance. Without them, what's left doesn't have to be a weaker version of the whole. It can be worse than saying nothing.
 
@@ -2089,11 +2100,11 @@ If you chose b or c, you may have thought of the best linear function for this j
 <details>
 <summary>Reveal - Q5. The swap the other way</summary>
 
-**Answer b.** The share is **FILL_Q5**. With these neurons at their average and nothing in their place, it's FILL_OUT5.
+**Answer b.** The share is **0.42**. With these neurons at their average and nothing in their place, it's -0.03.
 
 **The idea that leads there.** The two switches. A twin turns on later than its neuron and typically writes 30% as much. Here such weak copies have to do the work of two thirds of the MLP. They repair a part of the damage, but nowhere near all of it.
 
-If you chose d, you may have used "the neurons repair 80%" in the other direction. There, strong neurons stood in for weak copies, among only 32 parts per word. The two experiments differ in more than the direction, so their numbers can't be compared one to one.
+If you chose c or d, you may have used "the neurons repair 80%" in the other direction. There, strong neurons stood in for weak copies, among only 32 parts per word. The two experiments differ in more than the direction, so their numbers can't be compared one to one.
 
 </details>
 '''
@@ -2160,7 +2171,7 @@ key_runs = {  # new result, edges, number from the lesson
     "Q2": (text.kl_share(picked), [0.45, 0.60, 0.75, 0.85], level),
     "Q3": (float(found_by["transcoder"]["copied"][bargains].float().mean()), [0.15, 0.30, 0.45, 0.90], float(has_twin[bargains].float().mean())),
     "Q4": (text.kl_share(wire), [0.1, 0.3, 0.5, 0.7], text.kl_share(own["skip"](text.x)[0])),
-    "Q5": (text.kl_share(twins_instead), [0.15, 0.60, 0.72, 0.85], swap["twins swapped"]),
+    "Q5": (text.kl_share(twins_instead), [0.15, 0.55, 0.70, 0.85], swap["twins swapped"]),
 }
 for name, (value, edges, before) in key_runs.items():
     letter = "abcde"[sum(value >= edge for edge in edges)]
