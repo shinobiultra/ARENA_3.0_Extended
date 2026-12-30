@@ -319,6 +319,47 @@ def test_head_text_score(head_text_score: Callable, mean_ablate_heads: Callable)
     print("All tests in `test_head_text_score` passed!")
 
 
+def test_caption_lead(caption_lead: Callable):
+    emb = t.tensor([[2.0, 0.0], [0.0, 3.0], [1.0, 1.0]])
+    target, others = t.tensor([5.0, 0.0]), t.tensor([[0.0, 1.0], [0.0, 4.0], [-2.0, 0.0]])
+    out = caption_lead(emb, target, others, 10.0)
+    assert out.shape == (3,), f"Expected one number per image, shape (3,), got {tuple(out.shape)}"
+    s = float(10 / np.sqrt(2))
+    # cosines with the target: 1, 0, 0.707; with the others: (0, 0, -1), (1, 1, 0), (0.707, 0.707, -0.707)
+    want = t.tensor([10 + 10 / 3, -20 / 3, s - s / 3])
+    raw = 10 * (emb @ target - (emb @ others.T).mean(-1))
+    assert not t.allclose(out.float(), raw), "Use cosine similarities: the lengths of the embeddings shouldn't matter"
+    best_other = t.tensor([10.0, -10.0, 0.0])
+    assert not t.allclose(out.float(), best_other), "Subtract the mean logit of the other captions, not the highest one"
+    t.testing.assert_close(out.float(), want, msg=lambda m: f"Expected the target's logit minus the mean logit of the others.\n{m}")
+    print("All tests in `test_caption_lead` passed!")
+
+
+def test_swap_drop(swap_drop: Callable):
+    t.manual_seed(0)
+    resid, heads, ref = t.randn(5, 6), t.randn(5, 3, 2), t.randn(5, 3, 2)
+    # A small nonlinear "rest of the layer", so that swapping row by row differs from swapping in an average
+    finish = lambda r, z: t.tanh(r + z.flatten(-2)) + 0.3 * (r + z.flatten(-2)) ** 2
+    weights = t.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 2.0])
+    lead = lambda emb: emb @ weights
+    full = lead(finish(resid, heads))
+    before = heads.clone(), ref.clone(), resid.clone()
+    for which in ([1], [0, 2], [0, 1, 2]):
+        by_hand = []
+        for i in range(5):  # one image and one head at a time
+            z = t.stack([ref[i, h] if h in which else heads[i, h] for h in range(3)])
+            by_hand.append(full[i] - lead(finish(resid[i : i + 1], z[None]))[0])
+        want = t.stack(by_hand).mean().item()
+        out = swap_drop(finish, lead, resid, heads, ref, which)
+        assert np.ndim(out) == 0, "Return a single number: the drop averaged over the images"
+        assert all(t.equal(a, b) for a, b in zip(before, (heads, ref, resid))), "Don't modify `heads` in place: work on a copy"
+        assert abs(float(out) + want) > 1e-4, "The sign is flipped: return the original lead minus the lead after the swap"
+        assert abs(float(out) - want) < 1e-4, f"Swapping heads {which}: expected a mean drop of {want:.4f}, got {float(out):.4f}"
+    out = swap_drop(finish, lead, resid, heads, heads.clone(), [0, 1])
+    assert abs(float(out)) < 1e-6, "Swapping in identical head outputs should change nothing"
+    print("All tests in `test_swap_drop` passed!")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Part 4: the price of removing text
 # ---------------------------------------------------------------------------------------------------------------------

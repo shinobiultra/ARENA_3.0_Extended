@@ -334,6 +334,48 @@ class VisionTower:
                 handle.remove()
         return {layer: s / count for layer, s in sums.items()}
 
+    @t.no_grad()
+    def last_layer(self, images: list[Image.Image], batch_size: int = 100) -> tuple[t.Tensor, t.Tensor]:
+        """
+        What CLIP's last layer needs to finish each image embedding, from one forward pass:
+
+        - `resid` (batch, d_model): the class token's residual stream just before the last layer;
+        - `heads` (batch, n_heads, head_dim): each last-layer head's output at the class token, before the output projection.
+
+        The patches' outputs of the last layer are left out because nothing reads them: CLIP's image embedding is a
+        function of the class token alone.
+        """
+        assert self.kind == "CLIP", "SigLIP has no class token, so this shortcut doesn't work for it"
+        block = self.vision.encoder.layers[-1]
+        resid, heads = [], []
+        handles = [
+            block.register_forward_pre_hook(lambda module, args: resid.append(args[0][:, 0].float())),
+            block.self_attn.out_proj.register_forward_pre_hook(lambda module, args: heads.append(args[0][:, 0].float())),
+        ]
+        try:
+            for i in range(0, len(images), batch_size):
+                self.model.get_image_features(pixel_values=self._pixels(images[i : i + batch_size]))
+        finally:
+            for handle in handles:
+                handle.remove()
+        return t.cat(resid), t.cat(heads).unflatten(-1, (self.n_heads, self.head_dim))
+
+    @t.no_grad()
+    def finish(self, resid: t.Tensor, heads: t.Tensor) -> t.Tensor:
+        """Run the rest of the last layer on `last_layer`'s output (edited or not): the image embeddings (batch, d_joint)."""
+        block = self.vision.encoder.layers[-1]
+        x = resid + block.self_attn.out_proj(heads.flatten(-2))
+        x = x + block.mlp(block.layer_norm2(x))
+        return self.model.visual_projection(self.vision.post_layernorm(x)).cpu()
+
+    @t.no_grad()
+    def embed_captions(self, words: list[str]) -> t.Tensor:
+        """CLIP's embeddings (len(words), d_joint) of the captions "a photo of a {word}.", for words of your own."""
+        assert self.kind == "CLIP", "Written for CLIP's text tower"
+        tokens = self.processor(text=[f"a photo of a {w}." for w in words], return_tensors="pt", padding=True).to(self.device)
+        text = self.model.get_text_features(**tokens)
+        return getattr(text, "pooler_output", text).float().cpu()
+
 
 def load_vision_tower(kind: str, class_names: list[str], device: t.device | str = "cuda") -> VisionTower:
     """Load 'CLIP' (openai/clip-vit-base-patch32) or 'SigLIP' (google/siglip-base-patch16-224) and embed the
@@ -474,6 +516,60 @@ def plot_head_scores(scores: dict[str, t.Tensor], title: str):
         plt.colorbar(im, ax=ax, fraction=0.046)
     fig.suptitle(title)
     plt.tight_layout()
+    plt.show()
+
+
+def plot_word_heads(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 0.7):
+    """Stacked heatmaps with one column per word and one row per last-layer head, on one colour scale."""
+    fig, axes = plt.subplots(len(panels), 1, figsize=(17, 1.1 + 3.1 * len(panels)), sharex=True, squeeze=False, constrained_layout=True)
+    for ax, (name, shares) in zip(axes[:, 0], panels.items()):
+        im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
+        ax.set_yticks(range(shares.shape[1]), [f"11.{h}" for h in range(shares.shape[1])], fontsize=8)
+        ax.set_ylabel("head", fontsize=10)
+        ax.set_title(name, loc="left", fontsize=11)
+        ax.tick_params(length=0)
+    axes[-1, 0].set_xticks(range(len(words)), words, rotation=90, fontsize=8)
+    axes[-1, 0].set_xlabel("the word on the card", fontsize=10)
+    fig.colorbar(im, ax=axes, fraction=0.012, pad=0.008, label="share of the word's rise that this head carries")
+    fig.suptitle(title, fontsize=13)
+    plt.show()
+
+
+def plot_profile_matches(words: list[str], pairs: dict[str, tuple[list[str], np.ndarray]], baseline: float, title: str):
+    """For each word, a marker per kind of partner (partner names, correlations) at the correlation of the two head profiles."""
+    first = next(iter(pairs.values()))[1]
+    order = np.argsort(first)
+    styles = [("#c1121f", "o"), ("#2b6cb0", "s")]
+    fig, ax = plt.subplots(figsize=(10, 0.27 * len(words) + 1.5), constrained_layout=True)
+    ax.hlines(range(len(words)), *np.sort([v[order] for _, v in pairs.values()], axis=0)[[0, -1]], color="#ced4da", lw=1.5, zorder=1)
+    for (name, (_, values)), (colour, marker) in zip(pairs.items(), styles):
+        ax.scatter(values[order], range(len(words)), color=colour, marker=marker, s=42, label=name, zorder=2, edgecolor="white", lw=0.8)
+    ax.axvline(baseline, color="#6c757d", ls="--", lw=1.2, label=f"unrelated words (mean {baseline:.2f})")
+    labels = [f"{words[i]}  ({' / '.join(partners[i] for partners, _ in pairs.values())})" for i in order]
+    ax.set_yticks(range(len(words)), labels, fontsize=9)
+    ax.set(xlabel="correlation between the two words' head profiles", xlim=(-0.4, 1.05), title=title)
+    ax.grid(axis="x", color="#e9ecef")
+    ax.set_axisbelow(True)
+    ax.legend(fontsize=9, loc="upper left")
+    plt.show()
+
+
+def plot_print_and_picture(panels: dict[str, np.ndarray], words: list[str], title: str, vmax: float = 1.0):
+    """Side-by-side heatmaps (heads and "all 12" as rows, words as columns) with the numbers written in the cells."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(15, 5.6), sharey=True, constrained_layout=True)
+    n_heads = next(iter(panels.values())).shape[1] - 1
+    for ax, (name, shares) in zip(axes, panels.items()):
+        im = ax.imshow(shares.T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
+        for (i, j), v in np.ndenumerate(shares.T):
+            ax.text(j, i, f"{v:.2f}".replace("0.", "."), ha="center", va="center", fontsize=8, color="white" if abs(v) > 0.6 * vmax else "#343a40")
+        ax.axhline(n_heads - 0.5, color="black", lw=1.5)
+        ax.set_xticks(range(len(words)), words, rotation=45, ha="right", fontsize=9)
+        ax.set_title(name, fontsize=11)
+        ax.tick_params(length=0)
+    axes[0].set_yticks(range(n_heads + 1), [f"11.{h}" for h in range(n_heads)] + [f"all {n_heads}"], fontsize=9)
+    axes[0].set_ylabel("heads replaced")
+    fig.colorbar(im, ax=axes, fraction=0.02, pad=0.01, label="share of the rise that is lost")
+    fig.suptitle(title, fontsize=13)
     plt.show()
 
 

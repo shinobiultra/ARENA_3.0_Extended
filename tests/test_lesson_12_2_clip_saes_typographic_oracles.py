@@ -187,6 +187,77 @@ def _head_score_flip_sign(
     )
 
 
+def _lead_best_other(image_emb, target_emb, other_embs, scale):
+    """Wrong: compares with the strongest other caption instead of their mean."""
+    logits = S.contrastive_logits(image_emb, other_embs, scale)
+    return S.contrastive_logits(image_emb, target_emb[None], scale)[:, 0] - logits.max(-1).values
+
+
+def _lead_mean_caption(image_emb, target_emb, other_embs, scale):
+    """Wrong: averages the other captions' embeddings first, then normalises the average."""
+    texts = t.stack([target_emb, other_embs.mean(0)])
+    logits = S.contrastive_logits(image_emb, texts, scale)
+    return logits[:, 0] - logits[:, 1]
+
+
+def _lead_batch_mean(image_emb, target_emb, other_embs, scale):
+    """Wrong: averages the other captions over the images as well."""
+    others = S.contrastive_logits(image_emb, other_embs, scale).mean()
+    return S.contrastive_logits(image_emb, target_emb[None], scale)[:, 0] - others
+
+
+def _lead_raw_dot(image_emb, target_emb, other_embs, scale):
+    """Wrong: dot products instead of cosine similarities."""
+    return scale * (image_emb @ target_emb - (image_emb @ other_embs.T).mean(-1))
+
+
+def _swap_in_place(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: overwrites the caller's head outputs."""
+    before = lead(finish(resid, heads))
+    heads[:, which] = ref_heads[:, which]
+    return (before - lead(finish(resid, heads))).mean().item()
+
+
+def _swap_the_others(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: keeps the chosen heads and swaps all the others."""
+    swapped = ref_heads.clone()
+    swapped[:, which] = heads[:, which]
+    return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
+
+
+def _swap_zero(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: switches the heads off instead of taking the reference's output."""
+    swapped = heads.clone()
+    swapped[:, which] = 0
+    return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
+
+
+def _swap_mean_reference(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: every image gets the average reference instead of its own."""
+    swapped = heads.clone()
+    swapped[:, which] = ref_heads.mean(0)[which]
+    return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
+
+
+def _swap_sign(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: returns the change instead of the drop."""
+    return -S.swap_drop(finish, lead, resid, heads, ref_heads, which)
+
+
+def _swap_batch_rows(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: indexes the images instead of the heads."""
+    swapped = heads.clone()
+    swapped[which] = ref_heads[which]
+    return (lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean().item()
+
+
+def _swap_per_image(finish, lead, resid, heads, ref_heads, which):
+    """Wrong: forgets to average over the images."""
+    swapped = heads.clone()
+    swapped[:, which] = ref_heads[:, which]
+    return lead(finish(resid, heads)) - lead(finish(resid, swapped))
+
+
 def _tradeoff_transposed(classify_fn, edits, sets):
     """Wrong: rows are sets, columns are edits."""
     return S.tradeoff_curve(classify_fn, edits, sets).T
@@ -321,6 +392,17 @@ CASES = [
         {"head_text_score": _head_score_flip_sign},
         "sign",
     ),
+    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_best_other}, "best-other"),
+    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_mean_caption}, "mean-caption"),
+    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_batch_mean}, "batch-mean"),
+    ("test_caption_lead", ("caption_lead",), {"caption_lead": _lead_raw_dot}, "raw-dot"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_in_place}, "in-place"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_the_others}, "others"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_zero}, "zero"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_mean_reference}, "mean-reference"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_sign}, "sign"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_batch_rows}, "batch-rows"),
+    ("test_swap_drop", ("swap_drop",), {"swap_drop": _swap_per_image}, "per-image"),
     (
         "test_tradeoff_curve",
         ("tradeoff_curve",),
@@ -363,3 +445,44 @@ def test_solution_passes(test_name, names):
 def test_wrong_variant_fails(test_name, names, replaced, label):
     with pytest.raises((AssertionError, ValueError, IndexError, RuntimeError, TypeError)):
         getattr(tests, test_name)(*_arguments(names, replaced))
+
+
+def _lead_one_at_a_time(image_emb, target_emb, other_embs, scale):
+    """Right: a loop over the captions, with explicit norms."""
+    cosine = lambda text: image_emb @ text / (image_emb.norm(dim=-1) * text.norm())
+    return scale * (cosine(target_emb) - sum(cosine(text) for text in other_embs) / len(other_embs))
+
+
+def _lead_stacked(image_emb, target_emb, other_embs, scale):
+    """Right: all captions in one matrix, the target first."""
+    logits = S.contrastive_logits(image_emb, t.cat([target_emb[None], other_embs]), scale)
+    return logits[:, 0] - logits[:, 1:].mean(1)
+
+
+def _swap_with_mask(finish, lead, resid, heads, ref_heads, which):
+    """Right: t.where with a mask over heads, returned as a 0-d tensor."""
+    mask = t.zeros(heads.shape[1], dtype=t.bool)
+    mask[list(which)] = True
+    swapped = t.where(mask[None, :, None], ref_heads, heads)
+    return lead(finish(resid, heads)).mean() - lead(finish(resid, swapped)).mean()
+
+
+def _swap_with_loop(finish, lead, resid, heads, ref_heads, which):
+    """Right: a loop over the heads."""
+    swapped = t.stack(
+        [ref_heads[:, h] if h in which else heads[:, h] for h in range(heads.shape[1])], 1
+    )
+    return float((lead(finish(resid, heads)) - lead(finish(resid, swapped))).mean())
+
+
+@pytest.mark.parametrize(
+    "test_name,function",
+    [
+        ("test_caption_lead", _lead_one_at_a_time),
+        ("test_caption_lead", _lead_stacked),
+        ("test_swap_drop", _swap_with_mask),
+        ("test_swap_drop", _swap_with_loop),
+    ],
+)
+def test_other_right_answers_pass(test_name, function):
+    getattr(tests, test_name)(function)
