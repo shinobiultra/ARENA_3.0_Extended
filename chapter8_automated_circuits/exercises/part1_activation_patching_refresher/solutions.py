@@ -1132,7 +1132,7 @@ if MAIN:
         "Q2": Interval("d", points=4),
         "Q3": Interval("c", points=4),
         "Q4": Word("yes", points=4, choices=("yes", "no")),
-        "Q5": Interval("d", points=5),
+        "Q5": Interval("e", points=5),
     })
     quiz.score(my_answers)
 
@@ -1208,7 +1208,7 @@ if MAIN:
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.006, 0.025, 0.06, 0.12], "Q2": [-1.0, -0.3, 0.2, 0.9], "Q3": [-1.5, -0.6, 0.0, 0.6], "Q5": [2.6, 3.8, 4.4, 5.6]}
+    EDGES = {"Q1": [0.006, 0.025, 0.06, 0.12], "Q2": [-1.0, -0.3, 0.2, 0.9], "Q3": [-1.5, -0.6, 0.0, 0.6], "Q5": [1.3, 2.6, 3.8, 4.4]}
     measured = {"Q1": max(q1_floor), "Q2": q2_total, "Q3": q3_total, "Q5": q5_gap}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

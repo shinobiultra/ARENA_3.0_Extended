@@ -1536,8 +1536,8 @@ chapters:
       exercise_dir: part1_lora_dora
       page_file: 01_[15.1]_LoRA_and_DoRA_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls.
-      streamlit_description_short: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls
+      streamlit_description: Teach GPT-Neo-125M to tell "now read ... not superb" from "not read ... now superb" with a single trained read-write pair, and compare it with a rule that never runs the model. Build LoRA, merging and DoRA, and train only the lengths or only the directions of a matrix's rows at three learning rates. Take a full fine-tune apart with the SVD and measure how many directions its change needs, next to the pretrained weights and two random controls. Then silence the adapter word by word, and match it with one vector that is the same for every review.
+      streamlit_description_short: 'Teach GPT-Neo-125M to tell "now read '
     - id: 2_lora_vs_full_finetuning
       number: '15.2'
       title: LoRA, DoRA and Full Fine-Tuning on TinyStories
