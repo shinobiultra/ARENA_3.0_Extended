@@ -932,7 +932,8 @@ sampling steps with shared randomness and score both outlines with the same rule
 A period can finish “We spoke to Lee” or complete the title in “We spoke to Dr”.
 Would you trust the same shortcut to predict a feature's effect on both periods?
 
-**W58 · 25 minutes.** Replace the cheap-versus-full comparison in your investigation.
+**W58 · 25 minutes.** Use this in place of W58's bonus, where a full alarm meets a cheap one.
+Do the week's own test of the rounded judge first.
 You'll need paired differences, [study design](math.md#m26), the derivative of $1/x$ and NumPy.
 
 **Plan and derive · 10 minutes.** Use these hypothetical numbers.
