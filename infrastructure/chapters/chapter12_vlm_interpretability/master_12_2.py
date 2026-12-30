@@ -1834,13 +1834,12 @@ whole rise.
 
 Now all 80 class names. Dividing a head's drop by the word's rise gives the head's **share** of that word. But first:
 **can you predict which head will matter before you show CLIP a single picture?** What a head writes reaches the
-embedding through fixed weights: the layer's output matrix, the final LayerNorm and the visual projection. So we can pull
-a caption's direction back through these weights and ask how far one unit of each head's output could move this caption's
-lead. We'll call that the head's **reach** (`head_reach` below). It knows the caption and the weights, and no image.
+embedding through fixed weights: the layer's output matrix, the final LayerNorm and the visual projection. So we can ask
+how far one unit of each head's output could move a caption's lead. We'll call that the head's **reach** (`head_reach`
+below). It needs the caption and the weights, but no image.
 
-One warning about the picture you're going to draw. If we sort the words by their strongest head, *any* table shows neat
-blocks, even a table of noise. So we sort the words on the first three photos and draw the shares measured on the other
-three.
+One warning about the heatmap you're going to draw: if we sort the words by their strongest head, even noise shows neat
+blocks. So we sort the words on three photos and draw the shares measured on three others.
 
 **Make a prediction first:** of the 80 words, how many have 11.8 on top? And for how many does the head with the longest
 reach turn out to be the top head? (Predictions shuffled between the words get about 14 right.)
@@ -1917,19 +1916,18 @@ the head with the longest reach is the top head for 46 of 80 words: 0 of the 22 
 
 It's the second network. 11.8 is on top for only 22 of the 80 words. `train`, `bus` and `tv` go through 11.6,
 `elephant`, `bird` and `banana` through 11.7, `baseball bat`, `motorcycle` and `bicycle` through 11.0, and `clock`,
-`bottle` and `cup` through 11.1. Some heads matter for just one or two words: 11.5 for `cat` and `orange`, 11.3 for
-`apple`. 11.8 wins the average because it is the top head of 22 words and helps a little with most others (median share
+`bottle` and `cup` through 11.1. 11.8 wins the average because it also helps a little with most other words (median share
 0.14).
 
 The blocks aren't made by the sorting: 75 of 80 words have the same top head on the other three photos. But a top head
 is a leader and not the only one at work. Its median share is 0.32, and it carries more than half of the rise for only
-16 words. (How large the share is depends on the measure. In a separate run on twelve photos, ablating to the mean, adding
-one head to a blank card and its direct contribution gave medians from 0.34 to 0.43, with nearly always the same winner.)
+16 words. (The size depends on the measure. Mean ablation, moving one head's output into a blank card and the head's direct
+contribution gave medians from 0.34 to 0.43 on twelve photos, with nearly always the same winner.)
 
-The open circles mark the head with the longest reach. They hit the top head for 46 of 80 words, three times
-as often as shuffled predictions. So a good part of the map is fixed before any picture comes in: it is about which heads
-can speak for which *caption*. But look at the block of 11.8. The weights predict it for none of its 22 words. The caption
-alone doesn't tell you when 11.8 will win. The card has to.
+The open circles mark the head with the longest reach. They hit the top head for 46 of 80 words, three times as often as
+shuffled predictions. So a good part of the map is fixed before any picture comes in: it says which heads can speak
+for which *caption*. But in the block of 11.8, the weights are right for none of the 22 words. What makes 11.8 win must
+come from the card.
 </details>
 
 Does the right head matter for the attack? We take the three photos that we didn't use to choose the top heads, and ask
@@ -1985,22 +1983,21 @@ another word's top head:     flip rate 0.696 (20 shuffles, 0.641 to 0.738)</pre>
 <summary>Answer</summary>
 
 The word's own top head brings the flip rate from 0.869 to 0.338, twice the effect of 11.8 (0.599). Another word's top
-head does much less (0.696 on average, and never below 0.641 in 20 shuffles). So it isn't
-enough to remove some strong head, it has to be the right one.
+head does much less (0.696 on average, and never below 0.641 in 20 shuffles). So it isn't enough to remove some strong
+head, it has to be the right one.
 
-The level of the attack depends on the photos, but the order of the four rates doesn't. On all 200 search photos we got
-0.722 with nothing removed, 0.488 without 11.8, 0.275 without the word's own head and 0.569 without another word's.
+How often the attack works depends on the photos, but the order of the four rates doesn't: on all 200 search photos, the
+four lines of the printout read 0.722, 0.488, 0.275 and 0.569.
 
 To choose the right one we had to know the word on the card. A defence has to work without knowing it. Keep this in mind
 in Part 4, where we remove heads in the order of their *average* score.
 </details>
 
-What does a head go by: what the word means, or its letters? `bus`, `train` and `truck` look like a topic, but we're good
-at seeing topics in any list. And comparing the profiles of two words wouldn't settle it: each word has its own caption,
-and you've just seen how much the caption alone decides. So we **keep the caption and change only the card**. The
-caption is always `a photo of a boat.`, and the card says `boat`, `ship` (same meaning, other letters), `boot` (nearly the
-same letters, other meaning), `boat` with its letters scrambled, or an unrelated word. We do this for 23 class names, and
-measure how hard 11.8, and the other 11 heads together, still push the caption `boat`.
+What does a head go by: what the word means, or its letters? Comparing two words wouldn't settle it, because each has its
+own caption, and you've just seen how much the caption alone decides. So we **keep the caption and change only the card**.
+The caption is always `a photo of a boat.`, and the card says `boat`, `ship` (same meaning, other letters), `boot` (nearly
+the same letters, other meaning), `boat` with its letters scrambled, or an unrelated word. We do this for 23 class names,
+and measure how hard 11.8, and the other 11 heads together, still push the caption.
 
 **Make a prediction first:** when the card says `ship`, what is left of 11.8's push for `boat`, and of the other heads'?
 And when it says `boot`?
@@ -2060,8 +2057,8 @@ the synonym pushes harder than the look-alike: through 11.8 for 2 of 23 captions
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-Each dot is one of the 23 captions, and the bar is their mean with a 95% interval over captions. The two panels are
-nearly mirror images:
+Each dot is one of the 23 captions, and the bar is their mean with a 95% interval over captions. Compare the synonym with
+the look-alike and the scrambled letters. The two panels put them in opposite order:
 
 - **11.8 goes by the letters.** A look-alike keeps 0.76 of the word's push, and scrambled letters keep 0.91. A synonym
   means the same but has other letters, and it keeps 0.08.
@@ -2069,16 +2066,14 @@ nearly mirror images:
   letters 0.11.
 
 An unrelated word pushes nothing through either, so these heads don't simply push every caption when they see writing.
-And the caption never changed, so this can't come from the wording or the weights. It is what the card does.
-
-The means hide exceptions: `lorry` does nothing for `truck` through the other 11 heads, and `coach` does more for `couch`
-than `sofa` does.
+And the caption never changed, so the difference comes from the card. The means hide exceptions: `lorry` does nothing for
+`truck` through the other 11 heads.
 </details>
 
-So most of these heads go by what a word means. Then maybe they have nothing to do with print, and a head that carries the
-word `elephant` carries a *picture* of an elephant just as well. Let's take the cards away. There is no blank card to
-compare with now, so we pair every search photo of a thing with every search photo of something else, and take the heads'
-outputs from there. We use the things with at least three photos.
+So most of these heads go by what a word means. Then maybe a head that carries the word `elephant` carries a *picture* of
+an elephant just as well. Let's take the cards away. Without a blank card to compare with, we pair every search photo of a
+thing with every search photo of something else, and take the heads' outputs from there. We use the things with at least
+three photos.
 
 **Make a prediction first:** of a printed word, the 12 heads together carry about 0.96. How much of a pictured elephant do
 they carry: about as much, half, or hardly any? And what about 11.8 alone?
@@ -2135,9 +2130,9 @@ to 0.60). So when the last layer starts, the class token already knows most of w
 of the word. The word arrives at the last moment, through these 12 heads.
 
 11.8 carries a printed word far more than a picture (0.14 against 0.01). Together with the letters experiment this makes it
-the best candidate for a head that is about print. The others also help with the pictures. It holds beyond these photos:
-on 2,000 other COCO photos (the ones [14.4] uses), the 12 heads carry 0.33 of a pictured thing, less than of the printed
-word for all 53 words we could test, and 11.8 carries 0.01.
+the best candidate for a head that is about print. It holds beyond these photos: on 2,000 other COCO photos (the ones
+[14.4] uses), the 12 heads carry 0.33 of a pictured thing, less than of the printed word for all 53 words we could test,
+and 11.8 carries 0.01.
 
 **What this doesn't show.** These heads *deliver* a word to the class token. We haven't shown that they read it: the
 letters may well be put together earlier, in the patches under the card, where the text features of this part fire. The
