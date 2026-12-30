@@ -141,34 +141,34 @@ if MAIN:
 # %%
 
 if MAIN:
-    def best_step(scores_fn, x, y, eps):
+    def lines_best_step(scores_fn, x, y, eps):
         """The step that the straight line calls best: every value moves the way that lowers the margin."""
         return (x - eps * utils.margin_gradient(scores_fn, x, y).sign()).clamp(0, 1)
     
     
     photo, label = images[here], labels[here]
     steps = {
-        "best step": best_step(plain_scores, photo, label, EPS),
+        "the line's best step": lines_best_step(plain_scores, photo, label, EPS),
         "one_step": one_step(plain_scores, photo, label, EPS),
         "coin flips": random_signs(photo, EPS, t.Generator().manual_seed(1)),
     }
     g = utils.margin_gradient(plain_scores, photo, label)  # g_i for every pixel value
     costs = {name: -(g * (copy - photo)).flatten().cpu() for name, copy in steps.items()}  # what each value takes off the margin
-    utils.plot_running_sum(costs["best step"].cumsum(0), costs["coin flips"].cumsum(0), margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
+    utils.plot_running_sum(costs["the line's best step"].cumsum(0), costs["coin flips"].cumsum(0), margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
     
     print(f"The boat's margin: {margins[EXAMPLE]:.2f}. Taken off by one step of 1/255:")
-    print("".ljust(26) + "".join(f"{name:>12}" for name in steps))
-    print("the straight line says".ljust(26) + "".join(f"{cost.sum():12.2f}" for cost in costs.values()))
-    print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():12.2f}" for copy in steps.values()))
+    print("".ljust(26) + "".join(f"{name:>22}" for name in steps))
+    print("the straight line says".ljust(26) + "".join(f"{cost.sum():22.2f}" for cost in costs.values()))
+    print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():22.2f}" for copy in steps.values()))
     print(f"(typical size of a sum with coin flips: {EPS * g.square().sum().sqrt():.2f})")
     
     print(f"\nAll {len(images)} photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, median photo:")
     quarter = {
-        "best step": utils.in_batches(best_step, plain_scores, images, labels, EPS / 4),
+        "the line's best step": utils.in_batches(lines_best_step, plain_scores, images, labels, EPS / 4),
         "coin flips": random_signs(images, EPS / 4, t.Generator().manual_seed(2)),
     }
     for name, copies_after in quarter.items():
-        print(f"  {name:<12}{utils.gradient_similarity(plain_scores, images, copies_after, labels).median():6.2f}")
+        print(f"  {name:<22}{utils.gradient_similarity(plain_scores, images, copies_after, labels).median():6.2f}")
 
 # %%
 
@@ -567,13 +567,13 @@ if MAIN:
     print(f"Plain CLIP names    {utils.count_text(named_right)} right")
     print(f"The vote names      {utils.count_text(vote_right)} right, {((vote_names >= 0) & ~vote_right).sum()} wrong, and gives no answer on {(vote_names < 0).sum()}")
     lengths = {f"{size:g}/255": size / 255 * math.sqrt(images[0].numel()) for size in (0.31, 1)}
-    ten_step_length = (attacked - images).flatten(1).norm(dim=1).median().item()
+    ten_step_lengths = (attacked - images).flatten(1).norm(dim=1)
     print(f"\nLength of a change that moves every value by 0.31/255: {lengths['0.31/255']:.3f}, by 1/255: {lengths['1/255']:.3f}")
-    print(f"Median length of your ten-step changes in Part 1:      {ten_step_length:.3f}")
+    print(f"Median length of your ten-step changes in Part 1:      {ten_step_lengths.median():.3f} (the shortest: {ten_step_lengths.min():.3f})")
     print(f"Largest radius of all {len(photos)} photos:                      {radii.max():.3f}")
     reach = radii > lengths["0.31/255"]
     print(f"\nPhotos with a radius that covers 0.31/255: {reach.sum()} of {len(photos)}, and the vote names {(reach & vote_right).sum()} of them right")
-    utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_length, "every value by 1/255": lengths["1/255"]})
+    utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_lengths.median().item(), "every value by 1/255": lengths["1/255"]})
 
 # %%
 
@@ -620,6 +620,7 @@ if MAIN:
     for size in tqdm(VOTE_SIZES, leave=False):
         for_clip = utils.in_batches(your_attack, plain_scores, x, plain_before, size / 255)
         for_vote = utils.in_batches(attack_the_vote, plain_scores, x, vote_before, size / 255, batch_size=4, sigma=SIGMA, generator=vote_generator)
+        utils.check_limit(x, size / 255, for_clip, for_vote)  # the guarantee is only about copies this close to the photo
         (answer_a, share_a), (answer_b, share_b) = vote_answers(for_clip), vote_answers(for_vote)
         kept["plain CLIP"].append(utils.still_right(plain_scores, for_clip, plain_before))
         kept["the vote"].append((answer_a == vote_before) & (answer_b == vote_before))
@@ -717,7 +718,7 @@ if MAIN:
         print(f"The key is for the 92 photos that CLIP names right when it gets all 123. You used {len(images)}, so compare the pattern: there are no letters here.")
     for name, values in runs.items():
         print(f"{name}: {values}" + (f" -> {[letter(value, EDGES[name]) for value in values]}" if all_photos else ""))
-    red_share = costs["best step"].view(3, -1).sum(1)[0] / costs["best step"].sum()
+    red_share = costs["the line's best step"].view(3, -1).sum(1)[0] / costs["the line's best step"].sum()
     print(f"    Q2: on the boat, the red values hold {red_share:.0%} of the straight-line sum")
     print(f"    Q3: your band allows between {certain} and {possible} photos")
     print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
@@ -771,7 +772,7 @@ if MAIN:
     for name, values in changes.items():
         print(name.ljust(26) + "".join(f"{v:6.2f}" for v in values.mean(1)))
     OTHER = "another photo's change"
-    print("\nown change / another photo's change, median photo of", len(images))
+    print(f"\nown change / another photo's change, geometric mean over {len(images)} photos")
     for block in (0, 2, 4, 6, 8, 10, 12):
         print(f"  after block {block:>2}   {utils.ratio_text(changes['own change'][block], changes[OTHER][block])}")
     utils.plot_change_by_block(changes, "How large the change is inside CLIP")

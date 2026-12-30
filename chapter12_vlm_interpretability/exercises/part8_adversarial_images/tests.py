@@ -194,6 +194,8 @@ def test_many_steps(many_steps: Callable):
 
     compare(7, 0.02, None, "Return the copy with the highest loss of all copies you visited, one choice per image, and use `step_size`.")
     compare(1, 0.02, None, "The copy after the last step counts too: measure its loss before you choose.")
+    default, spelled_out = many_steps(level, photos, names, 0.05, loss_fn=hill), many_steps(level, photos, names, 0.05, steps=10, step_size=0.0125, loss_fn=hill)
+    assert (default - spelled_out).abs().max() < 1e-4, "Without `steps` and `step_size`, take ten steps of the size eps / 4"
     compare(3, 0.004, 0.02, "With `start`, the first copy should be `images + start`.")
     far = many_steps(level, photos, names, 0.05, steps=2, step_size=0.01, loss_fn=hill, start=t.full_like(photos, 0.2))
     assert (far - photos).abs().max() <= 0.05 + 1e-6, "A `start` larger than `eps` must be brought back to within `eps` before you use it"
@@ -291,7 +293,7 @@ def test_your_attack(
     )
     refuted = f"Your attack fools {n - k} of {n} photos, so not every photo is safe. That much is settled. " if k < n else ""
     assert k <= at_most * n, (
-        f"{refuted}{k} of {n} photos survive. Either these photos are safe, and then no attack does much better, or this attack misses something. "
+        f"{refuted}{k} of {n} photos survive. Either these {k} are safe, and then no attack does much better, or this attack misses something. "
         "What would tell the two apart? The hints below start with one single photo."
     )
     print("All tests in `test_your_attack` passed!")
@@ -316,6 +318,17 @@ def test_no_limit(no_limit: Callable):
     right = t.stack([(1 + direction) / 2, (1 - direction) / 2]).view_as(images) * 0.2 + 0.4  # a margin of 200 with the scale below
     stuck = no_limit(lambda x: scores_fn(x, 1000.0), right, labels, 1 / 255)
     assert t.allclose(stuck, right), "Change only the limit. The loss should stay the cross-entropy, as in the ten steps you had"
+
+    # Five patches, one after the other: the scores only notice a patch once the one before it is above 1/2, so one large step isn't enough
+    dark = t.full((1, 3, 1, 5), 0.1)
+
+    def one_by_one(x):
+        patches = x.mean((1, 2))
+        ready = t.cat([t.ones_like(patches[:, :1]), (patches[:, :-1].detach() > 0.5).to(patches)], 1)
+        return t.stack([-(ready * patches).sum(1), t.zeros_like(patches[:, 0])], 1)
+
+    moved = (no_limit(one_by_one, dark, t.tensor([0]), 1 / 255).mean((1, 2)) > 0.5).sum().item()
+    assert moved >= 4, f"On this test the attack has to go step by step, and yours came to patch {moved} of 5. Do you take all ten steps, and measure the gradient before each of them?"
     print("All tests in `test_no_limit` passed!")
 
 
@@ -388,26 +401,41 @@ def test_noisy_votes(noisy_votes: Callable):
     above = lambda x: t.stack([(x[:, 0, 0, 0] <= 1.05).float(), (x[:, 0, 0, 0] > 1.05).float()], 1)
     share = noisy_votes(above, white, 0.1, n, t.Generator().manual_seed(0))[1].item() / n
     assert abs(share - (1 - expected)) < 0.035, "On a white image, half of the noisy values lie above 1. Don't clip the noisy copies to 0..1"
-    seen, generator = [], t.Generator().manual_seed(0)
-    for _ in range(2):
-        noisy_votes(lambda x: (seen.append(x.clone()), scores_fn(x))[1], image, 0.1, 64, generator, batch_size=16)
-    assert max(len(x) for x in seen) <= 16, "Ask for at most `batch_size` copies at a time, or many votes won't fit into memory"
-    noise = (t.cat(seen) - image).flatten(1)
-    noise = noise[noise.abs().amax(1) > 1e-6]  # asking about the clean image as well is fine
-    assert abs(noise.std().item() - 0.1) < 0.01, "Every value of every copy needs its own Gaussian noise with standard deviation `sigma`"
-    alike = t.corrcoef(noise.T) - t.eye(noise.shape[1])  # 48 values per copy: no two of them may go together
-    assert alike.abs().max() < 0.6, "Every single value needs its own noise: one draw for each colour, each row and each column"
-    assert len(noise) >= 2 * 64, f"64 votes need 64 noisy copies, and the classifier saw only {len(noise) // 2} per call. Don't count a vote twice"
-    different = (noise[:, None] - noise[None]).abs().amax(-1) + t.eye(len(noise))
-    assert different.min() > 0.01, "Every copy needs fresh noise, also in the next batch and the next call: take it from `generator`"
+    sizes = []
+    noisy_votes(lambda x: (sizes.append(len(x)), scores_fn(x))[1], image, 0.1, 64, t.Generator().manual_seed(0), batch_size=16)
+    assert max(sizes) <= 16, "Ask for at most `batch_size` copies at a time, or many votes won't fit into memory"
 
-    def copies_with(seed):
-        seen.clear()
-        noisy_votes(lambda x: (seen.append(x.clone()), scores_fn(x))[1], image, 0.1, 8, t.Generator().manual_seed(seed))
-        return t.cat(seen)
+    # The rest looks only at the counts. The classifiers below know the photo, so they can name a copy after its noise.
+    photo = _images(1, (3, 4, 4), seed=3)[0]
+    z = lambda x: (x - photo) / 0.1  # the noise in units of sigma: a standard bell curve at every value
+    names = (t.arange(1000) + 0.5) / 1000
 
-    assert t.equal(copies_with(5), copies_with(5)), "The same seed should give the same noise: pass `generator` on to `t.randn`"
-    assert not t.equal(copies_with(5), copies_with(6)), "Another seed should give other noise: pass `generator` on to `t.randn`, and don't set a seed yourself"
+    def check_draws(colour):
+        # 1,000 names, and the size of one value's noise decides which. 256 votes with noise of their own reach about 226 different names.
+        by_noise = lambda x: -(t.erf(z(x)[:, colour, 1, 2].abs() / math.sqrt(2))[:, None] - names).abs()
+        generator = t.Generator().manual_seed(0)
+        one, two = (noisy_votes(by_noise, photo, 0.1, 256, generator) for _ in range(2))
+        assert one.sum() == 256 and (one > 0).sum() > 190, "Some copies share their noise, or some votes are counted twice. Every vote needs a fresh noisy copy, and every copy counts once"
+        assert t.minimum(one, two).sum() < 150, "The second call used the same noise as the first. Take the noise from `generator`, and don't set a seed yourself"
+        assert t.equal(one, noisy_votes(by_noise, photo, 0.1, 256, t.Generator().manual_seed(0))), "The same seed should give the same noise: pass `generator` on to `t.randn`"
+        other = noisy_votes(by_noise, photo, 0.1, 256, t.Generator().manual_seed(1))
+        assert t.minimum(one, other).sum() < 150, "Another seed should give other noise: pass `generator` on to `t.randn`, and don't set a seed yourself"
+
+    check_draws(0)
+    own_noise = "The noisy copies should be the photo plus noise, with one draw of its own for every single value: each colour, each row and each column"
+    for first, second in [((0, 0, 0), (1, 0, 0)), ((1, 2, 3), (2, 2, 3)), ((0, 1, 1), (0, 2, 1)), ((2, 1, 1), (2, 1, 2))]:
+
+        def quarters(x):  # four names: the best one tells the signs of the noise at two values
+            a, b = (z(x)[:, colour, row, column] for colour, row, column in (first, second))
+            return t.stack([a + b, a - b, b - a, -a - b], 1)
+
+        share = noisy_votes(quarters, photo, 0.1, n, t.Generator().manual_seed(0)) / n
+        assert (share - 0.25).abs().max() < 0.04, own_noise
+    total = lambda x: t.stack([-z(x).flatten(1).sum(1) / math.sqrt(48), t.full((len(x),), 0.5)], 1)
+    share = noisy_votes(total, photo, 0.1, n, t.Generator().manual_seed(0))[0].item() / n
+    assert abs(share - _phi(-0.5)) < 0.04, own_noise
+    check_draws(1)
+    check_draws(2)
     print("All tests in `test_noisy_votes` passed!")
 
 
@@ -441,8 +469,7 @@ def test_certify(certify: Callable):
     name, radius = certify(votes(n3=30, n5=20, n1=14), votes(n3=250, n5=6), 0.25)
     assert name == 3 and radius > 0.3, "Name 3 leads the first votes and has 250 of the 256 second votes. The first set only chooses the name, and the guarantee rests on the second set alone"
     # One vote and alpha = 1/2: the lower bound is exactly 1/2
-    name, radius = certify(votes(n2=1), votes(n2=1), 0.25, 0.5)
-    assert name is None or radius > 0, "A lower bound of exactly 1/2 guarantees nothing: return (None, 0.0) unless the bound is above 1/2"
+    assert certify(votes(n2=1), votes(n2=1), 0.25, 0.5) == (None, 0.0), "A lower bound of exactly 1/2 guarantees nothing: return (None, 0.0) unless the bound is above 1/2"
     print("All tests in `test_certify` passed!")
 
 
@@ -466,18 +493,42 @@ def test_attack_the_vote(attack_the_vote: Callable):
         f"Your attack reaches {-push[0]:.0%} and {push[1]:.0%} of what is possible on the two test images. Does it follow the gradient at the image itself? "
         "Attack scores that are averaged over noisy copies, and push the margin of the names in `names` down"
     )
-    seen = []  # all noisy copies the attack asks about, however it groups them
-    attack_the_vote(lambda x: (seen.append(x.detach().clone()), scores_fn(x))[1], images, names, 0.01, 0.5, t.Generator().manual_seed(0), draws=4, steps=3)
-    noise = (t.cat(seen) - 0.5).flatten(1)
-    noise = noise[noise.abs().amax(1) > 0.02]  # asking about copies without noise as well is fine
-    draws = []  # the different ones: scoring a copy twice is fine, and gradient checkpointing does it
-    for row in noise:
-        if all((row - other).abs().max() > 0.1 for other in draws):
-            draws.append(row)
-    assert len(draws) >= 24, (
-        f"3 steps on 2 images with `draws` = 4 need 24 different draws of noise, and the classifier saw {len(draws)}. Draw fresh noise for every copy, every time the scores are asked for"
-    )
-    assert abs(noise.std().item() - 0.5) < 0.05, "The noise needs the standard deviation `sigma`, the same as in the vote"
+    edges = t.stack([t.zeros(3, 4, 4), t.ones(3, 4, 4)])
+    out = attack_the_vote(scores_fn, edges, names, eps, 0.5, t.Generator().manual_seed(0), draws=2, steps=3)
+    assert out.min() >= 0 and out.max() <= 1, "The copies must stay between 0 and 1. (The noisy ones needn't)"
+
+    # From here on we only look at the copies you return. All images are the same grey, so x - 0.5 is the noise, except for a tiny change.
+    grey, first, tiny = t.full((16, 3, 4, 4), 0.5), t.zeros(16, dtype=t.long), 0.001
+    two_names = lambda value: t.stack([value, t.zeros_like(value)], 1)
+
+    def ways(fn, draws, steps, seed=0):
+        """Which way each value of each image went: -1, 0 or +1. An attack may also return some images as they were."""
+        copies = attack_the_vote(fn, grey, first, tiny, 0.5, t.Generator().manual_seed(seed), draws=draws, steps=steps)
+        return (copies - 0.5).flatten(1).sign()
+
+    moved = lambda way: way[way.abs().sum(1) > 0]
+
+    # The scores rise with a pixel value where its noise is larger than `border`, and fall where it's smaller
+    slope = lambda border: lambda x: two_names(((x - 0.5) * (x - 0.5).abs() / 2 - border * (x - 0.5)).flatten(1).sum(1) / 48)
+    usual = 0.5 * math.sqrt(2 / math.pi)  # the average size of the noise at sigma = 0.5
+    for factor, way in [(0.75, -1), (1.25, 1)]:
+        assert (moved(ways(slope(factor * usual), 32, 6)) == way).float().mean() > 0.85, "The noise needs the standard deviation `sigma`, the same as in the vote"
+
+    # Here every draw of noise pushes every value in a direction of its own, and a tiny step doesn't change that
+    waves = lambda x: two_names((20 * (x - 0.5)).cos().flatten(1).sum(1) / 480)
+    once, often = ways(waves, 1, 1), ways(waves, 1, 40)
+    gone = once.abs().sum(1) > 0
+    assert gone.any(), "All 16 images are the same grey, and one step moved none of them. With noise of its own, every copy gets another push, and some of them move. Does every copy get its own noise?"
+    assert (once[gone] == often[gone]).float().mean() < 0.85, "Every step pushes in the same direction, so it sees the same noise. Draw fresh noise every time the scores are asked for"
+    assert not any(t.equal(a, b) for a, b in itertools.combinations(once[gone], 2)), "Two equal images got the same noise. Draw noise of its own for every copy"
+    assert t.equal(often, ways(waves, 1, 40)), "The same seed should give the same noise: take it from `generator`"
+    assert not t.equal(often, ways(waves, 1, 40, seed=1)), "Another seed should give other noise: take it from `generator`"
+
+    # A weak push down under those waves: one noisy copy mostly misses it, the average over many copies finds it
+    hidden = lambda x: two_names((20 * (x - 0.5)).cos().flatten(1).sum(1) / 480 + 0.22 * (x - 0.5).flatten(1).sum(1) / 24)
+    found = {draws: (moved(ways(hidden, draws, 1)) < 0).float().mean().item() for draws in (1, 64)}
+    assert found[64] > 0.9, f"With 64 draws the average should show the way, and only {found[64]:.0%} of the values went there. Do you use `draws`, and average the scores?"
+    assert found[1] < 0.8, "With `draws` = 1 and `steps` = 1 the attack knows more than one noisy copy can tell. Do you use `draws` and `steps`?"
     print("All tests in `test_attack_the_vote` passed!")
 
 

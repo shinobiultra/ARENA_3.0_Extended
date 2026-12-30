@@ -196,7 +196,7 @@ def scores_from(clip: ImageModel, states: t.Tensor, block: int, batch_size: int 
 
 
 def ratio_text(a: t.Tensor, b: t.Tensor, draws: int = 4000) -> str:
-    """The typical a / b over photos (geometric mean) with a 95% interval, from drawing the photos again with replacement."""
+    """The geometric mean of a / b over photos, with a 95% interval, from drawing the photos again with replacement."""
     logs = np.log((a / b).cpu().double().numpy())
     again = logs[np.random.default_rng(0).integers(0, len(logs), (draws, len(logs)))].mean(1)
     low, high = np.exp(np.quantile(again, [0.025, 0.975]))
@@ -209,12 +209,12 @@ def in_format(clip: ImageModel, dtype: t.dtype) -> Iterator[ImageModel]:
     model = copy.deepcopy(clip.model).to(dtype)
     # On many processors PyTorch's fast library (oneDNN) has no gradients in bfloat16. There we use the plain code, only inside the `with` block
     plain_code = dtype == t.bfloat16 and clip.text_emb.device.type == "cpu"
-    before = t.backends.mkldnn.set_flags(False)[0] if plain_code else None
+    before = t.backends.mkldnn.set_flags(False) if plain_code else ()  # all of oneDNN's settings, because this call changes more than one
     try:
         yield ImageModel(model, clip.text_emb.to(dtype), clip.scale, clip.mean.to(dtype), clip.std.to(dtype))
     finally:
         if plain_code:
-            t.backends.mkldnn.set_flags(before)
+            t.backends.mkldnn.set_flags(*before)
 
 
 def in_batches(attack: Callable, scores_fn: Callable, images: t.Tensor, labels: t.Tensor, eps: float, batch_size: int = 32, **kwargs) -> t.Tensor:
@@ -224,6 +224,14 @@ def in_batches(attack: Callable, scores_fn: Callable, images: t.Tensor, labels: 
         here = {k: v[i : i + batch_size] if isinstance(v, t.Tensor) else v for k, v in kwargs.items()}
         parts.append(attack(scores_fn, images[i : i + batch_size], labels[i : i + batch_size], eps, **here))
     return t.cat(parts)
+
+
+def check_limit(photos: t.Tensor, eps: float, *attacked: t.Tensor):
+    """Stops if one of the attacked copies isn't an image, or has a value more than `eps` away from its photo."""
+    for copies in attacked:
+        assert copies.shape == photos.shape and copies.min() >= 0 and copies.max() <= 1, "Every copy must have the photo's shape and values between 0 and 1"
+        far = (copies - photos).abs().max().item()
+        assert far <= eps + 1e-6, f"A value moved by {far * 255:.2f}/255, and only {eps * 255:.2f}/255 is allowed here"
 
 
 @t.no_grad()
@@ -365,7 +373,7 @@ def plot_running_sum(own: t.Tensor, coin: t.Tensor, lead: float, title: str):
     ax.plot(x, own.cpu().numpy()[x], color=ORANGE, lw=2)
     ax.plot(x, coin.cpu().numpy()[x], color=GREY, lw=2)
     ax.axhline(lead, color=BLUE, lw=1.5, ls="--")
-    ax.text(len(own), own[-1].item(), "  signs from\n  the gradient", va="center", color=INK, fontsize=9)
+    ax.text(len(own), own[-1].item(), "  the line's\n  best step", va="center", color=INK, fontsize=9)
     ax.text(len(own), coin[-1].item(), "  signs from\n  coin flips", va="center", color=INK, fontsize=9)
     ax.text(0, lead, " CLIP's margin on this photo", va="bottom", color=INK, fontsize=9)
     ax.set(xlabel="pixel values added up so far", ylabel="predicted loss of margin (points of score)", title=title, xlim=(0, len(own) * 1.16))

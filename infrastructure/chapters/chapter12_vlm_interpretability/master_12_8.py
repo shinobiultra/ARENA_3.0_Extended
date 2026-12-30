@@ -136,10 +136,10 @@ One more exercise follows a change through CLIP's 12 blocks. Then: whether chang
 r'''
 ## Setup code
 
-On a laptop graphics card the whole notebook takes 6 to 16 minutes, depending on what else uses the card, and it needs 4.3 GB of the card's memory. A third of the time goes into one cell in Part 3.
+On a laptop graphics card the whole notebook takes 6 to 16 minutes, depending on what else uses the card, and it needs about 4.5 GB of the card's memory. A third of the time goes into one cell in Part 3.
 
-Without a graphics card the notebook uses 27 of the 123 photos, and CLIP names 23 of those right. Every number in the text is for all 123 photos and the 92 that CLIP names right, so yours will differ and your intervals will be wider. Expect to wait between 60 and 90 minutes in all (estimated from runs on a busy laptop,
-with four processor threads). Some cells in Parts 2 and 3 take 5 to 15 minutes, so start them and read on.
+Without a graphics card the notebook uses 27 of the 123 photos, and CLIP names 23 of those right. Every number in the text is for all 123 photos and the 92 that CLIP names right, so yours will differ and your intervals will be wider. The whole notebook then computes for about 48 minutes, measured with 8 threads on a busy laptop:
+2.5 minutes for Part 1, 16 for Part 2, 21.5 for Part 3, 7 for the key of the quiz and 1 for the bonus. One cell in Part 3, the attack on the vote, takes 17 of these minutes alone. Start it, and read on or take a break.
 
 The first run downloads the photos (about 20 MB) and CLIP (0.6 GB). The bonus adds SigLIP (0.8 GB).
 '''
@@ -594,7 +594,7 @@ Use the straight-line formula above. Every $\delta_i$ must lie between $-\epsilo
    it's 10 times larger. More pixels help the attacker, although each pixel changes as little as before.
 </details>
 
-**Make a prediction first:** the next cell takes the best step from our example photo at 1/255, and one with coin flips. It adds up what the straight line says each of them takes off the margin, value by value, and draws the margin
+**Make a prediction first:** the next cell takes two steps of 1/255 from our example photo: the one that the straight line calls best, in short "the line's best step", and one with coin flips. It adds up what the straight line says each of them takes off the margin, value by value, and draws the margin
 itself as a dashed line. Will the first sum reach it? Will it be just enough, or far more than enough? Then the cell measures what the steps really take off, your `one_step` included.
 '''
 
@@ -602,34 +602,34 @@ itself as a dashed line. Will the first sum reach it? Will it be just enough, or
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def best_step(scores_fn, x, y, eps):
+def lines_best_step(scores_fn, x, y, eps):
     """The step that the straight line calls best: every value moves the way that lowers the margin."""
     return (x - eps * utils.margin_gradient(scores_fn, x, y).sign()).clamp(0, 1)
 
 
 photo, label = images[here], labels[here]
 steps = {
-    "best step": best_step(plain_scores, photo, label, EPS),
+    "the line's best step": lines_best_step(plain_scores, photo, label, EPS),
     "one_step": one_step(plain_scores, photo, label, EPS),
     "coin flips": random_signs(photo, EPS, t.Generator().manual_seed(1)),
 }
 g = utils.margin_gradient(plain_scores, photo, label)  # g_i for every pixel value
 costs = {name: -(g * (copy - photo)).flatten().cpu() for name, copy in steps.items()}  # what each value takes off the margin
-utils.plot_running_sum(costs["best step"].cumsum(0), costs["coin flips"].cumsum(0), margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
+utils.plot_running_sum(costs["the line's best step"].cumsum(0), costs["coin flips"].cumsum(0), margins[EXAMPLE].item(), "Tiny terms add up when their signs agree")
 
 print(f"The boat's margin: {margins[EXAMPLE]:.2f}. Taken off by one step of 1/255:")
-print("".ljust(26) + "".join(f"{name:>12}" for name in steps))
-print("the straight line says".ljust(26) + "".join(f"{cost.sum():12.2f}" for cost in costs.values()))
-print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():12.2f}" for copy in steps.values()))
+print("".ljust(26) + "".join(f"{name:>22}" for name in steps))
+print("the straight line says".ljust(26) + "".join(f"{cost.sum():22.2f}" for cost in costs.values()))
+print("the step really takes".ljust(26) + "".join(f"{margins[EXAMPLE] - margin(plain_scores(copy), label).item():22.2f}" for copy in steps.values()))
 print(f"(typical size of a sum with coin flips: {EPS * g.square().sum().sqrt():.2f})")
 
 print(f"\nAll {len(images)} photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, median photo:")
 quarter = {
-    "best step": utils.in_batches(best_step, plain_scores, images, labels, EPS / 4),
+    "the line's best step": utils.in_batches(lines_best_step, plain_scores, images, labels, EPS / 4),
     "coin flips": random_signs(images, EPS / 4, t.Generator().manual_seed(2)),
 }
 for name, copies_after in quarter.items():
-    print(f"  {name:<12}{utils.gradient_similarity(plain_scores, images, copies_after, labels).median():6.2f}")
+    print(f"  {name:<22}{utils.gradient_similarity(plain_scores, images, copies_after, labels).median():6.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -648,14 +648,14 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The boat's margin: 6.13. Taken off by one step of 1/255:
-                             best step    one_step  coin flips
-the straight line says           21.24       13.23       -0.08
-the step really takes             2.40        6.52        0.21
+                            the line's best step              one_step            coin flips
+the straight line says                     21.24                 13.23                 -0.08
+the step really takes                       2.40                  6.52                  0.21
 (typical size of a sum with coin flips: 0.12)
 
 All 92 photos, a step of a quarter of 1/255. Cosine between the gradient before and after it, median photo:
-  best step     0.04
-  coin flips    0.95</pre>
+  the line's best step    0.04
+  coin flips              0.95</pre>
 
 </details>
 
@@ -664,9 +664,9 @@ All 92 photos, a step of a quarter of 1/255. Cosine between the gradient before 
 <details>
 <summary>Answer</summary>
 
-The straight line is only right very close to the photo. At 1/255 it even gets the order wrong: on the boat, `one_step` takes off more than the step that the line calls best.
+The straight line is only right very close to the photo. At 1/255 it even gets the order wrong: on the boat, `one_step` takes off more than the line's best step.
 
-The last two rows show how quickly the line goes out of date. After only a quarter of the best step, the new gradient has almost nothing in common with the old one (a cosine of 0.04). The direction that was best at the photo is
+The last two rows show how quickly the line goes out of date. After only a quarter of the line's best step, the new gradient has almost nothing in common with the old one (a cosine of 0.04). The direction that was best at the photo is
 used up. A step of the same size with coin flips leaves the gradient nearly as it was (0.95).
 
 So take smaller steps, and measure the gradient again after each one. That's the next exercise.
@@ -763,7 +763,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-How large should a step be, and how many do we need? We choose on the practice photos. (Without a graphics card, the table is smaller and takes 2 to 3 minutes.)
+How large should a step be, and how many do we need? We choose on the practice photos. (Without a graphics card, the table is smaller and takes about half a minute.)
 '''
 
 # ! CELL TYPE: code
@@ -953,7 +953,7 @@ So CLIP doesn't break under any change of this size, nor under anything that loo
 One size isn't the whole story. `size_curve` runs the attack and all three controls at several sizes and returns, for each, the share of photos still named right.
 
 **Make a prediction first:** sketch the four curves, for sizes from 1/16 of a step to 8 steps of 1/255. At which size will random signs have cost CLIP half of its right answers? Will the other photo's change ever
-do more damage than random signs? (Without a graphics card, the curves take 2 to 3 minutes.)
+do more damage than random signs? (Without a graphics card, the curves take about 2 minutes.)
 '''
 
 # ! CELL TYPE: code
@@ -1088,9 +1088,8 @@ r'''
 
 Changes nobody can see take away nearly all of CLIP's right answers. Can we stop that without training CLIP again? Here is an idea, as its inventor might explain it:
 
-> Your attack climbs CLIP's loss, so make the climb harder. CLIP multiplies its cosines by 100 before the softmax. On a typical photo the right name then leads by about 4 points, and the attack
-> eats up that lead. So multiply the scores by another 100. Now the right name leads by 400 points, and CLIP gives it a probability of 1.000. A change of 1/255 can't eat up a lead like that. It
-> costs one line, no training and no computing time.
+> CLIP's answers are too close. On a typical photo the right name leads by only about 4 points, and your attack eats up that lead. So multiply all the scores by another 100. Now the right name
+> leads by 400 points, and a change of 1/255 can't eat up a lead like that. It costs one line, no training and no computing time.
 '''
 
 # ! CELL TYPE: markdown
@@ -1136,7 +1135,7 @@ if MAIN:
 r'''
 A defence that spoils the clean photos is worth little, so we first check what the line costs. Then we attack the protected classifier with exactly the same function and settings as before.
 
-**Make a prediction first:** ten steps at 1/255 left 2 of 92 photos right. How many will be left with the line in place: about as few, around half, or nearly all? (Without a graphics card, the next two cells take 7 to 8 minutes each.)
+**Make a prediction first:** ten steps at 1/255 left 2 of 92 photos right. How many will be left with the line in place: about as few, around half, or nearly all? (Without a graphics card, the next two cells take about 3 minutes each.)
 '''
 
 # ! CELL TYPE: code
@@ -1238,7 +1237,7 @@ r'''
 > Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25-30 minutes on this exercise.
+> You should spend up to 5-30 minutes on this exercise.
 > ```
 
 A reviewer sends one request: *"Please attack it yourself, as hard as you can, and tell me whether the photos are safe."* This exercise has no recipe. You have everything you need: the photos, both
@@ -1366,9 +1365,9 @@ r'''
 <summary>Answer</summary>
 
 1. In exact arithmetic, no. If $s_a > s_b$, then $100\,s_a > 100\,s_b$, so the highest score stays with the same name, for every image there is. (Apart from two scores so close that float32 rounds them to the same number.)
-2. Every one of them fools protected CLIP as well. The two classifiers give the same names, so they are fooled by the same images. The copies you had made before you wrote
-   the line were already a successful attack on it.
-3. None beyond the proof. The outcome is fixed by construction, so counting it can only find a bug in the code. This is why we didn't print that count.
+2. 90 of the 92 copies fooled plain CLIP, and the same 90 fool protected CLIP: the two classifiers give the same names, so they are fooled by the same images. The copies you had made before
+   you wrote the line were already a successful attack on it.
+3. None beyond the proof. The outcome is fixed by construction, so counting it can only find a bug in the code, or a rare tie made by rounding. This is why we didn't print that count.
 
 The line changed how sure CLIP looks and what your attack could see. It didn't change a single answer, so it couldn't protect a single photo.
 </details>
@@ -1381,7 +1380,7 @@ The line changed how sure CLIP looks and what your attack could see. It didn't c
 r'''
 Now draw the figure you nearly published once more, with one more line: `your_attack` on protected CLIP, at every size.
 
-**Make a prediction first:** where will the new line run? (Without a graphics card, this takes 7 to 8 minutes.)
+**Make a prediction first:** where will the new line run? (Without a graphics card, this takes about 3 minutes.)
 '''
 
 # ! CELL TYPE: code
@@ -1428,7 +1427,7 @@ protected CLIP, your attack      88%   78%   52%   17%    1%    0%    0%    0%</
 <details>
 <summary>What the figure shows</summary>
 
-The new line runs along the one for plain CLIP. The flat line at the top never described the classifier, only the attack. It was the warning sign all along: a classifier that loses nothing more when the attack may change eight times as much is hard
+The new line runs along the one for plain CLIP. The flat line at the top never described the classifier, only the attack. It was the warning sign all along: a classifier that loses almost nothing more when the attack may change eight times as much is hard
 to believe.
 </details>
 '''
@@ -1505,7 +1504,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now all six, on both classifiers. The other five are written for you. (Without a graphics card, the table takes up to 8 minutes.)
+Now all six, on both classifiers. The other five are written for you. (Without a graphics card, the table takes about 2 minutes.)
 '''
 
 # ! CELL TYPE: code
@@ -1748,7 +1747,7 @@ r'''
 Now the whole picture. The scale grows from left to right. At each scale, every photo is a short bar, as high up as its margin on plain CLIP. For every photo and scale we run `many_steps` at 1/255, and
 note whether the photo survives and whether it had a gradient to start with. The curve is your prediction: `edge_band` at every scale. On the right is the same picture for `your_attack`.
 
-**Make a prediction first:** in which corner of the left picture will the surviving photos sit, and will the border be sharp? (Without a graphics card, the grid takes about 5 minutes.)
+**Make a prediction first:** in which corner of the left picture will the surviving photos sit, and will the border be sharp? (Without a graphics card, the grid takes about 4 minutes.)
 '''
 
 # ! CELL TYPE: code
@@ -1812,7 +1811,7 @@ inside the band:        20 cases, 16 without a gradient</pre>
 It protected none of them. The right picture says that nearly every photo can be fooled at every scale, by a change of the same size.
 
 In the left picture the dark bars are the photos where the attack never took a step. They fill the upper right, because the product of scale and margin decides: the surer CLIP is of a photo, the smaller the scale that silences its
-gradient. You drew the curve from two constants of float32, before running any attack, and the dark area begins on it. What the line stopped was our attack, not the change that fools CLIP.
+gradient. You worked out the curve from two constants of float32, without looking at an attack, and the dark area begins on it. What the line stopped was our attack, not the change that fools CLIP.
 </details>
 
 ##### Question - at scale 10 every photo has a gradient, and still more photos survive `many_steps` than at scale 1 (in our run with 92 photos: 11 against 2). What else could the softmax have rounded away?
@@ -1831,7 +1830,7 @@ some photos ten steps of half an attack aren't enough. `your_attack` pushes both
 # ! TAGS: []
 
 r'''
-A last check of the main result on the held-out photos, with more steps and with random starts (2 to 3 minutes without a graphics card):
+A last check of the main result on the held-out photos, with more steps and with random starts (about 2 minutes without a graphics card):
 '''
 
 # ! CELL TYPE: code
@@ -1893,7 +1892,7 @@ broke six of those completely and one partly. They also list warning signs that 
 <details>
 <summary>Answer</summary>
 
-The third and the fourth. The curve of protected CLIP stayed flat from 1/16 of a step up to 8 steps, and check C had no size limit and still left most photos right. A flat curve at the top is good news only if you know that your attack can
+The third and the fourth. The curve of protected CLIP stayed nearly flat from 1/16 of a step up to 8 steps, and check C had no size limit and still left most photos right. A flat curve at the top is good news only if you know that your attack can
 still see.
 </details>
 '''
@@ -2091,7 +2090,7 @@ probability that we choose, here $\alpha = 0.001$.
 
 The bound asks: how small could $p$ be, so that seeing $k$ or more votes out of $n$ would still happen with probability $\alpha$? For $k = n = 256$ you can do it by hand: $p^{256} = 0.001$ gives $p = 0.973$. For any
 other $k$ you'd have to add up the chances of $k$, $k + 1$, ... up to $n$ votes, and solve for $p$. That sum, as a function of $p$, happens to be the cumulative beta distribution with the parameters $k$ and $n - k + 1$. So the $p$ we want is
-the point where it reaches $\alpha$: `beta.ppf(alpha, k, n - k + 1)` in SciPy, known as the Clopper-Pearson bound.
+the point where it reaches $\alpha$: `beta.ppf(alpha, k, n - k + 1)` in SciPy, known as the Clopper-Pearson bound. Without a single vote ($k = 0$) the bound is 0.
 
 One trap is left. If you look at 256 votes, pick the name that did best, and then use the same votes to say how good it is, you've favoured a lucky name, and the bound no longer holds. So one set of
 votes chooses the name, and a second, fresh set measures its share.
@@ -2181,7 +2180,7 @@ It's the reverse of Part 2. There we had an impressive number with nothing behin
 # ! TAGS: []
 
 r'''
-Now all photos, not only those CLIP names right: a classifier has to answer all of them. Each photo gets 64 votes to choose the name and 256 to measure it. "No answer" counts against the vote. (Without a graphics card, this takes about 6 minutes.)
+Now all photos, not only those CLIP names right: a classifier has to answer all of them. Each photo gets 64 votes to choose the name and 256 to measure it. "No answer" counts against the vote. (Without a graphics card, this takes about 4 minutes.)
 '''
 
 # ! CELL TYPE: code
@@ -2200,13 +2199,13 @@ vote_right = vote_names == photos.labels
 print(f"Plain CLIP names    {utils.count_text(named_right)} right")
 print(f"The vote names      {utils.count_text(vote_right)} right, {((vote_names >= 0) & ~vote_right).sum()} wrong, and gives no answer on {(vote_names < 0).sum()}")
 lengths = {f"{size:g}/255": size / 255 * math.sqrt(images[0].numel()) for size in (0.31, 1)}
-ten_step_length = (attacked - images).flatten(1).norm(dim=1).median().item()
+ten_step_lengths = (attacked - images).flatten(1).norm(dim=1)
 print(f"\nLength of a change that moves every value by 0.31/255: {lengths['0.31/255']:.3f}, by 1/255: {lengths['1/255']:.3f}")
-print(f"Median length of your ten-step changes in Part 1:      {ten_step_length:.3f}")
+print(f"Median length of your ten-step changes in Part 1:      {ten_step_lengths.median():.3f} (the shortest: {ten_step_lengths.min():.3f})")
 print(f"Largest radius of all {len(photos)} photos:                      {radii.max():.3f}")
 reach = radii > lengths["0.31/255"]
 print(f"\nPhotos with a radius that covers 0.31/255: {reach.sum()} of {len(photos)}, and the vote names {(reach & vote_right).sum()} of them right")
-utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_length, "every value by 1/255": lengths["1/255"]})
+utils.plot_radii(radii[vote_right], len(photos), {"every value by 0.31/255": lengths["0.31/255"], "ten steps (Part 1)": ten_step_lengths.median().item(), "every value by 1/255": lengths["1/255"]})
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2228,7 +2227,7 @@ r'''
 The vote names       74 of 123 ( 60%, interval 51% to 69%) right, 24 wrong, and gives no answer on 25
 
 Length of a change that moves every value by 0.31/255: 0.472, by 1/255: 1.521
-Median length of your ten-step changes in Part 1:      1.236
+Median length of your ten-step changes in Part 1:      1.236 (the shortest: 1.081)
 Largest radius of all 123 photos:                      0.483
 
 Photos with a radius that covers 0.31/255: 44 of 123, and the vote names 38 of them right</pre>
@@ -2263,7 +2262,7 @@ r'''
 A promise is worth testing. If every value moves by at most 0.31/255, the change can't be longer than 0.472. That's shorter than 0.483, the radius of a photo on which all 256 votes agree. So on each of those photos the leading
 name keeps more than half of all noisy copies, whatever the attack. (An 8-bit file can't hold steps this small. We feed the pixel values to CLIP directly, so it doesn't matter here.)
 
-Attack the vote with everything you've built. The vote is a count, so it has no useful gradient. You've been here before. What will you climb instead?
+Attack the vote with everything you've built. What we see of the vote is a count, and a count has no useful gradient. You've been here before. What will you climb instead?
 '''
 
 # ! CELL TYPE: markdown
@@ -2342,11 +2341,12 @@ if MAIN:
 
 r'''
 Now the test. We take the photos whose radius covers 0.31/255, and attack them at that size and at others. Plain CLIP gets `your_attack`; the vote gets both `attack_the_vote` and the copies made
-for plain CLIP, and has lost a photo if either of them changes its answer. For each photo we ask whether the answer is still the one it was before, right or wrong. This is the longest wait of the lesson: 2 to 6 minutes on a
-laptop graphics card and about 13 minutes without one, because every step looks at 8 noisy copies, and every answer takes 256 votes.
+for plain CLIP, and has lost a photo if either of them changes its answer. For each photo we ask whether the answer is still the one it was before, right or wrong. Every step looks at 8 noisy copies, and every answer takes 256 votes.
 
-**Make a prediction first.** On each of these photos all 256 votes agreed, so the guarantee says that the true share of the leading name is at least $0.001^{1/256} = 0.97338$. A change of length $0.31/255 \cdot \sqrt{150{,}528} = 0.47166$ can
-lower it to $\Phi(\Phi^{-1}(0.97338) - 0.47166 / 0.25) = 0.5185$ in the worst case, and no further. That's still a majority, but only just. How low will your attack push the share on the worst of these photos, at 0.31/255? And how many of the same photos will plain CLIP lose?
+**This is the longest wait of the lesson:** 2 to 6 minutes on a laptop graphics card, and about 17 minutes without one. So start the cell when you can leave it alone for a while.
+
+**Make a prediction first.** On each of these photos all 256 votes agreed, so our lower bound for the true share of the leading name is $0.001^{1/256} \approx 0.973$. If that bound holds (it fails with probability 0.001 at most), a change of length $0.31/255 \cdot \sqrt{150{,}528} = 0.47166$ can
+lower the share to $\Phi(\Phi^{-1}(0.97338) - 0.47166 / 0.25)$ in the worst case, about 0.518, and no further. That's still a majority, but only just. How low will your attack push the share on the worst of these photos, at 0.31/255? And how many of the same photos will plain CLIP lose?
 '''
 
 # ! CELL TYPE: code
@@ -2371,6 +2371,7 @@ kept = {"plain CLIP": [], "the vote": []}
 for size in tqdm(VOTE_SIZES, leave=False):
     for_clip = utils.in_batches(your_attack, plain_scores, x, plain_before, size / 255)
     for_vote = utils.in_batches(attack_the_vote, plain_scores, x, vote_before, size / 255, batch_size=4, sigma=SIGMA, generator=vote_generator)
+    utils.check_limit(x, size / 255, for_clip, for_vote)  # the guarantee is only about copies this close to the photo
     (answer_a, share_a), (answer_b, share_b) = vote_answers(for_clip), vote_answers(for_vote)
     kept["plain CLIP"].append(utils.still_right(plain_scores, for_clip, plain_before))
     kept["the vote"].append((answer_a == vote_before) & (answer_b == vote_before))
@@ -2409,13 +2410,13 @@ size (1/255)   plain CLIP keeps   the vote keeps   lowest share of votes left
 <details>
 <summary>Answer</summary>
 
-Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is 0.5185, and then a fresh count of 256 falls below one half in 26% of all tries, although nothing is wrong
+Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is about 0.518, and then a fresh count of 256 falls below one half in about 26% of all tries, although nothing is wrong
 with the guarantee.
 
 So look at the share first. Close to one half, a lost count can be chance: take more votes. Far below one half, that almost never happens. Then suspect a bug in the code, or one of the rare wrong guarantees.
 
-That makes the last column the real evidence. We made 88 counts at 0.31/255: two attacks on each of 44 photos. The lowest share among them is 96%, far above the 51.8% that the theorem guarantees for the
-true share. Our attacks didn't get anywhere near the worst case.
+That makes the last column the real evidence. We made 88 counts at 0.31/255: two attacks on each of 44 photos. The lowest share among them is 96%, far above the worst case for the
+true share, about 51.8%. Our attacks didn't get anywhere near it.
 </details>
 
 ##### Question - at 0.31/255 and at 1/255 the vote keeps the same number of photos. What is the difference between the two results?
@@ -2426,9 +2427,15 @@ true share. Our attacks didn't get anywhere near the worst case.
 At 0.31/255 we *know* that the leading name keeps its majority under any attack, including attacks nobody has invented (except with the small probability that a guarantee is wrong). At 1/255 we only know that these two attacks
 turned none of these photos. That's the kind of evidence we had for protected CLIP in Part 2, before we repaired the attack.
 
-And the vote looks safer here than it is, because we only attacked the photos it is surest of. In a separate, longer run that isn't in this notebook, we attacked all 81 photos on which 100 votes chose the right name. (That's more than the 74 above, because there a right name without a guarantee doesn't count.) The attack was more patient:
-40 steps, each with the gradient averaged over 32 noisy copies. At 1/255 the 40 photos with the largest radii all kept their name, but of all 81 only 49 did (60%, interval 49% to 71%). Random signs left 79, and the changes made
-for plain CLIP 78.
+And the vote looks safer here than it is, because we only attacked the photos it is surest of. In a separate, longer run that isn't in this notebook, 100 votes chose the name and 1,000 measured its share. We attacked all 81 photos
+(of 123) on which those 100 votes chose the right name, whether or not a guarantee followed. The attack was more patient: 40 steps with momentum, each lowering the right name's average probability over 32 noisy copies.
+
+| Noise 0.25, changes of at most 1/255 per value | Right name | Right name, with a guarantee |
+|---|---|---|
+| The 81 photos before the attack | 81 | 77 |
+| The same photos after it | 49 (60%, interval 49% to 71%) | 45 (56%, 44% to 67%) |
+
+The right-hand column is the one to compare with the 74 above. The 40 photos with the largest radii all kept their name.
 </details>
 '''
 
@@ -2442,7 +2449,7 @@ r'''
 - A vote over noisy copies of a photo is a new classifier. Its answer depends on a whole cloud of points, so a small move of the photo can change its shares only a little.
 - If the leading name has the share $p$ of all noisy copies, no change shorter than $\sigma\,\Phi^{-1}(p)$ can take the majority away. This holds for every change, also for attacks nobody has thought of.
 - We only see a sample of votes. One set chooses the name, a second set gives a lower bound on its share, and a guarantee is wrong with a probability of at most 0.001 per photo.
-- With noise 0.25 and 256 votes the guarantee is small: at most 0.48, while a change of 1/255 at every value has length 1.52. More noise and more votes reach further, for fewer photos. It's about the vote, not about CLIP, and it doesn't say that the answer is right.
+- With noise 0.25 and 256 votes the guarantee is small: a radius of 0.483 at most, while a change of 1/255 at every value has length 1.52. More noise and more votes reach further, for fewer photos. It's about the vote, not about CLIP, and it doesn't say that the answer is right.
 
 ## What supports what
 
@@ -2533,7 +2540,7 @@ How many of the 92 photos does plain CLIP still name right?
 
 ## Q3. Twenty times &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** You've seen the scales 1, 3, 10, 15, 30, 50, 100, 200 and 400. The margins of our 92 photos lie between 0.1 and 8.6 points; a quarter of them are below 2.8, half below 4.1, and a quarter above 5.4.
+**From the lesson.** You've seen the scales 1, 3, 10, 15, 30, 50, 100, 200 and 400. The margins of our 92 photos lie between 0.1 and 8.6 points; about a quarter of them are below 2.8, half below 4.1, and a quarter above 5.4.
 
 **This question changes.** The line multiplies the scores by 20.
 
@@ -2548,7 +2555,7 @@ How many of the 92 photos have a gradient that is exactly 0 at every pixel value
 |---|---|---|---|---|
 | below 5 | 5 to 19 | 20 to 49 | 50 to 74 | 75 or more |
 
-## Q4. Less noise &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q4. Less noise &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
 **From the lesson.** With noise of 0.25 and 256 votes, 74 of 123 photos are named right by the vote, and 44 of 123 have a radius that covers a change of 0.31/255 per value.
 
@@ -2695,7 +2702,7 @@ although bfloat16 stores far fewer digits. That their counts tie is what we meas
 
 If you put A last, you went by the digits. They decide how exact the gradient is. The attack only needs its sign.
 
-Does float64 undo the protection, then? Mostly, but not all of it. In a separate run that isn't in this notebook, the same ten steps in float64 at scale 100 still left 26 of 92 photos named right (28%, interval 19% to 39%), although only
+Does float64 undo the protection, then? Mostly, but not all of it. In a separate run that isn't in this notebook, ten steps in float64 at scale 100 still left 26 of 92 photos named right (28%, interval 19% to 39%; that attack returned its last copy, not its best), although only
 5 had a gradient of 0. The likely reason is the one you met at scale 10: the push on the right name is rounded away far earlier. We didn't check that photo by photo.
 </details>
 
@@ -2707,7 +2714,7 @@ Does float64 undo the protection, then? Mostly, but not all of it. In a separate
 
 ## The key runs
 
-The cell below runs every quiz experiment and checks the result against the key. Q1 and Q2 also run with attacks from two random starts, and Q3 comes with the band you predicted. This takes half a minute to 2 minutes on a laptop graphics card.
+The cell below runs every quiz experiment and checks the result against the key. Q1 and Q2 also run with attacks from two random starts, and Q3 comes with the band you predicted. This takes half a minute to 2 minutes on a laptop graphics card, and about 7 minutes without one.
 '''
 
 # ! CELL TYPE: code
@@ -2767,7 +2774,7 @@ if not all_photos:
     print(f"The key is for the 92 photos that CLIP names right when it gets all 123. You used {len(images)}, so compare the pattern: there are no letters here.")
 for name, values in runs.items():
     print(f"{name}: {values}" + (f" -> {[letter(value, EDGES[name]) for value in values]}" if all_photos else ""))
-red_share = costs["best step"].view(3, -1).sum(1)[0] / costs["best step"].sum()
+red_share = costs["the line's best step"].view(3, -1).sum(1)[0] / costs["the line's best step"].sum()
 print(f"    Q2: on the boat, the red values hold {red_share:.0%} of the straight-line sum")
 print(f"    Q3: your band allows between {certain} and {possible} photos")
 print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
@@ -2919,7 +2926,7 @@ print("after block".ljust(26) + "".join(f"{b:>6}" for b in ["in", *range(1, 13)]
 for name, values in changes.items():
     print(name.ljust(26) + "".join(f"{v:6.2f}" for v in values.mean(1)))
 OTHER = "another photo's change"
-print("\nown change / another photo's change, median photo of", len(images))
+print(f"\nown change / another photo's change, geometric mean over {len(images)} photos")
 for block in (0, 2, 4, 6, 8, 10, 12):
     print(f"  after block {block:>2}   {utils.ratio_text(changes['own change'][block], changes[OTHER][block])}")
 utils.plot_change_by_block(changes, "How large the change is inside CLIP")
@@ -2945,7 +2952,7 @@ own change                  0.07  0.13  0.22  0.29  0.33  0.33  0.33  0.34  0.39
 another photo's change      0.08  0.14  0.21  0.27  0.28  0.26  0.22  0.20  0.19  0.18  0.19  0.20  0.16
 random signs                0.03  0.06  0.09  0.12  0.13  0.13  0.10  0.09  0.08  0.08  0.09  0.09  0.07
 
-own change / another photo's change, median photo of 92
+own change / another photo's change, geometric mean over 92 photos
   after block  0   0.97 [0.94, 1.00]
   after block  2   1.05 [1.01, 1.08]
   after block  4   1.19 [1.16, 1.23]
@@ -2966,7 +2973,7 @@ block. (Only about: values cut off at 0 or 1 and CLIP's first normalisation come
 
 **News: everything after it, the end included.** You might think that the own change had to end up large, because it was made to alter the answer. But CLIP reads its answer from the class token, not from the patches. The patches could
 have gone back to where they were once the class token had changed. They don't. Own and borrowed changes grow almost alike for about four blocks. Then the borrowed one fades. The photo's own one holds its size and grows again from
-about block 8, and after the last block it is 2.9 times as large as the borrowed one.
+about block 8, and after the last block it is 2.9 times as large as the borrowed one. (That's the geometric mean over the photos: in it, a photo with twice the size and one with half the size cancel out.)
 
 "Almost alike in size" doesn't mean that the first blocks treat the two alike. We only measured how long the differences are, not which way they point.
 </details>
@@ -3192,8 +3199,8 @@ Guarantees get quoted without their conditions. Here are the rest of ours:
   a person on skis, and its label is "person".
 
 At noise 0.25 no radius reaches the ten-step changes of Part 1. What would it cost to cover them? We tried it in a separate, longer run that isn't in this notebook. We used noise 0.5, and 10,000 votes for each of the 18 photos whose first 1,000 votes were nearly unanimous. (We didn't spend 10,000 votes on the other 105.) Five photos, a stop
-sign, a horse, an airplane, a clock and a zebra, are named right with a radius above 1.52. No change of 1/255 per value, by any attack, can take the majority from the right name on those five. In exchange, CLIP has to see through twice the noise. Take only
-the name that 100 votes choose, without asking for a guarantee: it's right on 35 of 123 photos, against 81 at noise 0.25. With a guarantee, however small, it's 27 against 77.
+sign, a horse, an airplane, a clock and a zebra, are named right with a radius above 1.52. No change of 1/255 per value, by any attack, can take the majority from the right name on those five. In exchange, CLIP has to see through twice the noise:
+the vote names 27 of 123 photos right with a guarantee, however small. At noise 0.25 it was 77, as in the table at the end of Part 3.
 
 ## Further reading
 

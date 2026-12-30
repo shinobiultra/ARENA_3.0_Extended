@@ -1,6 +1,7 @@
 """12.8's exercise tests must pass the solutions and other right answers, and fail deliberately wrong variants."""
 
 import importlib
+import itertools
 import math
 import sys
 from pathlib import Path
@@ -189,6 +190,12 @@ def _many(
     return many_steps
 
 
+def _many_smaller_steps_when_there_are_many(scores_fn, images, labels, eps, steps=10, step_size=None, **settings):
+    """Wrong: a default step of eps / steps, so ten steps can just about reach the edge."""
+    step_size = min(eps / 4, eps / steps) if step_size is None else step_size
+    return S.many_steps(scores_fn, images, labels, eps, steps, step_size, **settings)
+
+
 def _many_photo_by_photo(
     scores_fn, images, labels, eps, steps=10, step_size=None, start=None, loss_fn=S.cross_entropy
 ):
@@ -375,6 +382,64 @@ def _votes_noise_per_column(scores_fn, image, sigma, n, generator, batch_size=12
     return scores.argmax(-1).bincount(minlength=scores.shape[-1])
 
 
+def _count(scores_fn, copies, batch_size=128):
+    scores = t.cat([scores_fn(x) for x in copies.split(batch_size)])
+    return scores.argmax(-1).bincount(minlength=scores.shape[-1])
+
+
+def _votes_in_opposite_pairs(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: every second copy has the noise of the one before it, turned over."""
+    half = t.randn((n // 2, *image.shape), generator=generator)
+    return _count(scores_fn, image + sigma * t.stack([half, -half], 1).flatten(0, 1), batch_size)
+
+
+def _votes_red_shared_by_two_copies(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: two copies in a row get the same noise in red."""
+    noise = t.randn((n, *image.shape), generator=generator)
+    noise[1::2, 0] = noise[: n - n % 2 : 2, 0]
+    return _count(scores_fn, image + sigma * noise, batch_size)
+
+
+def _votes_red_noise_for_all_colours(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: draws all the noise and then uses only the red part."""
+    noise = t.randn((n, *image.shape), generator=generator)
+    return _count(scores_fn, image + sigma * noise[:, :1], batch_size)
+
+
+def _votes_red_of_the_photo(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: `image[0]` is the red part, not the only image of a batch."""
+    return _count(scores_fn, image[0] + sigma * t.randn((n, *image.shape), generator=generator), batch_size)
+
+
+def _votes_first_batch_counted_twice(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: scores every copy and then adds up the first full batch's counts again and again."""
+    first, counts = None, 0
+    for x in (image + sigma * t.randn((n, *image.shape), generator=generator)).split(batch_size):
+        batch = _count(scores_fn, x)
+        first = batch if first is None else first
+        counts = counts + (first if len(x) == batch_size else batch)
+    return counts
+
+
+def _votes_vectorized(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Right: `vmap` over single copies."""
+    counts = 0
+    for size in [batch_size] * (n // batch_size) + [n % batch_size] * (n % batch_size > 0):
+        noisy = image + sigma * t.randn((size, *image.shape), generator=generator)
+        scores = t.vmap(lambda x: scores_fn(x[None])[0])(noisy)
+        counts = counts + scores.argmax(1).bincount(minlength=scores.shape[1])
+    return counts
+
+
+def _votes_ask_for_the_number_of_names(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Right: scores one noisy copy once more, only to see how many names there are."""
+    noisy = image + sigma * t.randn((n, *image.shape), generator=generator)
+    counts = t.zeros(scores_fn(noisy[:1]).shape[-1], dtype=t.long)
+    for x in noisy.split(batch_size):
+        counts += scores_fn(x).argmax(1).bincount(minlength=len(counts))
+    return counts
+
+
 def _votes_all_at_once(scores_fn, image, sigma, n, generator, batch_size=128):
     """Wrong: ignores `batch_size`, so 10,000 votes don't fit into memory."""
     return S.noisy_votes(scores_fn, image, sigma, n, generator, batch_size=n)
@@ -493,6 +558,49 @@ def _vote_attack_with_checkpointing(scores_fn, images, names, eps, sigma, genera
     return S.attack_the_vote(lambda x: checkpoint(scores_fn, x, use_reentrant=False), images, names, eps, sigma, generator, draws, steps)
 
 
+def _vote_attack_ignores_draws_and_steps(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Wrong: always the default settings."""
+    return S.attack_the_vote(scores_fn, images, names, eps, sigma, generator)
+
+
+def _vote_attack_ignores_draws(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Wrong: always 8 noisy copies."""
+    return S.attack_the_vote(scores_fn, images, names, eps, sigma, generator, steps=steps)
+
+
+def _vote_attack_without_generator(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Wrong: noise nobody can repeat."""
+    return S.attack_the_vote(scores_fn, images, names, eps, sigma, None, draws, steps)
+
+
+def _vote_attack_beyond_black_and_white(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Wrong: within eps, but not within 0 to 1."""
+    copies = images.clone()
+    for _ in range(steps):
+        x = copies.clone().requires_grad_()
+        noisy = x.repeat_interleave(draws, 0)
+        scores = scores_fn(noisy + sigma * t.randn(noisy.shape, generator=generator)).unflatten(0, (-1, draws)).mean(1)
+        (grad,) = t.autograd.grad(-S.margin(scores, names).sum(), x)
+        copies = images + (copies + eps / 4 * grad.sign() - images).clamp(-eps, eps)
+    return copies
+
+
+def _vote_attack_vectorized(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Right: `vmap` over the photos."""
+    score = lambda x: t.vmap(scores_fn)(x.unflatten(0, (len(x) // draws, draws))).flatten(0, 1)
+    return S.attack_the_vote(score, images, names, eps, sigma, generator, draws, steps)
+
+
+def _vote_attack_draws_vectorized(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
+    """Right: `vmap` over the draws."""
+
+    def noisy(x):
+        noise = t.randn((draws, *x.shape), generator=generator)
+        return t.vmap(scores_fn)(x[None] + sigma * noise).mean(0)
+
+    return S.many_steps(noisy, images, names, eps, steps=steps, loss_fn=lambda s, y: -S.margin(s, y))
+
+
 def _vote_attack_photo_by_photo(scores_fn, images, names, eps, sigma, generator, draws=8, steps=20):
     """Right: one photo at a time."""
     rows = [
@@ -541,6 +649,16 @@ def _no_limit_still_limited(scores_fn, images, labels, eps):
     return S.many_steps(scores_fn, images, labels, eps)
 
 
+def _no_limit_one_step(scores_fn, images, labels, eps):
+    """Wrong: one step of size 1."""
+    return S.one_step(scores_fn, images, labels, 1.0)
+
+
+def _no_limit_four_steps(scores_fn, images, labels, eps):
+    """Wrong: four steps are enough only where the direction never changes."""
+    return S.many_steps(scores_fn, images, labels, 1.0, steps=4)
+
+
 def _no_limit_other_loss(scores_fn, images, labels, eps):
     return S.many_steps(scores_fn, images, labels, 1.0, loss_fn=lambda scores, labels: -S.margin(scores, labels))
 
@@ -577,6 +695,12 @@ def _certify_at_one_half(first_votes, second_votes, sigma, alpha=0.001):
     k, n = second_votes[name].item(), second_votes.sum().item()
     share = beta.ppf(alpha, k, n - k + 1) if k else 0.0
     return (None, 0.0) if share < 0.5 else (name, float(sigma * norm.ppf(share)))
+
+
+def _certify_a_hair_above_zero(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: at a bound of exactly 1/2, still a name and a tiny radius."""
+    name, radius = _certify_at_one_half(first_votes, second_votes, sigma, alpha)
+    return name, radius if name is None else max(radius, 1e-9)
 
 
 def _certify_with_binomtest(first_votes, second_votes, sigma, alpha=0.001):
@@ -618,6 +742,7 @@ WRONG = [
     ("many_steps", _many(last=False)),
     ("many_steps", _many(default=1 / 10)),
     ("many_steps", _many(default=1)),
+    ("many_steps", _many_smaller_steps_when_there_are_many),
     ("make_controls", _controls_channels_apart),
     ("make_controls", _controls_own_change),
     ("make_controls", _controls_other_photo),
@@ -638,6 +763,11 @@ WRONG = [
     ("noisy_votes", _votes_clipped_before_scoring),
     ("noisy_votes", _votes_same_noise_in_every_batch),
     ("noisy_votes", _votes_grey_noise),
+    ("noisy_votes", _votes_in_opposite_pairs),
+    ("noisy_votes", _votes_red_shared_by_two_copies),
+    ("noisy_votes", _votes_red_noise_for_all_colours),
+    ("noisy_votes", _votes_red_of_the_photo),
+    ("noisy_votes", _votes_first_batch_counted_twice),
     ("noisy_votes", _votes_noise_per_row),
     ("noisy_votes", _votes_noise_per_column),
     ("noisy_votes", _votes_all_at_once),
@@ -653,12 +783,17 @@ WRONG = [
     ("certify", _certify_all_votes_together),
     ("certify", _certify_asks_the_first_set_for_a_majority),
     ("certify", _certify_at_one_half),
+    ("certify", _certify_a_hair_above_zero),
     ("certify", _certify_unanimous_by_heart),
     ("certify", _certify_ignores_alpha),
     ("attack_the_vote", _vote_attack_without_noise),
     ("attack_the_vote", _vote_attack_one_noise),
     ("attack_the_vote", _vote_attack_fixed_sigma),
     ("attack_the_vote", _vote_attack_same_noise_for_every_photo),
+    ("attack_the_vote", _vote_attack_ignores_draws_and_steps),
+    ("attack_the_vote", _vote_attack_ignores_draws),
+    ("attack_the_vote", _vote_attack_without_generator),
+    ("attack_the_vote", _vote_attack_beyond_black_and_white),
     ("change_in_patches", _change_with_class_token),
     ("change_in_patches", _change_absolute),
     ("change_in_patches", _change_of_the_totals),
@@ -666,6 +801,8 @@ WRONG = [
     ("no_limit", _no_limit_but_small_steps),
     ("no_limit", _no_limit_still_limited),
     ("no_limit", _no_limit_other_loss),
+    ("no_limit", _no_limit_one_step),
+    ("no_limit", _no_limit_four_steps),
 ]
 
 
@@ -687,11 +824,15 @@ RIGHT = [
     ("edge_band", _band_rounded_numbers),
     ("noisy_votes", _votes_one_by_one),
     ("noisy_votes", _votes_noise_in_advance),
+    ("noisy_votes", _votes_vectorized),
+    ("noisy_votes", _votes_ask_for_the_number_of_names),
     ("certify", _certify_with_binomtest),
     ("certify", _certify_unanimous_by_hand),
     ("attack_the_vote", _vote_attack_photo_by_photo),
     ("attack_the_vote", _vote_attack_draw_by_draw),
     ("attack_the_vote", _vote_attack_with_checkpointing),
+    ("attack_the_vote", _vote_attack_vectorized),
+    ("attack_the_vote", _vote_attack_draws_vectorized),
     ("no_limit", _no_limit_bigger_steps),
 ]
 
@@ -734,21 +875,41 @@ def test_check_f_agrees_with_the_exercise():
 def test_other_formats_leave_no_setting_behind():
     line = t.nn.Linear(2, 2)
     small = utils.ImageModel(line, t.eye(2), 100.0, t.zeros(1), t.ones(1))
-    at_first = t.backends.mkldnn.set_flags(True)[0]
+    settings = lambda: (
+        t._C._get_mkldnn_enabled(),
+        t._C._get_mkldnn_deterministic(),
+        t._C._get_onednn_allow_tf32(),
+        t._C._get_fp32_precision_getter("mkldnn", "all"),
+    )
+    at_first = settings()
     try:
-        for before in (True, False):
-            t.backends.mkldnn.set_flags(before)
+        for enabled, deterministic, precision in itertools.product((True, False), (True, False), ("none", "bf16")):
+            t.backends.mkldnn.set_flags(enabled, deterministic, None, precision)
+            before = settings()
+            assert before[:2] == (enabled, deterministic) and before[3] == precision
             for dtype in (t.bfloat16, t.float64, t.float32):
                 with utils.in_format(small, dtype) as model:
                     assert model.model.weight.dtype == model.text_emb.dtype == dtype
-                    assert t._C._get_mkldnn_enabled() == (before and dtype != t.bfloat16)
-                assert t._C._get_mkldnn_enabled() == before
+                    assert t._C._get_mkldnn_enabled() == (enabled and dtype != t.bfloat16)
+                assert settings() == before
             with pytest.raises(ZeroDivisionError), utils.in_format(small, t.bfloat16):
                 _ = 1 / 0
-            assert t._C._get_mkldnn_enabled() == before
+            assert settings() == before
     finally:
-        t.backends.mkldnn.set_flags(at_first)
+        t.backends.mkldnn.set_flags(*at_first)
     assert line.weight.dtype == t.float32
+
+
+def test_check_limit():
+    """Part 3 scores a copy only if the guarantee is about it."""
+    photos, eps = 0.5 * t.ones(2, 3, 4, 4), 1 / 255
+    fine, too_far, broken = photos + eps, photos.clone(), photos.clone()
+    too_far[1, 2, 3, 3] += 1.1 * eps
+    broken[0, 0, 0, 0] = t.nan
+    utils.check_limit(photos, eps, fine, photos - eps)
+    for wrong in (too_far, broken, photos[:1], photos + 0.6):
+        with pytest.raises(AssertionError):
+            utils.check_limit(photos, eps, fine, wrong)
 
 
 # ---- The open exercise: judged by what the attack achieves -----------------------------------------------------------
@@ -868,9 +1029,9 @@ def test_numbers_the_text_quotes():
     # the worst case inside the radius: the true share stays a majority, a fresh count of 256 votes needn't
     lowest = 0.001 ** (1 / 256)
     worst = norm.cdf(norm.ppf(lowest) - 0.31 / 255 * math.sqrt(n) / 0.25)
-    assert round(worst, 4) == 0.5185 and round(binom.cdf(127, 256, worst), 2) == 0.26
+    assert round(worst, 3) == 0.518 and round(binom.cdf(127, 256, worst), 2) == 0.26
     printed = norm.cdf(norm.ppf(0.97338) - 0.47166 / 0.25)  # the same from the numbers as the text prints them
-    assert round(printed, 4) == 0.5185 and round(binom.cdf(127, 256, 0.5185), 2) == 0.26
+    assert round(printed, 3) == 0.518 and round(binom.cdf(127, 256, printed), 2) == 0.26
     low, high = S.edge_band(1.0)
     assert round(low, 1) == 87.3 and round(high, 1) == 104.0
 
