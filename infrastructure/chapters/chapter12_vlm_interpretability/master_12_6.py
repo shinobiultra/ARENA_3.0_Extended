@@ -67,7 +67,7 @@ so we can try reading both with a single sparse dictionary.
 r'''
 **Prerequisites:** [1.3.3] Interpretability with SAEs, [6.1] SAE Variants, [12.3] Build a Mini VLM on SigLIP and GPT-2, [12.4] Visual Token Flow in Real VLMs.
 
-[6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
+[6.4] Transcoders and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
 
 **Setup:** allow about 10 minutes on one GPU. The counter at the end of the notebook measured a peak
 of 14.2 GB for tensors allocated by PyTorch. The GPU monitor recorded about 21.5 GiB for the process
