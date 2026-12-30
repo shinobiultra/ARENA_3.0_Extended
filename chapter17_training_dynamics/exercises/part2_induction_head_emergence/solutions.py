@@ -262,7 +262,7 @@ if MAIN:
         top.plot(step / 1000, count_correct(pythia[step], prompts, answers), "*", color="black", ms=16)
         for head, color in ((1, "C0"), (2, "C1")):
             bottom.plot(step / 1000, without[step][4, head], "*", color=color, ms=18, mec="black")
-    bottom.set(title="The same model with one head removed", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
+    bottom.set(title="The same model with one head removed (stars: your own counts)", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
     bottom.legend(loc="upper left", ncols=3, fontsize=9)
     utils.finish_figure(fig)
 
@@ -311,7 +311,9 @@ if MAIN:
     ax.set_xticks(range(len(run_steps) - 1), [f"{step:,}" for step in run_steps[1:]])
     ax.set_yticks(range(10), ["original"] + [f"seed {run}" for run in range(1, 10)])
     ax.invert_yaxis()
-    ax.set(title="Which head costs most? (pale: ahead by less than 0.1)", xlabel="Training step", ylabel="Training run")
+    ax.set_xlim(-0.5, len(run_steps) - 1.5)
+    ax.set(xlabel="Training step", ylabel="Training run")
+    ax.set_title("Which head costs most?\nBlue: the first leader. Orange, green: later ones. Pale: ahead by less than 0.1", fontsize=11)
     utils.finish_figure(fig)
 
 # %%
@@ -449,7 +451,7 @@ if MAIN:
     for k, nll in zip((8, 16), ablated, strict=True):
         print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
     print("Q2", left)
-    fig, axes = plt.subplots(1, 4, figsize=(16, 4), layout="constrained")
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4))
     axes[0].bar(range(9, 17), 1 / np.arange(10, 18), color="0.6")
     axes[0].axhline(chance, color="C0", label="Q1 score")
     axes[0].set(title="Q1 · A stripe by chance", xlabel="Scored row", ylabel="Attention on the designated cell")

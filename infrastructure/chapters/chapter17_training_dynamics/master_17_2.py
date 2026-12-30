@@ -76,9 +76,11 @@ In a two-layer attention-only transformer, an earlier previous-token head can wr
 
 In Parts 1 to 3 the horizontal axis is a **circuit strength that we choose**, not training time. That lets you test the mechanism and your measurements where you know the truth.
 
-Part 4 turns to real training: ten runs of Pythia-14M, a small language model, saved again and again along the way. Two checkpoints of one run get the same score on your copying task. Do they use the same head for it, a different one, or a little of many?
+Part 4 turns to real training: ten runs of Pythia-14M, a small language model, saved again and again along the way.
+Two checkpoints of one run get the same score on your copying task. Do they use the same head for it, a different one,
+or a little of many?
 
-Plan for about 100 to 140 minutes. Everything runs on a CPU. Parts 1 to 3 take seconds. Part 4 downloads four small checkpoints (213 MB together) and computes for FILL_MINUTES.
+Plan for about 100 to 140 minutes. Everything runs on a CPU. Parts 1 to 3 take seconds. Part 4 downloads four small checkpoints (213 MB together) and computes for about a minute.
 '''
 
 # ! CELL TYPE: markdown
@@ -932,9 +934,13 @@ r'''
 r'''
 In your circuit you know which head does the copying, because you put it there. In a trained model nobody did. Is there one copying head? And does it keep that job while training goes on?
 
-[Pythia-14M](https://arxiv.org/abs/2304.01373) is a small language model with 6 layers of 4 attention heads. It was trained [ten times from ten random starting points](https://arxiv.org/abs/2503.09543), and each run was saved again and again along the way. We follow the run with seed 1.
+[Pythia-14M](https://arxiv.org/abs/2304.01373) is a small language model with 6 layers of 4 attention heads. It was
+trained [ten times from ten random starting points](https://arxiv.org/abs/2503.09543), and each run was saved again
+and again along the way. We follow the run with seed 1.
 
-The task is the one from Part 1, with real words. A prompt has 24 different random words, and then the first 12 of them once more. The word that should come next is the thirteenth. The model has to pick it from 50,304 tokens, so guessing doesn't help.
+The task is the one from Part 1, with real words. A prompt has 24 different random words, and then the first 12 of
+them once more. The word that should come next is the thirteenth. The model has to pick it from 50,304 tokens. If it
+just named some word of the prompt, it would be right about once in 24 tries, which is 11 of 256 prompts.
 '''
 
 # ! CELL TYPE: code
@@ -973,13 +979,19 @@ for step, model in pythia.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_PYTHIA_SCORES</pre>
+<pre style="white-space: pre-wrap">Prompt:  controvers poll should transcription short monitor cop transfer throw shot structural girl morph print smaller extends after ring disput relationships responsibility recording ident deploy controvers poll should transcription short monitor cop transfer throw shot structural girl
+Right answer:  morph
+step  64,000: 209 of 256 right
+step 143,000: 209 of 256 right</pre>
 
 </details>
 
 The two checkpoints are 79,000 training steps apart and get exactly the same score. Going by the score, nothing happened in between.
 
-To look inside, we remove one head at a time and count again. "Remove" needs a choice. Setting a head's output to zero would also take away what the head adds to every prompt alike, and the later layers rely on that. So we replace the output by its **mean over all prompts**. Whatever the head says about *this* prompt is gone, the rest stays. You met this as mean ablation in [1.2] Intro to Mech Interp.
+To look inside, we remove one head at a time and count again. "Remove" needs a choice. Setting a head's output to zero
+would also take away what the head adds to every prompt alike, and the later layers rely on that. So we replace the
+output by its **mean over all prompts**. Whatever the head says about *this* prompt is gone, the rest stays. You met
+this as mean ablation in [1.2] Intro to Mech Interp.
 '''
 
 # ! CELL TYPE: markdown
@@ -1106,11 +1118,18 @@ for layer, row in enumerate(without[64_000]):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_WITHOUT_64</pre>
+<pre style="white-space: pre-wrap">Right answers at step 64,000 without each head
+           H0   H1   H2   H3 
+layer 0   210  207  208  197 
+layer 1   202  208  200  186 
+layer 2   176  207  208  212 
+layer 3   204  211  211  212 
+layer 4   210  151   13  203 
+layer 5   210  208  209  209 </pre>
 
 </details>
 
-One head stands out. Without L4H2 (layer 4, head 2) almost nothing is left. Its neighbour L4H1 comes second, and most of the other heads hardly matter for this task.
+One head stands out. Without L4H2 (layer 4, head 2) 13 right answers are left, about as many as for naming any word of the prompt. Its neighbour L4H1 comes second, and most of the other heads hardly matter for this task.
 
 **Make a prediction first:** step 143,000 has the same score. Which head will hurt most there: L4H2 again, L4H1, or a head that didn't matter before?
 '''
@@ -1134,7 +1153,11 @@ print(f"without another  {np.median(without[64_000].ravel()[rest]):>11.0f}   {np
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_WITHOUT_143</pre>
+<pre style="white-space: pre-wrap">                 step 64,000   step 143,000
+all heads                209            209
+without L4H2              13            159
+without L4H1             151            102
+without another          208            204   (median of 22 heads)</pre>
 
 </details>
 
@@ -1158,7 +1181,7 @@ for step in (64_000, 143_000):
     top.plot(step / 1000, count_correct(pythia[step], prompts, answers), "*", color="black", ms=16)
     for head, color in ((1, "C0"), (2, "C1")):
         bottom.plot(step / 1000, without[step][4, head], "*", color=color, ms=18, mec="black")
-bottom.set(title="The same model with one head removed", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
+bottom.set(title="The same model with one head removed (stars: your own counts)", xlabel="Training step (thousands)", ylabel="Right (of 256)", ylim=(0, 256))
 bottom.legend(loc="upper left", ncols=3, fontsize=9)
 utils.finish_figure(fig)
 
@@ -1181,7 +1204,10 @@ r'''
 
 It's true of one checkpoint. L4H2 matters most from step 8,000 to step 96,000. Before and after that it's L4H1. The score doesn't tell you: from step 32,000 on it moves between 183 and 218 without a trend, and the lines cross underneath.
 
-The attention patterns don't tell you either. Both heads look at the right word almost all the time, at step 64,000 (0.95 and 0.92 more attention than on a wrong word) and at step 143,000 (0.97 and 0.96). You saw in Part 2 that a head can look at the right place and still write the wrong thing. Here two heads look at the right place, and what changes is how much each one contributes.
+The attention patterns don't tell you either. Both heads look at the right word almost all the time, at step 64,000
+(0.95 and 0.92 more attention than on a wrong word) and at step 143,000 (0.97 and 0.96). You saw in Part 2 that a head
+can look at the right place and still write the wrong thing. Here two heads look at the right place, and what changes
+is how much each one contributes.
 
 So a sentence about a head needs a checkpoint, and a training run.
 
@@ -1197,7 +1223,9 @@ r'''
 
 One run is a story. There are ten, and we need a rule that says when the leading head has changed.
 
-The obvious rule is to compare the strongest head early in training with the strongest head at the end. It has a trap. With 24 heads, two of them can be about equally strong, and then chance decides which one comes first. So we use two separate sets of 256 prompts. Set A **picks** the two leaders, set B has to **confirm** them.
+The obvious rule is to compare the strongest head early in training with the strongest head at the end. It has a trap.
+With 24 heads, two of them can be about equally strong, and then chance decides which one comes first. So we use two
+separate sets of 256 prompts. Set A **picks** the two leaders, set B has to **confirm** them.
 
 For each head we measure how far the right word's lead over a wrong word shrinks when the head is removed, as a fraction of the full lead. We call this fraction the head's *cost*. It's finer than counting right answers.
 '''
@@ -1293,7 +1321,9 @@ for run in range(10):
 ax.set_xticks(range(len(run_steps) - 1), [f"{step:,}" for step in run_steps[1:]])
 ax.set_yticks(range(10), ["original"] + [f"seed {run}" for run in range(1, 10)])
 ax.invert_yaxis()
-ax.set(title="Which head costs most? (pale: ahead by less than 0.1)", xlabel="Training step", ylabel="Training run")
+ax.set_xlim(-0.5, len(run_steps) - 1.5)
+ax.set(xlabel="Training step", ylabel="Training run")
+ax.set_title("Which head costs most?\nBlue: the first leader. Orange, green: later ones. Pale: ahead by less than 0.1", fontsize=11)
 utils.finish_figure(fig)
 
 # ! CELL TYPE: markdown
@@ -1311,7 +1341,18 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_TEN_RUNS</pre>
+<pre style="white-space: pre-wrap">run       first   last   verdict
+original  L3H3    L3H1   changed
+seed 1    L4H1    L4H1   same
+seed 2    L4H1    L3H2   changed
+seed 3    L4H3    L4H3   same
+seed 4    L5H3    L4H2   changed
+seed 5    L3H2    L3H2   same
+seed 6    L4H2    L4H2   same
+seed 7    L3H1    L3H1   same
+seed 8    L5H1    L4H1   changed
+seed 9    L3H3    L3H0   changed
+{'changed': 5, 'same': 5, 'unclear': 0}</pre>
 
 </details>
 
@@ -1321,9 +1362,12 @@ r'''
 
 It answers a narrower question. It only compares the two ends, and in seed 1 the lead goes from L4H1 to L4H2 and back again. The picture shows the same for seed 6. So "same" means "the same head at both ends", not "nothing happened".
 
-By the rule the leader changes in **5 of 10** runs. We fixed the rule before we measured the nine extra runs, so that number is a fair count. We noticed the detour of seed 1 only afterwards, when we looked through the results. It's a good example, but it can't tell you how common such detours are.
+By the rule the leader changes in **5 of 10** runs. We fixed the rule before we measured the nine extra runs. The
+number does depend on the task: when the models copy letters instead of words, the same rule finds **3 of 10**. We
+noticed the detour of seed 1 only afterwards, when we looked through the results. It's a good example, but it can't
+tell you how common such detours are.
 
-Notice also that nearly every run has its own copying heads. A head's number means nothing outside its run.
+Notice also that the leading heads differ from run to run. A head's number means nothing outside its run.
 
 </details>
 '''
@@ -1354,7 +1398,12 @@ for run, heads in ((0, (15, 13)), (1, (18, 17))):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_LOGIT_COSTS</pre>
+<pre style="white-space: pre-wrap">Cost of removing a head, in logits
+                  step     2,000    3,000    5,000    8,000   16,000   32,000   64,000  143,000
+original  L3H3             1.49     2.99     3.52     3.65     2.80     2.93     2.90     2.97
+original  L3H1             0.64     1.54     2.68     3.56     3.63     4.89     5.59     5.63
+seed 1    L4H2             1.46     2.14     2.96     3.49     5.07     5.51     7.44     1.85
+seed 1    L4H1             2.84     3.26     3.17     3.08     3.39     3.27     2.20     4.25</pre>
 
 </details>
 
@@ -1364,7 +1413,9 @@ r'''
 
 No. Removing L3H3 costs twice as much at the end (2.97 logits) as at step 2,000 (1.49). It keeps copying, and L3H1 gets better faster.
 
-Seed 1 is different. There the cost of L4H2 falls from 7.44 to 1.85 logits after step 64,000 while that of L4H1 rises from 2.20 to 4.25. Both runs have a new leader, for different reasons. Look at the absolute numbers before you say that a job "moved".
+Seed 1 is different. There the cost of L4H2 falls from 7.44 to 1.85 logits after step 64,000 while that of L4H1 rises
+from 2.20 to 4.25. Both runs have a new leader, for different reasons. Look at the absolute numbers before you say
+that a job "moved".
 
 </details>
 '''
@@ -1388,7 +1439,9 @@ Why did the lead in seed 1 change between step 96,000 and step 128,000? Two expl
 - **The heads changed.** L4H1 learned to write its word more strongly, or L4H2 forgot how to.
 - **Their surroundings changed.** The heads write as before, but the rest of the model now responds differently.
 
-A transplant can separate them. We take the model from step 128,000 and give L4H1 and L4H2 their old weights for reading and writing content from step 96,000 (`W_V`, `b_V` and `W_O`). Everything else stays new, also where the heads look. Then we remove each head again.
+A transplant can separate them. We take the model from step 128,000 and give L4H1 and L4H2 their old weights for
+reading and writing content from step 96,000 (`W_V`, `b_V` and `W_O`). Everything else stays new, also where the heads
+look. Then we remove each head again.
 
 Before you run the cell, write down:
 
@@ -1430,7 +1483,11 @@ for name, model in models.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_TRANSPLANT</pre>
+<pre style="white-space: pre-wrap">right answers                all heads   without L4H1   without L4H2
+step 96,000                        183            134             43
+step 128,000                       193             86            135
+128,000 with old L4H1, L4H2        210            150             84
+128,000 with old L4H0, L4H3        184             87            122</pre>
 
 </details>
 
@@ -1438,13 +1495,21 @@ r'''
 
 <details><summary>Answer</summary>
 
-It supports "the heads changed". At step 128,000 the model does worse without L4H1. With the old weights it does worse without L4H2 again, just as at step 96,000. The leader follows the weights of the heads, although everything around them is new.
+It supports "the heads changed". At step 128,000 the model does worse without L4H1. With the old weights it does worse
+without L4H2 again, just as at step 96,000. The leader follows the weights of the heads, although everything around
+them is new.
 
 The last row is the control. It moves the old weights of two heads that hardly matter for this task. The model still works and L4H1 still leads. So old weights as such don't break the model and don't bring L4H2 back.
 
-The control isn't a formality. We first tried the same transplant from step 64,000 into step 143,000. The old leader came back there too, but the control failed: the old weights of L4H0 and L4H3 alone took the model from 209 right answers to 54. Over that distance old weights no longer fit, whatever heads they belong to, and the experiment shows nothing.
+The control isn't a formality. We first tried the same transplant from step 64,000 into step 143,000. The old leader
+came back there too, but the control failed: the old weights of L4H0 and L4H3 alone took the model from 209 right
+answers to 54. Over that distance old weights no longer fit, whatever heads they belong to, and the experiment shows
+nothing. So we chose two checkpoints right around the crossing.
 
-How far does the result go? In the original run the same transplant (step 5,000 into 16,000) also brings the old leader back, and its control holds. In seed 9 the lead only disappears. In seed 8 the control fails.
+How far does the result go? The other direction is less clear: with new weights in the old model, only 115 answers are
+right, 30 without L4H1 and 41 without L4H2. The new leader is ahead, but the model has suffered. In the original run
+the same transplant (step 5,000 into 16,000) also brings the old leader back, and its control holds. In seed 9 the
+lead only disappears. In seed 8 the control fails.
 
 </details>
 '''
@@ -1491,7 +1556,13 @@ for step, model in pythia.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_MY_WORDS</pre>
+<pre style="white-space: pre-wrap">...mmer kitchen river music teacher window paper
+step  64,000  all heads     ' garden' 0.34, '.' 0.03, ' gardens' 0.03
+step  64,000  without L4H1  ' garden' 0.17, '.' 0.07, ',' 0.03
+step  64,000  without L4H2  '.' 0.03, ' and' 0.02, ',' 0.01
+step 143,000  all heads     ' garden' 0.43, ' building' 0.03, '-' 0.02
+step 143,000  without L4H1  ' garden' 0.09, '-' 0.07, '.' 0.05
+step 143,000  without L4H2  ' garden' 0.18, ' building' 0.05, ' bed' 0.03</pre>
 
 </details>
 '''
@@ -1507,7 +1578,7 @@ r'''
 |---|---|
 | Attention at the right place isn't enough for copying. | The rotated values in Part 3: same stripe, wrong word. |
 | Two checkpoints with the same score can depend on different heads. | Removing each head at steps 64,000 and 143,000: 13 and 151 right, then 159 and 102. |
-| The leading head often changes during training. | A rule fixed in advance, confirmed on separate prompts: 5 of 10 runs. |
+| The leading head often changes during training. | A rule fixed in advance, confirmed on separate prompts: 5 of 10 runs on words, 3 of 10 on letters. |
 | A new leader doesn't mean that the old one stopped working. | Cost in logits: L3H3 in the original run doubles its cost and still falls behind. |
 | In seed 1 the heads themselves changed. | The transplant next to the crossing, and its control. |
 '''
@@ -1525,7 +1596,9 @@ r'''
 # ! TAGS: []
 
 r'''
-You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you investigate first? Four of these five experiments use your own circuit, and Q2 uses the trained model. By the end you should be able to give a counterexample to either shortcut.
+You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you
+investigate first? Four of these five experiments use your own circuit, and Q2 uses the trained model. By the end you
+should be able to give a counterexample to either shortcut.
 
 Positions start at zero. For your own circuit, unless a question changes them, use three copies of `[0, 1, 2, 3]`, four vocabulary items, strength 1, `beta=12` and output scale 8.
 
@@ -1812,7 +1885,11 @@ Each interval and all six pairwise comparisons are checked against the answers a
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-From left to right: in Q1 every scored row spreads its attention over more sources than the one before, and the score is the mean of the bars. In Q2 compare the last bar with the dashed line, which is what you'd expect if the two losses just added up. The third panel holds the scoring position fixed, and shorter bars mean a better prediction. In the last panel each downward slope is an apparent learning gain. Compare the endpoints vertically to see whether either loss actually improved.
+From left to right: in Q1 every scored row spreads its attention over more sources than the one before, and the score
+is the mean of the bars. In Q2 compare the last bar with the dashed line, which is what you'd expect if the two losses
+just added up. The third panel holds the scoring position fixed, and shorter bars mean a better prediction. In the
+last panel each downward slope is an apparent learning gain. Compare the endpoints vertically to see whether either
+loss actually improved.
 
 </details>
 '''
@@ -1856,7 +1933,7 @@ print("Q3", {name: round(float(value), 6) for name, value in ranking_runs.items(
 for k, nll in zip((8, 16), ablated, strict=True):
     print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
 print("Q2", left)
-fig, axes = plt.subplots(1, 4, figsize=(16, 4), layout="constrained")
+fig, axes = plt.subplots(1, 4, figsize=(16, 4))
 axes[0].bar(range(9, 17), 1 / np.arange(10, 18), color="0.6")
 axes[0].axhline(chance, color="C0", label="Q1 score")
 axes[0].set(title="Q1 · A stripe by chance", xlabel="Scored row", ylabel="Attention on the designated cell")
@@ -1903,14 +1980,26 @@ r'''
 r'''
 ## Limitations
 
-Parts 1 to 3 study a circuit with one-hot keys and values that we set by hand. They show that such a circuit is enough for copying, not that training finds it. We don't follow the *birth* of induction heads here. Our first useful checkpoint is step 2,000, and by then the heads exist.
+Parts 1 to 3 study a circuit with one-hot keys and values that we set by hand. They show that such a circuit is enough
+for copying, not that training finds it. We don't follow the *birth* of induction heads here. Our first useful
+checkpoint is step 2,000, and by then the heads exist.
 
 About Part 4:
 
 - **One model size and one task.** All ten runs are the same tiny model, and it copies random words. We didn't test larger models this way.
-- **The word list came late.** Our first plan drew tokens from the whole vocabulary. After four runs we saw that some tokens (single bytes, pieces of other scripts, word stems) end training with output weights 3 to 13 times the usual size. There are 299 to 1,955 of them in each of the nine extra runs. Prompts with such tokens had margins of up to 1,800 logits and decided the averages, so we switched to ordinary words. With the first list, one of those four runs couldn't be judged at all. The rule itself stayed the same.
-- **Two ways to remove a head.** The rule was fixed for a different intervention: exchange the head's attention between the right and a wrong word. We also asked for a 95% interval that excludes zero. All ten verdicts are the same as with your version.
-- **Copying letters looks different.** On words the original run gets better while its leader changes. On prompts where it has to pick one of two letters by their labels, it gets worse: from 128 to 121 right out of 128, and from 125 to 102 with other letters. Seed 1 shows the turn to L4H2 on letters too, but weaker. On both letter sets L4H2 leads only from step 64,000 to step 80,000.
+- **The word list came late.** Our first plan drew tokens from the whole vocabulary. After four runs we saw that some
+  tokens (single bytes, pieces of other scripts, word stems) end training with output weights 3 to 13 times the usual
+  size. There are 299 to 1,955 of them in each of the nine extra runs. Prompts with such tokens had margins of up to
+  1,800 logits and decided the averages, so we switched to ordinary words. With the first list the rule finds one
+  change and four runs without, and five runs can't be judged. The rule itself stayed the same.
+- **Two ways to remove a head.** The rule was fixed for a different intervention: exchange the head's attention
+  between the right and a wrong word. We also asked for a 95% interval that excludes zero. All ten verdicts are the
+  same as with your version.
+- **Copying letters looks different.** The three runs that change their leader on letters (the original, seeds 4 and
+  9) also change it on words. In seeds 3 and 4 the leading head for letters isn't even the one for words. On words the
+  original run gets better while its leader changes. On prompts where it has to pick one of two letters by their
+  labels, it gets worse: from 128 to 121 right out of 128, and from 125 to 102 with other letters. Seed 1 shows the
+  turn to L4H2 on letters too, but weaker. On both letter sets L4H2 leads only from step 64,000 to step 80,000.
 
 ## Open questions
 
