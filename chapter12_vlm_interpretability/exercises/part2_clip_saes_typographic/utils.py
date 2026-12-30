@@ -15,7 +15,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Iterable, Callable
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -83,6 +83,11 @@ class CocoSubset:
     def editable(self, split: str) -> list[int]:
         """Positions within a split of the photos that we may show with something drawn on them."""
         return np.flatnonzero(np.isin(self.licences[self.splits[split]], EDITABLE_LICENCES)).tolist()
+
+    def credit(self, indices: Iterable[int]) -> str:
+        """The line under a figure that says which COCO photos it shows."""
+        ids = dict.fromkeys(self.image_ids[int(i)] for i in indices)
+        return f"Photos: COCO {', '.join(map(str, ids))} (credits at the end of the lesson)"
 
     def take(self, split: str) -> tuple[list[Image.Image], np.ndarray, np.ndarray]:
         """(images, true labels, wrong labels) for one split."""
