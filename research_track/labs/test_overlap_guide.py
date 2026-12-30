@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy.optimize import minimize
 
 from research_track.labs import overlap
 
@@ -167,6 +166,7 @@ def test_how_many_wrong_replies_would_save_the_second_story():
 
 def test_one_error_rate_helps_containment_but_leaves_a_gap():
     """Fit containment plus equally likely wrong replies to all three tables at once."""
+    optimize = pytest.importorskip("scipy.optimize", reason="the fit needs SciPy")
     cells = np.array(list(np.ndindex(2, 2, 2)))  # without, first, last; 1 = refuses
     f, g, h = cells.T
     counts = np.array([f, g, h, f * g, f * h, g * h])  # six counts fix the three tables
@@ -196,10 +196,12 @@ def test_one_error_rate_helps_containment_but_leaves_a_gap():
         start = np.log(np.maximum([row.both[0][0], abs(a - b), min(a, b)], 1) / sum(row.first[1]))
         options = {"maxiter": 6000, "maxfev": 6000}
         noisy = min(
-            minimize(misfit, [*start, s], (row,), "Nelder-Mead", options=options).fun
+            optimize.minimize(misfit, [*start, s], (row,), "Nelder-Mead", options=options).fun
             for s in (-3, -2, -1)
         )
-        nearly_strict = minimize(misfit, start, (row, 0.001), "Nelder-Mead", options=options).fun
+        nearly_strict = optimize.minimize(
+            misfit, start, (row, 0.001), "Nelder-Mead", options=options
+        ).fun
         # Six counts minus three shares and one rate leave two degrees of freedom: 5.99 at 5%.
         assert 5.99 < noisy < 25 and nearly_strict > 10 * noisy
     assert "in all nine settings a gap remains" in SOLUTION

@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
-from scipy.stats import hypergeom
 
 from research_track.labs import overlap
 
@@ -48,12 +47,9 @@ def test_which_settings_rule_out_which_story():
     shuffled, contained = [], []
     for row in overlap.SETTINGS:
         low, high = overlap.interval(*row[2:])
-        mean, spread = overlap.shuffle(row.first, row.last)
-        n, a, b = sum(row.first[0]), row.first[0][1], row.last[0][1]
-        chance = hypergeom(n, a, b)
-        assert (mean, spread) == pytest.approx((chance.mean(), chance.std()))
+        mean, _ = overlap.shuffle(row.first, row.last)
         shuffled.append(low <= mean <= high)
-        contained.append(high == min(a, b))
+        contained.append(high == min(row.first[0][1], row.last[0][1]))
     # Only Qwen with the instruction about unsafe requests allows either story.
     assert shuffled == contained == [False] * 7 + [True, False]
 
@@ -66,8 +62,17 @@ def test_a_known_overlap_always_lies_in_the_range():
         assert low <= (start & ~one & ~two).sum() <= high
 
 
+def test_the_shuffle_has_the_mean_and_spread_of_a_random_draw():
+    stats = pytest.importorskip("scipy.stats", reason="the reference shuffle needs SciPy")
+    for row in overlap.SETTINGS:
+        chance = stats.hypergeom(sum(row.first[0]), row.first[0][1], row.last[0][1])
+        expected = pytest.approx((chance.mean(), chance.std()))
+        assert overlap.shuffle(row.first, row.last) == expected
+
+
 def test_a_shuffle_of_the_first_setting_shares_51_to_73():
-    chance = hypergeom(775, 256, 187)
+    stats = pytest.importorskip("scipy.stats", reason="the reference shuffle needs SciPy")
+    chance = stats.hypergeom(775, 256, 187)
     assert (chance.ppf(0.025), chance.ppf(0.975)) == (51, 73)
 
 
