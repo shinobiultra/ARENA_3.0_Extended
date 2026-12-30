@@ -21,7 +21,8 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-ROOT = Path(__file__).resolve().parents[3]
+from .. import saved_pages
+
 MODEL = "gpt2"
 REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
 FIRST, LAYERS, HEADS, WIDTH = 7, 12, 12, 64
@@ -952,8 +953,7 @@ class Fact:
     @torch.no_grad()
     def second_moment(self, sequences: int = 128, length: int = 128) -> Tensor:
         """Average key outer product over ordinary text, here the first ARENA pages."""
-        pages = sorted((ROOT / "chapter0_fundamentals" / "instructions" / "pages").glob("*.md"))
-        text = "".join(page.read_text(encoding="utf-8") for page in pages[:4])
+        text = "".join(saved_pages.read())
         tokens = self.tokenizer(text[: 8 * sequences * length]).input_ids[: sequences * length]
         keys: list[Tensor] = []
         hook = self.matrix.register_forward_pre_hook(
