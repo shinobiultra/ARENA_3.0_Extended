@@ -199,6 +199,20 @@ def _holds_chosen_again_on_b(rows, x, codes, W_dec, skip, drop):
     return out | {"drop_B": again["drop_A"]}
 
 
+def _holds_two_strongest_only(rows, x, codes, W_dec, skip, drop):
+    few = codes["A"].clone()
+    few[:, skip] = 0
+    few = few * (few >= few.topk(2, dim=1).values[:, 1:])
+    return solutions.who_holds_it(rows, x, {"A": few, "B": codes["B"]}, W_dec, skip, drop)
+
+
+def _holds_untried_drops_are_zero(rows, x, codes, W_dec, skip, drop):
+    out = solutions.who_holds_it(rows, x, codes, W_dec, skip, drop)
+    nobody = out["drop_A"] < 0  # a table of zeros prefers a latent that was never tried
+    off = (codes["A"][rows] == 0).float().argmax(1)
+    return out | {"latent": t.where(nobody, off, out["latent"]), "drop_A": out["drop_A"].clamp(min=0)}
+
+
 def _holds_edits_a_measures_b(rows, x, codes, W_dec, skip, drop):
     out = solutions.who_holds_it(rows, x, codes, W_dec, skip, drop)
     edited = solutions.delete_latents(x["A"][rows], codes["A"][rows], W_dec, out["latent"][:, None])
@@ -258,6 +272,14 @@ _compare_rest_not_shortened = _compare_with(
 _compare_nan_where_the_latent_is_off = _compare_with(
     lambda name, v, *_: v / v.norm(dim=1, keepdim=True) * v.norm(dim=1, keepdim=True) if name == "the rest, shortened" else v
 )
+
+
+def _compare_asks_once_too_often(contribution, direction, controls, ask):
+    out = solutions.compare_cuts(contribution, direction, controls, ask)
+    ask(contribution)
+    return out
+
+
 _compare_mean_length = _compare_with(
     lambda name, v, *_: t.nn.functional.normalize(v, dim=1) * v.norm(dim=1).mean() if name == "the rest, shortened" else v
 )
@@ -272,9 +294,9 @@ _compare_controls_not_normalised = _compare_with(
 # coverage_by_commonness
 
 
-def _coverage_with_numpy(fires, letter, train, usable, letters, n_bins=5):
+def _coverage_with_numpy(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
     table, own, other, precision = fires.numpy(), [], [], []
-    latents = [_find_with_sklearn(fires[train], letter[train] == c) for c in letters]
+    latents = [_find_with_sklearn(fires[train], letter[train] == c, min_gain) for c in letters]
     for k, c in enumerate(letters):
         rows = [i for i in range(len(letter)) if letter[i] == c and usable[i] and not train[i]]
         groups = np.array_split(rows, n_bins)
@@ -285,30 +307,66 @@ def _coverage_with_numpy(fires, letter, train, usable, letters, n_bins=5):
     return {"own": t.tensor(np.array(own)), "other": t.tensor(np.array(other)), "precision": t.tensor(precision)}
 
 
-def _coverage_counts_unusable_words(fires, letter, train, usable, letters, n_bins=5):
-    return solutions.coverage_by_commonness(fires, letter, train, t.ones_like(usable), letters, n_bins)
+def _coverage_counts_unusable_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    return solutions.coverage_by_commonness(fires, letter, train, t.ones_like(usable), letters, n_bins, min_gain)
 
 
-def _coverage_rarest_first(fires, letter, train, usable, letters, n_bins=5):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins)
+def _coverage_rarest_first(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
     return out | {"own": out["own"].flip(1)}
 
 
-def _coverage_on_training_words(fires, letter, train, usable, letters, n_bins=5):
-    return solutions.coverage_by_commonness(fires, letter, ~train, usable, letters, n_bins)
+def _coverage_on_training_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    return solutions.coverage_by_commonness(fires, letter, ~train, usable, letters, n_bins, min_gain)
 
 
-def _coverage_latent_number_is_the_letter(fires, letter, train, usable, letters, n_bins=5):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins)
+def _coverage_latent_number_is_the_letter(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
     rows = [(~train & usable & (letter == c)).nonzero().flatten() for c in letters]
     groups = [fires[r, c].float().tensor_split(n_bins) for c, r in zip(letters, rows)]
     return out | {"own": t.stack([t.stack([part.mean() for part in group]) for group in groups])}
 
 
-def _coverage_precision_on_all_words(fires, letter, train, usable, letters, n_bins=5):
-    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins)
+def _coverage_precision_on_all_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
     on = [fires[:, solutions.find_letter_latents(fires[train], letter[train] == c)].any(1) for c in letters]
     return out | {"precision": t.stack([(letter[rows] == c).float().mean() for rows, c in zip(on, letters)])}
+
+
+def _coverage_detectors_from_all_words(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    latents = {c: solutions.find_letter_latents(fires, letter == c) for c in letters}
+    return _coverage_from(latents, fires, letter, train, usable, letters, n_bins)
+
+
+def _coverage_ignores_min_gain(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    return solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins)
+
+
+def _coverage_first_latent_only(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    latents = {c: solutions.find_letter_latents(fires[train], letter[train] == c)[:1] for c in letters}
+    return _coverage_from(latents, fires, letter, train, usable, letters, n_bins)
+
+
+def _coverage_control_is_zero(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    out = solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain)
+    return out | {"other": t.zeros_like(out["other"])}
+
+
+def _coverage_control_is_the_letter_before(fires, letter, train, usable, letters, n_bins=5, min_gain=0.03):
+    back = solutions.coverage_by_commonness(fires, letter, train, usable, letters[::-1], n_bins, min_gain)
+    return solutions.coverage_by_commonness(fires, letter, train, usable, letters, n_bins, min_gain) | {"other": back["other"].flip(0)}
+
+
+def _coverage_from(latents, fires, letter, train, usable, letters, n_bins):
+    out = {"own": [], "other": [], "precision": []}
+    for k, c in enumerate(letters):
+        rows = (~train & usable & (letter == c)).nonzero().flatten()
+        for key, source in [("own", c), ("other", letters[(k + 1) % len(letters)])]:
+            covered = fires[rows][:, latents[source]].any(1).float()
+            out[key].append(t.stack([group.mean() for group in covered.tensor_split(n_bins)]))
+        on = fires[:, latents[c]].any(1) & ~train
+        out["precision"].append((letter[on] == c).float().mean())
+    return {key: t.stack(values) for key, values in out.items()}
 
 
 # Bonus
@@ -382,12 +440,15 @@ WRONG = {
         _holds_measured_on_the_same_prompt,
         _holds_chosen_again_on_b,
         _holds_edits_a_measures_b,
+        _holds_two_strongest_only,
+        _holds_untried_drops_are_zero,
     ],
     "split_contribution": [_split_forgets_the_length, _split_rest_is_everything, _split_one_size_for_all],
     "compare_cuts": [
         _compare_wrong_sign,
         _compare_rest_not_shortened,
         _compare_nan_where_the_latent_is_off,
+        _compare_asks_once_too_often,
         _compare_mean_length,
         _compare_controls_lose_the_sign,
         _compare_controls_not_normalised,
@@ -404,6 +465,11 @@ WRONG = {
         _coverage_on_training_words,
         _coverage_latent_number_is_the_letter,
         _coverage_precision_on_all_words,
+        _coverage_detectors_from_all_words,
+        _coverage_first_latent_only,
+        _coverage_ignores_min_gain,
+        _coverage_control_is_zero,
+        _coverage_control_is_the_letter_before,
     ],
     "head_contributions": [_heads_axes_swapped, _heads_shared_equally, _heads_first_rows_for_all],
     "head_logit_effects": [_effects_axes_swapped, _effects_summed_over_heads, _effects_same_head_for_all],

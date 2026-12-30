@@ -181,6 +181,16 @@ def test_who_holds_it(who_holds_it):
     assert 0 not in out["latent"].tolist(), "leave out the latents in `skip`"
     tried = sum(len(r) for p, r, _ in calls if p == "A")
     assert tried <= 4 * 3 + 2 * 2, "only delete latents that are on: the others can't change anything"
+    # A word where every deletion *helps* the letter: all drops are negative, and the weakest latent does the least harm.
+    codes = {p: t.zeros(1, 10) for p in "AB"}
+    for p, scale in [("A", 1.0), ("B", 1.5)]:
+        codes[p][0, [2, 3, 4, 5]] = scale * t.tensor([9.0, 7.0, 5.0, 1.0])
+    against = -W_dec
+    x = {p: codes[p] @ against for p in "AB"}
+    out = who_holds_it(t.tensor([0]), x, codes, against, [0], lambda p, rows, edited: 2 * (x[p][rows] - edited) @ W_dec[0])
+    message = "a word where every drop is negative: the winner is still a latent that's on, here the weakest one"
+    assert out["latent"].tolist() == [5], message
+    np.testing.assert_allclose([out["drop_A"][0].item(), out["drop_B"][0].item()], [-1.2, -1.8], atol=1e-4, err_msg=message)
     print("All tests in `test_who_holds_it` passed!")
 
 
@@ -220,6 +230,7 @@ def test_compare_cuts(compare_cuts):
     out = compare_cuts(contribution, direction, controls, ask)
     names = ["nothing", "only the letter piece", "only the rest", "the rest, shortened", "other", "noise"]
     assert list(out) == names, f"return a dictionary with these keys, in this order: {names}, got {list(out)}"
+    assert len(asked) == len(names), f"call `ask` once for each deletion: {len(names)} times, not {len(asked)}"
     assert sorted(out.values()) == list(range(1, 7)), "each value is what `ask` returned for that deletion; ask once for each"
     removed = {name: asked[call - 1] for name, call in out.items()}
     assert not removed["nothing"].any(), "nothing: remove zeros"
@@ -277,7 +288,10 @@ def test_runner_up(runner_up):
 
 
 def _coverage_world(shift: int = 0):
-    """600 words with 3 letters, commonest first. Each letter's latent goes silent on its common test words."""
+    """600 words with 3 letters, commonest first. Each letter is split over two latents, which go silent on its common test words.
+
+    Latents 9 to 11 are traps: they're perfect on the held-out words, and never on for a training word.
+    """
     n = 600
     letter = t.arange(n) % 3
     letter[n - 90 :] = -1  # words with a letter that isn't studied
@@ -285,15 +299,22 @@ def _coverage_world(shift: int = 0):
     train[t.randperm(n, generator=t.Generator().manual_seed(3))[: n // 2]] = True
     usable = t.ones(n, dtype=t.bool)
     usable[::7] = False
-    fires = t.zeros(n, 9, dtype=t.bool)
+    fires = t.zeros(n, 12, dtype=t.bool)
     for c in range(3):
         rows = (letter == c).nonzero().flatten()
         latent = (c + shift) % 9
+        second = (c + 3 + shift) % 9
         fires[rows, latent] = True
+        fires[rows[::4], latent] = False
+        fires[rows[::4], second] = True
         test = rows[(~train & usable)[rows]]
         silent = 10 * (c + 1)  # the commonest usable test words fall silent: more of them for later letters
-        fires[test[:silent], latent] = False
-        fires[rows[~usable[rows]], latent] = False  # words the model can't spell: silent, and not our business
+        fires[test[:silent], latent] = fires[test[:silent], second] = False
+        spelled_wrong = rows[~usable[rows]]
+        fires[spelled_wrong, latent] = fires[spelled_wrong, second] = False  # silent, and not our business
+        fires[rows[~train[rows]], 9 + c] = True
+        before = ((letter == (c - 1) % 3) & ~train).nonzero().flatten()
+        fires[before[-5 - 8 * c :], latent] = True  # also on for held-out words of the letter before, the rarest ones
         digits = ((letter < 0) & ~train).nonzero().flatten()
         fires[digits[: 4 + 9 * c], latent] = True  # held-out false alarms, on words that start with some other letter
     return fires, letter, train, usable
@@ -307,20 +328,26 @@ def test_coverage_by_commonness(coverage_by_commonness):
         assert out["own"].shape == (3, 4) and out["other"].shape == (3, 4), "one row per letter, one column per bin"
         for c in range(3):
             rows = [i for i in range(len(letter)) if letter[i] == c and not train[i] and usable[i]]
-            on = [bool(fires[i, (c + shift) % 9]) for i in rows]
+            on = [bool(fires[i, (c + shift) % 9] or fires[i, (c + 3 + shift) % 9]) for i in rows]
             expected = [float(np.mean(part)) for part in np.array_split(np.array(on), 4)]
             np.testing.assert_allclose(
                 out["own"][c].numpy(), expected, atol=1e-5,
-                err_msg="own: held-out usable words that start with the letter, commonest first, in equal bins",
+                err_msg="own: held-out usable words that start with the letter, commonest first, in equal bins; any of the letter's latents counts",
+            )
+            control = [bool(fires[i, ((c + 1) % 3 + shift) % 9]) for i in rows]
+            np.testing.assert_allclose(
+                out["other"][c].numpy(), [float(np.mean(part)) for part in np.array_split(np.array(control), 4)], atol=1e-5,
+                err_msg="other: the same words, with the latents of the next letter in `letters`",
             )
         for c in range(3):
-            on = [i for i in range(len(letter)) if fires[i, (c + shift) % 9] and not train[i]]
+            on = [i for i in range(len(letter)) if (fires[i, (c + shift) % 9] or fires[i, (c + 3 + shift) % 9]) and not train[i]]
             share = np.mean([letter[i].item() == c for i in on])
             np.testing.assert_allclose(
                 out["precision"][c].item(), share, atol=1e-5,
                 err_msg="precision: of the held-out words a letter's latents are on for, the share that starts with the letter",
             )
-        np.testing.assert_allclose(out["other"].numpy(), 0, atol=1e-6, err_msg="other: another letter's latents on the same words")
+        strict = coverage_by_commonness(fires, letter, train, usable, [0, 1, 2], n_bins=4, min_gain=0.5)
+        assert (strict["own"] <= out["own"]).all() and strict["own"].sum() < out["own"].sum(), "hand `min_gain` on to `find_letter_latents`"
     print("All tests in `test_coverage_by_commonness` passed!")
 
 

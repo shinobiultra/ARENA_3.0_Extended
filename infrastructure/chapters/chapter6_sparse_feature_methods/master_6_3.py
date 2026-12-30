@@ -1757,13 +1757,14 @@ def coverage_by_commonness(
     usable: Bool[Tensor, "word"],
     letters: list[int],
     n_bins: int = 5,
+    min_gain: float = 0.03,
 ) -> dict[str, Tensor]:
     """The share of words on which the letter's latents are on, from the commonest words to the rarest."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    latents = {c: find_letter_latents(fires[train], letter[train] == c) for c in letters}
+    latents = {c: find_letter_latents(fires[train], letter[train] == c, min_gain) for c in letters}
     own, other, precision = [], [], []
     for k, c in enumerate(letters):
         rows = (~train & usable & (letter == c)).nonzero().flatten()
