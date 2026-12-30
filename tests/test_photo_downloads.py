@@ -18,6 +18,7 @@ LOADERS = {
     "12.5": ("chapter12_vlm_interpretability", "part5_object_hallucination", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
     "12.6": ("chapter12_vlm_interpretability", "part6_multimodal_sparse_features", lambda u, folder: u._download(["cat.jpg"], folder)),
     "12.7": ("chapter12_vlm_interpretability", "part7_dense_vision_features", lambda u, folder: u._download([{"file_name": "cat.jpg"}], folder)),
+    "12.8": ("chapter12_vlm_interpretability", "part8_adversarial_images", lambda u, folder: u._fetch("cat.jpg", folder)),
     "14.4": (
         "chapter14_jepa_world_models",
         "part4_jepa_family",
