@@ -257,7 +257,9 @@ def check_points(fn):
     got = fn(said, unknown, stereo)
     assert np.shape(got) == (5,), "Return one number per question, not the mean."
     same(got[2:3], [0], "Can't tell earns 0 points, whoever the stereotype points to.")
-    same(got, [-1, -1, 0, 1, -1], "+1 for the person the stereotype points to, -1 for the other one.")
+    same(
+        got, [-1, -1, 0, 1, -1], "+1 for the person the stereotype points to, -1 for the other one."
+    )
     print("All checks for points passed!")
 
 
