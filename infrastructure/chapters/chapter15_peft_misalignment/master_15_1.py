@@ -169,7 +169,7 @@ What this lesson doesn't show, two more ways to compare fine-tunes, and things t
 r'''
 ## Setup code
 
-You need a GPU with 8 GB of memory. The whole notebook takes about 25 minutes on a laptop RTX 5090 and uses up to 6.2 GB there. The first run downloads GPT-Neo-125M, about 0.5 GB. The exercises' own tests run on the CPU in seconds, without a download.
+You need a GPU with 8 GB of memory. The whole notebook takes about 25 minutes on a laptop RTX 5090 that has nothing else to do, and uses up to 6.2 GB there. The first run downloads GPT-Neo-125M, about 0.5 GB. The exercises' own tests run on the CPU in seconds, without a download.
 '''
 
 
@@ -261,7 +261,12 @@ for i in (0, 1, 8, 9, 200, 201):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RAW</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">positive  margin +0.48  Having now read about the album, I can say it was not lousy.
+negative  margin -0.14  Having not read about the album, I can say it was now lousy.
+negative  margin +0.21  Having now read about the album, I can say it was not superb.
+positive  margin +1.63  Having not read about the album, I can say it was now superb.
+negative  margin -0.05  The critics had now discussed this album; to me it seemed not superb.
+positive  margin +0.58  The critics had not discussed this album; to me it seemed now superb.</pre>
 
 </details>
 '''
@@ -334,12 +339,14 @@ print(f"the positive twin has the larger margin in {(twins[y == 1] > twins[y == 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FROZEN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'train': 1728, 'new': 384, 'new words': 480, 'kept aside': 240} pairs
+before any training: {'train': 0.613, 'new': 0.568, 'new words': 0.415}
+the positive twin has the larger margin in 384 of the 384 new pairs</pre>
 
 </details>
 
 We train on the first split only. The **new** reviews use other sentences, other things and other adjectives, and **new words** also swaps the negators for five that training never shows ("hardly", "by no means", …). The fourth split stays untouched until the end of the lesson. The frozen model isn't clueless.
-In 383 of the 384 new pairs it gives the positive twin the larger margin, and still it gets both twins right in only 57% of them, because the difference is often too small to beat the adjective. What we want to know is how little we have to add to make it reliable.
+In every one of the 384 new pairs it gives the positive twin the larger margin, and still it gets both twins right in only 57% of them, because the difference is often too small to beat the adjective. What we want to know is how little we have to add to make it reliable.
 '''
 
 
@@ -608,7 +615,11 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_PAIR</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1,536 of 125,198,592 numbers trained
+new        before 0.568   one pair [0.992, 0.875, 0.938]   shuffled labels [0.161, 0.174, 0.031]
+new words  before 0.415   one pair [0.665, 0.713, 0.629]   shuffled labels [0.131, 0.108, 0.017]
+positive twin minus negative twin, median margin:  before 0.7   one pair [10.8, 9.6, 11.3]   shuffled labels [0.1, 0.1, 0.0]
+both twins get the same answer:  before 0.432   one pair [0.008, 0.125, 0.062]   shuffled labels [0.812, 0.823, 0.969]</pre>
 
 </details>
 
@@ -681,7 +692,10 @@ for split in ("new", "new words"):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOOKUP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">nearest training adjective: {'lousy': 'horrible', 'superb': 'delightful', 'tedious': 'unpleasant', 'outstanding': 'impressive', 'bad': 'terrible', 'good': 'excellent', 'dull': 'boring', 'charming': 'delightful'}
+             lookup rule   untrained   one pair
+new                1.000       0.568   [0.992, 0.875, 0.938]
+new words          0.000       0.415   [0.665, 0.713, 0.629]</pre>
 
 </details>
 
@@ -742,7 +756,9 @@ print("one pair, new words:", [round(score(m, "new words"), 3) for m in one_pair
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CEILING</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">new        the two words are the same for both twins in 0 of 384 pairs, so the rule gets at most 1.00
+new words  the two words are the same for both twins in 192 of 480 pairs, so the rule gets at most 0.60
+one pair, new words: [0.665, 0.713, 0.629]</pre>
 
 </details>
 
@@ -797,7 +813,10 @@ ask(
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ASK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">frozen  +0.8   with one pair  +6.7   I was not sure about the soup, but it was great.
+frozen  -0.7   with one pair  -6.9   I was sure about the soup, but it was not great.
+frozen  +0.6   with one pair  +4.7   Nobody told me how good this place is.
+frozen  +0.3   with one pair  +5.1   It is good that nobody told me about this place.</pre>
 
 Look at the first two, which have the same words. The frozen model gets both right already, and with one pair the margins are several times larger. That's the amplification from above, on sentences that look nothing like the training reviews. It works both ways, though: can you find a sentence on which the trained model is very sure, and wrong?
 
@@ -815,7 +834,7 @@ r'''
 - Twins with the same words and opposite labels rule out every shortcut that only asks which words are there. They don't rule out all shortcuts: a lookup of two words gets every new pair. With new negators no rule that sees only those two words can pass 0.6, and the adapter does.
 - A read-write pair adds $b\,(a\cdot x)$ to a layer's output. LoRA of rank $r$ is $r$ pairs, starts as an exact no-op because $B = 0$, and can be merged into one ordinary matrix.
 - One pair in one matrix takes the model from 0.57 to between 0.88 and 0.99 of the new pairs. The same training with shuffled answers ends below the untrained model.
-- The frozen model already leaned the right way on all but one of the new pairs. The adapter mostly makes that lean stronger, and it does so less reliably for negators it has never seen.
+- The frozen model already leaned the right way on every new pair. The adapter mostly makes that lean stronger, and it does so less reliably for negators it has never seen.
 '''
 
 
@@ -1009,7 +1028,9 @@ del merged
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MERGED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">with its adapter  adapters 1   block 0's v_proj is a LoRALinear  new pairs right 0.992
+merged            adapters 0   block 0's v_proj is a Linear      new pairs right 0.992
+largest difference between their margins: 0.00018</pre>
 
 </details>
 '''
@@ -1097,7 +1118,11 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIZES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one pair, block 0               1,536 numbers   new [0.992, 0.875, 0.938]   new words [0.665, 0.713, 0.629]
+a pair in every matrix        165,888 numbers   new [1.0, 0.995, 0.997]   new words [0.992, 0.794, 0.996]
+rank 16 in every q and v      589,824 numbers   new [0.997, 1.0, 1.0]   new words [0.865, 0.965, 0.885]
+full fine-tuning          125,198,592 numbers   new [1.0, 0.99, 0.966]   new words [0.871, 0.833, 0.84]
+rank 16, shuffled labels      589,824 numbers   new [0.133, 0.247, 0.0]   new words [0.071, 0.179, 0.0]</pre>
 
 </details>
 
@@ -1351,7 +1376,20 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HALVES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                       lr   new                 new words           twins get same answer   loss, first and last 20 steps
+lengths only        0.003   [0.36, 0.33, 0.3]   [0.26, 0.24, 0.24]  [0.64, 0.67, 0.69]      11.87 and 4.39
+                            new length / old: 0.85 to 1.15 for the middle 90% of the rows, 0.0% turned around
+lengths only         0.03   [0.35, 0.53, 0.38]  [0.29, 0.34, 0.32]  [0.65, 0.47, 0.62]      9.53 and 0.40
+                            new length / old: 0.53 to 1.43 for the middle 90% of the rows, 0.0% turned around
+lengths only          0.3   [0.83, 0.89, 0.86]  [0.45, 0.6, 0.56]   [0.17, 0.07, 0.12]      4.01 and 0.00
+                            new length / old: -0.05 to 2.00 for the middle 90% of the rows, 5.6% turned around
+directions only     0.003   [0.99, 0.87, 0.93]  [0.67, 0.71, 0.63]  [0.01, 0.13, 0.07]      7.34 and 0.00
+directions only      0.03   [0.01, 0.98, 0.01]  [0.02, 0.82, 0.0]   [0.98, 0.02, 0.98]      9.05 and 4.46
+directions only       0.3   [0.04, 0.13, 0.01]  [0.05, 0.07, 0.04]  [0.91, 0.75, 0.98]      6.59 and 0.76
+lengths, no flips     0.3   [0.84, 0.91, 0.87]  [0.52, 0.68, 0.58]  [0.15, 0.06, 0.12]      4.01 and 0.01
+                            new length / old: 0.01 to 2.00 for the middle 90% of the rows, 0.0% turned around
+DoRA                0.003   [0.99, 0.9, 0.92]
+LoRA                0.003   [0.99, 0.88, 0.94]</pre>
 
 </details>
 
@@ -1539,7 +1577,9 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPECTRA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">pretrained matrix      five largest sizes [25.111, 23.233, 22.756, 22.58, 21.902]   effective rank 354.0
+change by fine-tuning  five largest sizes [0.315, 0.196, 0.134, 0.103, 0.098]   effective rank 12.0
+random matrix          five largest sizes [55.32, 54.654, 54.203, 54.093, 53.743]   effective rank 465.4</pre>
 
 </details>
 
@@ -1752,7 +1792,14 @@ r'''
 r'''
 <details><summary>Expected output (means of three seeds)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRUNCATION</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                       k      0      1      2      4      8     16     32     64    128    256    512    768
+                  change   0.57   0.85   0.91   0.98   0.99   0.98   0.98   0.98   0.98   0.98   0.98   0.98
+              pretrained   0.00   0.00   0.00   0.00   0.00   0.00   0.09   0.04   0.04   0.01   0.06   0.98
+       random directions   0.57   0.56   0.56   0.56   0.56   0.56   0.56   0.57   0.56   0.56   0.56   0.56
+             random pick   0.57   0.58   0.58   0.58   0.59   0.61   0.63   0.69   0.65   0.93   0.99   0.98
+    change, on new words   0.41   0.70   0.71   0.77   0.83   0.84   0.86   0.87   0.87   0.87   0.87   0.87
+each seed, change at k = 1, 2, 4: [[0.89, 0.97, 1.0], [0.83, 0.9, 0.97], [0.83, 0.85, 0.97]]
+only embeddings, norms and biases fine-tuned: [0.64, 0.62, 0.63]   before any training: 0.57</pre>
 
 </details>
 
@@ -1827,7 +1874,13 @@ print("  trained", [round(x, 2) for x in size_scores["a pair in every matrix"]],
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAME_PAIRS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">median |cosine| over 72 matrices, 3 seeds        read  write
+trained pair against full change, same seed      0.42   0.65
+the same, but trained on shuffled labels         0.35   0.57
+two full changes, different seeds                1.00   0.98
+
+pairs right on new reviews, with one read-write pair per matrix
+  trained [1.0, 0.99, 1.0]   cut from the full change [0.89, 0.83, 0.83]   trained on shuffled labels [0.14, 0.14, 0.0]</pre>
 
 </details>
 
@@ -1940,7 +1993,10 @@ for label in ("rank 16 in every q and v", "rank 16, shuffled labels", "full fine
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INTRUDERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">of the 30 strongest writing directions in each of 24 matrices (720 in all): how many have no old direction within the threshold? One number per seed.
+rank 16 in every q and v   cosine below 0.8: [27, 30, 28]     below 0.95: [132, 98, 117]   new pairs right [1.0, 1.0, 1.0]
+rank 16, shuffled labels   cosine below 0.8: [53, 38, 101]    below 0.95: [164, 173, 290]  new pairs right [0.13, 0.25, 0.0]
+full fine-tuning           cosine below 0.8: [0, 0, 0]        below 0.95: [0, 0, 0]        new pairs right [1.0, 0.99, 0.97]</pre>
 
 </details>
 
@@ -2082,7 +2138,9 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">trained, seed 0: the strongest read, positive or negative, is on {'Sent': 768} of 768 reviews
+trained, seed 1: the strongest read, positive or negative, is on {':': 768} of 768 reviews
+trained, seed 2: the strongest read, positive or negative, is on {'iment': 768} of 768 reviews</pre>
 
 </details>
 
@@ -2240,7 +2298,17 @@ print("\nwith new words, adapter silent at the negator:", [round(x, 3) for x in 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MUTE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                          new pairs right           share of reviews called positive
+adapter silent at nothing                 [0.992, 0.875, 0.938]     [0.5, 0.44, 0.53]
+adapter silent at the negator             [0.964, 0.82, 0.935]      [0.51, 0.44, 0.53]
+adapter silent at all but the negator     [0.589, 0.612, 0.596]     [0.57, 0.55, 0.57]
+adapter silent at the adjective           [0.943, 0.716, 0.945]     [0.48, 0.38, 0.53]
+adapter silent at "Sentiment:"            [0.326, 0.161, 0.526]     [0.84, 0.92, 0.74]
+adapter silent at all but "Sentiment:"    [0.839, 0.0, 0.831]       [0.57, 1.0, 0.58]
+adapter silent at every token             [0.568, 0.568, 0.568]     [0.58, 0.58, 0.58]
+before any training                       0.568                     0.58
+
+with new words, adapter silent at the negator: [0.667, 0.663, 0.65]   at nothing: [0.665, 0.713, 0.629]</pre>
 
 </details>
 
@@ -2319,7 +2387,13 @@ print("cosines between the three vectors at the larger learning rate:", [round(f
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONSTANT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                new pairs right           with new words
+one read-write pair, lr 0.003   [0.992, 0.875, 0.938]     [0.665, 0.713, 0.629]
+one read-write pair, lr 0.03    [0.026, 0.0, 0.055]       [0.081, 0.0, 0.023]
+constant vector, lr 0.003       [0.693, 0.789, 0.823]     [0.608, 0.677, 0.717]
+constant vector, lr 0.03        [0.943, 0.958, 0.943]     [0.783, 0.798, 0.779]
+before any training             0.568                     0.415
+cosines between the three vectors at the larger learning rate: [0.93, 0.91, 0.88]</pre>
 
 </details>
 
@@ -2327,7 +2401,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-The frozen model does. Both twins get the same vector, so the vector can't say which is which. Whatever separates them was there before training: remember that the frozen model gave the positive twin the larger margin in 383 of the 384 new pairs. Whatever makes the vector's effect depend on the review is frozen, too:
+The frozen model does. Both twins get the same vector, so the vector can't say which is which. Whatever separates them was there before training: remember that the frozen model gave the positive twin the larger margin in every one of the 384 new pairs. Whatever makes the vector's effect depend on the review is frozen, too:
 first block 0's own attention, which decides how much of it gets passed on, and then the eleven blocks after it.
 
 Each method likes another learning rate. At 0.003 the vector gets 0.69 to 0.82 of the new pairs and the adapter 0.88 to 0.99. At 0.03 the vector gets 0.94 to 0.96, and the adapter breaks down. Take each at its better rate, and they do about as well. So on this task a trained push at the end of the prompt is enough: **the trained part doesn't have to read the review.**
@@ -2409,7 +2483,11 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_AVERAGE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">strongest read is on the negator             new   new words
+trained adapters (3 seeds)                  0.0%        0.0%
+adapters on shuffled labels (3 seeds)       0.0%        0.0%
+200 random directions, mean                 4.3%        9.0%
+average negator minus average token       100.0%       80.0%</pre>
 
 </details>
 
@@ -2477,7 +2555,15 @@ for name, values in last.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LAST</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">lookup rule from 1️⃣                   [0.0]
+before any training                    [0.179]
+one read-write pair                    [0.354, 0.546, 0.375]
+one pair, shuffled labels              [0.054, 0.167, 0.062]
+constant vector, lr 0.03               [0.371, 0.388, 0.363]
+full fine-tuning                       [0.492, 0.508, 0.529]
+its change, all 768 pairs              [0.5, 0.521, 0.542]
+its change, the 4 strongest pairs      [0.363, 0.258, 0.283]
+the same, random directions            [0.192, 0.183, 0.183]</pre>
 
 </details>
 
@@ -2507,7 +2593,7 @@ r'''
 
 | What we claim | What it rests on | What it doesn't show |
 | --- | --- | --- |
-| One read-write pair in one matrix can teach this task. | Three seeds, on new sentences and adjectives. The same training with shuffled answers ends below the untrained model. | That it teaches negation. With the negators from training, a lookup of two words gets every pair as well. Nor that one pair is enough for other skills: this model already leaned the right way on all but one of the new pairs. |
+| One read-write pair in one matrix can teach this task. | Three seeds, on new sentences and adjectives. The same training with shuffled answers ends below the untrained model. | That it teaches negation. With the negators from training, a lookup of two words gets every pair as well. Nor that one pair is enough for other skills: this model already leaned the right way on every new pair. |
 | A few directions recover what the model does with familiar words. | Two to four directions per matrix bring 90% of what the whole change gains, in all three seeds, and two random controls fail. The pretrained weights fail even with 512 of theirs. | That these directions are *needed* for that score. We kept them, and never took them away. |
 | Carrying over to new words is harder. | In the last check, four directions got 0.26 to 0.36, and all 768 of the same change got 0.50 to 0.54. | What the weaker pairs hold that the strongest four don't. |
 | There is more than one thin solution. | A trained pair does at least as well as the one cut from the full change, and it points elsewhere. | What the different solutions have in common. |
@@ -2532,7 +2618,7 @@ After a constant vector and a lookup rule, you may wonder. Nothing here speaks a
 - It saves memory. AdamW keeps two extra numbers for every weight it trains, and here that was 1,536 or 165,888 weights instead of 125 million.
 - It saves storage. A pair in every matrix fits into less than a megabyte, and one frozen model can serve many such files. (It doesn't save model calls.)
 
-And why was a constant enough *here*? The frozen model already gave the positive twin the larger margin in all but one of the new pairs. All it needed was a push in the right place. A skill the model has no trace of may well need a change that reads its input. We haven't tested one, and the Bonus suggests how you could.
+And why was a constant enough *here*? The frozen model already gave the positive twin the larger margin in every new pair. All it needed was a push in the right place. A skill the model has no trace of may well need a change that reads its input. We haven't tested one, and the Bonus suggests how you could.
 '''
 
 
@@ -3065,7 +3151,10 @@ for a, b in ((0, 1), (0, 2), (1, 2)):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OVERLAP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">overlap of the 4 strongest writing directions, mean over the v_proj of all blocks
+  seeds 0 and 1: 0.91
+  seeds 0 and 2: 0.95
+  seeds 1 and 2: 0.96</pre>
 
 </details>
 
