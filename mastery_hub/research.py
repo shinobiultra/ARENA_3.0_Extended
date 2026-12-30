@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 import streamlit as st
 
 from infrastructure.extension import route as study_route
+from mastery_hub.counterexamples import PUZZLES
 from research_track.activities import MATH_STUDIOS, activities
 from research_track.course import (
     REVIEW_LABELS,
@@ -194,6 +195,7 @@ def weekly_nav(course: Course, week: str) -> None:
             ("exam", "Oral exam"),
         ):
             nav(link(label, week=week, guide=guide))
+        nav(link("Build a counterexample", puzzle="answered"))
 
 
 def next_links(week: str) -> None:
@@ -562,6 +564,9 @@ def readings(course: Course, week: str) -> None:
         nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
         nav(link("Open the extended experiment", week=week, guide="block"))
+    for puzzle in PUZZLES.values():
+        if week in puzzle.weeks:
+            nav(link(f"Five-minute puzzle · {puzzle.title}", puzzle=puzzle.key))
     studio_links = [
         link(title, week=week, guide="studio", focus=anchor)
         for anchor, (title, weeks, _) in MATH_STUDIOS.items()
