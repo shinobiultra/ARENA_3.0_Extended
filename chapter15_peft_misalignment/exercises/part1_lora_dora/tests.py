@@ -294,6 +294,18 @@ def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
     assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
     assert isinstance(model.transformer.h[1].mlp.c_fc, nn.Linear) and model.transformer.h[1].mlp.c_fc.bias is not None, "c_fc has a bias, and merging must keep it."
     t.testing.assert_close(logits_of(model, data), unmerged, atol=1e-5, rtol=0)
+
+    class Doubled(LoRALinear):
+        def merged_weight(self):
+            return 2 * super().merged_weight()
+
+    doubled = apply_lora(tiny_gpt_neo(), ("v_proj",), 1, 2.0, adapter=Doubled)
+    expected = {name: 2 * m.base.weight for name, m in doubled.named_modules() if isinstance(m, Doubled)}
+    merge_all(doubled)
+    for name, weight in expected.items():
+        assert t.allclose(doubled.get_submodule(name).weight, weight, atol=1e-6), (
+            f"{name}: ask each layer for its merged_weight() instead of adding the update yourself. DoRA will override that method, and merge_all must follow."
+        )
     print("All tests in `test_merge_all` passed!")
 
 
@@ -347,6 +359,8 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
         v = base.weight.detach() + (8.0 / 2) * (lora_b @ lora_a)
         return magnitude[:, None] * v / v.norm(dim=-1, keepdim=True)
 
+    unsigned = reference(layer.lora_A, layer.lora_B, layer.magnitude.abs())
+    assert not ((layer.magnitude < 0).any() and t.allclose(merged, unsigned, atol=1e-5)), "Keep the sign of the magnitude: a negative one flips its row."
     t.testing.assert_close(merged, reference(layer.lora_A, layer.lora_B, layer.magnitude), atol=1e-5, rtol=1e-5,
                            msg="Scale the update by alpha / r before recomposing: the direction comes from W + (alpha / r) B A.")
     leaves = [p.detach().clone().requires_grad_(True) for p in (layer.lora_A, layer.lora_B, layer.magnitude)]
@@ -648,6 +662,10 @@ def test_magnitude_direction_change(magnitude_direction_change: Callable):
     dm, dd = magnitude_direction_change(w0, rotated)
     assert abs(float(dm)) < 1e-6 and abs(float(dd) - 1.0) < 1e-6, (
         f"Turning every row by 90 degrees keeps lengths and has cosine 0, so dD is 1; got dM={float(dm):.4f}, dD={float(dd):.4f}."
+    )
+    dm, dd = magnitude_direction_change(w0, -w0)
+    assert abs(float(dm)) < 1e-6 and abs(float(dd) - 2.0) < 1e-6, (
+        f"A flipped row has cosine -1, so dD is 2: don't take the cosine's absolute value; got dM={float(dm):.4f}, dD={float(dd):.4f}."
     )
     dm, dd = magnitude_direction_change(w0, 0.5 * w0)
     assert abs(float(dm) - 1.75) < 1e-6, "dM is a mean of absolute differences (a shrink counts as much as a growth)."
