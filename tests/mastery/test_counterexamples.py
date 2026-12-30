@@ -560,8 +560,8 @@ def slug(heading):
 @pytest.mark.parametrize("key", KEYS)
 def test_links_reach_the_exact_exercise(key):
     puzzle, page = PUZZLES[key], app(puzzle=key)
-    for week in puzzle.weeks:
-        assert f'href="?puzzle={key}"' in body(app(week=week))
+    for week in puzzle.weeks:  # the sidebar links to the first puzzle on every week
+        assert f'href="?puzzle={key}" target="_self">Five-minute puzzle · ' in body(app(week=week))
     lessons = read.inventory(read.ROOT)
     for _, _, url in puzzle.links:
         address, _, heading = url.removeprefix("?").partition("#")
