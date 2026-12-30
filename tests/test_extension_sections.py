@@ -44,7 +44,7 @@ SECTION_HELPER_FILES = {
     "9.5": {"validation_reference.py"},
     "11.3": {"das_native.py", "run_native_development.py"},  # 11.4 imports both
     "11.4": {"erasure_data.py", "erasure_methods.py", "erasure_methods_tests.py",
-             "reference_parity.py"},
+             "reference_parity.py", "typographic_data.py"},
     "11.5": {"ccs_data.py", "ccs_methods.py", "ccs_methods_tests.py", "ccs_native.py", "ccs_native_methods.py",
              "ccs_native_methods_tests.py", "reference_parity.py"},
     "14.2": {"controls_legacy_solutions.py"},

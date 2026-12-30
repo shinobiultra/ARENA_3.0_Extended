@@ -183,7 +183,7 @@ def build(unit, *, write=False, verify=False):
         check_file(target, source_book(unit, kind), kind == "solutions")
     count = sum(tagged(c, "exercise-definition") for c in draft.cells)
     print(
-        f"{unit}: {count} exercises, {len(worked.cells)} worked cells, "
+        f"{unit}: {count} coding exercises, {len(worked.cells)} worked cells, "
         f"{int(write) + int(verify)} fresh kernels, source check passed",
         flush=True,
     )
