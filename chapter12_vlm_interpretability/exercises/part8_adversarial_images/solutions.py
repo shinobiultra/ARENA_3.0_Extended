@@ -418,10 +418,7 @@ if MAIN:
         never_fooled &= t.stack([utils.still_right(fn, copies, labels) for fn in (plain_scores, protected_scores)])
     table[f"B. {n_random} random changes"] = list(never_fooled)
     
-    table["F. gradient exactly 0"] = [
-        t.cat([(pixel_gradient(fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))])
-        for fn in (plain_scores, protected_scores)
-    ]
+    table["F. gradient exactly 0"] = [utils.check_f(fn, images, labels) for fn in (plain_scores, protected_scores)]
     print("Photos still named right".ljust(30) + "plain CLIP".rjust(24) + "protected CLIP".rjust(24))
     for name in sorted(table, key=lambda name: (name[1] == ".", name)):  # the ten steps first, then A to F
         if name[0] == "F":
@@ -468,7 +465,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    SCALES = [1, 3, 10, 15, 30, 50, 100]
+    SCALES = [1, 3, 10, 15, 30, 50, 100, 200, 400]
     survive = {"many_steps": [], "your_attack": []}
     silent = []
     for scale in tqdm(SCALES, leave=False):
@@ -478,18 +475,17 @@ if MAIN:
             survive[name].append(utils.still_right(scaled, utils.in_batches(attack, scaled, images, labels, EPS), labels))
     silent = t.stack(silent, 1).cpu()  # shape (photos, scales)
     survive = {name: t.stack(columns, 1).cpu() for name, columns in survive.items()}
-    bands = [edge_band(scale) for scale in SCALES]
     
     print("scale".ljust(36) + "".join(f"{s:>6}" for s in SCALES))
     print("gradient exactly 0".ljust(36) + "".join(f"{k:>6}" for k in silent.sum(0).tolist()))
     for name, grid in survive.items():
         print(f"still named right, {name}".ljust(36) + "".join(f"{k:>6}" for k in grid.sum(0).tolist()))
     m = margins.cpu()[:, None]
-    low, high = t.tensor(bands).T
+    low, high = t.tensor([edge_band(scale) for scale in SCALES]).T
     print(f"\nmargins below the band: {(m < low).sum()} cases, {(silent & (m < low)).sum()} without a gradient")
     print(f"margins above the band: {(m > high).sum()} cases, {(~silent & (m > high)).sum()} with a gradient")
     print(f"inside the band:        {((m >= low) & (m <= high)).sum()} cases, {(silent & (m >= low) & (m <= high)).sum()} without a gradient")
-    utils.plot_grids(survive, silent, margins.cpu(), SCALES, bands)
+    utils.plot_grids(survive, silent, margins.cpu(), SCALES, edge_band)
 
 # %%
 
@@ -686,6 +682,12 @@ if MAIN:
         return sum(no_gradient(scores_fn, x.to(dtype), y).sum().item() for x, y in zip(images.split(16), labels.split(16)))
     
     
+    def silent_in_format(dtype: t.dtype) -> int:
+        """The same count at scale 100, for a copy of CLIP in another number format. The copy is gone afterwards."""
+        with utils.in_format(clip, dtype) as model:
+            return count_silent(model, 100)
+    
+    
     EDGES = {"Q1": [20, 40, 60, 80], "Q2": [5, 15, 30, 55], "Q3": [5, 20, 50, 75], "Q4": [20, 40, 60, 80]}
     runs = {"Q1": [], "Q2": []}
     for seed in (None, 1, 2):  # from the photo itself, then from two random starts
@@ -708,7 +710,7 @@ if MAIN:
     formats = {"C": t.float64, "A": t.bfloat16, "B": t.float32}
     if device.type == "mps":
         del formats["C"]  # Apple's graphics cards have no float64
-    silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
+    silent_in = {name: silent_in_format(dtype) for name, dtype in formats.items()}
     
     all_photos = len(images) == 92  # the key is for all 123 photos; without a GPU the lesson uses fewer
     if not all_photos:
@@ -723,8 +725,10 @@ if MAIN:
     if all_photos:
         for name, values in runs.items():
             assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
-        assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
-        print("The key matches these runs.")
+        if len(silent_in) == 3:  # every pair in the same order, however the tie is written
+            ranking = Ranking.from_values(silent_in, eps=5)
+            assert ranking.grade(quiz.questions["Q5"].key_text)[0] == ranking.out_of, "Q5"
+        print("The key matches these runs." if len(silent_in) == 3 else "The key matches these runs. Q5 wasn't checked: this device has no float64.")
     if t.cuda.is_available():
         print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_reserved() / 2**20:,.0f} MiB")
     KNOWN = {

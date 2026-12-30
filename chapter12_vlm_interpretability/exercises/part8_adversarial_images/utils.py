@@ -11,18 +11,18 @@ import textwrap
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import matplotlib.patheffects as patheffects
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 import torch.nn.functional as F
-from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch, Rectangle
+from matplotlib.patches import Patch
 from PIL import Image
 
 SECTION_DIR = Path(__file__).parent
@@ -203,12 +203,18 @@ def ratio_text(a: t.Tensor, b: t.Tensor, draws: int = 4000) -> str:
     return f"{np.exp(logs.mean()):.2f} [{low:.2f}, {high:.2f}]"
 
 
-def in_format(clip: ImageModel, dtype: t.dtype) -> ImageModel:
-    """A copy of the model that calculates in another number format, such as `t.bfloat16`."""
-    # On many processors PyTorch's fast library (oneDNN) has no gradients in bfloat16, so that format uses the plain code
-    t.backends.mkldnn.set_flags(dtype != t.bfloat16)
+@contextmanager
+def in_format(clip: ImageModel, dtype: t.dtype) -> Iterator[ImageModel]:
+    """`with in_format(clip, t.bfloat16) as model:` gives a copy of the model that calculates in another number format."""
     model = copy.deepcopy(clip.model).to(dtype)
-    return ImageModel(model, clip.text_emb.to(dtype), clip.scale, clip.mean.to(dtype), clip.std.to(dtype))
+    # On many processors PyTorch's fast library (oneDNN) has no gradients in bfloat16. There we use the plain code, only inside the `with` block
+    plain_code = dtype == t.bfloat16 and clip.text_emb.device.type == "cpu"
+    before = t.backends.mkldnn.set_flags(False)[0] if plain_code else None
+    try:
+        yield ImageModel(model, clip.text_emb.to(dtype), clip.scale, clip.mean.to(dtype), clip.std.to(dtype))
+    finally:
+        if plain_code:
+            t.backends.mkldnn.set_flags(before)
 
 
 def in_batches(attack: Callable, scores_fn: Callable, images: t.Tensor, labels: t.Tensor, eps: float, batch_size: int = 32, **kwargs) -> t.Tensor:
@@ -224,6 +230,16 @@ def in_batches(attack: Callable, scores_fn: Callable, images: t.Tensor, labels: 
 def scores_of(scores_fn: Callable, images: t.Tensor, batch_size: int = 64) -> t.Tensor:
     """`scores_fn(images)`, a few photos at a time and without gradients."""
     return t.cat([scores_fn(batch) for batch in images.split(batch_size)])
+
+
+def check_f(scores_fn: Callable, images: t.Tensor, labels: t.Tensor, batch_size: int = 32) -> t.Tensor:
+    """Check F of Part 2, one True or False per image: does the gradient of the cross-entropy say nothing at all there?"""
+    says_nothing = []
+    for x, y in zip(images.split(batch_size), labels.split(batch_size)):
+        x = x.detach().clone().requires_grad_()
+        (slope,) = t.autograd.grad(F.cross_entropy(scores_fn(x), y, reduction="sum"), x)
+        says_nothing.append(slope.abs().amax((1, 2, 3)) == 0)
+    return t.cat(says_nothing)
 
 
 def margin_gradient(scores_fn: Callable, images: t.Tensor, labels: t.Tensor) -> t.Tensor:
@@ -398,44 +414,40 @@ def plot_walk(way: t.Tensor, margins: t.Tensor, plain_loss: t.Tensor, protected_
     plt.show()
 
 
-def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor, scales: list[float], bands: list[tuple[float, float]]):
-    """Photos (rows, sorted by margin) x scales (columns), once per attack; the predicted band is drawn on the first grid."""
-    order = margins.argsort()
-    ranked = margins[order]
-    n, k = len(order), len(scales)
-    colours = ListedColormap([ORANGE, PALE_BLUE, DEEP_BLUE])
-    fig, axes = plt.subplots(1, len(survive), figsize=(5.6 * len(survive), 6.2), constrained_layout=True, sharey=True)
-    halo = [patheffects.Stroke(linewidth=2.4, foreground="white"), patheffects.Normal()]  # a white rim, to see the frame on every colour
-    predicted = {"fill": False, "edgecolor": "black", "lw": 1.2, "path_effects": halo}
-    for column, (ax, (name, grid)) in enumerate(zip(np.atleast_1d(axes), survive.items())):
-        state = grid[order].int()
+def plot_grids(survive: dict[str, t.Tensor], silent: t.Tensor, margins: t.Tensor, scales: list[float], edge_band: Callable):
+    """One bar per photo (as high as its margin) at each scale, once per attack; the predicted band is a curve in the first panel."""
+    m, n, top = margins.numpy(), len(margins), 1.16 * margins.max().item()
+    s = np.geomspace(scales[0] / 1.35, scales[-1] * 1.35, 400)
+    half = 10 ** (0.4 * np.diff(np.log10(scales)).min())  # half the width of a bar, as a factor
+    fig, axes = plt.subplots(1, len(survive), figsize=(5.7 * len(survive), 5.4), constrained_layout=True, sharey=True, squeeze=False)
+    for column, (ax, (name, grid)) in enumerate(zip(axes[0], survive.items())):
+        for j, scale in enumerate(scales):
+            alive = grid[:, j].numpy()
+            mute = alive & silent[:, j].numpy() if column == 0 else np.zeros(n, bool)
+            for photos, colour in ((~alive, ORANGE), (alive & ~mute, PALE_BLUE), (mute, DEEP_BLUE)):
+                ax.hlines(m[photos], scale / half, scale * half, color=colour, lw=2.6)
         if column == 0:
-            state = state + (grid & silent)[order].int()
-        ax.imshow(state.numpy(), aspect="auto", cmap=colours, vmin=0, vmax=2, interpolation="nearest", extent=(0, k, n, 0))
-        for j in range(1, k):
-            ax.axvline(j, color="white", lw=2)
-        for j, (low, high) in enumerate(bands if column == 0 else []):
-            top, bottom = (ranked < low).sum().item(), (ranked <= high).sum().item()
-            if top == n:
-                continue  # every photo lies below the band
-            ax.add_patch(Rectangle((j + 0.03, top - 0.3), 0.94, bottom - top + 0.6, **predicted))  # just outside its photos
-        ax.set_xticks(np.arange(k) + 0.5, [f"x{s:g}" for s in scales])
+            low, high = np.array([edge_band(float(v)) for v in s]).T
+            ax.fill_between(s, low, high, color="#d9d9d9", lw=0, zorder=0)
+            rim = [patheffects.Stroke(linewidth=3, foreground="white"), patheffects.Normal()]  # to see the curve on every colour
+            for edge in (low, high):
+                ax.plot(s, edge, color="black", lw=1.3, zorder=4, path_effects=rim)
+            y = 0.945 * top
+            arrow = {"arrowstyle": "->", "color": INK, "lw": 1.2}
+            ax.annotate("the edge you predicted", (np.interp(-y, -low, s), y), xytext=(-26, 0), textcoords="offset points", fontsize=10, color=INK, ha="right", va="center", arrowprops=arrow)
+        ax.set_xscale("log")
+        ax.set_xticks(scales, [f"x{v:g}" for v in scales])
+        ax.minorticks_off()
         counts = grid.sum(0).tolist()
         span = f"{counts[0]} of {n} survive, at every scale" if len(set(counts)) == 1 else f"{min(counts)} to {max(counts)} of {n} survive"
-        ax.set(xlabel="scale in front of the softmax", title=f"{name}: {span}")
-        ax.tick_params(length=0)
-        ax.spines[:].set_visible(False)
-    rows = np.linspace(0, n - 1, 7).round().astype(int)
-    first = np.atleast_1d(axes)[0]
-    first.set_yticks(rows + 0.5, [f"{ranked[r]:.1f}" for r in rows])
-    first.set_ylabel("photos, sorted by margin on plain CLIP (points)")
-    handles = [
-        Patch(color=ORANGE, label="fooled"),
-        Patch(color=PALE_BLUE, label="survives"),
-        Patch(color=DEEP_BLUE, label="survives, and its gradient is exactly 0"),
-        Patch(label="the edge you predicted", **predicted),
-    ]
-    fig.legend(handles=handles, loc="outside lower center", ncols=4, frameon=False, fontsize=9.5)
+        ax.set(xlim=(s[0], s[-1]), ylim=(0, top), xlabel="scale in front of the softmax", title=f"{name}: {span}")
+        _tidy(ax)
+        ax.grid(False)
+        ax.tick_params(axis="x", length=0)
+    axes[0, 0].set_ylabel("the photo's margin on plain CLIP (points)")
+    colours = {"fooled": ORANGE, "survives": PALE_BLUE, "survives, and its gradient is exactly 0": DEEP_BLUE}
+    handles = [Line2D([], [], color=colour, lw=4, label=label) for label, colour in colours.items()]
+    fig.legend(handles=handles, loc="outside lower center", ncols=3, frameon=False, fontsize=9.5)
     fig.suptitle("Which photos survive an attack at 1/255?", fontsize=12)
     plt.show()
 
@@ -458,9 +470,9 @@ def plot_radii(radii_of_right: t.Tensor, n: int, lengths: dict[str, float]):
     fig, ax = plt.subplots(figsize=(8.0, 4.0), constrained_layout=True)
     ax.fill_between(x, y, color=PALE_BLUE, alpha=0.6, lw=0)
     ax.plot(x, y, color=BLUE, lw=2)
-    for (name, length), side in zip(lengths.items(), ("left", "right", "left")):
+    for (name, length), side, height in zip(lengths.items(), ("left", "right", "left"), (92, 82, 92)):  # neighbours on lines of their own
         ax.axvline(length, color=ORANGE, lw=1.5, ls="--")
-        ax.annotate(name, (length, 92), xytext=(5 if side == "left" else -5, 0), textcoords="offset points", fontsize=9, color=INK, va="center", ha=side)
+        ax.annotate(name, (length, height), xytext=(5 if side == "left" else -5, 0), textcoords="offset points", fontsize=9, color=INK, va="center", ha=side)
     ax.set(xlabel="length of the change (Euclidean)", ylabel=f"right answer, guaranteed (% of {n} photos)", ylim=(0, 100), xlim=(0, x[-1] * 1.12))
     ax.set_title("How far the promise reaches, and how long some changes are")
     _tidy(ax)

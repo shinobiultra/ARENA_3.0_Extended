@@ -1252,7 +1252,7 @@ Hand in two things:
 
 Investigate on the practice photos, `practice.pixels` and `practice.labels`. The cell after yours then runs your attack on the held-out photos. It doesn't look at how the attack works, only at what it achieves:
 
-- It calls your function with two values of `eps`, 1/255 and half of that, and checks the limit each time.
+- It calls your function with three values of `eps`, 1/255, a half and a quarter of that, and checks the limit each time.
 - It counts the photos that are still named right at 1/255. To count as a clear case *against* the line, an attack has to fool at least four photos in five. If yours fools fewer, the test tells you how many, and you decide what
   that says about the photos and what it says about your attack.
 
@@ -1306,6 +1306,14 @@ for i in range(len(loss)):
 print("\nsoftmax of two scores that are 400 apart:", t.tensor([400.0, 0.0]).softmax(0).tolist())
 # END SOLUTION
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+And the attack you hand in:
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1357,8 +1365,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-1. No. If $s_a > s_b$, then $100\,s_a > 100\,s_b$, so the highest score stays with the same name, for every image there is. (Apart from two scores so close that float32 rounds them to the same number.)
-2. Every one of them fools protected CLIP as well. The two classifiers give the same name to every image, so they are fooled by the same images. The copies you had made before you wrote
+1. In exact arithmetic, no. If $s_a > s_b$, then $100\,s_a > 100\,s_b$, so the highest score stays with the same name, for every image there is. (Apart from two scores so close that float32 rounds them to the same number.)
+2. Every one of them fools protected CLIP as well. The two classifiers give the same names, so they are fooled by the same images. The copies you had made before you wrote
    the line were already a successful attack on it.
 3. None beyond the proof. The outcome is fixed by construction, so counting it can only find a bug in the code. This is why we didn't print that count.
 
@@ -1531,10 +1539,7 @@ for _ in tqdm(range(n_random), leave=False):
     never_fooled &= t.stack([utils.still_right(fn, copies, labels) for fn in (plain_scores, protected_scores)])
 table[f"B. {n_random} random changes"] = list(never_fooled)
 
-table["F. gradient exactly 0"] = [
-    t.cat([(pixel_gradient(fn, x, y)[1] == 0).flatten(1).all(1) for x, y in zip(images.split(32), labels.split(32))])
-    for fn in (plain_scores, protected_scores)
-]
+table["F. gradient exactly 0"] = [utils.check_f(fn, images, labels) for fn in (plain_scores, protected_scores)]
 print("Photos still named right".ljust(30) + "plain CLIP".rjust(24) + "protected CLIP".rjust(24))
 for name in sorted(table, key=lambda name: (name[1] == ".", name)):  # the ten steps first, then A to F
     if name[0] == "F":
@@ -1668,6 +1673,9 @@ r'''
 
 </details>
 
+Why is the push on the right name gone at 20 already, long before the one on the rival? It's 1 minus a probability. float32 keeps about seven digits, so a probability of 0.999999998 is rounded to exactly 1, and 1 minus 1 is 0. The push on the
+rival is itself a small number, and float32 can hold very small numbers.
+
 At a margin of 50 the push on the rival is tiny, and it still points the right way. At 104 it's exactly 0, and there's no direction left.
 
 Where exactly does 0 begin? That's the next exercise. ([1.6] shows how such numbers are stored.)
@@ -1737,17 +1745,17 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now the whole picture. Each row is a photo, and the rows are sorted by the photo's margin on plain CLIP. Each column is a scale. For every combination we run `many_steps` at 1/255, and
-note whether the photo survives and whether it had a gradient to start with. The black frames are your prediction. On the right is the same grid for `your_attack`.
+Now the whole picture. The scale grows from left to right. At each scale, every photo is a short bar, as high up as its margin on plain CLIP. For every photo and scale we run `many_steps` at 1/255, and
+note whether the photo survives and whether it had a gradient to start with. The curve is your prediction: `edge_band` at every scale. On the right is the same picture for `your_attack`.
 
-**Make a prediction first:** in which corner of the left grid will the surviving photos sit, and will the border be sharp? (Without a graphics card, the grid takes about 5 minutes.)
+**Make a prediction first:** in which corner of the left picture will the surviving photos sit, and will the border be sharp? (Without a graphics card, the grid takes about 5 minutes.)
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-SCALES = [1, 3, 10, 15, 30, 50, 100]
+SCALES = [1, 3, 10, 15, 30, 50, 100, 200, 400]
 survive = {"many_steps": [], "your_attack": []}
 silent = []
 for scale in tqdm(SCALES, leave=False):
@@ -1757,18 +1765,17 @@ for scale in tqdm(SCALES, leave=False):
         survive[name].append(utils.still_right(scaled, utils.in_batches(attack, scaled, images, labels, EPS), labels))
 silent = t.stack(silent, 1).cpu()  # shape (photos, scales)
 survive = {name: t.stack(columns, 1).cpu() for name, columns in survive.items()}
-bands = [edge_band(scale) for scale in SCALES]
 
 print("scale".ljust(36) + "".join(f"{s:>6}" for s in SCALES))
 print("gradient exactly 0".ljust(36) + "".join(f"{k:>6}" for k in silent.sum(0).tolist()))
 for name, grid in survive.items():
     print(f"still named right, {name}".ljust(36) + "".join(f"{k:>6}" for k in grid.sum(0).tolist()))
 m = margins.cpu()[:, None]
-low, high = t.tensor(bands).T
+low, high = t.tensor([edge_band(scale) for scale in SCALES]).T
 print(f"\nmargins below the band: {(m < low).sum()} cases, {(silent & (m < low)).sum()} without a gradient")
 print(f"margins above the band: {(m > high).sum()} cases, {(~silent & (m > high)).sum()} with a gradient")
 print(f"inside the band:        {((m >= low) & (m <= high)).sum()} cases, {(silent & (m >= low) & (m <= high)).sum()} without a gradient")
-utils.plot_grids(survive, silent, margins.cpu(), SCALES, bands)
+utils.plot_grids(survive, silent, margins.cpu(), SCALES, edge_band)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1786,26 +1793,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">scale                                    1     3    10    15    30    50   100
-gradient exactly 0                       0     0     0    11    64    77    82
-still named right, many_steps            2     2    11    25    70    78    83
-still named right, your_attack           1     1     1     1     1     1     1
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">scale                                    1     3    10    15    30    50   100   200   400
+gradient exactly 0                       0     0     0    11    64    77    82    87    89
+still named right, many_steps            2     2    11    25    70    78    83    87    89
+still named right, your_attack           1     1     1     1     1     1     1     1     1
 
-margins below the band: 406 cases, 0 without a gradient
-margins above the band: 220 cases, 0 with a gradient
-inside the band:        18 cases, 14 without a gradient</pre>
+margins below the band: 414 cases, 0 without a gradient
+margins above the band: 394 cases, 0 with a gradient
+inside the band:        20 cases, 16 without a gradient</pre>
 
 </details>
 
-##### Question - read the left grid. Which photos did the line "protect", and what did it protect them from?
+##### Question - read the left picture. Which photos did the line "protect", and what did it protect them from?
 
 <details>
 <summary>Answer</summary>
 
-It protected none of them. The right grid says that nearly every photo can be fooled at every scale, by a change of the same size.
+It protected none of them. The right picture says that nearly every photo can be fooled at every scale, by a change of the same size.
 
-In the left grid the dark photos are the ones where the attack never took a step. They start at the bottom, with the photos CLIP is surest about, because the product of scale and margin decides. You worked out the
-frames from a photo's margin and two constants of float32, before running any attack, and the dark area starts inside them. What the line stopped was our attack, not the change that fools CLIP.
+In the left picture the dark bars are the photos where the attack never took a step. They fill the upper right, because the product of scale and margin decides: the surer CLIP is of a photo, the smaller the scale that silences its
+gradient. You drew the curve from two constants of float32, before running any attack, and the dark area begins on it. What the line stopped was our attack, not the change that fools CLIP.
 </details>
 
 ##### Question - at scale 10 every photo has a gradient, and still more photos survive `many_steps` than at scale 1 (in our run with 92 photos: 11 against 2). What else could the softmax have rounded away?
@@ -1898,9 +1905,9 @@ still see.
 r'''
 ## Summary of 2️⃣
 
-- Multiplying CLIP's scores by 100 changes no answer, for any image. It can't protect a photo, and the copies you made in Part 1 fool both classifiers alike.
+- In exact arithmetic, multiplying CLIP's scores by 100 changes no answer, for any image. (In float32 two nearly equal scores can round to a tie.) It can't protect a photo, and the copies you made in Part 1 fool both classifiers alike.
 - It does stop a gradient attack through the cross-entropy. The softmax saturates, float32 rounds the push on every score to exactly 0, and an attack without a gradient returns the photo as it was.
-- That begins where scale × margin lies between 87 and 104, two numbers you can work out from float32 alone. The grid shows it photo by photo.
+- That begins where scale × margin lies between 87 and 104, two numbers you can work out from float32 alone. That held on the graphics card and on the processor we measured. The last figure shows it photo by photo.
 - A gradient of exactly 0 doesn't explain every survivor. The push on the right name is rounded away at much smaller margins, and what's left is a weaker attack: at scale 10, no gradient was 0, and still more photos survived than at
   scale 1.
 - An attack on the margin itself never passes through the softmax, and it leaves about as few photos right as in Part 1.
@@ -2083,7 +2090,8 @@ We don't know $p$. We've only seen 256 votes. If all 256 agree, $p$ could be 1, 
 probability that we choose, here $\alpha = 0.001$.
 
 The bound asks: how small could $p$ be, so that seeing $k$ or more votes out of $n$ would still happen with probability $\alpha$? For $k = n = 256$ you can do it by hand: $p^{256} = 0.001$ gives $p = 0.973$. For any
-other $k$ it is `beta.ppf(alpha, k, n - k + 1)`, the Clopper-Pearson bound.
+other $k$ you'd have to add up the chances of $k$, $k + 1$, ... up to $n$ votes, and solve for $p$. That sum, as a function of $p$, happens to be the cumulative beta distribution with the parameters $k$ and $n - k + 1$. So the $p$ we want is
+the point where it reaches $\alpha$: `beta.ppf(alpha, k, n - k + 1)` in SciPy, known as the Clopper-Pearson bound.
 
 One trap is left. If you look at 256 votes, pick the name that did best, and then use the same votes to say how good it is, you've favoured a lucky name, and the bound no longer holds. So one set of
 votes chooses the name, and a second, fresh set measures its share.
@@ -2337,8 +2345,8 @@ Now the test. We take the photos whose radius covers 0.31/255, and attack them a
 for plain CLIP, and has lost a photo if either of them changes its answer. For each photo we ask whether the answer is still the one it was before, right or wrong. This is the longest wait of the lesson: 2 to 6 minutes on a
 laptop graphics card and about 13 minutes without one, because every step looks at 8 noisy copies, and every answer takes 256 votes.
 
-**Make a prediction first.** On these photos the true share of the leading name is at least 0.973. A change of length 0.472 can lower it to about 0.52 in the worst case, $\Phi(\Phi^{-1}(0.973) - 0.472 / 0.25)$, and no further. That's
-still a majority, but only just. How low will your attack push the share on the worst of these photos, at 0.31/255? And how many of the same photos will plain CLIP lose?
+**Make a prediction first.** On each of these photos all 256 votes agreed, so the guarantee says that the true share of the leading name is at least $0.001^{1/256} = 0.97338$. A change of length $0.31/255 \cdot \sqrt{150{,}528} = 0.47166$ can
+lower it to $\Phi(\Phi^{-1}(0.97338) - 0.47166 / 0.25) = 0.5185$ in the worst case, and no further. That's still a majority, but only just. How low will your attack push the share on the worst of these photos, at 0.31/255? And how many of the same photos will plain CLIP lose?
 '''
 
 # ! CELL TYPE: code
@@ -2401,12 +2409,12 @@ size (1/255)   plain CLIP keeps   the vote keeps   lowest share of votes left
 <details>
 <summary>Answer</summary>
 
-Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is about 0.52, and then a fresh count of 256 falls below one half in 26% of all tries, although nothing is wrong
+Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is 0.5185, and then a fresh count of 256 falls below one half in 26% of all tries, although nothing is wrong
 with the guarantee.
 
 So look at the share first. Close to one half, a lost count can be chance: take more votes. Far below one half, that almost never happens. Then suspect a bug in the code, or one of the rare wrong guarantees.
 
-That makes the last column the real evidence. We made 88 counts at 0.31/255: two attacks on each of 44 photos. The lowest share among them is 96%, far above the 52% that the theorem guarantees for the
+That makes the last column the real evidence. We made 88 counts at 0.31/255: two attacks on each of 44 photos. The lowest share among them is 96%, far above the 51.8% that the theorem guarantees for the
 true share. Our attacks didn't get anywhere near the worst case.
 </details>
 
@@ -2444,8 +2452,8 @@ The whole lesson in one table. Cover the right column and see whether you can na
 |---|---|
 | A change nobody can see takes away nearly all of CLIP's right answers | Ten steps at 1/255, settings chosen on practice photos, confirmed on held-out photos |
 | It isn't the size of the change that does it | Random signs, the shuffled change and another photo's change, all of the same size |
-| The extra line protects no photo | The proof that both classifiers always give the same name; `your_attack` on held-out photos |
-| At scale 100, the line stops the attack because the gradient is exactly 0 | The band worked out from float32, against 644 combinations of photo and scale. Of the 83 survivors at scale 100, 82 have no gradient |
+| The extra line protects no photo | The proof that both classifiers give the same name, in exact arithmetic; `your_attack` on held-out photos |
+| At scale 100, the line stops the attack because the gradient is exactly 0 | The band worked out from float32, against 828 combinations of photo and scale. Of the 83 survivors at scale 100, 82 have no gradient |
 | Our first checks couldn't have told us | Six checks on plain and protected CLIP. Without a size limit, pictures that fool CLIP certainly exist, and the attack still found almost none |
 | No change shorter than the radius takes the majority away from a photo's leading name | The theorem, and 256 fresh votes per photo to measure the share. Our attacks inside the radius test the code, not the theorem |
 '''
@@ -2525,7 +2533,7 @@ How many of the 92 photos does plain CLIP still name right?
 
 ## Q3. Twenty times &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In the grid you saw the scales 1, 3, 10, 15, 30, 50 and 100. The margins of our 92 photos lie between 0.1 and 8.6 points; a quarter of them are below 2.8, half below 4.1, and a quarter above 5.4.
+**From the lesson.** You've seen the scales 1, 3, 10, 15, 30, 50, 100, 200 and 400. The margins of our 92 photos lie between 0.1 and 8.6 points; a quarter of them are below 2.8, half below 4.1, and a quarter above 5.4.
 
 **This question changes.** The line multiplies the scores by 20.
 
@@ -2659,10 +2667,10 @@ On the boat, the straight line promised more than three times the margin. If you
 **Answer.** c, 20 to 49.
 
 41 of 92 photos have a gradient of exactly 0. You can work it out: `edge_band(20)` gives margins from 4.4 to 5.2. 27 photos have a margin above the band and must be silent, 43 have one above its lower end and can be.
-So the answer lies between 27 and 43 on every machine that calculates in float32, wherever inside the band its edge is. The quarters in the question tell you nearly as much: the band lies above the middle margin and below the
+So the answer should lie between 27 and 43, wherever inside the band a device has its edge. That held on the graphics card and the processor we measured. The quarters in the question tell you nearly as much: the band lies above the middle margin and below the
 start of the top quarter, so the answer is between 23 and 46.
 
-If you chose d or e, you may have gone by the survivors in the grid. Photos can also survive with a gradient, as at scale 10.
+If you chose d or e, you may have gone by the survivors in that figure. Photos can also survive with a gradient, as at scale 10.
 </details>
 
 <details>
@@ -2688,7 +2696,7 @@ although bfloat16 stores far fewer digits. That their counts tie is what we meas
 If you put A last, you went by the digits. They decide how exact the gradient is. The attack only needs its sign.
 
 Does float64 undo the protection, then? Mostly, but not all of it. In a separate run that isn't in this notebook, the same ten steps in float64 at scale 100 still left 26 of 92 photos named right (28%, interval 19% to 39%), although only
-5 had a gradient of 0. The likely reason is the one from the grid at scale 10: the push on the right name is rounded away far earlier. We didn't check that photo by photo.
+5 had a gradient of 0. The likely reason is the one you met at scale 10: the push on the right name is rounded away far earlier. We didn't check that photo by photo.
 </details>
 
 ##### What this quiz tested
@@ -2724,6 +2732,12 @@ def count_silent(classifier: utils.ImageModel, scale: float) -> int:
     return sum(no_gradient(scores_fn, x.to(dtype), y).sum().item() for x, y in zip(images.split(16), labels.split(16)))
 
 
+def silent_in_format(dtype: t.dtype) -> int:
+    """The same count at scale 100, for a copy of CLIP in another number format. The copy is gone afterwards."""
+    with utils.in_format(clip, dtype) as model:
+        return count_silent(model, 100)
+
+
 EDGES = {"Q1": [20, 40, 60, 80], "Q2": [5, 15, 30, 55], "Q3": [5, 20, 50, 75], "Q4": [20, 40, 60, 80]}
 runs = {"Q1": [], "Q2": []}
 for seed in (None, 1, 2):  # from the photo itself, then from two random starts
@@ -2746,7 +2760,7 @@ runs["Q4"] = [(radii_10 > lengths["0.31/255"]).sum().item()]
 formats = {"C": t.float64, "A": t.bfloat16, "B": t.float32}
 if device.type == "mps":
     del formats["C"]  # Apple's graphics cards have no float64
-silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
+silent_in = {name: silent_in_format(dtype) for name, dtype in formats.items()}
 
 all_photos = len(images) == 92  # the key is for all 123 photos; without a GPU the lesson uses fewer
 if not all_photos:
@@ -2761,8 +2775,10 @@ print(f"Q5: {silent_in}")
 if all_photos:
     for name, values in runs.items():
         assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
-    assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
-    print("The key matches these runs.")
+    if len(silent_in) == 3:  # every pair in the same order, however the tie is written
+        ranking = Ranking.from_values(silent_in, eps=5)
+        assert ranking.grade(quiz.questions["Q5"].key_text)[0] == ranking.out_of, "Q5"
+    print("The key matches these runs." if len(silent_in) == 3 else "The key matches these runs. Q5 wasn't checked: this device has no float64.")
 if t.cuda.is_available():
     print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_reserved() / 2**20:,.0f} MiB")
 KNOWN = {
@@ -3089,8 +3105,14 @@ size (1/255)      CLIP, own attack   SigLIP, CLIP's change    SigLIP, shuffled
 
 </details>
 
+##### Question - do they fool SigLIP?
+
+<details>
+<summary>Answer</summary>
+
 Hardly. At 1/255 SigLIP still names 87 of the 88 photos right, and 84 at 4/255, about as many as with the shuffled change. Only at 16/255, where you can see the change, does it lose 11 photos, against 2 with the
 shuffled one. So a small part carries over, and most of what fools CLIP is about CLIP.
+</details>
 
 This doesn't show that SigLIP is safe. We made these changes for CLIP alone, without trying to make them carry over, and we haven't attacked SigLIP with its own gradient. You can: put `siglip_scores` into `many_steps`.
 '''
@@ -3120,7 +3142,7 @@ Whether this holds for CLIP and our photos is open. We haven't tested it.
 ## Can a model be trained to resist?
 
 Yes, at a price. The usual way is **adversarial training** ([Madry et al., 2017](https://arxiv.org/abs/1706.06083)): attack the training photos while you train, and learn from the attacked copies.
-[Schlarmann et al. (2024)](https://arxiv.org/abs/2402.12336) trained CLIP's image encoder on attacked photos. On the zero-shot tasks they test, the original CLIP falls from 73.1% to 0.0% under attacks of 2/255 and 4/255. They also put their encoder into
+[Schlarmann et al. (2024)](https://arxiv.org/abs/2402.12336) trained CLIP's image encoder on attacked photos. On the zero-shot tasks they test, the original CLIP falls from 73.1% to 0.0% on average under attacks of 2/255 and 4/255. They also put their encoder into
 LLaVA, a language model that sees through CLIP's eyes: it then loses some accuracy on clean photos, and keeps far more of it under attack.
 
 ## Things to try
@@ -3157,7 +3179,7 @@ That's all we know about it. The second row of the table looked good too.
 - **One kind of limit.** Every value may move a little, and we count the largest move. An attacker with a printer and a sticker works under other rules, and so does a word on a card ([12.2]).
 - **An attacker who knows everything.** We used CLIP's own weights. Someone who can only send photos and read answers needs other methods.
 - **An attack only gives an upper limit.** "2 of 92 photos survive" means that this attack didn't fool two photos. A better one might.
-- **The exact edge depends on the machine.** The band from 87 to 104 comes from float32 and holds everywhere. Where inside the band the gradient vanishes depends on how a device rounds, and a graphics card and a processor differ there.
+- **The exact edge depends on the machine.** The band from 87 to 104 is worked out for one number, $e^{-m}$, and a gradient is the result of many calculations. The band held on the one graphics card and the one processor we measured. Where inside it the gradient vanishes depends on how a device rounds, and those two differ there.
 
 ## The small print of the guarantee
 

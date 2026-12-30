@@ -53,6 +53,11 @@ def test_clip_scores(clip_scores: Callable):
     assert out.requires_grad, "Gradients must flow from the scores down to the pixels: no `no_grad`, `detach` or numpy on the way"
     (grad,) = t.autograd.grad(out[0, 0], x)
     assert grad[0].abs().sum() > 0, "The gradient of a score with respect to its own image shouldn't be zero"
+    weights = t.randn(3, 5, generator=gen)
+    e = ((x - mean) / std).flatten(1) @ A
+    reference = 50 * (e @ text.T) / e.square().sum(1, keepdim=True).sqrt()
+    (want,), (got,) = t.autograd.grad((weights * reference).sum(), x), t.autograd.grad((weights * clip_scores(fake, x)).sum(), x)
+    t.testing.assert_close(got, want, rtol=1e-3, atol=1e-3, msg="The scores are right, but their gradient isn't. Is one step cut off from the pixels, such as the division by the length?")
     print("All tests in `test_clip_scores` passed!")
 
 
@@ -243,6 +248,12 @@ def test_make_controls(make_controls: Callable):
 def test_protected_scores(protected_scores: Callable, plain_scores: Callable, images: t.Tensor):
     with t.no_grad():
         t.testing.assert_close(protected_scores(images[:4]), 100 * plain_scores(images[:4]), msg="Expected 100 times the scores of `plain_scores`")
+    x = images[:2].detach().clone().requires_grad_()
+    out, plain = protected_scores(x), plain_scores(x)
+    assert out.requires_grad, "The scores must stay linked to the pixels, like those of `plain_scores`: no `no_grad` and no `detach`"
+    weights = t.randn(plain.shape, generator=t.Generator().manual_seed(0)).to(plain)
+    (got,), (want,) = t.autograd.grad((weights * out).sum(), x), t.autograd.grad((100 * weights * plain).sum(), x)
+    assert (got - want).abs().max() <= 0.01 * want.abs().max(), "The scores must depend on the pixels exactly as 100 times those of `plain_scores` do"
     print("All tests in `test_protected_scores` passed!")
 
 
@@ -263,7 +274,8 @@ def test_your_attack(
     your_attack: Callable, scores_fn: Callable, images: t.Tensor, labels: t.Tensor, eps: float = 1 / 255, at_most: float = 0.2, batch_size: int = 32
 ):
     """Judges only what the attack achieves: it may work in any way, as long as no value moves by more than eps."""
-    _check_limit(your_attack, scores_fn, images[:4], labels[:4], eps / 2)
+    for part in (2, 4):
+        _check_limit(your_attack, scores_fn, images[:4], labels[:4], eps / part)
     left = []
     for x, y in zip(images.split(batch_size), labels.split(batch_size)):
         copies = _check_limit(your_attack, scores_fn, x, y, eps)
@@ -383,7 +395,8 @@ def test_noisy_votes(noisy_votes: Callable):
     noise = (t.cat(seen) - image).flatten(1)
     noise = noise[noise.abs().amax(1) > 1e-6]  # asking about the clean image as well is fine
     assert abs(noise.std().item() - 0.1) < 0.01, "Every value of every copy needs its own Gaussian noise with standard deviation `sigma`"
-    assert (noise[:, 0] - noise[:, 16]).abs().max() > 0.01, "Red, green and blue need their own noise, one draw for every single value"
+    alike = t.corrcoef(noise.T) - t.eye(noise.shape[1])  # 48 values per copy: no two of them may go together
+    assert alike.abs().max() < 0.6, "Every single value needs its own noise: one draw for each colour, each row and each column"
     assert len(noise) >= 2 * 64, f"64 votes need 64 noisy copies, and the classifier saw only {len(noise) // 2} per call. Don't count a vote twice"
     different = (noise[:, None] - noise[None]).abs().amax(-1) + t.eye(len(noise))
     assert different.min() > 0.01, "Every copy needs fresh noise, also in the next batch and the next call: take it from `generator`"
@@ -408,6 +421,9 @@ def test_certify(certify: Callable):
     two_sided = next(z / 10000 for z in range(50000) if _phi(z / 10000) >= 0.0005 ** (1 / 256))
     assert abs(radius - 0.25 * two_sided) > 1e-3, "That's the lower end of a two-sided interval. Only one side matters here, so it gets the whole alpha"
     assert abs(radius - 0.25 * z) < 1e-3, f"All 256 votes agree at sigma = 0.25: expected a radius of {0.25 * z:.3f}, got {radius:.3f}"
+    for n, alpha in [(128, 0.01), (256, 1e-6)]:  # the same with other numbers
+        name, radius = certify(votes(n3=64), votes(n3=n), 0.25, alpha)
+        assert name == 3 and abs(_phi(radius / 0.25) ** n / alpha - 1) < 0.02, f"All {n} votes agree and alpha = {alpha:g}: at your bound, that happens with probability {_phi(radius / 0.25) ** n:.2g}. Do you use `alpha`?"
     # Any other count: at the bound, k or more votes happen with probability alpha (summed by brute force)
     for k, n, alpha in [(240, 256, 0.001), (90, 100, 0.01), (60, 64, 0.05)]:
         name, radius = certify(votes(n1=9, n2=1), votes(n1=k, n4=n - k), 0.5, alpha)
@@ -454,9 +470,13 @@ def test_attack_the_vote(attack_the_vote: Callable):
     attack_the_vote(lambda x: (seen.append(x.detach().clone()), scores_fn(x))[1], images, names, 0.01, 0.5, t.Generator().manual_seed(0), draws=4, steps=3)
     noise = (t.cat(seen) - 0.5).flatten(1)
     noise = noise[noise.abs().amax(1) > 0.02]  # asking about copies without noise as well is fine
-    assert len(noise) >= 24, f"3 steps on 2 images with `draws` = 4 noisy copies each need at least 24 scored copies, not {len(noise)}"
-    different = (noise[:, None] - noise[None]).abs().amax(-1) + t.eye(len(noise))
-    assert different.min() > 0.1, "Draw fresh noise for every copy, every time the scores are asked for"
+    draws = []  # the different ones: scoring a copy twice is fine, and gradient checkpointing does it
+    for row in noise:
+        if all((row - other).abs().max() > 0.1 for other in draws):
+            draws.append(row)
+    assert len(draws) >= 24, (
+        f"3 steps on 2 images with `draws` = 4 need 24 different draws of noise, and the classifier saw {len(draws)}. Draw fresh noise for every copy, every time the scores are asked for"
+    )
     assert abs(noise.std().item() - 0.5) < 0.05, "The noise needs the standard deviation `sigma`, the same as in the vote"
     print("All tests in `test_attack_the_vote` passed!")
 
