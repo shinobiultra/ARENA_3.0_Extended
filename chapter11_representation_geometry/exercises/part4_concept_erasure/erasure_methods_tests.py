@@ -287,7 +287,7 @@ def test_fresh_word_reader(m=reference):
 
     for ridge in (0.01, 60.0):
         result = m.fresh_word_reader(x, words, x_test, words_test, 6, ridge=ridge)
-        needs(result, 'accuracy', 'loss')
+        needs(result, 'answers', 'accuracy', 'loss')
         accuracy, loss = float(result['accuracy']), float(result['loss'])
         right = scores(ridge)
 
@@ -295,6 +295,8 @@ def test_fresh_word_reader(m=reference):
             return abs(accuracy - other[0]) < 1e-7 and abs(loss - other[1]) < 1e-6
 
         if close(right):
+            named = t.as_tensor(result['answers'])
+            assert named.shape == (83,) and abs(float((named == words_test).double().mean()) - right[0]) < 1e-7, 'answers should hold the number of the word that the reader names for each test row.'
             continue
         for mistake, hint in [(scores(ridge, x, words), 'You scored the rows that the reader learned from. Score x_test.'),
                               (scores(0.01), 'Use the ridge that is passed in.'),

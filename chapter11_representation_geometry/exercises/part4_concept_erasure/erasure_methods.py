@@ -130,8 +130,9 @@ def fresh_word_reader(x_learn: t.Tensor, words_learn: t.Tensor, x_test: t.Tensor
     rows, target_mean = x_learn - mean, targets.mean(0)
     weights = t.linalg.solve(rows.T @ rows + ridge * t.eye(rows.shape[1], dtype=rows.dtype), rows.T @ (targets - target_mean))
     outputs = (x_test - mean) @ weights + target_mean
+    answers = outputs.argmax(1)
     loss = (outputs - F.one_hot(words_test, n_words)).square().sum(1).mean()
-    return dict(accuracy=float((outputs.argmax(1) == words_test).double().mean()), loss=float(loss))
+    return dict(answers=answers, accuracy=float((answers == words_test).double().mean()), loss=float(loss))
 
 
 def matched_random_edit(x: t.Tensor, mean: t.Tensor, direction: t.Tensor, target_eraser: dict) -> t.Tensor:

@@ -1,38 +1,21 @@
-"""Predeclared name-role and unrelated-object prompts for concept erasure.
+"""Name-role and side-task sentences for GPT-2, and the settings and model helpers that lesson 11.4 uses with them.
 
-Only train/development may be used to choose a site or covariance regularizer.
-Final templates and all rows are defined before the first native model run.
-
-This file also holds the frozen evaluation recipe (sites, regularizer, random draws) and the native GPT-2
-plumbing; the erasure methods themselves are written in the lesson.
+The erasure methods themselves are written in the lesson. No sentence frame is used in two splits.
 """
 from __future__ import annotations
 
 import torch as t
 from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (  # noqa: F401
-    NativeCache, capture_native, continue_native, full_forward_intervention,
-)
-from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import (  # noqa: F401
-    weight_digest,
+    NativeCache, capture_native, continue_native,
 )
 
-# Frozen recipe. Both sites and both covariance settings are kept; none is chosen on final behaviour.
-SITES = ((6, "subject"), (9, "end"))
+SITES = ((6, "subject"), (9, "end"))  # block input and token position
 SHRINKAGE = 0.01
 PROBE_L2 = 0.001
 PROBE_STEPS = 150
 SVD_ATOL = 1e-10
 RANDOM_DRAWS = 16
 RANDOM_SEED_STARTS = (1000, 2000)
-FINAL_ROLE_ROWS = 288
-FINAL_OBJECT_ROWS = 384
-CONDITIONS_PER_SITE = 5 + 3 * RANDOM_DRAWS
-
-
-def condition_names():
-    base = ["No intervention", "Probe coefficient", "Orthogonal covariance", "LEACE empirical", "LEACE shrinkage .01"]
-    return base + [f"{family}/draw{draw:02d}" for family in ("Random rank one", "Matched empirical", "Matched shrinkage")
-                   for draw in range(RANDOM_DRAWS)]
 
 
 @t.no_grad()

@@ -165,7 +165,7 @@ def _reader(m, own_rows=False, center="learning rows", add_mean=True, use_ridge=
         outputs = (x_test - test_mean) @ t.linalg.solve(rows.T @ rows + penalty, rows.T @ (targets - target_mean)) + (target_mean if add_mean else 0)
         squares = (outputs - F.one_hot(words_test, n_words)).square()
         accuracy = float((outputs.argmax(1) == words_test).double().mean())
-        return dict(accuracy=accuracy if digits is None else round(accuracy, digits), loss=float(squares.sum(1).mean() if loss == "sum" else squares.mean()))
+        return dict(answers=outputs.argmax(1), accuracy=accuracy if digits is None else round(accuracy, digits), loss=float(squares.sum(1).mean() if loss == "sum" else squares.mean()))
     return dict(fresh_word_reader=read)
 
 
@@ -278,7 +278,7 @@ def _reader_with_sklearn(x_learn, words_learn, x_test, words_test, n_words, ridg
 
     outputs = Ridge(alpha=ridge).fit(x_learn, t.eye(n_words)[words_learn]).predict(x_test)
     truth = t.eye(n_words, dtype=t.float64)[words_test]
-    return dict(accuracy=(outputs.argmax(1) == words_test.numpy()).mean(), loss=((outputs - truth.numpy()) ** 2).sum(1).mean())
+    return dict(answers=outputs.argmax(1), accuracy=(outputs.argmax(1) == words_test.numpy()).mean(), loss=((outputs - truth.numpy()) ** 2).sum(1).mean())
 
 
 def _reader_in_dual_form(x_learn, words_learn, x_test, words_test, n_words, ridge=0.01):
@@ -286,7 +286,7 @@ def _reader_in_dual_form(x_learn, words_learn, x_test, words_test, n_words, ridg
     rows, targets = x_learn - x_learn.mean(0), t.eye(n_words, dtype=t.float64)[words_learn]
     alphas = t.linalg.solve(rows @ rows.T + ridge * t.eye(len(rows), dtype=rows.dtype), targets - targets.mean(0))
     outputs = (x_test - x_learn.mean(0)) @ rows.T @ alphas + targets.mean(0)
-    return dict(accuracy=(outputs.argmax(1) == words_test).double().mean(), loss=t.cdist(outputs, t.eye(n_words, dtype=t.float64))[range(len(outputs)), words_test].square().mean())
+    return dict(answers=outputs.argmax(1), accuracy=(outputs.argmax(1) == words_test).double().mean(), loss=t.cdist(outputs, t.eye(n_words, dtype=t.float64))[range(len(outputs)), words_test].square().mean())
 
 
 def _comparison_card_by_card(m):

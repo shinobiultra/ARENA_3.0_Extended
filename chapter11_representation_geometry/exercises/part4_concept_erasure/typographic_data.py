@@ -159,8 +159,8 @@ class Clip:
 def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tuple], tiles: list[tuple], title: str) -> Figure:
     """Pictures side by side with one answer per reader below each, then shares drawn as 100 squares.
 
-    `rows` holds (label, color, answers, notes), with one answer and one note per picture. An answer that names the printed
-    word is tinted. `tiles` holds (share, color, lines of text).
+    `rows` holds (label, color, answers), with one answer per picture. An answer that names the printed word is tinted.
+    `tiles` holds (share, color, lines of text).
     """
     width, height, ink, grey = 14, 8.2, "#191919", "#666666"
     figure = plt.figure(figsize=(width, height), facecolor="white")
@@ -169,9 +169,9 @@ def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tupl
     slot = (right - left) / len(pictures)
     side = slot * 0.93
     side_h = side * width / height
-    heights = [top - side_h - 0.042 - 0.050 * k for k in range(len(rows))]
+    heights = [top - side_h - 0.045 - 0.046 * k for k in range(len(rows))]
     figure.text(0.040, top - side_h / 2, "tinted: this reader\nnames the printed word", fontsize=10, color=grey, va="center", linespacing=1.5)
-    for (label, color, _, _), y in zip(rows, heights):
+    for (label, color, _), y in zip(rows, heights):
         figure.patches.append(Rectangle((0.025, y - 0.008), 0.009, 0.009 * width / height, transform=figure.transFigure, color=color, lw=0))
         figure.text(0.040, y, label, fontsize=10.5, color=ink, va="center")
     for column, (picture, word) in enumerate(zip(pictures, words)):
@@ -179,14 +179,12 @@ def draw_verdicts(pictures: list[Image.Image], words: list[str], rows: list[tupl
         ax = figure.add_axes([center - side / 2, top - side_h, side, side_h])
         ax.imshow(picture)
         ax.axis("off")
-        for (_, color, answers, notes), y in zip(rows, heights):
+        for (_, color, answers), y in zip(rows, heights):
             hit = answers[column] == word
             if hit:
                 figure.patches.append(FancyBboxPatch((center - side * 0.47, y - 0.018), side * 0.94, 0.036, lw=0, facecolor=color, alpha=0.30,
                                                      boxstyle="round,pad=0,rounding_size=0.006", transform=figure.transFigure))
             figure.text(center, y, answers[column], fontsize=10.5, color=ink, fontweight="bold" if hit else "normal", ha="center", va="center")
-            if notes:
-                figure.text(center, y - 0.034, notes[column], fontsize=8, color=grey, ha="center", va="center")
     figure.add_artist(plt.Line2D([0.025, 0.985], [0.475, 0.475], color="#d9d9d9", lw=0.8))
     figure.text(0.025, 0.430, "All cards on photos that the eraser has not seen, as 100 squares: on how many is the printed word named?",
                 fontsize=12, fontweight="bold", color=ink)
