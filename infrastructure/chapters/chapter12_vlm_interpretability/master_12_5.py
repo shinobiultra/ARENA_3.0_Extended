@@ -1811,8 +1811,9 @@ r'''
 The scores are small and only a handful of heads stand out: L26H5 and L26H6 lead (+0.057, +0.040), then heads in
 layers 20 to 23. Most of the top 5% sit in layers 17 to 26, during and just after the window where the question reads
 the image, which is where you'd expect the prior to be weighed against it. The cut at 5% is a choice, not a natural
-gap: the 8th head already scores below zero (L0H12, -0.009). Read the map for where heads cluster rather than for
-any single head.
+gap. After the first five heads the scores are within about 0.01 of zero, and there the rounding of bfloat16 arithmetic
+is enough to change a head's sign or its place in the list. Read the map for where heads cluster rather than for any
+single head.
 </details>
 '''
 

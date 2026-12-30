@@ -847,7 +847,7 @@ chapters:
       - number: "15.1"
         title: LoRA and DoRA from Scratch
         dir: part1_lora_dora
-        description: "Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls."
+        description: "Teach GPT-Neo-125M to tell \"now read ... not superb\" from \"not read ... now superb\" with a single trained read-write pair, and compare it with a rule that never runs the model. Build LoRA, merging and DoRA, and train only the lengths or only the directions of a matrix's rows at three learning rates. Take a full fine-tune apart with the SVD and measure how many directions its change needs, next to the pretrained weights and two random controls. Then silence the adapter word by word, and match it with one vector that is the same for every review."
         sources: []
         requirements: [peft.lora_from_scratch, peft.dora_from_scratch, peft.adapter_svd_intruder_dimensions]
         prerequisites: ["1.1", "0.3"]
