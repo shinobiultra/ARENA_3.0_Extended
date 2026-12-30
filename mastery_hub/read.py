@@ -115,17 +115,17 @@ def notebook_links(text: str, lesson: dict, rows: list[dict]) -> str:
         return text
     chapter = lesson["page"].parents[2]
     routes = {
-        f"../../{path.relative_to(chapter).as_posix()}": lesson_url(row["number"])
+        f"../../{path.relative_to(chapter).as_posix()}": row["number"]
         for row in rows
         if row["available"] and row["chapter"] == lesson["chapter"]
         for path in (row["exercises"], row["reference"])
     }
 
     def replace(match: re.Match[str]) -> str:
-        url = routes.get(match["target"])
-        if match["image"] or not url:
+        section = routes.get(match["target"])
+        if match["image"] or not section:
             return match[0]
-        return f"[{match['label']}]({url})"
+        return route_link(match["label"], section)
 
     return rewrite_markdown_links(text, replace)
 

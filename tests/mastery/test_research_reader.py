@@ -113,14 +113,17 @@ def test_lesson_output_tables_keep_their_columns_without_restyling_code_or_guide
 
 def test_lesson_links_open_the_reader_and_keep_explicit_notebook_downloads():
     intro = body(app(section="12.8", part="1"))
-    assert "[12.1](?section=12.1&part=1)" in intro
-    assert "[[12.1] CLIP and SigLIP from Scratch](?section=12.1&part=1)" in intro
+    anchor = '<a href="?section=12.1&amp;part=1" target="_self">'
+    assert f"{anchor}12.1</a>" in intro
+    assert f"**Prerequisites:** {anchor}[12.1] CLIP and SigLIP from Scratch</a>" in intro
     lesson = app(section="12.1", part="7")
-    link = "[12.2 CLIP Features, SAEs and Typographic Attacks](?section=12.2&part=1)"
-    assert link in body(lesson)
+    title = "12.2 CLIP Features, SAEs and Typographic Attacks"
+    assert f'<a href="?section=12.2&amp;part=1" target="_self">{title}</a>' in body(lesson)
     assert len(lesson.get("download_button")) == 3
-    assert "[[6.1] SAE Variants](?section=6.1&part=1)" in body(app(section="6.2", part="1"))
-    assert "[15.1's `LoRALinear`](?section=15.1&part=1)" in body(app(section="15.4", part="1"))
+    sae = body(app(section="6.2", part="1"))
+    assert 'and <a href="?section=6.1&amp;part=1" target="_self">[6.1] SAE Variants</a>' in sae
+    lora = body(app(section="15.4", part="1"))
+    assert '<a href="?section=15.1&amp;part=1" target="_self">15.1&#x27;s `LoRALinear`</a>' in lora
     download = body(app(section="16.2", part="1"))
     filename = "16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb"
     assert f'<a download="{filename}" href="data:application/x-ipynb+json;base64,' in download
@@ -143,7 +146,12 @@ def test_only_exact_available_notebooks_in_the_same_chapter_become_lesson_links(
     )
     text = link + "\n" + protected
     actual = read.notebook_links(text, source, rows)
-    assert actual == "[12.1 with `CLIP`](?section=12.1&part=1)\n" + protected
+    anchor = '<a href="?section=12.1&amp;part=1" target="_self">'
+    assert actual == f"{anchor}12.1 with `CLIP`</a>\n" + protected
+    special = f'[<em>CLIP</em> & "SigLIP"]({path})'
+    assert read.notebook_links(special, source, rows) == (
+        f"{anchor}&lt;em&gt;CLIP&lt;/em&gt; &amp; &quot;SigLIP&quot;</a>"
+    )
     assert read.notebook_links(actual, source, rows) == actual
     assert read.notebook_links(link, source, [dict(target, available=False)]) == link
     assert read.notebook_links(link, source, [dict(target, chapter="other")]) == link
