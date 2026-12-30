@@ -225,6 +225,8 @@ def test_read_at_best_place(read_at_best_place: Callable):
     check([[0.5, -3.0, 0.2], [1.2, -1.5, 0.1]], scores, (0, 1), 0.30, "Validation chooses the sign, even if it turns out wrong on test.")
     check([[0.5, 1.0, 4.0], [1.2, -1.5, 0.1]], [[0.6, 0.7, 0.4], [0.8, 0.3, 0.55]], (0, 2), 0.40, "Don't flip a positive gap, even if the test AUROC is below 0.5.")
     check([[-0.4]], [[0.2]], (0, 0), 0.80, "It should also work for a single place.")
+    check([[0.0]], [[0.8]], (0, 0), 0.80, "A gap of exactly 0 says nothing about the sign, so don't flip.")
+    check([[0.5, -float("inf")], [2.0, 1.0]], [[0.6, 0.2], [0.7, 0.9]], (0, 1), 0.80, "An infinite gap is the largest, and its sign still counts.")
     print("All tests in `test_read_at_best_place` passed!")
 
 

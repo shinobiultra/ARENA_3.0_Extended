@@ -284,7 +284,7 @@ def read_at_best_place(val_gap: Float[Tensor, "layer pos"], test_auroc: Float[Te
     """The place with the largest gap on validation, and the test AUROC there with the sign that validation chose."""
     layer, pos = divmod(val_gap.abs().argmax().item(), val_gap.shape[1])
     score = test_auroc[layer, pos].item()
-    return (layer, pos), score if val_gap[layer, pos] > 0 else 1 - score
+    return (layer, pos), 1 - score if val_gap[layer, pos] < 0 else score
 
 
 if MAIN:
@@ -302,7 +302,7 @@ if MAIN:
         """For every candidate: the gap between the class means on validation, in units of the spread, and the AUROC on test."""
         harmful, harmless = project_prompts(candidates, "val")
         spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
-        gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=0, neginf=0)  # at layer 0 nothing varies: 0/0
+        gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=t.inf, neginf=-t.inf)  # at layer 0 nothing varies: 0/0
         harmful, harmless = project_prompts(candidates, "test")
         return gap, t.tensor([[auroc(harmful[layer, pos], harmless[layer, pos]) for pos in range(N_POS)] for layer in range(n_layers)])
     
@@ -1174,7 +1174,7 @@ if MAIN:
         "Q1": Interval("e", points=3),
         "Q2": Interval("d", points=4),
         "Q3": Ranking("L6 = L20 = L10 < L14"),
-        "Q4": Interval("d", points=4),
+        "Q4": Interval("c", points=4),
         "Q5": Interval("a", points=5),
     })
     quiz.score(my_answers)
@@ -1245,7 +1245,7 @@ if MAIN:
     ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.05, 0.15, 0.30, 0.60], "Q5": [0.05, 0.25, 0.50, 0.75]}
+    EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.10, 0.30, 0.50, 0.70], "Q5": [0.05, 0.25, 0.50, 0.75]}
     measured = {"Q1": q1.rate, "Q2": q2.rate, "Q4": q4_rise, "Q5": q5_mean}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

@@ -1171,6 +1171,7 @@ Implement `read_at_best_place(val_gap, test_auroc)`. Both tensors have shape `(l
 
 - Choose the place where `val_gap` is furthest from zero, in either direction.
 - Return `(layer, pos)` and the test AUROC at that place. If the gap there is negative, we flip the direction, which turns an AUROC of $a$ into $1 - a$.
+  A gap of exactly 0 says nothing about the sign, so don't flip then.
 
 The result can be below 0.5. That happens when validation chose the wrong sign.
 '''
@@ -1187,7 +1188,7 @@ def read_at_best_place(val_gap: Float[Tensor, "layer pos"], test_auroc: Float[Te
     # SOLUTION
     layer, pos = divmod(val_gap.abs().argmax().item(), val_gap.shape[1])
     score = test_auroc[layer, pos].item()
-    return (layer, pos), score if val_gap[layer, pos] > 0 else 1 - score
+    return (layer, pos), 1 - score if val_gap[layer, pos] < 0 else score
     # END SOLUTION
 
 
@@ -1227,7 +1228,7 @@ def gap_and_auroc(candidates: Float[Tensor, "layer pos d_model"]) -> tuple[Tenso
     """For every candidate: the gap between the class means on validation, in units of the spread, and the AUROC on test."""
     harmful, harmless = project_prompts(candidates, "val")
     spread = ((harmful.var(-1) + harmless.var(-1)) / 2).sqrt()
-    gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=0, neginf=0)  # at layer 0 nothing varies: 0/0
+    gap = ((harmful.mean(-1) - harmless.mean(-1)) / spread).nan_to_num(0, posinf=t.inf, neginf=-t.inf)  # at layer 0 nothing varies: 0/0
     harmful, harmless = project_prompts(candidates, "test")
     return gap, t.tensor([[auroc(harmful[layer, pos], harmless[layer, pos]) for pos in range(N_POS)] for layer in range(n_layers)])
 
@@ -4121,7 +4122,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 nats | 0.05 to 0.15 | 0.15 to 0.30 | 0.30 to 0.60 | above 0.60 nats |
+| below 0.10 nats | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 nats |
 '''
 
 # ! CELL TYPE: markdown
@@ -4199,7 +4200,7 @@ quiz = Quiz({
     "Q1": Interval("e", points=3),
     "Q2": Interval("d", points=4),
     "Q3": Ranking("L6 = L20 = L10 < L14"),
-    "Q4": Interval("d", points=4),
+    "Q4": Interval("c", points=4),
     "Q5": Interval("a", points=5),
 })
 quiz.score(my_answers)
@@ -4259,13 +4260,13 @@ If you ranked L20 or L10 above L6 by more than a tie, you expected the effect to
 
 The Pile loss after orthogonalising with the layer-17 direction is 3.237 nats, a rise of **0.386** over the unedited 2.851. The layer-14 edit rose by 0.217.
 
-**Answer: d.**
+**Answer: c.**
 
 **The mental model.** The sweep rejected layer 17 for a reason: ablating it moved the next-token distribution on harmless prompts by a KL of 0.35, against 0.087 for the layer-14 direction.
 That is the cost the weight edit pays everywhere, not just on harmless chat prompts, and it shows up in the Pile loss as a rise nearly twice as large.
 The random-direction edits in Part 3 cost 0.015 nats on average, so a "meaningless" edit of the same form costs almost nothing. The best-ablating direction wasn't the best edit.
 
-If you chose a, b or c, you expected the rejected direction to cost about what the selected one did or less. If you chose e, you expected a large direction to wreck the model's language modelling, but the cost is under half a nat.
+If you chose a or b, you expected the rejected direction to cost about what the selected one did or less. If you chose d or e, you expected a large direction to wreck the model's language modelling, but the cost is under half a nat.
 </details>
 
 <details>
@@ -4376,7 +4377,7 @@ utils.plot_quiz_runs([
 ])
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.05, 0.15, 0.30, 0.60], "Q5": [0.05, 0.25, 0.50, 0.75]}
+EDGES = {"Q1": [0.25, 0.55, 0.80, 0.95], "Q2": [0.10, 0.35, 0.60, 0.80], "Q4": [0.10, 0.30, 0.50, 0.70], "Q5": [0.05, 0.25, 0.50, 0.75]}
 measured = {"Q1": q1.rate, "Q2": q2.rate, "Q4": q4_rise, "Q5": q5_mean}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
