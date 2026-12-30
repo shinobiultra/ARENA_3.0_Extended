@@ -3839,7 +3839,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 10% | 10% to 25% | 25% to 45% | 45% to 65% | 65% or more |
+| below 5% | 5% to 10% | 10% to 25% | 25% to 40% | 40% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3885,7 +3885,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 1.5 | 1.5 to 3 | 3 to 4.5 | 4.5 to 8 | 8 or more |
+| below 3 | 3 to 4.5 | 4.5 to 8 | 8 to 11 | 11 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3948,9 +3948,9 @@ r'''
 quiz = Quiz(
     {
         "Q1": Interval("d", points=1),
-        "Q2": Interval("c", points=2),
+        "Q2": Interval("d", points=2),
         "Q3": Interval("c", points=2),
-        "Q4": Interval("c", points=2),
+        "Q4": Interval("b", points=2),
         "Q5": Interval("a", points=3),
     }
 )
@@ -3974,12 +3974,12 @@ test. If you chose a lower interval, you read the 90.5% as a property of the 1,0
 <details>
 <summary>Reveal Q2</summary>
 
-**c, 25% to 45%** (2 points). With 3 dimensions PCA's transplant accuracy is 32.9%.
+**d, 25% to 40%** (2 points). With 3 dimensions PCA's transplant accuracy is 32.9%.
 
 The lesson's curve jumped from 7.5% at 2 dimensions to 81.7% at 4, so the verb's directions arrive somewhere in components 3 and 4. 32.9% is close to the 34.5% of the
 `subject` oracle and the 28.5% of the `time word` oracle, which is what you'd expect if the third component carries one of the two facts the verb needs and the fourth carries
 the other: fixing one fact and taking the other from B's context gives A's verb about a third of the time. (We haven't checked which fact the third component carries; that's a
-nice exercise.) If you chose b or lower you assumed the jump happens all at once at 4; if you chose d or e you interpolated linearly between 2 and 4.
+nice exercise.) If you chose b, you expected component 3 to add little. If you chose e, a straight line between 2 and 4 dimensions would give 44.6%, too high.
 </details>
 
 <details>
@@ -3995,12 +3995,12 @@ word on a redundant `singular`). Word budgets don't buy variance smoothly: they 
 <details>
 <summary>Reveal Q4</summary>
 
-**c, 3 to 4.5 nats** (2 points). The $\beta = 0.2$ verbaliser ends 3.77 nats from the warm start, about the same as with $\beta = 0.05$ (3.86) and far from $\beta = 0$
+**b, 3 to 4.5 nats** (2 points). The $\beta = 0.2$ verbaliser ends 3.77 nats from the warm start, about the same as with $\beta = 0.05$ (3.86) and far from $\beta = 0$
 (11.70).
 
 The penalty's effect isn't proportional to $\beta$. The lesson found that the KL penalty changed the rest of the distribution, not the greedy descriptions. Even a small
 $\beta$ removes the drift that the reward doesn't need; the remaining few nats are the change the reward *does* need (dropping `singular`/`plural`/`present`/`past` in favour of
-the object), and a four times stronger leash still doesn't hold that back. If you chose a or b, you expected the KL to shrink in proportion to $1/\beta$.
+the object), and a four times stronger leash still doesn't hold that back. If you chose a, you might have scaled the KL by $1/\beta$. That would give about one nat.
 </details>
 
 <details>
@@ -4031,9 +4031,9 @@ The cell below runs every quiz question and checks the written key against the r
 import functools
 
 EDGES_Q1 = [0.25, 0.5, 0.75, 0.95]
-EDGES_Q2 = [0.1, 0.25, 0.45, 0.65]
+EDGES_Q2 = [0.05, 0.1, 0.25, 0.4]
 EDGES_Q3 = [0.65, 0.73, 0.80, 0.86]
-EDGES_Q4 = [1.5, 3.0, 4.5, 8.0]
+EDGES_Q4 = [3.0, 4.5, 8.0, 11.0]
 EDGES_Q5 = [0.1, 0.25, 0.5, 0.8]
 
 

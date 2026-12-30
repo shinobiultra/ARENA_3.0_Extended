@@ -1070,9 +1070,9 @@ quiz = Quiz(
     {
         "Q1": Interval("b", points=2),
         "Q2": Interval("b", points=3),
-        "Q3": Interval("c", points=3),
+        "Q3": Interval("d", points=3),
         "Q4": Interval("c", points=3),
-        "Q5": Interval("c", points=4),
+        "Q5": Interval("a", points=4),
     }
 )
 if MAIN:
@@ -1092,9 +1092,9 @@ if MAIN:
     EDGES = {
         "Q1": [0.01, 0.03, 0.1, 0.25],
         "Q2": [0.1, 0.25, 0.4, 0.55],
-        "Q3": [0.06, 0.08, 0.1, 0.12],
+        "Q3": [0.05, 0.06, 0.08, 0.1],
         "Q4": [0.02, 0.04, 0.07, 0.14],
-        "Q5": [0.02, 0.05, 0.1, 0.2],
+        "Q5": [0.1, 0.16, 0.25, 0.32],
     }
     q = {}
     t.manual_seed(0)
