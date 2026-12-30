@@ -88,7 +88,7 @@ def test_pilot_reveal_is_deliberate(local):
     pilot = reader(week="W03", practice="u01")
     assert "Predict the larger sum" in text(pilot)
     assert "Hidden solution 125" not in text(pilot)
-    pilot.toggle(key="step-W03-u01-0").set_value(True).run()
+    pilot.toggle[0].set_value(True).run()
     assert "Hidden solution 125" in text(pilot)
     assert "practice=u01" in text(reader(alchemy="u01"))
     assert "unavailable" in reader(week="W02", practice="u01").info[0].value
@@ -120,6 +120,36 @@ def test_browse_and_follow_link(monkeypatch):
     page.text_input(key="search-None").set_value("LatentLens interactive viewer").run()
     assert "practice=L1" in text(page)
     assert "nearest phrases" in text(reader(week="W01", practice="L1"))
+
+
+def test_changed_reading_starts_with_a_blank_prediction_and_closed_steps(local):
+    path, _ = local
+    reading = lib.public_cards(load())["L1"]
+    path.unlink()
+    page = reader(week="W01", practice="L1")
+    page.text_area[0].set_value("My first prediction").run()
+    page.toggle[0].set_value(True).run()
+    assert reading.steps[0][1] in text(page)
+    assert page.text_area[0].value == "My first prediction"
+
+    replacement = {
+        "key": reading.key,
+        "weeks": reading.weeks,
+        "group": reading.group,
+        "title": reading.title,
+        "prompt": "A different question",
+        "steps": [["Show the answer", "The local answer"]],
+    }
+    path.write_text(json.dumps({"version": 1, "cards": [replacement]}))
+    page.run()
+    assert "A different question" in text(page)
+    assert "The local answer" not in text(page)
+    assert not page.toggle[0].value and not page.text_area[0].value
+    page.toggle[0].set_value(True).run()
+    assert "The local answer" in text(page)
+    path.unlink()
+    page.run()
+    assert reading.steps[0][1] not in text(page)
 
 
 @pytest.mark.parametrize(
