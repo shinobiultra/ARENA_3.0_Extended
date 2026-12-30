@@ -3149,7 +3149,8 @@ r'''
 - **Model size and training.** The main comparison uses one layer, width 32, 13,488 parameters and 1,500 steps per run. The point where recall reaches half depends on those choices. The wider model changes both memory size and parameter count.
 - **One layer, one head, one decay.** Retention here has a single γ = 0.99 and no rotation; the real RetNet has several heads with different decays and a gated stack. RWKV's per-channel decays, which Part 3 reads, are exactly what this retention model lacks.
 - **Recall is one task.** A fixed-size memory can be a good fit for other tasks (the state-tracking of 5.5) and a poor one for recall. Nothing here ranks the architectures as language models.
-- **Part 6 is one small task.** We chose the learning rate after a first look at the results. With one three times smaller, the delta rule also wins at 8 and 16 facts, but at 64 facts it falls behind the models with gates. In the race with random keys, its lead over the tuned decay shrinks with the memory: about 0.13 at 32 facts with 64-dimensional keys, about 0.10 at 16 facts with 32-dimensional ones.
+- **Part 6 is one small task.** We chose the learning rate after a first look at the results. With one three times smaller, the delta rule also wins at 8 and 16 facts, but at 64 facts it falls behind the models with gates.
+  In the race with random keys, its lead over the tuned decay shrinks with the memory: about 0.13 at 32 facts with 64-dimensional keys, about 0.10 at 16 facts with 32-dimensional ones.
 - **The RWKV check covers four blocks of the released model.** We compared blocks 1 to 4 on a 16-token prompt, not the embedding, the first block's extra layer norm, the later blocks' rescaling, the output head or generation.
 - **A horizon is a threshold on a coefficient, not a context length.** A large key can make an old write matter long after its weight has fallen below 1%.
 
