@@ -273,6 +273,7 @@ def test_stumbling_path(stumbling_path: Callable, rolling: Callable) -> None:
 def test_pause_films(inside_pairs: list[tuple[int, int]], between_pairs: list[tuple[int, int]]) -> None:
     for name, films, rest in [("inside_pairs", inside_pairs, 0), ("between_pairs", between_pairs, 1)]:
         assert len(films) > 0, f"`{name}` is empty: it should hold at least one film, such as [(a, b)]"
+        assert all(isinstance(film, (tuple, list)) for film in films), f"`{name}` is a list of films, and every film is a pair of pauses: write [(a, b)] and not [a, b]. Got {films}"
         for film in films:
             assert len(film) == 2 and film[0] != film[1], f"every film has two different pauses, but `{name}` has {film}"
             assert all(0 <= f <= 6 for f in film), f"the model sees frames 0 to 7, so a pause begins at one of the frames 0 to 6, but `{name}` has {film}"

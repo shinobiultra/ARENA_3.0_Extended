@@ -1161,3 +1161,23 @@ if MAIN:
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
+
+if MAIN:
+    videomae = utils.load_videomae(device).to(DTYPE)
+    
+    
+    def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
+        tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
+        return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
+    
+    
+    mae_cols = [utils.token_columns(path, 14) for path in [slow_path, fast_path]]
+    mae_front, mae_behind = ([videomae_tokens(path, show_through) for path in [slow_path, fast_path]] for show_through in [1.0, 0.0])
+    mae_detector = fit_ball_detector(*(tokens[fit] for tokens in mae_front), *mae_cols)
+    mae_results = {}
+    for name, pair in [("visible ball", mae_front), ("hidden ball", mae_behind)]:
+        mae_results[name] = tracking(f"VideoMAE, {name}", *(ball_map(tokens[held_out], mae_detector) for tokens in pair), *mae_cols)
+    del videomae
+
+# %%

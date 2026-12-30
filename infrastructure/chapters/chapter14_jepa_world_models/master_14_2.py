@@ -157,7 +157,7 @@ Five experiments we ran and didn't show you. You'll predict each result, write d
 
 ### ☆ Bonus
 
-Open questions, the limits of what we did, and what to read next.
+The same test on a model that was trained on pixels, the limits of what we did, open questions, and what to read next.
 '''
 
 
@@ -170,7 +170,7 @@ r'''
 
 The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU with at least 4 GB of memory.
 On our laptop GPU the whole notebook takes about 7 minutes: 1 for Parts 1 to 3, 2 for the clips and the twelve predictors of Part 4, 2 to 3 for the six small models of Part 5, and 2 for the runs behind the quiz, which you can skip. (An earlier version took up to 25 minutes when other programs used the GPU, too.)
-The first run downloads V-JEPA 2 ViT-L (about 1.3 GB) and MNIST digits for the quiz (about 12 MB). Treat the difficulty ratings and time estimates as relative.
+The first run downloads V-JEPA 2 ViT-L (about 1.3 GB) and MNIST digits for the quiz (about 12 MB). Another 0.4 GB (VideoMAE-base) come only if you do the bonus. Treat the difficulty ratings and time estimates as relative.
 '''
 
 
@@ -1846,9 +1846,13 @@ At 0.045 the predicted ball does fall short of that (0.040 against 0.048). So do
 
 The two fastest balls are the least certain: on the left, their curves have broad, flat tops, so many speeds fit almost equally well.
 
-The last line of the printout gives 0.000 for every time-averaged map **in this run**. In a map that doesn't move, no tilted line can beat the best vertical one. But it can tie it.
+The last line of the printout gives 0.000 for every time-averaged map **in this run**. In a map that doesn't move, no tilted line can beat the best vertical one. But it can tie it. (The next dropdown has an example.)
 
-Check this by hand. Put a 1 in column 7 and zeros everywhere else in all four slices. Only speed 0 scores 1. Now put ones in columns 6 to 9 instead. A line through column 7.5 midway between the first and last slices has 1.5 columns to spare either way.
+</details>
+
+<details><summary>How can a still map tie? A check by hand</summary>
+
+Put a 1 in column 7 and zeros everywhere else in all four slices. Only speed 0 scores 1. Now put ones in columns 6 to 9 instead. A line through column 7.5 midway between the first and last slices has 1.5 columns to spare either way.
 The slices are at offsets of $-3,-1,1,3$ frames. At 0.030 picture widths per frame each end is $3 \times 16 \times 0.030 = 1.44$ columns from the middle. At 0.032 it's 1.536, so the two ends can't both fit on the plateau however you slide the line.
 
 All 31 speeds from -0.030 to +0.030 in steps of 0.002 score 1. Both `argmax` and `max(1)` pick the first, -0.030, and the score clears the 0.15 cutoff. The apparent motion to the left comes from the order in which we tried the speeds.
@@ -2056,7 +2060,7 @@ None of them. The ball rolls on in only two of the nine films, at the top left a
 Look at the bottom row. Above the dashed line the trace slants in all three panels, and you can hardly tell them apart. Below it, the ball rolls on in one of them and stops in the other two. So the model doesn't just compare slices. The middle row shows that motion inside the slices isn't enough either.
 And if the model averaged the two, one motion alone would give half the speed, about 0.02. It gives 0.003 at most. (A plain average of the seven steps is out, too. With `between` alone it would be 0.039.)
 
-This looks more like an **and** than like an average: the ball has to move inside the slices *and* from slice to slice, in the same way. As if the model compared the two, and gave up when they don't match.
+This looks more like an **and** than like an average: the ball has to move inside the slices *and* from slice to slice, in the same way. As if the model compared the two, and gave up when they don't match. "The two motions have to agree" is a nice story, and it fits all nine films.
 
 We repeated the grid with balls at 0.015 and 0.03, at three places and on 48 other scenes. Where the two motions agreed, the predicted ball had 0.7 to 1.4 times the true speed. Where they didn't, it had at most about a third of it.
 
@@ -2071,7 +2075,7 @@ We repeated the grid with balls at 0.015 and 0.03, at three places and on 48 oth
 r'''
 ## Is it really about the pairs?
 
-"The two motions have to agree" is a nice story, and it fits all nine films. Before you believe it, look at the films again, and this time forget that a token covers a pair of frames. How far does the ball move from each frame to the next?
+Before you believe your answer, look at the films again, and this time forget that a token covers a pair of frames. How far does the ball move from each frame to the next?
 
 ##### Question - write down the seven steps between frames 0 to 7, for the three films in the bottom row. What else is special about the film that rolls on?
 
@@ -2109,7 +2113,7 @@ r'''
 
 Do the pairs matter at all? Let's take balls that stumble equally badly, and change only the *place* of the stumbles: inside the pairs of frames, or between them.
 
-(One warning before you start. This tells us whether a stumble costs more inside a pair. It can't settle whether the model *compares* the two motions: a pause between two pairs makes them differ, too.)
+(One warning before you start. This tells us whether a stumble costs more inside a pair. It can't settle whether the model *compares* the motion inside the slices with the motion from slice to slice. A pause between two pairs makes these two motions differ, too.)
 
 The simplest stumble is a **pause**. The ball rolls evenly, but from one frame to the next it stays where it is. Implement `stumbling_path`, which returns the ball's place in each of the 16 frames:
 
@@ -2203,6 +2207,8 @@ pauses 3 and 5:   0 1 | 2 3 | 3 4 | 4 5    between the pairs
 All three balls travel five steps and pause twice. It's even the same film each time, only started one frame earlier or later.
 
 </details>
+
+(If you chose other pauses than we did, that's fine. The cell below will then print other rows than our expected output, and our answer talks about our films.)
 
 **Make a prediction first:** how much of its speed does the ball keep in each of these films? A model that averages the seven steps would keep 71% in all of them.
 
@@ -2355,6 +2361,7 @@ To tell the two apart, something else has to move from frame 6 to frame 7 while 
 </details>
 
 **Make a prediction first:** will the ball roll on when its neighbour shows that the film is still running?
+(Remember that this neighbour doesn't stop a ball by itself: next to it, an even ball kept 87% of its speed at 0.03, and 69% at 0.045.)
 '''
 
 
@@ -2458,7 +2465,12 @@ r'''
 
 **The last pair of frames counts most.** After a pause there, 1% of the speed is left. After any other single pause it's 46% to 84%.
 
-**And the pairs do matter.** The bars go up and down: a pause inside a pair costs more than one between two pairs. We compared them scene by scene on 48 other scenes. A pause inside a pair (0, 2 or 4) cost 36 points at 0.045 and 31 at 0.03, and one between two pairs (1, 3 or 5) cost 18 and 8.
+**And the pairs do matter.** The bars go up and down: on average, a pause inside a pair costs more than one between two pairs. We compared them scene by scene on 48 other scenes. A pause inside a pair (0, 2 or 4) cost 36 points at 0.045 and 31 at 0.03, and one between two pairs (1, 3 or 5) cost 18 and 8.
+
+There's an exception. The pause from frame 5 to 6 lies between two pairs, and at 0.045 it costs as much as the one from 2 to 3, inside a pair (61% and 63% are left).
+
+**Then why did the films with two pauses show no difference at 0.045?** Two things in our numbers help to explain it. One of our two films with pauses between the pairs had this expensive pause, 5 to 6.
+And the costs don't simply add up. Alone, the pauses 2 to 3 and 4 to 5 cost 30 and 36 points. Together they cost only 38. So a second pause can hide a difference that a single one shows.
 
 So both motions count, the one inside the tokens and the one from token to token. There was something in the story about the pairs. But "they have to agree" was too strong, and so was every other simple rule we tried:
 
@@ -2671,7 +2683,7 @@ r'''
 
 - With its future cut out and no bar in the picture, V-JEPA 2's predictor carries a ball on into frames it was never shown, in the right direction and at roughly the right speed. What it needs for that was in the encoder's tokens of the *past*.
 - The search gave zero speed on our time-averaged maps. Check a measurement of motion on something that doesn't move, and watch for ties.
-- A single time slice isn't enough to move the ball, and every pause costs some of its speed. A pause inside a pair of frames costs more than one between two pairs, and a pause in the last step costs everything: the model takes the ball to have come to rest.
+- A single time slice isn't enough to move the ball, and every pause costs some of its speed. On average, a pause inside a pair of frames costs more than one between two pairs. A pause in the last step costs everything, as if the ball had come to rest.
 - Nine films fitted a story about pairs of frames perfectly. But in those films "the two motions agree" and "the ball rolls evenly" were the same thing. Always ask what else changes along with the thing you change.
 - We have no single rule for how the model reads a speed. It isn't the average of the steps, and it isn't only the last one.
 - When the ball rolls behind a bar, the predictor's trace of it shrinks to a twentieth, and when it rolls in front of the same bar, it doesn't. Two explanations are left: training never asked for hidden balls, or the past doesn't show enough of this one.
@@ -3057,21 +3069,21 @@ r'''
 <details><summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">two balls that meet in frame 7
-  what will be seen                 contrast +0.009 (+0.004, +0.014) | moving part +0.000 (-0.002, +0.002) | off by 5.4
-      contrast of each seed: +0.010, +0.006, +0.011
-  what is there                     contrast +0.945 (+0.907, +0.976) | moving part +0.353 (+0.329, +0.374) | off by 0.4
-      contrast of each seed: +0.956, +0.938, +0.942
-  wrong pasts, fixed                contrast -0.012 (-0.081, +0.063) | moving part -0.013 (-0.033, +0.008) | off by 1.7
-      contrast of each seed: +0.055, -0.188, +0.097
+  what will be seen                 contrast +0.009 (+0.003, +0.015) | moving part +0.000 (-0.002, +0.002) | off by 5.4
+      contrast of each seed: +0.010, +0.006, +0.010
+  what is there                     contrast +0.945 (+0.908, +0.976) | moving part +0.351 (+0.328, +0.372) | off by 0.5
+      contrast of each seed: +0.956, +0.937, +0.942
+  wrong pasts, fixed                contrast -0.007 (-0.076, +0.068) | moving part -0.013 (-0.032, +0.008) | off by 1.7
+      contrast of each seed: +0.055, -0.171, +0.097
   wrong pasts, redrawn              contrast +0.000 (+0.000, +0.001) | moving part +0.000 (+0.000, +0.000) | off by 1.5
       contrast of each seed: -0.001, +0.002, +0.000
 two balls that start together
-  what will be seen                 contrast -0.003 (-0.007, +0.001) | moving part +0.000 (-0.003, +0.003) | off by 5.8
-      contrast of each seed: -0.001, -0.001, -0.006
-  what is there                     contrast +0.971 (+0.941, +1.002) | moving part +0.500 (+0.483, +0.518) | off by 0.4
-      contrast of each seed: +0.979, +0.989, +0.945
-  wrong pasts, fixed                contrast +0.070 (-0.001, +0.135) | moving part +0.031 (+0.001, +0.058) | off by 1.4
-      contrast of each seed: +0.115, +0.140, -0.045
+  what will be seen                 contrast -0.002 (-0.006, +0.003) | moving part +0.001 (-0.002, +0.003) | off by 5.8
+      contrast of each seed: -0.001, -0.001, -0.002
+  what is there                     contrast +0.972 (+0.941, +1.003) | moving part +0.499 (+0.482, +0.517) | off by 0.4
+      contrast of each seed: +0.979, +0.991, +0.945
+  wrong pasts, fixed                contrast +0.069 (-0.002, +0.134) | moving part +0.030 (+0.001, +0.058) | off by 1.4
+      contrast of each seed: +0.116, +0.136, -0.045
   wrong pasts, redrawn              contrast -0.000 (-0.000, +0.000) | moving part -0.000 (-0.000, +0.000) | off by 1.5
       contrast of each seed: -0.000, +0.000, -0.000
 All tests in `test_experiment` passed!</pre>
@@ -3085,7 +3097,7 @@ All tests in `test_experiment` passed!</pre>
 **Redrawn** couldn't go wrong. If the past says nothing about the future, the best a predictor can do is one answer for all clips: a blur where balls usually are. Both balls get the same blur, and in the contrast two equal maps cancel.
 So the result is 0 on average, whatever the model can do. (A single training may end a hair beside it.) It's no evidence for anything. It's here to show you what "no information" looks like.
 
-**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. Before our first runs we had set a limit of 0.1 for this control, and it didn't stay below that. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.188.
+**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. Before our first runs we had set a limit of 0.1 for this control, and it didn't stay below that. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.171.
 They go both ways from seed to seed, as you'd expect from pairs learned by heart.
 They're far below what "what is there" gets, but they do set the limit for how small an effect you could believe here.
 
@@ -3206,12 +3218,12 @@ r'''
   one frame (frame 0)                            1.21  ( 1.02,  1.40)
   linear map from the tokens                     1.00  ( 0.84,  1.16)
   first place, and when it vanished              0.43  ( 0.37,  0.49)
-  our predictor, trained on what is there        0.44  ( 0.37,  0.51)
+  our predictor, trained on what is there        0.44  ( 0.37,  0.52)
   straight line through two places               0.26  ( 0.24,  0.28)
-  our predictor, with the past of another clip   2.29  ( 1.89,  2.72)
+  our predictor, with the past of another clip   2.28  ( 1.87,  2.71)
 our predictor minus a rule, clip by clip
-  one frame (frame 0)                           -0.77  (-0.98, -0.57)
-  first place, and when it vanished              0.01  (-0.07,  0.09)</pre>
+  one frame (frame 0)                           -0.76  (-0.97, -0.56)
+  first place, and when it vanished              0.02  (-0.07,  0.10)</pre>
 
 </details>
 
@@ -3225,16 +3237,16 @@ Every dot is one clip in one of the slices 5 to 7. (The linear map is in the tab
 
 <details><summary>Answer</summary>
 
-**More than one frame.** It's 0.44 columns off, and the best single frame 1.21. Clip by clip the predictor is 0.77 columns closer, with an interval from 0.57 to 0.98. So one look at the ball isn't enough to explain what it does.
+**More than one frame.** It's 0.44 columns off, and the best single frame 1.21. Clip by clip the predictor is 0.76 columns closer, with an interval from 0.56 to 0.97. So one look at the ball isn't enough to explain what it does.
 
-**But look at the rule with one place and one moment.** It's 0.43 columns off, as good as our predictor (the difference is 0.01, with an interval from -0.07 to 0.09). That's no trick: it's an honest use of time, and it may be all that our predictor does. Or it compares places, like the straight line.
+**But look at the rule with one place and one moment.** It's 0.43 columns off, as good as our predictor (the difference is 0.02, with an interval from -0.07 to 0.10). That's no trick: it's an honest use of time, and it may be all that our predictor does. Or it compares places, like the straight line.
 Our test can't tell these two apart. It shows **that** the predictor uses what happened over time, not **how**.
 
 **A limit we missed.** Before our first runs we had said: a single frame should be more than one column off, or our clips are too easy. In the table it is, but that's luck. We ran this rule on 4,096 other clips, and there the best single frame is 0.98 columns off.
 So these 64 clips are hard ones for this rule, and on other clips our predictor's lead would probably be smaller. (On an earlier set of 64 clips it was about half a column.)
 
 - The **linear map** gets to 1.00. That's one regression with one penalty. A better one may come closer, so don't read it as "a linear map can't do it".
-- With the **past of another clip**, our predictor is 2.29 columns off. So its answer depends on *this* clip's past.
+- With the **past of another clip**, our predictor is 2.28 columns off. So its answer depends on *this* clip's past.
 - The **straight line** is off by 0.26 only because of the rounding. There isn't much room left below our 0.44.
 
 What if our predictor had lost? That wouldn't have proved the opposite. A predictor can know how a ball rolls, and its trace can still be too weak or too wide to be brightest in the right column.
@@ -3305,8 +3317,8 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">two balls that start together, both behind the bar
   V-JEPA 2's encoder, watching the whole clip   contrast +0.010 (-0.002, +0.021) | moving part +0.013 (-0.000, +0.026) | off by 5.6
   V-JEPA 2's predictor                          contrast +0.036 (+0.025, +0.050) | moving part +0.002 (-0.001, +0.005) | off by 4.1
-  ours, trained on what will be seen            contrast -0.003 (-0.007, +0.001) | moving part +0.000 (-0.003, +0.003) | off by 5.8
-  ours, trained on what is there                contrast +0.971 (+0.941, +1.002) | moving part +0.500 (+0.483, +0.518) | off by 0.4
+  ours, trained on what will be seen            contrast -0.002 (-0.006, +0.003) | moving part +0.001 (-0.002, +0.003) | off by 5.8
+  ours, trained on what is there                contrast +0.972 (+0.941, +1.003) | moving part +0.499 (+0.482, +0.517) | off by 0.4
   the answer sheet: the ball drawn on the bar   contrast +0.983 (+0.951, +1.017) | moving part +0.506 (+0.485, +0.531) | off by 0.4</pre>
 
 </details>
@@ -3316,7 +3328,7 @@ r'''
 <details><summary>Answer</summary>
 
 **What you've shown.** The two predictors in the third and the fourth column have the same size, the same frozen encoder and exactly the same past. Only the answers they were trained to give differ.
-That the third column would be empty was clear from its answer sheet. The open question was the fourth column. It has the ball in the right place at both speeds: its contrast is 0.971, where its answer sheet has 0.983, and its brightest column is 0.4 columns off (the sheet's: 0.4).
+That the third column would be empty was clear from its answer sheet. The open question was the fourth column. It has the ball in the right place at both speeds: its contrast is 0.972, where its answer sheet has 0.983, and its brightest column is 0.4 columns off (the sheet's: 0.4).
 
 So the tokens of the past *do* contain what you need to keep track of this ball, sliver or no sliver. For our small predictor, the poor last look isn't the obstacle. What it was asked for is.
 
@@ -3705,6 +3717,7 @@ Every 100 steps, before the update (and once more at the very end), take the tes
 - `spread`: how much the target encoder's tokens differ between clips, *before* they're normalised (the standard deviation over the clips, averaged over places and features).
 
 Return the trained model and the list. The cell after this one runs it for both targets, with three seeds each.
+(There's no test for this one. It's an experiment, not a function with one right answer, so compare your curves with ours.)
 
 **Make a prediction first:** which of the two targets will end with the lower loss? And will either model beat its own lazy predictor?
 
@@ -3817,12 +3830,12 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer target, seed 0: loss 0.007, lazy predictor 0.003 (ratio 2.24; it was 0.014 at the start), spread 0.053 at the start, 0.012 at its lowest, 0.012 at the end
-layer target, seed 1: loss 0.007, lazy predictor 0.003 (ratio 2.04; it was 0.018 at the start), spread 0.066 at the start, 0.014 at its lowest, 0.014 at the end
-layer target, seed 2: loss 0.007, lazy predictor 0.003 (ratio 1.95; it was 0.014 at the start), spread 0.055 at the start, 0.014 at its lowest, 0.014 at the end
-batch target, seed 0: loss 0.622, lazy predictor 0.851 (ratio 0.73; it was 0.265 at the start), spread 0.053 at the start, 0.020 at its lowest, 0.557 at the end
-batch target, seed 1: loss 0.522, lazy predictor 0.853 (ratio 0.61; it was 0.264 at the start), spread 0.066 at the start, 0.026 at its lowest, 0.834 at the end
-batch target, seed 2: loss 0.512, lazy predictor 0.847 (ratio 0.60; it was 0.258 at the start), spread 0.055 at the start, 0.023 at its lowest, 0.867 at the end</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer target, seed 0: loss 0.007, lazy predictor 0.003 (ratio 2.22; it was 0.014 at the start), spread 0.053 at the start, 0.012 at its lowest, 0.012 at the end
+layer target, seed 1: loss 0.007, lazy predictor 0.003 (ratio 2.03; it was 0.018 at the start), spread 0.066 at the start, 0.014 at its lowest, 0.014 at the end
+layer target, seed 2: loss 0.007, lazy predictor 0.003 (ratio 1.95; it was 0.014 at the start), spread 0.055 at the start, 0.013 at its lowest, 0.013 at the end
+batch target, seed 0: loss 0.624, lazy predictor 0.851 (ratio 0.73; it was 0.265 at the start), spread 0.053 at the start, 0.020 at its lowest, 0.555 at the end
+batch target, seed 1: loss 0.540, lazy predictor 0.838 (ratio 0.64; it was 0.264 at the start), spread 0.066 at the start, 0.026 at its lowest, 0.867 at the end
+batch target, seed 2: loss 0.523, lazy predictor 0.838 (ratio 0.62; it was 0.258 at the start), spread 0.055 at the start, 0.023 at its lowest, 0.851 at the end</pre>
 
 The number after "it was" is the lazy predictor's loss at the start, not the ratio.
 
@@ -3835,10 +3848,10 @@ The number after "it was" is the lazy predictor's loss at the start, not the rat
 **The layer target's loss falls to almost nothing, and that's the bad run.** It ends at 0.007, but the lazy predictor gets 0.003. So the model does twice as badly as somebody who gives every clip the same answer. The targets have become easy because they're nearly the same for all clips: their spread falls from about 0.06 to 0.013. That's the slope from your calculation.
 (V-JEPA 2 was trained with this very target and didn't collapse. So the target alone doesn't decide it. Our model, our clips and our schedule are all much smaller, and we haven't tested which of them matters.)
 
-**The batch target's loss looks worse, and it's the better run.** It ends between 0.51 and 0.62, where the lazy predictor gets about 0.85.
+**The batch target's loss looks worse, and it's the better run.** It ends between 0.52 and 0.62, where the lazy predictor gets about 0.84.
 The spread falls at first here, too, to about 0.02. For a few hundred steps the model is no better than the lazy predictor. Then the spread grows, and the model pulls ahead. When that happens differs a lot: two seeds get to a spread of more than 0.8, and the third starts late and is still climbing at 0.56 when the training ends.
 
-Did you notice that the batch target's *lazy* loss goes up, from 0.26 to 0.85? At the start it's the third column of your table: at most places nearly all clips have the same token. At the end it's close to the second column, where every clip has a token of its own.
+Did you notice that the batch target's *lazy* loss goes up, from 0.26 to 0.84? At the start it's the third column of your table: at most places nearly all clips have the same token. At the end it's close to the second column, where every clip has a token of its own.
 But the ball still visits each place in only a few clips. So how can the tokens there differ from clip to clip? Keep this question for a moment.
 
 A loss like this one can only be read next to the loss of a predictor that knows nothing. And even then, these numbers say *whether* the model tells clips apart, not *what* it has learned about them.
@@ -3907,9 +3920,9 @@ r'''
 <details><summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer target, for each seed: ball share in the predictor's answers -0.00, -0.00, -0.00
-    differences between the places of a clip: targets 0.99, 0.99, 0.99; answers 0.99, 0.93, 0.91
-batch target, for each seed: ball share in the predictor's answers +0.02, +0.09, -0.12
-    differences between the places of a clip: targets 0.13, 0.12, 0.10; answers 0.04, 0.02, 0.02</pre>
+    differences between the places of a clip: targets 0.99, 0.99, 0.99; answers 0.98, 0.93, 0.91
+batch target, for each seed: ball share in the predictor's answers +0.02, +0.17, -0.17
+    differences between the places of a clip: targets 0.13, 0.13, 0.13; answers 0.04, 0.02, 0.03</pre>
 
 </details>
 
@@ -3917,9 +3930,9 @@ batch target, for each seed: ball share in the predictor's answers +0.02, +0.09,
 
 <details><summary>Answer</summary>
 
-Nothing that we can find. For the layer target, the ball share is 0.00 for all three seeds. For the batch target it's about a tenth at most, sometimes above zero and sometimes below. Don't read anything into its sign or its size: when we ran the same code with the same seeds three times, the second seed gave -0.06, +0.09 and +0.13.
+Nothing that we can find. For the layer target, the ball share is 0.00 for all three seeds. For the batch target it's below 0.2 in size, sometimes above zero and sometimes below. Don't read anything into its sign or its size: when we ran the same code with the same seeds four times, the second seed gave anything from -0.06 to +0.17.
 
-The second line shows what the model with the batch target does instead. Its tokens differ little between the places of a clip (0.10 to 0.13 for the targets, and 0.02 to 0.04 for the predictor's answers). So every place gets the same description, a **fingerprint** (our word) of the whole clip.
+The second line shows what the model with the batch target does instead. Its tokens differ little between the places of a clip (0.13 for the targets, and 0.02 to 0.04 for the predictor's answers). So every place gets the same description, a **fingerprint** (our word) of the whole clip.
 That answers the question from above: the tokens differ between clips even at places without a ball, because the fingerprint is everywhere.
 And it explains the good loss. You can work out a fingerprint from any visible part of the clip, and it beats the lazy predictor, which can't tell clips apart at all. Where the ball is at a given moment never has to come into it.
 
@@ -3959,7 +3972,7 @@ Every claim should come with the experiment that carries it. These are ours:
 | A detector for visible balls finds no trace of the hidden ball in V-JEPA 2's encoder. (Final-layer tokens at the ball's place, one direction, 16 held-out scenes.) | The three numbers of the hidden balls, next to ghosts at 5% that we did find (Part 2) |
 | The tokens behind the bar carry a trace of the *past*. We couldn't show that any of it is about the ball's place. | A refitted detector that works for slow against fast, and loses most of its signal for two balls of the same speed (Part 2) |
 | The predictor carries a ball on into frames it was never shown, at roughly the right speed. | The signature figure, and seven speeds (Part 3) |
-| Every pause costs the ball some speed, more inside a pair of frames than between two. After a pause in the last step it stays where it is, as if it had come to rest. Why the other pauses cost what they do is open. | One pause in seven places, and the same pause next to a neighbour that hops on (Part 3) |
+| Every pause costs the ball some speed, on average more inside a pair of frames than between two. After a pause in the last step it stays where it is, as if it had come to rest. Why the other pauses cost what they do is open. | One pause in seven places, and the same pause next to a neighbour that hops on (Part 3) |
 | Behind a bar, about a twentieth of that trace is left, and the bar itself isn't the reason. | The same bar with the ball in front of it (Part 3) |
 | The tokens of the past are enough to follow this ball behind the bar, if training asks for it. | A predictor trained on what is there, next to its answer sheet, two controls and some simple rules (Part 4). *How* it follows the ball is open. |
 | A falling loss can mean that the target has become empty. | The best constant answer, next to the loss (Part 5) |
@@ -4129,7 +4142,7 @@ r'''
 r'''
 ## Q5. A bigger constant &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With the `"batch"` target, $(z - \text{mean}) / (\text{std} + 0.001)$, your small V-JEPA ended up beating the lazy predictor: its loss was 0.65 times the lazy one, averaged over three seeds.
+**From the lesson.** With the `"batch"` target, $(z - \text{mean}) / (\text{std} + 0.001)$, your small V-JEPA ended up beating the lazy predictor: its loss was 0.67 times the lazy one, averaged over three seeds.
 At the start of the training, the target encoder's tokens had a spread of about 0.06 between clips.
 
 **This question changes.** The constant in the denominator is 1 instead of 0.001. Everything else stays: the clips, the masks, the seeds and the 1000 steps. The lazy loss is measured on the new target too.
@@ -4248,14 +4261,14 @@ If you chose d, you expected the last step to be repeated. If you chose e, you a
 <details>
 <summary>Reveal - Q3: in front of the bar</summary>
 
-The contrast is **0.016** (0.011, 0.022 and 0.016 for the three seeds). There's no ball in the maps at all: their brightest score in slices 5 to 7 is -0.03.
+The contrast is **0.015** (0.011, 0.022 and 0.013 for the three seeds). There's no ball in the maps at all: their brightest score in slices 5 to 7 is -0.03.
 
 **Answer: a.**
 
 **The mental model.** "What will be seen" is *our* name for the target. The predictor never heard it. What it got was 512 clips, and in every one of them the future was an empty bar. So it learned "the future is an empty bar", and that's also what it says about a ball that will clearly stay in view.
 V-JEPA 2's predictor learned from videos in which things stay visible most of the time, and it carries this ball on.
 
-The small predictors trained on what is *there* get 0.846 on the same clips. In their training there always was a ball in the future.
+The small predictors trained on what is *there* get 0.848 on the same clips. In their training there always was a ball in the future.
 
 If you chose d, you took the small predictors for V-JEPA 2's. If you chose e, you trusted the name of the training target. Ask what a model could have learned from the examples it got, not what we meant by them.
 </details>
@@ -4263,7 +4276,7 @@ If you chose d, you took the small predictors for V-JEPA 2's. If you chose e, yo
 <details>
 <summary>Reveal - Q4: lost early</summary>
 
-The brightest column is **0.49** columns away from the ball (0.49 for each of the three seeds). It's 0.46 for the ball that was last seen in frame 7, and 0.51 for the one that was lost in frame 3.
+The brightest column is **0.49** columns away from the ball (0.49 for each of the three seeds). It's 0.47 for the ball that was last seen in frame 7, and 0.51 for the one that was lost in frame 3.
 
 **Answer: b.**
 
@@ -4289,7 +4302,7 @@ The spread falls to 0.017, and the loss, 0.0056, looks wonderful.
 
 A constant that is only there "so that we never divide by zero" is a statement about which differences count. It has to be small next to the differences you want to keep.
 
-If you chose b or c, you took the constant for a detail and expected about the ratio from Part 5 (0.60 to 0.73). If you chose d, you expected the model to end up level with the lazy predictor. But the layer runs in Part 5 ended *above* it: when the targets have hardly any spread left, the predictor's own small errors are larger than that.
+If you chose b or c, you took the constant for a detail and expected about the ratio from Part 5 (0.62 to 0.73). If you chose d, you expected the model to end up level with the lazy predictor. But the layer runs in Part 5 ended *above* it: when the targets have hardly any spread left, the predictor's own small errors are larger than that.
 </details>
 '''
 
@@ -4442,17 +4455,17 @@ the last step is 0, 0.5, 1 or 2 times as long as the others (0.03): speed of the
   1   times  +0.98   for each set of 16 scenes: +0.97, +1.03, +0.99, +0.99, +0.95   to the right +1.04, to the left +0.93
   2   times  +1.83   for each set of 16 scenes: +1.81, +1.91, +1.78, +1.86, +1.77   to the right +1.57, to the left +2.08
 small predictors on a ball in front of the bar: contrast for three training seeds
-  trained on what will be seen  +0.016   (+0.011, +0.022, +0.016)   brightest score in slices 5 to 7: -0.03
-  trained on what is there      +0.846   (+0.871, +0.854, +0.813)   brightest score in slices 5 to 7: 0.97
+  trained on what will be seen  +0.015   (+0.011, +0.022, +0.013)   brightest score in slices 5 to 7: -0.03
+  trained on what is there      +0.848   (+0.871, +0.859, +0.813)   brightest score in slices 5 to 7: 0.97
 small predictors trained on what is there: distance of the brightest column from the ball, for three training seeds
-  last seen in frame 7   0.46 columns   (0.47, 0.45, 0.46)
+  last seen in frame 7   0.47 columns   (0.48, 0.46, 0.46)
   last seen in frame 3   0.51 columns   (0.50, 0.52, 0.51)
   both                   0.49 columns   (0.49, 0.49, 0.49)
   the best map that ignores the past: 1.20 columns
 small V-JEPA after 1000 steps, for three seeds: loss / lazy loss
-  layer              2.08   (2.24, 2.04, 1.95)
-  batch              0.65   (0.73, 0.61, 0.60)
-  batch, constant 1  1.27   (1.27, 1.26, 1.26)
+  layer              2.07   (2.22, 2.03, 1.95)
+  batch              0.67   (0.73, 0.64, 0.62)
+  batch, constant 1  1.27   (1.27, 1.27, 1.26)
   with the constant 1: loss 0.0056, spread 0.058 at the start and 0.017 at the end
 The key matches the runs: {'Q1': 'moves', 'Q2': 'c', 'Q3': 'a', 'Q4': 'b', 'Q5': 'e'}</pre>
 
@@ -4474,6 +4487,73 @@ The key matches the runs: {'Q1': 'moves', 'Q2': 'c', 'Q3': 'a', 'Q4': 'b', 'Q5':
 
 r'''
 # ☆ Bonus
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Another model, trained on pixels
+
+In Part 2 we found no trace of the hidden ball in V-JEPA 2's encoder. Is that because of how it was trained?
+
+**VideoMAE** is the best-known alternative to V-JEPA. It also hides parts of a video from itself, but it has to paint the missing *pixels*. Does that make it care more about where a ball is?
+It works on clips of 224 x 224 pixels, so a time slice has 14 x 14 tokens, and its base model is smaller (86 million parameters). It was trained on a different set of videos too. So if the two models differ, we won't be able to say why.
+We ask it one question only: does it keep a trace of the hidden ball?
+
+**Make a prediction first:** we fit a new detector on VideoMAE's tokens of the *visible* balls, as in Part 1, and then use it on both kinds of clips. What contrast will the visible ball get on the held-out scenes, and what will the hidden one get?
+
+(The cell below loads VideoMAE-base. The first time that's a download of about 0.4 GB.)
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+videomae = utils.load_videomae(device).to(DTYPE)
+
+
+def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
+    clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
+    tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
+    return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
+
+
+mae_cols = [utils.token_columns(path, 14) for path in [slow_path, fast_path]]
+mae_front, mae_behind = ([videomae_tokens(path, show_through) for path in [slow_path, fast_path]] for show_through in [1.0, 0.0])
+mae_detector = fit_ball_detector(*(tokens[fit] for tokens in mae_front), *mae_cols)
+mae_results = {}
+for name, pair in [("visible ball", mae_front), ("hidden ball", mae_behind)]:
+    mae_results[name] = tracking(f"VideoMAE, {name}", *(ball_map(tokens[held_out], mae_detector) for tokens in pair), *mae_cols)
+del videomae
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">VideoMAE, visible ball              contrast +0.719 (+0.660, +0.781) | moving part +0.216 (+0.187, +0.246) | off by 0.3
+VideoMAE, hidden ball               contrast +0.001 (+0.000, +0.002) | moving part -0.000 (-0.001, +0.000) | off by 2.6</pre>
+
+</details>
+
+##### Question - does learning from pixels make a difference here?
+
+<details><summary>Answer</summary>
+
+Not one that we can see. The same method finds no trace of the hidden ball in VideoMAE either, whether the model was trained to predict pixels or representations.
+
+In fairness to both: a bar is something you can *see*. These models were trained to describe or restore what's in a video, and at this place there's a gray bar in the video. Nobody asked them to report a ball behind it.
+
+There are other recipes. [VideoPrism](https://arxiv.org/abs/2402.13217) learns from videos with text first, and then from masked videos. We haven't tested it.
+
+</details>
 '''
 
 
@@ -4510,5 +4590,5 @@ r'''
   Its second half adds a robot's actions to the predictor, which is where [14.3](../part3_action_conditioned_planning/14.3_Action-Conditioned_World_Models_and_Latent_Planning_exercises.ipynb) picks up.
 - Garrido et al., [*Intuitive physics understanding emerges from self-supervised pretraining on natural videos*](https://arxiv.org/abs/2502.11831) (2025): object permanence and other physical expectations in V-JEPA, measured by surprise.
 - Tong et al., [*VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training*](https://arxiv.org/abs/2203.12602) (2022): the same kind of mask, with pixels as the target.
-- Zhao et al., [*VideoPrism: A Foundational Visual Encoder for Video Understanding*](https://arxiv.org/abs/2402.13217) (2024): a third way to train a video encoder, on videos with text and then on masked videos. If you'd like to put it to the test of Part 2, you'll need its JAX release.
+- Zhao et al., [*VideoPrism: A Foundational Visual Encoder for Video Understanding*](https://arxiv.org/abs/2402.13217) (2024): a third way to train a video encoder, on videos with text and then on masked videos. If you'd like to put it to the test of Part 2, newer versions of `transformers` have it as `VideoPrismVisionModel`.
 '''

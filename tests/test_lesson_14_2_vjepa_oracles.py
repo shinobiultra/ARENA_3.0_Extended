@@ -615,6 +615,11 @@ def test_the_choice_of_pauses_is_checked(tests_mod, inside, between, good):
     assert fails(tests_mod.test_pause_films, inside, between) != good
 
 
+def test_a_bare_pair_of_pauses_gets_a_clear_message(tests_mod):
+    with pytest.raises(AssertionError, match="is a list of films"):
+        tests_mod.test_pause_films([2, 4], [(1, 3), (3, 5)])
+
+
 def test_rolling_exists_without_running_the_notebook(sol):
     """`two_speed_path` and `stumbling_path` need it when the solutions are imported (2026-12-30 review)."""
     slow, fast = sol.matched_paths(sol.SLOW, sol.FAST, sol.utils.WIDE_BAR[0])

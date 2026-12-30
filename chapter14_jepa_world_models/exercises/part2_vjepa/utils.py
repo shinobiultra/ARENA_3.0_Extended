@@ -24,6 +24,7 @@ BALL_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3)]
 BACKGROUND, BAR_GRAY = 0.08, 0.45
 
 VJEPA2_ID, VJEPA2_REVISION = "facebook/vjepa2-vitl-fpc64-256", "b3c1679b7c34d3255ef3547f27c7b226aefab26f"
+VIDEOMAE_ID, VIDEOMAE_REVISION = "MCG-NJU/videomae-base", "dc740ceda42fce44faed2ea03c6d447db72f6af9"
 MNIST_ID, MNIST_REVISION = "ylecun/mnist", "77f3279092a1c1579b2250db8eafed0ad422088c"
 IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
@@ -177,9 +178,26 @@ def load_vjepa2(device: str | t.device):
     return VJEPA2Model.from_pretrained(VJEPA2_ID, revision=VJEPA2_REVISION, torch_dtype=t.float16).to(device).eval()
 
 
+def load_videomae(device: str | t.device):
+    """The released VideoMAE-base (self-supervised on Kinetics-400, 224 px, 16-frame clips), fp16, at a pinned revision."""
+    from transformers import VideoMAEModel
+    from transformers.utils import logging
+
+    verbosity = logging.get_verbosity()
+    logging.set_verbosity_error()  # no report about the decoder, which paints the pixels and isn't needed here
+    model = VideoMAEModel.from_pretrained(VIDEOMAE_ID, revision=VIDEOMAE_REVISION, torch_dtype=t.float16).to(device).eval()
+    logging.set_verbosity(verbosity)
+    return model
+
+
 def vjepa2_encoder(model) -> Callable[[Tensor], Tensor]:
     """A function from [B, frames, 3, 256, 256] normalised clips to [B, tokens, 1024] tokens."""
     return lambda clips: model(pixel_values_videos=clips).last_hidden_state
+
+
+def videomae_encoder(model) -> Callable[[Tensor], Tensor]:
+    """A function from [B, frames, 3, 224, 224] normalised clips to [B, tokens, 768] tokens."""
+    return lambda clips: model(pixel_values=clips).last_hidden_state
 
 
 def load_mnist_digits(n: int, seed: int = 0) -> Tensor:
