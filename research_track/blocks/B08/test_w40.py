@@ -3,7 +3,8 @@
 from textwrap import dedent
 
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")
 
 from research_track.blocks.B08 import core, w39, w40
 

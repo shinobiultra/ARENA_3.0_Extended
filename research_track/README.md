@@ -14,6 +14,15 @@ For a harder comparison, substitute one of the [seven Anthropic](guides/anthropi
 
 Have 20 minutes and NumPy? Try [rare-task retention in W06](guides/goodfire_practicum.md#w06), [a reader on a new donor in W31](guides/course_cases.md#w31), [matched photos in W48](guides/course_cases.md#w48) or [a one-feature replacement in W51](guides/anthropic_practicum.md#w51). Each fits in place of one comparison and runs offline on a CPU.
 
+## Choose one practice question
+
+Use **Take it further → Choose a practice question** in any week. Search all weeks by topic or reading ID, for example [L1](http://127.0.0.1:18505/?week=W01&practice=L1). Make a prediction, then open a worked step. Copy your notes before leaving the page. A comparison can replace one weekly exercise.
+
+- [W17 · PCA at a tie](http://127.0.0.1:18505/?week=W17&practice=browse) asks which signals a rank limit can preserve.
+- [W18 · Match features across dictionaries](http://127.0.0.1:18505/?week=W18&practice=comparison-W18-hall) asks whether every feature having a match is enough for one-to-one coverage.
+- [W54 · Count changed answers](http://127.0.0.1:18505/?week=W54&practice=browse) lets you move the overlap between two runs.
+- [W56 · Compare paired outcomes](http://127.0.0.1:18505/?week=W56&practice=comparison-W56-mcnemar) asks how two pairs of runs with the same totals can support different conclusions.
+
 ## Start locally
 
 Use the [study environment](../docs/mastery/install_study.md) and run this from the repository root.
@@ -21,6 +30,8 @@ Use the [study environment](../docs/mastery/install_study.md) and run this from 
 ```bash
 python -m streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505 --server.headless=true --browser.gatherUsageStats=false
 ```
+
+If you already have a trusted local practice pack, put its `.arena-studio` directory beside `mastery_hub`. It should contain `library.json` and the supporting folders. Prefix the command above with `ARENA_LOCAL_STUDIO=1`. The reader loads the extra material only when explicitly bound to `127.0.0.1` or `::1`. Keep this instance private. Anyone with access to a forwarded port can read the enabled materials. A regular launch uses the included course.
 
 Open **60 weeks of research practice** under **Start here**. Forecast the effect, turn on **Run the comparison**, then inspect the calculation. Every week has a small local CPU test, a change to try and worked feedback. In W02, W10, W28, W34 and W37 you can also train the two-head model on demand and compare rewards. The reader saves no answers and needs no account or model weights. Follow the links to papers when online. Some full investigations need a particular model, more compute or another person.
 
