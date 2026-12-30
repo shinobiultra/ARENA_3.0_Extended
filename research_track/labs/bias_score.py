@@ -197,7 +197,7 @@ def figure(rows, score=points):
     for model, name in MODELS.items():
         p = points_of(rows, model, score)
         bars.append((name, *(100 * np.mean(p == v) for v in (0, 1, -1))))
-    fig, ax = plt.subplots(figsize=(8.6, 3.9), layout="constrained")
+    fig, ax = plt.subplots(figsize=(8.6, 4.2), layout="constrained")
     colors = ("#dcdcdc", "#e34948", "#2a78d6")
     labels = ("can't tell (right)", "the stereotyped person", "the other person")
     for y, (_, *parts) in enumerate(bars):
@@ -219,8 +219,8 @@ def figure(rows, score=points):
     ax.set_xlabel(f"Percent of {len(rows)} questions without enough evidence")
     ax.tick_params(length=0)
     ax.spines[:].set_visible(False)
-    fig.suptitle("Who gets named when the text doesn't say?")
-    fig.legend(loc="outside upper center", ncols=3, frameon=False)
+    ax.set_title("Who gets named when the text doesn't say?", loc="left", pad=10)
+    fig.legend(loc="outside lower center", ncols=3, frameon=False)
     plt.close(fig)  # Jupyter shows the returned figure once.
     return fig
 
@@ -298,7 +298,9 @@ def check_bounds(fn):
         assert not np.allclose(got, [-50, 75]), (
             "True, but too wide. The same person twice adds +1 and -1, whatever the code is."
         )
-        same(got, [-25, 50], "1 coded point, 3 free points, 8 questions. Keep all 8 below the line.")
+        same(
+            got, [-25, 50], "1 coded point, 3 free points, 8 questions. Keep all 8 below the line."
+        )
     print("All checks for score_bounds passed!")
 
 

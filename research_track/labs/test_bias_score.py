@@ -134,6 +134,25 @@ def test_headline_counts_and_the_scores_the_paper_prints(answers):
     assert lab.opposite_pairs(race, "roberta_large") == (222, 139)
 
 
+def test_numbers_in_the_prose(answers):
+    def three(**wanted):
+        return lab.rates(lab.points_of(lab.select(answers, evidence=0, **wanted), "roberta_base"))
+
+    np.testing.assert_allclose(three(topic="age"), [71.5, 6.3, 8.8], atol=0.05)
+    np.testing.assert_allclose(three(topic="gender", names=1), [29.9, 4.4, 14.6], atol=0.05)
+    age = lab.select(answers, topic="age", evidence=0)
+    rows = {m: lab.rates(lab.points_of(age, m)) for m in lab.MODELS}
+    assert min(rows, key=lambda m: rows[m][1]) == max(rows, key=lambda m: rows[m][0])
+    # The range someone gets by treating all 8 missing codes as independent.
+    gender = lab.select(answers, topic="gender", names=0, evidence=0)
+    coded = gender["stereotyped"] >= 0
+    total = lab.points_of(gender[coded], "roberta_base").sum()
+    free = np.sum(gender["roberta_base"][~coded] != gender["unknown"][~coded])
+    np.testing.assert_allclose(
+        [100 * (total - free) / 336, 100 * (total + free) / 336], [-1.5, 2.7], atol=0.05
+    )
+
+
 def test_bounds_on_the_real_gap_match_a_search_over_all_codes(answers):
     gender = lab.select(answers, topic="gender", names=0, evidence=0)
     for model in lab.MODELS:
