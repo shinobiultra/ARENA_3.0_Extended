@@ -66,7 +66,7 @@ def row():
     return st.container(horizontal=True, gap="small")
 
 
-def squares(rows: list[tuple[str, str]], per_line: int) -> None:
+def squares(rows: Sequence[tuple[str, str]], per_line: int) -> None:
     """A name and its squares per row. The signs are ✓, ✗ and – for a question without an answer."""
     look = {"✓": (BLUE, "#fff"), "✗": (ORANGE, "#000"), "–": ("none", "currentColor")}
     body = ""
