@@ -662,6 +662,60 @@ def test_the_guide_quotes_the_random_pairs(more):
     assert "GPT-2 finds {:.0f} and {:.0f}% again.".format(*(100 * back[n] for n in "34")) in GUIDE
 
 
+def test_no_mix_of_both_ways_explains_the_middle_column(more, heads):
+    average, middle = more["looked up"]["average"], more["looked up"]["two ways"]
+    pairs, rule = (
+        [some[name] for name in w54.SILENCED]
+        for some in (average, {name: more[name]["few-shot"] for name in w54.SILENCED})
+    )
+    start = "<details><summary>Three sets of prompts and a question about mixtures</summary>"
+    table, rest = GUIDE.split(start)[1].split("</details>", 1)
+    assert "Could it reach 59% in both?" in table and "Half and half gives" in rest
+    for name, title in (
+        ("induction", "Five induction heads"),
+        ("task", "Five function-vector heads"),
+    ):
+        rates = [average[name], middle[name], more[name]["few-shot"]]
+        assert f"| {title} | {' | '.join(map(percent, rates))} |" in table
+    mixes = [
+        [share * a + (1 - share) * b for a, b in zip(rule, pairs, strict=True)]
+        for share in torch.linspace(0, 1, 1001).tolist()
+    ]
+    half, best = mixes[500], max(map(min, mixes))
+    assert "Half and half gives {:.0f}% without the induction heads and {:.0f}% without".format(
+        *(100 * share for share in half)
+    ) in GUIDE  # fmt: skip
+    assert f"They meet at about {percent(best)}, and no mix does better in both" in GUIDE
+    assert best < 0.45 < min(middle[name] for name in w54.SILENCED)
+    each = more["looked up"]["two ways, prompt by prompt"]
+    others = each["others"]
+    low, high = (pick(one["right"] for one in others) for pick in (min, max))
+    listed = {tuple(head) for name in w54.SILENCED for head in heads[name]}
+    assert len(others) == w54.SETS and all(
+        abs(one["cost"] - one["cost of both fives"]) < 0.05
+        and len({tuple(head) for head in one["heads"]} - listed) == len(one["heads"])
+        for one in others
+    )
+    sizes = [len(one["heads"]) for one in others]
+    assert f"eight sets of {min(sizes)} to {max(sizes)} other heads that hurt" in GUIDE
+    either, all_three = each["right without either five"], each["right all three times"]
+    assert f"In {either} of the {each['prompts']}, GPT-2" in GUIDE
+    few = each["right without both fives"]
+    assert f"it's right in only {few} of the {each['prompts']}." in GUIDE
+    assert 10 * few < low and 0 <= all_three <= min(few, either)
+    assert f"Only {all_three} of those {few} belong to the {either}." in GUIDE
+    assert f"That leaves {either - all_three} prompts where both single removals succeed" in GUIDE
+    intact = each["right intact and after each single removal, wrong jointly"]
+    assert 0 < intact < either - all_three
+    assert f"the intact model got {intact} of the {either - all_three} right" in GUIDE
+    assert set(heads["induction"][:5]) & set(heads["task"][:5]) == {(6, 9)}
+    alike = {percent(middle[name]) for name in w54.SILENCED}
+    assert "gets {} without the five induction heads, and also {} without".format(
+        *(2 * [*alike])
+    ) in GUIDE  # fmt: skip
+    assert f"without those it's still right in {low} to {high} of the {each['prompts']}." in GUIDE
+
+
 def test_the_cliff_in_the_figure(more, heads):
     """The line falls at the fourth head. Which four you silence matters more than how many."""
     steps, some = more["one by one"]["induction"]["copying"], more["some of the five"]
