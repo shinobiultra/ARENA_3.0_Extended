@@ -36,6 +36,9 @@ WRONG = {
         ("topk(n, dim=-1)", "topk(n, dim=-1, largest=False)"),
     ],
     "closest_match": [
+        ('return t.cat(partners), t', 'return t.cat(partners)[:, None], t'),
+        ('return t.cat(partners), t', 'return t.cat(partners).tolist(), t'),
+        ('return t.cat(partners), t', 'return t.cat(partners).numpy(), t'),
         (
             'return t.cat(partners), t.cat(reading), t.cat(writing)',
             'return t.stack([t.cat(partners).float(), t.cat(reading), t.cat(writing)])',
@@ -65,6 +68,13 @@ WRONG = {
         ("range(0, len(read_a), chunk)", "range(0, len(read_a) - chunk + 1, chunk)"),
     ],
     "race": [
+        ('gelu(text.x', 'gelu(text.y'),
+        ('keep_features(text.x', 'keep_features(text.y'),
+        (
+            't.rand_like(acts).topk(n, dim=-1).indices',
+            '(t.rand_like(acts) - 9 * (((acts - mean_acts).abs() * mlp.W_out.norm(dim=-1)).argsort(-1).argsort(-1) - 5.5).abs().gt(3)).topk(n, dim=-1).indices',
+        ),
+        ('t.rand_like(acts)', 't.rand(acts.shape, generator=t.Generator().manual_seed(0))'),
         (
             't.rand_like(acts).topk(n, dim=-1).indices',
             '(t.arange(len(acts))[:, None] + t.arange(n)) % acts.shape[-1]',
@@ -89,6 +99,7 @@ WRONG = {
         ("+ mlp.b_in", ""),
     ],
     "pick_best": [
+        ('return target - missing', 'return (target - missing).numpy()'),
         ('(best_gain > 0)', '(best_gain >= 0)'),
         (" * (best_gain > 0)", ""),  # steps that bring nothing are taken anyway
         ("left[words, best] = 0", "pass"),
@@ -105,6 +116,10 @@ WRONG = {
         ("range(n)", "range(n + 1)"),
     ],
     "swap_twins": [
+        (
+            '(neuron_acts * switched_on) @ mlp.W_out',
+            '(neuron_acts * switched_on) @ mlp.W_out * 0.5',
+        ),
         ('(neuron_acts * switched_on) @ mlp.W_out', '(neuron_acts * switched_on) @ mlp.W_out.T'),
         ('"amax"', '"sum"'),  # a neuron with two loud twins writes twice
         (" & (amount > 0)", ""),
@@ -116,6 +131,7 @@ WRONG = {
         ("swapped.to(x.dtype)", "(amount * swapped)"),
     ],
     "Transcoder": [
+        ('return reconstruction, acts', 'return reconstruction, None if self.training else acts'),
         (
             'reconstruction = acts @ self.W_dec + self.b_dec',
             'reconstruction = (acts @ self.W_dec + self.b_dec).detach()',
@@ -247,6 +263,30 @@ def closest_match_in_float64(*groups, chunk=2048):
     return partner.int(), reading.double(), writing.double()
 
 
+def race_in_float64(text, counts, transcoder, mlp, mean_acts, mean_out):
+    x, acts = text.x.double(), mlp.act_fn(text.x @ mlp.W_in + mlp.b_in).double()
+    shares = {"random neurons": [], "loudest neurons": [], "loudest features": []}
+    feature_acts = (text.x @ transcoder.W_enc + transcoder.b_enc).relu().double()
+    for n in counts:
+        loud = (feature_acts * transcoder.W_dec.norm(dim=-1)).argsort(-1, descending=True).argsort(
+            -1
+        ) < n
+        shares["loudest features"].append(
+            text.kl_share((feature_acts * loud) @ transcoder.W_dec.double() + transcoder.b_dec)
+        )
+        shares["loudest neurons"].append(
+            text.kl_share(keep_neurons_by_mask(acts, mean_acts, mlp.W_out, mean_out, n))
+        )
+        drawn = t.stack([t.randperm(acts.shape[-1]) < n for _ in x])
+        shares["random neurons"].append(
+            text.kl_share(
+                t.where(drawn, acts, mean_acts.double()) @ mlp.W_out.double()
+                + (mean_out - mean_acts @ mlp.W_out)
+            )
+        )
+    return shares
+
+
 def pick_best_in_float64(target, amounts, W_out, n):
     return pick_best_by_distance(target.double(), amounts.double(), W_out.double(), n)
 
@@ -289,6 +329,7 @@ def trace_back_from_the_sum(acts, mlp_out, resid, scale, source, target, j):
         ("keep_neurons", keep_neurons_by_mask),
         ("closest_match", closest_match_row_by_row),
         ("closest_match", closest_match_in_float64),
+        ("race", race_in_float64),
         ("pick_best", pick_best_by_distance),
         ("pick_best", pick_best_in_float64),
         ("swap_twins", swap_twins_with_loops),

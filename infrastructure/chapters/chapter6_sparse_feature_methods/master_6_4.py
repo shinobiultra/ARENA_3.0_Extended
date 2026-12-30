@@ -72,7 +72,7 @@ In this section you will:
 * train a transcoder, a skip transcoder and an SAE, and look for the same pattern in yours
 * trace one feature back to the features that feed it
 
-Plan for 3 to 3½ hours with the quiz. You need a GPU with 7 GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
+Plan for about 3½ hours with the quiz, without the Bonus. You need a GPU with 7 GB free. The notebook computes for about 5 minutes and downloads 0.9 GB: GPT-2 Small, two released transcoders and some text.
 '''
 
 # ! CELL TYPE: markdown
@@ -98,7 +98,7 @@ You switch single parts of an MLP on at one word and read GPT-2's next predictio
 >
 > * Understand what a transcoder feature reads and writes
 > * Implement a replacement for an MLP that keeps only its loudest neurons
-> * Check a first impression at 20 more places
+> * Check a first impression at 20 places
 
 ### 2️⃣ Every feature, every neuron
 
@@ -424,7 +424,8 @@ One. The loudest neuron on its own does at least as much as the feature. It's ne
 
 </details>
 
-Maybe that was luck at one word. The feature has a number too, 13651. In 400 passages of ordinary text we looked for the places where GPT-2's prediction moves most when this MLP says only its average, for better or worse. At 20 of them, feature 13651 was the loudest feature. The next cell shows all 20, good and bad. It keeps *only* feature 13651, then *only* neuron 594, and
+Maybe that was luck at one word. The feature has a number too, 13651. In 400 passages of ordinary text we looked for the places where GPT-2's prediction moves most when this MLP says only its average, for better or worse. At 20 of them, feature 13651 was the loudest feature. The next cell shows all 20, good and bad. (The line
+you know is one of them.) It keeps *only* feature 13651, then *only* neuron 594, and
 prints the probability of the word that GPT-2 itself likes best there.
 '''
 
@@ -674,7 +675,7 @@ What are the two groups?
 
 There's a big cloud around 0.25 and a tight knot in the corner. Hardly anything lies in between: only 4% of the features have a smaller cosine between 0.4 and 0.7. So it doesn't matter much where we draw the line.
 
-13% of the features lie above it. They read and write like one single neuron. The other 87% are like no neuron, although most of them are still closer to a real neuron than to a made-up one.
+13% of these features lie above it. (That's 13% of the 18,552 that fire often enough, not of all 24,576.) They read and write like one single neuron. The other 87% are like no neuron, although most of them are still closer to a real neuron than to a made-up one.
 
 </details>
 
@@ -839,6 +840,7 @@ print(f"{len(text.x):,} words")
 print(f"the real MLP: {text.kl_share(text.y):.2f}")
 print(f"its average:  {text.kl_share(mean_out.expand_as(text.y)):.2f}")
 print(f"all features: {text.kl_share(keep_features(text.x, transcoder)):.2f}")
+print(f"no feature:   {text.kl_share(transcoder.b_dec.expand_as(text.y)):.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -847,14 +849,11 @@ print(f"all features: {text.kl_share(keep_features(text.x, transcoder)):.2f}")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">8,128 words
-the real MLP: 1.00
-its average:  0.00
-all features: 0.69</pre>
+<pre style="white-space: pre-wrap">FILL_RULER</pre>
 
 </details>
 
-The transcoder isn't perfect. Even with all its features on, some of the prediction gets lost.
+The transcoder isn't perfect. Even with all its features on, some of the prediction gets lost. With none of them, only its bias is left, and that's worth about as little as the average MLP. So features and neurons start from nearly the same point.
 '''
 
 # ! CELL TYPE: markdown
@@ -877,7 +876,8 @@ Write the whole comparison. For every `n` in `counts`, compute the share kept by
 * `"loudest neurons"`: the `n` loudest neurons at each word,
 * `"random neurons"`: `n` neurons drawn at random, new ones for each word. This is the control: does it matter at all which neurons we keep?
 
-Return a dictionary with these three names. Each value is a list with one share for each entry of `counts`. Use `keep_features`, `keep_neurons` and `text.kl_share`. The random neurons get the same treatment as the loudest ones: they do what they really do, and the others stay at their average.
+Return a dictionary with these three names. Each value is a list with one share for each entry of `counts`. Use `keep_features`, `keep_neurons` and `text.kl_share`. The random neurons get the same treatment as the loudest ones: they do what they really do, and the others stay at their average. Draw them with PyTorch's own
+random numbers (`t.rand`, `t.rand_like`), so that `t.manual_seed` decides the result.
 '''
 
 # ! CELL TYPE: code
@@ -947,11 +947,11 @@ random neurons         0.00  -0.00   0.00   0.00   0.00   0.01   0.01   0.02   0
 
 </details>
 
-It would make a fine headline: "32 features do the work of about 150 neurons." Would you publish it?
+What headline does this table suggest? Would you publish it?
 
 <details><summary>Answer</summary>
 
-Not yet. You compared the features with neurons that were picked by one simple rule. A better rule might need far fewer. Before you say that neurons are bad at something, give them the best chance you can.
+"32 features do the work of about 150 neurons." It would make a fine headline, but don't publish it yet. You compared the features with neurons that were picked by one simple rule. A better rule might need far fewer. Before you say that neurons are bad at something, give them the best chance you can.
 
 </details>
 
@@ -976,6 +976,8 @@ Build the output up one neuron at a time, for all words in parallel.
 
 * `target` is what we want to rebuild, with shape `(words, 768)`: the MLP's real output minus its average.
 * `amounts` has shape `(words, neurons)`: each neuron's activation minus its average. Neuron `i` can add `amounts[w, i] * W_out[i]` at word `w`, all of it or nothing.
+
+Don't store a vector for every neuron at every word. That's 768 numbers for each of `words × neurons`, and memory won't hold it. The formula below needs only one number for each.
 
 Do `n` times: for each word, find the neuron that makes the squared distance between the target and the sum so far shrink the most, and add it. Use every neuron at most once per word. If no neuron makes the distance smaller at some word, add nothing there. Return the sum, with shape `(words, 768)`.
 
@@ -1149,10 +1151,14 @@ Build a table with one column per neuron that is 1 where the neuron should write
 # ! TAGS: [main]
 
 partner, reading, writing = closest_match(transcoder.W_enc.T, transcoder.W_dec, *neurons)
+partner = partner.long()  # we use it as an index
 is_twin = t.minimum(reading, writing) > 0.7
-loudest = (F.relu(text.x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).topk(32).indices
+text_acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
+loudest = (text_acts * transcoder.W_dec.norm(dim=-1)).topk(32).indices
+switched_on = (text_acts > 0).float().sum(0)
 
-print(f"{float(is_twin[loudest].float().mean()):.0%} of the 32 loudest features have a twin")
+print(f"{float(is_twin[loudest].float().mean()):.0%} of the 32 loudest features at a word have a twin")
+print(f"{float(switched_on[is_twin].sum() / switched_on.sum()):.0%} of all features that are on at a word have one")
 print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean()):.2%} of the words, one without at {float(fires[live][~is_twin[live]].mean()):.2%}")
 
 # ! CELL TYPE: markdown
@@ -1162,12 +1168,21 @@ print(f"a feature with a twin is on at {float(fires[live][is_twin[live]].mean())
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">62% of the 32 loudest features have a twin
-a feature with a twin is on at 1.89% of the words, one without at 0.14%</pre>
+<pre style="white-space: pre-wrap">FILL_LOUDEST_TWINS</pre>
 
 </details>
 
-Far more, because they're on far more often. (That's compared with other *features*. Compared with other *neurons*, the copied ones are on rarely.) So at a typical word, most of the loud features are copies of neurons. Do they also do what their neurons do?
+Did you expect that?
+
+<details><summary>Answer</summary>
+
+It's far more than 13%, because features with a twin are on far more often. That explains it completely: among *all* features that are on at a word, the share is about the same as among the 32 loudest. Being loud has nothing to do with it.
+
+(Often is meant compared with other *features*. Compared with other *neurons*, the copied ones are on rarely. And the 32 loudest come from all 24,576 features, not only from those in the figure.)
+
+</details>
+
+So at a typical word, most of the features that are on read and write like a neuron. Do they also *do* what their neurons do?
 
 We compare five versions of the 32 loudest features: all as they are, the twins swapped for their neurons, the twins taken out with nothing in their place, and the same two for the *others*, where we swap each feature for the neuron that is closest to it. That's the control.
 
@@ -1220,11 +1235,16 @@ the neurons repair -10% of the damage from taking out the others</pre>
 
 </details>
 
-The neurons repair most of the damage for the twins. In the control they do harm, so the match matters.
+<details><summary>What does this say?</summary>
 
-Why only most of it? The directions are the same, so the difference has to be in the switch: *when* the two are on, and how strongly. Look at that for two pairs. The first is your licence feature and neuron 594. The second is a typical pair, the one in the middle if you sort all pairs by how much the feature writes compared with its neuron.
+The neurons repair most of the damage for the twins. In the control they do harm, so the match matters. That "twins out" and "others out" give the same number here is a coincidence. On other samples of text they differed by 0.01 to 0.02.
 
-**Make a prediction first:** each dot is one word, with the length of what the neuron writes on the x-axis and of what the feature writes on the y-axis. If a twin had the switch of its neuron, all dots would lie on the diagonal. Where will they lie?
+</details>
+
+Why isn't the repair complete? There are two candidates. The directions of a pair are close, but not equal: at a cosine of 0.95, about 30% of a vector's length points elsewhere. And the two can have different switches: *when* they're on, and how strongly. The second one you can see. Look at two pairs. The first is your licence
+feature and neuron 594. The second is a typical pair, the one in the middle if you sort all pairs by how much the feature writes compared with its neuron.
+
+**Make a prediction first:** each dot is one word, with the length of what the neuron writes on the x-axis and of what the feature writes on the y-axis. (Below zero, GELU lets a little through. We draw that as 0.) If a twin had the switch of its neuron, all dots would lie on the diagonal. Where will they lie?
 '''
 
 # ! CELL TYPE: code
@@ -1267,7 +1287,9 @@ Are twins neurons, then?
 
 <details><summary>Answer</summary>
 
-They're good copies, but no replacement. A twin has the directions of its neuron and its own switch. It turns on later, and when it's on, it writes less. In a typical pair that's only about 30% as much. Your licence pair is one of the best there are, with 70%, so don't take it for the usual case.
+They're good copies, but no replacement. A twin has the directions of its neuron and its own switch. It turns on later, and when it's on, it writes less. In a typical pair it's only about 30% as much, at the words where the feature is on at all. Your licence pair is one of the best there are, with 70%, so don't take it for the usual case.
+
+This can explain a part of what the swap costs. How much of it comes from the switches and how much from the directions, we haven't separated.
 
 Before our first run we had written down that the swap may cost at most 0.05. On three other samples of text it cost 0.054, 0.056 and 0.060, and here it's 0.058. That's a narrow miss, but a miss. So we say that a twin *reads and writes like* a neuron, and not that it *is* one.
 
@@ -1283,7 +1305,8 @@ r'''
 
 Now you can answer the question for more than two features. Your 20 licence places come from a larger set. In 400 passages there are 21,302 words of at least three letters, away from the edges of the passage. We took the 2% of them where averaging the MLP moves GPT-2's prediction most, 426 places.
 
-At each place the next cell switches on the loudest feature and measures how much of the prediction it brings back: 0 is the average MLP, 1 the real one. Then it goes up your ladder of 1, 2, 4, ... loudest neurons to the first step that does at least as much.
+At each place the next cell switches on the loudest feature and measures how much of the prediction it brings back: 0 is the average MLP, 1 the real one. Then it goes up your ladder of 1, 2, 4, ... neurons to the first step that does at least as much. It does this twice, because you know by now that the loudest neurons are a
+weak opponent: once with the loudest neurons, and once with those that `pick_best` chooses.
 
 **Make a prediction first:** you'll get two panels, one for features with a twin and one for the others. From left to right, the feature brings back more and more. Upwards, it takes more and more neurons. Sketch both panels.
 '''
@@ -1292,19 +1315,38 @@ At each place the next cell switches on the loudest feature and measures how muc
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def neurons_needed(tokens):
-    """The loudest feature at the last word, the share it brings back, and the first step in COUNTS that does as much."""
-    x, y = mlp_at(model, tokens)
-    acts = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh")
-    kept = [keep_neurons(acts, mean_acts, mlp.W_out, mean_out, n) for n in COUNTS]
-    log_probs = next_word_probs(model, tokens, t.stack([y, mean_out, keep_features(x, transcoder, 1), *kept])).log()
-    kl = (log_probs[0].exp() * (log_probs[0] - log_probs)).sum(-1)
-    feature = int((F.relu(x @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).argmax())
-    enough = [n for n, value in zip(COUNTS, kl[3:]) if value <= kl[2]]
-    return bool(is_twin[feature]), float(1 - kl[2] / kl[1]), enough[0] if enough else None
+texts = [tokens.to(device) for tokens in utils.important_places(tokenizer)]
+x_there, y_there = (t.stack(rows) for rows in zip(*(mlp_at(model, tokens) for tokens in texts)))
+acts_there = F.gelu(x_there @ mlp.W_in + mlp.b_in, approximate="tanh")
+loudest_neuron = ((acts_there - mean_acts).abs() * mlp.W_out.norm(dim=-1)).argmax(-1)
+loudest_feature = (F.relu(x_there @ transcoder.W_enc + transcoder.b_enc) * transcoder.W_dec.norm(dim=-1)).argmax(-1)
+
+one_feature = keep_features(x_there, transcoder, 1)
+by_loudness = [keep_neurons(acts_there, mean_acts, mlp.W_out, mean_out, n) for n in COUNTS]
+well_picked = [mean_out + pick_best(y_there - mean_out, acts_there - mean_acts, mlp.W_out, n) for n in tqdm(COUNTS)]
 
 
-places = [neurons_needed(tokens.to(device)) for tokens in tqdm(utils.important_places(tokenizer))]
+def first_step(kl_neurons, kl_feature):
+    """The first step in COUNTS at which the neurons do at least as much as the feature. None if none do."""
+    return next((n for n, kl in zip(COUNTS, kl_neurons) if kl <= kl_feature), None)
+
+
+places = []
+for i, tokens in enumerate(tqdm(texts)):
+    outputs = [y_there[i], mean_out, one_feature[i], *(out[i] for out in by_loudness), *(out[i] for out in well_picked)]
+    log_probs = next_word_probs(model, tokens, t.stack([out.float() for out in outputs])).log()
+    kl = (log_probs[0].exp() * (log_probs[0] - log_probs)).sum(-1).tolist()
+    feature = int(loudest_feature[i])
+    places.append(
+        dict(
+            feature=feature,
+            twin=bool(is_twin[feature]),
+            share=1 - kl[2] / kl[1],
+            loudest=first_step(kl[3 : 3 + len(COUNTS)], kl[2]),
+            picked=first_step(kl[3 + len(COUNTS) :], kl[2]),
+            is_the_twin=bool(partner[feature] == loudest_neuron[i]),
+        )
+    )
 utils.plot_needs(COUNTS, places)
 plt.show()
 
@@ -1316,22 +1358,47 @@ r'''
 <img src="media/transcoder_neurons_needed.png" width="1100">
 '''
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+utils.print_needs(COUNTS, places)
+print("\nWithout the places of the licence feature")
+utils.print_needs(COUNTS, [place for place in places if place["feature"] != 13651])
+with_twin = [place for place in places if place["twin"]]
+print(f"\nThe loudest neuron is the twin itself at {sum(place['is_the_twin'] for place in with_twin)} of {len(with_twin)} places.")
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap">FILL_NEEDS</pre>
+
+</details>
+
 What's your answer to the question in the introduction?
 
 <details><summary>Answer</summary>
 
 **One, if it has a twin. If not, as many as it has to say.**
 
-Read the last column of each panel first. There the feature brings back at least half of the prediction. With a twin, one neuron does as much at 74% of the places. Without a twin, that happens at 17%, and the median is 16 neurons.
+With a twin, the median is one neuron in every column. Without one it climbs to 16.
 
-That the right panel climbs isn't a surprise by itself: whoever does more is harder to match. The surprise is on the left, where it doesn't climb at all. In the first column the feature does next to nothing, so matching it is easy, and one neuron is "enough" at many places for that reason alone.
+That it climbs isn't a surprise by itself: whoever does more is harder to match. So compare the same column in both panels. In the last one, the feature brings back at least half of the prediction. With a twin, one neuron does as much at 74% of the places (only 23 of them, though). Without a twin, that happens at 17% of 86.
 
-Two warnings. The ladder has steps, so "16" only means that 8 weren't enough and 16 were. And we picked places where this MLP matters a lot. At a random word, most features have little to say.
+Does it hold against the stronger opponent? Yes. FILL_PICKED_SENTENCE
+
+What the figure doesn't say:
+
+* The one neuron is simply the loudest at that word. Often it's the twin, but not always.
+* The ladder has steps, so "16" only means that 8 weren't enough and 16 were.
+* We picked places where this MLP matters a lot. 20 of the 426 belong to your licence feature. Without them, the picture stays the same.
+* In the first column the feature brings back little, or even does harm. There it's easy to match.
+
+And a last twist: these neurons read what GPT-2 made them read, and write what GPT-2 made them write. What if they could write something new? Then the 32 loudest neurons nearly catch up with the 32 features, 0.64 against 0.65. You can try it in the Bonus.
 
 </details>
 '''
@@ -1368,7 +1435,7 @@ r'''
 * 32 features do as much as about 150 of the loudest neurons, but only about 40 well-picked ones. A strong baseline can shrink a headline.
 * The real neurons repair about 80% of the damage when their twins are taken out. For features without a twin, the closest neuron does harm.
 * A twin has the directions of its neuron, but its own switch. Typically it writes about 30% as much.
-* One feature is worth one neuron if it has a twin. If not, the more it does, the more neurons it takes.
+* One feature is worth about one neuron if it has a twin. If not, the more it does, the more neurons it takes, also when they are picked well.
 '''
 
 # ! CELL TYPE: markdown
@@ -1534,7 +1601,7 @@ def look_for_neurons(dictionary, kind):
     control = closest_match(reads, writes, *(made_up[side] for side in sides))
     twins = t.minimum(match[1], match[2]) > 0.7
     only_writing = closest_match(writes, writes, mlp.W_out, mlp.W_out)[2] > 0.7
-    copied = t.zeros(3072, dtype=t.bool, device=device).index_fill(0, match[0][twins], True)
+    copied = t.zeros(3072, dtype=t.bool, device=device).index_fill(0, match[0][twins].long(), True)
     return dict(match=match, control=control, twins=twins.float().mean(), writes=only_writing.float().mean(), copied=copied)
 
 
@@ -1561,9 +1628,13 @@ sae                 0.74        0.7%        8.9%        1.4%</pre>
 
 </details>
 
-The SAE rebuilds the MLP best. It has the easier job, because it sees the very thing that it has to rebuild. And going by the column "with a twin", it finds hardly any neurons.
+What headline does this table suggest? Write it down, but look at the picture before you publish it.
 
-You've seen a headline shrink before. Would you publish this one? Look at the picture first.
+<details><summary>Our headline</summary>
+
+"The SAE rebuilds the MLP best, and it finds hardly any neurons." The first half is no wonder: the SAE sees the very thing that it has to rebuild. The second half is the column "with a twin".
+
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1798,7 +1869,11 @@ Strongest features of layer 7: 5021 (+1.98), 18443 (+0.29), 4855 (+0.27), 7613 (
 
 </details>
 
+<details><summary>What contributed?</summary>
+
 Only a small part comes through the features of layer 7, and most of that through a single one, number 5021. Much more was in the residual stream already: the word itself, what earlier MLPs made of it, and what the attention heads brought. That's why we ask "what contributed?" and not "what switched it on?".
+
+</details>
 
 Is the split more than bookkeeping? If a layer-7 feature contributes +2, then taking it out should lower what the target reads by about 2. "About", because layer 8's attention and LayerNorm also react. The next cell does this for every active layer-7 feature at one place in each of 20 passages, with the loudest layer-8 feature
 there as the target. The control shuffles which feature gets which prediction.
@@ -1856,9 +1931,9 @@ r'''
 | Claim | Evidence |
 |:--|:--|
 | Many transcoder features read and write like one neuron. | The knot, 0% for made-up neurons, and the same knot in transcoders you trained yourself. |
-| They are good copies, not replacements. | The swap: the neurons repair about 80% of the damage. The switches differ: a typical twin writes 30% as much. |
+| They are good copies, not replacements. | The swap: the neurons repair about 80% of the damage. The switches differ: where a typical twin is on, it writes 30% as much. |
 | Rare and strong neurons get copied most. | The table of habits. It's a correlation. |
-| One feature is worth one neuron if it has a twin. If not, it takes more the more it does. | The 426 places, compared at equal effect. |
+| One feature is worth one neuron if it has a twin. If not, it takes more the more it does. | The 426 places, compared where the features bring back similar shares, with two ways of picking neurons. |
 | 32 features are worth 150 or 40 neurons. It depends on who picks them. | The race with two ways of picking. |
 | It isn't special to transcoders, but an SAE reads the neurons differently. | Three pictures for the same MLP, and the line moved. |
 '''
@@ -1896,8 +1971,8 @@ r'''
 **This question changes** the line.
 
 ```diff
-- twins = t.minimum(reading, writing) > 0.7
-+ twins = t.minimum(reading, writing) > 0.9
+- twins = t.minimum(feature_match[1], feature_match[2]) > 0.7
++ twins = t.minimum(feature_match[1], feature_match[2]) > 0.9
 ```
 
 What share of the twins is left?
@@ -1912,7 +1987,7 @@ What share of the twins is left?
 r'''
 ## Q2. Picked features · Medium · 3 points
 
-**From the lesson.** The 32 loudest neurons kept 0.46 of GPT-2's prediction. When `pick_best` chose them, they kept 0.62. The 32 loudest features kept 0.65.
+**From the lesson.** `pick_best` helped the neurons a lot. Choosing 32 of them well, instead of taking the 32 loudest, raised their share from 0.46 to 0.62. That's a gain of 0.16.
 
 **This question changes** who is picked. Now the *features* get the same help.
 
@@ -1922,9 +1997,9 @@ r'''
   text.kl_share(output)
 ```
 
-What share do the 32 picked features keep?
+How much do the features gain, compared with the 32 loudest features?
 
-**a** below 0.45 · **b** 0.45 to 0.60 · **c** 0.60 to 0.75 · **d** 0.75 to 0.85 · **e** at least 0.85
+**a** they lose 0.05 or more · **b** they lose less than 0.05 · **c** they gain less than 0.05 · **d** they gain 0.05 to 0.12 · **e** they gain 0.12 or more
 '''
 
 # ! CELL TYPE: markdown
@@ -1967,7 +2042,7 @@ r'''
 
 What share of GPT-2's prediction is kept?
 
-**a** below 0.1 · **b** 0.1 to 0.3 · **c** 0.3 to 0.5 · **d** 0.5 to 0.7 · **e** at least 0.7
+**a** below -0.15 · **b** -0.15 to 0.15 · **c** 0.15 to 0.40 · **d** 0.40 to 0.65 · **e** at least 0.65
 '''
 
 # ! CELL TYPE: markdown
@@ -1990,7 +2065,7 @@ r'''
 
 What share of GPT-2's prediction is kept?
 
-**a** below 0.15 · **b** 0.15 to 0.55 · **c** 0.55 to 0.70 · **d** 0.70 to 0.85 · **e** at least 0.85
+**a** below 0.30 · **b** 0.30 to 0.55 · **c** 0.55 to 0.70 · **d** 0.70 to 0.85 · **e** at least 0.85
 '''
 
 # ! CELL TYPE: markdown
@@ -2058,7 +2133,7 @@ r'''
 
 **Answer e.** **80%** of the twins are left.
 
-**The idea that leads there.** The knot. It sits around 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line between them.
+**The idea that leads there.** The knot. Most of it lies between 0.90 and 0.95, and there's little between it and the cloud. If two groups are really separate, it hardly matters where you draw the line between them.
 
 If you chose a, b or c, you may have expected one group that thins out towards 1. Then a stricter line would cut most of it away. In Part 4 you saw the opposite case: a line that runs through a group.
 
@@ -2067,11 +2142,12 @@ If you chose a, b or c, you may have expected one group that thins out towards 1
 <details>
 <summary>Reveal - Q2. Picked features</summary>
 
-**Answer c.** The picked features keep **0.67**. The loudest ones kept 0.65.
+**Answer c.** The features gain only **FILL_Q2**.
 
-**The idea that leads there.** Picking helps where there is a lot to choose from, and where loud parts get in each other's way. Every neuron is always a little on, 3,072 of them. Only about 70 features are on at a word, and all of them together keep 0.69. So a better choice can't change much.
+**The idea that leads there.** Picking helps where there is a lot to choose from, and where loud parts get in each other's way. Every neuron is always a little on, 3,072 of them. Only about 70 features are on at a word, and you've seen that even all of them together keep not much more than the 32 loudest. That isn't a strict
+limit, because some features do harm and could be left out. But it tells you that there isn't much to win.
 
-If you chose d, you may have added the neurons' gain of 0.16. It told you something about the neurons, not about picking in general.
+If you chose e, you may have carried the neurons' gain over. It told you something about the neurons, not about picking in general.
 
 </details>
 
@@ -2091,9 +2167,11 @@ If you chose b, you took the 19% for every corner. If you chose e, you took the 
 
 **Answer a.** The share is **-0.40**, far worse than the average MLP. In earlier runs with three random starts it was always between -0.40 and -0.44.
 
-**The idea that leads there.** Parts that were trained together correct each other. The wire writes a lot that the features were meant to balance. Without them, what's left doesn't have to be a weaker version of the whole. It can be worse than saying nothing.
+**The idea that leads there.** Parts that were trained together lean on each other. What's left when you take one away doesn't have to be a weaker version of the whole. It can be worse than saying nothing.
 
-If you chose b or c, you may have thought of the best linear function for this job. A line that is fitted to work alone does keep about 0.2 in earlier runs of ours. Nobody fitted this one to work alone.
+**What we measured, and what we guess.** Switching the features off does two things: what they say about this word is gone, and so is what they write on average. If you add only that average back, the share is FILL_Q4_MEAN. FILL_Q4_READING
+
+If you chose c or d, you may have thought of the best linear function for this job. A line that is fitted to work alone kept about 0.2 in earlier runs of ours. Nobody fitted this one to work alone.
 
 </details>
 
@@ -2156,10 +2234,11 @@ Each panel is one question. The grey bar is the number from the lesson that the 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-feature_acts = F.relu(text.x @ transcoder.W_enc + transcoder.b_enc)
+feature_acts = text_acts
 smaller_cosine = t.minimum(feature_match[1], feature_match[2])
 picked = transcoder.b_dec + utils.in_pieces(pick_best, text.y - transcoder.b_dec, feature_acts, W_out=transcoder.W_dec, n=32)
 bargains = utils.rare_and_strong(how_often, how_strong)
+skip_output = own["skip"](text.x)[0]
 wire = text.x @ own["skip"].W_skip + own["skip"].b_dec
 copied = partner[twins].unique()  # the same pairs on both sides: these neurons go, and `twins` come
 without_copied = text.y - amounts[:, copied] @ mlp.W_out[copied]
@@ -2168,15 +2247,16 @@ print(f"Q5  {len(copied):,} neurons out, {len(twins):,} twins in")
 
 key_runs = {  # new result, edges, number from the lesson
     "Q1": (float((smaller_cosine > 0.9).float().sum() / (smaller_cosine > 0.7).float().sum()), [0.05, 0.15, 0.30, 0.50], 1.0),
-    "Q2": (text.kl_share(picked), [0.45, 0.60, 0.75, 0.85], level),
+    "Q2": (text.kl_share(picked) - level, [-0.05, 0.0, 0.05, 0.12], shares["well-picked neurons"][5] - shares["loudest neurons"][5]),
     "Q3": (float(found_by["transcoder"]["copied"][bargains].float().mean()), [0.15, 0.30, 0.45, 0.90], float(has_twin[bargains].float().mean())),
-    "Q4": (text.kl_share(wire), [0.1, 0.3, 0.5, 0.7], text.kl_share(own["skip"](text.x)[0])),
-    "Q5": (text.kl_share(twins_instead), [0.15, 0.55, 0.70, 0.85], swap["twins swapped"]),
+    "Q4": (text.kl_share(wire), [-0.15, 0.15, 0.40, 0.65], text.kl_share(skip_output)),
+    "Q5": (text.kl_share(twins_instead), [0.30, 0.55, 0.70, 0.85], swap["twins swapped"]),
 }
 for name, (value, edges, before) in key_runs.items():
     letter = "abcde"[sum(value >= edge for edge in edges)]
     print(f"{name}  from the lesson {before:5.2f}   new {value:5.2f}   {letter}")
     assert quiz.questions[name].key == letter, (name, value, letter)
+print(f"Q4  the wire plus the average of what the features write: {text.kl_share(wire + (skip_output - wire).mean(0)):.2f}")
 print(f"Q5  with these neurons at their average: {text.kl_share(without_copied):.2f}")
 utils.plot_quiz(key_runs)
 plt.show()
@@ -2206,7 +2286,7 @@ r'''
 
 A transcoder chooses what its features read *and* what they write. How far would you get with the reading that GPT-2 already has? Keep the 32 loudest neurons at each word, but let all neurons write something new: the vectors that rebuild the MLP's output best on the training text. That's a linear regression.
 
-**Make a prediction first:** the 32 loudest neurons keep 0.46 of the prediction, and the 32 loudest features 0.65. Where will the neurons with new write vectors land?
+The 32 loudest neurons keep 0.46 of the prediction, and the 32 loudest features 0.65. Here is how the neurons catch up.
 '''
 
 # ! CELL TYPE: code

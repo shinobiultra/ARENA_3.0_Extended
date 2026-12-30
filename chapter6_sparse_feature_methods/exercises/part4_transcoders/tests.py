@@ -1,6 +1,6 @@
 """Tests for [6.4] Transcoders. Each test compares with a slow computation written out in loops, or a hand-made case.
 
-Results may come back in float32 or float64, and single numbers as plain floats.
+Results have to be PyTorch tensors, in float32 or float64. Single numbers may be plain floats.
 """
 
 from __future__ import annotations
@@ -22,6 +22,11 @@ def _plain(value):
 def _close(got, expected):
     got, expected = _plain(got), _plain(expected)
     return got.shape == expected.shape and t.allclose(got, expected, atol=2e-4, rtol=2e-4)
+
+
+def _tensor(got):
+    assert isinstance(got, t.Tensor), f"Return a PyTorch tensor, not {type(got).__name__}. Later cells go on computing with it."
+    return got
 
 
 def _check(got, expected, message):
@@ -52,7 +57,7 @@ def _gelu(x):
 def test_keep_neurons(keep_neurons):
     # By hand. Neuron 0 is far from its average but writes a short vector. Neuron 1 is far below its average.
     acts, mean_acts, W_out, mean_out = t.tensor([5.0, -3.0, 1.0]), t.tensor([0.0, 0.0, 0.9]), t.tensor([[0.1, 0.0], [0.0, 1.0], [2.0, 0.0]]), t.tensor([1.0, 1.0])
-    hand = keep_neurons(acts, mean_acts, W_out, mean_out, 1)
+    hand = _tensor(keep_neurons(acts, mean_acts, W_out, mean_out, 1))
     only_0, only_2 = t.tensor([1.5, 1.0]), t.tensor([1.2, 1.0])
     assert not _close(hand, only_2), "Neuron 1 is the loudest here, but it's *below* its average. Rank by the size of the difference, whatever its sign."
     if _close(hand, only_0):
@@ -89,7 +94,9 @@ def test_closest_match(closest_match):
     def call(*arguments, **settings):
         got = closest_match(*arguments, **settings)
         assert isinstance(got, (tuple, list)) and len(got) == 3, "Return three separate tensors: the partners, the reading cosines and the writing cosines."
-        assert not t.as_tensor(got[0]).is_floating_point(), "The partners are row numbers, so return them as integers. Later cells use them as an index."
+        assert all(isinstance(v, t.Tensor) for v in got), "Return PyTorch tensors, not lists or arrays. Later cells use them as they are."
+        assert all(v.shape == (len(arguments[0]),) for v in got), f"Each of the three needs shape ({len(arguments[0])},), one entry for each row of A and no second axis. Got {[tuple(v.shape) for v in got]}."
+        assert not got[0].is_floating_point() and got[0].dtype != t.bool, "The partners are row numbers, so return them as integers. Later cells use them as an index."
         return got
 
     # Partner 0 reads the same but writes something else, partner 1 is good at both, partner 2 is long but only so-so.
@@ -105,7 +112,6 @@ def test_closest_match(closest_match):
     A, B = [t.randn(23, 8, generator=g) for _ in range(2)], [t.randn(9, 8, generator=g) for _ in range(2)]
     with _unchanged(read_a=A[0], write_a=A[1], read_b=B[0], write_b=B[1]):
         got = call(*A, *B, chunk=5)
-    assert all(len(v) == 23 for v in got), "Return one entry for each row of A, also when the last piece is shorter."
     cos = lambda u, v: float(u @ v / u.norm() / v.norm())
     for i in range(23):
         pairs = [(cos(A[0][i], B[0][j]), cos(A[1][i], B[1][j])) for j in range(9)]
@@ -132,11 +138,11 @@ class _Recorder:
     """Stands in for `text`: keeps every output it's asked about, and gives each a different share."""
 
     def __init__(self, x):
-        self.x, self.y, self.seen = x, x, []
+        self.x, self.y, self.seen = x, x.flip(0) * 3 + 1, []  # y is only there to be mistaken for x
 
     def kl_share(self, outputs):
-        assert outputs.shape == self.x.shape, f"`kl_share` needs one output for each word, {tuple(self.x.shape)}, got {tuple(outputs.shape)}."
-        self.seen.append(outputs.clone())
+        assert _tensor(outputs).shape == self.x.shape, f"`kl_share` needs one output for each word, {tuple(self.x.shape)}, got {tuple(outputs.shape)}."
+        self.seen.append(_plain(outputs).clone())
         return float(len(self.seen))
 
 
@@ -155,7 +161,7 @@ def test_race(race):
     amounts = _gelu(x @ mlp.W_in + mlp.b_in) - mean_acts
     lengths = mlp.W_out.norm(dim=-1)
     rank = (amounts.abs() * lengths).argsort(dim=1, descending=True).argsort(dim=1)
-    draws = []
+    draws, every_rank = [], []
     for seed in (0, 1):
         text = _Recorder(x)
         t.manual_seed(seed)
@@ -177,9 +183,12 @@ def test_race(race):
                     ranks.append(rank[on].float())
                     draws.append(on)
                     assert len(on.unique(dim=0)) > 5, "Draw new random neurons for each word, not one set for all of them."
+        every_rank.append(t.cat(ranks))
         average_rank = float(t.cat(ranks).mean())  # 5.5 for a fair draw from 12 neurons, with a spread of 0.18
         assert 4.7 < average_rank < 6.3, "Your random neurons aren't random: loud ones come up too often or too rarely."
-    assert not all(t.equal(a, b) for a, b in zip(draws[:3], draws[3:])), "Two runs with different seeds drew the same neurons. Draw them at random, for example with `t.rand_like`."
+    seldom = int(t.cat(every_rank).long().bincount(minlength=12).min())  # 60 for a fair draw, with a spread of 7
+    assert seldom > 25, "Some neurons are hardly ever drawn. Each one needs the same chance, loud or quiet."
+    assert not all(t.equal(a, b) for a, b in zip(draws[:3], draws[3:])), "Two runs with different `t.manual_seed` drew the same neurons. Draw with `t.rand_like` or `t.rand`, without a generator or seed of your own."
     print("All tests in `test_race` passed!")
 
 
@@ -188,7 +197,7 @@ def test_pick_best(pick_best):
     W_out = t.tensor([[1.0, 0.0], [0.95, -0.05], [0.0, 0.6], [-1.0, 0.0]])
     target, amounts = t.tensor([[1.0, 0.6]]), t.tensor([[1.0, 1.0, 1.0, 0.5]])
     with _unchanged(target=target, amounts=amounts, W_out=W_out):
-        two = pick_best(target, amounts, W_out, 2)
+        two = _tensor(pick_best(target, amounts, W_out, 2))
     assert not _close(two, t.tensor([[1.95, -0.05]])), "You ranked all neurons once. After each step, look at what's still missing."
     assert not _close(two, t.tensor([[2.0, 0.0]])), "You used the same neuron twice."
     _check(two, t.tensor([[1.0, 0.6]]), "Two neurons rebuild this target exactly.")
@@ -220,7 +229,7 @@ def test_swap_twins(swap_twins):
     twin_of = nobody.clone()
     twin_of[::2] = t.tensor([3, 3, 5, 0, 5, 9, 11, 2, 2])
     with _unchanged(x=x, twin_of=twin_of, **_weights(transcoder=transcoder, mlp=mlp)):
-        plain = swap_twins(x, transcoder, nobody, mlp, n=6)
+        plain = _tensor(swap_twins(x, transcoder, nobody, mlp, n=6))
         results = {n: swap_twins(x, transcoder, twin_of, mlp, n=n) for n in (6, 18)}
     expected = t.stack([_slow_features(word, transcoder, 6) for word in x])
     assert not _close(plain, expected - transcoder.b_dec), "The transcoder's bias `b_dec` is missing."
@@ -274,8 +283,8 @@ def test_transcoder_forward(Transcoder):
                 assert not (skip and _close(out[0], expected)), "The skip path is missing."
                 if skip:
                     expected = expected + t.stack([sum(row[i] * model.W_skip[i] for i in range(5)) for row in x])
-            if not training:  # in training, `encode` moves its threshold a little with every call
-                _check(out[1], expected_acts, "Return the activations after the switch, as `encode` gives them.")
+            assert isinstance(out[0], t.Tensor) and isinstance(out[1], t.Tensor), "Return two tensors, in training as well."
+            _check(out[1], expected_acts, "Return the activations after the switch, as `encode` gives them, in training as well.")
             _check(out[0], expected, "Wrong reconstruction. It's what the features write, plus `b_dec`, plus `x @ W_skip` if there is a skip path.")
             if training:
                 assert out[0].requires_grad, "The reconstruction has lost its gradient, so the transcoder couldn't learn. Don't use `detach`, `.data` or `no_grad` here."
@@ -297,7 +306,7 @@ def test_virtual_weights(virtual_weights):
     for j in (0, 3):
         expected = t.tensor([float(source.W_dec[f] @ target.W_enc[:, j]) for f in range(8)])
         with _unchanged(**_weights(source=source, target=target)):
-            got = virtual_weights(source, target, j)
+            got = _tensor(virtual_weights(source, target, j))
         _check(got, expected, "Return one number for each of the 8 source features. A source feature writes with W_dec, and the target reads with W_enc.")
     print("All tests in `test_virtual_weights` passed!")
 
@@ -309,7 +318,7 @@ def test_trace_back(trace_back):
         parts = trace_back(acts, mlp_out, resid, scale, source, target, 2)
     names = ["error", "everything else", "features", "own bias", "transcoder bias"]
     assert isinstance(parts, dict) and sorted(parts) == names, f"Return a dictionary with the names {names}."
-    assert parts["features"].shape == (8,), "Return one number for each layer-7 feature."
+    assert _tensor(parts["features"]).shape == (8,), "Return one number for each layer-7 feature."
     read = lambda v: float(v @ target.W_enc[:, 2]) / 2.5
     rebuilt = source.b_dec + sum(acts[f] * source.W_dec[f] for f in range(8))
     expected = {
