@@ -473,9 +473,9 @@ if MAIN:
         utils.free_gpu()
     
     
-    def bf16_step(logits: t.Tensor) -> float:
+    def bf16_spacing(logits: t.Tensor) -> float:
         """The rule from the exercise above, for the largest of these logits."""
-        return 2.0 ** (int(logits.abs().max().log2().floor()) - 7)
+        return 2.0 ** (np.floor(np.log2(logits.abs().max().item())) - 7)
     
     
     def head_effects(logit_diff: t.Tensor) -> t.Tensor:
@@ -485,7 +485,7 @@ if MAIN:
     
     
     effects = {run_name: head_effects(logits[..., 0].double() - logits[..., 1].double()) for run_name, logits in two_logits.items()}
-    # the same bf16 runs with the unembedding centred, as TransformerLens does it: every logit at a position moves by the same amount
+    # the same bf16 runs with the unembedding centred, as TransformerLens does it, and rounded to bf16 again
     centred = (unembed.float() - unembed.float().mean(0)).bfloat16()
     centred_logits = t.stack([hidden @ centred[[pair["first"], pair["second"]]].T for pair, hidden in zip(pairs, final_hidden["bf16"])])
     effects["bf16, centred"] = head_effects(centred_logits[..., 0].double() - centred_logits[..., 1].double())
@@ -496,8 +496,8 @@ if MAIN:
             example[f"{gpt2_tokenizer.decode(name)!r} {run_name}"] = [two_logits[run_name][0, row, column].item() for row in example_rows.values()]
         example[f"effect {run_name}"] = [effects[run_name][0, row - 1].item() if row else np.nan for row in example_rows.values()]
     print(pd.DataFrame(example, index=list(example_rows)).round(3).to_string())
-    print(f"\npredicted step: {bf16_step(two_logits['bf16'][:, 0]):g} for the raw logits (up to {two_logits['bf16'][:, 0].abs().max():.0f} in size), "
-          f"{bf16_step(centred_logits[:, 0]):g} for the centred ones (up to {centred_logits[:, 0].abs().max():.1f})")
+    print(f"\npredicted spacing: {bf16_spacing(two_logits['bf16'][:, 0]):g} for the raw logits (up to {two_logits['bf16'][:, 0].abs().max():.0f} in size), "
+          f"{bf16_spacing(centred_logits[:, 0]):g} for the centred ones (up to {centred_logits[:, 0].abs().max():.1f})")
 
 # %%
 
@@ -523,7 +523,7 @@ if MAIN:
         return {"exactly 0": errors["zero"], "wrong sign": errors["flipped"], "largest effect lost": errors["largest"]}
     
     
-    converted = two_logits["bf16"].float()  # fp32 numbers now, but is anything restored?
+    converted = two_logits["bf16"].float()
     rounding_rows = {
         "bf16": rounding_row(effects["bf16"]),
         "bf16, run again": rounding_row(effects["bf16, run again"]),
@@ -539,13 +539,43 @@ if MAIN:
 
 # %%
 
-def last_step_fp32(hidden: t.Tensor, unembed: t.Tensor, first: int, second: int) -> t.Tensor:
-    """Logit difference between two tokens, computed in fp32 from a bf16 model's final hidden state. Shape (rows,)."""
+if MAIN:
+    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=t.float64, device_map={"": device}).eval()
+    fp64_logits = utils.patch_every_head(model, pairs[0]["clean_ids"], pairs[0]["corrupt_ids"])[0][None, :, [pairs[0]["first"], pairs[0]["second"]]]
+    effects_fp64 = head_effects(fp64_logits[..., 0] - fp64_logits[..., 1])
+    del model
+    utils.free_gpu()
+    print(f"fp32 against fp64, 144 effects: {sign_errors(effects_fp64, effects['fp32'][:1])}")
+    print(f"largest error of fp32: {(effects['fp32'][:1] - effects_fp64).abs().max():.1g} logits")
+
+# %%
+
+def precise_logit_diff(hidden: t.Tensor, unembed: t.Tensor, first: int, second: int) -> t.Tensor:
+    """Logit of `first` minus logit of `second` for every row, from a bf16 model's final hidden state. Shape (rows,)."""
     return hidden.float() @ (unembed[first].float() - unembed[second].float())
 
 
 if MAIN:
-    tests.test_last_step_fp32(last_step_fp32)
+    tests.test_precise_logit_diff(precise_logit_diff)
+
+# %%
+
+if MAIN:
+    effects["bf16, fp32 readout"] = head_effects(
+        t.stack([precise_logit_diff(hidden, unembed, pair["first"], pair["second"]) for pair, hidden in zip(pairs, final_hidden["bf16"])])
+    )
+    rounding_rows["bf16, fp32 readout"] = rounding_row(effects["bf16, fp32 readout"])
+    readings = ["bf16", "bf16, centred", "bf16, fp32 readout"]
+    print(pd.DataFrame(rounding_rows).T.loc[readings].round(3).to_string())
+    
+    wrong_now = effects["bf16, fp32 readout"].sign() * effects["fp32"].sign() < 0
+    former_zeros, size = effects["bf16"] == 0, effects["fp32"].abs()
+    print(f"\nof the {int(former_zeros.sum())} effects that were exactly 0, {int((former_zeros & wrong_now).sum())} now have the wrong sign")
+    for low, high in ((0, 0.005), (0.005, 0.02), (0.02, 0.1), (0.1, 10)):
+        here = (size >= low) & (size < high)
+        print(f"effects of {low:g} to {high:g} logits in fp32: {wrong_now[here].double().mean():4.0%} of {int(here.sum())} have the wrong sign")
+    spacings = {name: bf16_spacing(logits[:, 0]) for name, logits in (("bf16", two_logits["bf16"]), ("bf16, centred", centred_logits))}
+    utils.plot_rounding(effects["fp32"], {name: effects[name] for name in readings}, spacings)
 
 # %%
 
@@ -554,42 +584,25 @@ if MAIN:
     
     
     def floor_rule(reference: t.Tensor, measured: t.Tensor) -> dict[str, str]:
-        """Run two pairs of prompts in fp32 as well and call their largest gap the floor. On the other pairs, report only the effects
-        above the floor. We try every choice of the two pairs, and never judge a floor on the pairs it came from."""
-        gap = (measured - reference).abs().amax(-1)
-        results = []
+        """The floor from two pairs of prompts, judged on the other pairs: mean and middle 95% over every choice of the two, and the worst choice."""
+        gap = (measured - reference).abs().amax(-1)  # the largest gap of each pair of prompts
+        results, wrong_counts = [], []
         for chosen in combinations(range(len(gap)), 2):
             others = [i for i in range(len(gap)) if i not in chosen]
             floor = gap[list(chosen)].max()
             right = measured[others].sign() * reference[others].sign() > 0
             reported = measured[others].abs() > floor
-            results.append([floor, reported.double().mean(), (reported & ~right).sum() / reported.sum(), (right & ~reported).sum() / right.sum()])
+            wrong_counts.append((int((reported & ~right).sum()), int(reported.sum())))
+            results.append([floor, reported.double().mean(), wrong_counts[-1][0] / wrong_counts[-1][1], (right & ~reported).sum() / right.sum()])
         results = t.tensor(results, dtype=t.float64)
         low, high = results.quantile(t.tensor([0.025, 0.975], dtype=t.float64), dim=0)
-        names = ("floor", "reported", "wrong sign among reported", "right ones held back")
-        return {name: f"{m:.3f} [{a:.3f}, {b:.3f}]" for name, m, a, b in zip(names, results.mean(0).tolist(), low.tolist(), high.tolist())}
+        names = ("floor (logits)", "reported", "reported: wrong sign", "right sign: held back")
+        row = {name: f"{m:.3f} [{a:.3f}, {b:.3f}]" for name, m, a, b in zip(names, results.mean(0).tolist(), low.tolist(), high.tolist())}
+        wrong, reported = max(wrong_counts, key=lambda counts: counts[0] / counts[1])
+        return row | {"worst choice": f"{wrong} of {reported}"}
     
     
-    effects["bf16, last step in fp32"] = head_effects(
-        t.stack([last_step_fp32(hidden, unembed, pair["first"], pair["second"]) for pair, hidden in zip(pairs, final_hidden["bf16"])])
-    )
-    rounding_rows["bf16, last step in fp32"] = rounding_row(effects["bf16, last step in fp32"])
-    readings = ["bf16", "bf16, centred", "bf16, last step in fp32"]
-    print(pd.DataFrame(rounding_rows).T.loc[readings].round(3).to_string())
-    
-    # control: is fp32 a good enough reference? Compare it with fp64 on the first pair
-    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION, dtype=t.float64, device_map={"": device}).eval()
-    fp64_logits = utils.patch_every_head(model, pairs[0]["clean_ids"], pairs[0]["corrupt_ids"])[0][None, :, [pairs[0]["first"], pairs[0]["second"]]]
-    effects_fp64 = head_effects(fp64_logits[..., 0] - fp64_logits[..., 1])
-    del model
-    utils.free_gpu()
-    control = sign_errors(effects_fp64, effects["fp32"][:1])
-    print(f"\ncontrol, fp32 against fp64 on the first pair: exactly 0 {control['zero']:.3f}, wrong sign {control['flipped']:.3f}, largest error {(effects['fp32'][:1] - effects_fp64).abs().max():.1g}")
-    
-    print("\na floor from two pairs in fp32, judged on the other 14 pairs (mean over all 120 choices of the two, 95% range in brackets)")
     print(pd.DataFrame({name: floor_rule(effects["fp32"], effects[name]) for name in readings}).T.to_string())
-    steps = {name: bf16_step(logits[:, 0]) for name, logits in (("bf16", two_logits["bf16"]), ("bf16, centred", centred_logits))}
-    utils.plot_rounding(effects["fp32"], {name: effects[name] for name in readings}, steps)
 
 # %%
 
@@ -727,9 +740,9 @@ if MAIN:
     # Q1: arithmetic
     q1 = kv_cache_bytes(utils.GEMMA_3_1B, 8192, 4, 2) / utils.GB
     
-    # Q2: every head of Gemma patched, read from the bf16 logits and with the last step in fp32
+    # Q2: every head of Gemma patched, read from the bf16 logits and with the readout in fp32
     gemma_pairs = utils.ioi_pairs(tokenizer, 16)
-    gemma_diffs, gemma_logits = {"fp32": [], "bf16": [], "last step in fp32": []}, []
+    gemma_diffs, gemma_logits = {"fp32": [], "bf16": [], "fp32 readout": []}, []
     for bits in (32, 16):
         model = load_quantized(utils.MODEL_ID, utils.MODEL_REVISION, bits, device)
         for pair in gemma_pairs:
@@ -737,22 +750,22 @@ if MAIN:
             gemma_diffs["fp32" if bits == 32 else "bf16"].append(logits[:, pair["first"]].double() - logits[:, pair["second"]].double())
             if bits == 16:
                 gemma_logits += logits[0, [pair["first"], pair["second"]]].tolist()
-                gemma_diffs["last step in fp32"].append(last_step_fp32(hidden, model.lm_head.weight.detach(), pair["first"], pair["second"]))
+                gemma_diffs["fp32 readout"].append(precise_logit_diff(hidden, model.lm_head.weight.detach(), pair["first"], pair["second"]))
         del model, logits, hidden
         utils.free_gpu()
     gemma_effects = {name: head_effects(t.stack(diffs)) for name, diffs in gemma_diffs.items()}
     
     
-    def won_back(rows: slice) -> float:
+    def net_fall(rows: slice) -> float:
         lost = {}
-        for name in ("bf16", "last step in fp32"):
+        for name in ("bf16", "fp32 readout"):
             errors = sign_errors(gemma_effects["fp32"][rows], gemma_effects[name][rows])
             lost[name] = errors["zero"] + errors["flipped"]
-        return 1 - lost["last step in fp32"] / lost["bf16"]
+        return 1 - lost["fp32 readout"] / lost["bf16"]
     
     
-    q2 = won_back(slice(None))
-    q2_chunks = per_chunk(lambda lo, hi: won_back(slice(lo, hi)))
+    q2 = net_fall(slice(None))
+    q2_chunks = per_chunk(lambda lo, hi: net_fall(slice(lo, hi)))
     
     # Q3: fp16, bf16 and int8 against fp32
     model = AutoModelForCausalLM.from_pretrained(utils.MODEL_ID, revision=utils.MODEL_REVISION, dtype=t.float16, device_map={"": device}).eval()
@@ -791,16 +804,19 @@ if MAIN:
     q5 = float(np.mean(q5_runs))
     
     print(f"Q1: KV cache, 8,192 tokens, batch 4: {q1:.3f} GB")
-    print(f"Q2: Gemma, share of the lost effects won back by the fp32 last step: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
-    for name in ("bf16", "last step in fp32"):
+    gemma_lost = {name: gemma_effects[name].sign() != gemma_effects["fp32"].sign() for name in ("bf16", "fp32 readout")}
+    recovered, newly_lost = int((gemma_lost["bf16"] & ~gemma_lost["fp32 readout"]).sum()), int((gemma_lost["fp32 readout"] & ~gemma_lost["bf16"]).sum())
+    print(f"Q2: Gemma, net fall in lost effects with the fp32 readout: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
+    print(f"    lost {int(gemma_lost['bf16'].sum())} with the raw logits, {int(gemma_lost['fp32 readout'].sum())} with the fp32 readout: {recovered} recovered, {newly_lost} newly lost")
+    for name in ("bf16", "fp32 readout"):
         errors = sign_errors(gemma_effects["fp32"], gemma_effects[name])
         print(f"    {name:18s} exactly 0 {errors['zero']:.3f}, wrong sign {errors['flipped']:.3f}, largest effect lost {errors['largest']:.3f}")
-    step = 0.125  # bf16's step for logits between 16 and 32, the coarser one of Gemma's two
-    above = gemma_effects["bf16"].abs() > step
+    spacing = 0.125  # of bf16 numbers between 16 and 32, where the larger of Gemma's logits lie
+    above = gemma_effects["bf16"].abs() > spacing
     gemma_wrong = gemma_effects["bf16"].sign() * gemma_effects["fp32"].sign() < 0
     print(f"    the names' raw logits without a patch lie between {min(gemma_logits):.1f} and {max(gemma_logits):.1f}")
-    print(f"    bf16 effects larger than one step ({step}): {int(above.sum())} of {above.numel()}, {int((above & gemma_wrong).sum())} of them with the wrong sign")
-    print("    " + pd.DataFrame({name: floor_rule(gemma_effects["fp32"], gemma_effects[name]) for name in ("bf16", "last step in fp32")}).T.to_string().replace("\n", "\n    "))
+    print(f"    bf16 effects larger than the spacing ({spacing}): {int(above.sum())} of {above.numel()}, {int((above & gemma_wrong).sum())} of them with the wrong sign")
+    print("    " + pd.DataFrame({name: floor_rule(gemma_effects["fp32"], gemma_effects[name]) for name in ("bf16", "fp32 readout")}).T.to_string().replace("\n", "\n    "))
     print("Q3: same next token as fp32, set A: " + ", ".join(f"{k} {v:.3f}" for k, v in q3.items()))
     for name in "ABC":
         print(f"    {name} on three thirds of the windows: {np.round(q3_chunks[name], 3).tolist()}")
@@ -811,7 +827,7 @@ if MAIN:
     )
     print(f"Q5: fp32 alone against batch of 8, prompts 0 to 2: {[f'{x:.2g}' for x in q5_runs]}   mean {q5:.2g}")
     utils.plot_quiz_runs(
-        {"Q1\nKV cache\n(GB)": q1, "Q2\nlost effects\nwon back": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
+        {"Q1\nKV cache\n(GB)": q1, "Q2\nnet fall in\nlost effects": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
         "The quiz runs (Q5 is a logit difference: see above)", "GB (Q1), or a share",
     )
     

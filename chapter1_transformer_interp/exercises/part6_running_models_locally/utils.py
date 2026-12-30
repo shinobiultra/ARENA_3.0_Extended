@@ -247,22 +247,23 @@ def plot_drift_ladder(curves: dict, overlaps: dict, k: int, layer: int) -> None:
     plt.show()
 
 
-def plot_rounding(reference: Tensor, measured: dict[str, Tensor], steps: dict[str, float], limit: float = 1.3) -> None:
+def plot_rounding(reference: Tensor, measured: dict[str, Tensor], spacings: dict[str, float], limit: float = 1.3) -> None:
     """The rounding figure: every patching effect against its fp32 value, one panel per way of reading the same bf16 runs. Where
-    `steps` has a predicted step for a panel, the band around 0 shows everything that is not larger than it."""
+    `spacings` has a predicted spacing of bf16 numbers for a panel, the band around 0 shows everything that is not larger than it."""
     fig, axes = plt.subplots(1, len(measured), figsize=(15, 5.6), sharex=True, sharey=True)
     for ax, (title, effects) in zip(axes, measured.items()):
         zero, flipped = effects == 0, effects.sign() * reference.sign() < 0
-        if title in steps:
-            ax.axhspan(-steps[title], steps[title], color="#f3e3c3", lw=0, zorder=0, label=f"up to the predicted step ({steps[title]:g})")
+        if title in spacings:
+            ax.axhspan(-spacings[title], spacings[title], color="#f3e3c3", lw=0, zorder=0, label=f"up to the predicted spacing ({spacings[title]:g})")
         ax.axline((0, 0), slope=1, color="k", lw=0.7, ls=":", label="same as fp32")
         for mask, color, label in ((~zero & ~flipped, "#4c72b0", "right sign"), (zero, "#dd8452", "exactly 0"), (flipped, "#c44e52", "wrong sign")):
             ax.scatter(reference[mask], effects[mask], s=11, color=color, alpha=0.6, lw=0, label=f"{label}: {mask.double().mean():.0%}")
-        ax.set(xlim=(-limit, limit), ylim=(-limit, limit), title=title, xlabel="effect in fp32 (logits)")
+        ax.set(xlim=(-limit, limit), ylim=(-limit, limit), title=title)
+        outside = int(((reference.abs() > limit) | (effects.abs() > limit)).sum())
+        ax.set_xlabel(f"effect in fp32 (logits)\n{outside} of {reference.numel():,} dots lie outside the frame")
         ax.legend(loc="upper left", fontsize=9)
     axes[0].set_ylabel("effect read from the bf16 runs (logits)")
-    outside = int((reference.abs() > limit).sum())
-    fig.suptitle(f"GPT-2 Small, one dot per patched head and pair of prompts ({outside} of {reference.numel()} lie outside the frame)")
+    fig.suptitle("GPT-2 Small, one dot per patched head and pair of prompts")
     fig.tight_layout()
     plt.show()
 

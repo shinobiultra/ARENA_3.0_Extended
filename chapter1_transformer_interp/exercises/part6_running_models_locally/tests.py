@@ -309,27 +309,41 @@ def test_sign_errors(fn):
     assert abs(got["zero"] - 1 / 6) < 1e-6, f"one of the six real effects is measured as exactly 0, got a share of {got['zero']:.3f} (leave out the entries where the reference is 0)"
     assert abs(got["flipped"] - 2 / 6) < 1e-6, f"two of the six real effects change sign, got a share of {got['flipped']:.3f} (an effect of exactly 0 is counted in `zero`, not here)"
     assert abs(got["largest"] - 0.5) < 1e-6, f"the largest real effect that is lost is 0.5 (its reference value, without its sign), got {got['largest']}"
-    clean = fn(reference, reference * 0.9)
+    try:
+        clean = fn(reference, reference * 0.9)
+    except (RuntimeError, ValueError, IndexError) as error:
+        raise AssertionError(f"your function stops with an error when no effect is lost: return 0 for `largest` then ({error})") from None
     assert clean["zero"] == 0 and clean["flipped"] == 0 and clean["largest"] == 0, "nothing lost: the shares and the largest lost effect are 0"
     tiny = fn(t.tensor([[1e-30, -1e-30], [1.0, 1.0]]), t.tensor([[-1e-30, -1e-30], [1.0, 0.0]]))
     assert abs(tiny["zero"] - 0.25) < 1e-6 and abs(tiny["flipped"] - 0.25) < 1e-6, "compare signs, for any shape: the product of two tiny numbers can round to 0"
+    uneven = fn(t.tensor([[3.0, 1.0, 1.0], [-1.0, 0.0, 0.0]]), t.tensor([[0.0, 1.0, 1.0], [1.0, 0.0, 0.0]]))
+    assert abs(uneven["zero"] - 0.25) < 1e-6 and abs(uneven["flipped"] - 0.25) < 1e-6, "every real effect counts the same: take the shares over all of them, not row by row"
+    assert abs(uneven["largest"] - 3.0) < 1e-6, f"an effect of 3 is measured as exactly 0, so it is lost too: `largest` should be 3, got {uneven['largest']}"
     print("All tests in test_sign_errors passed!")
 
 
-def test_last_step_fp32(fn):
+def test_precise_logit_diff(fn):
     rng = t.Generator().manual_seed(5)
     unembed = t.randn(40, 64, generator=rng) * 0.3
     hidden = t.randn(30, 64, generator=rng) * 2
     unembed[:, 0], hidden[:, 0] = -4.0, 20.0  # shifts every logit by -80
+    unembed[2, 0] = -3.0  # and token 2 by a little less
     unembed, hidden = unembed.bfloat16(), hidden.bfloat16()
     want = hidden.double() @ (unembed[7].double() - unembed[3].double())
     got = fn(hidden, unembed, 7, 3)
     assert got.shape == (30,), f"one logit difference per row of `hidden`: expected shape (30,), got {tuple(got.shape)}"
-    assert got.dtype in (t.float32, t.float64), f"return at least fp32, got {got.dtype}"
-    assert not t.allclose(got.double(), -want, atol=1e-3), "the sign is the wrong way round: `first` minus `second`"
-    error = (got.double() - want).abs().max().item()
-    assert error < 1e-3, f"off by up to {error:.3g} logits: something was still computed in bf16. Convert `hidden` and the rows of `unembed` before you multiply or subtract."
-    print("All tests in test_last_step_fp32 passed!")
+    got = got.double()
+    close = lambda other: t.allclose(got, other, rtol=0, atol=0.2)
+    assert close(want) or not close(-want), "the sign is the wrong way round: `first` minus `second`"
+    assert close(want) or not close(want - want[0]), "you subtracted row 0: return the logit difference of every row (`head_effects` subtracts the run without a patch later)"
+    assert t.allclose(got, want, rtol=0, atol=1.0), "these aren't the logit differences of the two tokens, even roughly"
+    error = (got - want).abs().max().item()
+    assert error < 1e-3, f"off by up to {error:.3g} logits: some result was still rounded to bf16 (or fp16) on the way"
+    one = fn(hidden[:1], unembed, 2, 9)
+    assert one.shape == (1,), f"one row in, one logit difference out: expected shape (1,), got {tuple(one.shape)}"
+    want = (hidden[:1].double() @ (unembed[2].double() - unembed[9].double())).item()
+    assert abs(one.item() - want) < 1e-3, f"for another pair of tokens (2 and 9) the logit difference should be {want:.3f}, got {one.item():.3f}"
+    print("All tests in test_precise_logit_diff passed!")
 
 
 def test_prompt_hash(fn):
