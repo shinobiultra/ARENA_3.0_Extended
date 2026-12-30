@@ -527,16 +527,13 @@ if MAIN:
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",  # e.g. "C < B = A", from lowest to highest
     "Q4": "",
-    "Q5": "",  # "dog" or "background"
+    "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -548,12 +545,15 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 # %%
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
 quiz = Quiz({
     "Q1": Interval("a", points=2),
-    "Q2": Interval("e", points=3),
+    "Q2": Interval("d", points=3),
     "Q3": Ranking("C < B < A"),
     "Q4": Interval("c", points=4),
-    "Q5": Word("dog", points=4, choices=("dog", "background")),
+    "Q5": Interval("e", points=4),
 })
 quiz.score(my_answers)
 
@@ -610,16 +610,17 @@ if MAIN:
         q2={"one object": sd_result["ConceptAttention (output space)"], "two objects": q2_value},
         q3={"first 8": q3_values["A"], "middle 8": q3_values["B"], "last 8": q3_values["C"]},
         q4={"28 steps": sd_result["ConceptAttention (output space)"], "4 steps": q4_value},
-        q5={"dog > background": q5_value, "background > dog": 1 - q5_value},
+        q5={"dog > background": q5_value, "dog ≤ background": 1 - q5_value},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.15, 0.25, 0.35, 0.5], "Q2": [0.25, 0.35, 0.45, 0.55], "Q4": [0.25, 0.35, 0.45, 0.55]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}
+    EDGES = {"Q1": [0.15, 0.25, 0.35, 0.5], "Q2": [0.25, 0.45, 0.55, 0.70],
+             "Q4": [0.25, 0.35, 0.45, 0.55], "Q5": [0.1, 0.3, 0.5, 0.9]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
     assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
-    assert quiz.questions["Q5"].key == ("dog" if q5_value > 0.5 else "background"), f"Q5: the key says {quiz.questions['Q5'].key}, the runs say {q5_value:.2f}"
+    assert len(shares) == 5 and q5_value > 0.5, "Q5: check the five cat pictures and which map wins more often"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")

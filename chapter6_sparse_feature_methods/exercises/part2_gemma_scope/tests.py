@@ -59,11 +59,11 @@ def test_load_gemma_scope_sae(load_gemma_scope_sae: Callable):
 
 
 def test_reconstruction_report(reconstruction_report: Callable):
-    resid = t.tensor([[[1.0, 0.0], [3.0, 2.0], [100.0, 100.0]], [[-1.0, 0.0], [1.0, 2.0], [50.0, 50.0]]])
+    resid = t.tensor([[[1.0, 10.0], [3.0, 12.0], [100.0, 100.0]], [[-1.0, 10.0], [1.0, 12.0], [50.0, 50.0]]])
     mask = t.tensor([[True, True, False], [True, True, False]])
     reconstruction = resid.clone()
-    reconstruction[0, 0] = t.tensor([0.0, 0.0])
-    reconstruction[1, 1] = t.tensor([1.0, 1.0])
+    reconstruction[0, 0] = t.tensor([0.0, 10.0])
+    reconstruction[1, 1] = t.tensor([1.0, 11.0])
     reconstruction[0, 2] = t.tensor([-500.0, 0.0])  # a padded position: must not count
     feature_acts = t.zeros(2, 3, 4)
     feature_acts[0, 0, :2] = 1.0
@@ -71,33 +71,19 @@ def test_reconstruction_report(reconstruction_report: Callable):
     feature_acts[1, 0, :3] = 1.0
     feature_acts[1, 2, :] = 5.0  # padded
     report = reconstruction_report(resid, feature_acts, reconstruction, mask, ce_clean=3.0, ce_spliced=3.5, ce_zero=13.0)
-    # real tokens: (1,0) (3,2) (-1,0) (1,2); mean (1, 1); squared deviations 1+1, 4+1, 4+1, 0+1 = 12; errors (1,0)->1, (1,2)->1 = 2
-    assert abs(report["fvu"] - 2 / 12) < 1e-6, f"fvu should be 2/12 = {2 / 12:.4f}, got {report['fvu']:.4f}"
+    # real tokens: (1,10) (3,12) (-1,10) (1,12); mean (1, 11); squared deviations 0+1, 4+1, 4+1, 0+1 = 12; errors 1 + 1 = 2
+    assert abs(report["fvu"] - 2 / 12) < 1e-6, f"fvu should be 2/12 = {2 / 12:.4f}, got {report['fvu']:.4f}. Is the mean in the denominator one vector (a mean for each dimension, over the real tokens)?"
     assert abs(report["l0"] - (2 + 1 + 3 + 0) / 4) < 1e-6, f"l0 should average the features on over the 4 real tokens: 1.5, got {report['l0']}"
     assert abs(report["loss_recovered"] - (13.0 - 3.5) / (13.0 - 3.0)) < 1e-6, f"loss recovered should be (zero - spliced)/(zero - clean) = 0.95, got {report['loss_recovered']}"
     print("All tests in `test_reconstruction_report` passed!")
 
 
-def test_activation_density(activation_density: Callable):
-    acts = t.zeros(2, 3, 4)
-    acts[0, 0, 0] = 5.0
-    acts[0, 1, 0] = 1.0
-    acts[1, 0, 0] = 2.0
-    acts[1, 1, 1] = 3.0
-    acts[0, 2, 2] = 9.0  # a padded position: must not count
-    mask = t.tensor([[True, True, False], [True, True, False]])
-    density = activation_density(acts, mask)
-    assert density.shape == (4,), f"one density per feature: expected shape (4,), got {tuple(density.shape)}"
-    t.testing.assert_close(density, t.tensor([3 / 4, 1 / 4, 0.0, 0.0]), msg="density is the fraction of real tokens on which a feature fires (above zero)")
-    print("All tests in `test_activation_density` passed!")
-
-
 def test_feature_selection(select_feature_by_mean_difference: Callable):
-    scores = t.tensor([[9.0, 5.0, 0.0, 1.0], [9.0, 4.0, 0.0, 1.0], [0.0, 0.0, 8.0, 1.0], [0.0, 1.0, 9.0, 1.0], [1.0, 1.0, 7.0, 1.0]])
+    scores = t.tensor([[9.0, 5.0, 0.0, 20.0], [9.0, 4.0, 0.0, 20.0], [0.0, 0.0, 8.0, 20.0], [0.0, 1.0, 9.0, 20.0], [1.0, 1.0, 7.0, 20.0]])
     labels = t.tensor([True, True, False, False, False])
     chosen = select_feature_by_mean_difference(scores, labels)
     assert isinstance(chosen, int), f"return a Python int, not {type(chosen).__name__}"
-    assert chosen == 0, f"feature 0 is on for the labelled prompts only: expected 0, got {chosen} (feature 2 fires on the *other* class)"
+    assert chosen == 0, f"feature 0 has the largest positive mean difference: expected 0, got {chosen} (feature 2 fires on the *other* class, and feature 3 equally on both)"
     assert select_feature_by_mean_difference(scores, ~labels) == 2, "with the labels flipped, feature 2 is the one"
     print("All tests in `test_feature_selection` passed!")
 
@@ -106,6 +92,8 @@ def test_roc_auc(roc_auc: Callable):
     from sklearn.metrics import roc_auc_score
 
     labels = t.tensor([True, True, False, False, True, False])
+    auc = roc_auc(t.tensor([0.9, 0.8, 0.2, 0.1, 0.7, 0.3]), labels)
+    assert isinstance(auc, float), f"return a Python float, not a {type(auc).__name__}"
     assert abs(roc_auc(t.tensor([0.9, 0.8, 0.2, 0.1, 0.7, 0.3]), labels) - 1.0) < 1e-9, "a perfect separator has AUC 1"
     assert abs(roc_auc(t.tensor([0.1, 0.2, 0.8, 0.9, 0.3, 0.7]), labels) - 0.0) < 1e-9, "a perfectly wrong separator has AUC 0"
     tied = t.tensor([1.0, 1.0, 1.0, 1.0])
@@ -132,6 +120,8 @@ def test_permutation_null(permutation_null: Callable, roc_auc: Callable):
     assert null.max() < 0.85, "no shuffle of the labels should separate these scores"
     again = permutation_null(scores, labels, roc_auc, n=200, seed=0)
     t.testing.assert_close(null, again, msg="the same seed must give the same null")
+    other = permutation_null(scores, labels, roc_auc, n=200, seed=1)
+    assert not t.equal(null, other), "another seed must give other shuffles: is `seed` used?"
     # each shuffle keeps the class sizes: scoring the same shuffled labels by hand
     unequal = t.tensor([True] * 5 + [False] * 55)
     def keeps_class_sizes(scores, shuffled):
@@ -170,6 +160,32 @@ def test_direct_logit_attribution(direct_logit_attribution: Callable):
     print("All tests in `test_direct_logit_attribution` passed!")
 
 
+def test_push_square(push_square: Callable):
+    # 12 made-up tokens. Tokens 3 and 9 have the most extreme effects, but aren't readable, so nobody may pick them.
+    unembed = t.tensor([[5.0, 1], [4, -6], [-3, 4], [9, 9], [0, 7], [-5, 0], [1, -4], [2, 2], [-1, -1], [-9, -9], [3, 3], [0, 0]])
+    vectors = t.tensor([[1.0, 0.0], [0.0, 1.0], [1.0, 0.5]])
+    changes = t.tensor(
+        [
+            [2.0, 4, -2, 50, 1, -6, 3, 0, 0, -50, 7, 0],
+            [1.0, -3, 5, 40, 3, 0, -1, 2, 8, -40, 0, 0],
+            [0.0, 6, -8, 30, -4, 2, 2, 0, 0, 30, -9, 1],
+        ]
+    )
+
+    def pick_words(effects: t.Tensor, largest: bool) -> list[int]:
+        order = sorted(range(12), key=lambda token: float(effects[token]), reverse=largest)
+        return [token for token in order if token not in (3, 9)][:2]
+
+    # Worked out by hand. Direction 0 raises tokens 0 and 1 most and lowers 5 and 2, direction 1 raises 4 and 2 and lowers
+    # 1 and 6, direction 2 raises 0 and 10 and lowers 5 and 8. So entry (0, 0) is (2 + 4) / 2 - (-6 - 2) / 2 = 7.
+    expected = t.tensor([[7.0, -4.0, 7.5], [-3.5, 6.0, -3.5], [6.0, -10.0, -5.5]])
+    square = push_square(vectors, changes, unembed, pick_words)
+    assert tuple(square.shape) == (3, 3), f"3 directions give a square of shape (3, 3), one row per push and one column per owner of the words; got {tuple(square.shape)}"
+    assert not t.allclose(square, expected.T), "rows and columns are swapped: a row is a push, a column is one direction's words"
+    t.testing.assert_close(square, expected, msg=lambda m: f"entry (i, j) reads the logit changes of push i at the words that direction j's own direct effect picks\n{m}")
+    print("All tests in `test_push_square` passed!")
+
+
 def test_steer_residual(steer_residual: Callable):
     resid = t.arange(12.0).reshape(2, 3, 2)
     direction = t.tensor([1.0, -2.0])
@@ -184,7 +200,7 @@ def test_steer_residual(steer_residual: Callable):
 def test_ablate_feature(ablate_feature: Callable):
     resid = t.ones(2, 3, 2) * 10
     acts = t.tensor([[0.0, 2.0, 0.0], [1.0, 0.0, 3.0]])
-    direction = t.tensor([1.0, 0.5])
+    direction = t.tensor([1.0, -0.5])
     out = ablate_feature(resid, acts, direction)
     expected = resid.clone()
     expected[0, 1] -= 2.0 * direction
@@ -202,33 +218,36 @@ def test_steering_dose_curve(steering_dose_curve: Callable, steer_residual: Call
     seen = []
 
     def measure(edit):
-        out = edit(t.zeros(1, 1, 3))
+        out = edit(t.full((1, 1, 3), 7.0))
         seen.append(out[0, 0].tolist())
         return float(out[0, 0, 0]), float(out[0, 0, 2]) + 100.0
 
     curve = steering_dose_curve(measure, direction, [-1.0, 0.0, 2.0, 5.0], steer_residual)
-    curve = np.asarray(curve)
+    assert isinstance(curve, np.ndarray), f"return a NumPy array, not a {type(curve).__name__}: later cells index it with curve[..., column]"
     assert curve.shape == (4, 2), f"one (target, perplexity) pair per coefficient: expected shape (4, 2), got {curve.shape}"
-    np.testing.assert_allclose(curve[:, 0], [-2.0, 0.0, 4.0, 10.0], err_msg="each coefficient must steer by its own value (a closure that remembers only the last coefficient gives [10, 10, 10, 10])")
-    np.testing.assert_allclose(curve[:, 1], [99.0, 100.0, 102.0, 105.0])
+    message = "each edit must add its own coefficient * direction to the residual stream it is given, which is 7 everywhere here"
+    np.testing.assert_allclose(curve[:, 0], [5.0, 7.0, 11.0, 17.0], err_msg=f"{message} (a closure that remembers only the last coefficient gives [17, 17, 17, 17])")
+    np.testing.assert_allclose(curve[:, 1], [106.0, 107.0, 109.0, 112.0])
     print("All tests in `test_steering_dose_curve` passed!")
 
 
 def test_feature_activation_shift(feature_activation_shift: Callable):
-    a = t.zeros(2, 3, 3)
+    a = t.zeros(2, 3, 4)
     a[0, 0, 0] = 1.0
     a[0, 1, 0] = 2.0
     a[1, 0, 1] = 1.0
     a[0, 2, 2] = 9.0  # padded
+    a[0, 1, 3] = 1.0
+    a[1, 1, 3] = 4.0
     mask_a = t.tensor([[True, True, False], [True, True, False]])
-    b = t.zeros(1, 4, 3)
+    b = t.zeros(1, 4, 4)
     b[0, :, 0] = 1.0
     b[0, 1, 1] = 1.0
     mask_b = t.tensor([[True, True, True, False]])
     shift = feature_activation_shift(a, mask_a, b, mask_b)
-    assert shift.shape == (3,)
-    # rates in a (over its 4 real tokens): [2/4, 1/4, 0]; in b (over its 3 real tokens): [3/3, 1/3, 0]
-    t.testing.assert_close(shift, t.tensor([1.0 - 0.5, 1 / 3 - 0.25, 0.0]), msg="shift = rate in b minus rate in a, each rate being the fraction of real tokens on which the feature fires")
+    assert shift.shape == (4,)
+    # rates in a (over its 4 real tokens): [2/4, 1/4, 0, 2/4]; in b (over its 3 real tokens): [3/3, 1/3, 0, 0]
+    t.testing.assert_close(shift, t.tensor([1.0 - 0.5, 1 / 3 - 0.25, 0.0, -0.5]), msg="shift = rate in b minus rate in a (negative where b fires less), each rate being the fraction of real tokens on which the feature fires")
     print("All tests in `test_feature_activation_shift` passed!")
 
 

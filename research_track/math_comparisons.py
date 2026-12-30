@@ -1,4 +1,4 @@
-"""Two optional, self-contained forecasts for the research reader."""
+"""Optional, self-contained forecasts for the research reader."""
 
 from __future__ import annotations
 
@@ -13,6 +13,124 @@ def cards() -> list[Card]:
     from research_track.library import Card
 
     return [
+        Card(
+            key="comparison-W14-projections",
+            weeks=("W14",),
+            group="Course comparison",
+            title="Can you silence two fact probes one at a time?",
+            prompt=r"""In W14 you're comparing a single coordinate with a distributed readout.
+Imagine a toy model answering “Which city is the capital of Italy?” Its state at the last
+token is $h=(1,1,2)$. Two fixed probes for *Rome* point along $a=(1,0,0)$ and $b=(1,1,0)$.
+The score along $v$ is $v^\top h/\|v\|$. A third probe reads the last coordinate.
+
+To silence a probe, move the state the shortest Euclidean distance that makes its score zero.
+One cycle silences A, then silences B on the **edited state**.
+
+**Make a prediction first:** after one cycle, will A's score be positive, zero or negative?
+What if you reverse the order? Find the closest state that silences both at once.
+What happens to the third probe?
+
+**Try it in NumPy · 15 minutes.** Implement `compare(h, a, b, cycles)` for three equal-length
+1D arrays and a nonnegative cycle count. Return two vectors, the state after that many A-then-B
+cycles and the closest state satisfying both constraints. The probe directions are nonzero
+and may coincide. Check that changing a direction's length leaves the edits unchanged.
+
+```python
+import numpy as np
+
+def compare(h, a, b, cycles):
+    raise NotImplementedError()
+
+h = np.array([1., 1., 2.])
+a, side, _ = np.eye(3)
+for state in compare(h, a, 3 * side, 1):
+    np.testing.assert_allclose(state, [0, 0, 2], atol=1e-12)
+for state in compare(h, a, a, 1):
+    np.testing.assert_allclose(state, [0, 1, 2], atol=1e-12)
+twice, joint = compare(h, a, side - a, 2)
+np.testing.assert_allclose(twice, [0.25, 0.25, 2], atol=1e-12)
+np.testing.assert_allclose(joint, [0, 0, 2], atol=1e-12)
+
+print("A then B, joint", compare(h, a, a + side, 1))
+print("B then A, joint", compare(h, a + side, a, 1))
+```""",
+            steps=(
+                (
+                    "Hint · draw the two zero-score lines",
+                    """Look down the third axis. Which direction is perpendicular to each line?
+For the joint edit, fit the part of the original state that lies in the span of the two
+directions. What must be true of the least-squares residual?""",
+                ),
+                (
+                    "Check both orders",
+                    r"""The shortest move to the zero-score plane is along its normal $v$.
+Set $v^\top(h-tv)=0$ to get $t=v^\top h/(v^\top v)$.
+
+| Edit | State | A score | B score |
+|---|---|---:|---:|
+| A alone | $(0,1,2)$ | 0 | $1/\sqrt{2}$ |
+| A then B | $(-1/2,1/2,2)$ | $-1/2$ | 0 |
+| B then A | $(0,0,2)$ | 0 | 0 |
+| Both together | $(0,0,2)$ | 0 | 0 |
+
+After A, silencing B subtracts half a unit from **each** of the first two coordinates.
+A now votes against Rome. In reverse order, B zeros the first two coordinates
+because they started equal. The joint constraints force both to zero. Keeping the last
+coordinate at 2 minimizes displacement, and every individual step also preserves it.
+
+Try reversing the order again from $(1,0,2)$. B then A leaves $(0,-1/2,2)$, so the order
+that worked before can fail on another prompt.""",
+                ),
+                (
+                    "Try a transfer · set a stopping rule",
+                    r"""Return to $(1,1,2)$ and use A then B. Replace $b$ by $(10,1,0)$.
+Stop when both absolute probe scores are below 0.1. **At that point must you be within
+0.1 of the joint solution?** Find the first cycle satisfying each criterion. Compare with
+the original $b$ and with $b=a$.""",
+                ),
+                (
+                    "Check what small scores can hide",
+                    r"""With $b=(10,1,0)$, one cycle gives $(-10/101,100/101,2)$.
+Both scores pass, yet the state is about **0.995** from the joint solution. These probes
+look in almost the same direction. They barely register a large second coordinate.
+
+| B direction | Scores pass at cycle | Distance passes at cycle |
+|---|---:|---:|
+| $(1,1,0)$ | 4 | 4 |
+| $(10,1,0)$ | 1 | 232 |
+| $(1,0,0)$ | 1 | 1 |
+
+**Where did 232 come from?** For $b=(m,1,0)$, ignore the unchanged third coordinate.
+After A we're at $(0,1)$. B projects onto the line along $(-1,m)/\sqrt{1+m^2}$.
+The first projection onto this line keeps a fraction $c=m/\sqrt{1+m^2}$ of the length
+for $m>0$. Each switch of lines costs the same factor. After $k\ge1$ cycles the distance
+is $c^{2k-1}$, the absolute A score is that distance divided by $\sqrt{1+m^2}$, and B
+reads zero. For $m=10$ the distance falls from 0.10091 to 0.09991 on cycle 232.
+
+At exact coincidence the constraint matrix drops from rank two to rank one. The closest
+state is now $(0,1,2)$. The second coordinate is free.
+
+Zero scores certify only these fixed readouts. To ask whether the model still uses the
+fact, compare Rome's logit margin over a foil on fresh paraphrases before and after the
+joint edit. Include an equally large edit in a random direction and unrelated facts to
+check for general damage.""",
+                ),
+                (
+                    "Solution · run both edits",
+                    _PROJECTION_CODE
+                    + """
+
+Least squares fits the part of `h` in the span of the two probes. The residual is
+perpendicular to both, even if they coincide. Moving from that residual to any other
+feasible state adds a displacement perpendicular to the edit, increasing its squared
+length by Pythagoras. With nearly identical directions, check the numerical rank that
+`lstsq` returns. Rounding can make two constraints look like one.
+
+[Stanford EE392o, Boyd and Dattorro, *Alternating Projections*, §1](https://web.stanford.edu/class/ee392o/alt_proj.pdf#page=1)
+introduces the iteration. The probes and stopping rules here are a toy application.""",
+                ),
+            ),
+        ),
         Card(
             key="comparison-W18-hall",
             weeks=("W18",),
@@ -171,6 +289,41 @@ covers marginal homogeneity and McNemar’s test. These are toy bills, not measu
         ),
     ]
 
+
+_PROJECTION_CODE = """```python
+import numpy as np
+
+def silence(x, v):
+    return x - v * ((v @ x) / (v @ v))
+
+def compare(h, a, b, cycles):
+    x = h.copy()
+    for _ in range(cycles):
+        x = silence(silence(x, a), b)
+    directions = np.column_stack((a, b))
+    weights = np.linalg.lstsq(directions, h, rcond=None)[0]
+    return x, h - directions @ weights
+
+def first_cycles(h, a, b):
+    x = h
+    _, joint = compare(h, a, b, 0)
+    first = None
+    for k in range(1, 501):
+        x = silence(silence(x, a), b)
+        largest = max(abs(v @ x) / np.linalg.norm(v) for v in (a, b))
+        if first is None and largest < 0.1:
+            first = k
+        if np.linalg.norm(x - joint) < 0.1:
+            return first, k
+    raise ValueError("Increase the cycle limit for these directions")
+
+h = np.array([1., 1., 2.])
+a, side, _ = np.eye(3)
+print("A then B", compare(h, a, a + side, 1)[0])
+print("B then A", compare(h, a + side, a, 1)[0])
+for b in (a + side, 10 * a + side, a):
+    print(b, first_cycles(h, a, b))
+```"""
 
 _MATCHING_CODE = """```python
 from itertools import product

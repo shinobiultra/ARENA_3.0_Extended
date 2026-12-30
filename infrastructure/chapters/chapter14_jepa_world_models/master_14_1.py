@@ -2395,3 +2395,16 @@ The model you trained follows the paper's recipe in its masks, its EMA target an
 - LeCun, [*A Path Towards Autonomous Machine Intelligence*](https://openreview.net/forum?id=BZ5a1r-kVsf) (2022), the argument that JEPAs are the way to world models.
 - Next in this chapter: [14.4] The JEPA Family builds the same pieces for other kinds of data, and the later section on the Platonic Representation Hypothesis (19.3) asks whether the features of models like this one converge.
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Photo credits</summary>
+
+The real pictures, 32 × 32 pixels each, are from [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) (Krizhevsky, 2009, [*Learning Multiple Layers of Features from Tiny Images*](https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf)). The dataset doesn't record who took a picture or under which licence. We enlarged them and laid coloured blocks and a grey mask over them to show the I-JEPA masks.
+
+</details>
+'''

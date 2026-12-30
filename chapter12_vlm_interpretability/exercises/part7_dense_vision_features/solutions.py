@@ -25,11 +25,13 @@ section = "part7_dense_vision_features"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
-if str(exercises_dir) not in sys.path:
-    sys.path.append(str(exercises_dir))
+for folder in [exercises_dir, root_dir / "infrastructure" / "extension" / "learner"]:
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
 
 import part7_dense_vision_features.tests as tests
 import part7_dense_vision_features.utils as utils
+import photo_credits
 
 MAIN = __name__ == "__main__"
 
@@ -40,12 +42,13 @@ if MAIN:
     pixels = utils.to_pixels(coco.images)
     fit, test = coco.splits["fit"], coco.splits["test"]
     print(f"{len(coco.images)} photos: {len(fit)} to fit, {len(test)} to test; pixel tensor {tuple(pixels.shape)}")
-    shown = [int(i) for i in test[:6]]
+    shown = [coco.image_ids.index(i) for i in (285, 785, 1296, 84170, 1993, 2006)]  # six test photos, two of them buses
     utils.show_grid(
         [[np.asarray(coco.images[i]) for i in shown], [np.asarray(coco.images[i]) * coco.masks[i][..., None] for i in shown]],
         [coco.labels[i] for i in shown],
         row_labels=["photo", "dominant object"],
     )
+    print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 # %%
 
@@ -107,13 +110,13 @@ if MAIN:
         pcas[name] = fit_pca(flat, 3)
     proj = {name: project_pca(f[test].reshape(-1, f.shape[-1]), *pcas[name]).view(len(test), 16, 16, 3) for name, f in feats.items()}
     
-    show_ids = [int(i) for i in test[:6]]
-    rows = [[np.asarray(coco.images[i]) for i in show_ids]]
+    rows = [[np.asarray(coco.images[i]) for i in shown]]
     for name in ["DINOv2", "untrained ViT", "pixels"]:
         maps = utils.pca_rgb(proj[name])
-        rows.append([maps[j] for j in range(6)])
-    utils.show_grid(rows, [coco.labels[i] for i in show_ids], row_labels=["photo", "DINOv2", "untrained ViT", "pixels"],
+        rows.append([maps[test.tolist().index(i)] for i in shown])  # `proj` holds the test photos only
+    utils.show_grid(rows, [coco.labels[i] for i in shown], row_labels=["photo", "DINOv2", "untrained ViT", "pixels"],
                     suptitle="First three PCA components of the patch features, as RGB")
+    print(photo_credits.pointer(coco.image_ids[i] for i in shown))
 
 # %%
 
@@ -186,6 +189,7 @@ if MAIN:
     views = [pixels[i0 : i0 + 1]] + [warp_pair(pixels[i0 : i0 + 1], **kw) for kw in WARPS.values()]
     mean_t, std_t = t.tensor(utils.IMAGENET_MEAN).view(3, 1, 1), t.tensor(utils.IMAGENET_STD).view(3, 1, 1)
     utils.show_grid([[(v[0] * std_t + mean_t).clamp(0, 1).permute(1, 2, 0).numpy() for v in views]], ["original", *WARPS], scale=2.6)
+    print(photo_credits.pointer([coco.image_ids[i0]]))
 
 # %%
 
@@ -296,7 +300,7 @@ if MAIN:
     
     
     label = max(set(coco.labels), key=lambda c: len(coco.by_label(c)))
-    a_id, b_id = coco.by_label(label)[:2]
+    a_id, b_id = [coco.image_ids.index(i) for i in (2006, 84170)]  # two of the test photos' buses
     pair_scores = {}
     for mname, f in feats.items():
         vals = []
@@ -312,14 +316,16 @@ if MAIN:
         print(f"  {mname:>14}: {v:.3f}")
     src, dst, _ = object_matches(feats["DINOv2"][a_id], feats["DINOv2"][b_id], grid_masks[a_id].view(-1), grid_masks[b_id].view(-1))
     utils.show_matches(coco.images[a_id], coco.images[b_id], src, dst, title=f"DINOv2: mutual matches between two {label} photos")
+    print(photo_credits.pointer([coco.image_ids[a_id], coco.image_ids[b_id]]))
 
 # %%
 
 if MAIN:
     query_photo, other_photo = a_id, b_id  # try other photos: any two indices into coco.images
-    query_cell = (9, 8)  # (row, column) of the patch to follow, on a 16 x 16 grid
+    query_cell = (7, 11)  # (row, column) of the patch to follow, on a 16 x 16 grid: here the windscreen
     sims = F.normalize(feats["DINOv2"][other_photo].reshape(256, -1), dim=-1) @ F.normalize(feats["DINOv2"][query_photo][query_cell], dim=-1)
     utils.show_query(coco.images[query_photo], coco.images[other_photo], query_cell, sims.view(16, 16))
+    print(photo_credits.pointer([coco.image_ids[query_photo], coco.image_ids[other_photo]]))
 
 # %%
 
@@ -357,7 +363,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
+    norm_ids = utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
+    print(photo_credits.pointer(coco.image_ids[i] for i in norm_ids))
 
 # %%
 
@@ -431,6 +438,7 @@ if MAIN:
     utils.plot_signature(
         coco.images, sig_ids, proj, table, raw, outliers, WARPS, test,
     )
+    print(photo_credits.pointer(coco.image_ids[i] for i in sig_ids))
 
 # %%
 
@@ -543,6 +551,7 @@ if MAIN:
 if MAIN:
     show = [k for k in range(len(sam_ids)) if has_ctrl[k]][:5]
     utils.show_sam_edits(sam_images, points, gt, masks_out, show)
+    print(photo_credits.pointer(coco.image_ids[sam_ids[k]] for k in show))
 
 # %%
 
@@ -686,5 +695,6 @@ if MAIN:
         [[(x * std_t.to(device) + mean_t.to(device)).clamp(0, 1).permute(1, 2, 0).cpu().numpy() for x in [originals[k], metamers["final layer"][k], metamers["layer 4"][k]]] for k in range(3)],
         ["original", "matches final layer", "matches layer 4"],
     )
+    print(photo_credits.pointer(coco.image_ids[i] for i in metamer_ids[:3]))
 
 # %%
