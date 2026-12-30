@@ -212,6 +212,20 @@ def test_pieces_of_the_pages_stay_the_same():
     assert_close(course_text.words(6).view(6, -1), pieces[:, 1:])
 
 
+def test_a_new_edition_of_the_pages_changes_nothing(monkeypatch):
+    """We read the saved pieces, not the pages."""
+    try:
+        before = course_text.windows(6)
+    except OSError:
+        pytest.skip("GPT-2's tokenizer is not in the local cache")
+    monkeypatch.setattr(course_text, "PAGES", ())
+    course_text.windows.cache_clear()
+    assert_close(course_text.windows(6), before)
+    assert len(course_text.windows()) == course_text.COUNT
+    with pytest.raises(ValueError, match="We saved 384 pieces"):
+        course_text.windows(course_text.COUNT + 1)
+
+
 # The guide
 
 
