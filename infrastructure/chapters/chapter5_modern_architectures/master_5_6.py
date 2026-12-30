@@ -152,7 +152,7 @@ r'''
 ## Setup code
 
 Everything runs on a CPU. The first four parts take seconds. Part 3 downloads the released RWKV-4 169M checkpoint (about 0.7 GB, once), Part 5 trains nine tiny models, and Part 6 trains 25.
-A full run of the notebook, quiz runs included, took RUN_TIME on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is one training cell in Part 6.
+A full run of the notebook, quiz runs included, took 9 minutes on the CPU of a 24-core Intel Core Ultra 9 285HX laptop that was busy with other work, with the checkpoint already downloaded. More than half of that is one training cell in Part 6.
 '''
 
 # ! CELL TYPE: code
@@ -1981,7 +1981,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">linear, d = 16, 64 pairs: recall [0.291, 0.294, 0.315] (mean 0.300); at d = 32 it was 0.484</pre>
 </details>
 
 <details>
@@ -2117,7 +2117,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RED_BLUE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">            memory asked for     A    B    C answer right answer
+               sum       red  1.00 0.60 1.00 A or C            C
+               sum      blue  0.60 1.00 0.60      B            B
+retention, γ = 0.5       red  0.25 0.30 1.00      C            C
+retention, γ = 0.5      blue  0.15 0.50 0.60      C            B
+        delta rule       red  0.00 0.00 1.00      C            C
+        delta rule      blue -0.38 0.64 0.60      B            B</pre>
 </details>
 
 Only one memory gets both. But look at its answer for blue: 0.64 for B and 0.60 for C. That's close. Nobody ever wrote C under blue, so where does it come from?
@@ -2257,7 +2263,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RACE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">chosen decays: {8: 0.915, 16: 0.946, 32: 0.965, 64: 0.985, 128: 0.994}
+replaced / untouched         8 facts      16 facts      32 facts      64 facts     128 facts
+sum                      0.51 / 1.00   0.49 / 1.00   0.48 / 0.99   0.49 / 0.91   0.45 / 0.71
+decay (tuned)            0.93 / 1.00   0.88 / 0.96   0.84 / 0.84   0.75 / 0.77   0.62 / 0.64
+delta rule               1.00 / 1.00   1.00 / 1.00   0.98 / 0.96   0.86 / 0.77   0.59 / 0.45</pre>
 </details>
 
 Each of the three is bad at something. What is it, and why?
@@ -2348,7 +2358,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_AGE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">what is left of one fact after m more writes (d = 64)
+  m =  16: measured 0.76, (1 - 1/d)^m = 0.78
+  m =  64: measured 0.37, (1 - 1/d)^m = 0.36
+  m = 128: measured 0.13, (1 - 1/d)^m = 0.13
+untouched facts at 64 facts, right answers by the number of writes since
+                   0 to 31  32 to 63  64 to 95
+sum                   0.91      0.92      0.91
+decay (tuned)         0.98      0.81      0.51
+delta rule            0.97      0.77      0.54</pre>
 </details>
 
 <details>
@@ -2510,7 +2528,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">parameters: {'sum': 16690, 'sum + 1 gate': 16690, 'sum + 32 gates': 17713, 'delta rule': 16690, 'two layers of sum': 20916}
+replaced / untouched       4 facts       8 facts      16 facts      32 facts      64 facts   8, order shuffled    (median of five seeds)
+sum                    0.87 / 0.98   0.77 / 0.93   0.67 / 0.83   0.54 / 0.64   0.39 / 0.43         0.48 / 0.93
+sum + 1 gate           0.86 / 0.98   0.75 / 0.93   0.66 / 0.84   0.55 / 0.64   0.41 / 0.43         0.48 / 0.94
+sum + 32 gates         0.93 / 0.98   0.86 / 0.94   0.75 / 0.85   0.58 / 0.64   0.42 / 0.43         0.47 / 0.95
+delta rule             1.00 / 1.00   0.98 / 0.98   0.92 / 0.92   0.70 / 0.72   0.46 / 0.44         0.48 / 0.98
+two layers of sum      0.98 / 1.00   0.93 / 0.97   0.83 / 0.90   0.64 / 0.70   0.45 / 0.47         0.49 / 0.97
+the smaller of the two scores, lowest and highest of five seeds
+sum                     0.86-0.88    0.76-0.79    0.66-0.67    0.54-0.56    0.38-0.41
+sum + 1 gate            0.86-0.89    0.75-0.78    0.65-0.66    0.53-0.57    0.40-0.42
+sum + 32 gates          0.60-0.94    0.60-0.87    0.54-0.75    0.49-0.60    0.39-0.43
+delta rule              0.99-1.00    0.98-0.98    0.91-0.92    0.68-0.73    0.42-0.44
+two layers of sum       0.97-1.00    0.92-1.00    0.81-0.97    0.62-0.76    0.42-0.49</pre>
 </details>
 
 32 gates can clear the rows that red uses. Why isn't that enough here? And when would it be?
@@ -2520,7 +2550,7 @@ r'''
 
 Clearing red's rows works if red has rows of its own. With 32 channels, at most 32 keys can have that, and here there are 256 possible keys. So red shares its rows with many others, and clearing them hurts those, too. With a few keys that don't overlap, the gates would be enough, and no memory would have to look at itself before a write.
 
-The 32 gates do help. At 8 facts they get 0.86 of the replaced facts right, against 0.77 for the sum and 0.76 for a single gate. One of the five seeds trained badly: that's the lowest thin green line. The delta rule gets 0.98. It doesn't clear rows. It removes what is stored along one direction, and that direction can be any key.
+The 32 gates do help. At 8 facts they get 0.86 of the replaced facts right, against 0.77 for the sum and 0.75 for a single gate. One of the five seeds trained badly: that's the lowest thin green line. The delta rule gets 0.98. It doesn't clear rows. It removes what is stored along one direction, and that direction can be any key.
 
 With the order of the writes shuffled, every model is down to about half on the replaced facts, and the untouched ones stay as they were. So all of them use the order. At 64 facts, twice as many as there are channels, all five are close together.
 
@@ -2655,7 +2685,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">change in F's logit after the transplant
+  seed 0: asked for red -2.20, asked for a fact nobody touched -0.29
+  seed 1: asked for red -1.88, asked for a fact nobody touched -0.23
+  seed 2: asked for red -2.39, asked for a fact nobody touched -0.29
+  seed 3: asked for red -2.89, asked for a fact nobody touched +0.10
+  seed 4: asked for red -1.99, asked for a fact nobody touched -0.05
+8 facts, replaced / untouched, median of five seeds: 0.93 / 0.97
+the same if the second layer can't see what the first one reads during the writes: 0.57 / 0.95</pre>
 </details>
 
 Which explanation is right? And why did we need an F that never appears?
@@ -2669,7 +2706,7 @@ At facts nobody touched, F moves by -0.29 to +0.10. The minus sits under red's k
 
 F has to be new, or we couldn't tell. A's logit can be low for many reasons, but nothing else in the original run could push F down.
 
-The last two lines test the other half of the explanation. If the second layer can't see what the first one reads during the writes, the replaced facts fall from 0.94 to 0.57, and the untouched ones stay at 0.97. So the first layer looks, and the second one writes new minus old. The model has put together **your delta rule** from two parts that can't do it alone.
+The last two lines test the other half of the explanation. If the second layer can't see what the first one reads during the writes, the replaced facts fall from 0.93 to 0.57, and the untouched ones only from 0.97 to 0.95. So the first layer looks, and the second one writes new minus old. The model has put together **your delta rule** from two parts that can't do it alone.
 
 Two limits: this doesn't say that subtracting is *all* it does. It may also write C a bit louder. And we don't need to run the test on one layer of sum. Its write sees only its own token, so the change is exactly zero by construction.
 </details>
@@ -3078,7 +3115,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: retention, gamma 0.9, twelve episodes: 1.000
+Q2: retention, gamma 1.0, twelve episodes: 0.500   (kernel average: 0.500)
+Q3: linear, d = 64, 64 pairs, seeds 0 to 2: [0.802, 0.796, 0.789]  mean 0.796
+Q4: delta rule, 64 facts, replaced / untouched: step 0.5 0.920 / 0.897, step 1 0.864 / 0.760
+Q5: RWKV-4 169M, layer 11, median horizon: 470 tokens
+The written key matches these runs.</pre>
 </details>
 
 <details>
@@ -3116,7 +3158,8 @@ r'''
 Why is the shuffled-value control above chance (1/16) at 4 pairs, and why does it come down as the pairs go up? Work out what a model that reads the memory perfectly scores when the values are permuted among 4 pairs, then among 64.
 Then change the **task**, not the seed: ask for the *first* value written under a key that is written twice. Predict which of the three models is hurt, before you run it.
 
-**A released model.** Qwen3.5-0.8B has 18 layers with a gated delta rule and 6 with ordinary attention. We gave the base model lists of six facts with one change. It mostly repeated the newest value on the list, whatever we asked for, so there was nothing to explain. Does a larger model, or one tuned to follow instructions, replace one fact and keep the others? And which of the two kinds of layers does it?
+**A released model.** Qwen3.5-0.8B has 18 layers with a gated delta rule and 6 with ordinary attention. We gave the base model lists of six facts with one change. It mostly repeated the newest value on the list, whatever we asked for, so there was nothing to explain.
+Does a larger model, or one tuned to follow instructions, replace one fact and keep the others? And which of the two kinds of layers does it?
 
 **Open questions.** Does linear attention with a larger feature map (more dimensions after the map, as in Based) hold more pairs at the same parameter count? Where does the recall of the real RWKV-4 169M give out on this task, with the pairs written as text?
 

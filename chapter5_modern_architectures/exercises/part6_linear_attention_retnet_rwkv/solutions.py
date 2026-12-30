@@ -644,12 +644,12 @@ if MAIN:
             model = utils.OverwriteLM(mixer, D_MODEL, seed, n_layers, n_gates)
             overwrite_models[name].append(utils.train_overwrite_lm(model, seed=seed))
     trained = {name: np.array([[replaced_and_untouched(model, n) for n in N_TRAINED] for model in runs]) for name, runs in overwrite_models.items()}
-    no_order = {name: np.mean([replaced_and_untouched(model, 8, shuffle_order=True) for model in runs], 0) for name, runs in overwrite_models.items()}
+    no_order = {name: np.median([replaced_and_untouched(model, 8, shuffle_order=True) for model in runs], 0) for name, runs in overwrite_models.items()}
     
     print("parameters:", {name: sum(p.numel() for p in runs[0].parameters()) for name, runs in overwrite_models.items()})
-    print(f"{'replaced / untouched':<20}" + "".join(f"{str(n) + ' facts':>14}" for n in N_TRAINED) + f"{'8, order shuffled':>20}")
+    print(f"{'replaced / untouched':<20}" + "".join(f"{str(n) + ' facts':>14}" for n in N_TRAINED) + f"{'8, order shuffled':>20}" + "    (median of five seeds)")
     for name, runs in trained.items():
-        print(f"{name:<20}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in runs.mean(0)) + f"{no_order[name][0]:>13.2f} /{no_order[name][1]:>5.2f}")
+        print(f"{name:<20}" + "".join(f"{a:>7.2f} /{b:>5.2f}" for a, b in np.median(runs, 0)) + f"{no_order[name][0]:>13.2f} /{no_order[name][1]:>5.2f}")
     print("the smaller of the two scores, lowest and highest of five seeds")
     for name, runs in trained.items():
         print(f"{name:<20}" + "".join(f"{low:>8.2f}-{high:.2f}" for low, high in zip(runs.min(-1).min(0), runs.min(-1).max(0))))
@@ -685,11 +685,11 @@ if MAIN:
     print("change in F's logit after the transplant")
     for seed, (red_change, untouched_change) in enumerate(zip(at_red, at_untouched)):
         print(f"  seed {seed}: asked for red {red_change:+.2f}, asked for a fact nobody touched {untouched_change:+.2f}")
-    intact = np.mean([replaced_and_untouched(model, 8) for model in overwrite_models["two layers of sum"]], 0)
-    hidden = np.mean([replaced_and_untouched(model, 8, hide_first_read=True) for model in overwrite_models["two layers of sum"]], 0)
-    print(f"8 facts, replaced / untouched: {intact[0]:.2f} / {intact[1]:.2f}")
+    intact = np.median([replaced_and_untouched(model, 8) for model in overwrite_models["two layers of sum"]], 0)
+    hidden = np.median([replaced_and_untouched(model, 8, hide_first_read=True) for model in overwrite_models["two layers of sum"]], 0)
+    print(f"8 facts, replaced / untouched, median of five seeds: {intact[0]:.2f} / {intact[1]:.2f}")
     print(f"the same if the second layer can't see what the first one reads during the writes: {hidden[0]:.2f} / {hidden[1]:.2f}")
-    utils.plot_transplant(at_red, at_untouched, "One transplanted write: what does it say about F?")
+    utils.plot_transplant(at_red, at_untouched, "What one transplanted write does to F (one line per trained model)")
 
 # %%
 
