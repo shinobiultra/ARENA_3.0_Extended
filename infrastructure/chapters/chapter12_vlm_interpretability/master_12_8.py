@@ -71,7 +71,7 @@ We use CLIP ViT-B/32 as in [12.1](../part1_clip_siglip/12.1_CLIP_and_SigLIP_from
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.1 CLIP and SigLIP from Scratch](../part1_clip_siglip/12.1_CLIP_and_SigLIP_from_Scratch_exercises.ipynb).
+**Prerequisites:** [[12.1] CLIP and SigLIP from Scratch](../part1_clip_siglip/12.1_CLIP_and_SigLIP_from_Scratch_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
