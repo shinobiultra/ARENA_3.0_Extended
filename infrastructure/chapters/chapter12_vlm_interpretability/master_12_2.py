@@ -2030,7 +2030,8 @@ little, so there are two sets of them, chosen separately.
 
 **Make a prediction first:** which card keeps more of 11.8's drop, `ship` or `boot`?
 
-Then **replace the three rows in `MY_PAIRS`** with your own: a class name, a synonym and a look-alike.
+Then **replace the three rows in `MY_PAIRS`** with your own: a class name from the map, a synonym and
+a look-alike.
 '''
 
 # ! CELL TYPE: code
@@ -2045,7 +2046,7 @@ PAIRS_2 = """bus coach bug, bird fowl bind, umbrella parasol umbrage, tie cravat
     spoon ladle spool, banana plantain bandana, pizza pie plaza, cake gateau lake, toilet lavatory violet, laptop notebook lapdog,
     mouse rodent moose, remote clicker remove, handbag purse sandbag, cell_phone mobile cellophane, wine_glass goblet wine_class,
     bench pew beach, airplane jet airplay, scissors shears sciences, refrigerator icebox regenerator"""
-MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, handbag purse handball"""  # your own: class name, synonym, look-alike
+MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, handbag purse handball"""  # your own (_ for a space)
 
 OTHERS = [h for h in range(12) if h != 8]
 
@@ -2053,7 +2054,7 @@ OTHERS = [h for h in range(12) if h != 8]
 def drops_by_card(pairs: str) -> dict[str, np.ndarray]:
     """For each kind of card, the drops of 11.8 and of the other 11 heads together, shape (n_captions, 2)."""
     named, synonyms, lookalikes = zip(*[[word.replace("_", " ") for word in row.split()] for row in pairs.split(",")])
-    k = 7 % len(named)
+    k = min(7, len(named) - 1)  # the unrelated word is another row's word
     cards = [named, synonyms, lookalikes, [scramble(word) for word in named], named[k:] + named[:k]]
     drops = {}
     for kind, on_card in zip(boat_cards, cards):
