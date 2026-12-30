@@ -1,6 +1,7 @@
 """The study reader stays usable with no local material, including on shared hosts."""
 
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -127,6 +128,8 @@ def test_browse_and_follow_link(monkeypatch):
         {'weeks': ['W67']},
         {'related': ['unknown']},
         {'steps': ['ab']},
+        {'title': '\udfff'},
+        {'steps': [['Check', 'Worked example \ud800']]},
         {'notebook': 'Studio/../x.ipynb'},
         {'key': 'bad/key'},
         {'key': 'method-W33'},
@@ -138,6 +141,30 @@ def test_bad_install_keeps_public_route(local, bad):
     with pytest.raises(ValueError):
         lib.library(load())
     assert not lib.pilot_available('u01')
+    page = reader(week="W01", practice="L1")
+    assert page.warning
+    assert "nearest phrases" in text(page)
+
+
+@pytest.mark.parametrize("damage", ["missing", "linked", "duplicate", "corrupt"])
+def test_invalid_install_does_not_keep_cached_pilots(local, damage):
+    path, pilot = local
+    assert lib.pilot_available("u01")
+    if damage == "missing":
+        path.unlink()
+    elif damage == "linked":
+        target = path.rename(path.with_suffix(".original"))
+        path.symlink_to(target)
+    else:
+        original = path.stat()
+        replacement = path.with_suffix(".tmp")
+        if damage == "duplicate":
+            replacement.write_text(json.dumps({"version": 1, "cards": [pilot, pilot]}))
+        else:
+            replacement.write_bytes(b"!" * original.st_size)
+        os.utime(replacement, ns=(original.st_atime_ns, original.st_mtime_ns))
+        replacement.replace(path)
+    assert not lib.pilot_available("u01")
     page = reader(week="W01", practice="L1")
     assert page.warning
     assert "nearest phrases" in text(page)

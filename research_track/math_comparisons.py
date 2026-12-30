@@ -97,8 +97,9 @@ develops Hall’s condition for bipartite matching. The two dictionaries and fir
 of that experiment. Each contains 16 bills drawn independently from one population, one per customer.
 Use the same model and scoring rule throughout. Reverse the lines for the second attempt.
 
-Each digit says whether the total is correct (1) or wrong (0). Read vertically to pair
-the two answers for a bill. Spaces separate groups of four bills.
+Each digit says whether the total is correct (1) or wrong (0). Within each row, pair
+digits in the same position in the two strings. For example, the third bill in record B
+goes from 1 to 0. Spaces separate groups of four bills.
 
 | Possible record | Original order | Reversed order |
 |---|---|---|
