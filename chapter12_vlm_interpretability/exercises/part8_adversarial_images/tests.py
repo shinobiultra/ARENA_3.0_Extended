@@ -166,6 +166,9 @@ def test_many_steps(many_steps: Callable):
     assert (loss(linear, copies) > loss(linear, images)).all(), "Twenty steps should raise the loss of every image"
     up = many_steps(linear, images, labels, eps, steps=10, loss_fn=lambda scores, labels: scores[:, 2])
     assert (linear(up)[:, 2] > linear(images)[:, 2]).all(), "Pass `loss_fn` on to `pixel_gradient`"
+    middle = images.clamp(0.2, 0.8)  # one step raises this loss for certain, so the copy after it must come back
+    far = (many_steps(linear, middle, labels, eps, steps=1) - middle).abs().max().item()
+    assert abs(far - eps / 4) < 1e-5, f"Without a `step_size`, a step should have the size eps / 4 = {eps / 4:.4f}, and yours has {far:.4f}"
 
     # Six grey images, on which every step can be followed by hand. The loss is a hill with its top at `tops`, so an attack can climb past the top.
     grey, tops = t.tensor([0.30, 0.40, 0.50, 0.60, 0.50, 0.99]), t.tensor([0.33, 0.36, 0.70, 0.30, 0.50, 1.20])
@@ -274,8 +277,9 @@ def test_your_attack(
         f"Your attack fools {n - k} of {n} photos. That settles the verdict: the line doesn't keep the photos safe. But a stronger attack exists, and the rest of the lesson needs one that "
         f"leaves at most {at_most:.0%} of the photos right. To lower the margin you can push one score up and another one down. Does your attack do both?"
     )
+    refuted = f"Your attack fools {n - k} of {n} photos, so not every photo is safe. That much is settled. " if k < n else ""
     assert k <= at_most * n, (
-        f"{k} of {n} photos survive. Either these photos are safe, and then no attack does much better, or this attack misses something. "
+        f"{refuted}{k} of {n} photos survive. Either these photos are safe, and then no attack does much better, or this attack misses something. "
         "What would tell the two apart? The hints below start with one single photo."
     )
     print("All tests in `test_your_attack` passed!")
@@ -358,8 +362,17 @@ def test_noisy_votes(noisy_votes: Callable):
     noise = noise[noise.abs().amax(1) > 1e-6]  # asking about the clean image as well is fine
     assert abs(noise.std().item() - 0.1) < 0.01, "Every value of every copy needs its own Gaussian noise with standard deviation `sigma`"
     assert (noise[:, 0] - noise[:, 16]).abs().max() > 0.01, "Red, green and blue need their own noise, one draw for every single value"
+    assert len(noise) >= 2 * 64, f"64 votes need 64 noisy copies, and the classifier saw only {len(noise) // 2} per call. Don't count a vote twice"
     different = (noise[:, None] - noise[None]).abs().amax(-1) + t.eye(len(noise))
     assert different.min() > 0.01, "Every copy needs fresh noise, also in the next batch and the next call: take it from `generator`"
+
+    def copies_with(seed):
+        seen.clear()
+        noisy_votes(lambda x: (seen.append(x.clone()), scores_fn(x))[1], image, 0.1, 8, t.Generator().manual_seed(seed))
+        return t.cat(seen)
+
+    assert t.equal(copies_with(5), copies_with(5)), "The same seed should give the same noise: pass `generator` on to `t.randn`"
+    assert not t.equal(copies_with(5), copies_with(6)), "Another seed should give other noise: pass `generator` on to `t.randn`, and don't set a seed yourself"
     print("All tests in `test_noisy_votes` passed!")
 
 
@@ -386,6 +399,12 @@ def test_certify(certify: Callable):
     # 140 of 256 is a majority in the sample, but the bound is below 1/2
     assert certify(votes(n0=64), votes(n0=140, n1=116), 0.25) == (None, 0.0), "If the lower bound isn't above 1/2, return (None, 0.0)"
     assert certify(votes(n0=64), votes(n1=256), 0.25) == (None, 0.0), "The candidate got no votes in the second set: return (None, 0.0)"
+    # The first votes only have to put a name in front; they may be split
+    name, radius = certify(votes(n3=30, n5=20, n1=14), votes(n3=250, n5=6), 0.25)
+    assert name == 3 and radius > 0.3, "Name 3 leads the first votes and has 250 of the 256 second votes. The first set only chooses the name, and the guarantee rests on the second set alone"
+    # One vote and alpha = 1/2: the lower bound is exactly 1/2
+    name, radius = certify(votes(n2=1), votes(n2=1), 0.25, 0.5)
+    assert name is None or radius > 0, "A lower bound of exactly 1/2 guarantees nothing: return (None, 0.0) unless the bound is above 1/2"
     print("All tests in `test_certify` passed!")
 
 

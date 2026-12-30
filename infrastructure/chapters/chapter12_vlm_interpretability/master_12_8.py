@@ -137,7 +137,12 @@ Two more exercises follow a change through CLIP's 12 blocks. Then: whether chang
 r'''
 ## Setup code
 
-CPUTIME_PENDING
+On a laptop graphics card the whole notebook takes about 10 minutes, or 16 if other programs use the card as well, and it needs 4.3 GB of the card's memory. A third of the time goes into one cell in Part 3.
+
+Without a graphics card the notebook uses 27 of the 123 photos. Your numbers will differ from those in the text, and your intervals will be wider. Expect to wait between 60 and 90 minutes in all (measured on a busy laptop, with four
+processor threads). Some cells in Parts 2 and 3 take 5 to 15 minutes, so start them and read on.
+
+The first run downloads the photos (about 20 MB) and CLIP (0.6 GB). The bonus adds SigLIP (0.8 GB).
 '''
 
 # ! CELL TYPE: code
@@ -1361,7 +1366,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-1. No. If $s_a > s_b$, then $100\,s_a > 100\,s_b$, so the highest score stays with the same name, for every image there is. (Up to rounding: two scores that differ only in their last digit can end up equal.)
+1. No. If $s_a > s_b$, then $100\,s_a > 100\,s_b$, so the highest score stays with the same name, for every image there is. (Apart from two scores so close that float32 rounds them to the same number.)
 2. Every one of them fools protected CLIP as well. The two classifiers give the same name to every image, so they are fooled by the same images. The copies you had made before you wrote
    the line were already a successful attack on it.
 3. None beyond the proof. The outcome is fixed by construction, so counting it can only find a bug in the code. This is why we didn't print that count.
@@ -2112,8 +2117,9 @@ Photos with a radius that covers 0.31/255: 44 of 123, and the vote names 38 of t
 The promise has a price. The vote names 74 of 123 photos right, where plain CLIP gets 92, and on 25 photos it gives no answer. For 44 photos the radius covers a change of 0.31/255 per value. At noise 0.25 no radius reaches the
 ten-step changes of Part 1.
 
-What would it cost to cover them? We tried it in a separate, longer run that isn't in this notebook. With noise 0.5, and 10,000 votes for every photo that had a chance to get there, five of the 123 photos (a stop sign, a horse, an airplane, a clock and a zebra) are named right with
-a radius above 1.52. No change of 1/255 per value, by any attack, can take the majority from the right name on those five. In exchange, CLIP has to see through twice the noise: the vote then names only 35 of 123 photos right, against 81 at noise 0.25 in the same series of runs.
+What would it cost to cover them? We tried it in a separate, longer run that isn't in this notebook. We used noise 0.5, and 10,000 votes for each of the 18 photos whose first 1,000 votes were nearly unanimous. (The others can't reach such a radius.) Five photos, a stop
+sign, a horse, an airplane, a clock and a zebra, are named right with a radius above 1.52. No change of 1/255 per value, by any attack, can take the majority from the right name on those five. In exchange, CLIP has to see through twice the noise. Take only
+the name that 100 votes choose, without asking for a guarantee: it's right on 35 of 123 photos, against 81 at noise 0.25. With a guarantee, however small, it's 27 against 77.
 '''
 
 # ! CELL TYPE: markdown
@@ -2220,7 +2226,7 @@ Now the test. We take the photos whose radius covers 0.31/255, and attack them a
 for plain CLIP, and has lost a photo if either of them changes its answer. For each photo we ask whether the answer is still the one it was before, right or wrong. This is the longest wait of the lesson: 3 to 6 minutes on a
 laptop graphics card, because every step looks at 8 noisy copies, and every answer takes 256 votes.
 
-**Make a prediction first.** On these photos the true share of the leading name is at least 0.973. A change of length 0.472 can lower it to 0.518 in the worst case, $\Phi(\Phi^{-1}(0.973) - 0.472 / 0.25)$, and no further. That's
+**Make a prediction first.** On these photos the true share of the leading name is at least 0.973. A change of length 0.472 can lower it to about 0.52 in the worst case, $\Phi(\Phi^{-1}(0.973) - 0.472 / 0.25)$, and no further. That's
 still a majority, but only just. How low will your attack push the share on the worst of these photos, at 0.31/255? And how many of the same photos will plain CLIP lose?
 '''
 
@@ -2284,12 +2290,13 @@ size (1/255)   plain CLIP keeps   the vote keeps   lowest share of votes left
 <details>
 <summary>Answer</summary>
 
-Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is 0.518, and then a fresh count of 256 falls below one half in 26% of all tries, although nothing is wrong
+Not the theorem, not yet. The theorem speaks about the true share, and we count 256 votes. In the worst case the true share is about 0.52, and then a fresh count of 256 falls below one half in 26% of all tries, although nothing is wrong
 with the certificate.
 
-So look at the share first. Close to one half, a lost count can be chance: take more votes. Far below one half, it can't. Then either there's a bug in the code, or this is one of the rare wrong certificates.
+So look at the share first. Close to one half, a lost count can be chance: take more votes. Far below one half, that almost never happens. Then suspect a bug in the code, or one of the rare wrong certificates.
 
-That makes the last column the real evidence. At 0.31/255 the worst photo still gave 96% of its votes to its name, far above the 52% that the theorem guarantees. Our attack didn't get anywhere near the worst case.
+That makes the last column the real evidence. We made 88 counts at 0.31/255: two attacks on each of 44 photos. The lowest share among them is 96%, far above the 52% that the theorem guarantees for the
+true share. Our attacks didn't get anywhere near the worst case.
 </details>
 
 ##### Question - at 0.31/255 and at 1/255 the vote keeps the same number of photos. What is the difference between the two results?
@@ -2300,7 +2307,7 @@ That makes the last column the real evidence. At 0.31/255 the worst photo still 
 At 0.31/255 we *know* that the leading name keeps its majority under any attack, including attacks nobody has invented (except with the small probability that a certificate is wrong). At 1/255 we only know that these two attacks
 turned none of these photos. That's the kind of evidence we had for protected CLIP in Part 2, before we repaired the attack.
 
-And the vote looks safer here than it is, because we only attacked the photos it is surest of. In a separate, longer run that isn't in this notebook, we attacked all 81 photos the vote named right there, with a more patient attack:
+And the vote looks safer here than it is, because we only attacked the photos it is surest of. In a separate, longer run that isn't in this notebook, we attacked all 81 photos on which 100 votes chose the right name, with or without a guarantee. The attack was more patient:
 40 steps, each with the gradient averaged over 32 noisy copies. At 1/255 the 40 photos with the largest radii all kept their name, but of all 81 only 49 did (60%, interval 49% to 71%). Random signs left 79, and the changes made
 for plain CLIP 78.
 </details>
@@ -2518,8 +2525,8 @@ r'''
 
 **Answer.** e, 80 or more.
 
-CLIP names 92 of 92 photos right (92 and 92 when the attack starts from two random places). The attack found, for nearly every value, the direction that lowers the margin. The opposite direction raises it, at least close to the
-photo. You could read that off the straight-line formula: turn every $\delta_i$ over, and the sum changes its sign. So the turned change is no attack at all. It makes CLIP surer of the right name.
+CLIP names 92 of 92 photos right (92 and 92 when the attack starts from two random places). The attack found a change that lowers the margin as a sum over all values. Turned over as a whole, the change raises it, at least close to
+the photo. You could read that off the straight-line formula: turn every $\delta_i$ over, and the sum changes its sign. So the turned change is no attack at all. It makes CLIP surer of the right name.
 
 If you chose a or b, you may have thought that the pattern of the change does the damage, whichever way it points.
 </details>
@@ -2563,12 +2570,13 @@ If you chose d or e, you went by how many photos the vote names right. That says
 
 **Answer.** C &lt; A = B.
 
-The gradient is exactly 0 on 5 photos in float64, 82 in bfloat16 and 82 in float32. What counts is the smallest number a format can hold, and that depends on the bits for the *exponent*. bfloat16 and float32 have 8 each, so they
-give up at nearly the same margin, although bfloat16 stores far fewer digits. float64 has 11 and reaches down to about $e^{-744}$, so only photos with a margin above 7 points fall silent.
+The gradient is exactly 0 on 5 photos in float64, 82 in bfloat16 and 82 in float32. What counts is the smallest number a format can hold, and that depends on the bits for the *exponent*. float64 has 11
+and reaches down to about $e^{-744}$, so only photos with a margin above 7 points fall silent. That C comes first follows from this. bfloat16 and float32 have 8 bits each, so they should give up at nearly the same margin,
+although bfloat16 stores far fewer digits. That they tie, photo for photo or nearly so, is what we measured.
 
 If you put A last, you went by the digits. They decide how exact the gradient is. The attack only needs its sign.
 
-Does float64 undo the protection, then? Mostly, but not all of it. In a separate run that isn't in this notebook, `many_steps` in float64 at scale 100 still left 26 of 92 photos named right (28%, interval 19% to 39%), although only
+Does float64 undo the protection, then? Mostly, but not all of it. In a separate run that isn't in this notebook, the same ten steps in float64 at scale 100 still left 26 of 92 photos named right (28%, interval 19% to 39%), although only
 5 had a gradient of 0. The likely reason is the one from the grid at scale 10: the push on the right name is rounded away far earlier. We didn't check that photo by photo.
 </details>
 
@@ -2629,14 +2637,17 @@ if device.type == "mps":
     del formats["C"]  # Apple's graphics cards have no float64
 silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
 
+all_photos = len(images) == 92  # the key is for all 123 photos; without a GPU the lesson uses fewer
+if not all_photos:
+    print(f"The key is for the 92 photos that CLIP names right when it gets all 123. You used {len(images)}, so compare the pattern: there are no letters here.")
 for name, values in runs.items():
-    print(f"{name}: {values} -> {[letter(value, EDGES[name]) for value in values]}")
+    print(f"{name}: {values}" + (f" -> {[letter(value, EDGES[name]) for value in values]}" if all_photos else ""))
 red_share = costs["best step"].view(3, -1).sum(1)[0] / costs["best step"].sum()
 print(f"    Q2: on the boat, the red values hold {red_share:.0%} of the straight-line sum")
 print(f"    Q3: your band allows between {certain} and {possible} photos")
 print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
 print(f"Q5: {silent_in}")
-if len(images) == 92:  # the key is for all 123 photos; without a GPU the lesson uses fewer
+if all_photos:
     for name, values in runs.items():
         assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
     assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
@@ -2651,7 +2662,7 @@ KNOWN = {
 }
 FORMATS = {"A": "A: bfloat16", "B": "B: float32", "C": "C: float64"}
 utils.plot_quiz_runs(
-    {name: values[0] for name, values in runs.items()}, EDGES, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
+    {name: values[0] for name, values in runs.items()}, EDGES if all_photos else {}, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
     {name: f"photos, of {len(photos) if name == 'Q4' else len(images)}" for name in runs},
 )
 
@@ -2930,7 +2941,7 @@ after block                   own change    another photo's change          rand
 Size isn't the reason. The stretched difference is as long as the photo's own one at every token, and it still changes few answers, about as few as a random direction does. What the borrowed change lacks is the
 right direction for this photo. (The first column is a check of the method, not a finding: clean state plus own difference is the attacked photo's own state.)
 
-So we can say: in CLIP ViT-B/32, an attack made for another photo changes the patches almost as much as the photo's own attack for about four blocks. Then it fades, and even at equal size it rarely changes the
+So we can say: in CLIP ViT-B/32, an attack made for another photo changes the patches almost as much as the photo's own attack for about four blocks. Then it fades. Matching the length alone rarely changes the
 answer.
 
 We can't say that the attack wins *because* its change in the patches grows. We've only seen the two go together, and the answer is read from the class token. And we can't say it about image models in general: we've looked at one
@@ -3042,8 +3053,8 @@ These numbers come from separate, longer runs that aren't in this notebook. We u
 
 The defence is the same in all three rows, and only the attacker got better. After the second row we had already written down that JPEG helps. We were wrong.
 
-We also tried shrinking each photo to a random size at a random place. After 300 steps of the best attack we tried, 49% of the answers were still right (39% to 59%, averaged over 20 random draws per photo). That's all we know about
-it. The second row of the table looked good too.
+We also tried shrinking each photo to a random size at a random place. After 300 steps of the best attack we tried, 49% of the answers were still right, averaged over 20 random draws per photo. That's like
+45 of 92 photos (interval 38% to 60%), and it's all we know about it. The second row of the table looked good too.
 </details>
 
 ## What this lesson doesn't show

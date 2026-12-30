@@ -683,14 +683,17 @@ if MAIN:
         del formats["C"]  # Apple's graphics cards have no float64
     silent_in = {name: count_silent(utils.in_format(clip, dtype), 100) for name, dtype in formats.items()}
     
+    all_photos = len(images) == 92  # the key is for all 123 photos; without a GPU the lesson uses fewer
+    if not all_photos:
+        print(f"The key is for the 92 photos that CLIP names right when it gets all 123. You used {len(images)}, so compare the pattern: there are no letters here.")
     for name, values in runs.items():
-        print(f"{name}: {values} -> {[letter(value, EDGES[name]) for value in values]}")
+        print(f"{name}: {values}" + (f" -> {[letter(value, EDGES[name]) for value in values]}" if all_photos else ""))
     red_share = costs["best step"].view(3, -1).sum(1)[0] / costs["best step"].sum()
     print(f"    Q2: on the boat, the red values hold {red_share:.0%} of the straight-line sum")
     print(f"    Q3: your band allows between {certain} and {possible} photos")
     print(f"    Q4: the vote names {(names_10 == photos.labels).sum()} of {len(photos)} right, and the largest radius is {radii_10.max():.3f}")
     print(f"Q5: {silent_in}")
-    if len(images) == 92:  # the key is for all 123 photos; without a GPU the lesson uses fewer
+    if all_photos:
         for name, values in runs.items():
             assert {letter(value, EDGES[name]) for value in values} == {quiz.questions[name].key}, name
         assert len(silent_in) < 3 or Ranking.from_values(silent_in, eps=5).key_text == quiz.questions["Q5"].key_text
@@ -705,7 +708,7 @@ if MAIN:
     }
     FORMATS = {"A": "A: bfloat16", "B": "B: float32", "C": "C: float64"}
     utils.plot_quiz_runs(
-        {name: values[0] for name, values in runs.items()}, EDGES, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
+        {name: values[0] for name, values in runs.items()}, EDGES if all_photos else {}, KNOWN, {FORMATS[k]: silent_in[k] for k in sorted(silent_in)},
         {name: f"photos, of {len(photos) if name == 'Q4' else len(images)}" for name in runs},
     )
 

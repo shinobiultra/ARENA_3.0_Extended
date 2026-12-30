@@ -477,7 +477,7 @@ def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_
     ax.set_xscale("log")
     ax.set_xticks(sizes, [f"{s:g}" for s in sizes])
     ax.minorticks_off()
-    ax.text(left * 1.06, 6, "proven for the vote,\nwhatever the attack", fontsize=9, color=INK)
+    ax.text(left * 1.06, 6, "proven for the true majority,\nwhatever the attack", fontsize=9, color=INK)
     ax.text(1.12 if 1 in sizes else proven_up_to * 1.06, 8, "no proof here,\nonly the attacks we ran", fontsize=9, color=INK)
     ax.set(xlim=(left, right), ylim=(-3, 104), xlabel="largest change per pixel value, in steps of 1/255", ylabel=f"answer unchanged (% of {n} photos)")
     ax.set_title("Attacking plain CLIP and the vote on the same photos")
@@ -489,22 +489,23 @@ def plot_promise(kept: dict[str, list[t.Tensor]], sizes: list[float], proven_up_
 def plot_quiz_runs(
     values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]], ranking: dict[str, float], units: dict[str, str]
 ):
-    """One panel per interval question (grey lines: edges, orange dot: this run, diamonds: numbers from the lesson), and bars for the ranking."""
+    """One panel per interval question (grey lines: edges, if there are any; orange dot: this run; diamonds: numbers from the lesson), and bars for the ranking."""
     fig, axes = plt.subplots(1, len(values) + 1, figsize=(3.1 * (len(values) + 1), 2.7), constrained_layout=True)
     for ax, (name, value) in zip(axes, values.items()):
-        cut = edges[name]
-        right = max(cut[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
+        cut = edges.get(name, [])
+        right = max(1, *[c * 1.25 for c in cut[-1:]], value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
         bounds = [0, *cut, right]
         for edge in cut:
             ax.axvline(edge, color="#c2c2c2", lw=0.8)
-        for i in range(5):
+        for i in range(5 if cut else 0):
             ax.text((bounds[i] + bounds[i + 1]) / 2, 0.88, "abcde"[i], ha="center", color="#666666", fontsize=10)
         for label, ref in reference.get(name, []):
             ax.plot([ref], [0.3], "D", color=GREY, ms=7, clip_on=False)
             side = "left" if ref < 0.2 * right else "right" if ref > 0.8 * right else "center"
             ax.annotate(label, (ref, 0.3), xytext=(0, -15), textcoords="offset points", ha=side, fontsize=8, color="#666666")
         ax.plot([value], [0.6], "o", color=ORANGE, ms=10, clip_on=False)
-        ax.set(title=f"{name}: {value:g} ({'abcde'[sum(value >= e for e in cut)]})", xlim=(0, right), ylim=(0, 1), yticks=[], xlabel=units[name])
+        answer = f" ({'abcde'[sum(value >= e for e in cut)]})" if cut else ""
+        ax.set(title=f"{name}: {value:g}{answer}", xlim=(0, right), ylim=(0, 1), yticks=[], xlabel=units[name])
         ax.spines[["top", "right", "left"]].set_visible(False)
     ax = axes[-1]
     bars = ax.bar(list(ranking), list(ranking.values()), color=ORANGE, width=0.55)

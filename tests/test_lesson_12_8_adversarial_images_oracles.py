@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import torch as t
 import torch.nn.functional as F
-from scipy.stats import beta, binom, norm
+from scipy.stats import beta, binom, binomtest, norm
 
 ROOT = Path(__file__).resolve().parents[1]
 for path in [ROOT, ROOT / "chapter12_vlm_interpretability" / "exercises"]:
@@ -156,12 +156,12 @@ def _signs_bernoulli(images, eps, generator):
 
 
 def _many(
-    limit="photo", clip=True, keep="best", use_start=True, project_start=True, use_loss=True, use_rate=True, last=True
+    limit="photo", clip=True, keep="best", use_start=True, project_start=True, use_loss=True, use_rate=True, last=True, default=1 / 4
 ):
     def many_steps(
         scores_fn, images, labels, eps, steps=10, step_size=None, start=None, loss_fn=S.cross_entropy
     ):
-        step_size = eps / 4 if step_size is None or not use_rate else step_size
+        step_size = eps * default if step_size is None or not use_rate else step_size
         loss_fn = loss_fn if use_loss else S.cross_entropy
         change = t.zeros_like(images) if start is None or not use_start else start
         change = change.clamp(-eps, eps) if project_start else change
@@ -177,7 +177,7 @@ def _many(
             copies = copies.clamp(0, 1) if clip else copies
         return before if keep == "last" else best
 
-    many_steps.__name__ = f"many_{limit}_{clip}_{keep}_{use_start}_{project_start}_{use_loss}_{use_rate}_{last}"
+    many_steps.__name__ = f"many_{limit}_{clip}_{keep}_{use_start}_{project_start}_{use_loss}_{use_rate}_{last}_{default}"
     return many_steps
 
 
@@ -358,6 +358,36 @@ def _votes_all_at_once(scores_fn, image, sigma, n, generator, batch_size=128):
     return S.noisy_votes(scores_fn, image, sigma, n, generator, batch_size=n)
 
 
+def _votes_counted_twice(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: asks for half of the votes and doubles them, which promises too much."""
+    votes = S.noisy_votes(scores_fn, image, sigma, n // 2, generator, batch_size) * 2
+    return votes + S.noisy_votes(scores_fn, image, sigma, 1, generator, batch_size) if n % 2 else votes
+
+
+def _votes_without_generator(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Wrong: ignores `generator`, so nobody can repeat the run."""
+    noise = t.randn((n, *image.shape))
+    scores = t.cat([scores_fn(x) for x in (image + sigma * noise).split(batch_size)])
+    return scores.argmax(-1).bincount(minlength=scores.shape[-1])
+
+
+def _votes_own_generator(own=t.Generator()):
+    """Wrong: a generator of its own that starts again now and then, whatever the caller passes."""
+
+    def noisy_votes(scores_fn, image, sigma, n, generator, batch_size=128):
+        own.manual_seed(n) if n == 8 else None
+        return S.noisy_votes(scores_fn, image, sigma, n, own, batch_size)
+
+    return noisy_votes
+
+
+def _votes_noise_in_advance(scores_fn, image, sigma, n, generator, batch_size=128):
+    """Right: draws all the noise first and asks in batches."""
+    copies = image + sigma * t.randn((n, *image.shape), generator=generator, device=image.device)
+    names = t.cat([scores_fn(x).argmax(-1) for x in copies.split(batch_size)])
+    return names.bincount(minlength=scores_fn(image[None]).shape[-1])
+
+
 def _votes_one_by_one(scores_fn, image, sigma, n, generator, batch_size=128):
     """Right: slow, one copy at a time."""
     names = [
@@ -465,6 +495,44 @@ def _length_via_normalize(other, own):
     return F.normalize(other, dim=-1) * own.norm(dim=-1, keepdim=True)
 
 
+def _certify_sets_swapped(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: chooses the name with the large set and measures it on the small one."""
+    return S.certify(second_votes, first_votes, sigma, alpha)
+
+
+def _certify_measures_the_first_set(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: chooses and measures with the first set."""
+    return S.certify(first_votes, first_votes, sigma, alpha)
+
+
+def _certify_all_votes_together(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: the votes that chose the name also count for it."""
+    return S.certify(first_votes, first_votes + second_votes, sigma, alpha)
+
+
+def _certify_asks_the_first_set_for_a_majority(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: gives up although the second set proves a majority."""
+    if first_votes.max() * 2 <= first_votes.sum():
+        return None, 0.0
+    return S.certify(first_votes, second_votes, sigma, alpha)
+
+
+def _certify_at_one_half(first_votes, second_votes, sigma, alpha=0.001):
+    """Wrong: names a winner when the lower bound is exactly 1/2."""
+    name = first_votes.argmax().item()
+    k, n = second_votes[name].item(), second_votes.sum().item()
+    share = beta.ppf(alpha, k, n - k + 1) if k else 0.0
+    return (None, 0.0) if share < 0.5 else (name, float(sigma * norm.ppf(share)))
+
+
+def _certify_with_binomtest(first_votes, second_votes, sigma, alpha=0.001):
+    """Right: SciPy's own one-sided interval."""
+    name = first_votes.argmax().item()
+    test = binomtest(second_votes[name].item(), second_votes.sum().item(), alternative="greater")
+    share = test.proportion_ci(confidence_level=1 - alpha, method="exact").low
+    return (name, float(sigma * norm.ppf(share))) if share > 0.5 else (None, 0.0)
+
+
 WRONG = [
     ("clip_scores", _scores_raw_pixels),
     ("clip_scores", _scores_no_unit_length),
@@ -493,6 +561,8 @@ WRONG = [
     ("many_steps", _many(project_start=False)),
     ("many_steps", _many(use_rate=False)),
     ("many_steps", _many(last=False)),
+    ("many_steps", _many(default=1 / 10)),
+    ("many_steps", _many(default=1)),
     ("make_controls", _controls_channels_apart),
     ("make_controls", _controls_own_change),
     ("make_controls", _controls_other_photo),
@@ -514,10 +584,18 @@ WRONG = [
     ("noisy_votes", _votes_same_noise_in_every_batch),
     ("noisy_votes", _votes_grey_noise),
     ("noisy_votes", _votes_all_at_once),
+    ("noisy_votes", _votes_counted_twice),
+    ("noisy_votes", _votes_without_generator),
+    ("noisy_votes", _votes_own_generator()),
     ("certify", _certify(one_set=True)),
     ("certify", _certify(tail=0.5)),
     ("certify", _certify(bound=False)),
     ("certify", _certify(ask_majority=False)),
+    ("certify", _certify_sets_swapped),
+    ("certify", _certify_measures_the_first_set),
+    ("certify", _certify_all_votes_together),
+    ("certify", _certify_asks_the_first_set_for_a_majority),
+    ("certify", _certify_at_one_half),
     ("attack_the_vote", _vote_attack_without_noise),
     ("attack_the_vote", _vote_attack_one_noise),
     ("attack_the_vote", _vote_attack_fixed_sigma),
@@ -548,6 +626,8 @@ RIGHT = [
     ("edge_band", _band_from_finfo),
     ("edge_band", _band_rounded_numbers),
     ("noisy_votes", _votes_one_by_one),
+    ("noisy_votes", _votes_noise_in_advance),
+    ("certify", _certify_with_binomtest),
     ("attack_the_vote", _vote_attack_photo_by_photo),
     ("attack_the_vote", _vote_attack_draw_by_draw),
     ("match_length", _length_via_normalize),
@@ -633,6 +713,18 @@ def test_a_weaker_attack_settles_the_verdict():
     some = lambda fn, x, y, eps: t.cat([S.your_attack(fn, x[:24], y[:24], eps), x[24:]])
     with pytest.raises(AssertionError, match="fools 24 of 40 photos. That settles the verdict"):
         tests.test_your_attack(some, protected, images, labels, eps=0.05, batch_size=40)
+
+
+@pytest.mark.parametrize("fooled", [0, 1, 4])
+def test_a_weak_attack_hears_what_it_has_shown(fooled):
+    """One fooled photo refutes "all photos are safe". Whether the others are safe stays open: `many_steps` as it is fools a few."""
+    _, protected, images, labels = _stand_in()
+    some = lambda fn, x, y, eps: t.cat([S.your_attack(fn, x[:fooled], y[:fooled], eps), x[fooled:]]) if fooled else x.clone()
+    with pytest.raises(AssertionError, match=f"{40 - fooled} of 40 photos survive") as failure:
+        tests.test_your_attack(some, protected, images, labels, eps=0.05, batch_size=40)
+    message = str(failure.value)
+    assert (f"fools {fooled} of 40 photos, so not every photo is safe" in message) == (fooled > 0)
+    assert "stronger attack exists" not in message
 
 
 def test_no_message_gives_the_open_exercise_away():
