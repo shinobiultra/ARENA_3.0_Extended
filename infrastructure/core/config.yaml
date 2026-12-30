@@ -1316,8 +1316,8 @@ chapters:
       exercise_dir: part4_concept_erasure
       page_file: 04_[11.4]_Concept_Erasure.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation.
-      streamlit_description_short: Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation
+      streamlit_description: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size.
+      streamlit_description_short: Build two linear erasers, among them LEACE, take a printed word out of CLIP's photo vectors next to a control with mixed-up words, measure how much a new reader still finds as eraser and reader get more data, and erase a role inside GPT-2 next to random edits of the same size
     - id: 5_contrast_consistent_search
       number: '11.5'
       title: Contrast-Consistent Search

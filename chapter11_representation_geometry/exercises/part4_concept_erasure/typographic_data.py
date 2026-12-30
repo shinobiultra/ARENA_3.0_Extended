@@ -123,6 +123,9 @@ class Clip:
 
     def __init__(self, device: str):
         from transformers import AutoTokenizer, CLIPModel
+        from transformers.utils import logging
+
+        logging.disable_progress_bar()  # the bars for loading weights; downloads keep theirs
 
         self.device = device
         self.model = CLIPModel.from_pretrained(CLIP_ID, revision=CLIP_REVISION).to(device).eval().requires_grad_(False)

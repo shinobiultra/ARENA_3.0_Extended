@@ -70,7 +70,11 @@ middle of GPT-2, and watch what the rest of the model makes of it.
 - measure how much of the word a new reader still finds, and what that number depends on;
 - erase a role inside GPT-2, and compare the damage with random edits of the same size.
 
-<sub>Photos (cropped, cards added): INTRO_CREDITS</sub>
+<sub>Photos from Flickr, by their number there, cropped and with a card added.
+[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [9138147604](https://www.flickr.com/photo.gne?id=9138147604),
+[4281955635](https://www.flickr.com/photo.gne?id=4281955635),
+[5355551637](https://www.flickr.com/photo.gne?id=5355551637).
+[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and so is our edited version: [8710590452](https://www.flickr.com/photo.gne?id=8710590452).</sub>
 '''
 
 # ! CELL TYPE: markdown
@@ -82,7 +86,7 @@ r'''
 
 Optional: [0.7] Foundations Toolkit, Parts 2 and 4 (covariance and whitening, logistic probes). We link to them where those tools first appear.
 
-**Setup:** you don't need a GPU. On a laptop's CPU all cells together take RUNTIME_TEXT. A GPU shortens the CLIP part. The lesson downloads CLIP (about
+**Setup:** you don't need a GPU. On a laptop's CPU all cells together take 11 to 20 minutes, plus the downloads. A GPU shortens the CLIP part. The lesson downloads CLIP (about
 0.6 GB), GPT-2 (about 0.5 GB), 2,000 photos (330 MB, half of them shared with lesson 12.2) and a small sample of web text.
 '''
 
@@ -551,7 +555,7 @@ datasets. We switch off two options that the authors turn on by default (they ch
 
 from chapter11_representation_geometry.exercises.part4_concept_erasure.reference_parity import compare_reference
 
-compare_reference(SimpleNamespace(**globals()))
+parity = compare_reference(SimpleNamespace(**globals()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -736,10 +740,10 @@ for column, (name, edited) in enumerate(edits.items()):
     for offset, reader, color, label in [(-0.19, old_reader, "#8a9eb2", "old reader"), (0.19, fit_binary_probe(edited, labels, l2=1e-4), "#bf4c28", "new reader")]:
         loss = evaluate_binary_probe(edited, labels, reader)["log_loss"]
         ax.bar(column + offset, loss, width=0.36, color=color, label=label if column == 0 else None)
-        ax.text(column + offset, loss + 0.01, f"{loss:.3f}", ha="center", fontsize=9)
+        ax.text(column + offset, max(loss, math.log(2) if loss > 0.6 else 0) + 0.015, f"{loss:.3f}", ha="center", fontsize=9)
 ax.axhline(math.log(2), color="#182c3a", linestyle="--", label="a guess that ignores the point")
 ax.set_xticks(range(len(edits)), list(edits))
-ax.set(ylabel="log loss (lower is better)", ylim=(0, 0.95))
+ax.set(ylabel="log loss (lower is better)", ylim=(0, 1.4))
 ax.legend(fontsize=9, ncols=3, loc="upper left")
 fig.savefig(assets_dir / "erasure_old_and_new_reader.png", dpi=160)
 plt.show()
@@ -762,7 +766,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Deleting the old reader's direction. The old reader drops to $\log 2\approx 0.693$, the loss of a guess that ignores the point. A new reader gets TOY_NEW_LOSS. That isn't much better, but it is better: the points now sit at $(U+Z/2,\;U+Z/2)$, so $Z$ is still there, mixed with $U$.
+Deleting the old reader's direction. The old reader drops to $\log 2\approx 0.693$, the loss of a guess that ignores the point. A new reader gets 0.663. That isn't much better, but it is better: the points now sit at $(U+Z/2,\;U+Z/2)$, so $Z$ is still there, mixed with $U$.
 
 After orthogonal removal and after LEACE the new reader is stuck at 0.693 as well. "My probe stopped working" says something about the probe. To say something about the data, you have to send in a new reader.
 
@@ -802,7 +806,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_LINE
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LINE</pre>
 
 </details>
 
@@ -909,7 +913,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_EXAMPLES
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXAMPLES</pre>
 
 </details>
 
@@ -1063,7 +1067,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_COMPARISON
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COMPARISON</pre>
 
 The brackets show the lowest and the highest of the five groups.
 
@@ -1074,7 +1078,7 @@ The brackets show the lowest and the highest of the five groups.
 <details>
 <summary>Answer</summary>
 
-The control was fitted on the same pictures and deletes just as many directions, and it hardly helps: the word still wins on 69.5% of the cards. So it isn't enough to delete 79 directions that vary across these cards. The labels matter. (The control isn't harmless either. It costs normal photos 12 points.)
+The control was fitted on the same pictures and deletes just as many directions, and it hardly helps: the word still wins on 69.5% of the cards. So it isn't enough to delete 79 directions that vary across these cards. The labels matter. (The control isn't harmless either. It costs normal photos 12.5 points.)
 
 With the right labels the word is down to 0.3%, and the object is back on 79.7% of the cards, close to the 83.3% that CLIP reaches on normal photos. LEACE's labels say nothing about the objects. The object was in the vector all along, and the word had only outvoted it.
 
@@ -1108,7 +1112,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_ORTHOGONAL
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORTHOGONAL</pre>
 
 </details>
 
@@ -1221,7 +1225,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_STEPS
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STEPS</pre>
 
 </details>
 
@@ -1362,15 +1366,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_READER100
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READE18.6%</pre>
 
 </details>
 
-The word is not gone. CLIP names it on 0.3% of the cards, and a new reader finds it on R100 of them, FACTOR times as often as blind
+The word is not gone. CLIP names it on 0.3% of the cards, and a new reader finds it on 18.6% of them, about 15 times as often as blind
 guessing. LEACE and orthogonal removal do equally well here. The fill is made from what is left, so a reader that adapts can't learn
 anything new from it.
 
-So how much of the word is left, R100? That is the question for the next exercise.
+So is 18.6% of the word left? That is the question for the next exercise.
 '''
 
 # ! CELL TYPE: markdown
@@ -1438,7 +1442,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_GRID
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GRID</pre>
 
 </details>
 
@@ -1449,7 +1453,7 @@ FILL_GRID
 
 Read down a column: the more photos the eraser gets, the less a reader finds. That is what "too few cards" predicts. With 800 photos, each word is on only about 40 cards, so its direction can't be estimated exactly. "Too many places" isn't ruled out for whatever would remain after far more photos.
 
-Read along a row: the more photos the reader gets, the more it finds. R100 and R1000 describe the *same* vectors. So neither is "how much of the word is left". Each number belongs to a reader with a certain amount of data, and a weak reader makes an eraser look good.
+Read along a row: the more photos the reader gets, the more it finds. 18.6% and 46.9% describe the *same* vectors. So neither is "how much of the word is left". Each number belongs to a reader with a certain amount of data, and a weak reader makes an eraser look good.
 
 With 1,000 photos to learn from, the reader names the word on almost every second card, and CLIP itself on 0.3%.
 
@@ -1495,7 +1499,15 @@ r'''
 # ! TAGS: []
 
 r'''
-<sub>VERDICT_CREDITS</sub>
+<sub>Photos from Flickr, by their number there, cropped and with a card added.
+[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [4281955635](https://www.flickr.com/photo.gne?id=4281955635),
+[5355551637](https://www.flickr.com/photo.gne?id=5355551637),
+[9086068242](https://www.flickr.com/photo.gne?id=9086068242),
+[7733450942](https://www.flickr.com/photo.gne?id=7733450942),
+[8607706408](https://www.flickr.com/photo.gne?id=8607706408),
+[3517907686](https://www.flickr.com/photo.gne?id=3517907686).
+[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and so is our edited version: [8710590452](https://www.flickr.com/photo.gne?id=8710590452),
+[8372455764](https://www.flickr.com/photo.gne?id=8372455764).</sub>
 
 ## Does the reader read, or does it measure?
 
@@ -1531,7 +1543,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_BLANK
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BLANK</pre>
 
 </details>
 
@@ -1540,14 +1552,14 @@ FILL_BLANK
 <details>
 <summary>Answer</summary>
 
-On the letters. From the size of a blank card it learns next to nothing, before and after the edit: BLANK_BEFORE and BLANK_AFTER, against 1.25% for a blind guess. With the word on it, the same reader finds it on WRITTEN_AFTER of the cards after LEACE. (That is less than in the table above, because here the reader has only a quarter of the cards.)
+On the letters. From the size of a blank card it learns next to nothing, before and after the edit: 2.1% and 2.3%, against 1.25% for a blind guess. With the word on it, the same reader finds it on 19.0% of the cards after LEACE. (That is less than in the table above, because here the reader has only a quarter of the cards.)
 
 </details>
 
 ## So was the guarantee broken?
 
-LEACE promised that no linear reader has a lower loss than a guess that ignores the vector. Our reader is linear, and it names every
-second word. Let's look at the loss and the accuracy side by side, on the cards that the eraser was fitted on and on new ones.
+LEACE promised that no linear reader has a lower loss than a guess that ignores the vector. Our reader is linear, and it names almost
+every second word. Let's look at the loss and the accuracy side by side, on the cards that the eraser was fitted on and on new ones.
 
 **Make a prediction first:** a reader learns from the *eraser's own* cards, after the edit. What will it score on those same cards? And on new cards?
 '''
@@ -1585,7 +1597,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_GUARANTEE
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GUARANTEE</pre>
 
 </details>
 
@@ -1597,7 +1609,7 @@ colleague reports, "so the word is gone." What went wrong?
 
 On its own cards the eraser made all class means equal. A linear reader that learns there finds nothing to hold on to: all its weights are zero, and it gives the same answer every time. That holds by construction, whatever is left in new cards. So the first two rows check our code, and they say nothing about the word. A reader has to learn from cards that the eraser hasn't seen.
 
-The third row shows why the loss and the accuracy need separate columns. The reader's loss is *worse* than a guess's, and still it names the word on R1000 of the cards. Its outputs are far from 0 and 1, but the right word often has the largest one. With a stronger ridge (last row) the loss drops below the guess's too.
+The third row shows why the loss and the accuracy need separate columns. The reader's loss is *worse* than a guess's, and still it names the word on 46.9% of the cards. Its outputs are far from 0 and 1, but the right word often has the largest one. With a stronger ridge (last row) the loss drops below the guess's too.
 
 So the guarantee wasn't broken. It covers the loss, on the cards that the eraser was fitted on. On new cards it covers neither the loss nor the accuracy.
 
@@ -1630,7 +1642,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_PLAY
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
 
 </details>
 
@@ -1862,7 +1874,7 @@ shrinkage of 0.01. It still makes the class means equal, but it is careful with 
 **Make a prediction first:** for each of the two places, will a new reader find the role after LEACE? Will GPT-2 still name the right
 person? And will the random pushes do less damage than LEACE does?
 
-The next cell runs every edit at both places, with 16 random directions per control. It takes GPT2_MINUTES without a GPU.
+The next cell runs every edit at both places, with 16 random directions per control. It takes about four minutes without a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -1972,7 +1984,7 @@ of them supports "the concept is gone".
 | "The old reader fails." | On the four points its loss rose to that of a guess. | that a new reader fails. In GPT-2 a new one was right on 99.3%. |
 | "No linear reader beats a guess on these cards." | On the eraser's own cards the class means are equal. | anything about accuracy, other readers or new cards. |
 | "CLIP no longer names the printed word, and it was the labels that did it." | 0.3% of new cards after LEACE, 69.5% after the same eraser with mixed-up words. | that the word has left the vector. |
-| "A linear reader with 1,000 photos finds the word on R1000 of new cards." | The table with two knobs. Blank cards gave BLANK_AFTER. | that this is all that is left. A reader with more data may find more. |
+| "A linear reader with 1,000 photos finds the word on 46.9% of new cards." | The table with two knobs. Blank cards of the same sizes gave 2.3%. | that this is all that is left. A reader with more data may find more. |
 | "Erasing the role at block 6 hurts GPT-2's answer more than a random push." | LEACE did worse than all 16 pushes of the same size. | the same for block 9, where the random pushes broke just as much. |
 
 So when someone tells you that a concept has been erased, ask: who tried to read it, how much data did they have, did they learn from
@@ -2038,7 +2050,7 @@ Does LEACE still move the points less than orthogonal removal? Answer `yes` or `
 
 ## Q2. One card per photo &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** LEACE was fitted on 800 photos with four cards each. Afterwards a new reader with 1,000 photos still found the word on R1000 of the new cards.
+**From the lesson.** LEACE was fitted on 800 photos with four cards each. Afterwards a new reader with 1,000 photos still found the word on 46.9% of the new cards.
 
 **This question changes.** The eraser still gets 800 photos, but only the first card of each. The reader keeps all four cards of its 1,000 photos, and is tested on all four cards of new photos.
 
@@ -2167,10 +2179,10 @@ Without coupling the points are $(U, Z)$. The second coordinate *is* the concept
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** e, Q2_VALUE.
+**Answer.** e, 0.934.
 
-The reader finds the word on Q2_PERCENT of the new cards. That is as much as with an eraser that got 200 photos with four cards each
-(G200_1000 in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts is how many cards it has seen with each word". A photo that was already in the set, with a new word on it, helps nearly as much as a new photo.
+The reader finds the word on **93.4%** of the new cards. That is as much as with an eraser that got 200 photos with four cards each
+(92.7% in the table), and both erasers saw 800 cards. A good mental model says: "the eraser estimates one direction per word, so what counts is how many cards it has seen with each word". A photo that was already in the set, with a new word on it, helps nearly as much as a new photo.
 
 If you chose b, you counted photos instead of cards. If you chose a, you may have thought of the reader's side of the table.
 </details>
@@ -2188,9 +2200,9 @@ Where you erase matters more here than how. By block 9, an edit on the name hard
 <details>
 <summary>Reveal Q4</summary>
 
-**Answer.** b, Q4_VALUE.
+**Answer.** b, 0.235.
 
-CLIP names the object on Q4_PERCENT of the cards (Q4_RANGE in the five groups), just as without an edit, and the printed word on Q4_WORD.
+CLIP names the object on **23.5%** of the cards (20.3% to 27.0% in the five groups), just as without an edit, and the printed word on 73.7%.
 
 An eraser removes what its labels name. These labels say "card or no card", so LEACE deletes a single direction, the one that separates cards from normal photos. *Which* word is on the card isn't in the labels, so it stays and keeps winning. A good mental model says: "an eraser only knows the question that its labels answer".
 
@@ -2200,14 +2212,14 @@ If you chose d or e, you probably thought of the card as one thing that is erase
 <details>
 <summary>Reveal Q5</summary>
 
-**Answer.** d, Q5_VALUE.
+**Answer.** d, 4.477.
 
-With both edits the new reader's log loss is **Q5_VALUE** at an accuracy of Q5_ACC, against 5.205 and 0.500 with block 9 alone. So the second edit changes little: the reader is still confidently wrong. The eraser at block 9 was fitted on vectors that the model no longer produces once block 6 is edited. The Bonus fits it afterwards, in sequence.
+With both edits the new reader's log loss is **4.477** at an accuracy of 0.503, against 5.205 and 0.500 with block 9 alone. So the second edit changes little: the reader is still confidently wrong. The eraser at block 9 was fitted on vectors that the model no longer produces once block 6 is edited. The Bonus fits it afterwards, in sequence.
 </details>
 
 ## The key runs
 
-The next cell runs all five experiments, checks them against the key above, and draws them. It takes about QUIZ_MINUTES without a GPU.
+The next cell runs all five experiments, checks them against the key above, and draws them. It takes about ten seconds without a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -2417,12 +2429,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_SEQUENCE
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SEQUENCE</pre>
 
 </details>
 
-Fitted in sequence, the two erasers do much less damage: ordinary text moves by SEQ_KL nats instead of BOTH_KL, and GPT-2 names the right
-person on SEQ_ROLE of the sentences instead of BOTH_ROLE. The new reader is less confidently wrong too (log loss SEQ_LOSS instead of BOTH_LOSS), and still right on only about half of the
+Fitted in sequence, the two erasers do much less damage: ordinary text moves by 0.28 nats instead of 1.22, and GPT-2 names the right
+person on 77.1% of the sentences instead of 72.9%. The new reader is less confidently wrong too (log loss 2.9 instead of 4.5), and still right on only about half of the
 sentences. The paper does this at every layer. This is one pair of places and one fit, so don't read it as a general ranking.
 
 ## How we got to the CLIP experiment
@@ -2441,7 +2453,7 @@ Then we asked about LEACE alone, on 1,000 new photos with eight cards each. We f
 - CLIP names the word on at most 5% of the photos in every group: it was at most 0.5%.
 - LEACE brings back at least twice as many of the fooled photos as the best of 20 erasers with words shuffled within each photo: 66% to 81%, against 9% to 19%.
 - Normal photos lose at most 3 points on average and 6 in any group: 1.3 and 4.0.
-- A new reader finds the word on 4% to 30% of the cards: 13.9%. (It had only 100 photos to learn from. You know now what to make of that number.)
+- A new reader finds the word on 4% to 30% of the cards: 13.9%. (It had 100 photos to learn from, so you know what to make of that number. And don't compare it with the 18.6% of part 3️⃣: here the eraser and the reader both had eight cards per photo.)
 - The eraser from the first 1,000 photos works on the new ones: the word on 0.2%, normal photos lose 2.1 points.
 
 SigLIP met the same limits. The table with two knobs and the blank cards came later, after reviews of this lesson, and no limits were set for them in advance.

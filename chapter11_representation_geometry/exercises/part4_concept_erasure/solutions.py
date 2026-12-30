@@ -116,7 +116,7 @@ if MAIN:
 if MAIN:
     from chapter11_representation_geometry.exercises.part4_concept_erasure.reference_parity import compare_reference
     
-    compare_reference(SimpleNamespace(**globals()))
+    parity = compare_reference(SimpleNamespace(**globals()))
 
 # %%
 
@@ -179,10 +179,10 @@ if MAIN:
         for offset, reader, color, label in [(-0.19, old_reader, "#8a9eb2", "old reader"), (0.19, fit_binary_probe(edited, labels, l2=1e-4), "#bf4c28", "new reader")]:
             loss = evaluate_binary_probe(edited, labels, reader)["log_loss"]
             ax.bar(column + offset, loss, width=0.36, color=color, label=label if column == 0 else None)
-            ax.text(column + offset, loss + 0.01, f"{loss:.3f}", ha="center", fontsize=9)
+            ax.text(column + offset, max(loss, math.log(2) if loss > 0.6 else 0) + 0.015, f"{loss:.3f}", ha="center", fontsize=9)
     ax.axhline(math.log(2), color="#182c3a", linestyle="--", label="a guess that ignores the point")
     ax.set_xticks(range(len(edits)), list(edits))
-    ax.set(ylabel="log loss (lower is better)", ylim=(0, 0.95))
+    ax.set(ylabel="log loss (lower is better)", ylim=(0, 1.4))
     ax.legend(fontsize=9, ncols=3, loc="upper left")
     fig.savefig(assets_dir / "erasure_old_and_new_reader.png", dpi=160)
     plt.show()
