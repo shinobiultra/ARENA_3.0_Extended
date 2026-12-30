@@ -136,7 +136,7 @@ Which heads write a latent, a second way to choose the letter's direction, what 
 r'''
 ## Setup code
 
-The notebook needs a GPU with about 13 GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take about six minutes on a laptop GPU.
+The notebook needs a GPU with about 13 GB of free memory: it runs Gemma 2 2B in half precision. All of the cells together take about five minutes on a laptop GPU.
 
 The downloads are large: 10.5 GB for Gemma 2 2B, 0.3 GB for each of the five Gemma Scope dictionaries, and about 1.6 GB for GPT-2 Small and its dictionaries. Gemma 2 2B sits behind a licence: accept it once on
 [its Hugging Face page](https://huggingface.co/google/gemma-2-2b), and log in with `hf auth login`.
@@ -340,7 +340,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-You don't need a loop over latents. If `covered` marks the words that the set already has, what does `fires | covered[:, None]` contain in column `j`?
+You don't need a loop over latents. Keep one boolean per word that says whether the set already has it. How can you combine that with every column of `fires` at once?
 </details>
 '''
 
@@ -2361,6 +2361,11 @@ for title in coverage:
         print(f"{title.split(':')[0]:<12} {name:<22} " + "".join(f"{own[0]:.2f} / {own[-1]:.2f}       " for own in fifths))
 lowest = {gain: sum(bool(result["own"].mean(0).argmin() == 0) for family in sweep[gain].values() for result in family.values()) for gain in MIN_GAINS}
 print("dictionaries in which the commonest fifth is covered least:", ", ".join(f"{n} of 11 (min_gain {gain})" for gain, n in lowest.items()))
+for gain in MIN_GAINS:
+    for family in sweep[gain].values():
+        for name, result in family.items():
+            if result["own"].mean(0).argmin() != 0:
+                print(f"    not in {name} (min_gain {gain}), from the commonest fifth to the rarest:", " ".join(f"{share:.2f}" for share in result["own"].mean(0)))
 
 
 def small_latents(title: str, activations: Float[Tensor, "word latent"], words: list[str], is_s: Bool[Tensor, "word"], train: Bool[Tensor, "word"], n: int = 5) -> None:
@@ -2405,6 +2410,7 @@ GPT-2 Small  6,144 latents          0.21 / 0.50       0.23 / 0.52       0.27 / 0
 GPT-2 Small  12,288 latents         0.10 / 0.41       0.14 / 0.44       0.24 / 0.48       
 GPT-2 Small  24,576 latents         0.11 / 0.28       0.17 / 0.35       0.30 / 0.44       
 dictionaries in which the commonest fifth is covered least: 11 of 11 (min_gain 0.03), 11 of 11 (min_gain 0.01), 10 of 11 (min_gain 0.003)
+    not in 315 on (min_gain 0.003), from the commonest fifth to the rarest: 0.70 0.71 0.70 0.69 0.74
 
 Gemma, 28 on: the strict search finds 1 S latents, the lenient one 4. Some that were turned down:
     on for   86 words,  93% with S: sedan, sed, septembre, sep, sediment, sab, seit
@@ -2421,7 +2427,7 @@ GPT-2, 24,576 latents: the strict search finds 1 S latents, the lenient one 2. S
 <details>
 <summary>Answer</summary>
 
-**"The common words fall silent first" survives.** With all three values, the commonest fifth is covered less than the rarest in every one of the eleven dictionaries. It's also the lowest of all five groups, with one exception: in the widest dictionary, with the most lenient search, the second group is just as low.
+**"The common words fall silent first" survives.** With all three values, the commonest fifth is covered less than the rarest in every one of the eleven dictionaries. It's also the lowest of all five groups, with one exception: in the densest Gemma dictionary, with the most lenient search, the groups are nearly level (0.69 to 0.74).
 
 **"Wider dictionaries have more holes" shrinks.** Look at the commonest fifth in the widest dictionary: 0.11 with the strict search, 0.30 with the lenient one. A good part of the drop was made by our own search. With the lenient search, the widest dictionary isn't even the worst any more: the one with 12,288 latents is, at 0.24. What's left is
 the difference between the narrow end and the wide end, 0.49 against 0.30. In the dictionary that we used in Parts 1 to 3 (59 on), the threshold hardly matters: 0.63 against 0.66.

@@ -661,6 +661,11 @@ if MAIN:
             print(f"{title.split(':')[0]:<12} {name:<22} " + "".join(f"{own[0]:.2f} / {own[-1]:.2f}       " for own in fifths))
     lowest = {gain: sum(bool(result["own"].mean(0).argmin() == 0) for family in sweep[gain].values() for result in family.values()) for gain in MIN_GAINS}
     print("dictionaries in which the commonest fifth is covered least:", ", ".join(f"{n} of 11 (min_gain {gain})" for gain, n in lowest.items()))
+    for gain in MIN_GAINS:
+        for family in sweep[gain].values():
+            for name, result in family.items():
+                if result["own"].mean(0).argmin() != 0:
+                    print(f"    not in {name} (min_gain {gain}), from the commonest fifth to the rarest:", " ".join(f"{share:.2f}" for share in result["own"].mean(0)))
     
     
     def small_latents(title: str, activations: Float[Tensor, "word latent"], words: list[str], is_s: Bool[Tensor, "word"], train: Bool[Tensor, "word"], n: int = 5) -> None:

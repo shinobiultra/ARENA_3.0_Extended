@@ -554,6 +554,8 @@ def plot_quiz_runs(runs: dict, edges: dict, lesson: dict, xlabels: dict, keys: d
             ax.axvline(edge, color=GRAY, lw=0.8)
         bounds = [0, *edges[name], 1]
         for low, high, choice in zip(bounds, bounds[1:], "abcde"):
+            if high - low < 0.05:  # too narrow for a letter
+                continue
             ax.text((low + high) / 2, 0.92, choice, ha="center", va="center", color=GRAY, fontsize=11)
         ax.plot([value], [0.62], "o", color=ORANGE, ms=11)
         ax.text(value, 0.72, f"{value:.2f}", ha="center", fontsize=10, color=DARK)
