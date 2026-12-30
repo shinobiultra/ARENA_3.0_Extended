@@ -112,7 +112,7 @@ def test_race(race):
 
     acts = F.gelu(x @ mlp.W_in + mlp.b_in, approximate="tanh")
     real = (acts - mean_acts) @ mlp.W_out
-    loudness = real.abs()
+    loudness, ranks = real.abs(), []
     for n, features, loud, drawn in zip(counts, *(output[name] for name in names)):
         expected = t.stack([_slow_features(word, transcoder, n) for word in x])
         t.testing.assert_close(features, expected, atol=1e-4, rtol=1e-4, msg=f"Wrong output for the {n} loudest features.")
@@ -124,7 +124,9 @@ def test_race(race):
         assert (rank[(loud - mean_out).abs() > 1e-5] < n).all(), f"These aren't the {n} loudest neurons."
         kept = (drawn - mean_out).abs() > 1e-5
         assert len(kept.unique(dim=0)) > 5, "Draw new random neurons for each word, not one set for all of them."
-        assert not (rank[kept] < n).all(), "Your random neurons are the loudest ones."
+        ranks.append(rank[kept].float())
+    average_rank = float(t.cat(ranks).mean())  # 7.5 for a fair draw from 16 neurons, with a spread of 0.25
+    assert 6.3 < average_rank < 8.7, "Your random neurons aren't random: loud ones come up too often or too rarely."
     print("All tests in `test_race` passed!")
 
 
@@ -140,6 +142,8 @@ def test_pick_best(pick_best):
     t.testing.assert_close(two, t.tensor([[1.0, 0.6]]), msg="Two neurons rebuild this target exactly.")
     four = pick_best(target, amounts, W_out, 4)
     t.testing.assert_close(four, t.tensor([[1.0, 0.6]]), msg="The target is already rebuilt after two steps. If no neuron makes the distance smaller, add nothing.")
+    small = pick_best(t.tensor([[0.1, 0.0]]), t.ones(1, 4), W_out, 1)
+    t.testing.assert_close(small, t.zeros(1, 2), msg="Every neuron overshoots this small target. If no neuron makes the distance smaller, add nothing, also in the first step.")
     assert t.equal(target, before[0]) and t.equal(amounts, before[1]), "Your function changed one of its inputs in place."
 
     g = t.Generator().manual_seed(3)
