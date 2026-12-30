@@ -185,10 +185,6 @@ def compare_logits(logits_a: t.Tensor, logits_b: t.Tensor) -> dict[str, float]:
         "kl": mean_kl_divergence(logits_a, logits_b),
     }
 
-
-if MAIN:
-    tests.test_compare_logits(compare_logits)
-
 # %%
 
 def layerwise_parity(states_a: list[t.Tensor], states_b: list[t.Tensor], center: bool) -> list[float]:
@@ -204,21 +200,6 @@ def layerwise_parity(states_a: list[t.Tensor], states_b: list[t.Tensor], center:
 
 if MAIN:
     tests.test_layerwise_parity(layerwise_parity)
-
-# %%
-
-def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
-    """(identical, index of the first difference or None)."""
-    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
-        if x != y:
-            return False, i
-    if len(tokens_a) != len(tokens_b):
-        return False, min(len(tokens_a), len(tokens_b))
-    return True, None
-
-
-if MAIN:
-    tests.test_generations_equal(generations_equal)
 
 # %%
 
@@ -260,6 +241,17 @@ if MAIN:
 
 # %%
 
+def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
+    """(identical, index of the first difference or None)."""
+    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
+        if x != y:
+            return False, i
+    if len(tokens_a) != len(tokens_b):
+        return False, min(len(tokens_a), len(tokens_b))
+    return True, None
+
+# %%
+
 if MAIN:
     with t.no_grad():
         hf_new = hf_gpt2.generate(gpt2_tokens, max_new_tokens=20, do_sample=False, pad_token_id=gpt2_tokenizer.eos_token_id)[0, gpt2_tokens.shape[1]:].tolist()
@@ -278,10 +270,6 @@ def seed_everything(seed: int) -> None:
     t.manual_seed(seed)
     if t.cuda.is_available():
         t.cuda.manual_seed_all(seed)
-
-
-if MAIN:
-    tests.test_seed_everything(seed_everything)
 
 # %%
 
@@ -628,10 +616,6 @@ def prompt_hash(tokens: t.Tensor) -> str:
     digest.update(str(tuple(tokens.shape)).encode())
     digest.update(tokens.cpu().to(t.int64).contiguous().numpy().tobytes())
     return digest.hexdigest()[:16]
-
-
-if MAIN:
-    tests.test_prompt_hash(prompt_hash)
 
 # %%
 

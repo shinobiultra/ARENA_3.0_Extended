@@ -96,7 +96,7 @@ You'll make a run repeatable with seeds and deterministic algorithms, and test w
 
 > ##### Learning Objectives
 >
-> - Seed every source of randomness a run uses
+> - Know which random number generators a run has to seed
 > - Run a function twice with and without deterministic algorithms, and compare the outputs
 > - Find a case where determinism flags don't make two runs agree
 
@@ -117,7 +117,7 @@ You'll save real layer-13 activations to disk together with what produced them, 
 
 > ##### Learning Objectives
 >
-> - Hash a set of prompts and store activations with their model, revision, layer and run precision
+> - Store activations with the model, revision, layer, precision and hash of the prompts that produced them
 > - Load activations back bit for bit, and refuse when the provenance doesn't match
 
 ### 🎯 Held-out Quiz
@@ -146,7 +146,7 @@ You need an NVIDIA GPU with about 6 GB free for Parts 1 to 4 (fp32 Gemma is the 
 licence on the Hugging Face page and log in with `huggingface-cli login` first), GPT-2 Small (0.5 GB), the layer-13 Gemma Scope SAE (0.15 GB) and a slice of the pile-10k text.
 With the downloads cached, the full notebook took a little over two minutes on an RTX 5090 laptop GPU that was also running other jobs. Peak GPU memory was about 4.6 GB for four 8,192-token prompts in Part 1.
 
-**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself. You can run both Part 5 exercises and their tests. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4. The GPT-2 patching at the end of Part 4 also runs without a graphics card, but takes several minutes there. The 27B budget in the Bonus uses only the config.
+**On CPU**, skip the examples marked (GPU) and the quiz's key runs. The peak-memory test skips itself. You can do the Part 5 exercise and run its test. Skip the final Gemma save-and-load example there too, as it uses activations from Part 4. The GPT-2 patching at the end of Part 4 also runs without a graphics card, but takes several minutes there. The 27B budget in the Bonus uses only the config.
 '''
 
 # ! CELL TYPE: code
@@ -782,17 +782,7 @@ The test should print `All tests in test_mean_kl_divergence passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `compare_logits`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Implement `compare_logits(logits_a, logits_b)`, which returns a dictionary with four numbers: `max_abs_logit` (the largest absolute difference between the raw logits), `max_abs_logprob` (the same after `log_softmax`, in float64), `top1` (your `topk_agreement` with `k=1`) and `kl` (your `mean_kl_divergence` of `a` from `b`).
-The two kinds of "largest difference" can tell very different stories, and that is the point.
+`compare_logits` puts your two functions next to two simpler measures: the largest absolute difference between the raw logits, and the same after `log_softmax`.
 '''
 
 # ! CELL TYPE: code
@@ -801,43 +791,18 @@ The two kinds of "largest difference" can tell very different stories, and that 
 
 def compare_logits(logits_a: t.Tensor, logits_b: t.Tensor) -> dict[str, float]:
     """Four views of how far apart two models' logits are."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return {
         "max_abs_logit": (logits_a.double() - logits_b.double()).abs().max().item(),
         "max_abs_logprob": (logits_a.double().log_softmax(-1) - logits_b.double().log_softmax(-1)).abs().max().item(),
         "top1": topk_agreement(logits_a, logits_b, 1),
         "kl": mean_kl_divergence(logits_a, logits_b),
     }
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_compare_logits(compare_logits)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Softmax doesn't change if you add the same number to every logit of a position. A model whose logits are shifted by a constant at every position is, as far as probabilities go, the same model, and your `max_abs_logprob` should say so.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_compare_logits passed!`.
-
-</details>
-
 ### The residual stream, layer by layer
 
 Matching logits says nothing about the insides, and interpretability reads the insides. If a model's logits match at the end, did every layer match along the way? To find out, we need to compare **the residual stream entering each
@@ -914,62 +879,6 @@ The test should print `All tests in test_layerwise_parity passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `generations_equal`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-The last check of parity is what you'd actually use: do the two models write the same text? Implement `generations_equal(tokens_a, tokens_b)`, for two lists of token ids from greedy decoding. Return whether they are identical and the index of the first token where they differ (`None` if they don't).
-If one is a prefix of the other, they differ at the length of the shorter one.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
-    """(identical, index of the first difference or None)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
-        if x != y:
-            return False, i
-    if len(tokens_a) != len(tokens_b):
-        return False, min(len(tokens_a), len(tokens_b))
-    return True, None
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_generations_equal(generations_equal)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`zip` stops at the shorter list, so handle the lengths separately after the loop.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_generations_equal passed!`.
-
-</details>
-
 ## GPT-2 in TransformerLens against Hugging Face
 
 We load GPT-2 Small at a pinned revision in Hugging Face and compare it with two TransformerLens versions. One uses the default processing (folding LayerNorm and centring the weights). The other keeps the weights as released.
@@ -1081,8 +990,21 @@ The residual stream changes slowly from layer to layer, so a wrong-layer control
 
 </details>
 
-Last, greedy generation: 20 new tokens from the same prompt, from each model.
+Last, greedy generation: 20 new tokens from the same prompt, from each model. `generations_equal` tells you whether two lists of tokens are identical, and if not, where they first differ.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def generations_equal(tokens_a: list[int], tokens_b: list[int]) -> tuple[bool, int | None]:
+    """(identical, index of the first difference or None)."""
+    for i, (x, y) in enumerate(zip(tokens_a, tokens_b)):
+        if x != y:
+            return False, i
+    if len(tokens_a) != len(tokens_b):
+        return False, min(len(tokens_a), len(tokens_b))
+    return True, None
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1138,16 +1060,7 @@ GPUs sum in parallel, and for some operations the order depends on which thread 
 # ! TAGS: []
 
 r'''
-### Exercise - implement `seed_everything`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
-
-Implement `seed_everything(seed)`, which seeds every source of randomness a run in this course uses: Python's `random`, NumPy, and PyTorch (CPU and every GPU).
+Python's `random`, NumPy and PyTorch each keep their own random number generator, so `seed_everything` seeds all three (PyTorch's on every GPU too).
 '''
 
 # ! CELL TYPE: code
@@ -1156,42 +1069,11 @@ Implement `seed_everything(seed)`, which seeds every source of randomness a run 
 
 def seed_everything(seed: int) -> None:
     """Seed Python's `random`, NumPy and PyTorch (CPU and CUDA)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     random.seed(seed)
     np.random.seed(seed)
     t.manual_seed(seed)
     if t.cuda.is_available():
         t.cuda.manual_seed_all(seed)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_seed_everything(seed_everything)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Three libraries keep three separate random number generators: `random.seed`, `np.random.seed` and `t.manual_seed`. The test draws one number from each after seeding, twice.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_seed_everything passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2305,16 +2187,7 @@ A store worth trusting keeps **provenance** next to the numbers and checks it wh
 # ! TAGS: []
 
 r'''
-### Exercise - implement `prompt_hash`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-Implement `prompt_hash(tokens)`, for an integer tensor of token ids of shape `(batch, position)`: a short string that is the same for the same prompts and different if any token, or the shape, differs. Use SHA-256 of the shape and the token ids' bytes, and return the first 16 hexadecimal characters.
+One piece of provenance is the text itself. `prompt_hash` turns a batch of token ids into 16 characters, which change if any token or the shape changes.
 '''
 
 # ! CELL TYPE: code
@@ -2323,41 +2196,10 @@ Implement `prompt_hash(tokens)`, for an integer tensor of token ids of shape `(b
 
 def prompt_hash(tokens: t.Tensor) -> str:
     """The first 16 hex characters of a SHA-256 of the shape and the token ids."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     digest = hashlib.sha256()
     digest.update(str(tuple(tokens.shape)).encode())
     digest.update(tokens.cpu().to(t.int64).contiguous().numpy().tobytes())
     return digest.hexdigest()[:16]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_prompt_hash(prompt_hash)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-`hashlib.sha256()` takes bytes with `.update(...)`; `.hexdigest()` returns the string. A tensor of shape `(2, 6)` and one of shape `(3, 4)` with the same twelve ids in the same order have the same bytes, so the shape has to go into the hash too.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test should print `All tests in test_prompt_hash passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
