@@ -175,12 +175,13 @@ def test_patch_pca_exact_fit_input_display_rows_and_no_mutation(monkeypatch, exp
     )
     calls, figures = [], []
 
-    def exact_svd(matrix, q, center):
-        calls.append((matrix.clone(), q, center))
-        u, values, vh = t.linalg.svd(matrix, full_matrices=False)
-        return u[:, :q], values[:q], vh.T[:, :q]
+    svd = t.linalg.svd
 
-    monkeypatch.setattr(t, 'pca_lowrank', exact_svd)
+    def record_svd(matrix, *, full_matrices):
+        calls.append((matrix.clone(), full_matrices))
+        return svd(matrix, full_matrices=full_matrices)
+
+    monkeypatch.setattr(t.linalg, 'svd', record_svd)
     monkeypatch.setattr(plt, 'show', lambda: figures.append(plt.gcf()))
     try:
         if explicit_reference:
@@ -194,10 +195,10 @@ def test_patch_pca_exact_fit_input_display_rows_and_no_mutation(monkeypatch, exp
             centered_positions = expected_ref - expected_ref.mean(axis=0)
             expected_matrices.append(centered_positions.reshape(-1, 8))
         assert len(calls) == len(expected_matrices)
-        for (actual, q, center), raw in zip(calls, expected_matrices):
+        for (actual, full_matrices), raw in zip(calls, expected_matrices, strict=True):
             # Independent NumPy centering, all and only designated reference rows.
             np.testing.assert_allclose(actual.numpy(), raw - raw.mean(axis=0), atol=2e-7)
-            assert q == 3 and center is False
+            assert full_matrices is False
         assert all(
             np.isfinite(np.asarray(ax.images[0].get_array())).all() for ax in figures[0].axes
         )
