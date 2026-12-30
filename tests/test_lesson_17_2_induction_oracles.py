@@ -1,5 +1,5 @@
-"""17.2 Induction Heads in Hand-Built Circuits: the lesson's tests against the solutions, other right ways that must
-pass, and wrong variants that must fail.
+"""17.2 Induction Heads from Hand-Built Circuits to Pythia: the lesson's tests against the solutions, other right
+ways that must pass, and wrong variants that must fail.
 
 Everything runs on a CPU in seconds, without downloads. A wrong variant is the solution's own source with one piece
 replaced.
