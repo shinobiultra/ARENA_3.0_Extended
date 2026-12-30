@@ -18,7 +18,7 @@ ORACLES = [
     "test_affine_mean_preservation_and_identity", "test_independent_kkt_optimality",
     "test_singular_covariance_and_randomized_invariants", "test_probe_removal_requires_refitting",
     "test_nonlinear_information_and_loss_boundary", "test_random_control_matches_each_edit_norm",
-    "test_actual_vocabulary_outcome_metrics",
+    "test_actual_vocabulary_outcome_metrics", "test_delete_then_fill", "test_fresh_word_accuracy",
 ]
 
 
@@ -169,7 +169,48 @@ def _shuffled_true_labels(x, role_labels, n_draws, seed, **kwargs):
             for _ in range(n_draws)]
 
 
+def _fill_nothing(m):
+    def fill(x_fit, x, eraser):
+        """Wrong: deletes the directions and leaves the hole empty."""
+        return m.apply_eraser(x, eraser)
+    return fill
+
+
+def _fill_from(predictors, fit_rows="x_fit", keep_mean=True):
+    def fill(x_fit, x, eraser):
+        """Wrong in one place: what the guess is made from, which rows it is fitted on, or the missing mean."""
+        q, mean = eraser["left"], eraser["mean"]
+        fit = (x_fit if fit_rows == "x_fit" else x) - mean
+        deleted = lambda rows: rows - rows @ q @ q.T  # noqa: E731
+        source = (lambda rows: rows) if predictors == "whole row" else deleted
+        weights = t.linalg.pinv(source(fit)) @ (fit @ q)
+        return (mean if keep_mean else 0) + deleted(x - mean) + source(x - mean) @ weights @ q.T
+    return fill
+
+
+def _reader(test_on="other half", directions=2, center=True):
+    def accuracy(x, words, first_half, n_words, ridge=0.01):
+        """Wrong in one place: tested on its own half, only one direction, or no centering."""
+        scores = []
+        for fit in (first_half, ~first_half)[:directions]:
+            test = ~fit if test_on == "other half" else fit
+            mean = x[fit].mean(0) if center else t.zeros_like(x[0])
+            targets = F.one_hot(words[fit], n_words).to(x.dtype)
+            rows = x[fit] - mean
+            weights = t.linalg.solve(rows.T @ rows + ridge * t.eye(x.shape[1], dtype=x.dtype), rows.T @ (targets - targets.mean(0)))
+            scores.append(float((((x[test] - mean) @ weights + targets.mean(0)).argmax(-1) == words[test]).double().mean()))
+        return sum(scores) / len(scores)
+    return accuracy
+
+
 WRONG = [
+    ("test_delete_then_fill", "empty-hole", lambda m: dict(delete_then_fill=_fill_nothing(m))),
+    ("test_delete_then_fill", "from-whole-row", lambda m: dict(delete_then_fill=_fill_from("whole row"))),
+    ("test_delete_then_fill", "fitted-on-new-rows", lambda m: dict(delete_then_fill=_fill_from("kept part", fit_rows="x"))),
+    ("test_delete_then_fill", "no-mean", lambda m: dict(delete_then_fill=_fill_from("kept part", keep_mean=False))),
+    ("test_fresh_word_accuracy", "own-half", lambda m: dict(fresh_word_accuracy=_reader(test_on="own half"))),
+    ("test_fresh_word_accuracy", "one-direction", lambda m: dict(fresh_word_accuracy=_reader(directions=1))),
+    ("test_fresh_word_accuracy", "not-centered", lambda m: dict(fresh_word_accuracy=_reader(center=False))),
     ("test_centered_moments", "sample-covariance", lambda m: dict(centered_statistics=_stats_sample_covariance)),
     ("test_psd_support_and_rejection", "no-cutoff", lambda m: dict(psd_whitener=_whitener_without_cutoff)),
     ("test_four_point_optimal_edit", "probe-direction", lambda m: dict(fit_orthogonal_eraser=_orthogonal_probe_direction)),
@@ -211,3 +252,65 @@ def test_standalone_script_creates_its_output_folder_before_writing():
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "mkdir"
               and isinstance(node.func.value, ast.Name) and node.func.value.id == "assets_dir"]
     assert mkdirs and min(mkdirs) < first_write_line, "solutions.py writes to assets_dir before creating it"
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Part 5: other correct solutions pass, and the photo loader survives a dead connection.
+# ---------------------------------------------------------------------------------------------------------
+def _fill_with_lstsq(x_fit, x, eraser):
+    """Correct: a library least-squares solver instead of a pseudo-inverse, and a projector instead of coordinates."""
+    projector = eraser["left"] @ eraser["right"]
+    keep = t.eye(len(projector), dtype=x.dtype) - projector
+    weights = t.linalg.lstsq((x_fit - eraser["mean"]) @ keep, (x_fit - eraser["mean"]) @ projector, driver="gelsd").solution
+    return eraser["mean"] + (x - eraser["mean"]) @ keep @ (t.eye(len(projector), dtype=x.dtype) + weights)
+
+
+def _reader_with_sklearn(x, words, first_half, n_words, ridge=0.01):
+    from sklearn.linear_model import RidgeClassifier
+
+    return t.tensor([RidgeClassifier(alpha=ridge).fit(x[a], words[a]).score(x[b], words[b])
+                     for a, b in ((first_half, ~first_half), (~first_half, first_half))]).mean()
+
+
+def _reader_in_dual_form(x, words, first_half, n_words, ridge=0.01):
+    """Correct: solves for one weight per card instead of one per coordinate."""
+    scores = []
+    for fit in (first_half, ~first_half):
+        rows, targets = x[fit] - x[fit].mean(0), t.eye(n_words, dtype=x.dtype)[words[fit]]
+        alphas = t.linalg.solve(rows @ rows.T + ridge * t.eye(len(rows), dtype=x.dtype), targets - targets.mean(0))
+        guess = ((x[~fit] - x[fit].mean(0)) @ rows.T @ alphas + targets.mean(0)).argmax(1)
+        scores.append((guess == words[~fit]).double().mean().item())
+    return sum(scores) / 2
+
+
+@pytest.mark.parametrize("oracle,name,solution", [
+    ("test_delete_then_fill", "delete_then_fill", _fill_with_lstsq),
+    ("test_fresh_word_accuracy", "fresh_word_accuracy", _reader_with_sklearn),
+    ("test_fresh_word_accuracy", "fresh_word_accuracy", _reader_in_dual_form),
+])
+def test_other_correct_solutions_pass(methods, oracle, name, solution):
+    tests = importlib.import_module(MODULE + ".erasure_methods_tests")
+    getattr(tests, oracle)(_namespace(methods, **{name: solution}))
+
+
+def test_filling_the_hole_gives_leace(methods):
+    """The lesson says the two are the same map; here on rows that have fewer directions than coordinates."""
+    generator = t.Generator().manual_seed(0)
+    basis = t.randn(6, 9, generator=generator, dtype=t.float64)
+    x, new = (t.randn(n, 6, generator=generator, dtype=t.float64) @ basis + 2 for n in (80, 30))
+    z = F.one_hot(t.randint(0, 4, (80,), generator=generator), 4).double()
+    filled = methods.delete_then_fill(x, new, methods.fit_orthogonal_eraser(x, z))
+    t.testing.assert_close(filled, methods.apply_eraser(new, methods.fit_leace(x, z)), atol=1e-8, rtol=0)
+
+
+def test_photo_table_and_words():
+    import json
+    from pathlib import Path
+
+    data = importlib.import_module(MODULE + ".typographic_data")
+    table = json.loads((Path(data.__file__).parent / "typographic_photos.json").read_text())
+    assert len(table["classes"]) == 80 and len({name for name, _, _ in table["photos"]}) == 1000
+    own, wrong = (t.tensor([row[i] for row in table["photos"]]) for i in (1, 2))
+    words = data.choose_words(own, wrong, 80, 4)
+    assert t.equal(words[:, 0], wrong) and not (words == own[:, None]).any()
+    assert all(len(set(row)) == 4 for row in words.tolist()), "four different words per photo"

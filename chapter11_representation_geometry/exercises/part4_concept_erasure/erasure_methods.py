@@ -200,3 +200,27 @@ def fit_shuffled_role_erasers(x: t.Tensor, role_labels: t.Tensor, n_draws: int, 
         shuffled = role_labels[t.randperm(len(role_labels), generator=generator)]
         draws.append(dict(eraser=fit_leace(x, F.one_hot(shuffled, 2).to(x.dtype), **fit_kwargs), labels=shuffled))
     return draws
+
+
+def delete_then_fill(x_fit: t.Tensor, x: t.Tensor, eraser: dict) -> t.Tensor:
+    """Delete an orthogonal eraser's directions, then guess what was there from what is left."""
+    basis, mean = eraser["left"], eraser["mean"]
+    hole_fit = (x_fit - mean) @ basis
+    kept_fit = (x_fit - mean) - hole_fit @ basis.T
+    weights = t.linalg.pinv(kept_fit) @ hole_fit
+    kept = (x - mean) - (x - mean) @ basis @ basis.T
+    return mean + kept + (kept @ weights) @ basis.T
+
+
+def fresh_word_accuracy(x: t.Tensor, words: t.Tensor, first_half: t.Tensor, n_words: int, ridge: float = 0.01) -> float:
+    """Fit a linear word reader on one half of the photos, test it on the other half, swap, and average."""
+
+    def one_way(fit, test):
+        mean, targets = x[fit].mean(0), F.one_hot(words[fit], n_words).to(x.dtype)
+        centered = x[fit] - mean
+        gram = centered.T @ centered + ridge * t.eye(x.shape[1], dtype=x.dtype)
+        weights = t.linalg.solve(gram, centered.T @ (targets - targets.mean(0)))
+        guess = ((x[test] - mean) @ weights + targets.mean(0)).argmax(-1)
+        return float((guess == words[test]).double().mean())
+
+    return (one_way(first_half, ~first_half) + one_way(~first_half, first_half)) / 2

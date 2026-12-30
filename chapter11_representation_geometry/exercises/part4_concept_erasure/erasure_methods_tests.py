@@ -248,3 +248,54 @@ def test_shuffled_role_erasers(m=reference):
         true_after = m.centered_statistics(edited, F.one_hot(labels, 2).double())['cross_covariance'].norm()
         assert true_after > 0.4 * true_before, 'Erasing meaningless labels must leave the real concept mostly in place.'
     print('Shuffled-label erasers: each satisfies its own constraint and leaves the real role in place!')
+
+
+def test_delete_then_fill(m=reference):
+    x, z = four_points()
+    filled = m.delete_then_fill(x, x, m.fit_orthogonal_eraser(x, z))
+    t.testing.assert_close(filled, t.stack((x[:, 0], x[:, 0]), 1), atol=1e-9, rtol=0,
+                           msg='On the four points the deleted second coordinate should come back as the first one, U.')
+    generator = t.Generator().manual_seed(3)
+    mixing = t.randn(7, 7, generator=generator, dtype=t.float64)
+    labels = t.randint(0, 3, (90,), generator=generator)
+    x_fit = t.randn(90, 7, generator=generator, dtype=t.float64) @ mixing + 5 + 2 * F.one_hot(labels, 7).double()
+    x_new = t.randn(40, 7, generator=generator, dtype=t.float64) @ mixing + 4
+    before = x_fit.clone(), x_new.clone()
+    z = F.one_hot(labels, 3).double()
+    orthogonal = m.fit_orthogonal_eraser(x_fit, z)
+    filled = m.delete_then_fill(x_fit, x_new, orthogonal)
+    assert filled.shape == x_new.shape, 'Return one edited row for every row of x.'
+    assert not t.allclose(filled, m.apply_eraser(x_new, orthogonal), atol=1e-6), 'The deleted directions are still empty: add your guess back.'
+    assert not t.allclose(filled, x_new, atol=1e-6), 'Nothing changed: guess from the kept part only, not from the whole row.'
+    # Independent route: whiten with a Cholesky factor instead of the symmetric square root.
+    centered = x_fit - x_fit.mean(0)
+    factor = t.linalg.cholesky(centered.T @ centered / len(x_fit))
+    white = t.linalg.solve_triangular(factor, centered.T @ (z - z.mean(0)) / len(x_fit), upper=False)
+    q = t.linalg.svd(white, full_matrices=False)[0][:, :2]
+    rows = t.linalg.solve_triangular(factor, (x_new - x_fit.mean(0)).T, upper=False)
+    expected = x_new - (factor @ q @ (q.T @ rows)).T
+    t.testing.assert_close(filled, expected, atol=1e-8, rtol=0,
+                           msg='Fit the guess on x_fit only, keep the mean, and use the kept part of each row to guess its deleted part.')
+    assert t.equal(x_fit, before[0]) and t.equal(x_new, before[1]), 'Do not change the input tensors.'
+    print('Delete, then fill in: the four-point and independent whitening checks passed!')
+
+
+def test_fresh_word_accuracy(m=reference):
+    from sklearn.linear_model import RidgeClassifier
+
+    generator = t.Generator().manual_seed(8)
+    words = t.arange(240) % 6
+    first_half = t.arange(240) // 4 % 3 == 0  # one third against two thirds, so the two directions differ
+    x = 30 + t.randn(240, 40, generator=generator, dtype=t.float64)
+    x[:, :6] += 1.1 * F.one_hot(words, 6).double()
+    for ridge in (0.01, 200.0):
+        expected = np.mean([RidgeClassifier(alpha=ridge).fit(x[a], words[a]).score(x[b], words[b])
+                            for a, b in ((first_half, ~first_half), (~first_half, first_half))])
+        actual = m.fresh_word_accuracy(x, words, first_half, 6, ridge=ridge)
+        own_half = np.mean([RidgeClassifier(alpha=ridge).fit(x[a], words[a]).score(x[a], words[a]) for a in (first_half, ~first_half)])
+        assert abs(float(actual) - own_half) > 0.006, 'Test on the half that the reader was NOT fitted on.'
+        assert abs(float(actual) - expected) < 0.006, f'Expected {expected:.3f} (scikit-learn), got {float(actual):.3f}. Center x, and average both directions.'
+    # Words that carry no signal: a reader can only guess.
+    noise = m.fresh_word_accuracy(t.randn(240, 40, generator=generator, dtype=t.float64), words, first_half, 6)
+    assert float(noise) < 0.35, 'On pure noise a reader should stay near 1/6.'
+    print('The fresh reader agrees with scikit-learn and is tested on photos it has not seen!')

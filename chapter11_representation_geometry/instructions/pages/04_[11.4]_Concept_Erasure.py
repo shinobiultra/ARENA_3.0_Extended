@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify the guarantee', 'icon': '1-circle-fill', 'subtitle': '15%'},
-    {'title': 'Derive a small edit', 'icon': '2-circle-fill', 'subtitle': '25%'},
-    {'title': 'Refit the reader', 'icon': '3-circle-fill', 'subtitle': '20%'},
-    {'title': 'Erase a role in GPT-2', 'icon': '4-circle-fill', 'subtitle': '35%'},
-    {'title': 'What have you learned to claim?', 'icon': '5-circle-fill', 'subtitle': '5%'},
+    {'title': 'Specify the guarantee', 'icon': '1-circle-fill', 'subtitle': '12%'},
+    {'title': 'Derive a small edit', 'icon': '2-circle-fill', 'subtitle': '20%'},
+    {'title': 'Refit the reader', 'icon': '3-circle-fill', 'subtitle': '15%'},
+    {'title': 'Erase a role in GPT-2', 'icon': '4-circle-fill', 'subtitle': '28%'},
+    {'title': 'Erase a printed word from CLIP', 'icon': '5-circle-fill', 'subtitle': '20%'},
+    {'title': 'What have you learned to claim?', 'icon': '6-circle-fill', 'subtitle': '5%'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
 ]
