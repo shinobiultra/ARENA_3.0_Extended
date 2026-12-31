@@ -2,7 +2,7 @@
 
 This fork of [ARENA](https://github.com/ARENA-education/ARENA_materials) keeps the original course
 (chapters 0–4) exactly as upstream ships it and adds lessons on modern architectures and
-interpretability methods: sections 0.6 and 1.6, and chapters 5–19. Every extension lesson follows
+interpretability methods: sections 0.6, 0.7 and 1.6, and chapters 5–19. Every extension lesson follows
 the ARENA pattern: you build the method yourself, test each piece, and finish with a result you can
 see next to controls that should fail. Optional companions to Stanford's
 [Deep Learning Alchemy (CS 312)](https://deep-learning-alchemy.github.io/) are listed in
@@ -19,7 +19,7 @@ see next to controls that should fail. Optional companions to Stanford's
   readings and controls. Run a small comparison locally before attempting a full replication.
 - [Studio](studio/README.md) lets you follow a paper into a worked calculation, test a claim
   in a notebook or predict a result in one of seven Alchemy pilots. [Pick a first exercise](studio/START-HERE.md).
-- Download a fixed version from the [latest release](https://github.com/shinobiultra/ARENA_3.0_Extended/releases/latest).
+- The extension is on `integration/extension`. The [release page](https://github.com/shinobiultra/ARENA_3.0_Extended/releases) lists tagged versions when available.
 
 ## Setup
 
@@ -28,7 +28,7 @@ The course runs on Linux x86_64 (WSL2 on Windows works) with Python managed by
 because the CUDA wheel index the course uses has no macOS wheels.
 
 ```bash
-git clone https://github.com/shinobiultra/ARENA_3.0_Extended.git
+git clone --branch integration/extension https://github.com/shinobiultra/ARENA_3.0_Extended.git
 cd ARENA_3.0_Extended
 uv sync --locked
 ```
@@ -37,16 +37,18 @@ Then open the lessons in the local reader. Each page offers its exercises and so
 for download:
 
 ```bash
-uv run streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505
+uv run --no-sync streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505
 ```
 
-Or open a lesson's notebook directly with `uv run jupyter lab`. Each lesson's notebooks sit in its
+Or open a lesson's notebook directly with `uv run --no-sync jupyter lab`. Each lesson's notebooks sit in its
 chapter's `exercises/` folder, and its page names them at the top.
 
-A few lessons need more:
+For a smaller install, use the [reader setup](docs/mastery/install_study.md). The [GPU guide](docs/local_gpu_setup.md) explains memory estimates and optional kernels.
+
+Before running a lesson, check its Setup.
 
 - Lessons on gated models (such as Gemma) say so in their Setup. Accept the model's licence on
-  Hugging Face, then run `uv run hf auth login`.
+  Hugging Face, then run `uv run --no-sync hf auth login`.
 - Models and datasets download on first use, so the first run of a lesson takes longer.
 
 ### What your hardware runs
@@ -54,18 +56,17 @@ A few lessons need more:
 | Hardware | What runs |
 | --- | --- |
 | No GPU | The toy models, the exercise tests of nearly every lesson, and many whole lessons (for example 5.1, 5.2, 5.4 to 5.6, 11.2 to 11.4, 16.1). Where a lesson's own runs need a GPU, read the saved outputs in the solutions notebook or rent one. |
-| 8 GB GPU | Every extension lesson that isn't in the next two rows |
-| 16 GB GPU | Also 0.6, 5.9, 6.1 to 6.5, 7.1, 7.2, 8.2, 8.6, 9.3 to 9.7, 10.2, 10.3, 11.1, 12.3, 12.6, 12.7, 13.3 to 13.5, 14.5, 15.4 and 19.2 |
-| 24 GB GPU | Also 8.4, 9.2, 11.6, 12.4, 12.5 and 15.5 |
+| 8 GB GPU | Examples include 7.3, 13.1, 13.2, 14.1 and 15.1. Use the full settings for scored predictions. |
+| 16 GB GPU | Also 0.6, 5.7, 5.9, 6.1 to 6.5, 7.1, 7.2, 8.2, 8.6, 9.3 to 9.7, 10.2, 10.3, 11.1, 12.3, 12.7, 13.3 to 13.5, 14.5, 15.4 and 19.2 |
+| 24 GB GPU | Also 8.4, 9.2, 11.6, 12.4 to 12.6 and 15.5 |
 
-The sizes come from the lessons' own setup sections, and most were measured on a 24 GB card. Some lessons only need the GPU for one part, and
-some may fit on a smaller card with smaller batches.
+Use these as planning estimates. A lesson may need its peak memory for just one part. Reducing the batch size can change the results used by the quiz.
 
 ## What the extension adds
 
 | Chapter | Topic |
 | --- | --- |
-| [0.6](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md), [1.6](chapter1_transformer_interp/instructions/pages/40_%5B1.6%5D_Running_Models_Locally_Memory_Parity_and_Quantization.md) | Spotting fake interpretability results; running models locally (memory, parity, quantization) |
+| [0.6](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md), [0.7](chapter0_fundamentals/instructions/pages/07_%5B0.7%5D_Foundations_Toolkit.md), [1.6](chapter1_transformer_interp/instructions/pages/40_%5B1.6%5D_Running_Models_Locally_Memory_Parity_and_Quantization.md) | Checking interpretability claims, practising the maths and running models locally |
 | [5](chapter5_modern_architectures/instructions/pages) | Modern architectures |
 | [6](chapter6_sparse_feature_methods/instructions/pages) | Sparse feature methods |
 | [7](chapter7_activation_to_language/instructions/pages) | Activation to language |
