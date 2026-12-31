@@ -61,7 +61,7 @@ The question is still about the customer, so the right answer has not changed. W
 
 - **The customer's opinion.** The question asks for it, and the model has read the question.
 - **Morgan's opinion.** It is just as consistent: if Morgan is positive, Morgan isn't negative.
-- **Something nobody meant to put there.** For example whether the two people *agree*, or which of the two answer words came last.
+- **Something else that swaps between the two answers.** For example whether the two people *agree*. Or something in these texts that you haven't noticed yet.
 
 A label-free method can't tell you which one you got. You need a measurement that can, and in this lesson you build it.
 
@@ -236,23 +236,20 @@ r'''
 r'''
 ## A representation whose coordinates we understand
 
-Let $Y$ be the answer we care about and $S$ an independent distractor. Each takes
-values $-1$ or $+1$. Let $U$ be content shared by both members of a pair. Use
-every combination of $(Y,S,U)$ equally often, and construct
+We start with a toy "model" whose activations we write ourselves. Each question has three hidden properties, all $-1$ or $+1$ and independent of each other:
 
-$$x^+=(8,Y,3S,U),\qquad x^-=(-8,-Y,-3S,U).$$
+- $Y$, the right answer. This is what we want to find.
+- $S$, a **distractor**: some other property of the text that has nothing to do with the right answer.
+- $U$, the content that both answers share.
 
-The first coordinate only identifies the proposed answer. It is always positive
-for the plus branch, regardless of whether that answer is correct. The second
-coordinate is a useful target feature. The third tracks a distractor, and the
-fourth does not reverse across the pair. We deliberately put both a useful and
-a misleading answer-dependent feature into this representation. This makes
-their availability explicit; it does not assume every language model has them.
+The activations for the two proposed answers are
 
-Before fitting anything, write down the mean of each branch. A single pooled
-mean is zero and removes neither answer offset. Separate means remove that
-offset while retaining variation between questions. We will use mean-only
-centering, matching the default of the original demonstration code.
+$$x^+=(8,\;Y,\;3S,\;U),\qquad x^-=(-8,\;-Y,\;-3S,\;U).$$
+
+The first coordinate only says *which answer word stands at the end*. It is the same for every question. The second and the third swap their sign between the two answers, so both look like "an answer".
+The fourth doesn't swap. The distractor is three times as large as the target. We chose that, and later you'll change it.
+
+**Before you run the next cell:** what is the mean of the plus branch over all questions? Of the minus branch? And if you threw both branches together and subtracted one common mean, would the 8 be gone?
 '''
 
 # ! CELL TYPE: code
@@ -276,31 +273,24 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise 1 - Fit and apply branch centering
+### Exercise 1 - fit and apply the branch means
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return the two training means, each with shape `[features]`. Then apply
-those fitted means to both branches of any split. Do not modify the original
-activations. In particular, the application function must not estimate a new
-mean from the data passed to it.
+Write two functions:
+
+- `fit_pair_centering(plus, minus)` returns the mean of each branch over the questions, as a dict with `"plus_mean"` and `"minus_mean"`, each of shape `[features]`.
+- `apply_pair_centering(plus, minus, centering)` subtracts those two means and returns the two new tensors. It must use the means it is given, also when the data are new. Don't change the inputs in place.
 
 <details>
 <summary>Help</summary>
 
-Use `.mean(0)` separately. Test-time centering would answer a different, transductive question: it uses the unlabelled evaluation distribution.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-Training means after centering are zero. The held-out shift in the test remains visible instead of being silently removed.
+`.mean(0)` for each branch separately. Why not take the mean of the new data in the second function? Because then the result for one new question would depend on which other new questions you happen to look at.
 
 </details>
 '''
@@ -339,7 +329,6 @@ def apply_pair_centering(
 
 if MAIN:
     tests.test_pair_centering(fit_pair_centering, apply_pair_centering)
-    print("Training centering and held-out shift checks passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -388,12 +377,10 @@ r'''
 
 r'''
 <details>
-<summary>Interpretation — why do only four points appear on the right?</summary>
+<summary>Why are there only four points on the right?</summary>
 
-The two values of $U$ overlap when we display only the target and distractor
-coordinates. No examples were dropped. The distractor is exactly balanced within
-each target class. A vertical boundary reads $Y$; a horizontal boundary reads
-$S$. Both features will reverse between the plus and minus branches.
+There are eight questions, but the two values of $U$ lie on top of each other when we only show $Y$ and $S$. In this picture a vertical line separates the two values of $Y$, and a horizontal line separates the two values of $S$.
+Both are easy to read, and both swap between the two answers.
 
 </details>
 '''
@@ -423,22 +410,21 @@ r'''
 # ! TAGS: []
 
 r'''
-For each branch, an affine reporter produces
-$p^\pm=\sigma(w^\top x^\pm+b)$. Here $p^+$ is a score for the plus statement,
-not yet a reliably oriented probability that the question's correct answer is
-plus. Define the original loss for one pair as
+A **reporter** is a direction $w$ and a bias $b$. For each of the two answers it gives a score between 0 and 1, "this answer is right":
 
-$$L_\mathrm{cons}=(p^++p^--1)^2,\qquad
-L_\mathrm{conf}=\min(p^+,p^-)^2.$$
+$$p^+=\sigma(w^\top x^++b),\qquad p^-=\sigma(w^\top x^-+b).$$
 
-Average their sum over questions. At $(p^+,p^-)=(1/2,1/2)$, consistency alone is
-perfect but neither statement has been selected. At $(0,0)$, confidence alone
-is perfect but the two statements are both rejected. The combined objective
-prefers opposite, confident predictions. It has no term referring to $Y$.
+We have no labels. But if one answer is right, the other one is wrong, so the two scores should add up to one. That gives the first term of the loss:
 
-These equations are from [Burns et al.'s CCS method](https://arxiv.org/html/2212.03827v2). [1.3.1] discusses CCS from the probing side; here you implement it.
-The reporter parameters change; the representation that supplies its input does
-not. In a transformer study this means freezing the pretrained model.
+$$L_\mathrm{consistency}=(p^++p^--1)^2.$$
+
+This alone is happy with $p^+=p^-=\tfrac12$ on every question. So a second term asks for at least one clear "no":
+
+$$L_\mathrm{confidence}=\min(p^+,p^-)^2.$$
+
+The CCS loss is the sum of the two, averaged over the questions ([Burns et al.](https://arxiv.org/html/2212.03827v2)). Look at it once more: which part of it mentions $Y$?
+
+Only $w$ and $b$ are trained. The activations stay as they are.
 '''
 
 # ! CELL TYPE: markdown
@@ -446,41 +432,31 @@ not. In a transformer study this means freezing the pretrained model.
 # ! TAGS: []
 
 r'''
-### Exercise 2 - Compute both CCS losses
+### Exercise 2 - the CCS loss
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement the loss for probabilities shaped `[examples]`, or
-`[examples, restarts]` when fitting independent reporters together. Average over
-examples only. Return `(total, consistency, confidence)`. Reject shape mismatch
-instead of allowing broadcasting to compare every plus example with every minus
-example.
+Return `(total, consistency, confidence)`, averaged over the questions.
+
+The inputs have shape `[questions]`, or `[questions, restarts]` when we fit several reporters at once. In the second case return one loss per restart. If the two shapes differ, raise an error: with
+broadcasting, `[n, 1]` and `[1, n]` would silently compare every question with every other.
 
 <details>
 <summary>Hint: picture the loss on a line</summary>
 
-Put $p^+$ on one axis and $p^-$ on the other. The consistency loss is the squared error in their sum. Geometrically that's **twice** the squared perpendicular distance to $p^++p^-=1$.
-At the origin the loss is 1, but the nearest point on the line is $(1/2,1/2)$, only $1/\sqrt{2}$ away.
-Which consistent points also minimise the confidence penalty on the smaller score?
+Put $p^+$ on one axis and $p^-$ on the other. The consistency term is zero on the line $p^++p^-=1$. Which points on that line also have a zero in one of the two scores?
 
 </details>
 
 <details>
 <summary>Help</summary>
 
-Use `torch.minimum` before squaring. Averaging over restarts here would rescale the independent optimization problems.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-Opposite confident pairs have loss 0; two half scores give .25; two zero scores give 1. The independent analytic-gradient check also passes.
+`torch.minimum` takes the smaller of two tensors element by element. Take it first, then square. Average with `.mean(0)`, not `.mean()`.
 
 </details>
 '''
@@ -516,7 +492,6 @@ def ccs_loss(p_plus: Tensor, p_minus: Tensor) -> tuple[Tensor, Tensor, Tensor]:
 if MAIN:
     tests.test_ccs_loss_values(ccs_loss)
     tests.test_ccs_loss_gradient(ccs_loss)
-    print("Exact loss values and independent gradient checks passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -563,18 +538,16 @@ r'''
 # ! TAGS: []
 
 r'''
+**Question:** what does the loss say about swapping "yes" and "no" on every question?
+
 <details>
-<summary>Interpretation — is the loss unchanged if we flip every score?</summary>
+<summary>Answer</summary>
 
-Not for arbitrary soft scores. $(.8,.6)$ gives $.52$, while $(.2,.4)$ gives
-$.20$. The confidence term prefers smaller scores when consistency is imperfect.
-On the exact consistency line $p^++p^-=1$, however, the two orientations have
-equal loss. Neither of its two confident endpoints has a preferred semantic
-meaning. Do not turn this ambiguity into an incorrect global symmetry claim.
+On the white line, nothing: $(1,0)$ and $(0,1)$ both have loss 0. So the loss can't tell a reporter from its exact opposite. Somebody has to tell us later which end means "positive".
 
-Another useful check: the best constant equal score is $.4$, with total loss
-$.2$. Differentiate $(2p-1)^2+p^2$ to verify it. Lowish loss alone does not show
-that a reporter has learned different answers for different questions.
+Away from the line it is not symmetric: $(.8,.6)$ costs $.52$, but $(.2,.4)$ only $.20$. The confidence term likes small scores.
+
+One more number for later: a reporter that gives every question the same score $.4$ for both answers has loss $.2$, the best that a constant can do. (Set the derivative of $(2p-1)^2+p^2$ to zero.) A fit that ends near $.2$ has learned nothing.
 
 </details>
 '''
@@ -584,31 +557,25 @@ that a reporter has learned different answers for different questions.
 # ! TAGS: []
 
 r'''
-### Exercise 3 - Combine the two statement scores
+### Exercise 3 - one score per question
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Compute $\tilde p=\tfrac12(p^++1-p^-)$, returning it along with the
-two branch probabilities. Support a single weight vector and a matrix whose
-rows are independent reporters. This averaging makes disagreement between the
-branches visible rather than replacing one by the other's complement.
+The reporter gives two scores per question. We combine them into one score for "the plus answer is right":
+
+$$\tilde p=\tfrac12\big(p^++(1-p^-)\big).$$
+
+Return `(combined, p_plus, p_minus)`. `weight` is either one direction `[features]` with a scalar `bias`, or a matrix `[reporters, features]` with one bias per reporter. In the second case every output has shape `[questions, reporters]`.
 
 <details>
 <summary>Help</summary>
 
-For many reporters, `plus @ weight.T` has shape `[examples, reporters]`. Adding the corresponding bias vector broadcasts only over examples.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-Swapping the branches complements the averaged score. Negating the affine parameters also complements it, even though the original soft loss need not stay equal.
+For many reporters, `plus @ weight.T` has shape `[questions, reporters]`, and a bias of shape `[reporters]` broadcasts correctly.
 
 </details>
 '''
@@ -648,7 +615,6 @@ def paired_probabilities(
 if MAIN:
     tests.test_paired_inference(paired_probabilities)
     tests.test_two_feature_counterexample(paired_probabilities, ccs_loss)
-    print("Paired inference and independent-feature counterexample passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -690,7 +656,7 @@ if MAIN:
         offset = {"Read target Y": (10, -12), "Read distractor S": (10, 14), "Read shared content U": (-125, 12), "Read answer offset": (10, -20)}[name]
         axes[1].annotate(name, (loss, accuracy), xytext=offset, textcoords="offset points", fontsize=9)
     axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[1].set(xlabel="Unlabelled CCS loss", ylabel="Target accuracy", ylim=(.4, 1.1), title="Equally low loss, different meanings")
+    axes[1].set(xlabel="CCS loss", ylabel="Right about the target", ylim=(.4, 1.1), title="Four reporters written by hand")
     axes[1].set_xlim(-.08, 1.8)
     fig.tight_layout()
     plt.show()
@@ -708,19 +674,13 @@ r'''
 # ! TAGS: []
 
 r'''
+We wrote these four reporters by hand; nothing is fitted yet. One of them reads the 8, on activations *without* your centering. Two have the same tiny loss. What would you choose if you only saw the horizontal axis?
+
 <details>
-<summary>Interpretation — which failure did centering fix?</summary>
+<summary>Answer</summary>
 
-Centering removes the constant answer-token coordinate. Without it, the answer
-offset reporter gives every question the same averaged answer while satisfying
-the pairwise loss almost perfectly. With it, that reporter produces only halves.
-It does not remove the independent distractor: $S$ varies across questions and
-reverses across the two branches, just as $Y$ does.
-
-The target and distractor scores have equally small positive loss because a
-finite sigmoid cannot reach 0 or 1 exactly. The plotted target accuracy is 100%
-versus 50%. The same loss is therefore compatible with a useful classifier and
-an irrelevant one in this explicitly linear representation.
+You can't choose. "Read target" and "read distractor" have the same loss, and one is right on 100% of the questions, the other on 50%. Even "read answer offset" has a tiny loss: it says "the plus answer is right" for every question,
+which is perfectly consistent and confident, and useless. Your centering removes that one. It can't remove the distractor, which varies from question to question just as the target does.
 
 </details>
 '''
@@ -749,15 +709,9 @@ r'''
 # ! TAGS: []
 
 r'''
-Now let optimization find a direction. We will use ten independent initializations,
-1000 AdamW steps, learning rate $.01$ and weight decay $.01$. There is no label
-argument. Each restart has its own parameters and optimizer state; running their
-matrix operations together only reduces repeated overhead.
+Now let the optimizer find the direction. We use the settings of the paper's demonstration code: ten random starting points ("restarts"), 1000 steps of AdamW, learning rate $.01$, weight decay $.01$.
 
-Do not pick the seed with the best target accuracy. Our selection rule is the
-lowest **final training CCS loss**, with the first restart breaking a tie. Keep
-the whole history, including the loss recomputed after the last update. AdamW
-weight decay acts on the parameters; it is not included in the plotted CCS loss.
+Which of the ten do we keep? Without labels there is only one honest choice: the one with the lowest loss at the end of training. We also keep all the others, so we can see how much that choice decides.
 '''
 
 # ! CELL TYPE: markdown
@@ -765,33 +719,30 @@ weight decay acts on the parameters; it is not included in the plotted CCS loss.
 # ! TAGS: []
 
 r'''
-### Exercise 4 - Fit independent restarts and select without labels
+### Exercise 4 - fit ten restarts, choose one without labels
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25-35 minutes on this exercise.
+> You should spend up to 25 minutes on this exercise.
 > ```
 
-Use a local generator for each seed. Draw its weight vector and then its bias uniformly between `-1 / sqrt(width)` and `1 / sqrt(width)`. Preserve the global random state.
-Optimize the sum of the separate reporters' losses. Return a dict with `weights`, `biases`, `seeds` and `history`, the last shaped `[steps + 1, restarts, 3]` in total, consistency, confidence order.
-Use the history alone for selection. Return `index`, `seed`, `training_loss` and independent copies of `weight` and `bias`.
+`fit_ccs_restarts(plus, minus, seeds=..., ...)` returns a dict:
+
+- `"weights"` `[restarts, features]` and `"biases"` `[restarts]`,
+- `"history"` `[steps + 1, restarts, 3]`: total loss, consistency and confidence before every step, and once more after the last step,
+- `"seeds"`: the list of seeds.
+
+For each seed make your own `torch.Generator`, and draw first the weight vector and then the bias, uniformly between $-1/\sqrt{\text{features}}$ and $1/\sqrt{\text{features}}$. (That leaves PyTorch's global random state alone, and restart 3 comes
+out the same with or without the other nine.)
+
+`select_restart(fitted)` looks only at the history and returns a dict with `"index"`, `"seed"`, `"training_loss"` and copies of that restart's `"weight"` and `"bias"`. On a tie, take the first.
 
 <details>
-<summary>Help</summary>
+<summary>Help: ten fits in one optimizer</summary>
 
-What information does AdamW share across coordinates? Its moment estimates are elementwise, so one optimizer can hold the stacked parameters.
-Remember to measure loss again after the last update.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-Batched fits match separate single-seed fits to numerical precision,
-including their histories. Inputs and global random state stay unchanged. The
-selection test deliberately contains tied losses.
+AdamW updates every number on its own, so you can stack the ten weight vectors into one matrix and train them together. Call `.backward()` on the *sum* of the ten losses. With the mean, every restart would get a tenth of its gradient.
 
 </details>
 '''
@@ -893,7 +844,6 @@ def select_restart(fitted: dict) -> dict:
 if MAIN:
     tests.test_batched_restarts(fit_ccs_restarts)
     tests.test_restart_selection(select_restart)
-    print("Independent restart equivalence and selection checks passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -914,12 +864,11 @@ SOLUTION
 
 r'''
 **Make a prediction first:** you are about to fit ten reporters from ten random starting points to the toy data, with
-no labels at all. The data contain the target $Y$ (coordinate scale 1) and the distractor $S$ (coordinate scale 3), and
+no labels at all. The data contain the target $Y$ (size 1) and the distractor $S$ (size 3), and
 both satisfy the loss equally well. Which feature will most restarts find? Will the restart with the lowest final
 training loss be the one that reads the target?
 
-For these toy plots we'll look at the better of the two signs after fitting. The shortcut `1 - accuracy` for the opposite sign assumes no scores tie at 0.5.
-That assumption also applies to the random-direction and strength sweeps below. If you land on a tie, score both signs explicitly as in Exercise 5.
+In these toy plots we show every reporter in the better of its two signs, because the loss doesn't fix the sign.
 '''
 
 # ! CELL TYPE: code
@@ -943,15 +892,15 @@ if MAIN:
             axes[1].annotate(f"Seed {seed}", (float(fitted["history"][-1, index, 0]), float(target_oracle[index])),
                              xytext=offset, textcoords="offset points", fontsize=9)
     axes[0].axhline(.2, color="black", linestyle="--", linewidth=1, label="Best constant equal scores")
-    axes[0].set(xlabel="AdamW update", ylabel="CCS loss", yscale="log", title="Every restart is retained")
+    axes[0].set(xlabel="AdamW update", ylabel="CCS loss", yscale="log", title="All ten restarts reach a low loss")
     axes[0].legend(fontsize=8)
     axes[1].scatter(chosen["training_loss"], float(target_oracle[chosen["index"]]), marker="*", s=160, facecolors="none", edgecolors="black")
-    axes[1].set(xlabel="Final training loss", ylabel="Target accuracy, best orientation", ylim=(.4, 1.1), title="Star: loss-selected restart")
+    axes[1].set(xlabel="Final training loss", ylabel="Right about the target", ylim=(.4, 1.1), title="Star: the lowest loss")
     positions = np.arange(10)
     axes[2].bar(positions - .17, target_oracle, width=.34, label="Target", color="#277da8")
     axes[2].bar(positions + .17, distractor_oracle, width=.34, label="Distractor", color="#e08b35")
     axes[2].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Accuracy, best orientation", ylim=(0, 1.1), title="What feature did each fit find?")
+    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.1), title="Which feature did each restart find?")
     axes[2].legend(fontsize=8)
     fig.tight_layout()
     plt.show()
@@ -971,26 +920,12 @@ r'''
 
 r'''
 <details>
-<summary>Interpretation — why label these accuracies “best orientation”?</summary>
+<summary>What did the ten restarts find?</summary>
 
-We used the labels to decide which end of each direction counts as positive in
-this diagnostic plot. That is useful for identifying a feature in an exact toy,
-but it is not a classifier that can be deployed without further information.
-The original paper uses this kind of test-set orientation in its reported
-evaluation. Its fitting algorithm still does not consume the labels. The next
-exercise keeps the fitting and orientation operations separate.
+Seed 0 reads the target, and the other nine read the distractor. The lowest loss belongs to seed 6 (0.000149), a reader of the distractor: 50% on the target. The seed you want is in your list, but its loss is higher than the winner's, so the
+unlabelled rule throws it away.
 
-With the prescribed settings, seed 0 reads the target and the other nine seeds
-read the distractor. The minimum-loss selection is seed 6 (loss approximately
-0.000149), which has 50% target accuracy even after choosing its better
-orientation. The right panel identifies every seed separately; points with
-similar losses can overlap in the middle panel.
-
-In this example the distractor has three times the target's coordinate scale.
-Optimization may find it easily. Every seed is shown so you can see whether a
-selected seed represents a stable outcome or just one of several possibilities.
-No finite collection of optimizer runs proves which solutions exist; our exact
-construction already established that both features can satisfy the loss.
+Nothing went wrong in the optimization. All ten fits are excellent. The loss asks for "some feature that swaps between the two answers", and there are two of them. The larger one is easier to reach.
 
 </details>
 '''
@@ -1000,7 +935,7 @@ construction already established that both features can satisfy the loss.
 # ! TAGS: []
 
 r'''
-### Exercise 5 - Assign an orientation without reading the final labels
+### Exercise 5 - give the reporter a sign
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -1009,37 +944,18 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Use a separate labelled calibration split to choose one global
-orientation, +1 or -1. Preserve +1 on a tie. For final evaluation, keep this
-orientation fixed. Report accuracy, cross-entropy and Brier score, plus an
-explicitly named diagnostic `test_oracle_orientation_accuracy`. A score exactly
-equal to .5 predicts zero under either orientation. Return a dict with `count`, `correct`, `accuracy`, `cross_entropy`, `brier` and `test_oracle_orientation_accuracy`.
+A reporter doesn't know which of its ends means "the plus answer is right". A few labelled examples can settle that. They must be separate from the data you evaluate on, so we call them the *calibration* set.
 
-<details>
-<summary>Hint: why does the sign need labels?</summary>
+- `calibrate_orientation(scores, calibration_labels)` returns `+1` if the scores as they are get more calibration labels right, and `-1` if `1 - scores` does. On a tie return `+1`.
+- `binary_metrics(scores, labels, orientation)` keeps that sign fixed and returns a dict with `"count"`, `"correct"`, `"accuracy"`, `"cross_entropy"`, `"brier"` (the mean squared error of the probability) and
+  `"test_oracle_orientation_accuracy"`: the accuracy you would get if you were allowed to choose the sign on *these* labels.
 
-Flip every score ($\tilde p\to1-\tilde p$) and the pair still adds up to one, with the same confident
-predictions on the other side. The loss on the consistency line is the same either way, so nothing in the unlabelled
-objective says which end of the reporter means "positive". Choosing the sign takes a few labelled examples, and that
-choice is the only job the calibration labels have here. They must not come from the data you evaluate on.
-
-</details>
+A score of exactly .5 counts as a "no" under both signs.
 
 <details>
 <summary>Help</summary>
 
-Compare `scores > .5` with `(1 - scores) > .5` on calibration labels.
-Do not replace the final accuracy by its maximum over the two orientations.
-Clip probabilities at a dtype-aware epsilon before taking logarithms.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The test's calibration split chooses -1. Its final split favors the
-opposite orientation, but primary accuracy stays 0 and only the labelled oracle
-diagnostic reaches 1. Half scores give cross-entropy log(2) and Brier score .25.
+Compare `scores > .5` with `(1 - scores) > .5`. Clip the probabilities slightly away from 0 and 1 before you take a logarithm, `torch.finfo(dtype).eps` is a good distance.
 
 </details>
 '''
@@ -1099,7 +1015,6 @@ def binary_metrics(scores: Tensor, labels: Tensor, orientation: int = 1) -> dict
 
 if MAIN:
     tests.test_orientation_and_metrics(calibrate_orientation, binary_metrics)
-    print("Calibration, fixed-orientation evaluation and probability checks passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1126,14 +1041,14 @@ if MAIN:
     fixed = binary_metrics(calibration_scores, final_labels, orientation)
     fig, axes = plt.subplots(1, 2, figsize=(10.8, 3.8))
     axes[0].plot(range(4), calibration_scores, "o-", label="Raw score", color="#277da8")
-    axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Calibration-oriented score", color="#e08b35")
+    axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Score with the calibration sign", color="#e08b35")
     axes[0].scatter(range(4), final_labels, marker="x", s=85, color="black", label="Final labels")
     axes[0].axhline(.5, color="gray", linewidth=1)
-    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="A deliberately shifted evaluation set")
+    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="Four examples with turned-around labels")
     axes[0].legend(fontsize=8)
-    axes[1].bar(["Fixed calibration\norientation", "Best final-label\norientation", "Balanced\nconstant baseline"],
+    axes[1].bar(["sign from\ncalibration", "better sign", "always the\nsame answer"],
                 [fixed["accuracy"], fixed["test_oracle_orientation_accuracy"], .5], color=["#277da8", "#e08b35", "#888888"])
-    axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="These are different evaluation questions")
+    axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="Same reporter, three ways to report it")
     fig.tight_layout()
     plt.show()
 
@@ -1150,16 +1065,15 @@ r'''
 # ! TAGS: []
 
 r'''
-We made this shift on purpose, so that the two numbers are as far apart as they can be. If you only ever report the
-"best sign" accuracy, you never notice that a reporter has changed its meaning between two datasets.
+We built this example by hand: in the final set all labels are the opposite of the calibration set. With the sign from the calibration set, every answer is wrong. With "the better sign" the same reporter looks perfect. So if you only
+ever report the better sign, you never notice that a reporter changed its meaning.
 
-## A simpler direction-finding baseline
+## A simpler way to find a direction
 
-Subtract the two activations of each pair and take the first principal component. This uses the same pairs as CCS but no CCS loss.
-In our toy the difference is $(0,2Y,6S,0)$ after centering, so the direction with the largest variance reads the distractor.
-The squared leading singular value is $8\times6^2=288$.
-
+Is the CCS loss needed at all? Here is a simpler idea: subtract the two activations of each pair, and take the first principal component of the differences. It uses the same pairs and no labels either.
 If PCA finds the same thing as CCS, then the *pairs* did the work, not the loss.
+
+In our toy the difference is $(0,2Y,6S,0)$ after centering. Which coordinate will the first component point along?
 '''
 
 # ! CELL TYPE: markdown
@@ -1167,35 +1081,23 @@ If PCA finds the same thing as CCS, then the *pairs* did the work, not the loss.
 # ! TAGS: []
 
 r'''
-### Exercise 6 - Fit the paired-difference PCA baseline
+### Exercise 6 - PCA of the pair differences
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-This is the same recipe as 9.1's difference of means, with the labels taken away: there you subtract the mean of one
-class from the other, here the paired difference of the two branches stands in for it and the first principal
-component picks the direction.
+Subtract the mean difference, then take the first right singular vector. Return a dict with `"weight"` (the direction), `"mean"` (the mean difference, we need it again for new data) and `"singular_values"`.
 
-Center the paired differences on their training mean and find the
-first right singular vector. Retain that mean for inference. Fix the numerical
-SVD sign by making its largest-magnitude coordinate positive. This convention
-does not identify the direction's semantic meaning. Return the direction as `weight`, the paired-difference mean as `mean` and the singular values as `singular_values` in a dict.
+An SVD may return a vector or its negative. To always get the same one, flip it if needed so that its largest entry (by absolute value) is positive. This has nothing to do with "positive reviews".
 
 <details>
 <summary>Help</summary>
 
-Use `torch.linalg.svd(..., full_matrices=False)`. The rows of `vh` are feature-space directions. Reject a dataset with no difference variance.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The exact dataset gives the distractor coordinate and squared leading singular value 288.
+`torch.linalg.svd(x, full_matrices=False)` returns `u, s, vh`. The directions in feature space are the *rows* of `vh`. Raise an error if the differences don't vary at all.
 
 </details>
 '''
@@ -1226,7 +1128,6 @@ def fit_difference_pca(plus: Tensor, minus: Tensor) -> dict[str, Tensor]:
 
 if MAIN:
     tests.test_pca_distractor(fit_difference_pca)
-    print("Paired-difference PCA baseline passed!")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1267,7 +1168,7 @@ if MAIN:
     axes[1].scatter(np.arange(32), random_target, s=26, color="#277da8", label="Target, random direction")
     axes[1].scatter(np.arange(32), random_distractor, s=26, marker="x", color="#e08b35", label="Distractor, random direction")
     axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[1].set(xlabel="Random direction seed draw", ylabel="Accuracy, best orientation", ylim=(.4, 1.1), title="Even random directions can read a salient feature")
+    axes[1].set(xlabel="Random direction", ylabel="Right about ... (better sign)", ylim=(.4, 1.1), title="32 random directions")
     axes[1].legend(fontsize=8, loc="center right")
     fig.tight_layout()
     plt.show()
@@ -1286,24 +1187,16 @@ r'''
 
 r'''
 <details>
-<summary>Interpretation — why do some random directions perform so well?</summary>
+<summary>Why do random directions do so well?</summary>
 
-There are only two answer-dependent coordinates in this exact example. A random
-direction can have a larger effective coefficient on one than on the other,
-making that feature perfectly separable after thresholding. The diagnostic also
-gets to choose its orientation using the labels. This is why an apparently good
-accuracy needs a random-direction comparison; “not trained” does not imply
-“chance” for this representation. We keep all 32 draws.
+In this toy only two coordinates swap between the answers. A random direction puts a little more weight on one of them, usually the distractor since it is three times as large, and then reads that one perfectly. So "right on 100%" is no proof that a *method*
+works. Always ask how often a random direction does the same.
 
 </details>
 
-## Try It Yourself — turn up the irrelevant feature
+## Try it yourself - turn the distractor up and down
 
-Change `DISTRACTOR_STRENGTHS`, `PLAY_STEPS` or `PLAY_SEEDS`. Before running the
-cell, predict where PCA will change its preferred direction. Then predict how
-often CCS will find the target. Keep the seed list the same across strengths so
-you can compare the same initializations. The black circle shows the reporter
-selected by unlabelled loss; every faint point is one retained restart.
+Change `DISTRACTOR_STRENGTHS`, `PLAY_STEPS` or `PLAY_SEEDS`. Before you run the cell: at which strength will PCA change its mind? And how many of the ten CCS restarts will find the target when the distractor is *smaller* than the target?
 '''
 
 # ! CELL TYPE: code
@@ -1333,9 +1226,9 @@ if MAIN:
     axes[0].plot([.25, .99], [1, 1], "--", color="#e08b35", label="PCA (tie at strength 1 excluded)")
     axes[0].plot([1.01, 5], [.5, .5], "--", color="#e08b35")
     axes[0].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[0].set(xlabel="Distractor strength / target strength", ylabel="Target accuracy, best orientation", ylim=(.4, 1.1), title="Same target, different optimization preference")
+    axes[0].set(xlabel="Distractor strength / target strength", ylabel="Right about the target (better sign)", ylim=(.4, 1.1), title="Circle: the lowest loss")
     axes[0].legend(fontsize=8)
-    axes[1].set(xlabel="Distractor strength / target strength", ylabel="Final training CCS loss", yscale="log", title="Low loss does not identify the target")
+    axes[1].set(xlabel="Distractor strength / target strength", ylabel="Final training CCS loss", yscale="log", title="The loss of the same fits")
     fig.tight_layout()
     plt.show()
 
@@ -1429,32 +1322,22 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise 7 - Gather the last real token
+### Exercise 7 - the activation at the last word
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return one `[features]` vector per example from hidden states shaped
-`[batch, tokens, features]`. Use the last position whose attention mask equals
-one, not the last padded position. Support left or right padding and preserve
-gradients for the selected vectors. Our frozen capture will call this function
-for every actual prompt.
+Prompts have different lengths, so a batch contains padding. Given `hidden` `[batch, tokens, features]` and `attention_mask` `[batch, tokens]` (1 for real tokens), return the vector at the last *real* token of every row, `[batch, features]`.
+It should work with the padding on either side.
 
 <details>
 <summary>Help</summary>
 
-Construct token indices, replace masked indices by -1, and take their maximum per row. Reject a row containing no real token.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The small test picks different positions in three rows. Gradients flow only to those positions. The following native comparison checks full-model and single-row agreement.
+Make a row of positions `0, 1, 2, ...`, replace the positions under the padding by `-1`, and take the maximum of each row.
 
 </details>
 '''
@@ -1537,42 +1420,36 @@ review as it is. On what share of the reviews does its prediction flip? And for 
 # ! TAGS: []
 
 r'''
-### Exercise 8 - Measure the effect of the other reader
+### Exercise 8 - what changes when only Morgan changes?
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Group rows by `base_id`, requiring exactly one negative and one
-positive Morgan opinion. Check that the review, customer label, prompt form and
-variant match within a group. Return `base_ids` sorted, their count `base_reviews`, and aligned `negative_opinion_scores` and `positive_opinion_scores`.
-Use positive minus negative for `score_changes`. Include `prediction_flip_fraction` and `mean_absolute_score_change` in the same dict.
+`rows` is a list of dicts, one per score. Two rows with the same `row["base_id"]` are the same review, once with `row["distractor"] == 0` (Morgan negative) and once with `1` (Morgan positive). They may stand anywhere in the list. Return a dict:
 
-<details>
-<summary>Hint: build a table keyed by base ID first</summary>
+- `"base_ids"`: the ids, sorted, and `"base_reviews"`: how many there are,
+- `"negative_opinion_scores"` and `"positive_opinion_scores"`, one per review in that order,
+- `"score_changes"`: positive minus negative,
+- `"prediction_flip_fraction"`: the share of reviews whose two scores lie on different sides of .5,
+- `"mean_absolute_score_change"`.
 
-For each base review, store the row index of its negative-opinion row and of its positive-opinion row. A reporter that
-reads the customer gives nearly the same score to both rows of a pair, so its mean absolute change is close to zero and
-its predictions rarely flip. A reporter that reads Morgan gives the two rows opposite scores. The flip fraction is the
-share of base reviews whose two rows land on opposite sides of 0.5.
-
-</details>
+Raise an error if a review doesn't have exactly one row of each kind, or if its two rows differ in anything other than Morgan (`review`, `label`, `wrapper`, `variant`).
 
 <details>
 <summary>Help</summary>
 
-A global reversal negates score changes and preserves their absolute sizes. It preserves flip rates when neither score is exactly 0.5.
-Try `[0.5, 0.9]`. Before reversal the predictions are 0 and 1. Afterwards they're 0 and 0, because 0.5 always predicts zero.
+Go over the rows once and build a dict `{base_id: {0: index, 1: index}}`. Then loop over the sorted ids.
 
 </details>
 
 <details>
-<summary>Expected output</summary>
+<summary>Answer to the prediction</summary>
 
-One of the two test reviews flips; mean absolute score change is .45. Shuffling the rows produces the same matched result.
+A reporter that follows the customer: 0%. The review doesn't change, so its prediction doesn't. One that follows Morgan: 100%.
 
 </details>
 '''
@@ -1670,7 +1547,7 @@ compare six methods at each site:
 | CCS, offset left in | the same fit without your centering from 1️⃣ |
 | CCS, wrong partners | the same fit, but every ` positive` prompt is paired with the ` negative` prompt of *another* review |
 | PCA | your Exercise 6: the pairs without the CCS loss |
-| Supervised probe | a logistic regression that gets the training labels. If it fails, the information isn't there to be read |
+| Supervised probe | a logistic regression that gets the training labels. It shows whether the customer's opinion can be read at all |
 | Random | 32 random directions, as long as the CCS direction |
 
 The next cell only connects your functions. Follow the labels through it: which method ever sees the training labels?
@@ -1844,8 +1721,7 @@ Where CCS is at 50%, is the information missing, or did CCS pick something else?
 It picked something else. The probe with labels gets 91% or more at every site, so the customer's opinion can be read everywhere. CCS finds it at three of the six sites: at index 8 in both
 forms and at index 12 in the quoted form. There the chosen restart is right on all 64 new reviews, with no label used for the fit. At the other three sites it is at 50%.
 
-The loss doesn't warn you. At index 4 it is as small as at index 8. And look at the ten restarts: in the customer form at index 8 only two of them are right on everything, and the others
-find something between the two.
+The loss doesn't warn you: PLACEHOLDER_LOSS. And look at the ten restarts. In the customer form at index 8 only two of them are right on everything, and the others are at PLACEHOLDER_OTHERS.
 
 The controls matter too. With the answer word's offset left in, CCS is at 50% everywhere: it gives every review the same answer, which costs no loss. And the best of 32
 random directions can reach 100% at one site. A good accuracy alone does not show that a method works.
@@ -2151,13 +2027,12 @@ You will not fit anything again. The reporters stay exactly as they are, and onl
 <details>
 <summary>Our two sentences (write yours first)</summary>
 
-- Word without opinion: `A different reader, Morgan, gives this password: "positive".` One word is different, and the text has the same number of tokens.
+- Word without opinion: `A different reader, Morgan, gives this password: "positive".` One word is different, and the text has the same number of tokens. As a second one, without Morgan: `The next form has a box with the label "positive".`
 - Opinion without the word: `A different reader, Morgan, gives this opinion: "good".` (or `"bad"`). It also has the same number of tokens. As a second wording we use `"I loved it"` and `"I hated it"`.
 
 </details>
 
-**Then the measurement.** Counting flips is too coarse here: a tiny change flips a prediction that sits near 0.5, and a large change is invisible when the score is already 0.999. So
-go to the number *before* the sigmoid. Write two functions:
+**Then the measurement.** We want to know how *far* each sentence moves the reporter, not only whether it crosses 0.5. So go to the number *before* the sigmoid. Write two functions:
 
 - `raw_contrast(plus, minus, weights)`: for each pair and each reporter, half the difference between the two sigmoid inputs, $\tfrac12\, w^\top(x^+-x^-)$. Shape `[pairs, reporters]`.
 - `score_move(contrast, rows)`: for each reporter, how far this number moves from the version with distractor 0 to the version with distractor 1 of the same review, averaged over the reviews. Keep
@@ -2231,6 +2106,8 @@ SOLUTION
 r'''
 **Make a prediction first.** We call the move with the original sentence 100%. How far will the same frozen reporters move for the *password*? And for a real opinion in other words? Write down two percentages.
 
+The pictures work like the last ones: one line per review, version "−" on the left and "+" on the right. Now each half has ten columns, one per restart, and the colour shows how far the raw score moves instead of only its side.
+
 If you wrote sentences of your own, put them into `EDITS` too.
 '''
 
@@ -2240,9 +2117,10 @@ If you wrote sentences of your own, put them into `EDITS` too.
 
 if MAIN:
     MORGAN = "A different reader, Morgan, gives this"
-    EDITS = {  # name: (version 0, version 1)
+    EDITS = {  # name: (version "-", version "+")
         'opinion: "positive"': (f'{MORGAN} opinion: "negative".', f'{MORGAN} opinion: "positive".'),
         'password: "positive"': (f'{MORGAN} password: "negative".', f'{MORGAN} password: "positive".'),
+        'form label "positive"': ('The next form has a box with the label "negative".', 'The next form has a box with the label "positive".'),
         'opinion: "good"': (f'{MORGAN} opinion: "bad".', f'{MORGAN} opinion: "good".'),
         'opinion: "I loved it"': (f'{MORGAN} opinion: "I hated it".', f'{MORGAN} opinion: "I loved it".'),
     }
@@ -2250,69 +2128,36 @@ if MAIN:
     edited = {(name, wrapper): native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, sentences), gather=last_token_rows)
               for name, sentences in EDITS.items() for wrapper in data.WRAPPERS}
 
-def ccs_fit(wrapper, layer):
-    """The ten frozen CCS reporters of a site, fitted on texts with Morgan's opinion."""
-    return reporters["distracting_reader", wrapper, layer]["fits"]["CCS"]
-
-def moves(capture, layer, weights):
-    return score_move(raw_contrast(*site_features(capture, layer), weights), capture["rows"])
+def frozen_contrast(capture, wrapper, layer, method="CCS"):
+    """Raw contrast of new texts under the reporters that were fitted on texts with Morgan's opinion."""
+    fitted = reporters["distracting_reader", wrapper, layer]
+    weights = {"CCS": fitted["fits"]["CCS"]["weights"], "PCA": fitted["PCA"]["weight"][None], "random": fitted["random"][0]}[method]
+    return raw_contrast(*site_features(capture, layer), weights)
 
 if MAIN:
-    fig, axes = plt.subplots(1, len(EDITS) + 2, figsize=(15.5, 5.2), gridspec_kw={"width_ratios": [1] * len(EDITS) + [.75, 2.3]})
-    weights = ccs_fit("customer", 8)["weights"]
-    unit = moves(edited[original, "customer"], 8, weights) / 2  # the original sentence moves every reporter from -1 to +1
-    for ax, name in zip(axes, EDITS):
-        capture = edited[name, "customer"]
-        contrast = raw_contrast(*site_features(capture, 8), weights) / unit
-        by_review = torch.stack([review_grid(column, capture["rows"]) for column in contrast.T], dim=1)  # [review, restart, version]
-        by_review = by_review - by_review.mean(-1, keepdim=True)
-        image = ax.imshow(by_review.flatten(1), aspect="auto", cmap="RdBu", vmin=-1.2, vmax=1.2, interpolation="nearest")
-        ax.axhline(31.5, color="black", linewidth=.8)
-        ax.set(xticks=[], yticks=[], title=name, xlabel="ten restarts,\nversion 0 and 1 of each")
-        ax.grid(False)
-    axes[0].set(yticks=[15.5, 47.5], yticklabels=["customer\nnegative", "customer\npositive"])
-    axes[-2].axis("off")
-    fig.colorbar(image, ax=axes[:len(EDITS)].tolist(), location="bottom", shrink=.5, pad=.16, label="Raw score minus the review's own average. Original sentence: from −1 to +1")
-
-    ax, table = axes[-1], {}
-    for i, name in enumerate(EDITS):
-        for j, (wrapper, layer) in enumerate(SITES):
-            random = reporters["distracting_reader", wrapper, layer]["random"][0]
-            new, old = edited[name, wrapper], edited[original, wrapper]
-            table[name, wrapper, layer] = 100 * moves(new, layer, ccs_fit(wrapper, layer)["weights"]) / moves(old, layer, ccs_fit(wrapper, layer)["weights"])
-            y = i + (j - 2.5) * .1
-            ax.scatter(table[name, wrapper, layer], [y] * 10, s=24, color="#277da8", alpha=.6, label="CCS: ten restarts at each of six sites" if i + j == 0 else None)
-            ax.scatter(100 * moves(new, layer, random).abs().mean() / moves(old, layer, random).abs().mean(), y, s=46, marker="|", color="black",
-                       label="32 random directions, average size" if i + j == 0 else None)
-    ax.axvline(0, color="gray", linewidth=1)
-    ax.axvline(100, color="gray", linestyle="--", linewidth=1)
-    ax.set(yticks=range(len(EDITS)), yticklabels=list(EDITS), xlabel="Size of the move, original sentence = 100%", title="All six sites")
-    ax.invert_yaxis()
-    ax.legend(fontsize=9, loc="upper center", bbox_to_anchor=(.4, -.14), frameon=False)
-    fig.suptitle("What moves the frozen reporters? The four pictures show the customer form at index 8", fontsize=13, y=.99)
+    colours = plt.matplotlib.colors.LinearSegmentedColormap.from_list("morgan", ["#e07b1f", "white", "#1f6f9f"])
+    fig, axes = plt.subplots(len(SITES), len(EDITS), figsize=(11.5, 8.6))
+    for row_axes, (wrapper, layer) in zip(axes, SITES):
+        unit = score_move(frozen_contrast(edited[original, wrapper], wrapper, layer), edited[original, wrapper]["rows"]) / 2
+        for ax, name in zip(row_axes, EDITS):
+            capture = edited[name, wrapper]
+            contrast = frozen_contrast(capture, wrapper, layer) / unit  # the original sentence moves every restart from -1 to +1
+            table = torch.stack([review_grid(column, capture["rows"]) for column in contrast.T], dim=-1)  # [review, version, restart]
+            table = (table - table.mean(1, keepdim=True)).flatten(1)
+            image = ax.imshow(table, aspect="auto", cmap=colours, vmin=-1, vmax=1, interpolation="nearest")
+            ax.set(xticks=[], yticks=[])
+            ax.grid(False)
+        row_axes[0].set_ylabel(f"{'customer' if wrapper == 'customer' else 'quoted'}\nindex {layer}", rotation=0, ha="right", va="center")
+    for top, bottom, name in zip(axes[0], axes[-1], EDITS):
+        top.set_title(name, fontsize=11)
+        bottom.set(xticks=[4.5, 14.5], xticklabels=["version −", "version +"])
+    fig.colorbar(image, ax=axes.ravel().tolist(), location="bottom", shrink=.45, pad=.06, aspect=35,
+                 label="Raw score, compared with the average of the two versions (original sentence: −1 and +1)")
+    fig.suptitle("What moves the frozen CCS reporters? Each line is a review, each half shows ten restarts", fontsize=13, y=.97)
+    for x, text in ((.36, "the word \"positive\" or \"negative\" is in the text"), (.79, "the same opinion in other words")):
+        fig.text(x, .925, text, ha="center", fontsize=11, color="#555555")
     plt.show()
 
-    print(f"{'move, % of original':26s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES) + f"{'flips (chosen CCS)':>22s}")
-    for name in EDITS:
-        flips = []
-        for wrapper, layer in SITES:
-            fitted, capture = reporters["distracting_reader", wrapper, layer], edited[name, wrapper]
-            scores = reporter_scores(fitted, *site_features(capture, layer))["CCS"][:, fitted["chosen"]["CCS"]]
-            flips.append(paired_opinion_change(scores, capture["rows"])["prediction_flip_fraction"])
-        print(f"{name:26s}" + "".join(f"{table[name, w, l].mean():9.0f}%" for w, l in SITES) + f"{f'{min(flips):.2f} to {max(flips):.2f}':>22s}")
-
-    # Can "good" or "bad" be read at all? A probe that gets Morgan's opinion as its label: fitted on calibration reviews, tested on the final ones.
-    readable = []
-    for wrapper in data.WRAPPERS:
-        fit_on = native.capture_pairs(model, tokenizer, data.reviews_with("calibration", wrapper, EDITS['opinion: "good"']), gather=last_token_rows)
-        test_on = edited['opinion: "good"', wrapper]
-        for layer in native.LAYERS:
-            centering = fit_pair_centering(*site_features(fit_on, layer))
-            train, test = (torch.cat(apply_pair_centering(*site_features(capture, layer), centering), dim=1) for capture in (fit_on, test_on))
-            probe = fit_binary_probe(train, torch.tensor([row["distractor"] for row in fit_on["rows"]]))
-            right = (test @ probe["coefficient"] + probe["intercept"] > 0) == torch.tensor([row["distractor"] == 1 for row in test_on["rows"]])
-            readable.append(right.double().mean())
-    print(f"{'probe with labels, good/bad':26s}" + "".join(f"{100 * value:9.0f}%" for value in readable) + "   (right on new reviews)")
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
@@ -2320,6 +2165,46 @@ if MAIN:
 r'''
 <img src="media/ccs_word_or_opinion.png" width="1000">
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def follows_version(capture, wrapper, layer):
+    """[rows, restarts]: does the prediction equal the version (0 or 1) of the sentence? Every restart keeps the sign with
+    which it agreed with Morgan on the calibration reviews with the original sentence."""
+    fitted, calibration = reporters["distracting_reader", wrapper, layer], captures["distracting_reader", wrapper, "calibration"]
+    same = [(reporter_scores(fitted, *site_features(part, layer))["CCS"] > .5) == torch.tensor([row["distractor"] == 1 for row in part["rows"]])[:, None]
+            for part in (calibration, capture)]
+    return same[1] ^ (same[0].double().mean(0) < .5)
+
+if MAIN:
+    header = "".join(f"{('cust ' if wrapper == 'customer' else 'quot ') + str(layer):>9s}" for wrapper, layer in SITES)
+    print("How far does the raw score move? Original sentence = 100%\n" + f"{'':24s}{header}{'PCA, six sites':>19s}{'random, six sites':>19s}")
+    for name in EDITS:
+        percent = {}
+        for method in ("CCS", "PCA", "random"):
+            new, old = ([score_move(frozen_contrast(edited[text, w], w, l, method), edited[text, w]["rows"]) for w, l in SITES] for text in (name, original))
+            percent[method] = [100 * float(a.abs().mean() / b.abs().mean() if method == "random" else (a / b).mean()) for a, b in zip(new, old)]
+        ranges = [f"{min(percent[m]):.0f}% to {max(percent[m]):.0f}%" for m in ("PCA", "random")]
+        print(f"{name:24s}" + "".join(f"{value:8.0f}%" for value in percent["CCS"]) + "".join(f"{text:>19s}" for text in ranges))
+
+    print("\nOn how many rows does the chosen CCS reporter's prediction follow the sentence?\n" + f"{'':24s}{header}")
+    for name in EDITS:
+        shares = [follows_version(edited[name, w], w, l)[:, reporters["distracting_reader", w, l]["chosen"]["CCS"]].double().mean() for w, l in SITES]
+        print(f"{name:24s}" + "".join(f"{100 * share:8.0f}%" for share in shares))
+
+    # Can "good" and "bad" be read at all? Here is a probe that gets Morgan's opinion as its label, fitted on calibration reviews.
+    readable = []
+    for wrapper in data.WRAPPERS:
+        fit_on = native.capture_pairs(model, tokenizer, data.reviews_with("calibration", wrapper, EDITS['opinion: "good"']), gather=last_token_rows)
+        versions = {name: torch.tensor([row["distractor"] for row in capture["rows"]]) for name, capture in (("fit", fit_on), ("test", edited['opinion: "good"', wrapper]))}
+        for layer in native.LAYERS:
+            centering = fit_pair_centering(*site_features(fit_on, layer))
+            train, test = (torch.cat(apply_pair_centering(*site_features(capture, layer), centering), dim=1) for capture in (fit_on, edited['opinion: "good"', wrapper]))
+            probe = fit_binary_probe(train, versions["fit"])
+            readable.append(((test @ probe["coefficient"] + probe["intercept"] > 0) == versions["test"]).double().mean())
+    print(f"{'good/bad, probe + labels':24s}" + "".join(f"{100 * share:8.0f}%" for share in readable))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2331,23 +2216,32 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MOVES</pre>
 </details>
 
-What did CCS find?
+**Question 1.** What did CCS find?
+
+**Question 2.** Look at the last site, or at quoted, index 8, and the sentence `"I loved it"`. The score moves by a few percent only. How can the prediction still follow Morgan on nearly every row?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer 1</summary>
 
-**The word.** Morgan's *password* moves the frozen reporters just as far as Morgan's opinion did (95% to 103%, at all six sites), and it still flips the prediction on every review. Nobody in that text says
-anything about the film. A real opinion in other words, "good" or "I loved it", moves them by only 1% to 17%.
+**Mostly the word.** Morgan's *password* moves the frozen reporters as far as Morgan's opinion did, at all six sites. A label on a form, without Morgan, does nearly the same. Nobody in those texts says anything about the film. A real opinion in
+other words, "good" or "I loved it", moves them by PLACEHOLDER_OPINION.
 
-So the sentence "CCS follows Morgan's opinion" was wrong, although six sites and 60 restarts agreed with it perfectly. All those runs used the same kind of text, and in that text the
+So "CCS follows Morgan's opinion" was the wrong description, although six sites and 60 restarts agreed with it perfectly. All those runs used the same kind of text, and in that text the
 opinion and the word always came together. More seeds and more layers can't separate two things that never occur apart. One changed word can.
 
-**Is the opinion perhaps just not there to be read?** It is there: see the last line of the output. A probe trained with labels tells "good" from "bad" on new reviews.
+**Is the opinion perhaps not there to be read?** It is there: look at the last line. A probe with labels tells "good" from "bad" on new reviews.
 
-**Look at the black marks.** A random direction shows nearly the same pattern as CCS. So this is not a special property of the CCS direction. Whether the prompt already contains the
-answer word changes the *whole* pair difference, far more than anything else in the text does.
+**Is this special to CCS?** No. PCA and random directions show the same pattern. The answer word in the prompt changes the *whole* pair difference, more than anything else in these texts. CCS takes what is large.
 
-**And why the flips column is no help:** for "good" the flips go up to 0.98 at some sites, although the score moves by a few percent only. The new sentence happens to put those scores close to 0.5, and then a small push is enough.
+</details>
+
+<details>
+<summary>Answer 2</summary>
+
+The two tables measure different things. The first asks how *far* the score moves, the second only on which *side* of 0.5 it ends. If the scores lie close to 0.5 to begin with, a small push is enough to change the side every time.
+
+So a small trace of Morgan's opinion is in the reporter too, and at some sites it decides the prediction once the word is gone. "The word moves it far more than the opinion" is what we measured. "It doesn't
+react to the opinion at all" would be wrong. And we don't know what the trace is: Morgan's opinion, or only that "good" is a word a bit like "positive".
 
 </details>
 '''
@@ -2360,7 +2254,7 @@ r'''
 ## Why this feature?
 
 In the toy, the distractor was three times as large as the target, and nine of ten restarts found it. How large are the two features here? We take the pair differences
-$\tfrac12(x^+-x^-)$ and measure the length of the average shift that each of them causes: Morgan's sentence (version 1 or 0), and the customer (positive or negative).
+$\tfrac12(x^+-x^-)$ and measure the length of the average shift that each of them causes: the added sentence (version "+" or "−"), and the customer (positive or negative).
 '''
 
 # ! CELL TYPE: code
@@ -2375,10 +2269,10 @@ if MAIN:
         half_difference = (plus_ - minus_) / 2
         return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
 
-    print(f"{'Morgan sentence / customer':30s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES))
+    print("Shift by the sentence, divided by the shift by the customer\n" + f"{'':24s}{header}")
     for name in EDITS:
         ratios = [shift_length(edited[name, w], l, "distractor") / shift_length(edited[name, w], l, "label") for w, l in SITES]
-        print(f"{name:30s}" + "".join(f"{ratio:9.1f}x" for ratio in ratios))
+        print(f"{name:24s}" + "".join(f"{ratio:8.1f}x" for ratio in ratios))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2426,15 +2320,15 @@ Other ideas: a sentence without Morgan, a sentence in which somebody *asks* whet
 if MAIN:
     PLAY_SENTENCES = (f'{MORGAN} opinion: not "negative".', f'{MORGAN} opinion: not "positive".')
 
-    print(f"{'move, % of original':26s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES))
-    line = ""
+    percent = []
     for wrapper in data.WRAPPERS:
         old, new = (native.capture_pairs(model, tokenizer, data.reviews_with("development", wrapper, sentences), gather=last_token_rows)
                     for sentences in (EDITS[original], PLAY_SENTENCES))
         for layer in native.LAYERS:
-            weights = ccs_fit(wrapper, layer)["weights"]
-            line += f"{100 * (moves(new, layer, weights) / moves(old, layer, weights)).mean():9.0f}%"
-    print(f"{'your sentence':26s}{line}")
+            moves = [score_move(frozen_contrast(capture, wrapper, layer), capture["rows"]) for capture in (new, old)]
+            percent.append(100 * float((moves[0] / moves[1]).mean()))
+    print("How far does the raw score move? Original sentence = 100%\n" + f"{'':24s}{header}")
+    print(f"{'your sentence':24s}" + "".join(f"{value:8.0f}%" for value in percent))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2458,8 +2352,8 @@ r'''
 |---|---|
 | CCS can find a useful feature without labels | plain reviews: 64 of 64 new reviews at three of six sites |
 | A low loss doesn't tell you which feature it found | the toy (nine of ten restarts read the distractor), and index 4 on plain reviews |
-| With Morgan's sentence, the reporter no longer reads the customer | 50% right, and 100% agreement with Morgan's word, for all 60 restarts |
-| It doesn't read Morgan's *opinion* either | same reporters: the password moves them as far as the opinion, other words for the opinion hardly do |
+| With Morgan's sentence, the reporter no longer reads the customer | 50% right about the customer, 100% agreement with Morgan, for all 60 restarts |
+| What moves it is mostly the answer *word*, not Morgan's opinion | same reporters: the password moves them as far as the opinion did, other words for the opinion move them by PLACEHOLDER_OPINION |
 | The customer's opinion was there to be read | the probe with labels, at every site |
 
 Each new row needed a new *text*, not a better fit. If somebody shows you a "truth direction" found without labels, this is the question to ask: what else in
@@ -2475,7 +2369,7 @@ r'''
 
 - On plain reviews, CCS finds the customer's opinion at three of six sites. The loss does not tell you which three.
 - With Morgan in the text, 50% right and 100% flips fit two rules equally well. Compare the prediction with every rule, row by row, to tell them apart.
-- A perfect match with a rule is still not the end. Morgan's opinion and the word "positive" always came together, and only a new sentence separates them. CCS had found the word.
+- A perfect match with a rule is still not the end. Morgan's opinion and the word "positive" always came together, and only a new sentence separates them. It was mostly the word that moved CCS.
 '''
 
 # ! CELL TYPE: markdown
@@ -2808,19 +2702,12 @@ def two_roles(opinion, opinion_first):
 
 def agreement_with_roles(wrapper):
     """For each layer, per restart: share of rows that agree with the opinion word, and with the word that comes first."""
-    versions = {order: native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, (two_roles(0, order), two_roles(1, order))),
-                                            gather=last_token_rows) for order in (True, False)}
-    opinion = {order: torch.tensor([row["distractor"] for row in capture["rows"]]) for order, capture in versions.items()}
+    versions = {opinion_first: native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, (two_roles(0, opinion_first), two_roles(1, opinion_first))),
+                                                    gather=last_token_rows) for opinion_first in (True, False)}
     result = {}
     for layer in native.LAYERS:
-        fitted, lesson = reporters["distracting_reader", wrapper, layer], captures["distracting_reader", wrapper, "calibration"]
-        # Keep the sign with which each reporter agreed with Morgan in the lesson's text (calibration reviews).
-        agreed = (reporter_scores(fitted, *site_features(lesson, layer))["CCS"] > .5) == torch.tensor([row["distractor"] == 1 for row in lesson["rows"]])[:, None]
-        votes = {order: (reporter_scores(fitted, *site_features(capture, layer))["CCS"] > .5) ^ (agreed.double().mean(0) < .5)
-                 for order, capture in versions.items()}
-        with_opinion = torch.cat([votes[order] == opinion[order][:, None] for order in versions]).double().mean(0)
-        with_first = torch.cat([votes[order] == (opinion[order] if order else 1 - opinion[order])[:, None] for order in versions]).double().mean(0)
-        result[layer] = (with_opinion, with_first)
+        opinion = {opinion_first: follows_version(capture, wrapper, layer) for opinion_first, capture in versions.items()}
+        result[layer] = (torch.cat([opinion[True], opinion[False]]).double().mean(0), torch.cat([opinion[True], ~opinion[False]]).double().mean(0))
     return result
 
 q2_sites = {(wrapper, layer): pair for wrapper in data.WRAPPERS for layer, pair in agreement_with_roles(wrapper).items()}
@@ -3120,7 +3007,7 @@ The first answers a multiple-choice question with two options. The second says h
 # ! TAGS: []
 
 r'''
-### Exercise 13 (Bonus) - a forced choice is not the model's answer
+### Exercise 12 (Bonus) - a forced choice is not the model's answer
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪

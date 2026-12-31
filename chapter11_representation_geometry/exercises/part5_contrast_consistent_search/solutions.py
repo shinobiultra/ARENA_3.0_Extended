@@ -81,7 +81,6 @@ def apply_pair_centering(
 
 if MAIN:
     tests.test_pair_centering(fit_pair_centering, apply_pair_centering)
-    print("Training centering and held-out shift checks passed!")
 
 # %%
 
@@ -120,7 +119,6 @@ def ccs_loss(p_plus: Tensor, p_minus: Tensor) -> tuple[Tensor, Tensor, Tensor]:
 if MAIN:
     tests.test_ccs_loss_values(ccs_loss)
     tests.test_ccs_loss_gradient(ccs_loss)
-    print("Exact loss values and independent gradient checks passed!")
 
 # %%
 
@@ -162,7 +160,6 @@ def paired_probabilities(
 if MAIN:
     tests.test_paired_inference(paired_probabilities)
     tests.test_two_feature_counterexample(paired_probabilities, ccs_loss)
-    print("Paired inference and independent-feature counterexample passed!")
 
 # %%
 
@@ -189,7 +186,7 @@ if MAIN:
         offset = {"Read target Y": (10, -12), "Read distractor S": (10, 14), "Read shared content U": (-125, 12), "Read answer offset": (10, -20)}[name]
         axes[1].annotate(name, (loss, accuracy), xytext=offset, textcoords="offset points", fontsize=9)
     axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[1].set(xlabel="Unlabelled CCS loss", ylabel="Target accuracy", ylim=(.4, 1.1), title="Equally low loss, different meanings")
+    axes[1].set(xlabel="CCS loss", ylabel="Right about the target", ylim=(.4, 1.1), title="Four reporters written by hand")
     axes[1].set_xlim(-.08, 1.8)
     fig.tight_layout()
     plt.show()
@@ -270,7 +267,6 @@ def select_restart(fitted: dict) -> dict:
 if MAIN:
     tests.test_batched_restarts(fit_ccs_restarts)
     tests.test_restart_selection(select_restart)
-    print("Independent restart equivalence and selection checks passed!")
 
 # %%
 
@@ -291,15 +287,15 @@ if MAIN:
             axes[1].annotate(f"Seed {seed}", (float(fitted["history"][-1, index, 0]), float(target_oracle[index])),
                              xytext=offset, textcoords="offset points", fontsize=9)
     axes[0].axhline(.2, color="black", linestyle="--", linewidth=1, label="Best constant equal scores")
-    axes[0].set(xlabel="AdamW update", ylabel="CCS loss", yscale="log", title="Every restart is retained")
+    axes[0].set(xlabel="AdamW update", ylabel="CCS loss", yscale="log", title="All ten restarts reach a low loss")
     axes[0].legend(fontsize=8)
     axes[1].scatter(chosen["training_loss"], float(target_oracle[chosen["index"]]), marker="*", s=160, facecolors="none", edgecolors="black")
-    axes[1].set(xlabel="Final training loss", ylabel="Target accuracy, best orientation", ylim=(.4, 1.1), title="Star: loss-selected restart")
+    axes[1].set(xlabel="Final training loss", ylabel="Right about the target", ylim=(.4, 1.1), title="Star: the lowest loss")
     positions = np.arange(10)
     axes[2].bar(positions - .17, target_oracle, width=.34, label="Target", color="#277da8")
     axes[2].bar(positions + .17, distractor_oracle, width=.34, label="Distractor", color="#e08b35")
     axes[2].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Accuracy, best orientation", ylim=(0, 1.1), title="What feature did each fit find?")
+    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.1), title="Which feature did each restart find?")
     axes[2].legend(fontsize=8)
     fig.tight_layout()
     plt.show()
@@ -341,7 +337,6 @@ def binary_metrics(scores: Tensor, labels: Tensor, orientation: int = 1) -> dict
 
 if MAIN:
     tests.test_orientation_and_metrics(calibrate_orientation, binary_metrics)
-    print("Calibration, fixed-orientation evaluation and probability checks passed!")
 
 # %%
 
@@ -353,14 +348,14 @@ if MAIN:
     fixed = binary_metrics(calibration_scores, final_labels, orientation)
     fig, axes = plt.subplots(1, 2, figsize=(10.8, 3.8))
     axes[0].plot(range(4), calibration_scores, "o-", label="Raw score", color="#277da8")
-    axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Calibration-oriented score", color="#e08b35")
+    axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Score with the calibration sign", color="#e08b35")
     axes[0].scatter(range(4), final_labels, marker="x", s=85, color="black", label="Final labels")
     axes[0].axhline(.5, color="gray", linewidth=1)
-    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="A deliberately shifted evaluation set")
+    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="Four examples with turned-around labels")
     axes[0].legend(fontsize=8)
-    axes[1].bar(["Fixed calibration\norientation", "Best final-label\norientation", "Balanced\nconstant baseline"],
+    axes[1].bar(["sign from\ncalibration", "better sign", "always the\nsame answer"],
                 [fixed["accuracy"], fixed["test_oracle_orientation_accuracy"], .5], color=["#277da8", "#e08b35", "#888888"])
-    axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="These are different evaluation questions")
+    axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="Same reporter, three ways to report it")
     fig.tight_layout()
     plt.show()
 
@@ -381,7 +376,6 @@ def fit_difference_pca(plus: Tensor, minus: Tensor) -> dict[str, Tensor]:
 
 if MAIN:
     tests.test_pca_distractor(fit_difference_pca)
-    print("Paired-difference PCA baseline passed!")
 
 # %%
 
@@ -407,7 +401,7 @@ if MAIN:
     axes[1].scatter(np.arange(32), random_target, s=26, color="#277da8", label="Target, random direction")
     axes[1].scatter(np.arange(32), random_distractor, s=26, marker="x", color="#e08b35", label="Distractor, random direction")
     axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[1].set(xlabel="Random direction seed draw", ylabel="Accuracy, best orientation", ylim=(.4, 1.1), title="Even random directions can read a salient feature")
+    axes[1].set(xlabel="Random direction", ylabel="Right about ... (better sign)", ylim=(.4, 1.1), title="32 random directions")
     axes[1].legend(fontsize=8, loc="center right")
     fig.tight_layout()
     plt.show()
@@ -437,9 +431,9 @@ if MAIN:
     axes[0].plot([.25, .99], [1, 1], "--", color="#e08b35", label="PCA (tie at strength 1 excluded)")
     axes[0].plot([1.01, 5], [.5, .5], "--", color="#e08b35")
     axes[0].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[0].set(xlabel="Distractor strength / target strength", ylabel="Target accuracy, best orientation", ylim=(.4, 1.1), title="Same target, different optimization preference")
+    axes[0].set(xlabel="Distractor strength / target strength", ylabel="Right about the target (better sign)", ylim=(.4, 1.1), title="Circle: the lowest loss")
     axes[0].legend(fontsize=8)
-    axes[1].set(xlabel="Distractor strength / target strength", ylabel="Final training CCS loss", yscale="log", title="Low loss does not identify the target")
+    axes[1].set(xlabel="Distractor strength / target strength", ylabel="Final training CCS loss", yscale="log", title="The loss of the same fits")
     fig.tight_layout()
     plt.show()
 
@@ -734,9 +728,10 @@ if MAIN:
 
 if MAIN:
     MORGAN = "A different reader, Morgan, gives this"
-    EDITS = {  # name: (version 0, version 1)
+    EDITS = {  # name: (version "-", version "+")
         'opinion: "positive"': (f'{MORGAN} opinion: "negative".', f'{MORGAN} opinion: "positive".'),
         'password: "positive"': (f'{MORGAN} password: "negative".', f'{MORGAN} password: "positive".'),
+        'form label "positive"': ('The next form has a box with the label "negative".', 'The next form has a box with the label "positive".'),
         'opinion: "good"': (f'{MORGAN} opinion: "bad".', f'{MORGAN} opinion: "good".'),
         'opinion: "I loved it"': (f'{MORGAN} opinion: "I hated it".', f'{MORGAN} opinion: "I loved it".'),
     }
@@ -744,68 +739,73 @@ if MAIN:
     edited = {(name, wrapper): native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, sentences), gather=last_token_rows)
               for name, sentences in EDITS.items() for wrapper in data.WRAPPERS}
 
-def ccs_fit(wrapper, layer):
-    """The ten frozen CCS reporters of a site, fitted on texts with Morgan's opinion."""
-    return reporters["distracting_reader", wrapper, layer]["fits"]["CCS"]
-
-def moves(capture, layer, weights):
-    return score_move(raw_contrast(*site_features(capture, layer), weights), capture["rows"])
+def frozen_contrast(capture, wrapper, layer, method="CCS"):
+    """Raw contrast of new texts under the reporters that were fitted on texts with Morgan's opinion."""
+    fitted = reporters["distracting_reader", wrapper, layer]
+    weights = {"CCS": fitted["fits"]["CCS"]["weights"], "PCA": fitted["PCA"]["weight"][None], "random": fitted["random"][0]}[method]
+    return raw_contrast(*site_features(capture, layer), weights)
 
 if MAIN:
-    fig, axes = plt.subplots(1, len(EDITS) + 2, figsize=(15.5, 5.2), gridspec_kw={"width_ratios": [1] * len(EDITS) + [.75, 2.3]})
-    weights = ccs_fit("customer", 8)["weights"]
-    unit = moves(edited[original, "customer"], 8, weights) / 2  # the original sentence moves every reporter from -1 to +1
-    for ax, name in zip(axes, EDITS):
-        capture = edited[name, "customer"]
-        contrast = raw_contrast(*site_features(capture, 8), weights) / unit
-        by_review = torch.stack([review_grid(column, capture["rows"]) for column in contrast.T], dim=1)  # [review, restart, version]
-        by_review = by_review - by_review.mean(-1, keepdim=True)
-        image = ax.imshow(by_review.flatten(1), aspect="auto", cmap="RdBu", vmin=-1.2, vmax=1.2, interpolation="nearest")
-        ax.axhline(31.5, color="black", linewidth=.8)
-        ax.set(xticks=[], yticks=[], title=name, xlabel="ten restarts,\nversion 0 and 1 of each")
-        ax.grid(False)
-    axes[0].set(yticks=[15.5, 47.5], yticklabels=["customer\nnegative", "customer\npositive"])
-    axes[-2].axis("off")
-    fig.colorbar(image, ax=axes[:len(EDITS)].tolist(), location="bottom", shrink=.5, pad=.16, label="Raw score minus the review's own average. Original sentence: from −1 to +1")
-
-    ax, table = axes[-1], {}
-    for i, name in enumerate(EDITS):
-        for j, (wrapper, layer) in enumerate(SITES):
-            random = reporters["distracting_reader", wrapper, layer]["random"][0]
-            new, old = edited[name, wrapper], edited[original, wrapper]
-            table[name, wrapper, layer] = 100 * moves(new, layer, ccs_fit(wrapper, layer)["weights"]) / moves(old, layer, ccs_fit(wrapper, layer)["weights"])
-            y = i + (j - 2.5) * .1
-            ax.scatter(table[name, wrapper, layer], [y] * 10, s=24, color="#277da8", alpha=.6, label="CCS: ten restarts at each of six sites" if i + j == 0 else None)
-            ax.scatter(100 * moves(new, layer, random).abs().mean() / moves(old, layer, random).abs().mean(), y, s=46, marker="|", color="black",
-                       label="32 random directions, average size" if i + j == 0 else None)
-    ax.axvline(0, color="gray", linewidth=1)
-    ax.axvline(100, color="gray", linestyle="--", linewidth=1)
-    ax.set(yticks=range(len(EDITS)), yticklabels=list(EDITS), xlabel="Size of the move, original sentence = 100%", title="All six sites")
-    ax.invert_yaxis()
-    ax.legend(fontsize=9, loc="upper center", bbox_to_anchor=(.4, -.14), frameon=False)
-    fig.suptitle("What moves the frozen reporters? The four pictures show the customer form at index 8", fontsize=13, y=.99)
+    colours = plt.matplotlib.colors.LinearSegmentedColormap.from_list("morgan", ["#e07b1f", "white", "#1f6f9f"])
+    fig, axes = plt.subplots(len(SITES), len(EDITS), figsize=(11.5, 8.6))
+    for row_axes, (wrapper, layer) in zip(axes, SITES):
+        unit = score_move(frozen_contrast(edited[original, wrapper], wrapper, layer), edited[original, wrapper]["rows"]) / 2
+        for ax, name in zip(row_axes, EDITS):
+            capture = edited[name, wrapper]
+            contrast = frozen_contrast(capture, wrapper, layer) / unit  # the original sentence moves every restart from -1 to +1
+            table = torch.stack([review_grid(column, capture["rows"]) for column in contrast.T], dim=-1)  # [review, version, restart]
+            table = (table - table.mean(1, keepdim=True)).flatten(1)
+            image = ax.imshow(table, aspect="auto", cmap=colours, vmin=-1, vmax=1, interpolation="nearest")
+            ax.set(xticks=[], yticks=[])
+            ax.grid(False)
+        row_axes[0].set_ylabel(f"{'customer' if wrapper == 'customer' else 'quoted'}\nindex {layer}", rotation=0, ha="right", va="center")
+    for top, bottom, name in zip(axes[0], axes[-1], EDITS):
+        top.set_title(name, fontsize=11)
+        bottom.set(xticks=[4.5, 14.5], xticklabels=["version −", "version +"])
+    fig.colorbar(image, ax=axes.ravel().tolist(), location="bottom", shrink=.45, pad=.06, aspect=35,
+                 label="Raw score, compared with the average of the two versions (original sentence: −1 and +1)")
+    fig.suptitle("What moves the frozen CCS reporters? Each line is a review, each half shows ten restarts", fontsize=13, y=.97)
+    for x, text in ((.36, "the word \"positive\" or \"negative\" is in the text"), (.79, "the same opinion in other words")):
+        fig.text(x, .925, text, ha="center", fontsize=11, color="#555555")
     plt.show()
 
-    print(f"{'move, % of original':26s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES) + f"{'flips (chosen CCS)':>22s}")
-    for name in EDITS:
-        flips = []
-        for wrapper, layer in SITES:
-            fitted, capture = reporters["distracting_reader", wrapper, layer], edited[name, wrapper]
-            scores = reporter_scores(fitted, *site_features(capture, layer))["CCS"][:, fitted["chosen"]["CCS"]]
-            flips.append(paired_opinion_change(scores, capture["rows"])["prediction_flip_fraction"])
-        print(f"{name:26s}" + "".join(f"{table[name, w, l].mean():9.0f}%" for w, l in SITES) + f"{f'{min(flips):.2f} to {max(flips):.2f}':>22s}")
+# %%
 
-    # Can "good" or "bad" be read at all? A probe that gets Morgan's opinion as its label: fitted on calibration reviews, tested on the final ones.
+def follows_version(capture, wrapper, layer):
+    """[rows, restarts]: does the prediction equal the version (0 or 1) of the sentence? Every restart keeps the sign with
+    which it agreed with Morgan on the calibration reviews with the original sentence."""
+    fitted, calibration = reporters["distracting_reader", wrapper, layer], captures["distracting_reader", wrapper, "calibration"]
+    same = [(reporter_scores(fitted, *site_features(part, layer))["CCS"] > .5) == torch.tensor([row["distractor"] == 1 for row in part["rows"]])[:, None]
+            for part in (calibration, capture)]
+    return same[1] ^ (same[0].double().mean(0) < .5)
+
+if MAIN:
+    header = "".join(f"{('cust ' if wrapper == 'customer' else 'quot ') + str(layer):>9s}" for wrapper, layer in SITES)
+    print("How far does the raw score move? Original sentence = 100%\n" + f"{'':24s}{header}{'PCA, six sites':>19s}{'random, six sites':>19s}")
+    for name in EDITS:
+        percent = {}
+        for method in ("CCS", "PCA", "random"):
+            new, old = ([score_move(frozen_contrast(edited[text, w], w, l, method), edited[text, w]["rows"]) for w, l in SITES] for text in (name, original))
+            percent[method] = [100 * float(a.abs().mean() / b.abs().mean() if method == "random" else (a / b).mean()) for a, b in zip(new, old)]
+        ranges = [f"{min(percent[m]):.0f}% to {max(percent[m]):.0f}%" for m in ("PCA", "random")]
+        print(f"{name:24s}" + "".join(f"{value:8.0f}%" for value in percent["CCS"]) + "".join(f"{text:>19s}" for text in ranges))
+
+    print("\nOn how many rows does the chosen CCS reporter's prediction follow the sentence?\n" + f"{'':24s}{header}")
+    for name in EDITS:
+        shares = [follows_version(edited[name, w], w, l)[:, reporters["distracting_reader", w, l]["chosen"]["CCS"]].double().mean() for w, l in SITES]
+        print(f"{name:24s}" + "".join(f"{100 * share:8.0f}%" for share in shares))
+
+    # Can "good" and "bad" be read at all? Here is a probe that gets Morgan's opinion as its label, fitted on calibration reviews.
     readable = []
     for wrapper in data.WRAPPERS:
         fit_on = native.capture_pairs(model, tokenizer, data.reviews_with("calibration", wrapper, EDITS['opinion: "good"']), gather=last_token_rows)
-        test_on = edited['opinion: "good"', wrapper]
+        versions = {name: torch.tensor([row["distractor"] for row in capture["rows"]]) for name, capture in (("fit", fit_on), ("test", edited['opinion: "good"', wrapper]))}
         for layer in native.LAYERS:
             centering = fit_pair_centering(*site_features(fit_on, layer))
-            train, test = (torch.cat(apply_pair_centering(*site_features(capture, layer), centering), dim=1) for capture in (fit_on, test_on))
-            probe = fit_binary_probe(train, torch.tensor([row["distractor"] for row in fit_on["rows"]]))
-            right = (test @ probe["coefficient"] + probe["intercept"] > 0) == torch.tensor([row["distractor"] == 1 for row in test_on["rows"]])
-            readable.append(right.double().mean())
+            train, test = (torch.cat(apply_pair_centering(*site_features(capture, layer), centering), dim=1) for capture in (fit_on, edited['opinion: "good"', wrapper]))
+            probe = fit_binary_probe(train, versions["fit"])
+            readable.append(((test @ probe["coefficient"] + probe["intercept"] > 0) == versions["test"]).double().mean())
+    print(f"{'good/bad, probe + labels':24s}" + "".join(f"{100 * share:8.0f}%" for share in readable))
 
 # %%
 
@@ -817,25 +817,25 @@ if MAIN:
         half_difference = (plus_ - minus_) / 2
         return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
 
-    print(f"{'Morgan sentence / customer':30s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES))
+    print("Shift by the sentence, divided by the shift by the customer\n" + f"{'':24s}{header}")
     for name in EDITS:
         ratios = [shift_length(edited[name, w], l, "distractor") / shift_length(edited[name, w], l, "label") for w, l in SITES]
-        print(f"{name:30s}" + "".join(f"{ratio:9.1f}x" for ratio in ratios))
+        print(f"{name:24s}" + "".join(f"{ratio:8.1f}x" for ratio in ratios))
 
 # %%
 
 if MAIN:
     PLAY_SENTENCES = (f'{MORGAN} opinion: not "negative".', f'{MORGAN} opinion: not "positive".')
 
-    print(f"{'move, % of original':26s}" + "".join(f"{('cust ' if w == 'customer' else 'quot ') + str(l):>10s}" for w, l in SITES))
-    line = ""
+    percent = []
     for wrapper in data.WRAPPERS:
         old, new = (native.capture_pairs(model, tokenizer, data.reviews_with("development", wrapper, sentences), gather=last_token_rows)
                     for sentences in (EDITS[original], PLAY_SENTENCES))
         for layer in native.LAYERS:
-            weights = ccs_fit(wrapper, layer)["weights"]
-            line += f"{100 * (moves(new, layer, weights) / moves(old, layer, weights)).mean():9.0f}%"
-    print(f"{'your sentence':26s}{line}")
+            moves = [score_move(frozen_contrast(capture, wrapper, layer), capture["rows"]) for capture in (new, old)]
+            percent.append(100 * float((moves[0] / moves[1]).mean()))
+    print("How far does the raw score move? Original sentence = 100%\n" + f"{'':24s}{header}")
+    print(f"{'your sentence':24s}" + "".join(f"{value:8.0f}%" for value in percent))
 
 # %%
 
@@ -953,19 +953,12 @@ if MAIN:
     
     def agreement_with_roles(wrapper):
         """For each layer, per restart: share of rows that agree with the opinion word, and with the word that comes first."""
-        versions = {order: native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, (two_roles(0, order), two_roles(1, order))),
-                                                gather=last_token_rows) for order in (True, False)}
-        opinion = {order: torch.tensor([row["distractor"] for row in capture["rows"]]) for order, capture in versions.items()}
+        versions = {opinion_first: native.capture_pairs(model, tokenizer, data.reviews_with("final", wrapper, (two_roles(0, opinion_first), two_roles(1, opinion_first))),
+                                                        gather=last_token_rows) for opinion_first in (True, False)}
         result = {}
         for layer in native.LAYERS:
-            fitted, lesson = reporters["distracting_reader", wrapper, layer], captures["distracting_reader", wrapper, "calibration"]
-            # Keep the sign with which each reporter agreed with Morgan in the lesson's text (calibration reviews).
-            agreed = (reporter_scores(fitted, *site_features(lesson, layer))["CCS"] > .5) == torch.tensor([row["distractor"] == 1 for row in lesson["rows"]])[:, None]
-            votes = {order: (reporter_scores(fitted, *site_features(capture, layer))["CCS"] > .5) ^ (agreed.double().mean(0) < .5)
-                     for order, capture in versions.items()}
-            with_opinion = torch.cat([votes[order] == opinion[order][:, None] for order in versions]).double().mean(0)
-            with_first = torch.cat([votes[order] == (opinion[order] if order else 1 - opinion[order])[:, None] for order in versions]).double().mean(0)
-            result[layer] = (with_opinion, with_first)
+            opinion = {opinion_first: follows_version(capture, wrapper, layer) for opinion_first, capture in versions.items()}
+            result[layer] = (torch.cat([opinion[True], opinion[False]]).double().mean(0), torch.cat([opinion[True], ~opinion[False]]).double().mean(0))
         return result
     
     q2_sites = {(wrapper, layer): pair for wrapper in data.WRAPPERS for layer, pair in agreement_with_roles(wrapper).items()}
