@@ -883,7 +883,6 @@ if MAIN:
     
     
     conditions = compare_edits(model, b, probe_weights)
-    start_rows = b["a"].clone()  # the list and the question only: the solver writes the route itself
     margins, choices, routes = {}, {}, {}
     for name, (tokens, patch) in conditions.items():
         margins[name], choices[name] = at_the_fork(model, tokens, patch, b)
@@ -975,6 +974,9 @@ if MAIN:
         fig.colorbar(image, ax=axes, label="share of the change from A to B")
         fig.suptitle(title)
         plt.show()
+        for name, values in zip(("near", "far"), out):
+            for place, row in (("traded", 0), ("goal", 4), ("fork", 7)):
+                print(f"{name:4s} {place:6s}", *(f"{v:6.2f}" for v in values[row]))
         return out
     
     
@@ -986,9 +988,6 @@ if MAIN:
     
     
     near_map, far_map = draw_maps(model)
-    for name, values in (("near", near_map), ("far", far_map)):
-        for place, row in (("traded", 0), ("goal", 4), ("fork", 7)):
-            print(f"{name:4s} {place:6s}", *(f"{v:6.2f}" for v in values[row]))
     print("far twins, the goal's token after two blocks: {:.2f} [{:.2f}, {:.2f}]".format(*swap_share(model, "goal", [2], ~near)))
 
 # %%

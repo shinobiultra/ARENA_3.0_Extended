@@ -143,9 +143,9 @@ Open questions, limits, and where to read about the same effects in larger model
 r'''
 ## Setup code
 
-Use a CUDA GPU with bfloat16 support. The whole notebook took «MIN» minutes on our laptop GPU (an RTX 5090), and most of that is training three small solvers: about «TRAIN» seconds each for the two with four blocks. We generate the mazes here and train from scratch, so there's nothing to download.
+Use a CUDA GPU with bfloat16 support. The whole notebook took 8 minutes on our laptop GPU (an RTX 5090), and most of that is training three small solvers: about 190 seconds each for the two with four blocks. We generate the mazes here and train from scratch, so there's nothing to download.
 
-PyTorch reports a peak of «GIB» GiB for its tensors; a card with 6 GB is enough. Without a GPU the trainings would take hours.
+PyTorch reports a peak of 0.9 GiB for its tensors; a card with 6 GB is enough. Without a GPU the trainings would take hours.
 '''
 
 # ! CELL TYPE: code
@@ -859,7 +859,7 @@ Does this mean the model can solve a whole maze?
 
 <details><summary>Answer</summary>
 
-Giving the correct token probability $1/2$ costs $-\log(1/2) \approx 0.693$ nats. The last 200 batches average «LOSS». But every prediction saw a **correct prefix** from BFS.
+Giving the correct token probability $1/2$ costs $-\log(1/2) \approx 0.693$ nats. The last 200 batches average 0.055. But every prediction saw a **correct prefix** from BFS.
 At test time a single wrong turn could lead to a prefix the solver has never seen in training.
 
 </details>
@@ -868,7 +868,7 @@ At test time a single wrong turn could lead to a prefix the solver has never see
 
 - A maze is a set of passages; breadth-first search gives the optimal path that all of our scoring uses, and loops give a maze more than one route.
 - The model reads the maze as an adjacency list, then the question, and writes the path. Only the answer is trained.
-- Over the last 200 batches the loss averaged «LOSS» nats per path token. What happens when the solver has to supply its own prefix?
+- Over the last 200 batches the loss averaged 0.055 nats per path token. What happens when the solver has to supply its own prefix?
 '''
 
 # ! CELL TYPE: markdown
@@ -1190,13 +1190,13 @@ Why is the second score for the swapped paths so important? And which of the thr
 
 <details><summary>Answer</summary>
 
-**Same paths, different judges.** Only «SWO» of 400 swapped paths are legal on the original maze, close to the «WBL» legal wall-blind walks. Score the *same paths* on the maze shown and «SWS» are legal. The list matters.
+**Same paths, different judges.** Only 23 of 400 swapped paths are legal on the original maze. The walks that ignore walls manage 23. Score the *same paths* on the maze shown and 356 are legal. The list matters.
 We still don't know whether the solver builds a map or looks up passages as needed.
 
-**What the mask buys.** With the right list and no mask, «LEG» of 400 paths are legal, «REA» reach the target and «OPT» are optimal. That's «DET» successful detours. Constraining the decoder guarantees legality on these connected mazes.
-Now «CRE» reach the target and «COP» are optimal. The mask buys «CR2» more arrivals but only «CO2» more shortest paths.
+**What the mask buys.** With the right list and no mask, 344 of 400 paths are legal, 344 reach the target and 298 are optimal. That's 46 successful detours. Constraining the decoder guarantees legality on these connected mazes.
+Now 381 reach the target and 301 are optimal. The mask buys 37 more arrivals but only 3 more shortest paths.
 
-**The shifts.** None of the four shifted batches contains a successful route. The two 6×6 shifts change connectivity **and** move the question to unfamiliar positions.
+**The shifts.** The four shifted batches contain a single successful route between them, among 1,600. The two 6×6 shifts change connectivity **and** move the question to unfamiliar positions.
 Even the 5×5 mazes, whose cell tokens all occurred in training, give zero successes. The 7×7 mazes also introduce cells never seen as inputs.
 We'd need a separate test to distinguish sensitivity to position from difficulty with a different graph.
 
@@ -1210,9 +1210,9 @@ We'd need a separate test to distinguish sensitivity to position from difficulty
 r'''
 ## Summary of 2️⃣
 
-- On 400 held-out mazes like the training ones, the solver produces «LEG» legal paths, «REA» legal arrivals and «OPT» shortest paths.
+- On 400 held-out mazes like the training ones, the solver produces 344 legal paths, 344 legal arrivals and 298 shortest paths.
 - The wall-blind baseline and the wrong-maze control say where the competence comes from: the paths follow the adjacency list that is shown.
-- The solver legally reached the goal on 0 of 400 mazes in each shifted batch. Changing grid size or the number of loops also changes the length of the list.
+- The solver legally reached the goal on at most 1 of 400 mazes in each shifted batch. Changing grid size or the number of loops also changes the length of the list.
 '''
 
 # ! CELL TYPE: markdown
@@ -1399,10 +1399,10 @@ How much lower was the best probe's error rate than the majority rule's? Could a
 
 <details><summary>Answer</summary>
 
-The majority rule says "open" on all 60 pairs and scores «BASE». The layer-0 probe scores the same: at the embeddings, `ADJ_END` is a fixed token plus a position.
+The majority rule says "open" on all 60 pairs and scores 0.684. The layer-0 probe scores the same: at the embeddings, `ADJ_END` is a fixed token plus a position.
 The position reveals the *number* of passages, but two equally long lists give identical states whichever passages are open.
 
-At layers 1 to 4, accuracy reaches «P1», «P2», «P3» and «P4». At the peak the error rate falls by $(«PB»-«BASE»)/(1-«BASE») \approx «ERR»\%$. With shuffled labels, accuracy never gets above «RMAX».
+At layers 1 to 4, accuracy reaches 0.776, 0.816, 0.808 and 0.789. At the peak the error rate falls by $(0.816-0.684)/(1-0.684) \approx 42\%$. With shuffled labels, accuracy never gets above 0.684.
 
 That looks like a map with some smudges. In OthelloGPT we'd now start editing it. Let's first try to be our own toughest critic.
 
@@ -1417,7 +1417,7 @@ r'''
 ## Is it a map or a tally?
 
 Look at the list again: `11 10`, `12 11`, ... Imagine a very lazy reader. It forgets which numbers stood side by side and only keeps a **tally**: how often did each cell's number come up?
-In a real list, cell 11 comes up once for each of its passages. That's 49 counts, and not a single one says which cells are connected.
+In a real list, cell 11 comes up once for each of its passages. That's one count per cell (49 columns in our code, because the vocabulary also covers 7×7 mazes; 36 of them matter here), and not a single one says which cells are connected.
 
 If a tally like this could score as well as our probe, the probe's score wouldn't be evidence for a map.
 '''
@@ -1501,18 +1501,21 @@ print(f"tally of the cells          {tally_acc:.3f}")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TALLY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">majority rule               0.684
+untrained transformer, best 0.780
+trained solver, best        0.816
+tally of the cells          0.887</pre>
 
 </details>
 
-How can 49 counts say so much about 60 walls? And what is left of our map?
+How can 36 counts say so much about 60 walls? And what is left of our map?
 
 <details><summary>Answer</summary>
 
 **Counting gives walls away.** A cell in the middle that comes up once has three walls around it. One that comes up four times has none. Every passage adds one to exactly two cells, so the 60 unknowns are tied down by 36 sums.
-A linear probe on the tally gets «TALLY» right, *more* than the best probe on the trained solver («PB»). Even random weights reach «UNT», because untrained attention already mixes the list's tokens into something like a blurred tally.
+A linear probe on the tally gets 0.887 right, *more* than the best probe on the trained solver (0.816). Even random weights reach 0.780, because untrained attention already mixes the list's tokens into something like a blurred tally.
 
-**What is left?** So far, nothing that needs a map. The score of «PB» can't tell us whether the solver stored walls or just a poor tally. But it doesn't show that the solver has *no* map either.
+**What is left?** So far, nothing that needs a map. The score of 0.816 can't tell us whether the solver stored walls or just a poor tally. But it doesn't show that the solver has *no* map either.
 A better average for one method doesn't mean that the two know the same things. We need mazes on which a tally is useless.
 
 </details>
@@ -1691,7 +1694,7 @@ r'''
 # ! TAGS: []
 
 r'''
-The shaded square has been turned and the ring marks the fork. Same origin, same target, same 49 counts. Now we can ask who can tell the twins apart.
+The shaded square has been turned and the ring marks the fork. Same origin, same target, same counts. Now we can ask who can tell the twins apart.
 '''
 
 # ! CELL TYPE: markdown
@@ -1809,8 +1812,8 @@ Which of the two contests would you use to answer "does it know the walls?", and
 
 <details><summary>Answer</summary>
 
-The left panel asks how many walls you'd get right on average. Counting wins it: «TALLY» against «PB». The right panel asks about the one thing a tally can't have, namely *which* cells were paired.
-There the tally is stuck at 0.5 by construction (its two rows are identical, so every pair is a tie), the untrained transformer stays between «UTMIN» and «UTMAX», and the trained solver reaches «TWMAX».
+The left panel asks how many walls you'd get right on average. Counting wins it: 0.887 against 0.816. The right panel asks about the one thing a tally can't have, namely *which* cells were paired.
+There the tally is stuck at 0.5 by construction (its two rows are identical, so every pair is a tie), the untrained transformer stays between 0.48 and 0.52, and the trained solver reaches 99.8%.
 
 So the solver does store walls at `ADJ_END`. Training put something there that isn't in the counts. The average score alone would have led us astray twice: first it looked like a map because we compared it with a weak baseline, then it
 looked like a tally because we compared it with a strong one.
@@ -1827,8 +1830,8 @@ What's left out? The twin test compares two mazes with each other. It doesn't sa
 r'''
 ## Summary of 3️⃣
 
-- A ridge probe at `ADJ_END` reads «PB» of the walls. That beats the majority rule («BASE»), but a plain tally of the cells reads «TALLY».
-- Twin mazes have the same tally and different walls. The probe on the trained solver tells «TWMAX» of them apart; the tally and an untrained transformer are at chance.
+- A ridge probe at `ADJ_END` reads 0.816 of the walls. That beats the majority rule (0.684), but a plain tally of the cells reads 0.887.
+- Twin mazes have the same tally and different walls. The probe on the trained solver tells 99.8% of them apart; the tally and an untrained transformer are at chance.
 - So the walls are written at the end of the list. Does anybody read them there?
 '''
 
@@ -2136,7 +2139,15 @@ for name in conditions:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EDITS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">400 pairs of twins, 95% intervals in brackets
+                            takes the new exit                       | share of the way from A's margin to B's  | writes B's
+                            near               far                 | near                far                  | shortest route
+maze A                      0.01 [0.00, 0.04]  0.32 [0.25, 0.38]   | 0.000 [0.000, 0.000] 0.000 [0.000, 0.000] | 0.02
+ADJ_END: probe says B       0.01 [0.00, 0.04]  0.32 [0.25, 0.38]   | 0.000 [-0.000, 0.001] 0.002 [-0.001, 0.005] | 0.02
+ADJ_END: whole state of B   0.01 [0.00, 0.04]  0.32 [0.26, 0.40]   | 0.001 [-0.000, 0.002] 0.008 [-0.001, 0.018] | 0.02
+traded tokens: state of B   0.87 [0.81, 0.91]  0.55 [0.48, 0.62]   | 1.000 [0.999, 1.001] 0.999 [0.995, 1.004] | 0.56
+other square: state of C    0.01 [0.00, 0.04]  0.31 [0.25, 0.38]   | 0.004 [-0.005, 0.016] -0.098 [-0.181, -0.033] | 0.02
+maze B                      0.87 [0.81, 0.91]  0.54 [0.47, 0.61]   | 1.000 [1.000, 1.000] 1.000 [1.000, 1.000] | 0.55</pre>
 
 </details>
 
@@ -2186,22 +2197,22 @@ r'''
 # ! TAGS: []
 
 r'''
-At `ADJ_END`, the probe told «TWMAX» of the twins apart. What happened when we put the twin's whole state there? And which of the three stories is left?
+At `ADJ_END`, the probe told 99.8% of the twins apart. What happened when we put the twin's whole state there? And which of the three stories is left?
 
 <details><summary>Answer</summary>
 
-**Nothing happened.** With B's whole state at `ADJ_END`, after every block, the solver takes the new exit in «E0N» of the near twins and «E0F» of the far ones, exactly as in plain maze A. The margin moves by «SEN» and «SEF» of the way to maze B,
-and the intervals leave no room for more than about «SMAX»%. The probe edit does no better. And this can't be a matter of the wrong direction or the wrong layer, because we replaced *everything* that position holds at every depth.
+**Next to nothing happened.** With B's whole state at `ADJ_END`, after every block, the solver takes the new exit in 1% of the near twins and 32% of the far ones, just as in plain maze A. The margin moves by 0.001 and 0.008 of the way to maze B,
+and the intervals leave no room for more than about 2%. The probe edit does no better. And this can't be a matter of the wrong direction or the wrong layer, because we replaced *everything* that position holds at every depth.
 
-**The traded tokens change its mind.** Swap the state there and the solver behaves as if it were in maze B: «ETN» and «ETF». Look at the third maze on top. The solver still reads maze A, and walks straight through a wall of it.
+**The traded tokens change its mind.** Swap the state there and the solver behaves as if it were in maze B: 87% and 55%. Look at the third maze on top. The solver still reads maze A, and walks straight through a wall of it.
 We should be honest about this one: it's our positive control more than a discovery. After one block, the two traded tokens are the only places that can know much about the turn, so the news has to start there.
 
-**The control doesn't move towards B.** Turning another square in the same way gives «ECN» and «ECF». For far twins the margin even goes a little the *other* way («SCF»). That makes sense: in some mazes the other square lies on the way behind the new exit, and turning it makes that way longer.
+**The control doesn't move towards B.** Turning another square in the same way gives 1% and 31%. For far twins the margin even goes a little the *other* way (−0.098). That makes sense: in some mazes the other square lies on the way behind the new exit, and turning it makes that way longer.
 
-So the solver isn't blind to walls (the first story), and it doesn't consult the map at the end of the list (the second). It stores the walls at `ADJ_END`, a probe can read them there, and at this fork nobody looks. Decodable isn't the same as used.
+So the solver isn't blind to walls (the first story), and it doesn't consult the map at the end of the list (the second). It stores the walls at `ADJ_END`, a probe can read them there, and at this fork hardly anybody looks. Decodable isn't the same as used.
 This leaves the third story, looking things up. But does the fork cell really fetch everything from the list itself?
 
-Two more things to notice. The solver is far from perfect on far twins: even in maze B itself, it takes the right exit in only «EBF» of them. And "nobody looks" is a claim about these twins at this fork. We'll come back to its limits below.
+Two more things to notice. The solver is far from perfect on far twins: even in maze B itself, it takes the right exit in only 54% of them. And "hardly anybody looks" is a claim about these twins at this fork. We'll come back to its limits below.
 
 </details>
 '''
@@ -2302,9 +2313,9 @@ Two columns of each map had to come out the way they did. Which ones, and why? T
 **The outer columns are fixed.** Before the first block, the two rows differ only in the two traded tokens. Swapping those gives maze B exactly (1.00), and swapping anything else changes nothing.
 After the last block there's no attention left to carry news anywhere, so only the fork cell's own state counts. Everything in between was open.
 
-**Near twins** take a direct flight. The news sits in the traded tokens after one block, and then moves to the fork cell: «MNF2» after two blocks and «MNF3» after three. The solver stands at the fork and looks up the passages that start there.
+**Near twins** take a direct flight. The news sits in the traded tokens after one block, and then moves to the fork cell: 0.35 after two blocks and 0.71 after three. The solver stands at the fork and looks up the passages that start there.
 
-**Far twins** have a stopover. After two blocks, «MFG2» of the change sits at **the goal's token**, 95% interval [«MFG2LO», «MFG2HI»], and the fork cell still knows nothing («MFF2»). One block later, the goal's row is dark again («MFG3») and the fork cell has «MFF3».
+**Far twins** have a stopover. After two blocks, 0.37 of the change sits at **the goal's token**, 95% interval [0.28, 0.46], and the fork cell still knows nothing (0.01). One block later, the goal's row is dark again (0.03) and the fork cell has 0.45.
 Part of the news goes from the list to the goal, and from the goal to the walker. The solver does prepare something before it needs it. But it does so at the token that says where the exit is, not at the end of the list where we went looking for a map.
 
 `ADJ_END` stays blank in every column of both maps. So the truth is a mixture of the second and the third story, and we would have missed it if we had trusted the probe about *where* to look.
@@ -2323,7 +2334,7 @@ All of this came from one set of random starting weights. Let's train a second s
 
 **Make a prediction first:** here are three findings. Which will survive in the second solver?
 
-1. A swap at `ADJ_END` does nothing.
+1. A swap at `ADJ_END` does next to nothing.
 2. For far twins, some of the news stops at the goal's token.
 3. It gets there after two blocks.
 '''
@@ -2353,14 +2364,14 @@ r'''
 r'''
 <details><summary>Answer</summary>
 
-**1 survives.** Swapping B's whole state in at `ADJ_END`, after every block, moves the second solver by «S2N» of the change for near twins and «S2F» for far ones.
+**1 survives, with a footnote.** For near twins, B's whole state at `ADJ_END` moves the second solver by 0.000 [−0.002, 0.002] of the change. For far twins it's 0.031 [0.002, 0.062]. That interval just misses zero, so a trickle may run through the end of the list in this solver. It's small next to what the goal's token carries.
 
-**2 survives.** In far twins, the goal's token carries «M2FG3» of the change after three blocks.
+**2 survives.** In far twins, 0.53 of the change sits at the goal's token after three blocks.
 
-**3 doesn't.** After two blocks the goal's row is still blank («M2FG2»), and the traded tokens hold everything («M2FT2»). This solver runs one block late. Near news reaches the fork cell only in the third block (in the first solver it starts to arrive in the second), and far news only in the last one.
+**3 doesn't, at least not as it stands.** After two blocks the goal holds only 0.15, and most of the news is still at the traded tokens (0.71). This solver runs late: near news mostly reaches the fork cell in the third block, and far news in the last one.
 
-So two trainings on the same task found the same stopover, on a different schedule. If you'd studied only the first solver, you might have written "block 2 is where the goal reads the list" in a paper.
-Two solvers aren't many, either. They're enough to throw a claim out, but not enough to show that a claim always holds.
+We trained six of these solvers while writing this lesson. The stop at the goal's token showed up in all six, sometimes after two blocks and sometimes after three. If you'd studied only the first one, you might have written "block 2 is where the goal reads the list" in a paper.
+Your own two solvers will differ a little from ours too, because training on a GPU isn't exactly repeatable.
 
 </details>
 '''
@@ -2471,7 +2482,7 @@ Each claim of this lesson, with the experiment behind it:
 |---|---|---|
 | The routes follow the list that is shown. | The same routes judged on the wrong and on the shown maze (Part 2) | Equal scores on both |
 | `ADJ_END` stores walls, not just a tally. | Twins with the same tally, with an untrained transformer next to it | The trained solver at 0.5 as well |
-| At this fork, the solver doesn't use that copy. | B's whole state at `ADJ_END`, after every block, in two solvers | A margin that moves towards B |
+| At this fork, the solver makes next to no use of that copy. | B's whole state at `ADJ_END`, after every block, in two solvers | A margin that moves towards B |
 | The news starts at the passages' own tokens. For a change right at the fork, the fork cell looks it up there. | One place and one depth at a time, near twins | A fork cell that stays blank until the last block |
 | For changes further on, part of the news stops at the goal's token. | The same map for far twins, with an interval, in two solvers | A blank row at the goal |
 
@@ -2518,7 +2529,7 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 
 ## Q1. A tally without loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With 3 to 9 extra passages, the majority rule gets «BASE» of the walls right and the ridge probe on the tally «TALLY».
+**From the lesson.** With 3 to 9 extra passages, the majority rule gets 0.684 of the walls right and the ridge probe on the tally 0.887.
 
 **This question changes.** All mazes are trees: no extra passage, so exactly 35 of the 60 pairs are open. The majority rule falls to $35/60 \approx 0.58$. We fit the tally probe again on 4,000 trees and test it on 400 other trees.
 
@@ -2535,7 +2546,7 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 
 ## Q2. Trade the first tokens &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In `a c`, `d b` the two *second* tokens had traded places. When we swapped B's state into these two positions after one block, the near twins went the whole way to maze B («MNT1»).
+**From the lesson.** In `a c`, `d b` the two *second* tokens had traded places. When we swapped B's state into these two positions after one block, the near twins went the whole way to maze B (1.00).
 
 **This question changes.** We write both passages of the square the other way round, in both mazes. Now the two *first* tokens trade places: `b a` and `c d` turn into `c a` and `b d`. As before, we swap B's state into the two positions where the rows differ, after one block.
 
@@ -2552,7 +2563,7 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 
 ## Q3. The fewest loops &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On the mixture of 3 to 9 extra passages the solver found a shortest path on «OPT» of 400 mazes. With only 0 or 1 extra it solved «FEW».
+**From the lesson.** On the mixture of 3 to 9 extra passages the solver found a shortest path on 298 of 400 mazes. With only 0 or 1 extra it solved 0.
 
 **This question changes.** Use exactly 3 extra passages, the fewest in training. Reusing the generator seed gives us the same underlying trees, but origins and goals can change.
 
@@ -2587,7 +2598,7 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 
 ## Q5. The goal's own doors &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** For far twins, «MFG2» of the change passed through the goal's token after two blocks.
+**From the lesson.** For far twins, 0.37 of the change passed through the goal's token after two blocks.
 
 **This question changes.** Split the far twins into two groups: those where the goal is one of the four cells of the turned square, and those where the goal lies outside it. Then repeat the swap at the goal's token after two blocks.
 
@@ -2661,7 +2672,7 @@ r'''
 <details>
 <summary>Q1. A tally without loops</summary>
 
-**Answer.** d. The tally probe gets **«Q1»** of the walls right.
+**Answer.** d. The tally probe gets **0.852** of the walls right.
 
 **Mental model.** The majority rule lives off the base rate, so it drops by a tenth when the base rate does. The tally lives off the 36 sums: a cell that comes up once has one passage and otherwise walls, in a tree just as in a maze with loops.
 It loses a little, because fewer passages means less help from the base rate, but it stays far above the rule.
@@ -2673,7 +2684,7 @@ If you chose c, you probably took the ten points that the majority rule loses of
 <details>
 <summary>Q2. Trade the first tokens</summary>
 
-**Answer.** a. The share is **«Q2»**. With the swap at the *second* tokens of the same two passages it is «Q2S», although these tokens are the same in both rows.
+**Answer.** a. The share is **0.001**. With the swap at the *second* tokens of the same two passages it is 0.999, although these tokens are the same in both rows.
 
 **Mental model.** Attention looks back, never ahead. When the solver reads the first token of `c a`, it can't know yet that `a` comes next. Only the second token can find out who its partner is, and in this solver that happens in the first block.
 The map told you so: the fork cell already had some of the news after two blocks, so the second block must have found finished passages in the list. From then on, whatever is stored at the first tokens is no longer needed.
@@ -2685,7 +2696,7 @@ If you chose e, you moved the result from the lesson over without asking which o
 <details>
 <summary>Q3. The fewest loops</summary>
 
-**Answer.** b. The solver finds a shortest path on «Q3N» of 400 puzzles, a change of **«Q3»** from «OPT».
+**Answer.** b. The solver finds a shortest path on 261 of 400 puzzles, a change of **−37** from 298.
 
 **Mental model.** The strongest clue in Part 2 is where the question lands in the sequence. With three extra passages the list has a familiar length, so there's no collapse as with 0 or 1 extra.
 But there are fewer routes to choose from, a wrong turn costs more, and shortest routes get longer.
@@ -2698,7 +2709,7 @@ Changing the extra passages also changes which origins and goals pass the minimu
 <details>
 <summary>Q4. Two blocks instead of four</summary>
 
-**Answer.** D &lt; B &lt; C = A. The shares are A «Q4A», B «Q4B», C «Q4C» and D «Q4D».
+**Answer.** D &lt; B &lt; C = A. The shares are A 0.805, B 0.22, C 0.73 and D 0.055.
 
 **Mental model.** Near twins need two blocks: one to join the two cells of a passage, one for the fork cell to look the passage up. The shallow solver has two, and it's almost as good as the deep one.
 Far twins need more. The news from beyond the next step has to be combined somewhere before the fork cell can use it, and the map showed a stopover at the goal. With two blocks there's no time for a stopover.
@@ -2711,12 +2722,12 @@ Flipping a coin between the two exits would be right in both mazes a quarter of 
 <details>
 <summary>Q5. The goal's own doors</summary>
 
-**Answer.** inside. With the goal in the turned square («Q5NI» twins), the goal's token carries «Q5I» of the change. With the goal outside («Q5NO» twins), it carries «Q5O».
+**Answer.** inside. With the goal in the turned square (78 twins), the goal's token carries 0.54 [0.43, 0.66] of the change. With the goal outside (122 twins), it carries 0.05 [0.01, 0.14].
 
 **Mental model.** Near twins showed what a cell's token does in this solver: it looks up the passages that start at its own cell. The goal's token stands for a cell too. It collects its own doors, and the fork cell can then read there from which side the exit can be entered.
 A turned square that doesn't touch the goal is none of its business.
 
-If you chose "same", you took the goal's token for a summary of the whole maze. It's a much smaller note than that. The ranges are wide, since the outside group has a small total change («Q5GO» logits on average, against «Q5GI» inside).
+If you chose "same", you took the goal's token for a summary of the whole maze. It's a much smaller note than that. The ranges are wide, since the outside group has a small total change (1.5 logits on average, against 4.2 inside).
 
 </details>
 
