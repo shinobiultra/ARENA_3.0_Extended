@@ -55,6 +55,9 @@ def test_all_reader_quizzes_keep_the_answers_available_but_out_of_view():
         visible = re.sub(r"<details>.*?</details>", "", quiz, flags=re.DOTALL)
         assert "my_answers =" in visible, row["number"]
         assert "quiz = Quiz(" not in visible, row["number"]
+        # Some assertions contain the answer directly, e.g. Q3 in 17.2.
+        assert "quiz.questions" not in visible, row["number"]
+        assert quiz.count("quiz.questions") == original.count("quiz.questions"), row["number"]
         assert quiz.count("quiz = Quiz(") == original.count("quiz = Quiz("), row["number"]
         assert quiz.count("<summary>Reveal") == original.count("<summary>Reveal"), row["number"]
 

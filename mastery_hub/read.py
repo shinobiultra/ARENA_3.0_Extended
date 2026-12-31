@@ -100,13 +100,20 @@ def parts(page: Path, *, with_media: bool = False) -> list[str]:
 
 
 def _fold_quiz_key(section: str) -> str:
-    """Keep the notebook's scoring cell available without showing answers on scroll."""
+    """Keep scoring and verification code available without showing answers on scroll."""
 
     def fold(match: re.Match[str]) -> str:
         block = match[0]
-        if block.startswith("<details") or not re.search(r"(?m)^quiz\s*=\s*Quiz\s*\(", block):
+        if block.startswith("<details"):
             return block
-        return f"<details><summary>Show the quiz key and scoring code</summary>\n\n{block}\n\n</details>"
+        if re.search(r"(?m)^quiz\s*=\s*Quiz\s*\(", block):
+            label = "Show the quiz key and scoring code"
+        elif "quiz.questions" in block:
+            # Final assertions can also spell out the expected letter or ranking.
+            label = "Show the runs and answer checks"
+        else:
+            return block
+        return f"<details><summary>{label}</summary>\n\n{block}\n\n</details>"
 
     return re.sub(
         r"(?ms)<details\b[^>]*>.*?</details>|^```python[ \t]*\r?\n.*?^```[ \t]*\r?$",
