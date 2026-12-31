@@ -512,6 +512,7 @@ if MAIN:
         n_held = len(p) - len(anchors)
         directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
         scores = compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
+        scores["anchors in place"] = int((shuffled_anchors == anchors).sum())  # the shuffle can leave some where they were
         start, goal = utils.edit_pairs(len(p), anchors)
         mapped_goal = transport_edit(src, tgt, anchors, src[goal], p)  # rotate the goal's own embedding
         scores["goal directly"] = edit_landing_accuracy(tgt, start, goal, mapped_goal - tgt[start])  # start + this = mapped goal
@@ -522,9 +523,12 @@ if MAIN:
     for sigma in (0.0, 0.1, 0.2, 0.4):
         trials = [transport_trial(seed, sigma) for seed in range(10)]
         print(f"{sigma:>6}  " + "  ".join(f"{np.mean([trial[name] for trial in trials]):>16.2f}" for name in names))
-        if sigma == 0:
-            shuffled_scores = [trial["shuffled anchors"] for trial in trials]
-    print(f"Shuffled anchors at sigma = 0, range across worlds: {min(shuffled_scores):.3f} to {max(shuffled_scores):.3f}")
+    # Why isn't the shuffled fit at chance? Sort 60 worlds by the number of anchors that the shuffle left in place.
+    trials = [transport_trial(seed, 0.0) for seed in range(60)]
+    print("Shuffled anchors at sigma = 0, by the number of anchors that stayed in place:")
+    for label, low, high in (("none", 0, 0), ("one", 1, 1), ("two or more", 2, 8)):
+        scores = [trial["shuffled anchors"] for trial in trials if low <= trial["anchors in place"] <= high]
+        print(f"  {label:<12} {len(scores)} worlds, mean {np.mean(scores):.3f}, range {min(scores):.3f} to {max(scores):.3f}")
     tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
 
 # %%
@@ -553,9 +557,9 @@ if MAIN:
     quiz = Quiz({
         "Q1": Interval("c", points=2),
         "Q2": Interval("e", points=2),
-        "Q3": Interval("b", points=2),
+        "Q3": Interval("a", points=2),
         "Q4": Interval("d", points=2),
-        "Q5": Interval("a", points=2),
+        "Q5": Interval("b", points=2),
     })
     quiz.score(my_answers)
 
@@ -586,9 +590,13 @@ if MAIN:
           + f" (k = 2: even seeds {np.median(q3[2][::2]):.3f}, odd seeds {np.median(q3[2][1::2]):.3f}). Wide town, k = 2: {np.median(wide_two):.3f}")
     q4 = [misalignment_and_bound(*utils.sample_overlapping_pairs(towns["tied"], 9_000, 1_000, seed), 1)[0] for seed in range(400)]
     print(f"Q4: tied town, 9,000 of 10,000 pairs shared: median {np.median(q4):.3f} (even seeds {np.median(q4[::2]):.3f}, odd seeds {np.median(q4[1::2]):.3f})")
+    x = float(count_arrow(utils.group_shares(towns["narrow"]))[0])
+    up = utils.push_arrow_up(towns["narrow"], 1.01 * x)
     half = towns["narrow"] + 0.5 * (worst_change(towns["narrow"]) - towns["narrow"])
-    q5, q5_bound = misalignment_and_bound(half, towns["narrow"], 1)
-    print(f"Q5: half of the designed change: error {q5:.3f}, bound {q5_bound:.3f}")
+    q5, q5_bound = misalignment_and_bound(up, towns["narrow"], 1)
+    q5_half, _ = misalignment_and_bound(half, towns["narrow"], 1)
+    moved = 10_000 * float((up - towns["narrow"]).clamp_min(0).sum())
+    print(f"Q5: push up by 1.01 x: {moved:.1f} of 10,000 pairs moved, error {q5:.3f}, bound {q5_bound:.3f}. Half of the push to the left: error {q5_half:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     
     utils.plot_quiz_runs([
@@ -596,12 +604,12 @@ if MAIN:
         ("Q2. Confuse two houses, wide", {"0, 6\nk = 1": [q2[(6, 1)]], "0, 6\nk = 2": [q2[(6, 2)]], "0, 12\nk = 2": [q2[(12, 2)]]}),
         ("Q3. Tied town, 10,000 pairs", {f"k = {k}": v for k, v in q3.items()}),
         ("Q4. Tied town, k = 1", {"separate\npiles": q3[1], "90%\nshared": q4}),
-        ("Q5. Designed change, narrow", {"half": [q5], "full": [aimed["your change, narrow"][0]]}),
+        ("Q5. One push, narrow town", {"left,\nhalf": [q5_half], "up": [q5], "left": [aimed["your change, narrow"][0]]}),
     ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.02, 0.25, 0.6, 1.0],
-             "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.05, 0.3, 0.6, 0.9]}
+    EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.2, 0.4, 0.7, 1.0],
+             "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.2, 0.5, 0.9, 1.3]}
     measured = {"Q1": np.median(q1), "Q2": q2[(6, 2)], "Q3": np.median(q3[2]), "Q4": np.median(q4), "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

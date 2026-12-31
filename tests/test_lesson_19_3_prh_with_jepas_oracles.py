@@ -373,6 +373,21 @@ def test_the_bound_is_reached_in_the_limit(sol, U):
             assert error / bound == pytest.approx(1 / (1 + eps), abs=1e-6)
 
 
+def test_a_push_up_is_as_large_as_the_push_to_the_left_but_turns_less(sol, U):
+    """Q5: the same distance, the same number of pairs and the same bound, but the needle turns by 22.6 degrees instead of 90."""
+    for tilt in (U.WIDE_TILT, U.NARROW_TILT):
+        Pi = U.ring_world(tilt)
+        x = float(sol.count_arrow(U.group_shares(Pi))[0])
+        up, left = U.push_arrow_up(Pi, 1.01 * x), sol.worst_change(Pi)
+        assert float(up.min()) >= 0 and t.allclose(up, up.T) and float(up.diagonal().abs().max()) == 0
+        assert t.allclose(up.sum(1), Pi.sum(1), atol=0, rtol=1e-12)
+        assert t.allclose(sol.count_arrow(U.group_shares(up)), t.tensor([x, 1.01 * x], dtype=t.float64), atol=1e-12)
+        assert float((up - Pi).clamp_min(0).sum()) == pytest.approx(float((left - Pi).clamp_min(0).sum()), rel=1e-9)
+        (error_up, bound_up), (error_left, bound_left) = (sol.misalignment_and_bound(table, Pi, 1) for table in (up, left))
+        assert bound_up == pytest.approx(bound_left, rel=1e-6)
+        assert error_up == pytest.approx(0.3926, abs=1e-3) and error_left == pytest.approx(2**0.5, abs=1e-6)
+
+
 def test_the_angle_alone_carries_the_disagreement(sol, U):
     Pi = U.ring_world(U.NARROW_TILT)
     axes = U.two_splits() / 24**0.5

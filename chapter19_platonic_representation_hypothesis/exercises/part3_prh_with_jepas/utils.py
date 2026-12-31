@@ -68,6 +68,22 @@ def add_links(Pi: Tensor, change: Tensor) -> Tensor:
     return Pi + change.to(Pi.dtype)[g][:, g] / size**2
 
 
+def push_arrow_up(Pi: Tensor, distance: float) -> Tensor:
+    """Turn A-C pairs into B-D pairs until the tip of the count arrow has moved straight up by `distance`.
+
+    Every house keeps its marginal, so A and C get more pairs inside the group, and B and D get fewer.
+    """
+    g = group_of_state(Pi.shape[0])
+    size = Pi.shape[0] // N_GROUPS
+    A, B, C, D = range(4)
+    change = t.zeros(4, 4, dtype=Pi.dtype)
+    change[A, C] = change[C, A] = change[B, B] = change[D, D] = -distance / 8
+    change[B, D] = change[D, B] = change[A, A] = change[C, C] = distance / 8
+    inside = g[:, None] == g[None, :]
+    per_pair = change[g][:, g] / t.where(inside, size * (size - 1), size**2)
+    return Pi + per_pair.fill_diagonal_(0)  # a house is never paired with itself
+
+
 def fit_marginal(W: Tensor, p: Tensor, iters: int = 5000) -> Tensor:
     """Rescale a symmetric non-negative matrix `W` to `x_i W_ij x_j` with row sums `p` (symmetric Sinkhorn)."""
     x = t.ones_like(p)
