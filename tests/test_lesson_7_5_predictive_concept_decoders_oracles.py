@@ -98,6 +98,19 @@ def _split_new_draws_everywhere(run, v, places, n_random=3, seed=0):
     return out
 
 
+def _split_one_generator_for_all(run, v, places, n_random=3, seed=0):
+    """Right: one seeded generator that goes on drawing from place to place. It once drew the test's own v at seed 0."""
+    generator, clean = t.Generator().manual_seed(seed), run(None, places[0])
+    changes = {}
+    for place in places:
+        noise = [t.randn(v.shape, generator=generator) for _ in range(n_random)]
+        changes[place] = {
+            "vector": run(lambda a: a - v, place) - clean,
+            "random": t.stack([run(lambda a: a - x * v.norm() / x.norm(), place) - clean for x in noise]),
+        }
+    return changes
+
+
 SPLIT_WRONG = {
     "control-not-scaled": dict(scale=False),
     "control-always-everywhere": dict(control_place="everywhere"),
@@ -107,9 +120,10 @@ SPLIT_WRONG = {
 }
 
 
-@pytest.mark.parametrize("solution", [S.split_by_place, _split, _split_new_draws_everywhere])
+@pytest.mark.parametrize("solution", [S.split_by_place, _split, _split_new_draws_everywhere, _split_one_generator_for_all])
 def test_split_accepts_right_answers(solution):
-    tests.test_split_by_place(solution)
+    for seed in range(20):  # whatever seed a learner picks
+        tests.test_split_by_place(lambda *args, seed=seed, **kwargs: solution(*args, seed=seed, **kwargs))
 
 
 @pytest.mark.parametrize("change", SPLIT_WRONG.values(), ids=SPLIT_WRONG)

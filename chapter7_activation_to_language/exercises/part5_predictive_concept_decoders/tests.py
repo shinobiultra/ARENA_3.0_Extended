@@ -244,7 +244,7 @@ def test_behaviour_under_edit(behaviour_under_edit: Callable, model: HookedTrans
 
 
 def test_split_by_place(split_by_place: Callable):
-    t.manual_seed(0)
+    t.manual_seed(7501)  # not 0: with the default seed, a solution's own random draws would reproduce this test's v
     d_model, places = 16, ["everywhere", "full stop", "all but the full stop"]
     n_tokens = {"everywhere": 5, "full stop": 1, "all but the full stop": 4}
     acts, W = t.randn(4, d_model), t.randn(d_model, 2 * 3)
