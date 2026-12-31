@@ -96,7 +96,12 @@ def test_cut_matrix(cut_matrix, forward):
     expected = []
     for cut in (uneven, [~row for row in uneven]):
         out = forward(net, x, cut)
-        expected.append([((out[:, k] - target[:, k]) ** 2).mean() / ((target[:, k] - target[:, k].mean()) ** 2).mean() for k in range(2)])
+        expected.append(
+            [
+                ((out[:, k] - target[:, k]) ** 2).mean() / ((target[:, k] - target[:, k].mean()) ** 2).mean()
+                for k in range(2)
+            ]
+        )
     _close(cut_matrix(net, uneven, x, target), t.tensor(expected), "an uneven split", atol=2e-3)
     _passed("test_cut_matrix")
 
@@ -122,7 +127,9 @@ def test_compare_splits(compare_splits, net, target, forward):
     parts, _ = _two_part_net()
     result = compare_splits(parts, lambda x: forward(parts, x), x_find, x_test)
     assert set(result) == keys, f"return a dict with the keys {sorted(keys)}"
-    assert abs(result["found"]) < 1e-3, f"two separate parts: the found groups should have spill 0, got {result['found']}"
+    assert abs(result["found"]) < 1e-3, (
+        f"two separate parts: the found groups should have spill 0, got {result['found']}"
+    )
     assert result["random"] > 0.3, "random groups of a two-part network should do damage"
     assert result["picture"] > 0.1, "'picture' is the left half before tidying, and these neurons are shuffled"
     # The found groups must be chosen on x_find: with useless labels there they can't be right on x_test.
@@ -154,7 +161,11 @@ def test_bspline_basis(bspline_basis):
     uneven = t.tensor([-1.3, -1.0, -0.4, 0.1, 0.35, 0.8, 1.2, 1.7])
     x = t.tensor([-0.95, -0.31, 0.02, 0.2, 0.61, 1.1])
     for degree in (1, 2, 3):
-        _close(bspline_basis(x, uneven, degree), _scipy_bumps(x, uneven, degree), f"degree {degree}, uneven knots, against SciPy")
+        _close(
+            bspline_basis(x, uneven, degree),
+            _scipy_bumps(x, uneven, degree),
+            f"degree {degree}, uneven knots, against SciPy",
+        )
     batch = x.reshape(2, 3)
     _close(bspline_basis(batch, uneven, 2), _scipy_bumps(x, uneven, 2).reshape(2, 3, -1), "an input of shape [2, 3]")
     _passed("test_bspline_basis")
@@ -165,13 +176,19 @@ def test_kan_layer(KANLayer):
     layer = KANLayer(3, 2, limit=1.0)
     x = t.tensor([[0.3, -0.7, 0.05], [-1.0, 0.9, 0.5], [1.4, -2.0, 0.0]])
     out = layer.curves(x)
-    assert out.shape == (3, 2, 3), f"curves(x) should have shape [batch, n_out, n_in] = (3, 2, 3), got {tuple(out.shape)}"
+    assert out.shape == (3, 2, 3), (
+        f"curves(x) should have shape [batch, n_out, n_in] = (3, 2, 3), got {tuple(out.shape)}"
+    )
     inside = x.clamp(-1.0, 1.0 - 1e-9)
     for j in range(2):
         for i in range(3):
             spline = BSpline(layer.knots.numpy(), layer.coef[j, i].detach().numpy(), layer.degree)(inside[:, i].numpy())
             expected = t.as_tensor(spline) + layer.slope[j, i].detach() * x[:, i]
-            _close(out[:, j, i].detach(), expected, f"curve from input {i} to node {j} (the last row lies outside the limits)")
+            _close(
+                out[:, j, i].detach(),
+                expected,
+                f"curve from input {i} to node {j} (the last row lies outside the limits)",
+            )
     _close(layer(x).detach(), out.sum(-1).detach(), "a node adds up its curves")
     _close(layer.curves(x.reshape(3, 1, 3)).detach(), out.reshape(3, 1, 2, 3).detach(), "extra batch dimensions")
     _passed("test_kan_layer")
@@ -185,7 +202,9 @@ def test_name_curve(name_curve):
     name, c = name_curve(u, 2 * u**2 - u + 0.5)
     assert name == "parabola" and np.allclose(c, [2, -1, 0.5]), f"2u^2 - u + 0.5 is a parabola, got {name}, {c}"
     name, c = name_curve(u, np.sin(9 * u))
-    assert name == "no name" and np.allclose(c, np.polyfit(u, np.sin(9 * u), 2)), f"a fast wave has no name here, got {name}, {c}"
+    assert name == "no name" and np.allclose(c, np.polyfit(u, np.sin(9 * u), 2)), (
+        f"a fast wave has no name here, got {name}, {c}"
+    )
     # The threshold decides, and it is about the share of the variance (not about the size of the error).
     slightly_bent = u + 0.3 * u**2
     share = 1 - np.var(slightly_bent - np.polyval(np.polyfit(u, slightly_bent, 1), u)) / np.var(slightly_bent)
@@ -199,8 +218,14 @@ def test_name_curve(name_curve):
 def test_product_share(product_share):
     g = t.Generator().manual_seed(0)
     p, q = t.rand(3000, 2, generator=g) * 2 - 1, t.rand(3000, 2, generator=g) * 2 - 1
-    x_only = lambda x: t.stack([x[:, 0] * x[:, 1], t.sin(3 * x[:, 0]) + x[:, 1] ** 3 + 7, -0.25 * x[:, 0] * x[:, 1] + x[:, 0]], -1)
-    _close(product_share(x_only, p, q), t.tensor([1.0, 0.0, -0.25]), "nodes that send x*y, only a sum of curves, and -x*y/4 + x")
+    x_only = lambda x: t.stack(
+        [x[:, 0] * x[:, 1], t.sin(3 * x[:, 0]) + x[:, 1] ** 3 + 7, -0.25 * x[:, 0] * x[:, 1] + x[:, 0]], -1
+    )
+    _close(
+        product_share(x_only, p, q),
+        t.tensor([1.0, 0.0, -0.25]),
+        "nodes that send x*y, only a sum of curves, and -x*y/4 + x",
+    )
     # A part with another interaction: compare with an ordinary least-squares slope, rectangle by rectangle.
     part = lambda x: (t.exp(x[:, 0] * x[:, 1] + x[:, 0]))[:, None]
     corner = lambda a, b: np.exp(a * b + a)
@@ -217,7 +242,9 @@ def test_product_share(product_share):
 def test_best_split(best_split):
     x = np.column_stack([np.zeros(6), np.arange(6.0)])
     feature, threshold, gain = best_split(x, np.array([0.0, 0, 1, 1, 1, 1]))
-    assert (feature, threshold) == (1, 1.5), f"the best question is feature 1 <= 1.5, got feature {feature} <= {threshold}"
+    assert (feature, threshold) == (1, 1.5), (
+        f"the best question is feature 1 <= 1.5, got feature {feature} <= {threshold}"
+    )
     assert np.isclose(gain, 4 / 3), f"the gain is a drop in the SUM of squared errors, 4/3 here, got {gain}"
     assert tuple(best_split(x, np.ones(6))) == (None, None, 0.0), "a constant target can't be improved"
     twins = np.column_stack([np.arange(4.0), np.arange(4.0)])
@@ -249,14 +276,20 @@ def test_fit_tree(fit_tree):
     corners = np.array([[0.0, 0], [0, 1], [1, 0], [1, 1]])
     y = np.array([0.0, 2, 4, 6])
     tree = fit_tree(corners, y, price=0.1, max_depth=2)
-    assert np.allclose([_follow(tree, row) for row in corners], y), "two levels are enough to get all four corners right"
+    assert np.allclose([_follow(tree, row) for row in corners], y), (
+        "two levels are enough to get all four corners right"
+    )
     shallow = fit_tree(corners, y, price=0.1, max_depth=1)
     assert np.allclose([_follow(shallow, row) for row in corners], [1, 1, 5, 5]), "max_depth=1 allows one question"
-    assert fit_tree(corners, y, price=0.1, max_depth=0) == {"value": 3.0}, "max_depth=0 gives a single leaf with the mean"
+    assert fit_tree(corners, y, price=0.1, max_depth=0) == {"value": 3.0}, (
+        "max_depth=0 gives a single leaf with the mean"
+    )
     # The gain of the first split is 16, so 4 per row; each later split gains 2, so 0.5 per row of the whole tree.
     assert "value" in fit_tree(corners, y, price=4.0), "a gain equal to the price is not enough"
     middle = fit_tree(corners, y, price=0.6)
-    assert "value" in middle["left"] and "value" in middle["right"], "divide every gain by the rows at the top of the tree"
+    assert "value" in middle["left"] and "value" in middle["right"], (
+        "divide every gain by the rows at the top of the tree"
+    )
     again = fit_tree(corners, y, price=0.45)
     assert "value" not in again["left"], "a second split gains 0.5 per row of the whole tree, more than 0.45"
     _passed("test_fit_tree")

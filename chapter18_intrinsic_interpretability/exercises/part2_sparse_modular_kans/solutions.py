@@ -65,9 +65,7 @@ def two_products(x: Float[Tensor, "batch 4"]) -> Float[Tensor, "batch 2"]:
     return 3 * t.stack([a * b, c * d], dim=-1)
 
 
-def relative_error(
-    prediction: Float[Tensor, "batch out"], target: Float[Tensor, "batch out"]
-) -> Float[Tensor, " out"]:
+def relative_error(prediction: Float[Tensor, "batch out"], target: Float[Tensor, "batch out"]) -> Float[Tensor, " out"]:
     """Mean squared error of each output divided by its variance: 0 = perfect, 1 = as bad as always saying the mean."""
     return ((prediction - target) ** 2).mean(0) / target.var(0, correction=0)
 
@@ -173,7 +171,11 @@ def train_networks(
                 if recipes[name][2]:
                     swap_in_place(stack, optimizer, k)
     return {
-        name: [{key: [p.detach()[k].clone() for p in stack[key]] for key in stack} for k, job in enumerate(jobs) if job[0] == name]
+        name: [
+            {key: [p.detach()[k].clone() for p in stack[key]] for key in stack}
+            for k, job in enumerate(jobs)
+            if job[0] == name
+        ]
         for name in recipes
     }
 
@@ -182,7 +184,9 @@ def train_networks(
 def swap_in_place(stack: Net, optimizer: t.optim.Optimizer, k: int) -> None:
     """Tidy network k of the stack. Adam's running averages belong to the neurons, so they move too."""
     _, orders = tidy(take(stack, k))
-    averages = [{key: [optimizer.state[p][name] for p in stack[key]] for key in stack} for name in ("exp_avg", "exp_avg_sq")]
+    averages = [
+        {key: [optimizer.state[p][name] for p in stack[key]] for key in stack} for name in ("exp_avg", "exp_avg_sq")
+    ]
     for tensors in (stack, *averages):
         moved = take(tensors, k)
         for layer, order in enumerate(orders):
@@ -199,7 +203,10 @@ if MAIN:
     
     print("relative error of each network (mean of the two outputs), seeds 0-5")
     for name, nets in trained.items():
-        print(f"{name:9s}", [round(relative_error(forward(net, x_test), two_products(x_test)).mean().item(), 4) for net in nets])
+        print(
+            f"{name:9s}",
+            [round(relative_error(forward(net, x_test), two_products(x_test)).mean().item(), 4) for net in nets],
+        )
     
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), layout="constrained")
     for ax, (name, nets) in zip(axes, trained.items()):
@@ -303,7 +310,9 @@ if MAIN:
     
     def plot_splits(results: dict[str, list[dict[str, float]]], title: str) -> None:
         """One panel per recipe: the spill of each split, one dot per seed."""
-        fig, axes = plt.subplots(1, len(results), figsize=(4.3 * len(results), 3), sharex=True, sharey=True, layout="constrained")
+        fig, axes = plt.subplots(
+            1, len(results), figsize=(4.3 * len(results), 3), sharex=True, sharey=True, layout="constrained"
+        )
         for ax, (name, rows) in zip(axes, results.items()):
             utils.dot_plot(ax, {split: [row[split] for row in rows] for split in rows[0]}, SPLIT_COLOURS)
             ax.set(title=name, xlabel="spill (0 = other output unharmed)")
@@ -330,7 +339,10 @@ if MAIN:
     
     
     mixed = train_networks(two_products_mixed_order, {name: RECIPES[name] for name in ("sparse", "BIMT")}, range(6))
-    mixed_splits = {name: [compare_splits(net, two_products_mixed_order, x_find, x_test) for net in nets] for name, nets in mixed.items()}
+    mixed_splits = {
+        name: [compare_splits(net, two_products_mixed_order, x_find, x_test) for net in nets]
+        for name, nets in mixed.items()
+    }
     print("BIMT, inputs drawn as a, c, b, d")
     for split in ("picture", "found", "random"):
         print(f"    spill, {split:8s}", [round(row[split], 2) for row in mixed_splits["BIMT"]])
@@ -485,7 +497,10 @@ def model_error(model: nn.Module, target: Callable, x: Float[Tensor, "n n_in"]) 
 if MAIN:
     new_points = sample(4000, 2, seed=2)
     one_layer = train_curves(lambda: KAN(2, 1), times, range(4), price=0.0, points=sample(2000, 2, seed=20))
-    print("one layer on x*y, relative error on new points:", [round(model_error(net, times, new_points), 3) for net in one_layer])
+    print(
+        "one layer on x*y, relative error on new points:",
+        [round(model_error(net, times, new_points), 3) for net in one_layer],
+    )
 
 # %%
 
@@ -538,7 +553,9 @@ def show(formula) -> str:
     """Multiply out, round to two digits and drop what rounds to zero."""
     terms = sympy.Poly(sympy.expand(formula), X, Y).terms()
     kept = [(powers, round(float(c), 2)) for powers, c in terms if abs(c) >= 0.005]
-    return " ".join(f"{c:+.2f}{'' if powers == (0, 0) else '*' + str(X**powers[0] * Y**powers[1])}" for powers, c in kept)
+    return " ".join(
+        f"{c:+.2f}{'' if powers == (0, 0) else '*' + str(X ** powers[0] * Y ** powers[1])}" for powers, c in kept
+    )
 
 # %%
 
@@ -583,7 +600,9 @@ if MAIN:
     for label, target, nets in (("x*y", times, kans[:2]), ("landscape", landscape, landscape_kans)):
         for seed, net in enumerate(nets):
             explained, unnamed = formula_fit(net, new_points)
-            print(f"{label:11s} {seed:3d} {model_error(net, target, new_points):17.3f} {explained:24.2f} {unnamed:21d} of 6")
+            print(
+                f"{label:11s} {seed:3d} {model_error(net, target, new_points):17.3f} {explained:24.2f} {unnamed:21d} of 6"
+            )
 
 # %%
 
@@ -638,7 +657,9 @@ if MAIN:
     for seed in good:
         print(f"{seed:3d}  {kan_errors[seed]:7.4f}  {shares[seed, 0]:6.2f}   {shares[seed, 1]:6.2f}")
     for seed, net in enumerate(ordinary):
-        print(f"ordinary net {seed}: error {model_error(net, times, new_points):.4f}, shares {shares_of(net).sort(descending=True).values.numpy().round(2)}")
+        print(
+            f"ordinary net {seed}: error {model_error(net, times, new_points):.4f}, shares {shares_of(net).sort(descending=True).values.numpy().round(2)}"
+        )
 
 # %%
 
@@ -712,7 +733,12 @@ if MAIN:
     for y, (label, values) in enumerate(busier_node.items()):
         ax.scatter(values, y + np.linspace(-0.18, 0.18, len(values)), color=(utils.TEAL, utils.RED)[y], alpha=0.8)
     ax.set_yticks([0, 1], list(busier_node))
-    ax.set(xlabel="share of the product computed by the busier node", title="One dot per network", xlim=(0.45, 1.05), ylim=(1.5, -0.5))
+    ax.set(
+        xlabel="share of the product computed by the busier node",
+        title="One dot per network",
+        xlim=(0.45, 1.05),
+        ylim=(1.5, -0.5),
+    )
     plt.show()
 
 # %%
@@ -732,6 +758,7 @@ if MAIN:
 
 def best_split(x: Float[np.ndarray, "rows features"], y: Float[np.ndarray, " rows"]) -> tuple:
     """The single question that lowers the sum of squared errors the most."""
+
     def squared_error(values):
         return ((values - values.mean()) ** 2).sum()
 
@@ -933,7 +960,9 @@ if MAIN:
         "HIGH": fit_tree(five, five.prod(1), price=0.03, max_depth=2),
     }
     q4 = {name: count_leaves(tree) for name, tree in quiz_trees.items()}
-    corner_error = {name: float(np.mean((predict_tree(tree, corners) - corners.prod(1)) ** 2)) for name, tree in quiz_trees.items()}
+    corner_error = {
+        name: float(np.mean((predict_tree(tree, corners) - corners.prod(1)) ** 2)) for name, tree in quiz_trees.items()
+    }
     q5 = corner_error["HIGH"] - corner_error["LOW"]
     
     print("Q1 relative error, 4 seeds:            ", [round(v, 3) for v in q1])
