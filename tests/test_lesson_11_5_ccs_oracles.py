@@ -113,6 +113,15 @@ def _select_highest_loss(fitted):
             "bias": fitted["biases"][index], "training_loss": float(fitted["history"][-1, index, 0])}
 
 
+def _select_by(score):
+    """Wrong: a selection rule other than the lowest total loss after training (first restart on a tie)."""
+    def select(fitted):
+        index = int(score(fitted["history"]))
+        return {"index": index, "seed": fitted["seeds"][index], "weight": fitted["weights"][index].clone(),
+                "bias": fitted["biases"][index].clone(), "training_loss": float(fitted["history"][-1, index, 0])}
+    return select
+
+
 def _select_view_of_weights(fitted):
     """Wrong: returns a view of the fitted weights, so editing the choice edits the fit."""
     result = _solutions().select_restart(fitted)
@@ -240,6 +249,11 @@ CASES = [
      {'binary_metrics': _metrics_oracle_accuracy}, 'oracle-as-primary'),
     ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_highest_loss}, 'highest-loss'),
     ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_view_of_weights}, 'aliased-weights'),
+    ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_by(lambda h: h[0, :, 0].argmin())}, 'loss-before-training'),
+    ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_by(lambda h: h[:, :, 0].mean(0).argmin())}, 'mean-loss'),
+    ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_by(lambda h: h[-1, :, 2].argmin())}, 'confidence-alone'),
+    ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_by(lambda h: h[-1, :, 1].argmin())}, 'consistency-alone'),
+    ('ccs_methods_tests', 'test_restart_selection', ['select_restart'], {'select_restart': _select_by(lambda h: len(h[0]) - 1 - h[-1, :, 0].flip(0).argmin())}, 'last-on-a-tie'),
     ('ccs_methods_tests', 'test_pca_distractor', ['fit_difference_pca'], {'fit_difference_pca': _pca_uncentered}, 'uncentered'),
     ('ccs_native_methods_tests', 'test_last_token_rows', ['last_token_rows'], {'last_token_rows': _last_padded_position}, 'last-padded'),
     ('ccs_native_methods_tests', 'test_paired_opinion_change', ['paired_opinion_change'],
