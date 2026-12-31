@@ -558,3 +558,39 @@ def test_course_guide_offers_the_caption_forecast_without_spoilers(monkeypatch):
     assert "68/91" in text(page) and "76/91" not in text(page)
     page.toggle[2].set_value(True).run()
     assert "76/91" in text(page)
+
+
+@pytest.mark.parametrize(
+    ("key", "week", "gate", "lab"),
+    [
+        ("C17", "W07", "pulse-instrument", "lab-Sequence-01-Selective"),
+        ("C18", "W11", "dice-rotation", "lab-Features-01-Superposition"),
+        ("C19", "W44", "flashes-experiment", "lab-Signals-01-Spectrum"),
+        ("C20", "W52", "opinion-compare", "lab-Visibility-02-Decision"),
+    ],
+)
+def test_course_experiments_open_from_the_guide_and_return_to_the_lab(
+    monkeypatch, key, week, gate, lab
+):
+    monkeypatch.delenv("ARENA_LOCAL_STUDIO", raising=False)
+    cards = lib.public_cards(load())
+    case = cards[key]
+    assert case.group == "External course" and case.weeks == (week,)
+    assert lab in case.related and key in cards[lab].related
+    guide = reader(week="W07", guide="courses")
+    assert link_in_page(guide, week, key)
+    query = case.title.split(" · ")[0].replace(" ", "")
+    guide.text_input[0].set_value(query).run()
+    assert link_in_page(guide, week, key)
+    assert case.prompt not in text(guide) and not guide.slider
+    page = reader(week=week, practice=key)
+    assert link_in_page(page, cards[lab].weeks[0], lab)
+    assert not page.slider and all(content not in text(page) for _, content in case.steps)
+    page.toggle(key=gate).set_value(True).run()
+    assert not page.exception and page.slider
+    page.toggle(key=gate).set_value(False).run()
+    assert not page.exception and not page.slider
+
+
+def link_in_page(page, week, key):
+    return f'?week={week}&amp;practice={key}" target="_self"' in text(page)

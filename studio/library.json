@@ -468,7 +468,8 @@
       ],
       "related": [
         "A2",
-        "essay-A02"
+        "essay-A02",
+        "C18"
       ],
       "notebook": ""
     },
@@ -4003,7 +4004,8 @@
       ],
       "related": [
         "G31",
-        "essay-G06"
+        "essay-G06",
+        "C19"
       ],
       "notebook": ""
     },
@@ -14134,7 +14136,8 @@
       ],
       "related": [
         "plan-5.3",
-        "plan-5.4"
+        "plan-5.4",
+        "C17"
       ],
       "notebook": "Studio/Sequence/01-Selective.ipynb"
     },
@@ -14237,7 +14240,8 @@
       "related": [
         "plan-1.5.4",
         "practical-features",
-        "practical-design"
+        "practical-design",
+        "C18"
       ],
       "notebook": "Studio/Features/01-Superposition.ipynb"
     },
@@ -14731,7 +14735,8 @@
       "related": [
         "plan-5.5",
         "plan-14.2",
-        "practical-video"
+        "practical-video",
+        "C19"
       ],
       "notebook": "Studio/Signals/01-Spectrum.ipynb"
     },
@@ -15497,7 +15502,8 @@
       ],
       "related": [
         "plan-7.1",
-        "plan-12.4"
+        "plan-12.4",
+        "C20"
       ],
       "notebook": "Studio/Visibility/02-Decision.ipynb"
     },
@@ -21974,6 +21980,128 @@
       ],
       "related": [
         "method-W01"
+      ],
+      "notebook": ""
+    },
+    {
+      "key": "C17",
+      "weeks": [
+        "W07"
+      ],
+      "group": "External course",
+      "title": "Purdue ECE 602 · How many memory traces did you measure?",
+      "prompt": "A bell changes a frozen sequence model’s answer score. Read the score immediately after injecting a pulse, then once per frame for three more frames. The four changes are **1, 3/4, 5/8, 9/16**. These are exact toy measurements against a matched silent run. All frames are valid. No reset occurs.\n\n**Predict before calculating.** Can a single memory cell do this? Spend 25 minutes testing two explanations. In both, inject a fixed state difference b once and use a fixed linear readout c. First use the same linear update A at every frame. Then allow the update to depend on the frame number. Move the bell one frame later. What measurement would distinguish your models?",
+      "steps": [
+        [
+          "Start with one fixed multiplier",
+          "A scalar effect has the form hₜ = h₀ aᵗ. Check whether h₀h₂ = h₁². How does that test generalize to a d-dimensional state? Write hₜ = c Aᵗ b, treating c as a row. Try factoring the two-by-two matrix with rows (h₀, h₁) and (h₁, h₂)."
+        ],
+        [
+          "Build the smallest fixed memory",
+          "This Hankel matrix factors into the rows c, cA times the columns b, Ab. Its rank is at most d. The determinant is 5/8 − 9/16 = **1/16**, so d must be at least two.\n\nA pair of cells suffices. Give each half the initial effect, retain the first unchanged, halve the second at each step and sum them. This gives (1 + 2⁻ᵗ)/2. The exactly retained cell is an idealization. A larger state could give the same four readings. Nothing here identifies particular neurons."
+        ],
+        [
+          "Move the bell, keep the clock",
+          "A single cell can instead use the three successive ratios **3/4, 5/6, 9/10** on frames 1, 2 and 3. Inject the same initial difference one frame later on a fresh pair of runs. One step after that pulse, the fixed model gives **3/4** again. The scalar schedule now gives **5/6**.\n\nIn the [selective memory lab](?week=W07&practice=lab-Sequence-01-Selective), inject directly into the state. Keep the inputs, readout, valid frames and absolute clock schedule fixed between the pulse and control runs. Restarting the schedule at each bell would erase the distinction. These predictions separate these two models only.\n\nFor the rank argument, see [Purdue ECE 602, Realizations from Markov Parameters, equations 2–4](https://web.ics.purdue.edu/~skoskie/ECE602/LNotes/MarkovParameterRealizations.pdf#page=1). Here we bound the size of a fixed discrete memory from a short record. We have no measurements beyond it."
+        ],
+        [
+          "Try to rule out every scalar schedule",
+          "Take the pulse effect relative to a sham run. Use the same frame sequence and clock for both injection times. Inject just after the selected update and before its read. Form a matrix with one column per injection time (0 or 1) and one row per absolute read time (1 or 2).\n\nFor the fixed pair of cells the rows are (3/4, 1) and (5/8, 3/4). Its determinant is **−1/16**. For the scalar schedule the lower right entry becomes 5/6. The determinant vanishes.\n\nWhy is this stronger? After both injections, a scalar linear system applies the same remaining dynamics to the state differences in both experiments. Both rows are multiples of the same pair of effects in the state at frame 1. This argument even allows the readout to vary with frame. A state-dependent change in the gate would break the argument."
+        ]
+      ],
+      "related": [
+        "lab-Sequence-01-Selective"
+      ],
+      "notebook": ""
+    },
+    {
+      "key": "C18",
+      "weeks": [
+        "W11"
+      ],
+      "group": "External course",
+      "title": "Maryland MATH 420 · Can kurtosis miss a special basis?",
+      "prompt": "[Anthropic’s A13](https://transformer-circuits.pub/2023/privileged-basis/index.html) looks at kurtosis across coordinates of a token. Can an axis matter even if that statistic stays fixed?\n\nMake one toy token by concatenating **all 36 ordered face pairs** of two fair dice marked −1, 0, 0, 0, 0, 1. Keep repeats. Apply the same rotation to every pair. Call the two new columns U and V. Write Mⱼ for the mean jth power across all 72 entries. The overall mean stays zero.\n\n**Predict first.** At 45°, will K = M₄ / M₂² rise, fall or stay fixed? Are U and V still independent across rows? Spend 25 minutes on both questions. Repeat with four-sided dice marked −1, 0, 0, 1.",
+      "steps": [
+        [
+          "Implement the rotation",
+          "Return K, M₆ / M₂³ and the difference P(U = 0, V = 0) − P(U = 0)P(V = 0). Count magnitudes below 10⁻¹² as zero. Check 0°, 30°, 45° and 90°.\n\n```python\nfrom itertools import product\nfrom math import cos, radians, sin\n\ndef audit(angle, faces=(-1, 0, 0, 0, 0, 1)):\n    c, s = cos(radians(angle)), sin(radians(angle))\n    rows = [(c*x-s*y, s*x+c*y) for x, y in product(faces, repeat=2)]\n    raise NotImplementedError\n```\n\nFor the derivation, rescale each six-sided die by √3. Its second, fourth and sixth moments are 1, 3 and 9. Which terms in a binomial expansion survive sign symmetry?"
+        ],
+        [
+          "Check independence and the two moments",
+          "The rotated columns still have variance one after rescaling. Their covariance is zero because the original variances agree. For each column the fourth moment is $3(c^4+s^4)+6c^2s^2=3$. **Every angle ties.** Yet at 45° each coordinate vanishes on 18 rows and both vanish on 16. The difference is $16/36-(18/36)^2=7/36$. The columns are dependent.\n\nThe standardized sixth moment is $9(c^6+s^6)+45c^2s^2=9+18c^2s^2$. The four angles give 9, 12.375, 13.5 and 9. Its minima recover the original axes up to signs and swaps in this family of rotations. The four-sided control changes K from 2 to 2.5 at 45°."
+        ],
+        [
+          "Check your implementation",
+          "Replace the exception inside `audit` with this body.\n\n```python\n    n = len(rows)\n    def moment(j):\n        return sum(u**j + v**j for u, v in rows) / (2*n)\n    def zero(x):\n        return abs(x) < 1e-12\n    a = sum(zero(u) for u, v in rows)\n    b = sum(zero(v) for u, v in rows)\n    both = sum(zero(u) and zero(v) for u, v in rows)\n    return moment(4)/moment(2)**2, moment(6)/moment(2)**3, both/n - a*b/n**2\n```\n\nBefore opening the next step, give the 36 unscaled rows to `dimensions(W)` in Features 01, section 5. Predict whether the result will move."
+        ],
+        [
+          "Compare the feature dimensions",
+          "$W^\\top W=12I$, so each row contributes its squared length divided by 12, including zero rows. The total stays 2. Rotation preserves every row’s length and all pairwise dot products. The sixth moment finds the sparse axes here. It cannot assign them semantic labels in a trained transformer.\n\nStudy the distinction between uncorrelated and independent components in [Maryland MATH 420, independent component analysis, p. 22](https://courses.math.umd.edu/math420/2425S/LECTURES/PCA_ICA.pdf#page=22)."
+        ]
+      ],
+      "related": [
+        "A13",
+        "lab-Features-01-Superposition"
+      ],
+      "notebook": ""
+    },
+    {
+      "key": "C19",
+      "weeks": [
+        "W44"
+      ],
+      "group": "External course",
+      "title": "Maryland MATH 464 · Can every pair of warning signs miss a mistake?",
+      "prompt": "[Goodfire’s G39](https://www.goodfire.com/research/covariance-pooling) averages outer products of two projected vectors. Try the operation on a toy 36-step history of binary flashes.\n\n```python\nA = {0, 1, 3, 5, 6, 8, 14, 15, 17}\nB = {0, 1, 3, 9, 10, 12, 14, 15, 17}\n```\n\nThe next sum goes wrong exactly when there are flashes at t, t+5 and t+14 for some t, wrapping around this completed history. Let $x_t$ indicate a flash. At the end, construct all 36 lag vectors $h_t[i]=x_{(t-i)\\bmod 36}$. For fixed linear maps L and R, pool them into\n\n$$\nM=\\frac{1}{36}\\sum_t (Lh_t)(Rh_t)^\\top.\n$$\n\n**Predict first.** Which history warrants an alarm? Can learned L, R and any classifier of M rank it higher? Give half a point for a tie. Allow 25 minutes after the spectrum exercise in Signals 01.",
+      "steps": [
+        [
+          "Try every lag",
+          "Count pairs $C(d)=\\sum_t x_t x_{t+d}$ at the three gaps in the warning. Express the unprojected second moment through C. Try to prove what happens at every gap. Write each set as three translates of {0, 1, 3}.\n\n```python\ndef pairs(S, d): ...\ndef triples(S, k): ...\nprint([pairs(A,d)-pairs(B,d) for d in range(36)])\nprint([[triples(S,k) for k in (5,9)] for S in (A,B)])\n```\n\nKeep the labels fixed while replacing 5 by 9 in your detector. Which way should the ranking move?"
+        ],
+        [
+          "Explain the pooled scores",
+          "Each gap 5, 9 and 14 occurs three times in each history. Pair counts lose which pairs share endpoints. Align the unique longest gap from 17 to 0. The sets differ even after reflection, since reflecting A about 8.5 sends 1 to 16, absent in B.\n\nWrite $P=1+z+z^3$ and $Q=1+z^5+z^{14}$. The indicator polynomials are $PQ$ and $Pz^{14}Q(z^{-1})$. On the unit circle the second factor keeps its magnitude. At the 36th roots of unity the two histories therefore have equal Fourier magnitudes. [Maryland MATH 464, section 5.14, p. 72](https://math.umd.edu/~petersd/464/FourierSeriesn.pdf#page=72) connects squared magnitudes to autocorrelation.\n\nThe unprojected second moments both have entries $C(i-j)/36$. Both mean vectors are constant at 1/4. Multiplying on the left by L and on the right by the transpose of R preserves the tie, worth **0.5**. Centering also preserves it."
+        ],
+        [
+          "Compare the warning and its reversal",
+          "```python\ndef pairs(S, d):\n    return sum((t+d)%36 in S for t in S)\ndef triples(S, k):\n    return sum((t+k)%36 in S and (t+14)%36 in S for t in S)\n```\n\nExpect 36 zeros and `[[3, 0], [0, 3]]`. Only A triggers, at 0, 1 and 3. The triple count scores **1**, its reversed control **0** against the original labels. A contextual encoder could already write the triple feature into one channel. Our result concerns these linear lag features. It says nothing about G39’s trained accuracy."
+        ]
+      ],
+      "related": [
+        "G39",
+        "lab-Signals-01-Spectrum"
+      ],
+      "notebook": ""
+    },
+    {
+      "key": "C20",
+      "weeks": [
+        "W52"
+      ],
+      "group": "External course",
+      "title": "George Mason SYST 664 · When is a second opinion worth buying?",
+      "prompt": "Does a test for missing visual evidence give away the color of the visible panel? Sample uniformly from the 96 evaluation scenes in Visibility 02, half red and half blue. Hide the image, row ID and model answers. Give the reviewer just one bit A from SmolVLM-256M. A pass means the constrained probe scored the covered side higher than the visible side on **both** displays. The same test on SmolVLM-500M gives bit B.\n\nA passes on 43 red and 32 blue scenes. B passes on 39 red and all 48 blue scenes. Report red or blue. A false red costs 1.25, a false blue costs 1 and a correct call costs zero. After seeing A you may buy B for 0.07. These costs are invented.\n\n**Predict first.** Would you buy a second opinion on every scene? Which cases most deserve the expense? Spend 25 minutes finding out how far the separate pass rates take you.",
+      "steps": [
+        [
+          "Reconstruct the missing table",
+          "Write the counts in order AB = 11, 10, 01, 00. Let x count red scenes passing both. Find every feasible x. For each value, decide when to buy B. Is the value of buying on every scene the same throughout?\n\nWith r red and b blue, predict blue for a loss of r or red for a loss of 1.25b. Compare the lower loss with the sum of the two lower losses after splitting on B. Charge for every query."
+        ],
+        [
+          "Measure the overlap in the saved activations",
+          "Run this in `studio/ARENA-V/Studio/Visibility/` with NumPy and the adjacent helpers. The first 32 scenes fit the direction. Each model gets its own fit. The remaining 96 scenes supply the comparison.\n\n```python\nimport scores\n\ndef passed(size):\n    h = scores.load(size)[\"last\"][..., 1, :].astype(float)\n    axis = scores.axes(h[:32, :, 0])[1]\n    return scores.rules(h[32:, :, 1] @ axis)[:, 1]\n\na, b = map(passed, [256, 500])\nprint((a & b)[::2].sum())  # red scenes\n```"
+        ],
+        [
+          "Price the information before looking at x",
+          "Blue counts are (32, 0, 16, 0). Red counts are (x, 43−x, 39−x, x−34), so every integer 34–39 works.\n\nPooling the 75 A passes gives loss 40. Splitting by B gives x. For 21 A failures, loss falls from 5 to 39−x. The combined saving before fees is always **6**. Buying everywhere costs 6.72. Buy after a pass if 40−x exceeds 5.25. Buy after a failure if x−34 exceeds 1.47."
+        ],
+        [
+          "Decide on the recorded scenes",
+          "The recorded x is **34**. After an A failure, report blue. After an A pass, buy B and report blue if B passes or red if it fails. The policy saves 0.75 over 96 scenes compared with using A alone. At 35 buy neither. At 36–39 buy only after failure.\n\nSeparate pass rates lose the pairing that determines which cases deserve review. This retrospective calculation measures information in the test results. To claim it transfers, freeze the policy and test on fresh layouts. Read [George Mason SYST 664, Bayesian Inference and Decision Theory, Unit 1, slides 21–29](https://seor.vse.gmu.edu/~klaskey/SYST664/Bayes_Unit1.pdf#page=21) for the value of information."
+        ]
+      ],
+      "related": [
+        "lab-Visibility-02-Decision"
       ],
       "notebook": ""
     },
