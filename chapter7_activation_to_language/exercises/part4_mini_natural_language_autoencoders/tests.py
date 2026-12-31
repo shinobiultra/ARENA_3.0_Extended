@@ -6,10 +6,10 @@ import torch.nn.functional as F
 from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
-def test_get_final_activations(get_final_activations: Callable, model: HookedTransformer):
+def test_get_final_activations(get_final_activations: Callable, model: TransformerBridge):
     tokens = model.to_tokens(["Yesterday, the keys near the cat really", "Today, the dog with the trees really"])
     result = get_final_activations(model, tokens, [2, 5], batch_size=1)
     assert result.shape == (2, 2, model.cfg.d_model), f"Expected shape (layer, batch, d_model) = (2, 2, {model.cfg.d_model}), got {tuple(result.shape)}"
@@ -49,7 +49,7 @@ def test_class_mean_reconstruction(class_mean_reconstruction: Callable):
     print("All tests in `test_class_mean_reconstruction` passed!")
 
 
-def test_patch_final_position(patch_final_position: Callable, model: HookedTransformer, verb_ids: t.Tensor):
+def test_patch_final_position(patch_final_position: Callable, model: TransformerBridge, verb_ids: t.Tensor):
     tokens = model.to_tokens(["Yesterday, the keys near the cat really", "Today, the dog with the trees really"])
     layer = 6
     logits, cache = model.run_with_cache(tokens)
@@ -189,7 +189,7 @@ def test_sample_descriptions(sample_descriptions: Callable, ActivationVerbaliser
     print("All tests in `test_sample_descriptions` passed!")
 
 
-def test_text_features(text_features: Callable, model: HookedTransformer, WORD_TOKEN_IDS: t.Tensor, encode_descriptions: Callable):
+def test_text_features(text_features: Callable, model: TransformerBridge, WORD_TOKEN_IDS: t.Tensor, encode_descriptions: Callable):
     ids = encode_descriptions([["houses", "earlier"], ["plural", "past", "behind", "window"]])
     result = text_features(model, ids.to(model.cfg.device), 10)
     assert result.shape == (2, model.cfg.d_model), f"Expected shape (batch, d_model), got {tuple(result.shape)}"
@@ -347,7 +347,7 @@ def test_fit_ridge(fit_ridge: Callable):
     print("All tests in `test_fit_ridge` passed!")
 
 
-def test_transplant_accuracy(transplant_accuracy: Callable, model: HookedTransformer, verb_ids: t.Tensor):
+def test_transplant_accuracy(transplant_accuracy: Callable, model: TransformerBridge, verb_ids: t.Tensor):
     sentences = [
         "Yesterday, the keys near the cat really",  # were
         "Today, the dog with the trees really",  # is

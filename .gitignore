@@ -171,3 +171,11 @@ chapter16_shapley_attribution_baselines/exercises/part8_shap_vs_patching/artifac
 
 # Locally installed optional practice materials
 /.arena-studio/
+# Local copy of the course website, cloned by infrastructure/core/scripts/preview_site.sh
+infrastructure/website/
+
+# arena_lib/__init__.py fetched next to a notebook by its first cell, in a clone not set up by install.sh
+chapter*/exercises/**/arena_lib/
+
+# `pip install -e .` (the install scripts) writes the package's metadata here
+*.egg-info/

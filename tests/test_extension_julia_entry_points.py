@@ -12,8 +12,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+
+from infrastructure.extension.cluster import prefetch
 
 REPO = Path(__file__).resolve().parents[1]
 CLUSTER = "infrastructure/extension/cluster"
@@ -72,7 +76,8 @@ class Setup:
         shutil.copy(REPO / "infrastructure/core/config.yaml", self.local / "infrastructure/core")
         (self.local / "uv.lock").write_text("version = 1\n")
         (self.local / ".python-version").write_text("3.14\n")
-        (self.local / ".venv").symlink_to(REPO / ".venv")
+        # Hosted tests can use a separate CPU environment outside the checkout.
+        (self.local / ".venv").symlink_to(Path(sys.prefix))
         (self.local / CHAPTER / "exercises" / EXDIR).mkdir(parents=True)
 
         self.calls = tmp_path / "calls.log"
@@ -189,3 +194,105 @@ def test_a_failed_environment_sync_submits_no_batch(julia):
     result = julia.run("submit_batch.sh", "--time", "04:00:00", "8.4", FAKE_UV_SYNC_FAIL="1")
     assert result.returncode != 0
     assert julia.sbatch_calls() == []
+
+
+@pytest.mark.parametrize(
+    "script, args",
+    [
+        ("remote_build.sh", [SECTION]),
+        ("submit_batch.sh", ["--time", "04:00:00", SECTION]),
+    ],
+)
+def test_prefetch_failure_propagates_before_queue_or_submission(julia, script, args):
+    (julia.local / CLUSTER / "prefetch.py").write_text(
+        "import sys\nprint('prefetch failed', file=sys.stderr)\nraise SystemExit(37)\n"
+    )
+    result = julia.run(script, *args)
+    assert result.returncode == 37, result.stdout + result.stderr
+    assert "prefetch failed" in result.stderr
+    assert "queueing" not in result.stdout
+    assert not list(julia.queue.iterdir())
+    assert not julia.sbatch_calls()
+
+
+def test_no_downloads_still_allows_submission(julia):
+    (julia.local / CLUSTER / "prefetch.py").write_text("pass\n")
+    result = julia.run("submit_batch.sh", "--time", "04:00:00", SECTION)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(julia.sbatch_calls()) == 1
+
+
+@pytest.fixture
+def hub(monkeypatch, tmp_path):
+    """Run the prefetch CLI on a tiny lesson with no network or optional CI dependencies."""
+    source = tmp_path / "lesson.py"
+    monkeypatch.setattr(prefetch, "section_files", lambda number: [source])
+    monkeypatch.setattr(sys, "argv", ["prefetch.py", SECTION])
+    hub = SimpleNamespace(snapshot_download=Mock(), hf_hub_download=Mock())
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "transformer_lens", None)
+    monkeypatch.setitem(sys.modules, "transformer_lens.supported_models", None)
+    return source, hub
+
+
+def test_prefetch_resolves_tl4_aliases_once_per_repo(hub, monkeypatch):
+    source, downloads = hub
+    source.write_text(
+        'model.from_pretrained("gpt2-small")\n'
+        'model.from_pretrained_no_processing("gpt2")\n'
+        'model.from_pretrained("pythia-14m")\n'
+    )
+    aliases = {"gpt2-small": "gpt2", "gpt2": "gpt2", "pythia-14m": "EleutherAI/pythia-14m"}
+    monkeypatch.setitem(
+        sys.modules,
+        "transformer_lens.supported_models",
+        SimpleNamespace(get_official_model_name=aliases.__getitem__),
+    )
+    prefetch.main()
+    calls = downloads.snapshot_download.call_args_list
+    assert sorted(call.args[0] for call in calls) == ["EleutherAI/pythia-14m", "gpt2"]
+    assert all(call.kwargs["ignore_patterns"] == prefetch.SKIP_PATTERNS for call in calls)
+
+
+def test_prefetch_distinguishes_dataset_files_and_model_repos_without_tl(hub):
+    source, downloads = hub
+    source.write_text(
+        '"""In the docs only: load_dataset("example/unused")"""\n'
+        'PIN = "abc123"\n'
+        'hf_hub_download(repo_id="example/data", filename="dev.parquet",\n'
+        '                repo_type="dataset", revision=PIN)\n'
+        'model.from_pretrained("example/model")\n'
+    )
+    prefetch.main()
+    downloads.hf_hub_download.assert_called_once_with(
+        "example/data", "dev.parquet", repo_type="dataset", revision="abc123"
+    )
+    downloads.snapshot_download.assert_called_once()
+    assert downloads.snapshot_download.call_args.args[0] == "example/model"
+
+
+@pytest.mark.parametrize("kind", ["model", "dataset"])
+def test_failed_download_fails_prefetch(hub, capsys, kind):
+    source, downloads = hub
+    loader = "load_dataset" if kind == "dataset" else "model.from_pretrained"
+    source.write_text(f'{loader}("example/missing")\n')
+    downloads.snapshot_download.side_effect = OSError("fixture failure")
+    with pytest.raises(SystemExit) as exc:
+        prefetch.main()
+    assert exc.value.code == 1
+    error = capsys.readouterr().err
+    assert "example/missing" in error and "fixture failure" in error
+
+
+def test_failed_file_download_remains_a_failure_after_a_success(hub, capsys):
+    source, downloads = hub
+    source.write_text(
+        'hf_hub_download("example/data", "dev.parquet", repo_type="dataset")\n'
+        'model.from_pretrained("example/model")\n'
+    )
+    downloads.hf_hub_download.side_effect = OSError("missing shard")
+    with pytest.raises(SystemExit) as exc:
+        prefetch.main()
+    assert exc.value.code == 1
+    assert "missing shard" in capsys.readouterr().err
+    downloads.snapshot_download.assert_called_once()

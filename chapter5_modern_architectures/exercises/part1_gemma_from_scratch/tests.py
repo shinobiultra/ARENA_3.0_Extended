@@ -708,13 +708,13 @@ def test_kv_cache_bytes(kv_cache_bytes: Callable, GemmaConfig: Callable):
 
 
 def test_sink_matrix(sink_matrix: Callable):
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=2, d_model=16, n_heads=2, d_head=8, n_ctx=16, d_vocab=40, d_mlp=32, act_fn="gelu",
         normalization_type="LN", seed=0, device="cpu",
     )
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg)
     model.requires_grad_(False)
     generator = t.Generator().manual_seed(0)
     token_lists = [t.randint(0, 40, (n,), generator=generator) for n in (6, 9)]

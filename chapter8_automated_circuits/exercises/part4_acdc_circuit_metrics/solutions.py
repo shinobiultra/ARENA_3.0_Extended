@@ -15,8 +15,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -111,11 +110,14 @@ EDGE_MASK = build_edge_mask()
 
 @t.no_grad()
 def sender_outputs(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"]
 ) -> Float[Tensor, "batch seq sender d_model"]:
-    names = ["hook_embed"] + [f"blocks.{layer}.attn.hook_result" for layer in range(N_LAYERS)]
-    _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
-    heads = [cache[f"blocks.{layer}.attn.hook_result"] for layer in range(N_LAYERS)]
+    names = ["hook_embed"] + [f"blocks.{layer}.attn.hook_z" for layer in range(N_LAYERS)]
+    _, cache = model.run_with_cache(tokens, names_filter=names)
+    heads = [
+        einops.einsum(cache[f"blocks.{layer}.attn.hook_z"], model.W_O[layer], "b p h e, h e d -> b p h d")
+        for layer in range(N_LAYERS)
+    ]
     return t.cat([cache["hook_embed"][:, :, None]] + heads, dim=2)
 
 
@@ -125,7 +127,7 @@ if MAIN:
 # %%
 
 def run_graph(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     corrupt_out: Float[Tensor, "batch seq sender d_model"],
     in_circuit: Tensor,
@@ -197,7 +199,7 @@ def induction_positions(tokens: Int[Tensor, "batch seq"]) -> slice:
 
 
 def make_metric(
-    model: HookedTransformer,
+    model: TransformerBridge,
     clean_tokens: Int[Tensor, "batch seq"],
     corrupt_tokens: Int[Tensor, "batch seq"],
     score: Callable[[Tensor], float],
@@ -216,7 +218,7 @@ def make_metric(
 
 
 @t.inference_mode()
-def kl_to_full(model: HookedTransformer, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
+def kl_to_full(model: TransformerBridge, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
     """Score: KL divergence from the full model's next-token distribution, at the induction positions."""
     pos = induction_positions(clean_tokens)
     batches = range(0, len(clean_tokens), 16)
@@ -360,7 +362,7 @@ if MAIN:
 
 @t.no_grad()
 def attention_by_offset(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], layer: int, max_offset: int, start_pos: int = 8
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], layer: int, max_offset: int, start_pos: int = 8
 ) -> Float[Tensor, "n_heads offset"]:
     _, cache = model.run_with_cache(tokens, names_filter=f"blocks.{layer}.attn.hook_pattern")
     pattern = cache[f"blocks.{layer}.attn.hook_pattern"]  # (batch, head, query, key)
@@ -691,10 +693,8 @@ if MAIN:
 
 if MAIN:
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    gpt2 = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    del hf_model
+    gpt2 = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    gpt2.enable_compatibility_mode()
     gpt2.requires_grad_(False)
     gpt2.set_use_split_qkv_input(True)  # needed to cut edges into individual heads' q, k and v inputs
     gpt2.set_use_hook_mlp_in(True)

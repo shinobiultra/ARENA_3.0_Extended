@@ -366,13 +366,16 @@ if MAIN:
 
 if MAIN:
     from huggingface_hub import hf_hub_download  # noqa: F401  (the released SAE is downloaded with this)
-    from transformer_lens import HookedTransformer
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformer_lens import TransformerBridge
+    from transformers import AutoTokenizer
     
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION)
+    # The window builder inserts BOS itself. Use a tokenizer that does not insert a second one.
     hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=utils.GPT2_REVISION)
-    gpt2 = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    gpt2.requires_grad_(False)
+    gpt2 = TransformerBridge.boot_transformers(
+        "gpt2", revision=utils.GPT2_REVISION, tokenizer=hf_tokenizer, device=device
+    )
+    gpt2.enable_compatibility_mode()
+    gpt2.eval().requires_grad_(False)
     HOOK = "blocks.6.hook_resid_pre"
     
     # Text: windows of 128 tokens (the first is the beginning-of-text token) from a pinned slice of pile-10k.
@@ -560,8 +563,8 @@ if MAIN:
     q4_results = [evaluate_real_sae(train_real_sae("relu_l1", x_train, coefficient=0.009, seed=s), eval_tokens, x_eval, HOOK, SCALE) for s in (0, 1)]
     q4_value = float(np.mean([r["recovered"] for r in q4_results]))
     print(f"Q4: coefficient 0.009: L0 {[round(r['l0'], 1) for r in q4_results]}, loss recovered {[
-            round(r['recovered'], 3) for r in q4_results
-        ]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
+        round(r['recovered'], 3) for r in q4_results
+    ]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
     
     # Q5: layer 2, TopK against BatchTopK, two seeds
     HOOK2 = "blocks.2.hook_resid_pre"

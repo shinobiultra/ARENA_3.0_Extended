@@ -11,7 +11,7 @@ from typing import Callable
 import pandas as pd
 import torch as t
 import transformer_lens.patching as tl_patching
-from transformer_lens import ActivationCache, HookedTransformer
+from transformer_lens import ActivationCache, TransformerBridge
 
 # ----------------------------------------------------------------------------------------------------------------
 # Helpers (independent of the student's code)
@@ -41,7 +41,7 @@ def _quiet_tl_patching():
         tl_patching.tqdm = original
 
 
-def _small_task_parts(model: HookedTransformer):
+def _small_task_parts(model: TransformerBridge):
     clean = model.to_tokens(_CLEAN)
     corrupt = model.to_tokens(_CORRUPT)
     answers = t.tensor([[model.to_single_token(a), model.to_single_token(b)] for a, b in _ANSWERS], device=clean.device)
@@ -119,7 +119,7 @@ def test_patching_score(patching_score: Callable):
     print("All tests in `test_patching_score` passed!")
 
 
-def test_patch_run(patch_run: Callable, model: HookedTransformer):
+def test_patch_run(patch_run: Callable, model: TransformerBridge):
     clean, corrupt, answers, _ = _small_task_parts(model)
     clean_logits, clean_cache = model.run_with_cache(clean)
     corrupt_logits = model(corrupt)
@@ -148,7 +148,7 @@ def test_patch_run(patch_run: Callable, model: HookedTransformer):
     print("All tests in `test_patch_run` passed!")
 
 
-def test_layer_position_sweep(layer_position_sweep: Callable, PatchingTask: type, model: HookedTransformer):
+def test_layer_position_sweep(layer_position_sweep: Callable, PatchingTask: type, model: TransformerBridge):
     task, _ = _make_task(PatchingTask, model)
     clean_logits, clean_cache = model.run_with_cache(task.clean_tokens)
     corrupt_logits, corrupt_cache = model.run_with_cache(task.corrupted_tokens)
@@ -173,7 +173,9 @@ def test_layer_position_sweep(layer_position_sweep: Callable, PatchingTask: type
         # Shuffled source, still normalised with the unshuffled metrics
         perm = t.tensor([1, 2, 0])
         result = layer_position_sweep(model, task, "attn_out", "denoise", source_perm=perm)
-        permuted_cache = ActivationCache({k: v[perm.to(v.device)] for k, v in clean_cache.items()}, model)
+        # TL4 also caches shared position indices with a leading size of one.
+        # Slice the prompt batch while keeping these broadcast entries intact.
+        permuted_cache = clean_cache.apply_slice_to_batch_dim(perm)
         oracle = tl_patching.get_act_patch_attn_out(
             model, task.corrupted_tokens, permuted_cache, lambda lg: (task.metric(lg).mean() - m_corr) / (m_clean - m_corr)
         )
@@ -186,7 +188,7 @@ def test_layer_position_sweep(layer_position_sweep: Callable, PatchingTask: type
 # ----------------------------------------------------------------------------------------------------------------
 
 
-def test_head_sweep(head_sweep: Callable, model: HookedTransformer):
+def test_head_sweep(head_sweep: Callable, model: TransformerBridge):
     clean, corrupt, _, metric = _small_task_parts(model)
     _, corrupt_cache = model.run_with_cache(corrupt)
     source_z = [corrupt_cache["z", layer] for layer in range(model.cfg.n_layers)]
@@ -198,7 +200,7 @@ def test_head_sweep(head_sweep: Callable, model: HookedTransformer):
     print("All tests in `test_head_sweep` passed!")
 
 
-def test_head_position_sweep(head_position_sweep: Callable, model: HookedTransformer):
+def test_head_position_sweep(head_position_sweep: Callable, model: TransformerBridge):
     clean, corrupt, _, metric = _small_task_parts(model)
     _, corrupt_cache = model.run_with_cache(corrupt)
     source_z = [corrupt_cache["z", layer] for layer in range(model.cfg.n_layers)]
@@ -251,7 +253,7 @@ def test_ablation_source(ablation_source: Callable):
 # ----------------------------------------------------------------------------------------------------------------
 
 
-def test_run_with_frozen(run_with_frozen: Callable, all_nodes: Callable, frozen_run_cache: Callable, model: HookedTransformer):
+def test_run_with_frozen(run_with_frozen: Callable, all_nodes: Callable, frozen_run_cache: Callable, model: TransformerBridge):
     clean, corrupt, answers, metric = _small_task_parts(model)
     clean_logits = model(clean)
     clean_cache = frozen_run_cache(model, clean)
@@ -289,7 +291,7 @@ def test_run_with_frozen(run_with_frozen: Callable, all_nodes: Callable, frozen_
     print("All tests in `test_run_with_frozen` passed!")
 
 
-def test_total_and_direct_effect(total_and_direct_effect: Callable, PatchingTask: type, model: HookedTransformer):
+def test_total_and_direct_effect(total_and_direct_effect: Callable, PatchingTask: type, model: TransformerBridge):
     import part1_activation_patching_refresher.solutions as solutions
 
     task, answers = _make_task(PatchingTask, model)
@@ -317,7 +319,7 @@ def test_total_and_direct_effect(total_and_direct_effect: Callable, PatchingTask
 
 
 def test_path_restricted_effects(
-    path_restricted_effects: Callable, all_nodes: Callable, frozen_run_cache: Callable, PatchingTask: type, model: HookedTransformer
+    path_restricted_effects: Callable, all_nodes: Callable, frozen_run_cache: Callable, PatchingTask: type, model: TransformerBridge
 ):
     task, answers = _make_task(PatchingTask, model)
     clean_logits, full_clean_cache = model.run_with_cache(task.clean_tokens)
@@ -339,7 +341,7 @@ def test_path_restricted_effects(
     print("All tests in `test_path_restricted_effects` passed!")
 
 
-def test_head_direct_contributions(head_direct_contributions: Callable, model: HookedTransformer):
+def test_head_direct_contributions(head_direct_contributions: Callable, model: TransformerBridge):
     clean, _, answers, metric = _small_task_parts(model)
     logits, cache = model.run_with_cache(clean)
     result = head_direct_contributions(model, cache, answers)
@@ -379,7 +381,7 @@ def test_year_prob_diff(year_prob_diff: Callable):
     print("All tests in `test_year_prob_diff` passed!")
 
 
-def test_per_prompt_head_effects(per_prompt_head_effects: Callable, PatchingTask: type, model: HookedTransformer):
+def test_per_prompt_head_effects(per_prompt_head_effects: Callable, PatchingTask: type, model: TransformerBridge):
     task, _ = _make_task(PatchingTask, model)
     clean_logits = model(task.clean_tokens)
     _, corrupt_cache = model.run_with_cache(task.corrupted_tokens)
@@ -426,18 +428,22 @@ def test_answer_probability(answer_probability: Callable):
 # ----------------------------------------------------------------------------------------------------------------
 
 
-def _tiny_model() -> HookedTransformer:
+def _tiny_model() -> TransformerBridge:
     """A 2-layer, 2-head transformer with random weights, big enough that every kind of repair is non-zero."""
-    from transformer_lens import HookedTransformerConfig
+    from transformer_lens import TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=2, d_model=16, n_heads=2, d_head=8, d_mlp=32, n_ctx=8, d_vocab=20, act_fn="gelu",
         normalization_type="LNPre", init_mode="gpt2", initializer_range=0.6, seed=3, device="cpu",
     )
-    model = HookedTransformer(cfg)
-    for name, p in model.named_parameters():  # random biases too, so the "rest" of the residual stream is not zero
-        if name.endswith((".b_O", ".b_out", ".b_U")):
-            p.data = 0.5 * t.randn(p.shape, generator=t.Generator().manual_seed(len(name)))
+    model = TransformerBridge.boot_native(cfg)
+    # Give the residual writes and the normally bias-free native unembedding nonzero biases.
+    gen = t.Generator().manual_seed(3)
+    with t.no_grad():
+        for block in model.blocks:
+            block.attn.b_O.normal_(std=0.5, generator=gen)
+            block.mlp.b_out.normal_(std=0.5, generator=gen)
+        model.b_U.normal_(std=0.5, generator=gen)
     return model
 
 
@@ -461,16 +467,16 @@ def test_self_repair_decomposition(self_repair_decomposition: Callable, componen
         for layer in range(2):
             def z_hook(z, hook, layer=layer):
                 if frozen_z is not None:
-                    z = frozen_z[hook.name].clone()
+                    z = frozen_z[f"blocks.{layer}.attn.hook_z"].clone()
                 for node in z_patch or []:
                     l, h = map(int, node.split("."))
                     if l == layer:
-                        z[:, :, h] = corrupt_cache[hook.name][:, :, h]
+                        z[:, :, h] = corrupt_cache[f"blocks.{layer}.attn.hook_z"][:, :, h]
                 return z
 
             hooks.append((f"blocks.{layer}.attn.hook_z", z_hook))
             if frozen_mlp is not None:
-                hooks.append((f"blocks.{layer}.hook_mlp_out", lambda x, hook: frozen_mlp[hook.name]))
+                hooks.append((f"blocks.{layer}.hook_mlp_out", lambda x, hook, layer=layer: frozen_mlp[f"blocks.{layer}.hook_mlp_out"]))
         if frozen_scale is not None:
             hooks.append(("ln_final.hook_scale", lambda x, hook: frozen_scale))
         with model.hooks(fwd_hooks=hooks):
@@ -518,7 +524,7 @@ def test_self_repair_decomposition(self_repair_decomposition: Callable, componen
     print("All tests in `test_self_repair_decomposition` passed!")
 
 
-def test_heldout_noising_scores(heldout_noising_scores: Callable, model: HookedTransformer, make_ioi_task: Callable, sample_ioi_examples: Callable):
+def test_heldout_noising_scores(heldout_noising_scores: Callable, model: TransformerBridge, make_ioi_task: Callable, sample_ioi_examples: Callable):
     families = {
         "argument": ["Then, {A} and {B} had a long argument. Afterwards {C} said to"],
         "BABA": ["When {B} and {A} went to the store, {C} gave a drink to"],

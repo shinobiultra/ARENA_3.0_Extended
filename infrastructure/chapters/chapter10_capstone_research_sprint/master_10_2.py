@@ -361,6 +361,10 @@ At 1.7B the post gives no per-behaviour numbers, only an average. So the falsifi
 
 Our ladder is in the solution below. The key line is the one for the dial: at 1.7B only the average exists, so the falsifier is per behaviour ("fewer than two of the three judge-free behaviours ...").
 For the two bigger claims the falsifier is the part you can test: "often fails" and "don't rely" can't be settled with four tasks, but they can be undermined, for example if the 4B vectors don't show the pattern.
+
+```python
+SOLUTION
+```
 </details>
 '''
 

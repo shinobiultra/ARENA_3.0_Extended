@@ -42,6 +42,7 @@ sync_env() {
 # Download the sections' Hugging Face models on the login node (compute nodes may be offline).
 prefetch() {
     stamp "prefetching models"
-    julia "HF_HOME=$REMOTE/hf_cache MPLCONFIGDIR=/tmp/mpl-\$USER .venv/bin/python $CLUSTER/prefetch.py $* \
-        2>&1 | grep -v Warning | tail -20"
+    # Return Python's exit status through ssh. A remote output filter can mask a failed download.
+    julia "HF_HOME=$REMOTE/hf_cache HF_HUB_DISABLE_PROGRESS_BARS=1 MPLCONFIGDIR=/tmp/mpl-\$USER \
+        .venv/bin/python -u $CLUSTER/prefetch.py $*"
 }

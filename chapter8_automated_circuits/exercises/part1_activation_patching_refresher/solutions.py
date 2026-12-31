@@ -15,9 +15,8 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import ActivationCache, HookedTransformer
-from transformer_lens.utils import get_act_name
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import ActivationCache, TransformerBridge
+from transformer_lens.utilities import get_act_name
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -40,10 +39,9 @@ MAIN = __name__ == "__main__"
 if MAIN:
     t.set_grad_enabled(False)
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    del hf_model
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    model.eval()
     N_LAYERS, N_HEADS = model.cfg.n_layers, model.cfg.n_heads
     print(f"{N_LAYERS} layers, {N_HEADS} heads per layer, d_head={model.cfg.d_head}")
 
@@ -150,7 +148,7 @@ class PatchingTask:
 
 
 def make_ioi_task(
-    model: HookedTransformer,
+    model: TransformerBridge,
     examples: list[IOIExample],
     scheme: str = "ABC",
     corrupted_examples: list[IOIExample] | None = None,
@@ -229,7 +227,7 @@ if MAIN:
 # %%
 
 def patch_run(
-    model: HookedTransformer,
+    model: TransformerBridge,
     base_tokens: Int[Tensor, "batch seq"],
     hook_name: str,
     source_activation: Tensor,
@@ -250,7 +248,7 @@ if MAIN:
 # %%
 
 def layer_position_sweep(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: PatchingTask,
     act_name: str = "resid_pre",
     direction: str = "denoise",
@@ -322,7 +320,7 @@ if MAIN:
 # %%
 
 def head_sweep(
-    model: HookedTransformer,
+    model: TransformerBridge,
     base_tokens: Int[Tensor, "batch seq"],
     source_z: list[Float[Tensor, "batch seq n_heads d_head"]],
     metric: Callable[[Tensor], Float[Tensor, " batch"]],
@@ -341,7 +339,7 @@ if MAIN:
 
 # %%
 
-def get_z(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> list[Float[Tensor, "batch seq n_heads d_head"]]:
+def get_z(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> list[Float[Tensor, "batch seq n_heads d_head"]]:
     """Returns [cache["z", layer] for each layer] for a forward pass on tokens."""
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name.endswith("hook_z"))
     return [cache["z", layer] for layer in range(model.cfg.n_layers)]
@@ -411,7 +409,7 @@ if MAIN:
 # %%
 
 def head_position_sweep(
-    model: HookedTransformer,
+    model: TransformerBridge,
     base_tokens: Int[Tensor, "batch seq"],
     source_z: list[Float[Tensor, "batch seq n_heads d_head"]],
     metric: Callable[[Tensor], Float[Tensor, " batch"]],
@@ -498,13 +496,13 @@ if MAIN:
 
 # %%
 
-def all_nodes(model: HookedTransformer) -> set[str]:
+def all_nodes(model: TransformerBridge) -> set[str]:
     """Every head ("layer.head"), every MLP ("mlp{layer}"), and the final LayerNorm scale ("ln_final")."""
     heads = {f"{layer}.{head}" for layer in range(model.cfg.n_layers) for head in range(model.cfg.n_heads)}
     return heads | {f"mlp{layer}" for layer in range(model.cfg.n_layers)} | {"ln_final"}
 
 
-def frozen_run_cache(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> ActivationCache:
+def frozen_run_cache(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> ActivationCache:
     """Caches exactly the activations that run_with_frozen needs: hook_z, hook_mlp_out and ln_final.hook_scale."""
     names = ("hook_z", "hook_mlp_out", "ln_final.hook_scale")
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name.endswith(names))
@@ -512,7 +510,7 @@ def frozen_run_cache(model: HookedTransformer, tokens: Int[Tensor, "batch seq"])
 
 
 def run_with_frozen(
-    model: HookedTransformer,
+    model: TransformerBridge,
     base_tokens: Int[Tensor, "batch seq"],
     base_cache: ActivationCache,
     patches: dict[str, Float[Tensor, "batch seq d_head"]],
@@ -530,20 +528,20 @@ def run_with_frozen(
             if node in patches:
                 z[:, :, head] = patches[node]
             elif node not in recompute:
-                z[:, :, head] = base_cache[hook.name][:, :, head]
+                z[:, :, head] = base_cache["z", layer][:, :, head]
         return z
 
-    def freeze_hook(activation: Tensor, hook) -> Tensor:
-        return base_cache[hook.name]
+    def freeze_hook(activation: Tensor, hook, name: str) -> Tensor:
+        return base_cache[name]
 
     fwd_hooks = [(get_act_name("z", layer), z_hook) for layer in range(model.cfg.n_layers)]
     fwd_hooks += [
-        (get_act_name("mlp_out", layer), freeze_hook)
+        (get_act_name("mlp_out", layer), partial(freeze_hook, name=get_act_name("mlp_out", layer)))
         for layer in range(model.cfg.n_layers)
         if f"mlp{layer}" not in recompute
     ]
     if "ln_final" not in recompute:
-        fwd_hooks.append(("ln_final.hook_scale", freeze_hook))
+        fwd_hooks.append(("ln_final.hook_scale", partial(freeze_hook, name="ln_final.hook_scale")))
     return model.run_with_hooks(base_tokens, fwd_hooks=fwd_hooks)
 
 
@@ -553,7 +551,7 @@ if MAIN:
 # %%
 
 def total_and_direct_effect(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: PatchingTask,
     clean_cache: ActivationCache,
     corrupted_cache: ActivationCache,
@@ -607,7 +605,7 @@ if MAIN:
 # %%
 
 def path_restricted_effects(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: PatchingTask,
     clean_cache: ActivationCache,
     corrupted_cache: ActivationCache,
@@ -676,7 +674,7 @@ if MAIN:
 # %%
 
 def head_direct_contributions(
-    model: HookedTransformer, cache: ActivationCache, answer_tokens: Int[Tensor, "batch 2"]
+    model: TransformerBridge, cache: ActivationCache, answer_tokens: Int[Tensor, "batch 2"]
 ) -> Float[Tensor, "layer head"]:
     """Mean (over prompts) direct logit attribution of each head at the final position, using cache's own LN scale."""
     z_end = t.stack([cache["z", layer][:, -1] for layer in range(model.cfg.n_layers)])  # [layer batch head d_head]
@@ -694,7 +692,7 @@ if MAIN:
 
 if MAIN:
     def knockout_hook(z: Tensor, hook, heads: list[int]) -> Tensor:
-        z[:, :, heads] = corrupted_cache[hook.name][:, :, heads]
+        z[:, :, heads] = corrupted_cache["z", hook.layer()][:, :, heads]
         return z
     
     
@@ -730,7 +728,7 @@ if MAIN:
 # %%
 
 def knockout_run_cache(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], source_cache: ActivationCache, heads: list[str]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], source_cache: ActivationCache, heads: list[str]
 ) -> ActivationCache:
     """Cache (hook_z, MLP outputs, final LayerNorm scale, last resid_post) of a run on `tokens` with `heads` noised using source_cache's z."""
     by_layer: dict[int, list[int]] = {}
@@ -740,7 +738,7 @@ def knockout_run_cache(
 
     def knockout(z: Tensor, hook) -> Tensor:
         idx = by_layer[hook.layer()]
-        z[:, :, idx] = source_cache[hook.name][:, :, idx]
+        z[:, :, idx] = source_cache["z", hook.layer()][:, :, idx]
         return z
 
     wanted = ("hook_z", "hook_mlp_out", "ln_final.hook_scale", get_act_name("resid_post", model.cfg.n_layers - 1))
@@ -750,7 +748,7 @@ def knockout_run_cache(
 
 
 def component_writes(
-    model: HookedTransformer, cache: ActivationCache, answer_tokens: Int[Tensor, "batch 2"]
+    model: TransformerBridge, cache: ActivationCache, answer_tokens: Int[Tensor, "batch 2"]
 ) -> tuple[Float[Tensor, "layer head batch"], Float[Tensor, "layer batch"]]:
     """Each head's and each MLP's write onto the logit difference at the final position, per prompt, before dividing by the final LayerNorm scale."""
     answer_tokens = answer_tokens.to(model.W_U.device)
@@ -765,7 +763,7 @@ def component_writes(
 # %%
 
 def self_repair_decomposition(
-    model: HookedTransformer,
+    model: TransformerBridge,
     clean_cache: ActivationCache,
     ko_cache: ActivationCache,
     answer_tokens: Int[Tensor, "batch 2"],
@@ -826,7 +824,7 @@ if MAIN:
 
 # %%
 
-def sample_greater_than_rows(model: HookedTransformer, n: int, seed: int = 0) -> list[tuple[str, int, int]]:
+def sample_greater_than_rows(model: TransformerBridge, n: int, seed: int = 0) -> list[tuple[str, int, int]]:
     """(noun, century, start year YY) triples whose years tokenize as [' XX', 'YY'] (and so does XX01)."""
 
     def splits_cleanly(century: int, yy: int) -> bool:
@@ -857,7 +855,7 @@ if MAIN:
 
 # %%
 
-def make_greater_than_task(model: HookedTransformer, n: int = 100, seed: int = 0, corrupt_year: int = 1) -> PatchingTask:
+def make_greater_than_task(model: TransformerBridge, n: int = 100, seed: int = 0, corrupt_year: int = 1) -> PatchingTask:
     """Greater-than task: clean 'from the year XXYY to the year XX', corrupted with YY -> corrupt_year, metric = PD."""
     rows = sample_greater_than_rows(model, n, seed)
     template = "The {noun} lasted from the year {century}{yy} to the year {century}"
@@ -932,7 +930,7 @@ if MAIN:
 # %%
 
 def per_prompt_head_effects(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: PatchingTask,
     source_z: list[Float[Tensor, "batch seq n_heads d_head"]],
     heads: list[str],
@@ -988,7 +986,7 @@ HELDOUT_TEMPLATES = {
 
 
 def heldout_noising_scores(
-    model: HookedTransformer, templates: dict[str, list[str]], n: int = 60, seed: int = 0
+    model: TransformerBridge, templates: dict[str, list[str]], n: int = 60, seed: int = 0
 ) -> dict[str, Float[Tensor, "layer head"]]:
     """Normalised head noising scores (ABC corruption) for each held-out template family."""
     scores = {}

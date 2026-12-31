@@ -202,10 +202,10 @@ def test_causal_intervention(causal_intervention: Callable):
 
 
 def _tiny_model(seed: int = 0):
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(n_layers=1, d_model=16, d_head=8, n_heads=2, d_mlp=32, d_vocab=30, n_ctx=12, act_fn="gelu", normalization_type="LN", seed=seed, device="cpu")
-    model = HookedTransformer(cfg)
+    cfg = TransformerBridgeConfig(n_layers=1, d_model=16, d_head=8, n_heads=2, d_mlp=32, d_vocab=30, n_ctx=12, act_fn="gelu", normalization_type="LN", seed=seed, device="cpu")
+    model = TransformerBridge.boot_native(cfg)
     model.requires_grad_(False)
     return model
 

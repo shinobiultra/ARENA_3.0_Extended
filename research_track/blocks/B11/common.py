@@ -36,6 +36,13 @@ class Step(NamedTuple):
     solved: str = ""  # the same cell in the solutions notebook, if it differs
 
 
+def cache_kwargs(output) -> dict:
+    """Pass the previous step's keys and values back under this model's cache argument name."""
+    # Transformers renamed both the output field and the input argument between 5.23 and 5.27.
+    name = "cache" if "cache" in output else "past_key_values"
+    return {name: output[name]}
+
+
 # GPT-2 Small
 
 

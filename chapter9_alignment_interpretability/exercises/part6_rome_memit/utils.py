@@ -28,12 +28,10 @@ CACHE_DIR = Path.home() / ".cache" / "arena"
 
 def load_gpt2_medium(device: t.device | str):
     """GPT-2 Medium (24 layers, d_model 1024, d_mlp 4096) at a pinned revision, in fp32, with gradients off."""
-    from transformer_lens import HookedTransformer
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformer_lens import TransformerBridge
 
-    hf_model = AutoModelForCausalLM.from_pretrained(MODEL_REPO, revision=MODEL_REVISION)
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO, revision=MODEL_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-medium", hf_model=hf_model, tokenizer=tokenizer, device=device)
+    model = TransformerBridge.boot_transformers(MODEL_REPO, revision=MODEL_REVISION, device=device)
+    model.enable_compatibility_mode()
     model.eval()
     for param in model.parameters():
         param.requires_grad_(False)

@@ -25,9 +25,10 @@ PILE_FILE = "data/train-00000-of-00001-4746b8785c874cc7.parquet"
 
 
 def load_gpt2(device):
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
 
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device, revision=GPT2_REVISION)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
     model.requires_grad_(False)
     return model
 

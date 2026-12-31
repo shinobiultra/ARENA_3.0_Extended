@@ -33,13 +33,13 @@ import argparse
 import ast
 import base64
 import fnmatch
-import json
 import os
 import re
 import sys
 import textwrap
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import nbformat
 import yaml
@@ -53,6 +53,8 @@ sys.path.insert(0, str(CORE))
 
 from conversion import MasterFileData
 from conversion import master_file as core_master_file
+from conversion.cell import RATING_EMOJI, Cell, _expand_ratings
+from conversion.converters import _split_into_cells
 
 from infrastructure.extension.notebook_figures import compact_notebook_figures
 
@@ -63,31 +65,62 @@ LESSON_TIME_LIMIT_S = 1800
 TIMEOUT_EXIT_CODE = 124
 MEDIA_PATTERN = re.compile(r"""src=["']media/([\w\-]+)\.png["']""")
 FIGURE_SUMMARY = "Expected figure (make your prediction first)"
+RATINGS = {
+    f"> {name}: {dot * n}{'⚪' * (5 - n)}": f"> {name}: {n}"
+    for name, dot in RATING_EMOJI.items()
+    for n in range(6)
+}
+
+
+def _split_extension_cells(lines: list[str]) -> list[Cell]:
+    """Translate extension ratings for upstream validation, keeping the bars in saved masters."""
+    converted = lines.copy()
+    markdown = False
+    for i, line in enumerate(lines):
+        if line.startswith("# ! CELL TYPE: "):
+            markdown = line == "# ! CELL TYPE: markdown"
+        if markdown and line in RATINGS:
+            converted[i] = RATINGS[line]
+    cells = _split_into_cells(converted)
+    for cell in cells:
+        if cell.cell_type == "markdown":
+            cell.source = _expand_ratings(cell.source)
+    return cells
 
 
 class ExtensionMasterFile(MasterFileData):
     """The original converter, with local-notebook page headers and hidden expected figures."""
 
-    def create_arena_files(self, verbose: bool = False) -> None:
-        """Run the upstream converter, then close a dropdown over every expected-output figure."""
-        split = core_master_file._split_into_cells
+    @property
+    def cells(self) -> list[Cell]:
+        return _split_extension_cells(self.master_py_path.read_text(encoding="utf-8").splitlines())
 
-        def split_and_hide(lines):
-            cells = split(lines)
+    def generate_files(
+        self, overwrite: bool = False, verbose: bool = False, ruff_format: bool = False
+    ) -> None:
+        """Retain the extension's existing page and Python headers across upstream builds."""
+        super().generate_files(overwrite, verbose, ruff_format)
+        notices = {
+            ".py": "".join(f"# {line}\n" for line in self.generated_notice) + "\n",
+            ".md": "<!--\n" + "\n".join(self.generated_notice) + "\n-->\n\n",
+        }
+        for filename in self.files:
+            path = Path(filename)
+            if prefix := notices.get(path.suffix):
+                text = path.read_text(encoding="utf-8")
+                path.write_text(text.removeprefix(prefix), encoding="utf-8")
+
+    def create_arena_files(self, verbose: bool = False) -> None:
+        """Tag expected figures while the upstream converter reads the extension master."""
+
+        def split_and_hide(lines: list[str]) -> list[Cell]:
+            cells = _split_extension_cells(lines)
             for cell in cells:
                 hide_figure_on_page(cell)
             return cells
 
-        # The upstream converter parses the master itself; this is the one place to tag its cells.
-        core_master_file._split_into_cells = split_and_hide
-        try:
+        with patch.object(core_master_file, "_split_into_cells", split_and_hide):
             super().create_arena_files(verbose)
-        finally:
-            core_master_file._split_into_cells = split
-        # By now the converter has serialised the notebook. Only the exercises one gets dropdowns.
-        notebook = json.loads(self.colab_ex_cells)
-        hide_figure_outputs(notebook["cells"])
-        self.colab_ex_cells = json.dumps(notebook, indent=2)
 
     def master_py_to_ipynb(self, overwrite: bool = False, ignore_errors: bool = False) -> None:
         """Write the saved master notebook through the schema normaliser."""
@@ -242,6 +275,9 @@ def normalize_generated_notebook(path: Path) -> None:
     unexpected nonempty fields instead of discarding possible learner evidence.
     """
     notebook = nbformat.read(path, as_version=4)
+    notebook.metadata.pop("generated", None)
+    if path.name.endswith("_exercises.ipynb"):
+        hide_figure_outputs(notebook.cells)
     for cell in notebook.cells:
         if cell.cell_type != "code":
             if cell.get("execution_count") is not None or cell.get("outputs", []):
@@ -334,13 +370,20 @@ def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
     """Remove library warnings that say nothing about the exercises from saved stderr outputs, and shorten this
     machine's folders in every saved text: the checkout to a relative path, the home folder to `~`."""
     pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.MULTILINE)
+    # Kernels in an isolated venv can put its private absolute path in diagnostics.
+    prefixes = (
+        {Path(sys.prefix), Path(sys.prefix).resolve()} if sys.prefix != sys.base_prefix else set()
+    )
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
         kept = []
         for out in cell.get("outputs", []):
             if out.get("output_type") == "stream":
-                out["text"] = out["text"].replace(f"{ROOT}/", "").replace(str(Path.home()), "~")
+                text = out["text"]
+                for prefix in prefixes:
+                    text = text.replace(f"{prefix}/", ".venv/")
+                out["text"] = text.replace(f"{ROOT}/", "").replace(str(Path.home()), "~")
             if out.get("output_type") == "stream" and out.get("name") == "stderr":
                 text = pattern.sub("", out["text"])
                 text = re.sub(r"\n{2,}", "\n", text).strip("\n")

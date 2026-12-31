@@ -1,14 +1,15 @@
 """Saved-master notebook schema and deterministic master build behaviour."""
-from copy import deepcopy
+
 import json
+from copy import deepcopy
 from pathlib import Path
 
-from nbformat.validator import get_validator
 import pytest
-
-from infrastructure.extension import build
 from conversion.converters import _cells_to_notebook_data
 from conversion.master_file import MasterFileData
+from nbformat.validator import get_validator
+
+from infrastructure.extension import build
 
 
 def typed_json(value):
@@ -33,34 +34,65 @@ def master_instance(tmp_path, cls=build.ExtensionMasterFile):
 
 def fixture_book():
     return {
-        "nbformat": 4, "nbformat_minor": 2,
-        "metadata": {"language_info": {"name": "python"}, "typed": [True, 1, 1.0, None],
-                     "widgets": {"state": "unmodified"}},
+        "nbformat": 4,
+        "nbformat_minor": 2,
+        "metadata": {
+            "language_info": {"name": "python"},
+            "typed": [True, 1, 1.0, None],
+            "widgets": {"state": "unmodified"},
+        },
         "cells": [
-            {"cell_type": "markdown", "source": ["![kept](attachment:x.png)  \n", "évidence"],
-             "metadata": {"tags": ["kept"], "typed": [False, 0, 0.0]},
-             "attachments": {"x.png": {"image/png": "aGVsbG8="}},
-             "execution_count": None, "outputs": []},
-            {"cell_type": "code", "source": ["answer = 42  \n", "answer"], "id": "keep-code",
-             "metadata": {"nested": {"value": [True, 1, 1.0]}}, "execution_count": 7,
-             "outputs": [
-                 {"output_type": "stream", "name": "stdout", "text": ["kept  \n"]},
-                 {"output_type": "execute_result", "execution_count": 7,
-                  "data": {"text/plain": ["42"], "application/json": {"typed": [True, 1, 1.0]}},
-                  "metadata": {"kept": True}},
-                 {"output_type": "display_data", "data": {"text/html": "<b>kept</b>"},
-                  "metadata": {"isolated": True}},
-                 {"output_type": "error", "ename": "Example", "evalue": "historical",
-                  "traceback": ["preserved traceback"]},
-             ]},
-            {"cell_type": "raw", "source": "unprocessed source", "id": "keep-raw",
-             "metadata": {"format": "text/plain"}},
+            {
+                "cell_type": "markdown",
+                "source": ["![kept](attachment:x.png)  \n", "évidence"],
+                "metadata": {"tags": ["kept"], "typed": [False, 0, 0.0]},
+                "attachments": {"x.png": {"image/png": "aGVsbG8="}},
+                "execution_count": None,
+                "outputs": [],
+            },
+            {
+                "cell_type": "code",
+                "source": ["answer = 42  \n", "answer"],
+                "id": "keep-code",
+                "metadata": {"nested": {"value": [True, 1, 1.0]}},
+                "execution_count": 7,
+                "outputs": [
+                    {"output_type": "stream", "name": "stdout", "text": ["kept  \n"]},
+                    {
+                        "output_type": "execute_result",
+                        "execution_count": 7,
+                        "data": {
+                            "text/plain": ["42"],
+                            "application/json": {"typed": [True, 1, 1.0]},
+                        },
+                        "metadata": {"kept": True},
+                    },
+                    {
+                        "output_type": "display_data",
+                        "data": {"text/html": "<b>kept</b>"},
+                        "metadata": {"isolated": True},
+                    },
+                    {
+                        "output_type": "error",
+                        "ename": "Example",
+                        "evalue": "historical",
+                        "traceback": ["preserved traceback"],
+                    },
+                ],
+            },
+            {
+                "cell_type": "raw",
+                "source": "unprocessed source",
+                "id": "keep-raw",
+                "metadata": {"format": "text/plain"},
+            },
         ],
     }
 
 
 def canonical(book, basename="master_5_99.py"):
     from infrastructure.extension.master_notebook_schema import canonical_master_notebook
+
     return canonical_master_notebook(json.dumps(book, ensure_ascii=False), master_basename=basename)
 
 
@@ -89,11 +121,23 @@ def test_pure_cells_fixture_saved_schema(tmp_path):
     class FixtureMaster(build.ExtensionMasterFile):
         @property
         def cells(self):
-            return [{"cell_type": "markdown", "source": ["Evidence survives"],
-                     "metadata": {"typed": [True, 1, 1.0]}, "execution_count": None, "outputs": []},
-                    {"cell_type": "code", "source": ["answer = 42"], "metadata": {},
-                     "execution_count": 7,
-                     "outputs": [{"output_type": "stream", "name": "stdout", "text": "kept\n"}]}]
+            return [
+                {
+                    "cell_type": "markdown",
+                    "source": ["Evidence survives"],
+                    "metadata": {"typed": [True, 1, 1.0]},
+                    "execution_count": None,
+                    "outputs": [],
+                },
+                {
+                    "cell_type": "code",
+                    "source": ["answer = 42"],
+                    "metadata": {},
+                    "execution_count": 7,
+                    "outputs": [{"output_type": "stream", "name": "stdout", "text": "kept\n"}],
+                },
+            ]
+
     master = master_instance(tmp_path, FixtureMaster)
     master.master_py_to_ipynb(overwrite=True)
     assert not errors(json.loads(master.master_path.read_text()))
@@ -127,12 +171,25 @@ def test_generated_ids_distinguish_repeated_cells_and_master_basenames():
     assert [c["id"] for c in json.loads(canonical(book, "master_5_98.py"))["cells"]] != ids
 
 
-@pytest.mark.parametrize("cell", [
-    {"execution_count": 1}, {"execution_count": False}, {"execution_count": 0.0},
-    {"outputs": None}, {"outputs": {}}, {"outputs": ["evidence"]}, {"unexpected": None},
-    {"id": ""}, {"id": "has space"}, {"id": "x" * 65}, {"id": 7},
-    {"metadata": []}, {"source": ["fine", 1]}, {"attachments": {"x": []}},
-])
+@pytest.mark.parametrize(
+    "cell",
+    [
+        {"execution_count": 1},
+        {"execution_count": False},
+        {"execution_count": 0.0},
+        {"outputs": None},
+        {"outputs": {}},
+        {"outputs": ["evidence"]},
+        {"unexpected": None},
+        {"id": ""},
+        {"id": "has space"},
+        {"id": "x" * 65},
+        {"id": 7},
+        {"metadata": []},
+        {"source": ["fine", 1]},
+        {"attachments": {"x": []}},
+    ],
+)
 def test_rejects_invalid_markdown_without_dropping_any_field(cell):
     book = fixture_book()
     book["cells"][0].update(cell)
@@ -140,46 +197,84 @@ def test_rejects_invalid_markdown_without_dropping_any_field(cell):
         canonical(book)
 
 
-@pytest.mark.parametrize("mutation", ["duplicate_id", "generated_collision", "code_field", "code_count",
-                                      "output_count", "code_metadata", "output_metadata", "top_metadata",
-                                      "top_field", "version_bool", "minor_float", "future_minor", "cell_type"])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "duplicate_id",
+        "generated_collision",
+        "code_field",
+        "code_count",
+        "output_count",
+        "code_metadata",
+        "output_metadata",
+        "top_metadata",
+        "top_field",
+        "version_bool",
+        "minor_float",
+        "future_minor",
+        "cell_type",
+    ],
+)
 def test_rejects_invalid_or_ambiguous_payload(mutation):
     book = fixture_book()
-    if mutation == "duplicate_id": book["cells"][0]["id"] = "keep-code"
+    if mutation == "duplicate_id":
+        book["cells"][0]["id"] = "keep-code"
     elif mutation == "generated_collision":
         generated = json.loads(canonical(book))["cells"][0]["id"]
         book["cells"][1]["id"] = generated
-    elif mutation == "code_field": book["cells"][1]["unknown"] = "do not drop"
-    elif mutation == "code_count": book["cells"][1]["execution_count"] = 7.0
-    elif mutation == "output_count": book["cells"][1]["outputs"][1]["execution_count"] = 7.0
-    elif mutation == "code_metadata": book["cells"][1]["metadata"] = []
-    elif mutation == "output_metadata": book["cells"][1]["outputs"][1]["metadata"] = []
-    elif mutation == "top_metadata": book["metadata"] = []
-    elif mutation == "top_field": book["unrecognized"] = {"important": True}
-    elif mutation == "version_bool": book["nbformat"] = True
-    elif mutation == "minor_float": book["nbformat_minor"] = 2.0
-    elif mutation == "future_minor": book["nbformat_minor"] = 6
-    else: book["cells"][0]["cell_type"] = "unsupported"
+    elif mutation == "code_field":
+        book["cells"][1]["unknown"] = "do not drop"
+    elif mutation == "code_count":
+        book["cells"][1]["execution_count"] = 7.0
+    elif mutation == "output_count":
+        book["cells"][1]["outputs"][1]["execution_count"] = 7.0
+    elif mutation == "code_metadata":
+        book["cells"][1]["metadata"] = []
+    elif mutation == "output_metadata":
+        book["cells"][1]["outputs"][1]["metadata"] = []
+    elif mutation == "top_metadata":
+        book["metadata"] = []
+    elif mutation == "top_field":
+        book["unrecognized"] = {"important": True}
+    elif mutation == "version_bool":
+        book["nbformat"] = True
+    elif mutation == "minor_float":
+        book["nbformat_minor"] = 2.0
+    elif mutation == "future_minor":
+        book["nbformat_minor"] = 6
+    else:
+        book["cells"][0]["cell_type"] = "unsupported"
     with pytest.raises(ValueError):
         canonical(book)
 
 
-@pytest.mark.parametrize("raw", ['{"cells": [], "cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 2}',
-                                  '{"cells": [], "metadata": {"x": NaN}, "nbformat": 4, "nbformat_minor": 2}'])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"cells": [], "cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 2}',
+        '{"cells": [], "metadata": {"x": NaN}, "nbformat": 4, "nbformat_minor": 2}',
+    ],
+)
 def test_duplicate_keys_and_non_json_numbers_are_rejected(raw):
     from infrastructure.extension.master_notebook_schema import canonical_master_notebook
+
     with pytest.raises(ValueError):
         canonical_master_notebook(raw, master_basename="master_5_99.py")
 
 
 @pytest.mark.parametrize("ignore_errors", [False, True])
-def test_invalid_raw_payload_raises_before_writing_existing_master(tmp_path, monkeypatch, ignore_errors):
+def test_invalid_raw_payload_raises_before_writing_existing_master(
+    tmp_path, monkeypatch, ignore_errors
+):
     master = master_instance(tmp_path)
     book = fixture_book()
     book["cells"][0]["outputs"] = [{"preserve": "unexpected evidence"}]
-    import conversion.converters as converters
     import conversion.master_file as original_module
-    def malformed(_cells): return json.dumps(book)
+    from conversion import converters
+
+    def malformed(_cells):
+        return json.dumps(book)
+
     monkeypatch.setattr(converters, "_cells_to_notebook_data", malformed)
     monkeypatch.setattr(original_module, "_cells_to_notebook_data", malformed)
     with pytest.raises(ValueError):
@@ -207,15 +302,24 @@ def test_original_converter_behavior_unchanged(tmp_path):
 
 def small_source(section):
     def cell(kind, text):
-        if kind == "markdown": text = "r'''\n" + text + "\n'''"
+        if kind == "markdown":
+            text = "r'''\n" + text + "\n'''"
         return f"# ! CELL TYPE: {kind}\n# ! FILTERS: []\n# ! TAGS: []\n\n{text}\n\n"
-    return "".join([
-        cell("markdown", '[{"title": "Source-only fixture", "icon": "1-circle-fill", "subtitle": ""}]'),
-        cell("markdown", f"# [{section}] Source-only fixture"),
-        cell("markdown", "# Introduction"),
-        cell("markdown", "# 1️⃣ Source-only fixture"),
-        cell("code", 'raise AssertionError("source-only build must never execute taught code")'),
-    ])
+
+    return "".join(
+        [
+            cell(
+                "markdown",
+                '[{"title": "Source-only fixture", "icon": "1-circle-fill", "subtitle": ""}]',
+            ),
+            cell("markdown", f"# [{section}] Source-only fixture"),
+            cell("markdown", "# Introduction"),
+            cell("markdown", "# 1️⃣ Source-only fixture"),
+            cell(
+                "code", 'raise AssertionError("source-only build must never execute taught code")'
+            ),
+        ]
+    )
 
 
 def isolated_generation(tmp_path, monkeypatch, section):
@@ -227,10 +331,13 @@ def isolated_generation(tmp_path, monkeypatch, section):
     source = masters / f"master_{section.replace('.', '_')}.py"
     source.write_text(small_source(section), encoding="utf-8")
     chapter = int(section.split(".")[0])
-    config = {"conversion_map": {section: {"exercise_dir": "part_fixture",
-                                             "streamlit_page": f"99_[{section}]_Fixture"}},
-              "chapter_names": {chapter: "chapter_fixture"},
-              "chapter_names_long": {chapter: "Chapter fixture"}}
+    config = {
+        "conversion_map": {
+            section: {"exercise_dir": "part_fixture", "streamlit_page": f"99_[{section}]_Fixture"}
+        },
+        "chapter_names": {chapter: "chapter_fixture"},
+        "chapter_names_long": {chapter: "Chapter fixture"},
+    }
     monkeypatch.setattr(build, "ROOT", tmp_path)
     monkeypatch.setattr(build, "MASTERS", masters)
     monkeypatch.setattr(build, "CORE", core)
@@ -238,13 +345,17 @@ def isolated_generation(tmp_path, monkeypatch, section):
     return source, config
 
 
-@pytest.mark.parametrize("section", [
-    pytest.param("5.99", id="5.99"),
-    pytest.param("5.98", id="former-0.6-fixture-as-unregistered-5.98"),
-    pytest.param("5.97", id="former-1.6-fixture-as-unregistered-5.97"),
-])
+@pytest.mark.parametrize(
+    "section",
+    [
+        pytest.param("5.99", id="5.99"),
+        pytest.param("5.98", id="former-0.6-fixture-as-unregistered-5.98"),
+        pytest.param("5.97", id="former-1.6-fixture-as-unregistered-5.97"),
+    ],
+)
 def test_normal_generate_then_cli_source_only_master_is_valid(tmp_path, monkeypatch, section):
     import sys
+
     source, config = isolated_generation(tmp_path, monkeypatch, section)
     generated = build.generate(section, config)
     first = generated.master_path.read_bytes()
@@ -254,19 +365,45 @@ def test_normal_generate_then_cli_source_only_master_is_valid(tmp_path, monkeypa
     build.main()
     assert generated.master_path.read_bytes() == first
     assert not errors(json.loads(generated.master_path.read_text()))
-    assert 'raise AssertionError("source-only build must never execute taught code")' in (
-        generated.exercises_dir / "solutions.py").read_text()
+    assert (
+        'raise AssertionError("source-only build must never execute taught code")'
+        in (generated.exercises_dir / "solutions.py").read_text()
+    )
+
+
+def test_extension_ratings_survive_conversion_without_rewriting_code(tmp_path, monkeypatch):
+    source, config = isolated_generation(tmp_path, monkeypatch, "5.99")
+    ratings = "> Difficulty: 🔴🔴⚪⚪⚪\n> Importance: 🔵🔵🔵🔵🔵"
+    literal = 'example = """\n> Difficulty: 🔴⚪⚪⚪⚪\n"""'
+    original = small_source("5.99") + (
+        "# ! CELL TYPE: markdown\n# ! FILTERS: []\n# ! TAGS: []\n\nr'''\n"
+        f"### Exercise - read the ratings\n\n> ```yaml\n{ratings}\n> ```\n'''\n\n"
+        f"# ! CELL TYPE: code\n# ! FILTERS: []\n# ! TAGS: []\n\n{literal}\n"
+    )
+    source.write_text(original)
+    master = build.generate("5.99", config)
+    assert source.read_text() == original
+    for path in [master.master_path, *master.exercises_dir.glob("*.ipynb")]:
+        book = json.loads(path.read_text())
+        assert ratings in "".join(book["cells"][-2]["source"])
+        assert literal == "".join(book["cells"][-1]["source"])
+    page = (master.instructions_dir / f"{master.streamlit_page_name}.md").read_text()
+    assert ratings in page and literal in page
+    assert page.startswith("# [5.99]")
+    assert (master.exercises_dir / "solutions.py").read_text().startswith("# %%")
 
 
 def test_successful_conversion_performs_one_already_valid_write(tmp_path, monkeypatch):
     master = master_instance(tmp_path)
     original = Path.write_text
     writes = []
+
     def checked_write(path, text, *args, **kwargs):
         if path == master.master_path:
             assert not errors(json.loads(text)), "invalid payload reached the filesystem"
             writes.append(text)
         return original(path, text, *args, **kwargs)
+
     monkeypatch.setattr(Path, "write_text", checked_write)
     master.master_py_to_ipynb(overwrite=True)
     assert len(writes) == 1
@@ -296,16 +433,21 @@ def test_pure_helper_rejects_entire_unencodable_result_before_return(location):
 
 @pytest.mark.parametrize("location", ["metadata_value", "metadata_key", "source_with_supplied_id"])
 @pytest.mark.parametrize("ignore_errors", [False, True])
-def test_unencodable_payload_preserves_actual_sentinel_without_any_write(tmp_path, monkeypatch, location, ignore_errors):
+def test_unencodable_payload_preserves_actual_sentinel_without_any_write(
+    tmp_path, monkeypatch, location, ignore_errors
+):
     master = master_instance(tmp_path)
     book = surrogate_book(location)
-    import conversion.converters as converters
+    from conversion import converters
+
     original_write = Path.write_text
     attempted_writes = []
+
     def record_write(path, text, *args, **kwargs):
         if path == master.master_path:
             attempted_writes.append(path)
         return original_write(path, text, *args, **kwargs)
+
     # Keep the actual master parser, adapter, and writer; replace only the raw
     # converter result to introduce a schema-valid Unicode encoding failure.
     monkeypatch.setattr(converters, "_cells_to_notebook_data", lambda cells: json.dumps(book))
@@ -323,7 +465,8 @@ def test_valid_supplementary_unicode_preserved_and_deterministic(tmp_path, monke
     text = "🧪𝄞𐐷"
     book["metadata"][text] = {"value": text}
     book["cells"][0]["source"] = [text]
-    import conversion.converters as converters
+    from conversion import converters
+
     monkeypatch.setattr(converters, "_cells_to_notebook_data", lambda cells: json.dumps(book))
     master.master_py_to_ipynb(overwrite=True)
     first = master.master_path.read_bytes()

@@ -5,7 +5,7 @@ Most also run a deliberately wrong variant, which must fail: a test that cannot 
 import numpy as np
 import torch as t
 import torch.nn as nn
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 
 def _ok(name):
@@ -22,10 +22,10 @@ def _must_fail(check, wrong, label):
 
 
 def tiny_lm(seed=0):
-    """A random 3-layer, 16-dimensional GPT-2-shaped HookedTransformer (CPU), for tests."""
-    cfg = HookedTransformerConfig(n_layers=3, d_model=16, n_ctx=32, d_head=8, n_heads=2, d_mlp=32, d_vocab=50, act_fn="gelu", normalization_type="LN", device="cpu")
+    """A random 3-layer, 16-dimensional GPT-2-shaped TransformerBridge (CPU), for tests."""
+    cfg = TransformerBridgeConfig(n_layers=3, d_model=16, n_ctx=32, d_head=8, n_heads=2, d_mlp=32, d_vocab=50, act_fn="gelu", normalization_type="LN", device="cpu")
     t.manual_seed(seed)
-    return HookedTransformer(cfg)
+    return TransformerBridge.boot_native(cfg)
 
 
 def test_render_scene(fn):

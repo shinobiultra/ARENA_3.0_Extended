@@ -9,26 +9,29 @@ import numpy as np
 import torch as t
 from huggingface_hub import hf_hub_download
 from torch import Tensor
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
+from transformer_lens.utilities.tl_checkpoint_conversion import convert_tl_checkpoint
+from transformers import AutoTokenizer
 
 
 MODEL_REVISION = "3a3d92c6d6491233925c2649582128538a16843a"
+TOKENIZER_REVISION = "c292233c833e336628618a88a648727eb3dff0a7"  # EleutherAI/gpt-neox-20b
 
 
-def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
+def load_attn_only_2l(device: t.device | str) -> TransformerBridge:
     """The two-layer attention-only model from [1.2] (no layernorm, shortformer positional embeddings)."""
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         d_model=768, d_head=64, n_heads=12, n_layers=2, n_ctx=2048, d_vocab=50278, attention_dir="causal",
         attn_only=True, tokenizer_name="EleutherAI/gpt-neox-20b", seed=398, normalization_type=None,
         positional_embedding_type="shortformer",
     )
-    model = HookedTransformer(cfg)
+    tokenizer = AutoTokenizer.from_pretrained(cfg.tokenizer_name, revision=TOKENIZER_REVISION)
+    model = TransformerBridge.boot_native(cfg, tokenizer=tokenizer, device=device)
     weights = hf_hub_download(
         repo_id="callummcdougall/attn_only_2L_half", filename="attn_only_2L_half.pth", revision=MODEL_REVISION
     )
     state = t.load(weights, map_location=device, weights_only=True)
-    model.load_state_dict(state)
-    model.to(device)
+    model.load_state_dict(convert_tl_checkpoint(state, model.cfg))
     model.requires_grad_(False)
     return model
 

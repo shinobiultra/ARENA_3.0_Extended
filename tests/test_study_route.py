@@ -197,7 +197,8 @@ SPEC_STAGES = [
     "Finale",
 ]
 # Spec #39's "Core days" column. Stage 11 was 3 before the Batch 0 sync split upstream 2.2 into 2.2.1 and 2.2.2.
-SPEC_CORE_DAYS = [1, 4.5, 2, 1, 2, 5, 3, 1, 3, 1.5, 4, 3, 5.5, 3, 3, 2, 3, 3]
+# The December upstream sync shortened 4.4 from 1.5 days to 1 in stage 13.
+SPEC_CORE_DAYS = [1, 4.5, 2, 1, 2, 5, 3, 1, 3, 1.5, 4, 3, 5, 3, 3, 2, 3, 3]
 
 
 @pytest.fixture(scope="module")
@@ -247,7 +248,17 @@ def test_split_stops_sit_where_the_spec_puts_them(real_route):
 
 def test_upstream_split_sections_use_their_own_identities(real_route):
     numbers = {stop.number for stop in real_route.stops}
-    assert {"0.5.1", "0.5.2", "2.2.1", "2.2.2", "2.3.2", "2.4.1", "2.4.2", "2.4.3"} <= numbers
+    assert {
+        "0.5.1",
+        "0.5.2",
+        "2.2.1",
+        "2.2.2",
+        "2.3.2",
+        "2.4.1",
+        "2.4.2",
+        "2.4.3",
+        "2.4.4",
+    } <= numbers
     assert not {"0.5", "2.2", "2.4", "1.3", "1.4", "1.5"} & numbers
     (dqn,) = stops_of(real_route, "2.2.1")
     assert dqn.title == "DQN" and dqn.kind == "original"

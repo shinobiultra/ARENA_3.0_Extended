@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import torch as t
 from huggingface_hub import hf_hub_download
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 # ---------------------------------------------------------------------------------------------------
 # Pinned Hugging Face revisions: everyone downloads exactly the same weights and data
@@ -25,13 +25,11 @@ TINYSTORIES_REVISION = "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64"  # roneneldan/
 QWEN3_1_7B_REVISION = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"  # Qwen/Qwen3-1.7B
 
 
-def load_gpt2(device: t.device | str) -> HookedTransformer:
-    """GPT-2 Small as a HookedTransformer, built from the pinned Hugging Face weights and tokenizer."""
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+def load_gpt2(device: t.device | str) -> TransformerBridge:
+    """GPT-2 Small as a TransformerBridge, built from the pinned Hugging Face weights and tokenizer."""
 
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
     model.requires_grad_(False)
     return model
 
@@ -58,7 +56,7 @@ def load_sae(hook_name: str, device: t.device | str):
 
 
 def _tokenize_texts(
-    model: HookedTransformer, texts: list[str], n_sequences: int, seq_len: int, seed: int, max_chars: int | None
+    model: TransformerBridge, texts: list[str], n_sequences: int, seq_len: int, seed: int, max_chars: int | None
 ) -> t.Tensor:
     rng = np.random.default_rng(seed)
     rows = []
@@ -72,7 +70,7 @@ def _tokenize_texts(
     return t.stack(rows).cpu()
 
 
-def load_pile_tokens(model: HookedTransformer, n_sequences: int = 4000, seq_len: int = 64, seed: int = 0) -> t.Tensor:
+def load_pile_tokens(model: TransformerBridge, n_sequences: int = 4000, seq_len: int = 64, seed: int = 0) -> t.Tensor:
     """
     Returns a [n_sequences, seq_len] tensor of tokenized text from NeelNanda/pile-10k (a 10,000-document sample of
     the Pile: web text, code, papers, legal text, ...). Each sequence is the start of a different document, with BOS
@@ -89,7 +87,7 @@ def load_pile_tokens(model: HookedTransformer, n_sequences: int = 4000, seq_len:
 
 
 def load_tinystories_tokens(
-    model: HookedTransformer, n_sequences: int = 2000, seq_len: int = 64, seed: int = 0
+    model: TransformerBridge, n_sequences: int = 2000, seq_len: int = 64, seed: int = 0
 ) -> t.Tensor:
     """
     Returns a [n_sequences, seq_len] tensor of tokenized TinyStories text (simple children's stories), with BOS

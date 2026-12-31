@@ -183,7 +183,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -1762,16 +1762,10 @@ Let's load the model and look at the data.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from transformers import AutoModelForCausalLM, AutoTokenizer
-
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # pinned, so reruns see the same weights
-gpt2 = HookedTransformer.from_pretrained(
-    "gpt2-small",
-    hf_model=AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION),
-    tokenizer=AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION),
-    device=device,
-)
-gpt2.requires_grad_(False)
+gpt2 = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+gpt2.enable_compatibility_mode()
+gpt2.eval().requires_grad_(False)
 
 READ_LAYER = 10
 PROBES = ["", " After that,", " That made", " Everyone was so", " It was a"]
@@ -1852,7 +1846,7 @@ The main extraction runs 55,000 story–question pairs through this function, pl
 
 @t.no_grad()
 def last_token_logprobs_and_acts(
-    model: HookedTransformer, prompts: list[str], probe: str, read_layer: int
+    model: TransformerBridge, prompts: list[str], probe: str, read_layer: int
 ) -> tuple[Float[Tensor, "batch d_vocab"], Float[Tensor, "batch d_model"]]:
     """
     Runs the model on [p + probe for p in prompts]. Returns the next-token log-probs at the final token of
@@ -3063,7 +3057,7 @@ function's own storing hook (hooks on the same point run in the order they were 
 
 @t.no_grad()
 def behaviour_under_edit(
-    model: HookedTransformer,
+    model: TransformerBridge,
     prompts: list[str],
     edit_raw: Callable[[Tensor], Tensor] | None,
     positions: str = "read",

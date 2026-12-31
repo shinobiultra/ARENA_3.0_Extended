@@ -23,7 +23,7 @@ is not added by the author, it becomes a finding at the walk.
 
 ## Preservation
 
-- Chapters 0–4 belong to upstream ARENA. The fork never edits upstream's files, only adds its own, and upstream's files match the *upstream pin* exactly (`6a46100c` since the first sync in Batch 0, merged 2026-11-07, `f9f034bd` before; publication path, #37). Upstream's config entries go in unchanged, with the extension's after them; `requirements-original.txt` is upstream's requirements file, refreshed at each sync.
+- Chapters 0–4 belong to upstream ARENA. The fork never edits upstream's files, only adds its own, and upstream's files match the *upstream pin* exactly (`a061ce7c` as of 2026-12-31; publication path, #37). Upstream's config entries go in unchanged, with the extension's after them; `requirements-original.txt` is upstream's requirements file, refreshed at each sync.
 - Extension pages (chapters 5–19, 0.6, 0.7, 1.6) are freely editable. Git history is the preservation; stale duplicates are deleted.
 - CS 312 materials, blog-post repositories and paper code are linked at pinned revisions, never copied or vendored. CS 312 states no licence.
 
@@ -98,11 +98,13 @@ cell reads like this:
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking, Word
 
-quiz = Quiz({
-    "Q1": Word("falls", points=1, choices=("falls", "rises", "unchanged")),   # one word
-    "Q2": Interval("c", points=2),                                            # five intervals, a to e
-    "Q3": Ranking.from_values(RUNS, eps=0.02),                                # RUNS = {"A": 0.96, "B": 0.97, ...}
-})
+quiz = Quiz(
+    {
+        "Q1": Word("falls", points=1, choices=("falls", "rises", "unchanged")),  # one word
+        "Q2": Interval("c", points=2),  # five intervals, a to e
+        "Q3": Ranking.from_values(RUNS, eps=0.02),  # RUNS = {"A": 0.96, "B": 0.97, ...}
+    }
+)
 ```
 
 and the learner's cell, just above it, is `my_answers = {"Q1": "falls", "Q2": "d", "Q3": "D < C < A = B"}`; the key cell ends with
@@ -261,12 +263,15 @@ output in (then rebuild without `--execute`). Then:
 
 ## Environment notes (important)
 
-- The supported runtime is whatever `uv.lock` holds (Python, torch, CUDA, transformers, TransformerLens, SAELens, nnsight,
-  diffusers); read it rather than trusting a version written here. The two TransformerLens notes below were written
-  against 2.16 and are re-checked when the lock is upgraded.
-- **`model.to_str_tokens(...)` is broken** in this environment (TransformerLens 2.16 + transformers 5 decode the whole
-  sequence as one string). Use `[model.to_string(tok) for tok in tokens[0]]` instead.
-- `cache.accumulated_resid(apply_ln=True)` normalises by the final layer's scale (the DLA convention), not per-layer.
+- Read the supported versions from `uv.lock`. For a pretrained TransformerLens model, follow 8.3's
+  `TransformerBridge.boot_transformers` example and pass the pinned revision. For new comparisons, check
+  the token IDs and logits against the intended reference before interpreting a hook.
+- When a tokenizer already added a beginning-of-text token, pass the IDs directly. Check that the first
+  position appears exactly once. For a token-by-token plot, `[model.to_string(tok) for tok in tokens[0]]`
+  preserves the correspondence between labels and positions.
+- `cache.accumulated_resid(apply_ln=True)` scales the stack at the requested destination layer. With
+  the default final layer this is the direct logit attribution convention. A per-layer lens needs
+  each layer's own normalization.
 - Tensors created under `t.inference_mode()` can't be saved for backward; use `t.no_grad()` for anything that feeds
   a training graph.
 - A lesson needs at most 24 GB of VRAM (the reference machine's GPU) and 30 minutes; if it needs more, shrink it.

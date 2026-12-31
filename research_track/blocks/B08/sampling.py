@@ -7,10 +7,16 @@ aren't underrepresented.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
 
 import torch
 from torch import Tensor
+
+
+def cache_field(model) -> str:
+    """Qwen2 accepts and returns past_key_values in Transformers 5.23 and cache in 5.27."""
+    return "cache" if "cache" in inspect.signature(model.forward).parameters else "past_key_values"
 
 
 def draw(logits: Tensor, temperature: float, top_p: float, top_k: int, generator) -> Tensor:
@@ -28,6 +34,7 @@ class Batch:
 
     def __init__(self, model, choose) -> None:
         self.model, self.choose = model, choose
+        self.cache_field = cache_field(model)
         self.rows: list[int] = []
         self.cache = self.mask = self.last = None
 
@@ -40,11 +47,11 @@ class Batch:
             tokens,
             attention_mask=mask,
             position_ids=places,
-            cache=cache,
             use_cache=True,
             logits_to_keep=1,
+            **{self.cache_field: cache},
         )
-        return out.cache, self.choose(out.logits[:, -1])
+        return out[self.cache_field], self.choose(out.logits[:, -1])
 
     def add(self, rows: list[int], texts: list[list[int]]) -> None:
         """Read new rows and choose their next token, then line them up with the others."""

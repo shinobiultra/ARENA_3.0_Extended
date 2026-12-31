@@ -2,7 +2,7 @@
 
 The lesson's own tests for `train_verbaliser`, `train_reconstructor` and `train_nla` read the language model from the
 function's globals. Here the master's definitions are compiled into a namespace whose "GPT-2" is a tiny float64
-HookedTransformer built from a config, so the solutions must pass and deliberately wrong variants must fail.
+TransformerBridge built from a config, so the solutions must pass and deliberately wrong variants must fail.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import torch as t
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTER = "chapter7_activation_to_language"
@@ -35,6 +35,8 @@ NAMES = [
 def section_tests():
     path = ROOT / CHAPTER / "exercises" / PART / "tests.py"
     spec = importlib.util.spec_from_file_location("lesson_tests_" + PART, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load the lesson tests from {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -51,22 +53,23 @@ def master_nodes() -> dict[str, ast.stmt]:
     return nodes
 
 
-def toy_model() -> HookedTransformer:
-    cfg = HookedTransformerConfig(
+def toy_model() -> TransformerBridge:
+    cfg = TransformerBridgeConfig(
         n_layers=2, d_model=16, n_ctx=8, d_head=8, n_heads=2, d_mlp=32, d_vocab=60, act_fn="gelu", dtype=t.float64,
         device="cpu", seed=0,
     )  # fmt: skip
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg, dtype=cfg.dtype)
+    assert model.W_E.dtype == t.float64
     model.tokenizer = type("ToyTokenizer", (), {"bos_token_id": 0, "padding_side": "right"})()
     return model.requires_grad_(False)
 
 
 def lesson_namespace(replace: dict[str, tuple[str, str]] | None = None) -> dict:
     """Compiles the master's definitions with a toy model. `replace` maps a name to (old, new) source edits."""
-    import torch.nn as nn
     import torch.nn.functional as F
+    from torch import nn
 
-    namespace = {
+    namespace: dict[str, object] = {
         "t": t, "nn": nn, "F": F, "random": random, "tqdm": lambda iterable, **kwargs: iterable,
         "model": toy_model(), "LAYER": TOY_LAYER, "evaluate_nla": lambda av, ar: {},
     }  # fmt: skip
@@ -78,11 +81,21 @@ def lesson_namespace(replace: dict[str, tuple[str, str]] | None = None) -> dict:
         source = ast.unparse(node)
         if replace and name in replace:
             old, new = replace[name]
-            if old not in source:  # not an AssertionError, so a stale variant can't pass as "fails the test"
-                raise LookupError(f"wrong variant of {name}: {old!r} not found in the master's source")
+            if (
+                old not in source
+            ):  # not an AssertionError, so a stale variant can't pass as "fails the test"
+                raise LookupError(
+                    f"wrong variant of {name}: {old!r} not found in the master's source"
+                )
             source = source.replace(old, new)
-        exec(compile("from __future__ import annotations\n" + source, str(MASTER), "exec"), namespace)
-    namespace["WORD_TOKEN_IDS"] = t.arange(len(namespace["WORDS"])) + 1  # toy token ids, 0 is BOS
+        # Each definition comes from the checked-in master, with fixed test mutations only.
+        exec(  # noqa: S102
+            compile("from __future__ import annotations\n" + source, str(MASTER), "exec"), namespace
+        )
+    words = namespace["WORDS"]
+    if not isinstance(words, list):
+        raise TypeError("The lesson vocabulary WORDS must be a list.")
+    namespace["WORD_TOKEN_IDS"] = t.arange(len(words)) + 1  # toy token ids, 0 is BOS
     return namespace
 
 
@@ -97,13 +110,21 @@ def float64_default():
 def run(test_name: str, namespace: dict):
     tests = section_tests()
     if test_name == "train_verbaliser":
-        tests.test_train_verbaliser(namespace["train_verbaliser"], namespace["ActivationVerbaliser"])
+        tests.test_train_verbaliser(
+            namespace["train_verbaliser"], namespace["ActivationVerbaliser"]
+        )
     elif test_name == "train_reconstructor":
         tests.test_train_reconstructor(
-            namespace["train_reconstructor"], namespace["ActivationReconstructor"], namespace["ActivationVerbaliser"]
+            namespace["train_reconstructor"],
+            namespace["ActivationReconstructor"],
+            namespace["ActivationVerbaliser"],
         )
     else:
-        tests.test_train_nla(namespace["train_nla"], namespace["ActivationVerbaliser"], namespace["ActivationReconstructor"])
+        tests.test_train_nla(
+            namespace["train_nla"],
+            namespace["ActivationVerbaliser"],
+            namespace["ActivationReconstructor"],
+        )
 
 
 @pytest.mark.parametrize("name", ["train_verbaliser", "train_reconstructor", "train_nla"])

@@ -1,8 +1,6 @@
 """Loading, plotting, and the measurements behind `head_costs.csv`. The methods live in the notebook."""
 
-import contextlib
 import csv
-import io
 import re
 from pathlib import Path
 
@@ -46,7 +44,7 @@ def load_pythia(seed, step, device="cpu"):
     import torch as t
     from huggingface_hub import hf_hub_download
     from safetensors.torch import load_file
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
     from transformers import GPTNeoXConfig, GPTNeoXForCausalLM
 
     config = GPTNeoXConfig.from_pretrained(REPO, revision=CONFIG_REVISION)
@@ -61,10 +59,9 @@ def load_pythia(seed, step, device="cpu"):
     output = "lm_head.weight" if "lm_head.weight" in names else "embed_out.weight"  # renamed in newer transformers
     weights = {output if k == "embed_out.weight" else k: v.float() for k, v in weights.items()}
     hf_model.load_state_dict({k: v for k, v in weights.items() if k in names})
-    with contextlib.redirect_stdout(io.StringIO()):  # TransformerLens announces every model it loads
-        model = HookedTransformer.from_pretrained_no_processing(
-            "pythia-14m", hf_model=hf_model, tokenizer=load_tokenizer(), device=device, default_prepend_bos=False
-        )
+    model = TransformerBridge.boot_transformers(REPO, hf_model=hf_model, tokenizer=load_tokenizer(), device=device)
+    model.enable_compatibility_mode(no_processing=True)
+    model.cfg.default_prepend_bos = False
     return model.eval()
 
 

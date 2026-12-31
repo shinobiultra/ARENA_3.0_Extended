@@ -5,15 +5,15 @@ from typing import Callable
 
 import torch as t
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 
-def _reference_hook_name(model: HookedTransformer, layer: int) -> str:
+def _reference_hook_name(model: TransformerBridge, layer: int) -> str:
     n = model.cfg.n_layers
     return f"blocks.{layer}.hook_resid_pre" if layer < n else f"blocks.{n - 1}.hook_resid_post"
 
 
-def test_annotate_example(annotate_example: Callable, SourceExample: type, model: HookedTransformer):
+def test_annotate_example(annotate_example: Callable, SourceExample: type, model: TransformerBridge):
     cases = [
         # text, animal, city, sentiment, number, animal_word, verb, expected availability (worked out by hand)
         ("The dogs in Paris loved the rain.", "dog", "Paris", "positive", "plural", "dogs", "loved",
@@ -35,7 +35,7 @@ def test_annotate_example(annotate_example: Callable, SourceExample: type, model
     print("All tests in `test_annotate_example` passed!")
 
 
-def test_get_resid(get_resid: Callable, model: HookedTransformer):
+def test_get_resid(get_resid: Callable, model: TransformerBridge):
     sentences = ["The dogs in Paris loved the rain.", "Last year in Rome, two cows hated the long noisy storm.",
                  "My cat slept.", "Everyone in Oslo knew that the frogs feared the river."]
     examples = [SimpleNamespace(tokens=model.to_tokens(s)[0].tolist()) for s in sentences]
@@ -83,7 +83,7 @@ def test_train_linear_probe(train_linear_probe: Callable):
     print("All tests in `test_train_linear_probe` passed!")
 
 
-def test_tokenize_oracle_prompts(tokenize_oracle_prompts: Callable, model: HookedTransformer, oracle_prompt: Callable, placeholder: str):
+def test_tokenize_oracle_prompts(tokenize_oracle_prompts: Callable, model: TransformerBridge, oracle_prompt: Callable, placeholder: str):
     questions = ["Name the animal.", "Is there one animal (singular) or several (plural)?", "Positive or negative?"]
     tokens, placeholder_pos, answer_pos = tokenize_oracle_prompts(model, questions)
     rows = [model.to_tokens(oracle_prompt(q))[0] for q in questions]
@@ -142,7 +142,7 @@ def test_make_injection_hook(make_injection_hook: Callable):
     print("All tests in `test_make_injection_hook` passed!")
 
 
-def test_oracle_logits(oracle_logits: Callable, tokenize_oracle_prompts: Callable, make_injection_hook: Callable, model: HookedTransformer):
+def test_oracle_logits(oracle_logits: Callable, tokenize_oracle_prompts: Callable, make_injection_hook: Callable, model: TransformerBridge):
     questions = ["Name the city.", "Is the subject singular or plural?"]
     tokens, placeholder_pos, answer_pos = tokenize_oracle_prompts(model, questions)
     rows = t.arange(len(questions), device=tokens.device)
@@ -286,7 +286,7 @@ def test_steering_sweep(steering_sweep: Callable, oracle_logits: Callable, oracl
     print("All tests in `test_steering_sweep` passed!")
 
 
-def test_patched_final_vectors(patched_final_vectors: Callable, resid_hook_name: Callable, model: HookedTransformer):
+def test_patched_final_vectors(patched_final_vectors: Callable, resid_hook_name: Callable, model: TransformerBridge):
     clean = model.to_tokens(["The dogs in Paris loved the rain.", "My cow in Rome hated the snow."])
     corrupt = model.to_tokens(["The dogs in Tokyo loved the rain.", "My cow in Oslo hated the snow."])
     city_pos, read_layer = 4, 6
@@ -318,13 +318,13 @@ def test_patched_final_vectors(patched_final_vectors: Callable, resid_hook_name:
     print("All tests in `test_patched_final_vectors` passed!")
 
 
-def _tiny_oracle(tokenizer, seed: int = 0) -> HookedTransformer:
+def _tiny_oracle(tokenizer, seed: int = 0) -> TransformerBridge:
     """A random 2-layer, d_model = 32 model that uses GPT-2's tokenizer. Nothing is downloaded."""
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=2, d_model=32, n_ctx=64, d_head=8, n_heads=4, d_vocab=50257, act_fn="gelu",
         normalization_type="LN", device="cpu", seed=seed, default_prepend_bos=True,
     )
-    return HookedTransformer(cfg, tokenizer=tokenizer)
+    return TransformerBridge.boot_native(cfg, tokenizer=tokenizer)
 
 
 def _toy_world(d_model: int, n: int = 8, seq: int = 5):
@@ -393,6 +393,7 @@ def test_accuracy_by_position(accuracy_by_position: Callable, evaluate_oracle: C
 def test_lora_oracle(lora_oracle: Callable, tokenizer):
     base, adapted = _tiny_oracle(tokenizer), _tiny_oracle(tokenizer, seed=1)
     adapted.load_state_dict(base.state_dict())
+    base_parameters = list(adapted.parameters())
     cfg, rank = base.cfg, 4
     out = lora_oracle(adapted, rank=rank, alpha=8.0)
     assert out is adapted, "lora_oracle should return the model it was given"
@@ -419,5 +420,5 @@ def test_lora_oracle(lora_oracle: Callable, tokenizer):
     assert not t.allclose(result, base(tokens), atol=1e-3), "Changing B should change the model's output"
     result.logsumexp(-1).sum().backward()
     assert all(m.B.grad is not None and m.A.grad is not None for m in adapters), "Gradients should reach every A and B"
-    assert all(p.grad is None for name, p in adapted.named_parameters() if "original" in name), "The original weights should be frozen"
+    assert all(not p.requires_grad and p.grad is None for p in base_parameters), "The original weights should be frozen"
     print("All tests in `test_lora_oracle` passed!")

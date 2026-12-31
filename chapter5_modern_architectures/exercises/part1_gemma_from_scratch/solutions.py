@@ -806,13 +806,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
     
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-    gpt2 = HookedTransformer.from_pretrained(
-        "gpt2", revision=GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+    gpt2 = TransformerBridge.boot_transformers(
+        "gpt2", revision=GPT2_REVISION, device="cpu"
     )
-    gpt2.requires_grad_(False)
+    gpt2.enable_compatibility_mode(fold_ln=False, center_writing_weights=False, center_unembed=False)
+    gpt2.eval().requires_grad_(False)
     sink_texts = [
         "The history of the Roman Empire spans many centuries, and its influence on law, language and architecture is still visible today.",
         "In 1969 the first humans walked on the Moon, a feat that required thousands of engineers working for almost a decade.",
@@ -875,7 +876,7 @@ if MAIN:
     all_global = replace(gemma3_270m_config, layer_types=[GLOBAL] * 18)
     for n in (1_000, 32_768):
         print(f"{n:>6} tokens: Gemma 3 270M {kv_cache_bytes(gemma3_270m_config, n) / 2**20:7.1f} MiB; with every layer global {kv_cache_bytes(all_global, n) / 2**20:7.1f} MiB; with 4 KV heads (no GQA) {kv_cache_bytes(
-                replace(gemma3_270m_config, num_key_value_heads=4), n
-            ) / 2**20:7.1f} MiB")
+            replace(gemma3_270m_config, num_key_value_heads=4), n
+        ) / 2**20:7.1f} MiB")
 
 # %%

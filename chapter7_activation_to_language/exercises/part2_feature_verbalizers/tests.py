@@ -2,7 +2,7 @@ from typing import Callable
 
 import numpy as np
 import torch as t
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
 def test_sae_latent_acts(sae_latent_acts: Callable, sae):
@@ -18,7 +18,7 @@ def test_sae_latent_acts(sae_latent_acts: Callable, sae):
     print("All tests in `test_sae_latent_acts` passed!")
 
 
-def test_collect_activations(collect_activations: Callable, model: HookedTransformer):
+def test_collect_activations(collect_activations: Callable, model: TransformerBridge):
     tokens = model.to_tokens(["The cat sat on the mat and looked", "One, two, three, four, five, six"])
     tokens = tokens[:, :8]
     hook = "blocks.2.hook_resid_pre"
@@ -220,7 +220,7 @@ def test_detection_scores(detection_scores: Callable, tokenizer, llm):
     print("All tests in `test_detection_scores` passed!")
 
 
-def test_steered_generations(steered_generations: Callable, model: HookedTransformer, hook_name: str):
+def test_steered_generations(steered_generations: Callable, model: TransformerBridge, hook_name: str):
     prompts = model.to_tokens(["I think that the", "The weather today is"])
     zero = t.zeros(model.cfg.d_model, device=prompts.device)
     steered = steered_generations(model, zero, prompts, max_new_tokens=8)
@@ -236,7 +236,7 @@ def test_steered_generations(steered_generations: Callable, model: HookedTransfo
     print("All tests in `test_steered_generations` passed!")
 
 
-def _toy_tokens_and_acts(model: HookedTransformer):
+def _toy_tokens_and_acts(model: TransformerBridge):
     tokens = model.to_tokens([
         "The cat sat on the mat and then the dog came in and sat down too.",
         "In 1990 the company moved to Cambridge, where it grew quickly over ten years.",
@@ -274,7 +274,7 @@ def test_detection_auroc(detection_auroc: Callable, detection_scores: Callable, 
     print("All tests in `test_detection_auroc` passed!")
 
 
-def test_max_activations_on_texts(max_activations_on_texts: Callable, model: HookedTransformer):
+def test_max_activations_on_texts(max_activations_on_texts: Callable, model: TransformerBridge):
     texts = ["Hello there", "A slightly longer piece of text, with a comma."]
     hook = "blocks.1.hook_resid_pre"
     result = max_activations_on_texts(model, texts, hook, lambda x: x[..., :3])
@@ -287,7 +287,7 @@ def test_max_activations_on_texts(max_activations_on_texts: Callable, model: Hoo
     print("All tests in `test_max_activations_on_texts` passed!")
 
 
-def test_intervention_curve(intervention_curve: Callable, model: HookedTransformer, tokenizer, llm):
+def test_intervention_curve(intervention_curve: Callable, model: TransformerBridge, tokenizer, llm):
     prompts = model.to_tokens(["I think that the", "The weather today is"])
     zero = t.zeros(model.cfg.d_model, device=prompts.device)
     scores, texts = intervention_curve(model, tokenizer, llm, zero, ["the weather", "cooking"], [0.0, 3.0], prompts)

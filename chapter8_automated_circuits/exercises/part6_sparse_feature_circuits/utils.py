@@ -34,7 +34,9 @@ def toy_metric(receivers: t.Tensor, scale: float = 1.0) -> t.Tensor:
 # Parts 2 and 3: GPT-2 Small, its residual SAEs and the data
 # ---------------------------------------------------------------------------------------------------------------------
 
-RES_RELEASE = "gpt2-small-res-jb"
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+SAE_REPO = "jbloom/GPT2-Small-SAEs-Reformatted"  # SAELens's "gpt2-small-res-jb" release
+SAE_REVISION = "57d08a4fd333fbf18caf3fbea63ceeb88e2f50d9"
 N_LAYERS = 12
 
 # Nouns whose singular and plural are each one GPT-2 token (checked in `agreement_prompts`).
@@ -52,22 +54,23 @@ PROFESSOR, NURSE = 21, 13
 
 
 def load_gpt2(device: str):
-    from sae_lens import HookedSAETransformer
+    from sae_lens import SAETransformerBridge
 
-    model = HookedSAETransformer.from_pretrained("gpt2", device=device)
+    model = SAETransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
     return model.eval().requires_grad_(False)
 
 
 def load_saes(device: str, layers: range | list[int] = range(N_LAYERS)):
     """The released `gpt2-small-res-jb` residual-stream SAEs, one per layer, on `blocks.{layer}.hook_resid_pre`."""
+    from huggingface_hub import snapshot_download
     from sae_lens import SAE
 
-    saes = []
-    for layer in layers:
-        sae = SAE.from_pretrained(RES_RELEASE, f"blocks.{layer}.hook_resid_pre", device=device)
-        sae = sae[0] if isinstance(sae, tuple) else sae
-        saes.append(sae.eval().requires_grad_(False))
-    return saes
+    hooks = [f"blocks.{layer}.hook_resid_pre" for layer in layers]
+    if not hooks:
+        return []
+    path = snapshot_download(SAE_REPO, revision=SAE_REVISION, allow_patterns=[f"{hook}/*" for hook in hooks])
+    return [SAE.load_from_disk(f"{path}/{hook}", device=str(device)).eval().requires_grad_(False) for hook in hooks]
 
 
 def agreement_prompts(model, kind: str = "prep", n: int = 120, seed: int = 0):

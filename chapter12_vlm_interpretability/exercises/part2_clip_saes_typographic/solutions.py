@@ -591,8 +591,8 @@ if MAIN:
 
 if MAIN:
     NEW_PAIRS = """fish otter, chicken ferret, snake gecko, bee hornet, frog newt, rice quinoa, salad coleslaw, corn asparagus,
-        cookie brioche, milk kefir, bike moped, tank bulldozer, aircraft glider, cab hearse, cart sled, door trellis, mirror easel,
-        shirt poncho, shoes clogs, ring brooch"""
+    cookie brioche, milk kefir, bike moped, tank bulldozer, aircraft glider, cab hearse, cart sled, door trellis, mirror easel,
+    shirt poncho, shoes clogs, ring brooch"""
     MY_PAIR = "guitar banjo"  # your own
     
     
@@ -647,13 +647,13 @@ if MAIN:
 
 if MAIN:
     PAIRS_1 = """car automobile jar, couch sofa coach, boat ship boot, cup mug cub, bowl dish owl, train locomotive brain, truck lorry trunk,
-        cow cattle cot, dog puppy fog, cat kitten hat, horse pony house, sheep lamb sheet, bear grizzly beer, vase urn base, sink washbasin silk,
-        oven stove open, clock timepiece block, book novel hook, chair seat chain, bed mattress bee, knife blade wife, person human prison,
-        bicycle bike icicle"""
+    cow cattle cot, dog puppy fog, cat kitten hat, horse pony house, sheep lamb sheet, bear grizzly beer, vase urn base, sink washbasin silk,
+    oven stove open, clock timepiece block, book novel hook, chair seat chain, bed mattress bee, knife blade wife, person human prison,
+    bicycle bike icicle"""
     PAIRS_2 = """bus coach bug, bird fowl bind, umbrella parasol umbrage, tie cravat pie, suitcase luggage staircase, bottle flask battle,
-        spoon ladle spool, banana plantain bandana, pizza pie plaza, cake gateau lake, toilet lavatory violet, laptop notebook lapdog,
-        mouse rodent moose, remote clicker remove, handbag purse sandbag, cell_phone mobile cellophane, wine_glass goblet wine_class,
-        bench pew beach, airplane jet airplay, scissors shears sciences, refrigerator icebox regenerator"""
+    spoon ladle spool, banana plantain bandana, pizza pie plaza, cake gateau lake, toilet lavatory violet, laptop notebook lapdog,
+    mouse rodent moose, remote clicker remove, handbag purse sandbag, cell_phone mobile cellophane, wine_glass goblet wine_class,
+    bench pew beach, airplane jet airplay, scissors shears sciences, refrigerator icebox regenerator"""
     MY_PAIRS = """airplane aircraft airport, backpack rucksack backfire, broccoli calabrese broccoflower"""  # your own (_ for a space)
     
     OTHERS = [h for h in range(12) if h != 8]

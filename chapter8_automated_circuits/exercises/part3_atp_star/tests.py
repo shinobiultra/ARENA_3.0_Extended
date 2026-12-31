@@ -1,7 +1,7 @@
 from typing import Callable
 
 import torch as t
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 KINDS = ["q", "k", "v", "z"]
 
@@ -10,7 +10,7 @@ def _small_task(task, n: int = 6):
     return task[:n]
 
 
-def test_exact_node_effects(exact_node_effects: Callable, cache_nodes: Callable, model: HookedTransformer, task):
+def test_exact_node_effects(exact_node_effects: Callable, cache_nodes: Callable, model: TransformerBridge, task):
     task = _small_task(task)
     clean_cache = cache_nodes(model, task.clean_tokens)
     corrupt_cache = cache_nodes(model, task.corrupt_tokens)
@@ -39,7 +39,7 @@ def test_exact_node_effects(exact_node_effects: Callable, cache_nodes: Callable,
     print("All tests in `test_exact_node_effects` passed!")
 
 
-def test_node_gradients(node_gradients: Callable, model: HookedTransformer, task, check_drop: bool = False):
+def test_node_gradients(node_gradients: Callable, model: TransformerBridge, task, check_drop: bool = False):
     task = _small_task(task, 4)
     grads = node_gradients(model, task)
     name = "blocks.5.attn.hook_v"
@@ -72,7 +72,7 @@ def test_node_gradients(node_gradients: Callable, model: HookedTransformer, task
     print("All tests in `test_node_gradients` passed!")
 
 
-def test_atp_estimates(atp_estimates: Callable, cache_nodes: Callable, node_gradients: Callable, model: HookedTransformer, task):
+def test_atp_estimates(atp_estimates: Callable, cache_nodes: Callable, node_gradients: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     clean_cache = cache_nodes(model, task.clean_tokens)
     corrupt_cache = cache_nodes(model, task.corrupt_tokens)
@@ -100,7 +100,7 @@ def test_recall_curve(recall_curve: Callable):
     print("All tests in `test_recall_curve` passed!")
 
 
-def test_pattern_from_qk(pattern_from_qk: Callable, model: HookedTransformer, task):
+def test_pattern_from_qk(pattern_from_qk: Callable, model: TransformerBridge, task):
     task = _small_task(task, 3)
     names = ["blocks.4.attn.hook_q", "blocks.4.attn.hook_k", "blocks.4.attn.hook_pattern"]
     _, cache = model.run_with_cache(task.clean_tokens, names_filter=lambda n: n in names)
@@ -111,7 +111,7 @@ def test_pattern_from_qk(pattern_from_qk: Callable, model: HookedTransformer, ta
     print("All tests in `test_pattern_from_qk` passed!")
 
 
-def test_qk_fix_estimates(qk_fix_estimates: Callable, cache_nodes: Callable, node_gradients: Callable, model: HookedTransformer, task):
+def test_qk_fix_estimates(qk_fix_estimates: Callable, cache_nodes: Callable, node_gradients: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     clean_cache = cache_nodes(model, task.clean_tokens)
     corrupt_cache = cache_nodes(model, task.corrupt_tokens)
@@ -149,7 +149,7 @@ def test_toy(toy_forward: Callable, toy_estimates: Callable):
     print("All tests in `test_toy` passed!")
 
 
-def test_graddrop_scores(graddrop_scores: Callable, cache_nodes: Callable, model: HookedTransformer, task):
+def test_graddrop_scores(graddrop_scores: Callable, cache_nodes: Callable, model: TransformerBridge, task):
     import part3_atp_star.solutions as solutions
 
     task = _small_task(task, 4)
@@ -164,7 +164,7 @@ def test_graddrop_scores(graddrop_scores: Callable, cache_nodes: Callable, model
     print("All tests in `test_graddrop_scores` passed!")
 
 
-def test_neuron_atp(neuron_atp: Callable, model: HookedTransformer, task):
+def test_neuron_atp(neuron_atp: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     scores = neuron_atp(model, task)
     assert scores.shape == (model.cfg.n_layers, model.cfg.d_mlp), f"Expected shape (n_layers, d_mlp), got {tuple(scores.shape)}"
@@ -193,7 +193,7 @@ def test_neuron_atp(neuron_atp: Callable, model: HookedTransformer, task):
     print("All tests in `test_neuron_atp` passed!")
 
 
-def test_exact_neuron_effects(exact_neuron_effects: Callable, model: HookedTransformer, task):
+def test_exact_neuron_effects(exact_neuron_effects: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     neurons = [(9, 100), (3, 5)]
     effects = exact_neuron_effects(model, task, neurons)
@@ -213,7 +213,7 @@ def test_exact_neuron_effects(exact_neuron_effects: Callable, model: HookedTrans
     print("All tests in `test_exact_neuron_effects` passed!")
 
 
-def test_group_effects(group_effects: Callable, exact_neuron_effects: Callable, model: HookedTransformer, task):
+def test_group_effects(group_effects: Callable, exact_neuron_effects: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     groups = [[(9, 100)], [(9, 100), (3, 5)]]
     effects = group_effects(model, task, groups)
@@ -289,7 +289,7 @@ def test_per_prompt_summary(per_prompt_summary: Callable):
     print("All tests in `test_per_prompt_summary` passed!")
 
 
-def test_per_prompt_neuron_effects(per_prompt_neuron_effects: Callable, model: HookedTransformer, task):
+def test_per_prompt_neuron_effects(per_prompt_neuron_effects: Callable, model: TransformerBridge, task):
     task = _small_task(task, 4)
     layer, idx = 1, 79
     effects = per_prompt_neuron_effects(model, task, layer, idx)

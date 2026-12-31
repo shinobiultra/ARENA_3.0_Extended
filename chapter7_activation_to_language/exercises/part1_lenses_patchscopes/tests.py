@@ -4,10 +4,10 @@ from inspect import unwrap
 import pandas as pd
 import torch as t
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
-def test_logit_lens(logit_lens: Callable, model: HookedTransformer):
+def test_logit_lens(logit_lens: Callable, model: TransformerBridge):
     t.manual_seed(0)
     tokens = t.randint(0, model.cfg.d_vocab, (2, 6), device=model.cfg.device)
     _, cache = model.run_with_cache(tokens)
@@ -25,7 +25,7 @@ def test_logit_lens(logit_lens: Callable, model: HookedTransformer):
     print("All tests in `test_logit_lens` passed!")
 
 
-def test_top_tokens_table(top_tokens_table: Callable, model: HookedTransformer):
+def test_top_tokens_table(top_tokens_table: Callable, model: TransformerBridge):
     vocab = model.cfg.d_vocab
     logits = t.full((2, vocab), -10.0)
     ids = model.to_tokens([" Paris", " London", " Rome"], prepend_bos=False)[:, 0]
@@ -82,7 +82,7 @@ def test_kl_to_final(kl_to_final: Callable):
     print("All tests in `test_kl_to_final` passed!")
 
 
-def test_tuned_lens_init(TunedLens: type, model: HookedTransformer):
+def test_tuned_lens_init(TunedLens: type, model: TransformerBridge):
     lens = TunedLens(model.cfg.n_layers, model.cfg.d_model).to(model.cfg.device)
     n_params = sum(p.numel() for p in lens.parameters())
     expected = model.cfg.n_layers * (model.cfg.d_model**2 + model.cfg.d_model)
@@ -98,7 +98,7 @@ def test_tuned_lens_init(TunedLens: type, model: HookedTransformer):
     print("All tests in `test_tuned_lens_init` passed!")
 
 
-def test_tuned_lens_loss(tuned_lens_loss: Callable, TunedLens: type, model: HookedTransformer):
+def test_tuned_lens_loss(tuned_lens_loss: Callable, TunedLens: type, model: TransformerBridge):
     t.manual_seed(0)
     n_layers, d_model = model.cfg.n_layers, model.cfg.d_model
     lens = TunedLens(n_layers, d_model).to(model.cfg.device)
@@ -118,7 +118,7 @@ def test_tuned_lens_loss(tuned_lens_loss: Callable, TunedLens: type, model: Hook
     print("All tests in `test_tuned_lens_loss` passed!")
 
 
-def test_get_source_vectors(get_source_vectors: Callable, model: HookedTransformer):
+def test_get_source_vectors(get_source_vectors: Callable, model: TransformerBridge):
     prompts = [" Germany", " Spain"]
     vecs = get_source_vectors(model, prompts, pos=-1, layer=3)
     assert vecs.shape == (2, model.cfg.d_model), f"Expected shape (2, d_model), got {tuple(vecs.shape)}"
@@ -127,7 +127,7 @@ def test_get_source_vectors(get_source_vectors: Callable, model: HookedTransform
     print("All tests in `test_get_source_vectors` passed!")
 
 
-def test_run_patchscope(run_patchscope: Callable, model: HookedTransformer):
+def test_run_patchscope(run_patchscope: Callable, model: TransformerBridge):
     target = model.to_tokens("The capital of x is")
     pos, layer = 4, 2
     _, cache = model.run_with_cache(target)
@@ -354,7 +354,7 @@ def test_patchscope_controls(patchscope_controls: Callable):
     print('All tests in `test_patchscope_controls` passed!')
 
 
-def test_attention_lens(attention_lens: Callable, model: HookedTransformer):
+def test_attention_lens(attention_lens: Callable, model: TransformerBridge):
     t.manual_seed(0)
     cfg = model.cfg
     batch = 3
@@ -478,7 +478,7 @@ def test_layer_alignment_grid(layer_alignment_grid: Callable):
     print("All tests in `test_layer_alignment_grid` passed!")
 
 
-def test_ablate_blocks_recall(ablate_blocks_recall: Callable, model: HookedTransformer):
+def test_ablate_blocks_recall(ablate_blocks_recall: Callable, model: TransformerBridge):
     t.manual_seed(0)
     cfg = model.cfg
     n_prompts, seq, pos = 24, 5, -2

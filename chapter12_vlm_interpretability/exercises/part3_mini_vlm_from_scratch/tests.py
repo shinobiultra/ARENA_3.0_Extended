@@ -5,7 +5,7 @@ import numpy as np
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 import part3_mini_vlm_from_scratch.utils as utils
 from part3_mini_vlm_from_scratch.utils import Scene, SceneObject
@@ -124,7 +124,7 @@ def test_projector(Projector: type):
     print("All tests in `test_projector` passed!")
 
 
-def test_build_input_embeddings(build_input_embeddings: Callable, model: HookedTransformer):
+def test_build_input_embeddings(build_input_embeddings: Callable, model: TransformerBridge):
     bos = model.tokenizer.bos_token_id
     image_ids = utils.encode(model, " a cat sat")
     question_ids = utils.encode(model, " on the mat?")
@@ -153,7 +153,7 @@ def test_build_input_embeddings(build_input_embeddings: Callable, model: HookedT
 class _TokenLookupProjector(nn.Module):
     """A stand-in 'projector' for testing: the 'features' are token ids, and the 'image tokens' are those words' embeddings."""
 
-    def __init__(self, model: HookedTransformer):
+    def __init__(self, model: TransformerBridge):
         super().__init__()
         self.model = model
 
@@ -161,7 +161,7 @@ class _TokenLookupProjector(nn.Module):
         return self.model.W_E[ids]
 
 
-def test_vlm_answer_logits(vlm_answer_logits: Callable, model: HookedTransformer):
+def test_vlm_answer_logits(vlm_answer_logits: Callable, model: TransformerBridge):
     bos = model.tokenizer.bos_token_id
     image_ids = utils.encode(model, " a cat sat")
     questions = [utils.encode(model, " on the mat?"), utils.encode(model, " on the big red mat in the house?")]
@@ -204,7 +204,7 @@ def test_answer_accuracy(answer_accuracy: Callable):
 # ---------------------------------------------------------------------------------------------
 
 
-def test_make_optimizer(make_optimizer: Callable, Projector: type, model: HookedTransformer):
+def test_make_optimizer(make_optimizer: Callable, Projector: type, model: TransformerBridge):
     lm = copy.deepcopy(model)
     projector = Projector()
     opt = make_optimizer(lm, projector, train_lm=False, lr_projector=1e-3, lr_lm=1e-4)
@@ -225,7 +225,7 @@ def test_make_optimizer(make_optimizer: Callable, Projector: type, model: Hooked
     print("All tests in `test_make_optimizer` passed!")
 
 
-def test_train_vlm(train_vlm: Callable, Projector: type, model: HookedTransformer):
+def test_train_vlm(train_vlm: Callable, Projector: type, model: TransformerBridge):
     rng = np.random.default_rng(0)
     scenes = [utils.sample_scene(rng) for _ in range(16)]
     features = t.randn(16, 196, 768, device=model.cfg.device).half()
@@ -249,7 +249,7 @@ def test_train_vlm(train_vlm: Callable, Projector: type, model: HookedTransforme
     print("All tests in `test_train_vlm` passed!")
 
 
-def test_evaluate_vlm(evaluate_vlm: Callable, Projector: type, model: HookedTransformer, vlm_answer_logits: Callable):
+def test_evaluate_vlm(evaluate_vlm: Callable, Projector: type, model: TransformerBridge, vlm_answer_logits: Callable):
     rng = np.random.default_rng(1)
     scenes = [utils.sample_scene(rng) for _ in range(12)]
     t.manual_seed(0)
@@ -331,7 +331,7 @@ def test_random_background_mask(random_background_mask: Callable):
     print("All tests in `test_random_background_mask` passed!")
 
 
-def test_lens_ranks(lens_ranks: Callable, model: HookedTransformer):
+def test_lens_ranks(lens_ranks: Callable, model: TransformerBridge):
     t.manual_seed(0)
     resid = t.randn(3, 4, model.cfg.d_model, device=model.cfg.device) * 5
     word = model.to_single_token(" blue")
@@ -349,7 +349,7 @@ def test_lens_ranks(lens_ranks: Callable, model: HookedTransformer):
     print("All tests in `test_lens_ranks` passed!")
 
 
-def test_restricted_lens_correct(restricted_lens_correct: Callable, model: HookedTransformer):
+def test_restricted_lens_correct(restricted_lens_correct: Callable, model: TransformerBridge):
     t.manual_seed(0)
     resid = t.randn(3, 6, model.cfg.d_model, device=model.cfg.device) * 5
     candidates = t.tensor([model.to_single_token(" " + c) for c in utils.COLOURS], device=model.cfg.device)
@@ -410,13 +410,13 @@ def test_top_attention_mask(top_attention_mask: Callable):
     print("All tests in `test_top_attention_mask` passed!")
 
 
-def _random_inputs(model: HookedTransformer, batch: int, seq: int, seed: int) -> t.Tensor:
+def _random_inputs(model: TransformerBridge, batch: int, seq: int, seed: int) -> t.Tensor:
     g = t.Generator().manual_seed(seed)
     tokens = t.randint(0, 5000, (batch, seq), generator=g).to(model.cfg.device)
     return (model.W_E[tokens] + model.W_pos[:seq]).detach()
 
 
-def test_patched_answer_logits(patched_answer_logits: Callable, model: HookedTransformer):
+def test_patched_answer_logits(patched_answer_logits: Callable, model: TransformerBridge):
     batch, seq, answer_pos = 3, 12, 11
     n_layers = model.cfg.n_layers
     corrupt, clean = _random_inputs(model, batch, seq, 0), _random_inputs(model, batch, seq, 1)
@@ -502,7 +502,7 @@ def test_logit_diff_recovery(logit_diff_recovery: Callable):
     print("All tests in `test_logit_diff_recovery` passed!")
 
 
-def test_patching_sweep(patching_sweep: Callable, model: HookedTransformer):
+def test_patching_sweep(patching_sweep: Callable, model: TransformerBridge):
     batch, seq, answer_pos = 4, 12, 11
     n_layers = model.cfg.n_layers
     corrupt, clean = _random_inputs(model, batch, seq, 2), _random_inputs(model, batch, seq, 3)
@@ -542,7 +542,7 @@ def test_patching_sweep(patching_sweep: Callable, model: HookedTransformer):
     print("All tests in `test_patching_sweep` passed!")
 
 
-def test_block_attention_logits(block_attention_logits: Callable, model: HookedTransformer):
+def test_block_attention_logits(block_attention_logits: Callable, model: TransformerBridge):
     batch, seq, answer_pos = 3, 12, 11
     n_layers = model.cfg.n_layers
     base = _random_inputs(model, batch, seq, 4)

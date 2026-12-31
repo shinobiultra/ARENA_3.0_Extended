@@ -7,27 +7,32 @@ hand-worked examples) rather than comparing against the solutions.
 import contextlib
 import inspect
 import io
+from functools import partial
 from typing import Callable
 
 import numpy as np
 import torch as t
 import transformer_lens.patching as tl_patching
 from scipy.stats import spearmanr
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge
 
 
-def _retain_grads(model: HookedTransformer, tokens: t.Tensor, metric_fn: Callable, names: list[str]):
+def _retain_grads(model: TransformerBridge, tokens: t.Tensor, metric_fn: Callable, names: list[str]):
     """Oracle forward/backward: retain_grad() on hooked activations (a different mechanism from backward hooks)."""
     stored = {}
 
     def make_differentiable(embed, hook):
         return embed.requires_grad_(True)
 
-    def keep(act, hook):
+    def keep(act, hook, name):
+        # Retain exactly this branch. The bridge can expose a reshaped view or a tensor shared with the residual path.
+        act = act.clone()
         act.retain_grad()
-        stored[hook.name] = act
+        stored[name] = act
+        return act
 
-    with model.hooks(fwd_hooks=[("hook_embed", make_differentiable), (lambda n: n in names, keep)]):
+    hooks = [(name, partial(keep, name=name)) for name in names]
+    with model.hooks(fwd_hooks=[("hook_embed", make_differentiable), *hooks]):
         value = metric_fn(model(tokens))
         value.backward()
     return value.item(), {n: a.detach() for n, a in stored.items()}, {n: a.grad.detach() for n, a in stored.items()}
@@ -38,7 +43,7 @@ def _ioi_metric(logits, answers):
     return final.gather(-1, answers[:, :1])[:, 0] - final.gather(-1, answers[:, 1:])[:, 0]
 
 
-def _small_ioi(model: HookedTransformer):
+def _small_ioi(model: TransformerBridge):
     clean = model.to_tokens(["When Mary and John went to the store, John gave a drink to",
                              "When Tom and Anna went to the park, Anna gave a book to"])
     corrupt = model.to_tokens(["When Laura and Steve went to the store, Peter gave a drink to",
@@ -59,7 +64,7 @@ def test_ioi_metric(ioi_metric: Callable):
     print("All tests in `test_ioi_metric` passed!")
 
 
-def test_get_cache_fwd_and_bwd(get_cache_fwd_and_bwd: Callable, model: HookedTransformer):
+def test_get_cache_fwd_and_bwd(get_cache_fwd_and_bwd: Callable, model: TransformerBridge):
     clean, _, answers = _small_ioi(model)
     metric_fn = lambda logits: _ioi_metric(logits, answers).mean()
     final = f"blocks.{model.cfg.n_layers - 1}.hook_resid_post"
@@ -81,7 +86,7 @@ def test_get_cache_fwd_and_bwd(get_cache_fwd_and_bwd: Callable, model: HookedTra
     print("All tests in `test_get_cache_fwd_and_bwd` passed!")
 
 
-def test_attribution_patch_heads(attribution_patch_heads: Callable, model: HookedTransformer):
+def test_attribution_patch_heads(attribution_patch_heads: Callable, model: TransformerBridge):
     # Hand-made example: 1 layer, batch 1, pos 2, 2 heads, d_head 2
     name = "blocks.0.attn.hook_z"
     clean = {name: t.zeros(1, 2, 2, 2)}
@@ -106,7 +111,7 @@ def test_attribution_patch_heads(attribution_patch_heads: Callable, model: Hooke
     print("All tests in `test_attribution_patch_heads` passed!")
 
 
-def test_exact_patch_heads(exact_patch_heads: Callable, model: HookedTransformer, task):
+def test_exact_patch_heads(exact_patch_heads: Callable, model: TransformerBridge, task):
     names = [f"blocks.{l}.attn.hook_z" for l in range(model.cfg.n_layers)]
     _, corrupt_cache = model.run_with_cache(task.corrupt_tokens)
     corrupt_acts = {n: corrupt_cache[n] for n in names}
@@ -179,7 +184,7 @@ def test_attribution_patch_resid(attribution_patch_resid: Callable):
     print("All tests in `test_attribution_patch_resid` passed!")
 
 
-def test_exact_patch_resid(exact_patch_resid: Callable, model: HookedTransformer, task):
+def test_exact_patch_resid(exact_patch_resid: Callable, model: TransformerBridge, task):
     _, corrupt_cache = model.run_with_cache(task.corrupt_tokens)
     names = [f"blocks.{l}.hook_resid_pre" for l in range(model.cfg.n_layers)]
     result = exact_patch_resid(model, task, {n: corrupt_cache[n] for n in names})
@@ -195,7 +200,7 @@ def test_exact_patch_resid(exact_patch_resid: Callable, model: HookedTransformer
     print("All tests in `test_exact_patch_resid` passed!")
 
 
-def test_metric_along_path(metric_along_path: Callable, model: HookedTransformer, task):
+def test_metric_along_path(metric_along_path: Callable, model: TransformerBridge, task):
     hook_name, head = "blocks.9.attn.hook_z", 9
     index = np.s_[:, :, head]
     with t.no_grad():
@@ -228,7 +233,7 @@ def test_metric_along_path(metric_along_path: Callable, model: HookedTransformer
     print("All tests in `test_metric_along_path` passed!")
 
 
-def test_integrated_gradients_component(integrated_gradients_component: Callable, metric_along_path: Callable, model: HookedTransformer, task):
+def test_integrated_gradients_component(integrated_gradients_component: Callable, metric_along_path: Callable, model: TransformerBridge, task):
     hook_name = "blocks.0.hook_mlp_out"
     index = np.s_[:, 10]
     with t.no_grad():
@@ -259,7 +264,7 @@ def test_build_edge_mask(build_edge_mask: Callable, sender_names: list[str], rec
     print("All tests in `test_build_edge_mask` passed!")
 
 
-def test_sender_activations(sender_activations: Callable, model: HookedTransformer):
+def test_sender_activations(sender_activations: Callable, model: TransformerBridge):
     tokens, _, _ = _small_ioi(model)
     result = sender_activations(model, tokens)
     n_senders = 1 + model.cfg.n_layers * (model.cfg.n_heads + 1)
@@ -273,7 +278,7 @@ def test_sender_activations(sender_activations: Callable, model: HookedTransform
     print("All tests in `test_sender_activations` passed!")
 
 
-def test_receiver_gradients(receiver_gradients: Callable, model: HookedTransformer):
+def test_receiver_gradients(receiver_gradients: Callable, model: TransformerBridge):
     clean, corrupt, answers = _small_ioi(model)
     metric_fn = lambda logits: _ioi_metric(logits, answers).mean()
     grads = receiver_gradients(model, clean, metric_fn)
@@ -349,17 +354,29 @@ def _receiver_hook(receiver: tuple[str, int, int | None], n_layers: int) -> tupl
     return f"blocks.{layer}.hook_{kind}_input", head
 
 
-def _tiny_model() -> HookedTransformer:
-    cfg = HookedTransformerConfig(
-        n_layers=TINY_LAYERS, d_model=16, n_heads=TINY_HEADS, d_head=8, d_mlp=32, n_ctx=8, d_vocab=24,
-        act_fn="gelu", normalization_type="LN", device="cpu", dtype=t.float64, seed=0,
+def _tiny_model() -> TransformerBridge:
+    # Per-head Q/K/V input hooks require the GPT-2 bridge. Construct both the model and tokenizer offline.
+    from transformers import GPT2Config, GPT2LMHeadModel, GPT2Tokenizer
+
+    cfg = GPT2Config(
+        n_layer=TINY_LAYERS, n_embd=16, n_head=TINY_HEADS, n_inner=32, n_positions=8, vocab_size=24,
+        activation_function="gelu", tie_word_embeddings=False, attn_pdrop=0.0, resid_pdrop=0.0, embd_pdrop=0.0,
     )
-    model = HookedTransformer(cfg)
+    with t.random.fork_rng(devices=[]):
+        t.manual_seed(0)
+        model = TransformerBridge.boot_transformers(
+            "gpt2", hf_model=GPT2LMHeadModel(cfg).eval(), tokenizer=GPT2Tokenizer(), device="cpu", dtype=t.float64,
+        )
+        model.enable_compatibility_mode(no_processing=True)
     generator = t.Generator().manual_seed(0)
     with t.no_grad():
-        for name, param in model.named_parameters():
+        for param in model.parameters():
             noise = t.randn(param.shape, generator=generator, dtype=t.float64)
-            param.copy_(1 + 0.2 * noise if name.endswith(".w") else (0.5 if param.ndim > 1 else 0.2) * noise)
+            param.copy_((0.5 if param.ndim > 1 else 0.2) * noise)
+        for block in model.blocks:
+            for norm in (block.ln1, block.ln2):
+                norm.w.add_(1)
+        model.ln_final.w.add_(1)
     model.requires_grad_(False)
     model.set_use_split_qkv_input(True)
     model.set_use_hook_mlp_in(True)
@@ -395,7 +412,7 @@ def _mean_metric(task, logits: t.Tensor) -> float:
 
 
 @t.no_grad()
-def _sender_outputs(model: HookedTransformer, tokens: t.Tensor) -> t.Tensor:
+def _sender_outputs(model: TransformerBridge, tokens: t.Tensor) -> t.Tensor:
     """(batch, pos, sender, d_model): input embeddings, each head's z @ W_O, each MLP's output."""
     _, cache = model.run_with_cache(tokens)
     outputs = [cache["hook_embed"] + cache["hook_pos_embed"]]
@@ -406,7 +423,7 @@ def _sender_outputs(model: HookedTransformer, tokens: t.Tensor) -> t.Tensor:
 
 
 @t.no_grad()
-def _run_adding(model: HookedTransformer, tokens: t.Tensor, adds: list[tuple[int, t.Tensor]], embed: t.Tensor | None = None):
+def _run_adding(model: TransformerBridge, tokens: t.Tensor, adds: list[tuple[int, t.Tensor]], embed: t.Tensor | None = None):
     """Logits of a run in which receiver v's input gets `amount` added (to its own head only, for a head's q/k/v)."""
     receivers = _tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)
     hooks = []
@@ -426,7 +443,7 @@ def _run_adding(model: HookedTransformer, tokens: t.Tensor, adds: list[tuple[int
     return model.run_with_hooks(tokens, fwd_hooks=hooks)
 
 
-def _edge_slopes(model: HookedTransformer, task, embed: t.Tensor | None = None, eps: float = 1e-6) -> t.Tensor:
+def _edge_slopes(model: TransformerBridge, task, embed: t.Tensor | None = None, eps: float = 1e-6) -> t.Tensor:
     """For every edge: d(mean metric) / d(eps) when the receiver gets eps * (the sender's activation change)."""
     delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
     slopes = t.zeros(delta.shape[2], len(_tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)))
@@ -438,14 +455,14 @@ def _edge_slopes(model: HookedTransformer, task, embed: t.Tensor | None = None, 
 
 
 @t.no_grad()
-def _single_edge_effect(model: HookedTransformer, task, u: int, v: int) -> float:
+def _single_edge_effect(model: TransformerBridge, task, u: int, v: int) -> float:
     delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
     clean = _mean_metric(task, model(task.clean_tokens))
     return _mean_metric(task, _run_adding(model, task.clean_tokens, [(v, delta[:, :, u])])) - clean
 
 
 @t.no_grad()
-def _metric_with_receivers_corrupted(model: HookedTransformer, task, receivers: list[int]) -> float:
+def _metric_with_receivers_corrupted(model: TransformerBridge, task, receivers: list[int]) -> float:
     """Mean metric when each listed receiver's whole input (every incoming edge) is its corrupted-run value."""
     _, corrupt_cache = model.run_with_cache(task.corrupt_tokens)
     all_receivers = _tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)
@@ -465,7 +482,7 @@ def _metric_with_receivers_corrupted(model: HookedTransformer, task, receivers: 
 
 
 @t.no_grad()
-def _metric_with_edge_pair_corrupted(model: HookedTransformer, task, kind: str) -> float:
+def _metric_with_edge_pair_corrupted(model: TransformerBridge, task, kind: str) -> float:
     """
     Mean metric when exactly two edges are corrupted: the input embedding -> a layer-0 receiver (the head 0 query, or
     MLP0), and that component's own output -> the logits. The sender's output in the run with the first edge corrupted

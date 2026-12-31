@@ -32,6 +32,34 @@ uv sync --locked --extra cuda-kernels
 Keep `--extra cuda-kernels` on later syncs if you want to retain them. After syncing,
 `uv run --no-sync` uses that environment as installed.
 
+## Run an original ARENA notebook
+
+The full environment runs both courses. From this checkout, open the first original exercise with
+
+```bash
+uv run --no-sync jupyter lab chapter0_fundamentals/exercises/part0_prereqs/0.0_Prerequisites_exercises.ipynb
+```
+
+Use the kernel whose `sys.executable` ends in `.venv/bin/python` in this checkout.
+If you want upstream's own environment, follow the [original install instructions](../README.md#original-arena)
+in a **separate clone** of `ARENA_materials`. Running `install_uv.sh` here can clear the fork's
+`.venv` and replace it with Python 3.13.
+
+For lessons that use API keys, the original setup cell creates a commented `.env` at the
+repository root if it is missing. Fill in only the keys you need, keep them out of
+`.env.example` and rerun the cell. An older `.env` in the chapter's `exercises/` directory
+takes precedence over the root file, which takes precedence over shell variables.
+
+**After an upgrade**, if a setup cell warns about `requirements.txt`, check the kernel and
+run `uv sync --locked` here. If it still lists `liveplot`, `eindex-callum`, `sae-vis` or
+`circuit-tracer`, uv may have kept an old Git reference for the same commit. Refresh the
+four packages, then restart the kernel. Add `--extra cuda-kernels` if you use that extra.
+
+```bash
+uv sync --locked --reinstall-package liveplot --reinstall-package eindex-callum \
+  --reinstall-package sae-vis --reinstall-package circuit-tracer
+```
+
 ## Choose a lesson for your hardware
 
 Start with the lesson's **Setup**. Check how much memory is free while the other programs
@@ -112,7 +140,7 @@ uv export --frozen --no-hashes --no-dev --emit-index-url --format requirements-t
 uv run --no-sync pytest -q tests/test_requirements_lock.py
 ```
 
-The frozen export works offline. It includes the PyTorch CUDA wheel index
+The frozen export works offline. It includes the PyTorch CUDA wheel index, the project
 and the local `./infrastructure/extension/ipykernel_pipe_fix` package. It omits the
 optional `cuda-kernels` extra. Keep `requirements-original.txt` for upstream ARENA and
 `requirements-ci-cpu.txt` for hosted CPU checks separate from this export.

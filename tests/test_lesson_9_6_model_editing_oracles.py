@@ -1,6 +1,6 @@
 """9.6's exercise tests must pass the solutions and fail deliberately wrong variants of each method.
 
-Runs on CPU with a tiny random HookedTransformer that uses GPT-2's tokenizer, so no model weights are downloaded.
+Runs on CPU with a tiny random TransformerBridge that uses GPT-2's tokenizer, so no model weights are downloaded.
 """
 
 import collections
@@ -18,20 +18,50 @@ for path in [ROOT, ROOT / "chapter9_alignment_interpretability" / "exercises"]:
     if str(path) not in sys.path:
         sys.path.append(str(path))
 
-tests = importlib.import_module("chapter9_alignment_interpretability.exercises.part6_rome_memit.tests")
-S = importlib.import_module("chapter9_alignment_interpretability.exercises.part6_rome_memit.solutions")
-utils = importlib.import_module("chapter9_alignment_interpretability.exercises.part6_rome_memit.utils")
+tests = importlib.import_module(
+    "chapter9_alignment_interpretability.exercises.part6_rome_memit.tests"
+)
+S = importlib.import_module(
+    "chapter9_alignment_interpretability.exercises.part6_rome_memit.solutions"
+)
+utils = importlib.import_module(
+    "chapter9_alignment_interpretability.exercises.part6_rome_memit.utils"
+)
 
 
 @pytest.fixture(scope="module")
 def tiny():
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
     from transformers import AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(utils.MODEL_REPO, revision=utils.MODEL_REVISION)
-    cfg = HookedTransformerConfig(n_layers=3, d_model=32, d_head=8, n_heads=4, d_mlp=64, d_vocab=tokenizer.vocab_size,
-                                  n_ctx=128, act_fn="gelu", normalization_type="LN", seed=0, device="cpu")
-    model = HookedTransformer(cfg, tokenizer=tokenizer)
+    assert tokenizer is not None, "The model-editing fixture needs the GPT-2 tokenizer"
+    seed = 0
+    cfg = TransformerBridgeConfig(
+        n_layers=3,
+        d_model=32,
+        d_head=8,
+        n_heads=4,
+        d_mlp=64,
+        d_vocab=tokenizer.vocab_size,
+        n_ctx=128,
+        act_fn="gelu",
+        normalization_type="LN",
+        seed=seed,
+        device="cpu",
+    )
+    model = TransformerBridge.boot_native(cfg, tokenizer=tokenizer)
+    # Keep the original synthetic draw order and scales. Native output projections otherwise shrink by 1/sqrt(2L).
+    generator = t.Generator().manual_seed(seed)
+    weights = [model.W_E, model.W_pos]
+    for block in model.blocks:
+        attn = block.attn
+        weights.extend((attn.W_Q, attn.W_O, attn.W_K, attn.W_V, block.mlp.W_in, block.mlp.W_out))
+    with t.no_grad():
+        for weight in [*weights, model.W_U]:
+            weight.copy_(
+                t.empty(weight.shape).normal_(std=cfg.initializer_range, generator=generator)
+            )
     model.eval()
     for param in model.parameters():
         param.requires_grad_(False)
@@ -113,8 +143,16 @@ def _capture_resid_post(model, tokens):
 
 
 @t.no_grad()
-def _grid_variant(model, tokens, subject_positions, target_id, noise, noise_everywhere=False, restore_all=False,
-                  clean_p_noise=False):
+def _grid_variant(
+    model,
+    tokens,
+    subject_positions,
+    target_id,
+    noise,
+    noise_everywhere=False,
+    restore_all=False,
+    clean_p_noise=False,
+):
     clean = S.capture_mlp_outputs(model, tokens)
     n_samples, seq = noise.shape[0], tokens.shape[1]
     subject = t.tensor(subject_positions)
@@ -129,7 +167,12 @@ def _grid_variant(model, tokens, subject_positions, target_id, noise, noise_ever
         return embed
 
     hooks = [] if clean_p_noise else [("hook_embed", add_noise)]
-    p_noise = model.run_with_hooks(tokens.expand(n_samples, -1), fwd_hooks=hooks)[:, -1].softmax(-1)[:, target_id].mean().item()
+    p_noise = (
+        model.run_with_hooks(tokens.expand(n_samples, -1), fwd_hooks=hooks)[:, -1]
+        .softmax(-1)[:, target_id]
+        .mean()
+        .item()
+    )
     rows = t.arange(seq * n_samples)
     restore_pos = rows // n_samples
     grid = t.zeros(model.cfg.n_layers, seq)
@@ -142,15 +185,25 @@ def _grid_variant(model, tokens, subject_positions, target_id, noise, noise_ever
                 out[rows, restore_pos] = clean[hook.layer(), restore_pos]
             return out
 
-        logits = model.run_with_hooks(tokens.expand(seq * n_samples, -1),
-                                      fwd_hooks=[("hook_embed", add_noise), (f"blocks.{layer}.hook_mlp_out", restore)])
+        logits = model.run_with_hooks(
+            tokens.expand(seq * n_samples, -1),
+            fwd_hooks=[("hook_embed", add_noise), (f"blocks.{layer}.hook_mlp_out", restore)],
+        )
         grid[layer] = logits[:, -1].softmax(-1)[:, target_id].view(seq, n_samples).mean(-1)
     return grid, p_noise
 
 
 @t.no_grad()
-def _cov_variant(model, layers, texts, max_tokens=128, batch_size=32, include_padding=False, centred=False, per_text=False):
-    d = model.cfg.d_mlp
+def _cov_variant(
+    model,
+    layers,
+    texts,
+    max_tokens=128,
+    batch_size=32,
+    include_padding=False,
+    centred=False,
+    per_text=False,
+):
     keys_by_layer = {layer: [] for layer in layers}
     n_texts = 0
     for b in range(0, len(texts), batch_size):
@@ -178,7 +231,9 @@ def _extract_pre_keys(model, tokens, positions, layer, batch_size=512):
     """Wrong: keys before the GELU."""
     _, cache = model.run_with_cache(tokens)
     rows = t.arange(len(tokens))
-    return cache[f"blocks.{layer}.mlp.hook_pre"][rows, positions], cache[f"blocks.{layer}.hook_mlp_out"][rows, positions]
+    return cache[f"blocks.{layer}.mlp.hook_pre"][rows, positions], cache[
+        f"blocks.{layer}.hook_mlp_out"
+    ][rows, positions]
 
 
 @t.no_grad()
@@ -186,7 +241,9 @@ def _extract_resid_values(model, tokens, positions, layer, batch_size=512):
     """Wrong: values from the residual stream instead of the MLP's output."""
     _, cache = model.run_with_cache(tokens)
     rows = t.arange(len(tokens))
-    return cache[f"blocks.{layer}.mlp.hook_post"][rows, positions], cache[f"blocks.{layer}.hook_resid_post"][rows, positions]
+    return cache[f"blocks.{layer}.mlp.hook_post"][rows, positions], cache[
+        f"blocks.{layer}.hook_resid_post"
+    ][rows, positions]
 
 
 def _prefix_keys_sum(model, requests, layer, prefixes, position="subject_last"):
@@ -199,37 +256,69 @@ def _prefix_keys_last_token(model, requests, layer, prefixes, position="subject_
     return S.random_prefix_keys(model, requests, layer, prefixes, "last")
 
 
-def _value_delta_variant(model, batch, layer, reference_norm, *, steps=20, lr=0.5, kl_weight=0.0625, weight_decay=0.5,
-                         clamp_factor=4.0, clamp=True, token_sum=False, use_kl=True):
+def _value_delta_variant(
+    model,
+    batch,
+    layer,
+    reference_norm,
+    *,
+    steps=20,
+    lr=0.5,
+    kl_weight=0.0625,
+    weight_decay=0.5,
+    clamp_factor=4.0,
+    clamp=True,
+    token_sum=False,
+    use_kl=True,
+):
     n, n_layers = batch.n_requests, model.cfg.n_layers
     rows = t.arange(len(batch.tokens))
     kl_rows = batch.n_context + t.arange(n)
     with t.no_grad():
-        _, cache = model.run_with_cache(batch.tokens, names_filter=[f"blocks.{layer}.hook_resid_post"])
+        _, cache = model.run_with_cache(
+            batch.tokens, names_filter=[f"blocks.{layer}.hook_resid_post"]
+        )
         resid_post = cache[f"blocks.{layer}.hook_resid_post"]
-        base_kl = S.final_logits(model, model(resid_post, start_at_layer=layer + 1, stop_at_layer=n_layers), kl_rows,
-                                 batch.kl_last).log_softmax(-1)
+        base_kl = S.final_logits(
+            model,
+            model(resid_post, start_at_layer=layer + 1, stop_at_layer=n_layers),
+            kl_rows,
+            batch.kl_last,
+        ).log_softmax(-1)
     owner = batch.owner[: batch.n_context]
-    per_row = t.zeros(batch.n_context).index_add(0, batch.target_rows, t.ones(len(batch.target_rows)))
+    per_row = t.zeros(batch.n_context).index_add(
+        0, batch.target_rows, t.ones(len(batch.target_rows))
+    )
     per_request = t.zeros(n).index_add(0, owner, t.ones(len(owner)))
     delta = t.zeros(n, model.cfg.d_model, requires_grad=True)
     opt = t.optim.Adam([delta], lr=lr)
     for _ in range(steps):
-        resid = model(resid_post.index_put((rows, batch.edit_pos), delta[batch.owner], accumulate=True),
-                      start_at_layer=layer + 1, stop_at_layer=n_layers)
+        resid = model(
+            resid_post.index_put((rows, batch.edit_pos), delta[batch.owner], accumulate=True),
+            start_at_layer=layer + 1,
+            stop_at_layer=n_layers,
+        )
         logp = S.final_logits(model, resid, batch.target_rows, batch.target_pos).log_softmax(-1)
         token_logp = logp.gather(-1, batch.target_ids[:, None]).squeeze(-1)
-        row_logp = t.zeros(batch.n_context).index_add(0, batch.target_rows, token_logp) / (1 if token_sum else per_row)
+        row_logp = t.zeros(batch.n_context).index_add(0, batch.target_rows, token_logp) / (
+            1 if token_sum else per_row
+        )
         nll = -t.zeros(n).index_add(0, owner, row_logp) / per_request
         kl_logp = S.final_logits(model, resid, kl_rows, batch.kl_last).log_softmax(-1)
         kl = (base_kl.exp() * (base_kl - kl_logp)).sum(-1)
-        loss = (nll + (kl_weight * kl if use_kl else 0) + weight_decay * delta.norm(dim=-1) ** 2 / reference_norm**2).sum()
+        loss = (
+            nll
+            + (kl_weight * kl if use_kl else 0)
+            + weight_decay * delta.norm(dim=-1) ** 2 / reference_norm**2
+        ).sum()
         opt.zero_grad()
         loss.backward()
         opt.step()
         if clamp:
             with t.no_grad():
-                delta.mul_((clamp_factor * reference_norm / delta.norm(dim=-1)).clamp(max=1.0)[:, None])
+                delta.mul_(
+                    (clamp_factor * reference_norm / delta.norm(dim=-1)).clamp(max=1.0)[:, None]
+                )
     return delta.detach(), nll.detach()
 
 
@@ -283,7 +372,9 @@ def _logprobs_first_token(model, prompts, targets, fwd_hooks=()):
 @t.no_grad()
 def _logprobs_sum(model, prompts, targets, fwd_hooks=()):
     """Wrong: sums the target's token log-probs instead of averaging them."""
-    lengths = t.tensor([len(utils.target_token_ids(model, target)) for target in targets], dtype=t.float)
+    lengths = t.tensor(
+        [len(utils.target_token_ids(model, target)) for target in targets], dtype=t.float
+    )
     return S.continuation_logprobs(model, prompts, targets, fwd_hooks) * lengths
 
 
@@ -330,7 +421,9 @@ def _memit_no_prior(keys, residuals, cov, lam):
 
 def _memit_identity_prior(keys, residuals, cov, lam):
     """Wrong: ridge with lam * I instead of lam * C."""
-    return t.linalg.solve(lam * t.eye(keys.shape[1], dtype=keys.dtype) + keys.T @ keys, keys.T @ residuals)
+    return t.linalg.solve(
+        lam * t.eye(keys.shape[1], dtype=keys.dtype) + keys.T @ keys, keys.T @ residuals
+    )
 
 
 def _memit_update_full_share(model, requests, layers, z, covs, prefixes, lam=15000.0):
@@ -339,7 +432,9 @@ def _memit_update_full_share(model, requests, layers, z, covs, prefixes, lam=150
     for i, layer in enumerate(layers):
         keys = S.random_prefix_keys(model, requests, layer, prefixes)
         residuals = z - S.subject_resid(model, requests, layers[-1])
-        delta = S.memit_layer_delta(keys.double(), residuals.double(), covs[i].double(), lam).float()
+        delta = S.memit_layer_delta(
+            keys.double(), residuals.double(), covs[i].double(), lam
+        ).float()
         model.blocks[layer].mlp.W_out.data += delta
         deltas[layer] = delta
     return deltas
@@ -351,7 +446,9 @@ def _memit_update_not_applied(model, requests, layers, z, covs, prefixes, lam=15
     for i, layer in enumerate(layers):
         keys = S.random_prefix_keys(model, requests, layer, prefixes)
         residuals = (z - S.subject_resid(model, requests, layers[-1])) / (len(layers) - i)
-        deltas[layer] = S.memit_layer_delta(keys.double(), residuals.double(), covs[i].double(), lam).float()
+        deltas[layer] = S.memit_layer_delta(
+            keys.double(), residuals.double(), covs[i].double(), lam
+        ).float()
     return deltas
 
 
@@ -359,7 +456,9 @@ def _memit_targets_delta_only(model, requests, layer, prefixes, clamp_factor=0.7
     """Wrong: returns the optimised delta instead of the target z = h + delta."""
     h = S.subject_resid(model, requests, layer)
     batch = utils.build_value_batch(model, requests, prefixes, S.locate_subject_tokens)
-    delta, nll = S.optimize_value_delta(model, batch, layer, h.norm(dim=-1), clamp_factor=clamp_factor, **kwargs)
+    delta, nll = S.optimize_value_delta(
+        model, batch, layer, h.norm(dim=-1), clamp_factor=clamp_factor, **kwargs
+    )
     return delta, nll
 
 
@@ -367,7 +466,9 @@ def _memit_targets_rome_clamp(model, requests, layer, prefixes, clamp_factor=0.7
     """Wrong: ignores clamp_factor and keeps ROME's clamp of 4."""
     h = S.subject_resid(model, requests, layer)
     batch = utils.build_value_batch(model, requests, prefixes, S.locate_subject_tokens)
-    delta, nll = S.optimize_value_delta(model, batch, layer, h.norm(dim=-1), clamp_factor=4.0, **kwargs)
+    delta, nll = S.optimize_value_delta(
+        model, batch, layer, h.norm(dim=-1), clamp_factor=4.0, **kwargs
+    )
     return h + delta, nll
 
 
@@ -377,62 +478,268 @@ MODEL = object()  # placeholder for the tiny model fixture
 TOKENIZER = object()
 
 CASES = [
-    ("test_minimum_norm_rank_one_update", ["minimum_norm_rank_one_update"], {"minimum_norm_rank_one_update": _min_norm_ignores_current}, "ignores-current"),
-    ("test_minimum_norm_rank_one_update", ["minimum_norm_rank_one_update"], {"minimum_norm_rank_one_update": _min_norm_divides_by_norm}, "norm-not-squared"),
-    ("test_minimum_norm_rank_one_update", ["minimum_norm_rank_one_update"], {"minimum_norm_rank_one_update": _min_norm_no_zero_check}, "no-zero-check"),
-    ("test_covariance_preconditioned_key", ["covariance_preconditioned_key"], {"covariance_preconditioned_key": _precondition_multiplies}, "multiplies"),
-    ("test_covariance_preconditioned_key", ["covariance_preconditioned_key"], {"covariance_preconditioned_key": _precondition_unbatched}, "unbatched"),
+    (
+        "test_minimum_norm_rank_one_update",
+        ["minimum_norm_rank_one_update"],
+        {"minimum_norm_rank_one_update": _min_norm_ignores_current},
+        "ignores-current",
+    ),
+    (
+        "test_minimum_norm_rank_one_update",
+        ["minimum_norm_rank_one_update"],
+        {"minimum_norm_rank_one_update": _min_norm_divides_by_norm},
+        "norm-not-squared",
+    ),
+    (
+        "test_minimum_norm_rank_one_update",
+        ["minimum_norm_rank_one_update"],
+        {"minimum_norm_rank_one_update": _min_norm_no_zero_check},
+        "no-zero-check",
+    ),
+    (
+        "test_covariance_preconditioned_key",
+        ["covariance_preconditioned_key"],
+        {"covariance_preconditioned_key": _precondition_multiplies},
+        "multiplies",
+    ),
+    (
+        "test_covariance_preconditioned_key",
+        ["covariance_preconditioned_key"],
+        {"covariance_preconditioned_key": _precondition_unbatched},
+        "unbatched",
+    ),
     ("test_rome_update", ["rome_update"], {"rome_update": _rome_ignores_bias}, "ignores-bias"),
-    ("test_rome_update", ["rome_update"], {"rome_update": _rome_minimum_norm_direction}, "min-norm-direction"),
-    ("test_rome_update", ["rome_update"], {"rome_update": _rome_normalised_by_u}, "normalised-by-u"),
-    ("test_locate_subject_tokens", ["locate_subject_tokens", TOKENIZER], {"locate_subject_tokens": _locate_off_by_one}, "off-by-one"),
-    ("test_locate_subject_tokens", ["locate_subject_tokens", TOKENIZER], {"locate_subject_tokens": _locate_keeps_empty_spans}, "empty-spans"),
-    ("test_locate_subject_tokens", ["locate_subject_tokens", TOKENIZER], {"locate_subject_tokens": _locate_inclusive_end}, "inclusive-end"),
-    ("test_capture_mlp_outputs", ["capture_mlp_outputs", MODEL], {"capture_mlp_outputs": _capture_resid_post}, "resid-post"),
-    ("test_activation_patching_mlp_grid", ["activation_patching_mlp_grid", MODEL],
-     {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, noise_everywhere=True)}, "noise-everywhere"),
-    ("test_activation_patching_mlp_grid", ["activation_patching_mlp_grid", MODEL],
-     {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, restore_all=True)}, "restore-all-positions"),
-    ("test_activation_patching_mlp_grid", ["activation_patching_mlp_grid", MODEL],
-     {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, clean_p_noise=True)}, "clean-baseline"),
-    ("test_estimate_key_covariance", ["estimate_key_covariance", MODEL],
-     {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, include_padding=True)}, "includes-padding"),
-    ("test_estimate_key_covariance", ["estimate_key_covariance", MODEL],
-     {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, centred=True)}, "centred"),
-    ("test_estimate_key_covariance", ["estimate_key_covariance", MODEL],
-     {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, per_text=True)}, "per-text"),
-    ("test_extract_mlp_keys_and_values", ["extract_mlp_keys_and_values", MODEL], {"extract_mlp_keys_and_values": _extract_pre_keys}, "pre-gelu"),
-    ("test_extract_mlp_keys_and_values", ["extract_mlp_keys_and_values", MODEL], {"extract_mlp_keys_and_values": _extract_resid_values}, "resid-values"),
-    ("test_random_prefix_keys", ["random_prefix_keys", MODEL, "locate_subject_tokens", "Request"], {"random_prefix_keys": _prefix_keys_sum}, "sum"),
-    ("test_random_prefix_keys", ["random_prefix_keys", MODEL, "locate_subject_tokens", "Request"], {"random_prefix_keys": _prefix_keys_last_token}, "last-token"),
-    ("test_optimize_value_delta", ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
-     {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, clamp=False)}, "no-clamp"),
-    ("test_optimize_value_delta", ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
-     {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, token_sum=True)}, "token-sum"),
-    ("test_optimize_value_delta", ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
-     {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, use_kl=False)}, "no-kl"),
-    ("test_make_same_norm_random_rank_one", ["make_same_norm_random_rank_one"], {"make_same_norm_random_rank_one": _random_rank_one_unnormalised}, "unnormalised"),
-    ("test_make_same_norm_random_rank_one", ["make_same_norm_random_rank_one"], {"make_same_norm_random_rank_one": _random_rank_one_unseeded}, "unseeded"),
-    ("test_temporary_mlp_weight_edit", ["temporary_mlp_weight_edit"], {"temporary_mlp_weight_edit": _edit_without_finally}, "no-finally"),
-    ("test_temporary_mlp_weight_edit", ["temporary_mlp_weight_edit"], {"temporary_mlp_weight_edit": _edit_without_shape_check}, "no-shape-check"),
-    ("test_continuation_logprobs", ["continuation_logprobs", MODEL], {"continuation_logprobs": _logprobs_first_token}, "first-token"),
-    ("test_continuation_logprobs", ["continuation_logprobs", MODEL], {"continuation_logprobs": _logprobs_sum}, "sum"),
+    (
+        "test_rome_update",
+        ["rome_update"],
+        {"rome_update": _rome_minimum_norm_direction},
+        "min-norm-direction",
+    ),
+    (
+        "test_rome_update",
+        ["rome_update"],
+        {"rome_update": _rome_normalised_by_u},
+        "normalised-by-u",
+    ),
+    (
+        "test_locate_subject_tokens",
+        ["locate_subject_tokens", TOKENIZER],
+        {"locate_subject_tokens": _locate_off_by_one},
+        "off-by-one",
+    ),
+    (
+        "test_locate_subject_tokens",
+        ["locate_subject_tokens", TOKENIZER],
+        {"locate_subject_tokens": _locate_keeps_empty_spans},
+        "empty-spans",
+    ),
+    (
+        "test_locate_subject_tokens",
+        ["locate_subject_tokens", TOKENIZER],
+        {"locate_subject_tokens": _locate_inclusive_end},
+        "inclusive-end",
+    ),
+    (
+        "test_capture_mlp_outputs",
+        ["capture_mlp_outputs", MODEL],
+        {"capture_mlp_outputs": _capture_resid_post},
+        "resid-post",
+    ),
+    (
+        "test_activation_patching_mlp_grid",
+        ["activation_patching_mlp_grid", MODEL],
+        {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, noise_everywhere=True)},
+        "noise-everywhere",
+    ),
+    (
+        "test_activation_patching_mlp_grid",
+        ["activation_patching_mlp_grid", MODEL],
+        {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, restore_all=True)},
+        "restore-all-positions",
+    ),
+    (
+        "test_activation_patching_mlp_grid",
+        ["activation_patching_mlp_grid", MODEL],
+        {"activation_patching_mlp_grid": lambda *a: _grid_variant(*a, clean_p_noise=True)},
+        "clean-baseline",
+    ),
+    (
+        "test_estimate_key_covariance",
+        ["estimate_key_covariance", MODEL],
+        {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, include_padding=True)},
+        "includes-padding",
+    ),
+    (
+        "test_estimate_key_covariance",
+        ["estimate_key_covariance", MODEL],
+        {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, centred=True)},
+        "centred",
+    ),
+    (
+        "test_estimate_key_covariance",
+        ["estimate_key_covariance", MODEL],
+        {"estimate_key_covariance": lambda *a, **k: _cov_variant(*a, **k, per_text=True)},
+        "per-text",
+    ),
+    (
+        "test_extract_mlp_keys_and_values",
+        ["extract_mlp_keys_and_values", MODEL],
+        {"extract_mlp_keys_and_values": _extract_pre_keys},
+        "pre-gelu",
+    ),
+    (
+        "test_extract_mlp_keys_and_values",
+        ["extract_mlp_keys_and_values", MODEL],
+        {"extract_mlp_keys_and_values": _extract_resid_values},
+        "resid-values",
+    ),
+    (
+        "test_random_prefix_keys",
+        ["random_prefix_keys", MODEL, "locate_subject_tokens", "Request"],
+        {"random_prefix_keys": _prefix_keys_sum},
+        "sum",
+    ),
+    (
+        "test_random_prefix_keys",
+        ["random_prefix_keys", MODEL, "locate_subject_tokens", "Request"],
+        {"random_prefix_keys": _prefix_keys_last_token},
+        "last-token",
+    ),
+    (
+        "test_optimize_value_delta",
+        ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
+        {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, clamp=False)},
+        "no-clamp",
+    ),
+    (
+        "test_optimize_value_delta",
+        ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
+        {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, token_sum=True)},
+        "token-sum",
+    ),
+    (
+        "test_optimize_value_delta",
+        ["optimize_value_delta", MODEL, "build_value_batch", "locate_subject_tokens", "Request"],
+        {"optimize_value_delta": lambda *a, **k: _value_delta_variant(*a, **k, use_kl=False)},
+        "no-kl",
+    ),
+    (
+        "test_make_same_norm_random_rank_one",
+        ["make_same_norm_random_rank_one"],
+        {"make_same_norm_random_rank_one": _random_rank_one_unnormalised},
+        "unnormalised",
+    ),
+    (
+        "test_make_same_norm_random_rank_one",
+        ["make_same_norm_random_rank_one"],
+        {"make_same_norm_random_rank_one": _random_rank_one_unseeded},
+        "unseeded",
+    ),
+    (
+        "test_temporary_mlp_weight_edit",
+        ["temporary_mlp_weight_edit"],
+        {"temporary_mlp_weight_edit": _edit_without_finally},
+        "no-finally",
+    ),
+    (
+        "test_temporary_mlp_weight_edit",
+        ["temporary_mlp_weight_edit"],
+        {"temporary_mlp_weight_edit": _edit_without_shape_check},
+        "no-shape-check",
+    ),
+    (
+        "test_continuation_logprobs",
+        ["continuation_logprobs", MODEL],
+        {"continuation_logprobs": _logprobs_first_token},
+        "first-token",
+    ),
+    (
+        "test_continuation_logprobs",
+        ["continuation_logprobs", MODEL],
+        {"continuation_logprobs": _logprobs_sum},
+        "sum",
+    ),
     ("test_efficacy_scores", ["efficacy_scores"], {"efficacy_scores": _efficacy_pooled}, "pooled"),
-    ("test_efficacy_scores", ["efficacy_scores"], {"efficacy_scores": _efficacy_absolute}, "absolute"),
-    ("test_neighbourhood_specificity", ["neighbourhood_specificity"], {"neighbourhood_specificity": _specificity_reversed}, "reversed"),
-    ("test_ngram_entropy", ["ngram_entropy"], {"ngram_entropy": lambda text: _entropy_variant(text, natural_log=True)}, "natural-log"),
-    ("test_ngram_entropy", ["ngram_entropy"], {"ngram_entropy": lambda text: _entropy_variant(text, unweighted=True)}, "unweighted"),
-    ("test_r2_gain_from_tracing", ["r2_gain_from_tracing"], {"r2_gain_from_tracing": _r2_tracing_alone}, "tracing-alone"),
-    ("test_memit_layer_delta", ["memit_layer_delta"], {"memit_layer_delta": _memit_no_prior}, "no-prior"),
-    ("test_memit_layer_delta", ["memit_layer_delta"], {"memit_layer_delta": _memit_identity_prior}, "identity-prior"),
-    ("test_memit_targets", ["memit_targets", MODEL, "Request", "subject_resid"], {"memit_targets": _memit_targets_delta_only},
-     "delta-only"),
-    ("test_memit_targets", ["memit_targets", MODEL, "Request", "subject_resid"], {"memit_targets": _memit_targets_rome_clamp},
-     "rome-clamp"),
-    ("test_memit_update", ["memit_update", MODEL, "Request", "subject_resid", "random_prefix_keys", "memit_layer_delta"],
-     {"memit_update": _memit_update_full_share}, "full-share"),
-    ("test_memit_update", ["memit_update", MODEL, "Request", "subject_resid", "random_prefix_keys", "memit_layer_delta"],
-     {"memit_update": _memit_update_not_applied}, "not-applied"),
+    (
+        "test_efficacy_scores",
+        ["efficacy_scores"],
+        {"efficacy_scores": _efficacy_absolute},
+        "absolute",
+    ),
+    (
+        "test_neighbourhood_specificity",
+        ["neighbourhood_specificity"],
+        {"neighbourhood_specificity": _specificity_reversed},
+        "reversed",
+    ),
+    (
+        "test_ngram_entropy",
+        ["ngram_entropy"],
+        {"ngram_entropy": lambda text: _entropy_variant(text, natural_log=True)},
+        "natural-log",
+    ),
+    (
+        "test_ngram_entropy",
+        ["ngram_entropy"],
+        {"ngram_entropy": lambda text: _entropy_variant(text, unweighted=True)},
+        "unweighted",
+    ),
+    (
+        "test_r2_gain_from_tracing",
+        ["r2_gain_from_tracing"],
+        {"r2_gain_from_tracing": _r2_tracing_alone},
+        "tracing-alone",
+    ),
+    (
+        "test_memit_layer_delta",
+        ["memit_layer_delta"],
+        {"memit_layer_delta": _memit_no_prior},
+        "no-prior",
+    ),
+    (
+        "test_memit_layer_delta",
+        ["memit_layer_delta"],
+        {"memit_layer_delta": _memit_identity_prior},
+        "identity-prior",
+    ),
+    (
+        "test_memit_targets",
+        ["memit_targets", MODEL, "Request", "subject_resid"],
+        {"memit_targets": _memit_targets_delta_only},
+        "delta-only",
+    ),
+    (
+        "test_memit_targets",
+        ["memit_targets", MODEL, "Request", "subject_resid"],
+        {"memit_targets": _memit_targets_rome_clamp},
+        "rome-clamp",
+    ),
+    (
+        "test_memit_update",
+        [
+            "memit_update",
+            MODEL,
+            "Request",
+            "subject_resid",
+            "random_prefix_keys",
+            "memit_layer_delta",
+        ],
+        {"memit_update": _memit_update_full_share},
+        "full-share",
+    ),
+    (
+        "test_memit_update",
+        [
+            "memit_update",
+            MODEL,
+            "Request",
+            "subject_resid",
+            "random_prefix_keys",
+            "memit_layer_delta",
+        ],
+        {"memit_update": _memit_update_not_applied},
+        "not-applied",
+    ),
 ]
 
 
@@ -451,7 +758,12 @@ def _arguments(names, replaced, model):
 
 
 def _key(case):
-    return (case[0], tuple(n if isinstance(n, str) else ("model" if n is MODEL else "tokenizer") for n in case[1]))
+    return (
+        case[0],
+        tuple(
+            n if isinstance(n, str) else ("model" if n is MODEL else "tokenizer") for n in case[1]
+        ),
+    )
 
 
 SOLUTION_CASES = {}
@@ -459,7 +771,9 @@ for case in CASES:
     SOLUTION_CASES.setdefault(_key(case), case)
 
 
-@pytest.mark.parametrize("case", list(SOLUTION_CASES.values()), ids=[c[0][5:] for c in SOLUTION_CASES.values()])
+@pytest.mark.parametrize(
+    "case", list(SOLUTION_CASES.values()), ids=[c[0][5:] for c in SOLUTION_CASES.values()]
+)
 def test_solution_passes(case, tiny):
     getattr(tests, case[0])(*_arguments(case[1], {}, tiny))
 

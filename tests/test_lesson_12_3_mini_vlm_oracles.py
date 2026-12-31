@@ -71,7 +71,7 @@ def namespace():
         'nn',
         'F',
         'einops',
-        'HookedTransformer',
+        'TransformerBridge',
     ):
         ns[name] = object
     exec(compile(source, '<visible MiniVLM control definitions only>', 'exec'), ns)  # noqa: S102 - only selected local definitions

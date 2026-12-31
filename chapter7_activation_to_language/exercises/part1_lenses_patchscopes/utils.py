@@ -9,17 +9,18 @@ import numpy as np
 import pandas as pd
 import torch as t
 from huggingface_hub import hf_hub_download
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
 TINYSTORIES_REVISION = "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64"
 
 
 def load_tinystories_tokens(
-    model: HookedTransformer, n_sequences: int, seq_len: int = 64, seed: int = 0
+    model: TransformerBridge, n_sequences: int, seq_len: int = 64, seed: int = 0
 ) -> t.Tensor:
     """
-    Returns a [n_sequences, seq_len] tensor of tokenized TinyStories text (each sequence starts with BOS).
+    Returns tokenized TinyStories text of shape (n_sequences, seq_len). We use the model’s default prefix.
+    GPT-2 adds a BOS token and Pythia omits it.
 
     We use the validation split, which is a single ~20MB file.
     """

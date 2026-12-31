@@ -3,35 +3,41 @@ pass from [8.2]. None of the methods taught in the section live here."""
 
 from __future__ import annotations
 
+from functools import partial
+
 import einops
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 from huggingface_hub import hf_hub_download
 from torch import Tensor
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
+from transformer_lens.utilities.tl_checkpoint_conversion import convert_tl_checkpoint
+from transformers import AutoTokenizer
 
 
 ATTN_ONLY_2L = ("callummcdougall/attn_only_2L_half", "3a3d92c6d6491233925c2649582128538a16843a")
+TOKENIZER_REVISION = "c292233c833e336628618a88a648727eb3dff0a7"  # EleutherAI/gpt-neox-20b
 PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
 
 
-def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
+def load_attn_only_2l(device: t.device | str) -> TransformerBridge:
     """The two-layer attention-only model from [1.2] (no layernorm, shortformer positional embeddings)."""
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         d_model=768, d_head=64, n_heads=12, n_layers=2, n_ctx=2048, d_vocab=50278, attention_dir="causal",
-        attn_only=True, tokenizer_name="EleutherAI/gpt-neox-20b", seed=398, use_attn_result=True,
+        attn_only=True, tokenizer_name="EleutherAI/gpt-neox-20b", seed=398,
         normalization_type=None, positional_embedding_type="shortformer",
     )
-    model = HookedTransformer(cfg)
+    tokenizer = AutoTokenizer.from_pretrained(cfg.tokenizer_name, revision=TOKENIZER_REVISION)
+    model = TransformerBridge.boot_native(cfg, tokenizer=tokenizer, device=device)
     weights = hf_hub_download(repo_id=ATTN_ONLY_2L[0], filename="attn_only_2L_half.pth", revision=ATTN_ONLY_2L[1])
-    model.load_state_dict(t.load(weights, map_location=device, weights_only=True))
-    model.to(device)
+    state = t.load(weights, map_location=device, weights_only=True)
+    model.load_state_dict(convert_tl_checkpoint(state, model.cfg))
     model.requires_grad_(False)
     return model
 
 
-def make_induction_data(model: HookedTransformer, n_prompts: int, half_len: int, seed: int) -> tuple[Tensor, Tensor]:
+def make_induction_data(model: TransformerBridge, n_prompts: int, half_len: int, seed: int) -> tuple[Tensor, Tensor]:
     """
     Clean prompts are [BOS, r_1..r_n, r_1..r_n] for random tokens r; corrupted prompts are [BOS, s_1..s_2n] for
     fresh random tokens s, with nothing to repeat. Returns (clean_tokens, corrupt_tokens), each (n_prompts, 2n+1).
@@ -44,7 +50,7 @@ def make_induction_data(model: HookedTransformer, n_prompts: int, half_len: int,
     return clean.to(model.cfg.device), corrupt.to(model.cfg.device)
 
 
-def natural_repeat_data(model: HookedTransformer, n_prompts: int, half_len: int, offset: int = 0) -> tuple[Tensor, Tensor]:
+def natural_repeat_data(model: TransformerBridge, n_prompts: int, half_len: int, offset: int = 0) -> tuple[Tensor, Tensor]:
     """
     Repeats of *natural* token spans. Clean prompts are [BOS, s, s] where s is the first `half_len` tokens of a
     pile-10k text (pinned); corrupted prompts are [BOS, w] where w is `2 * half_len` consecutive tokens of a
@@ -231,7 +237,7 @@ def plot_roc(curves: dict[str, tuple[list[float], list[float]]], title: str):
 
 
 @t.no_grad()
-def gpt2_circuit_logits(model: HookedTransformer, clean_tokens: Tensor, corrupt_out: Tensor, in_circuit: Tensor,
+def gpt2_circuit_logits(model: TransformerBridge, clean_tokens: Tensor, corrupt_out: Tensor, in_circuit: Tensor,
                         edge_mask: Tensor, graph) -> Tensor:
     """
     Final-position logits of GPT-2 run on `clean_tokens`, where every valid edge outside `in_circuit` carries the
@@ -255,20 +261,22 @@ def gpt2_circuit_logits(model: HookedTransformer, clean_tokens: Tensor, corrupt_
         u = graph.mlp_sender(hook.layer())
         diff[:, :, u] = x - corrupt_out[:, :, u]
 
-    def patch_head_inputs(x, hook):
-        start = graph.head_receiver(hook.layer(), hook.name.split(".")[-1][len("hook_")], 0)
+    def patch_head_inputs(x, hook, kind):
+        start = graph.head_receiver(hook.layer(), kind, 0)
         return x - einops.einsum(diff, removed[:, start : start + n_heads], "b p s d, s h -> b p h d")
 
-    def patch_single_input(x, hook):
-        v = graph.LOGITS_RECEIVER if hook.name.endswith("resid_post") else graph.mlp_receiver(hook.layer())
+    def patch_single_input(x, hook, v):
         return x - einops.einsum(diff, removed[:, v], "b p s d, s -> b p d")
 
     hooks = [("blocks.0.hook_resid_pre", store_input)]
     for layer in range(n_layers):
-        hooks += [(f"blocks.{layer}.hook_{qkv}_input", patch_head_inputs) for qkv in "qkv"]
-        hooks += [(f"blocks.{layer}.attn.hook_z", store_heads), (f"blocks.{layer}.hook_mlp_in", patch_single_input),
-                  (f"blocks.{layer}.hook_mlp_out", store_mlp)]
-    hooks += [(f"blocks.{n_layers - 1}.hook_resid_post", patch_single_input)]
+        hooks += [(f"blocks.{layer}.hook_{kind}_input", partial(patch_head_inputs, kind=kind)) for kind in "qkv"]
+        hooks += [
+            (f"blocks.{layer}.attn.hook_z", store_heads),
+            (f"blocks.{layer}.hook_mlp_in", partial(patch_single_input, v=graph.mlp_receiver(layer))),
+            (f"blocks.{layer}.hook_mlp_out", store_mlp),
+        ]
+    hooks += [(f"blocks.{n_layers - 1}.hook_resid_post", partial(patch_single_input, v=graph.LOGITS_RECEIVER))]
     return model.run_with_hooks(clean_tokens, fwd_hooks=hooks)[:, -1]
 
 

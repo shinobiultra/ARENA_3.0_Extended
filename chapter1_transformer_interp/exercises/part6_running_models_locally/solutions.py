@@ -204,14 +204,16 @@ if MAIN:
 # %%
 
 if MAIN:
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
     
     gpt2_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=utils.GPT2_REVISION)
     hf_gpt2 = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION).eval()
-    tl_default = HookedTransformer.from_pretrained("gpt2", revision=utils.GPT2_REVISION, device="cpu")
-    tl_raw = HookedTransformer.from_pretrained(
-        "gpt2", revision=utils.GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+    tl_default = TransformerBridge.boot_transformers("gpt2", revision=utils.GPT2_REVISION, device="cpu")
+    tl_default.enable_compatibility_mode()
+    tl_raw = TransformerBridge.boot_transformers(
+        "gpt2", revision=utils.GPT2_REVISION, device="cpu"
     )
+    tl_raw.enable_compatibility_mode(fold_ln=False, center_writing_weights=False, center_unembed=False)
     prompt = "The Eiffel Tower is in Paris, and the Louvre museum is also in the city of Paris."
     gpt2_tokens = gpt2_tokenizer(prompt, return_tensors="pt")["input_ids"]
     with t.no_grad():
@@ -220,8 +222,8 @@ if MAIN:
         tl_logits_raw, cache_raw = tl_raw.run_with_cache(gpt2_tokens)
     print(f"{gpt2_tokens.shape[1]} tokens")
     print(pd.DataFrame({
-        "default TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
-        "no processing": compare_logits(hf_out.logits, tl_logits_raw),
+        "centred TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
+        "no centring": compare_logits(hf_out.logits, tl_logits_raw),
     }).map("{:.3g}".format))
 
 # %%
@@ -231,9 +233,9 @@ if MAIN:
     states_default = [cache_default[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
     states_raw = [cache_raw[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
     curves = {
-        "default, as they are": layerwise_parity(hf_states, states_default, center=False),
-        "default, centred": layerwise_parity(hf_states, states_default, center=True),
-        "no processing": layerwise_parity(hf_states, states_raw, center=False),
+        "folded, as they are": layerwise_parity(hf_states, states_default, center=False),
+        "folded, centred": layerwise_parity(hf_states, states_default, center=True),
+        "no centring": layerwise_parity(hf_states, states_raw, center=False),
         "control: next layer": layerwise_parity(hf_states[:-1], states_raw[1:], center=False),
     }
     print(pd.DataFrame({name: pd.Series(values) for name, values in curves.items()}).iloc[[0, 3, 6, 9, 10]].map("{:.2e}".format))
@@ -722,7 +724,7 @@ if MAIN:
     
     
     # Q1: arithmetic
-    q1 = kv_cache_bytes(utils.GEMMA_3_1B, 8192, 4, 2) / utils.GB
+    q1 = kv_cache_bytes(utils.GEMMA_3_1B, 4096, 8, 2) / utils.GB
     
     # Q2: every head of Gemma patched, read from the bf16 logits and with the readout in fp32
     gemma_pairs = utils.ioi_pairs(tokenizer, 16)
@@ -787,7 +789,7 @@ if MAIN:
     utils.free_gpu()
     q5 = float(np.mean(q5_runs))
     
-    print(f"Q1: KV cache, 8,192 tokens, batch 4: {q1:.3f} GB")
+    print(f"Q1: estimated KV cache, 4,096 tokens, batch 8: {q1:.3f} GB")
     gemma_lost = {name: gemma_effects[name].sign() != gemma_effects["fp32"].sign() for name in ("bf16", "fp32 readout")}
     recovered, newly_lost = int((gemma_lost["bf16"] & ~gemma_lost["fp32 readout"]).sum()), int((gemma_lost["fp32 readout"] & ~gemma_lost["bf16"]).sum())
     print(f"Q2: Gemma, net fall in lost effects with the fp32 readout: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
@@ -816,7 +818,7 @@ if MAIN:
     )
     
     # the written key must still be what these runs produce
-    assert letter(q1, [0.05, 0.10, 0.15, 0.40]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q1, [0.05, 0.12, 0.20, 0.40]) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, [0.05, 0.4, 0.65, 0.9]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     ranking = Ranking.from_values(q3, eps=0.04)
     assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"

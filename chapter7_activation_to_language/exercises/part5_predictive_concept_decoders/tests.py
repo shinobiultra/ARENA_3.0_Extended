@@ -5,7 +5,7 @@ import pandas as pd
 import torch as t
 import torch.nn.functional as F
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
 def test_planted_behaviour(planted_behaviour: Callable, make_planted_world: Callable):
@@ -201,7 +201,7 @@ def test_shuffled_label_readout(shuffled_label_readout: Callable):
     print("All tests in `test_shuffled_label_readout` passed!")
 
 
-def test_last_token_logprobs_and_acts(last_token_logprobs_and_acts: Callable, model: HookedTransformer):
+def test_last_token_logprobs_and_acts(last_token_logprobs_and_acts: Callable, model: TransformerBridge):
     prompts = ["The queen won the prize.", "Yesterday, Mary and Anna lost the big game in the park."]
     probe, layer = " After that,", 5
     logprobs, acts = last_token_logprobs_and_acts(model, prompts, probe, layer)
@@ -311,7 +311,7 @@ def test_make_edits(make_edits: Callable, PCD: type, concept_vector: Callable):
     print("All tests in `test_make_edits` passed!")
 
 
-def test_behaviour_under_edit(behaviour_under_edit: Callable, model: HookedTransformer, prompts: list[str], clean_expected: t.Tensor):
+def test_behaviour_under_edit(behaviour_under_edit: Callable, model: TransformerBridge, prompts: list[str], clean_expected: t.Tensor):
     clean = behaviour_under_edit(model, prompts, None)
     assert clean.shape == clean_expected.shape, f"Expected shape {tuple(clean_expected.shape)}, got {tuple(clean.shape)}"
     t.testing.assert_close(clean, clean_expected, atol=2e-3, rtol=2e-3, msg="With no edit, the output should match the clean behaviour")
