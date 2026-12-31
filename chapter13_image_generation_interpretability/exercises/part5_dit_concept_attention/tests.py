@@ -60,7 +60,8 @@ def test_scaled_attention(scaled_attention: Callable):
     out, probs = scaled_attention(q, k, v)
     t.testing.assert_close(out, F.scaled_dot_product_attention(q, k, v), atol=1e-5, rtol=1e-5)
     assert probs.shape == (2, 3, 5, 7), f"probs should be [batch, heads, queries, keys], got {tuple(probs.shape)}"
-    t.testing.assert_close(probs.sum(-1), t.ones(2, 3, 5))
+    want = (t.einsum("bhqd,bhkd->bhqk", q, k) / math.sqrt(8)).softmax(-1)
+    t.testing.assert_close(probs, want, atol=1e-5, rtol=1e-5, msg="the output is right, but the second result must be the attention weights that made it: one row per query, summing to 1 over the keys")
     _passed("test_scaled_attention")
 
 
@@ -93,6 +94,8 @@ def test_dit_attention_block(dit_attention_block: Callable):
     want_txt = txt + both["txt"][1][:, None] * block.out_proj["txt"](attn[:, 6:])
     t.testing.assert_close(img_out, want_img, atol=1e-5, rtol=1e-5)
     t.testing.assert_close(txt_out, want_txt, atol=1e-5, rtol=1e-5)
+    want_probs = (q @ k.transpose(-1, -2) / math.sqrt(8)).softmax(-1)
+    t.testing.assert_close(probs, want_probs, atol=1e-5, rtol=1e-5, msg="return the probabilities of the joint attention: rows are queries, columns are keys, image tokens first")
     # Joint attention means the text can change the image: a different text token must change the image tokens.
     other_img, _, _ = dit_attention_block(img, t.randn_like(txt), cond, block)
     assert not t.allclose(img_out, other_img), "the image tokens must attend to the text tokens"
@@ -101,23 +104,25 @@ def test_dit_attention_block(dit_attention_block: Callable):
 
 def test_flow_matching_loss(flow_matching_loss: Callable):
     x0, noise = t.randn(8, 3, 4, 4), t.randn(8, 3, 4, 4)
-    times = t.rand(8)
-    c = s = t.zeros(8, dtype=t.long)
+    times = 0.1 + 0.8 * t.rand(8)
+    c, s = t.arange(8) % 4, t.arange(8) % 3
 
-    def perfect(x_t, tt, cc, ss):  # knows both x0 and the noise: returns the exact velocity noise - x0
+    def perfect(x, times, colour, shape):  # knows both x0 and the noise: returns the exact velocity noise - x0
         return noise - x0
 
     assert float(flow_matching_loss(perfect, x0, c, s, times, noise)) < 1e-10, "a model that predicts noise - x0 must have zero loss"
     seen = {}
 
-    def spy(x_t, tt, cc, ss):
-        seen["x_t"], seen["t"] = x_t, tt
-        return t.zeros_like(x_t)
+    def spy(x, times, colour, shape):  # the same argument names as `utils.TinyMMDiT.forward`
+        seen.update(x_t=x, times=times, colour=colour, shape=shape)
+        return t.zeros_like(x)
 
     loss = flow_matching_loss(spy, x0, c, s, times, noise)
     w = times.view(-1, 1, 1, 1)
     t.testing.assert_close(seen["x_t"], (1 - w) * x0 + w * noise, msg="x_t = (1 - time) * x0 + time * noise: time 0 is the clean picture, time 1 pure noise")
     t.testing.assert_close(loss, ((noise - x0) ** 2).mean(), msg="the target is the velocity noise - x0")
+    t.testing.assert_close(seen["times"], times, msg="the model must be told the time of each noisy picture")
+    assert t.equal(seen["colour"], c) and t.equal(seen["shape"], s), "call the model as model(x_t, times, colour, shape): the colour ids come before the shape ids"
     _passed("test_flow_matching_loss")
 
 
@@ -125,11 +130,13 @@ def test_train_tiny_dit(train_tiny_dit: Callable, flow_matching_loss: Callable, 
     t.manual_seed(0)
     model = utils.TinyMMDiT(dit_attention_block, patchify, unpatchify, dim=32, depth=1, heads=2)
     before = [p.detach().clone() for p in model.parameters()]
-    seen = {"colour": [], "calls": 0}
+    seen = {"colour": [], "shape": [], "times": [], "calls": 0}
     forward = model.forward
 
     def spy(x, times, colour, shape, *args, **kwargs):
         seen["colour"].append(colour.clone())
+        seen["shape"].append(shape.clone())
+        seen["times"].append(times.clone())
         seen["calls"] += 1
         return forward(x, times, colour, shape, *args, **kwargs)
 
@@ -137,12 +144,16 @@ def test_train_tiny_dit(train_tiny_dit: Callable, flow_matching_loss: Callable, 
     losses = train_tiny_dit(model, steps=12, batch_size=32, lr=1e-3, seed=0)
     assert len(losses) == 12 and all(isinstance(x, float) for x in losses), "return one Python float loss per step"
     assert seen["calls"] == 12, f"one forward pass per step, got {seen['calls']}"
-    moved = sum(float((a - b).abs().sum()) for a, b in zip(before, model.parameters()))
+    moved = sum(float((a - b.detach()).abs().sum()) for a, b in zip(before, model.parameters()))
     assert moved > 0, "the parameters did not change: call optimiser.step()"
     ids = t.cat(seen["colour"])
     share = float((ids == utils.NULL_COLOUR).float().mean())
     assert 0.03 < share < 0.25, f"about 10% of the colour ids should be the no-word id {utils.NULL_COLOUR}; got {share:.2f}"
     assert float((ids < 4).float().mean()) > 0.75, "most prompts must keep their colour"
+    no_prompt = (ids == utils.NULL_COLOUR) & (t.cat(seen["shape"]) == utils.NULL_SHAPE)
+    assert float(no_prompt.float().mean()) > 0.03, "about 10% of the pictures should have no prompt at all: drop the colour and the shape of the same pictures"
+    times = t.cat(seen["times"])
+    assert float(times.min()) >= 0 and float(times.max()) <= 1 and 0.2 < float(times.std()) < 0.38, "draw one time per picture, uniformly between 0 and 1"
     _passed("test_train_tiny_dit")
 
 
@@ -163,6 +174,10 @@ def test_readonly_concept_attention(readonly_concept_attention: Callable):
     t.testing.assert_close(
         con_out, F.scaled_dot_product_attention(con[0], t.cat([img[1], con[1]], 2), t.cat([img[2], con[2]], 2)), atol=1e-5, rtol=1e-5
     )
+    want_img = (img[0] @ main_k.transpose(-1, -2) / math.sqrt(d)).softmax(-1)
+    want_con = (con[0] @ t.cat([img[1], con[1]], 2).transpose(-1, -2) / math.sqrt(d)).softmax(-1)
+    t.testing.assert_close(img_probs, want_img, atol=1e-5, rtol=1e-5, msg="img_probs must be the weights of the image queries: image keys first, then text keys")
+    t.testing.assert_close(con_probs, want_con, atol=1e-5, rtol=1e-5, msg="con_probs must be the weights of the concept queries: image keys first, then concept keys")
     # Read-only: change the concepts completely and the image and text outputs must be bit-identical.
     other = tuple(3 * x + 1 for x in con)
     again = readonly_concept_attention(img, txt, other)
@@ -181,7 +196,12 @@ def test_output_space_map(output_space_map: Callable):
     t.testing.assert_close(output_space_map(image_out, concept_out), want / want.sum(-1, keepdim=True))
     same = output_space_map(t.randn(1, 5, 4) * 10, t.ones(1, 2, 4)[:, :1].repeat(1, 2, 1))
     t.testing.assert_close(same, t.full((1, 5, 2), 0.5))  # two identical concepts split every patch evenly, whatever its size
-    assert output_space_map(t.randn(3, 5, 4), t.randn(3, 7, 4)).shape == (3, 5, 7), "maps are [batch, patches, concepts]"
+    image_out, concept_out = t.randn(3, 5, 4), t.randn(3, 7, 4)
+    many = output_space_map(image_out, concept_out)
+    assert many.shape == (3, 5, 7), "maps are [batch, patches, concepts]"
+    for b in range(3):
+        one = output_space_map(image_out[b : b + 1], concept_out[b : b + 1])
+        t.testing.assert_close(many[b : b + 1], one, atol=1e-5, rtol=1e-5, msg="each picture must be compared with its own concept outputs, not with those of another picture in the batch")
     _passed("test_output_space_map")
 
 
@@ -213,10 +233,12 @@ def test_segmentation_iou(segmentation_iou: Callable):
     assert segmentation_iou(~truth, truth) == 0.0
     one = t.zeros(4, 4, dtype=t.bool)
     one[0, 0] = True
-    assert abs(segmentation_iou(one, truth) - 0.25) < 1e-9, "one pixel inside a four-pixel truth: 1 / 4"
-    assert abs(segmentation_iou(t.ones(4, 4, dtype=t.bool), truth) - 0.25) < 1e-9, "everything predicted: 4 / 16"
+    assert abs(segmentation_iou(one, truth) - 0.25) < 1e-6, "one pixel inside a four-pixel truth: 1 / 4"
+    assert abs(segmentation_iou(t.ones(4, 4, dtype=t.bool), truth) - 0.25) < 1e-6, "everything predicted: 4 / 16"
+    left, right = t.tensor([1, 1, 0], dtype=t.bool), t.tensor([0, 1, 1], dtype=t.bool)
+    assert abs(segmentation_iou(left, right) - 1 / 3) < 1e-6, "[1, 1, 0] against [0, 1, 1]: one shared element, three covered by either mask"
     assert segmentation_iou(t.zeros(4, 4, dtype=t.bool), t.zeros(4, 4, dtype=t.bool)) == 1.0, "two empty masks: IoU 1 by convention"
-    assert abs(segmentation_iou(one.float(), truth.float()) - 0.25) < 1e-9, "masks may arrive as floats"
+    assert abs(segmentation_iou(one.float(), truth.float()) - 0.25) < 1e-6, "masks may arrive as floats"
     _passed("test_segmentation_iou")
 
 

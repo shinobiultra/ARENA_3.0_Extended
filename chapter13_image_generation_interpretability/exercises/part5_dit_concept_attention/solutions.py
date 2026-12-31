@@ -446,7 +446,7 @@ if MAIN:
         ax.axis("off")
     
     
-    examples = [singles[i] for i in (0, 10, 20, 30)]  # a cat, a horse, a teapot... one of four objects
+    examples = [singles[i] for i in (0, 10, 20, 30)]  # a cat, a horse, a banana and a chair
     fig, axes = plt.subplots(4, 4, figsize=(11, 11))
     for col, item in enumerate(examples):
         own = CONCEPTS.index(item["obj"])
@@ -531,7 +531,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q3": "",  # from lowest to highest, with "<" and "=" between A, B and C
     "Q4": "",
     "Q5": "",  # "a" to "e"
 }
