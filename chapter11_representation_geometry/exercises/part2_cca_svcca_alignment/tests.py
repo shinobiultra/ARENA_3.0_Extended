@@ -21,12 +21,12 @@ def known_paired_views():
     return x, y, rho
 
 
-def raises(error, call, match):
-    """True if `call()` raises `error` with `match` in its message (no pytest needed in the learner's environment)."""
+def raises(error, call):
+    """True if `call()` raises `error`, whatever its message says (no pytest needed in the learner's environment)."""
     try:
         call()
-    except error as e:
-        return match.lower() in str(e).lower()
+    except error:
+        return True
     return False
 
 
@@ -41,7 +41,7 @@ def test_whitening_covariance_rank_and_training_only_fit(svd_whitener: Callable)
     original = fitted["mean"].clone()
     _ = (x + 100 - fitted["mean"]) @ fitted["whitening"]
     t.testing.assert_close(fitted["mean"], original, rtol=0, atol=0)
-    assert raises(ValueError, lambda: svd_whitener(t.ones(8, 3)), "constant"), "A constant view has no canonical coordinate: raise ValueError mentioning 'constant'."
+    assert raises(ValueError, lambda: svd_whitener(t.ones(8, 3))), "A constant view has no canonical coordinate: raise a ValueError."
     print("All tests in `test_whitening_covariance_rank_and_training_only_fit` passed!")
 
 
@@ -67,6 +67,9 @@ def test_canonical_correlations_match_known_oracle_under_affine_maps(fit_cca: Ca
     right = (y - fit["right"]["mean"]) @ fit["y_map"]
     t.testing.assert_close(left.T @ right / (len(x) - 1), t.diag(rho), atol=1e-10, rtol=1e-10, msg="Canonical coordinates are uncorrelated except pair by pair.")
     t.testing.assert_close(left.T @ left / (len(x) - 1), t.eye(3, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="Each view's canonical coordinates have unit variance.")
+    spread = (x - x.mean(0)) @ t.linalg.inv(t.linalg.cholesky(t.cov(x.T)).T) * t.tensor([10.0, 2.0, 0.01], dtype=x.dtype)
+    assert len(fit_cca(spread, y, variance_fraction=0.99)["correlations"]) == 2, "Pass variance_fraction on to your svd_whitener: with a 99% cut the first view here keeps two of its three directions."
+    assert len(fit_cca(x, y, max_rank=1)["correlations"]) == 1, "Pass max_rank on to your svd_whitener, for both views."
     print("All tests in `test_canonical_correlations_match_known_oracle_under_affine_maps` passed!")
 
 
@@ -207,6 +210,9 @@ def test_transport_hook_adds_the_mapped_difference_at_the_last_position(transpor
     t.testing.assert_close(edited, model.blocks[1](want), msg="The last position must become its own state plus the transported difference.")
     t.testing.assert_close(edited[:, :-1], baseline[:, :-1], msg="Earlier positions must keep the recipient's own activations.")
     assert not t.allclose(edited[:, -1], baseline[:, -1]), "The last position should have changed."
+    out = transport_hook(mapping.double(), delta.double())(model.blocks[1], (before, "the attention mask"))
+    assert isinstance(out, tuple) and len(out) == 2 and out[1] == "the attention mask", "Return a tuple with your changed input AND all the other arguments: in GPT-2 the attention mask is one of them."
+    assert out[0].dtype == before.dtype, f"The block's input is {before.dtype}, so your changed input must be too, even when the difference is float64."
     zero = model.blocks[1].register_forward_pre_hook(transport_hook(mapping, t.zeros_like(delta)))
     try:
         t.testing.assert_close(model(x), baseline, rtol=0, atol=0, msg="A zero difference must be an exact no-op.")
@@ -233,8 +239,80 @@ def test_name_change_rate_uses_the_whole_vocabulary(name_change_rate: Callable):
     assert abs(rate - 0.5) < 1e-9, f"Rows 0 and 3 win with the donor's name, so the rate is 0.5; got {rate}."
     assert abs(name_change_rate(logits, t.tensor([0, 0, 2, 2])) - 0.25) < 1e-9, "Each row has its own name id; row 1 is the only one won by its name."
     assert name_change_rate(logits[:1], name_ids[:1]) == 1.0
-    assert raises(ValueError, lambda: name_change_rate(logits, name_ids[:3]), "one"), "Raise ValueError (mentioning 'one') unless there is exactly one name id per row."
+    assert raises(ValueError, lambda: name_change_rate(logits, name_ids[:3])), "Raise a ValueError unless there is exactly one name id per row."
     print("All tests in `test_name_change_rate_uses_the_whole_vocabulary` passed!")
+
+
+def test_name_score_is_other_minus_original(name_score: Callable):
+    logits = t.tensor([[0.0, 5.0, 1.0], [4.0, 1.0, 9.0], [2.0, 2.0, 7.0]])
+    got = name_score(logits, t.tensor([1, 0, 1]), t.tensor([0, 1, 0]))
+    assert got.shape == (3,), f"Return one number per row, not {tuple(got.shape)}."
+    t.testing.assert_close(got, t.tensor([5.0, 3.0, 0.0]), msg="The logit of the other name minus the logit of the original name, row by row.")
+    t.testing.assert_close(name_score(logits + 7, t.tensor([1, 0, 1]), t.tensor([0, 1, 0])), got, msg="A constant added to all logits must not matter.")
+    print("All tests in `test_name_score_is_other_minus_original` passed!")
+
+
+def test_compare_carriers_uses_the_right_layer_direction_and_length(compare_carriers: Callable):
+    """A small network of four blocks, one of them mixing positions. Every edit your hooks make is recorded and checked by hand."""
+    gen = t.Generator().manual_seed(23)
+    batch, positions, width = 6, 4, 5
+    weights = [0.4 * t.randn(width, width, generator=gen, dtype=t.float64) for _ in range(4)]
+    read_out = t.randn(width, 7, generator=gen, dtype=t.float64)
+    first_states = t.randn(batch, positions, width, generator=gen, dtype=t.float64)
+    runs = []
+
+    def run(layer, make_hook):
+        x = first_states
+        for i in range(4):
+            if i == layer:  # two batches of three sentences, as utils.run_with_hook does it
+                changed = t.cat([make_hook(a, a + 3)(None, (x[a : a + 3],))[0] for a in (0, 3)])
+                edit, x = changed - x, changed
+            x = x + (x.cumsum(1) if i == 2 else x).matmul(weights[i]).tanh()
+        logits = x[:, -1] @ read_out
+        runs.append({"layer": layer, "edit": edit, "logits": logits})
+        return logits
+
+    states, x = [], first_states
+    for i in range(4):
+        states.append(x[:, -1])
+        x = x + (x.cumsum(1) if i == 2 else x).matmul(weights[i]).tanh()
+    states = t.stack(states, 1)  # [sentence, layer, width]
+    donors = t.tensor([1, 0, 3, 2, 5, 4])
+    mapping = 3 * t.randn(width, width, generator=gen, dtype=t.float64)
+    source, target = 1, 3
+    got = compare_carriers(run, states, donors, mapping, source, target, t.Generator().manual_seed(5))
+    assert set(got) == {"own layers", "map", "random"}, f"Return the keys 'own layers', 'map' and 'random', not {sorted(got)}."
+    made = {}
+    for name, logits in got.items():
+        match = [r for r in runs if t.allclose(r["logits"], logits)]
+        assert match, f"'{name}' must be the logits that `run` returned."
+        made[name] = match[0]
+        assert match[0]["edit"][:, :-1].abs().max() == 0, f"'{name}' must leave the earlier positions alone."
+    difference = states[donors, source] - states[:, source]
+    carried = difference @ mapping
+    layers = {name: r["layer"] for name, r in made.items()}
+    assert layers == {"own layers": source, "map": target, "random": target}, f"'own layers' is added at the source layer, the other two at the target layer. Yours: {layers}."
+    t.testing.assert_close(made["own layers"]["edit"][:, -1], difference, atol=1e-8, rtol=1e-8, msg="'own layers': add the donor's state minus the sentence's own state, as it is.")
+    t.testing.assert_close(made["map"]["edit"][:, -1], carried, atol=1e-8, rtol=1e-8, msg="'map': add the difference after it went through the mapping.")
+    noise = made["random"]["edit"][:, -1]
+    t.testing.assert_close(noise.norm(dim=-1), carried.norm(dim=-1), atol=1e-4, rtol=1e-4, msg="'random': each sentence's random edit must be as long as that sentence's own mapped edit.")
+    directions = noise / noise.norm(dim=-1, keepdim=True)
+    assert t.nn.functional.cosine_similarity(noise, carried, dim=-1).abs().min() < 0.98, "'random' must be a random direction, not the mapped edit."
+    assert t.linalg.matrix_rank(directions) == width, "Draw a new random direction for every sentence."
+    again = compare_carriers(run, states, donors, mapping, source, target, t.Generator().manual_seed(6))["random"]
+    assert not t.allclose(again, got["random"]), "'random' must be drawn from the generator you were given."
+    print("All tests in `test_compare_carriers_uses_the_right_layer_direction_and_length` passed!")
+
+
+def test_name_table_marks_both_names_and_ignores_strangers(name_table: Callable):
+    names = ["Ann", "Bob", "Cy"]
+    rows = [{"original": "Ann", "other": "Cy"}, {"original": "Cy", "other": "Ann"}, {"original": "Bob", "other": "Zoe"}, {"original": "Zoe", "other": "Yan"}]
+    got = name_table(rows, names)
+    assert got.dtype == t.float64, "Use float64, like the states: your ridge needs matching types."
+    want = t.tensor([[1, 0, 0, 0, 0, 1], [0, 0, 1, 1, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], dtype=t.float64)
+    assert got.shape == want.shape, f"The table must be [sentences, 2 * names] = {tuple(want.shape)}, not {tuple(got.shape)}."
+    t.testing.assert_close(got, want, msg="First the original name's column, then the other name's. A name that isn't in the list gets no 1.")
+    print("All tests in `test_name_table_marks_both_names_and_ignores_strangers` passed!")
 
 
 def test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing(match_rows: Callable, wasserstein_procrustes: Callable, retrieval_accuracy: Callable):

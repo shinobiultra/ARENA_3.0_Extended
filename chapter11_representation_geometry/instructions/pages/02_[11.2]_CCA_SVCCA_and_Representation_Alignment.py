@@ -12,9 +12,9 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Find common coordinates', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Ask what alignment preserves', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
-    {'title': "Carry a real model's state to another layer", 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Find common coordinates', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Ask what alignment preserves', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': "Carry a real model's state to another layer", 'icon': '3-circle-fill', 'subtitle': '(40%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
