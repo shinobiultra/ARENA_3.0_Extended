@@ -81,10 +81,10 @@ def plot_relative_change(change):
     plt.show()
 
 
-def plot_ruler(change, step):
+def plot_ruler(step):
     """Left: typical step per weight. Right: the twins' step divided by the sham's."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 3.9), layout="constrained")
-    pieces = list(change)
+    pieces = list(step["sham"])
     for name in ("A", "B", "sham"):
         values = [step[name][piece] for piece in pieces]
         axes[0].plot(pieces, values, color=COLOR[name], marker="o", ls="--" if name == "sham" else "-", label=name)
@@ -105,11 +105,12 @@ def plot_ruler(change, step):
 def plot_swaps(own_share, alone):
     """For each piece: how often the model still says its own city after the swap, for two or more donors."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 4), layout="constrained", sharey=True)
-    look = {"old weights": ("white", "o"), "sham": (GREY, "s"), "twin": (None, "o")}
+    look = {"old weights": ("white", "o", -0.22), "sham": (GREY, "s", 0.0), "twin": (None, "o", 0.22)}
     for ax, (name, donors) in zip(axes, own_share.items()):
         for donor, values in donors.items():
-            fill, marker = look[donor]
-            ax.plot(list(values), list(values.values()), ls="", marker=marker, ms=9 if donor != "sham" else 6,
+            fill, marker, shift = look[donor]
+            ax.set_xticks(range(len(values)), list(values))
+            ax.plot(np.arange(len(values)) + shift, list(values.values()), ls="", marker=marker, ms=8 if donor != "sham" else 6,
                     mfc=fill or COLOR[name], mec=COLOR[name] if donor != "sham" else GREY, mew=1.8, label=f"piece from: {donor}")
         ax.axhline(alone[name], color=COLOR[name], lw=1, ls="--", label="no swap")
         ax.axhline(1 / 8, color="black", lw=0.8, ls=":", label="chance")

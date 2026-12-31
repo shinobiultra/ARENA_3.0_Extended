@@ -248,7 +248,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    utils.plot_ruler(change, step)
+    utils.plot_ruler(step)
     print("typical step / sham's   " + "".join(f"{piece:>8}" for piece in pieces))
     for run in ("A", "B"):
         print(f"{run:<24}" + "".join(f"{step[run][piece] / step['sham'][piece]:>8.2f}" for piece in pieces))
@@ -372,6 +372,7 @@ if MAIN:
             print(f"  pair {seed}, its own city    " + "".join(f"{own:>7.2f}" for own, _ in curve))
             print(f"  pair {seed}, the donor's city" + "".join(f"{other:>7.2f}" for _, other in curve))
         print("  sham as donor, own city " + "".join(f"{own:>7.2f}" for own, _ in controls[end][0]))
+        print("  sham as donor, B's city " + "".join(f"{other:>7.2f}" for _, other in controls[end][0]))
 
 # %%
 
