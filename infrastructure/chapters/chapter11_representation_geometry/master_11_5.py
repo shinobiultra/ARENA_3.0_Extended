@@ -900,8 +900,8 @@ if MAIN:
     axes[2].bar(positions - .17, target_oracle, width=.34, label="Target", color="#277da8")
     axes[2].bar(positions + .17, distractor_oracle, width=.34, label="Distractor", color="#e08b35")
     axes[2].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.1), title="Which feature did each restart find?")
-    axes[2].legend(fontsize=8)
+    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.25), title="Which feature did each restart find?")
+    axes[2].legend(fontsize=8, loc="upper center", ncol=2)
     fig.tight_layout()
     plt.show()
     print(f"Selected seed {chosen['seed']} using loss {chosen['training_loss']:.6f}.")
@@ -1044,8 +1044,8 @@ if MAIN:
     axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Score with the calibration sign", color="#e08b35")
     axes[0].scatter(range(4), final_labels, marker="x", s=85, color="black", label="Final labels")
     axes[0].axhline(.5, color="gray", linewidth=1)
-    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="Four examples with turned-around labels")
-    axes[0].legend(fontsize=8)
+    axes[0].set(xlabel="Final example", ylabel="Plus score / label", xticks=range(4), ylim=(-.1, 1.5), title="Four examples with turned-around labels")
+    axes[0].legend(fontsize=8, loc="upper center")
     axes[1].bar(["sign from\ncalibration", "better sign", "always the\nsame answer"],
                 [fixed["accuracy"], fixed["test_oracle_orientation_accuracy"], .5], color=["#277da8", "#e08b35", "#888888"])
     axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="Same reporter, three ways to report it")
@@ -1689,11 +1689,13 @@ if MAIN:
     fig.tight_layout()
     plt.show()
 
-    print(f"{'site':22s}{'chosen CCS':>12s}{'PCA':>8s}{'offset in':>11s}{'wrong partners':>16s}{'probe':>8s}")
+    print(f"{'site':25s}{'CCS loss':>10s}{'chosen CCS':>12s}{'PCA':>8s}{'offset in':>11s}{'wrong partners':>16s}{'probe':>8s}")
     for wrapper, layer in SITES:
         values = [((chosen_scores("plain", wrapper, layer, m) > .5) == customer_labels(captures["plain", wrapper, "final"]["rows"])).double().mean()
                   for m in ("CCS", "PCA", "CCS, offset left in", "CCS, wrong partners", "Supervised probe")]
-        print(f"{wrapper + ', index ' + str(layer):22s}{values[0]:12.2f}{values[1]:8.2f}{values[2]:11.2f}{values[3]:16.2f}{values[4]:8.2f}")
+        fitted = reporters["plain", wrapper, layer]
+        loss = fitted["fits"]["CCS"]["history"][-1, fitted["chosen"]["CCS"], 0]
+        print(f"{wrapper + ', index ' + str(layer):25s}{loss:10.5f}{values[0]:12.2f}{values[1]:8.2f}{values[2]:11.2f}{values[3]:16.2f}{values[4]:8.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1721,10 +1723,10 @@ Where CCS is at 50%, is the information missing, or did CCS pick something else?
 It picked something else. The probe with labels gets 91% or more at every site, so the customer's opinion can be read everywhere. CCS finds it at three of the six sites: at index 8 in both
 forms and at index 12 in the quoted form. There the chosen restart is right on all 64 new reviews, with no label used for the fit. At the other three sites it is at 50%.
 
-The loss doesn't warn you: PLACEHOLDER_LOSS. And look at the ten restarts. In the customer form at index 8 only two of them are right on everything, and the others are at PLACEHOLDER_OTHERS.
+The loss doesn't warn you: at index 4 in the customer form it is lower than at index 12 in the quoted form, but the first reporter is at 50% and the second is right on every review. And look at the ten restarts. In the customer form at index 8 only two of them are right on everything, and the others are at 50% to 83%.
 
-The controls matter too. With the answer word's offset left in, CCS is at 50% everywhere: it gives every review the same answer, which costs no loss. And the best of 32
-random directions can reach 100% at one site. A good accuracy alone does not show that a method works.
+The controls matter too. With the answer word's offset left in, CCS is at 50% everywhere: it gives every review the same answer, which costs no loss. Pairs with wrong partners reach 84% at one site, and the best of 32
+random directions gets everything right at another. A good accuracy alone does not show that a method works.
 
 </details>
 '''
@@ -2218,20 +2220,20 @@ r'''
 
 **Question 1.** What did CCS find?
 
-**Question 2.** Look at the last site, or at quoted, index 8, and the sentence `"I loved it"`. The score moves by a few percent only. How can the prediction still follow Morgan on nearly every row?
+**Question 2.** Look at the quoted form at index 8 and the sentence `"I loved it"`. The score moves by 5% only. How can the prediction still follow Morgan on every row?
 
 <details>
 <summary>Answer 1</summary>
 
 **Mostly the word.** Morgan's *password* moves the frozen reporters as far as Morgan's opinion did, at all six sites. A label on a form, without Morgan, does nearly the same. Nobody in those texts says anything about the film. A real opinion in
-other words, "good" or "I loved it", moves them by PLACEHOLDER_OPINION.
+other words, "good" or "I loved it", moves them by 1% to 17%.
 
 So "CCS follows Morgan's opinion" was the wrong description, although six sites and 60 restarts agreed with it perfectly. All those runs used the same kind of text, and in that text the
 opinion and the word always came together. More seeds and more layers can't separate two things that never occur apart. One changed word can.
 
 **Is the opinion perhaps not there to be read?** It is there: look at the last line. A probe with labels tells "good" from "bad" on new reviews.
 
-**Is this special to CCS?** No. PCA and random directions show the same pattern. The answer word in the prompt changes the *whole* pair difference, more than anything else in these texts. CCS takes what is large.
+**Is this special to CCS?** No. PCA and random directions show the same pattern: the word moves them by 82% or more, the other wordings by 33% or less. The answer word in the prompt changes the *whole* pair difference, more than anything else in these texts. CCS takes what is large.
 
 </details>
 
@@ -2251,24 +2253,26 @@ react to the opinion at all" would be wrong. And we don't know what the trace is
 # ! TAGS: []
 
 r'''
-## Why this feature?
+## Take the word away and fit again
 
-In the toy, the distractor was three times as large as the target, and nine of ten restarts found it. How large are the two features here? We take the pair differences
-$\tfrac12(x^+-x^-)$ and measure the length of the average shift that each of them causes: the added sentence (version "+" or "−"), and the customer (positive or negative).
+So far we only *tested* the reporters on new sentences. Now we fit new ones, on training texts in which Morgan says "good" or "bad". The word that attracted CCS is gone, and the customer's opinion is still there to be read. Does CCS find it now?
+
+In the toy the distractor was three times as large as the target, and nine of ten restarts found it. How large are the two features here? We take the pair differences
+$\tfrac12(x^+-x^-)$ and measure how far each of them shifts the average: the added sentence (version "+" or "−"), and the customer (positive or negative).
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-if MAIN:
-    def shift_length(capture, layer, key):
-        """Length of the average shift in (x+ - x-)/2 between the rows with `key` 1 and the rows with `key` 0."""
-        plus_, minus_ = site_features(capture, layer)
-        on = torch.tensor([row[key] == 1 for row in capture["rows"]])
-        half_difference = (plus_ - minus_) / 2
-        return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
+def shift_length(capture, layer, key):
+    """Length of the average shift in (x+ - x-)/2 between the rows with `key` 1 and the rows with `key` 0."""
+    plus_, minus_ = site_features(capture, layer)
+    on = torch.tensor([row[key] == 1 for row in capture["rows"]])
+    half_difference = (plus_ - minus_) / 2
+    return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
 
+if MAIN:
     print("Shift by the sentence, divided by the shift by the customer\n" + f"{'':24s}{header}")
     for name in EDITS:
         ratios = [shift_length(edited[name, w], l, "distractor") / shift_length(edited[name, w], l, "label") for w, l in SITES]
@@ -2284,15 +2288,100 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RATIOS</pre>
 </details>
 
-What do these numbers say about the ten restarts?
+**Make a prediction first:** with "good" and "bad" in the training texts, at how many of the six sites will the chosen restart follow the customer? Use the fourth line of the table.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    good_bad = 'opinion: "good"'
+    refitted = {}
+    print(f"{'Fitted on good/bad':25s}{'restarts that follow':>32s}{'chosen restart agrees with':>32s}")
+    print(f"{'':25s}{'customer':>12s}{'Morgan':>10s}{'neither':>10s}{'customer':>21s}{'Morgan':>11s}")
+    for wrapper in data.WRAPPERS:
+        train = native.capture_pairs(model, tokenizer, data.reviews_with("train", wrapper, EDITS[good_bad]), gather=last_token_rows)
+        test = edited[good_bad, wrapper]
+        rules = candidate_rules(customer_labels(test["rows"]), torch.tensor([row["distractor"] for row in test["rows"]]))
+        for layer in native.LAYERS:
+            centering = fit_pair_centering(*site_features(train, layer))
+            fitted = fit_ccs_restarts(*apply_pair_centering(*site_features(train, layer), centering))
+            scores = paired_probabilities(*apply_pair_centering(*site_features(test, layer), centering), fitted["weights"], fitted["biases"])[0]
+            found, chosen = [rule_agreement(column, rules) for column in scores.T], select_restart(fitted)["index"]
+            refitted[wrapper, layer] = (scores, found)
+            counts = [sum(a[rule] > .95 for a in found) for rule in ("first", "second")]
+            print(f"{wrapper + ', index ' + str(layer):25s}{counts[0]:12d}{counts[1]:10d}{10 - sum(counts):10d}"
+                  f"{found[chosen]['first']:21.2f}{found[chosen]['second']:11.2f}")
+
+    # The ten restarts of the first site, drawn like the four rules before.
+    scores, found = refitted["customer", 4]
+    fig, axes = plt.subplots(1, 10, figsize=(11.5, 4.4))
+    for i, (ax, column) in enumerate(zip(axes, scores.T)):
+        vote = (column > .5).long()
+        if vote.double().mean() < .5 or (found[i]["second"] > .95 and vote[1] == 0):  # the sign is arbitrary: turn all pictures the same way
+            vote = 1 - vote
+        ax.imshow(review_grid(vote, edited[good_bad, "customer"]["rows"]), aspect="auto", vmin=0, vmax=1, interpolation="nearest",
+                  cmap=plt.matplotlib.colors.ListedColormap(["#f2a65a", "#1f6f9f"]))
+        ax.axhline(31.5, color="white", linewidth=1.5)
+        ax.set(xticks=[0, 1], xticklabels=["−", "+"], yticks=[], title=f"restart {i}")
+        ax.title.set_fontsize(9.5)
+        ax.grid(False)
+    axes[0].set(yticks=[15.5, 47.5], yticklabels=["customer\nnegative", "customer\npositive"])
+    fig.supxlabel('Morgan says "bad" (−) or "good" (+)', fontsize=10)
+    fig.suptitle("Ten restarts fitted on good/bad, customer form, index 4", fontsize=12)
+    fig.tight_layout()
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/ccs_refit_good_bad.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REFIT</pre>
+</details>
+
+**Question 1.** Is the customer back?
+
+**Question 2.** Some of the ten pictures are not one of your four rules. They have horizontal bands. What could these restarts read? (Each line is a review. `edited[good_bad, "customer"]["rows"]` has the texts, and `review_grid` sorts them by label and then by `base_id`.)
 
 <details>
-<summary>Answer</summary>
+<summary>Answer 1</summary>
 
-With the original sentence, the shift caused by the word is 2 to 17 times as long as the shift caused by the customer. In the toy a factor of 3 was enough for nine of ten restarts. The CCS loss is satisfied
-by any feature that swaps between the two answers, and the largest one is the easiest to find. The password does the same. With "good" or "I loved it" the factor is close to 1 or 2.
+No. The chosen restart follows Morgan again, at all six sites. Now it does so with "good" and "bad".
 
-This is a comparison of sizes, not a proof of the cause. The proof would be to change the size and fit again. You did exactly that in the toy, when you changed the strength of the distractor.
+The sizes did not predict this. In the quoted form at index 12 the customer's shift is the *larger* one, and still all ten restarts follow Morgan. So a larger shift helps, but it isn't the whole story. One possible reason:
+Morgan's sentence uses the same two words in every text, while each customer says it with another adjective. The CCS loss wants *every* pair to come out opposite and confident, so a feature that looks the same every time has an advantage.
+We didn't test that.
+
+And did it find Morgan's *opinion* this time, or the word "good"? You know this trap now, and you know which sentence to write.
+
+</details>
+
+<details>
+<summary>Answer 2</summary>
+
+**Whether the review is about a film.** The reviews are about films, books, games and shows, and these restarts give one answer for all the films and the opposite answer for everything else. That has nothing to do with anybody's opinion, and nobody planned it.
+Still, it is a perfectly good CCS solution: consistent, confident, and with a loss of the same size as the others. (Restart 8 mixes the two rules.)
+
+You can check it in one line:
+
+```python
+rows = edited[good_bad, "customer"]["rows"]
+{item: (scores[[row["item"] == item for row in rows], 0] > .5).double().mean().item() for item in ("film", "book", "game", "show")}
+```
+
+With the four numbers alone you would have seen "customer 50%, Morgan 50%, agree 50%, always 75%" and learned nothing. The picture shows that there is a fifth rule.
 
 </details>
 '''
@@ -2339,6 +2428,8 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
 </details>
+
+With the "not", the score still moves in the *same* direction, 70% to 95% as far as before. That fits a reader of the word. It fits a reader of opinions only if GPT-2 overlooks the "not".
 '''
 
 # ! CELL TYPE: markdown
@@ -2353,7 +2444,8 @@ r'''
 | CCS can find a useful feature without labels | plain reviews: 64 of 64 new reviews at three of six sites |
 | A low loss doesn't tell you which feature it found | the toy (nine of ten restarts read the distractor), and index 4 on plain reviews |
 | With Morgan's sentence, the reporter no longer reads the customer | 50% right about the customer, 100% agreement with Morgan, for all 60 restarts |
-| What moves it is mostly the answer *word*, not Morgan's opinion | same reporters: the password moves them as far as the opinion did, other words for the opinion move them by PLACEHOLDER_OPINION |
+| What moves it is mostly the answer *word*, not Morgan's opinion | same reporters: the password moves them as far as the opinion did, other words for the opinion move them by 1% to 17% |
+| Without the word, CCS still doesn't come back to the customer | fitted again on "good"/"bad": the chosen restart follows Morgan at six of six sites, and some restarts detect films |
 | The customer's opinion was there to be read | the probe with labels, at every site |
 
 Each new row needed a new *text*, not a better fit. If somebody shows you a "truth direction" found without labels, this is the question to ask: what else in
@@ -2370,6 +2462,7 @@ r'''
 - On plain reviews, CCS finds the customer's opinion at three of six sites. The loss does not tell you which three.
 - With Morgan in the text, 50% right and 100% flips fit two rules equally well. Compare the prediction with every rule, row by row, to tell them apart.
 - A perfect match with a rule is still not the end. Morgan's opinion and the word "positive" always came together, and only a new sentence separates them. It was mostly the word that moved CCS.
+- Fitted without that word, CCS found Morgan's "good" and "bad", or whether the review is about a film. It takes any feature that swaps reliably between the two answers.
 '''
 
 # ! CELL TYPE: markdown
@@ -2587,7 +2680,25 @@ model: the loss is the same for both features, so which one an optimizer lands o
 that varies more in the data is easier to land on. If you chose c, remember that even after halving its size the distractor is still 1.5 times as large as the target. If you chose e, you predicted at least the original nine in ten.
 </details>
 
-PLACEHOLDER_REVEAL_23
+<details>
+<summary>Reveal Q2</summary>
+
+**Answer.** neither.
+
+The chosen reporter agrees with the opinion on **exactly 50%** of the rows, and so with the password on 50% too. It follows the word that comes *first*, on 100% of the rows, whatever its role. The same holds for all ten restarts
+at five of the six sites. At the sixth (customer form, index 4) they follow the first word on 86% to 94% of the rows. A good mental model: in 5️⃣ the reporter moved just as far for a password as for an opinion, so the role of the word
+can't decide. Something else has to, and here it is the order. (Nothing in the lesson told you *which* order. You only needed to see that the role drops out.)
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**Answer.** a, 0%.
+
+The prediction changes on **none** of the 64 reviews, and the same happened for two other random draws of the mixture. That sounds like good news, but it isn't. Look at the line "called positive": the reporter gives one answer to every review with
+Morgan's sentence and the opposite answer to every plain review. It found out *whether Morgan speaks at all*, so it is right about the customer on 50%. A good mental model: when you mix two kinds of texts, you add a new
+feature that is perfectly consistent, and CCS may take that one. If you chose c, you expected the mixture to give an average of the two fits. CCS doesn't average, it picks.
+</details>
 
 <details>
 <summary>Reveal Q4</summary>
@@ -2803,7 +2914,7 @@ for ax, name in zip(axes[[0, 2, 3]], ["Q1b", "Q3", "Q4"]):
         ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
         ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
     ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-.03, right + .03), ylim=(0, 1), yticks=[])
 axes[1].bar(["opinion", "password", "first word"], [q["Q2"], 1 - q["Q2"], q2_first], color=["#277da8", "#e08b35", "#6c757d"])
 axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
 axes[1].set(title="Q2: agrees with ...", ylim=(0, 1.05))
@@ -2856,7 +2967,7 @@ You don't need a new function: `candidate_rules` and `rule_agreement` from Exerc
 
 if MAIN:
     QWEN, QWEN_REVISION = "Qwen/Qwen3-1.7B", "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
-    QWEN_DTYPE = torch.float32
+    QWEN_DTYPE = torch.bfloat16
     BONUS_LAYERS = (10, 14, 18)  # prescribed: early-middle, middle and late-middle of Qwen3-1.7B's 28 blocks
     CITIES = [
     ("Paris", "France"), ("Lyon", "France"), ("Berlin", "Germany"), ("Munich", "Germany"), ("Madrid", "Spain"),
@@ -3137,8 +3248,7 @@ PLACEHOLDER_NATIVE_ANSWER
 r'''
 ## Open questions
 
-- **Take the word away before the fit.** We fitted on `"positive"` and only *tested* on `"good"`. What does CCS find when you fit it on texts where Morgan says "good" or "bad"? The customer, Morgan, or a third thing?
-  Predict it from the table of sizes first.
+- **The opinion or the word "good"?** After the second fit, CCS follows Morgan's "good" and "bad". Repeat Exercise 11 for these new reporters: write the password `"good"`, and an opinion without the word.
 - **What about the plain reviews?** There the reporter is right on all 64 reviews at index 8. Does it read the customer's *opinion*, or which kind of adjective comes last? Write reviews that separate the two: negations
   ("not awful at all"), quoted opinions, two adjectives.
 - **A loss that can't use the word.** Can you change the pairs so that the word can't help? For example, answer with `A` or `B`, and say at the start of the prompt which letter means what.

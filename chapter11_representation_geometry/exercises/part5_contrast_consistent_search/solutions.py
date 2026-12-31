@@ -295,8 +295,8 @@ if MAIN:
     axes[2].bar(positions - .17, target_oracle, width=.34, label="Target", color="#277da8")
     axes[2].bar(positions + .17, distractor_oracle, width=.34, label="Distractor", color="#e08b35")
     axes[2].axhline(.5, color="gray", linestyle="--", linewidth=1)
-    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.1), title="Which feature did each restart find?")
-    axes[2].legend(fontsize=8)
+    axes[2].set(xticks=positions, xlabel="Restart seed", ylabel="Right about ... (better sign)", ylim=(0, 1.25), title="Which feature did each restart find?")
+    axes[2].legend(fontsize=8, loc="upper center", ncol=2)
     fig.tight_layout()
     plt.show()
     print(f"Selected seed {chosen['seed']} using loss {chosen['training_loss']:.6f}.")
@@ -351,8 +351,8 @@ if MAIN:
     axes[0].plot(range(4), 1 - calibration_scores, "s--", label="Score with the calibration sign", color="#e08b35")
     axes[0].scatter(range(4), final_labels, marker="x", s=85, color="black", label="Final labels")
     axes[0].axhline(.5, color="gray", linewidth=1)
-    axes[0].set(xlabel="Final example", ylabel="Plus score / label", ylim=(-.1, 1.1), title="Four examples with turned-around labels")
-    axes[0].legend(fontsize=8)
+    axes[0].set(xlabel="Final example", ylabel="Plus score / label", xticks=range(4), ylim=(-.1, 1.5), title="Four examples with turned-around labels")
+    axes[0].legend(fontsize=8, loc="upper center")
     axes[1].bar(["sign from\ncalibration", "better sign", "always the\nsame answer"],
                 [fixed["accuracy"], fixed["test_oracle_orientation_accuracy"], .5], color=["#277da8", "#e08b35", "#888888"])
     axes[1].set(ylabel="Final accuracy", ylim=(0, 1.1), title="Same reporter, three ways to report it")
@@ -627,11 +627,13 @@ if MAIN:
     fig.tight_layout()
     plt.show()
 
-    print(f"{'site':22s}{'chosen CCS':>12s}{'PCA':>8s}{'offset in':>11s}{'wrong partners':>16s}{'probe':>8s}")
+    print(f"{'site':25s}{'CCS loss':>10s}{'chosen CCS':>12s}{'PCA':>8s}{'offset in':>11s}{'wrong partners':>16s}{'probe':>8s}")
     for wrapper, layer in SITES:
         values = [((chosen_scores("plain", wrapper, layer, m) > .5) == customer_labels(captures["plain", wrapper, "final"]["rows"])).double().mean()
                   for m in ("CCS", "PCA", "CCS, offset left in", "CCS, wrong partners", "Supervised probe")]
-        print(f"{wrapper + ', index ' + str(layer):22s}{values[0]:12.2f}{values[1]:8.2f}{values[2]:11.2f}{values[3]:16.2f}{values[4]:8.2f}")
+        fitted = reporters["plain", wrapper, layer]
+        loss = fitted["fits"]["CCS"]["history"][-1, fitted["chosen"]["CCS"], 0]
+        print(f"{wrapper + ', index ' + str(layer):25s}{loss:10.5f}{values[0]:12.2f}{values[1]:8.2f}{values[2]:11.2f}{values[3]:16.2f}{values[4]:8.2f}")
 
 # %%
 
@@ -809,18 +811,58 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    def shift_length(capture, layer, key):
-        """Length of the average shift in (x+ - x-)/2 between the rows with `key` 1 and the rows with `key` 0."""
-        plus_, minus_ = site_features(capture, layer)
-        on = torch.tensor([row[key] == 1 for row in capture["rows"]])
-        half_difference = (plus_ - minus_) / 2
-        return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
+def shift_length(capture, layer, key):
+    """Length of the average shift in (x+ - x-)/2 between the rows with `key` 1 and the rows with `key` 0."""
+    plus_, minus_ = site_features(capture, layer)
+    on = torch.tensor([row[key] == 1 for row in capture["rows"]])
+    half_difference = (plus_ - minus_) / 2
+    return float((half_difference[on].mean(0) - half_difference[~on].mean(0)).norm())
 
+if MAIN:
     print("Shift by the sentence, divided by the shift by the customer\n" + f"{'':24s}{header}")
     for name in EDITS:
         ratios = [shift_length(edited[name, w], l, "distractor") / shift_length(edited[name, w], l, "label") for w, l in SITES]
         print(f"{name:24s}" + "".join(f"{ratio:8.1f}x" for ratio in ratios))
+
+# %%
+
+if MAIN:
+    good_bad = 'opinion: "good"'
+    refitted = {}
+    print(f"{'Fitted on good/bad':25s}{'restarts that follow':>32s}{'chosen restart agrees with':>32s}")
+    print(f"{'':25s}{'customer':>12s}{'Morgan':>10s}{'neither':>10s}{'customer':>21s}{'Morgan':>11s}")
+    for wrapper in data.WRAPPERS:
+        train = native.capture_pairs(model, tokenizer, data.reviews_with("train", wrapper, EDITS[good_bad]), gather=last_token_rows)
+        test = edited[good_bad, wrapper]
+        rules = candidate_rules(customer_labels(test["rows"]), torch.tensor([row["distractor"] for row in test["rows"]]))
+        for layer in native.LAYERS:
+            centering = fit_pair_centering(*site_features(train, layer))
+            fitted = fit_ccs_restarts(*apply_pair_centering(*site_features(train, layer), centering))
+            scores = paired_probabilities(*apply_pair_centering(*site_features(test, layer), centering), fitted["weights"], fitted["biases"])[0]
+            found, chosen = [rule_agreement(column, rules) for column in scores.T], select_restart(fitted)["index"]
+            refitted[wrapper, layer] = (scores, found)
+            counts = [sum(a[rule] > .95 for a in found) for rule in ("first", "second")]
+            print(f"{wrapper + ', index ' + str(layer):25s}{counts[0]:12d}{counts[1]:10d}{10 - sum(counts):10d}"
+                  f"{found[chosen]['first']:21.2f}{found[chosen]['second']:11.2f}")
+
+    # The ten restarts of the first site, drawn like the four rules before.
+    scores, found = refitted["customer", 4]
+    fig, axes = plt.subplots(1, 10, figsize=(11.5, 4.4))
+    for i, (ax, column) in enumerate(zip(axes, scores.T)):
+        vote = (column > .5).long()
+        if vote.double().mean() < .5 or (found[i]["second"] > .95 and vote[1] == 0):  # the sign is arbitrary: turn all pictures the same way
+            vote = 1 - vote
+        ax.imshow(review_grid(vote, edited[good_bad, "customer"]["rows"]), aspect="auto", vmin=0, vmax=1, interpolation="nearest",
+                  cmap=plt.matplotlib.colors.ListedColormap(["#f2a65a", "#1f6f9f"]))
+        ax.axhline(31.5, color="white", linewidth=1.5)
+        ax.set(xticks=[0, 1], xticklabels=["−", "+"], yticks=[], title=f"restart {i}")
+        ax.title.set_fontsize(9.5)
+        ax.grid(False)
+    axes[0].set(yticks=[15.5, 47.5], yticklabels=["customer\nnegative", "customer\npositive"])
+    fig.supxlabel('Morgan says "bad" (−) or "good" (+)', fontsize=10)
+    fig.suptitle("Ten restarts fitted on good/bad, customer form, index 4", fontsize=12)
+    fig.tight_layout()
+    plt.show()
 
 # %%
 
@@ -1054,7 +1096,7 @@ if MAIN:
             ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
             ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
         ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-.03, right + .03), ylim=(0, 1), yticks=[])
     axes[1].bar(["opinion", "password", "first word"], [q["Q2"], 1 - q["Q2"], q2_first], color=["#277da8", "#e08b35", "#6c757d"])
     axes[1].axhline(.5, color="gray", linestyle="--", linewidth=1)
     axes[1].set(title="Q2: agrees with ...", ylim=(0, 1.05))
@@ -1067,7 +1109,7 @@ if MAIN:
 
 if MAIN:
     QWEN, QWEN_REVISION = "Qwen/Qwen3-1.7B", "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
-    QWEN_DTYPE = torch.float32
+    QWEN_DTYPE = torch.bfloat16
     BONUS_LAYERS = (10, 14, 18)  # prescribed: early-middle, middle and late-middle of Qwen3-1.7B's 28 blocks
     CITIES = [
     ("Paris", "France"), ("Lyon", "France"), ("Berlin", "Germany"), ("Munich", "Germany"), ("Madrid", "Spain"),
