@@ -108,6 +108,9 @@ WRONG = [
     ("transport_hook", HOOK, "edit = delta @ mapping", "edit = delta @ mapping.T"),
     ("name_change_rate", RATE, "logits.argmax(-1).eq(name_ids.to(logits.device)).float().mean()", "logits.topk(3, -1).indices.eq(name_ids[:, None]).any(-1).float().mean()"),
     ("name_change_rate", RATE, "logits.argmax(-1).eq(name_ids.to(logits.device)).float().mean()", "(logits.gather(1, name_ids[:, None]).squeeze(1) > logits.mean(-1)).float().mean()"),
+    ("fit_cca", KNOWN, "svd_whitener(x, variance_fraction, max_rank)", "svd_whitener(x)"),
+    ("transport_hook", HOOK, "return (changed, *args[1:])", "return (changed,)"),
+    ("transport_hook", HOOK, "changed[:, -1] += edit.to(changed)", "changed = changed.to(edit)\n        changed[:, -1] += edit"),
     ("name_score", SCORE, "logits[rows, other_ids] - logits[rows, original_ids]", "logits[rows, original_ids] - logits[rows, other_ids]"),
     ("name_score", SCORE, "logits[rows, other_ids] - logits[rows, original_ids]", "logits[rows, other_ids]"),
     ("name_score", SCORE, "logits[rows, other_ids] - logits[rows, original_ids]", "(logits[rows, other_ids] - logits[rows, original_ids]).mean()"),
@@ -210,6 +213,7 @@ def test_groups_of_sentences_are_what_the_text_says(utils_mod):
     assert not {n for p in pairs(new_names) for n in p} & set(u.FAMILIAR_NAMES)
     assert not {r["prompt"] for r in train} & {r["prompt"] for r in familiar + new_pairs + new_names}
     assert not set(u.MORE_NAMES) & set(u.FAMILIAR_NAMES + u.NEW_NAMES) and len(set(u.MORE_NAMES)) == len(u.MORE_NAMES)
+    assert all(not text.startswith("{") for text in u.TRAIN_TEMPLATES + u.CHECK_TEMPLATES), "GPT-2 fails the task when a sentence starts with a name"
     rows = familiar + new_pairs
     donors = u.donor_indices(rows)
     for i, j in enumerate(donors):

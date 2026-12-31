@@ -50,14 +50,15 @@ MORE_NAMES = tuple(
     "Chris Frank Jane William Charles Joseph Joe Sam Max Alex Ben Dan Bob Bill Jim Mike Steve Tim Maria Elizabeth Michelle Kim Sean Ian "
     "Luke Roger Patrick Rose Jean".split()
 )
+# Every sentence has a word before its first name. At the very start a name is another token (no space in front), and GPT-2 then misses it.
 TRAIN_TEMPLATES = (
     "When {a} and {b} went to the store, {b} gave a book to",
     "After {a} and {b} visited the park, {b} handed a drink to",
-    "{a} and {b} were at the office. {b} gave a letter to",
+    "Then {a} and {b} were at the office. {b} gave a letter to",
 )
 CHECK_TEMPLATES = (
     "After {a} and {b} went to the cafe, {b} gave a cup to",
-    "{a} and {b} met at the library. {b} handed a notebook to",
+    "Yesterday {a} and {b} met at the library. {b} handed a notebook to",
     "When {a} and {b} visited the garden, {b} gave a flower to",
 )
 
@@ -572,7 +573,7 @@ def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict) -> None:
             "{:+.2f}",
         ),
         (q3, "Q3: three ridge penalties", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
-        (q4, "Q4: the name table on new names", "Other name wins (of 48)", COLORS["table"], "{:.0f}"),
+        (q4, "Q4: new names", "Change of the name score", COLORS["table"], "{:+.2f}"),
         (q5, "Q5: the answer in second place", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
     ]
     for ax, (values, title, label, color, form) in zip(axes, panels):

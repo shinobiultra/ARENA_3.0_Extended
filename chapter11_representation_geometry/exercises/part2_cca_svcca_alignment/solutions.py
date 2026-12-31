@@ -56,7 +56,9 @@ if MAIN:
 # %%
 
 def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | None = None) -> dict:
-    """Training-only centred coordinates with identity covariance on the retained rank."""
+    """Training-only centred coordinates with identity covariance on the retained rank.
+    Return a dict with the keys mean, basis, whitening, variance_fractions, retained_rank and numerical_rank.
+    """
     if x.ndim != 2 or len(x) < 3 or not x.is_floating_point() or not t.isfinite(x).all():
         raise ValueError(
             "Use a finite floating [examples, features] matrix with at least three rows."
@@ -107,7 +109,9 @@ def fit_cca(
     variance_fraction: float = 1.0,
     max_rank: int | None = None,
 ) -> dict:
-    """Whiten each training view, then align by SVD of the cross-covariance."""
+    """Whiten each training view, then align by SVD of the cross-covariance.
+    Return a dict with the keys left and right (the two svd_whitener results), x_map, y_map, correlations and y_loading.
+    """
     if len(x) != len(y) or x.dtype != y.dtype or x.device != y.device:
         raise ValueError("CCA needs paired rows with matching dtype and device.")
     left = svd_whitener(x, variance_fraction, max_rank)
@@ -273,7 +277,9 @@ if MAIN:
 # %%
 
 def fit_procrustes(x: t.Tensor, y: t.Tensor) -> dict:
-    """Translation and an orthogonal map minimizing the paired squared error on the training rows."""
+    """Translation and an orthogonal map minimizing the paired squared error on the training rows.
+    Return a dict with the keys mean_x, mean_y and rotation.
+    """
     if x.ndim != 2 or x.shape != y.shape or len(x) < 3:
         raise ValueError("Procrustes needs paired matrices of equal feature width.")
     mean_x = x.mean(0)
@@ -322,7 +328,9 @@ def cca_difference_transport(
 
 
 def fit_ridge_transport(x: t.Tensor, y: t.Tensor, ridge: float = 1e-3) -> dict:
-    """Linear prediction of y from x with an unpenalized intercept, learned from the training rows."""
+    """Linear prediction of y from x with an unpenalized intercept, learned from the training rows.
+    Return a dict with the keys mean_x, mean_y and weights.
+    """
     if len(x) != len(y) or ridge < 0:
         raise ValueError("Use paired training rows and a nonnegative ridge.")
     mx = x.mean(0)
@@ -434,13 +442,11 @@ if MAIN:
     )
     for prompts in (train, familiar, unfamiliar):
         for group in dict.fromkeys(prompts.group):
-            first = int(np.argmax(prompts.group == group))
-            print(
-                f"{group} ({int((prompts.group == group).sum())}): {prompts.rows[first]['prompt']} ..."
-            )
-            print(
-                f"{'its donor':>{len(group) + 5}}: {prompts.rows[prompts.donors[first]]['prompt']} ..."
-            )
+            rows = np.flatnonzero(prompts.group == group)
+            right = int((prompts.logits.argmax(-1) == prompts.original_ids)[rows].sum())
+            print(f"{group}: {len(rows)} sentences, and GPT-2 says the right name on {right} of them")
+            print(f"    {prompts.rows[rows[0]]['prompt']} ...")
+            print(f"    its donor: {prompts.rows[prompts.donors[rows[0]]]['prompt']} ...")
     print("states:", tuple(familiar.states.shape), "= [sentence, layer, position, width]")
 
 # %%
@@ -542,6 +548,9 @@ if MAIN:
     spread = last_train[:, SOURCE] - last_train[:, SOURCE].mean(0)
     swap = (last_train[train.donors, SOURCE] - last_train[:, SOURCE]) / 2
     utils.print_one_sentence(tokenizer, runs, familiar)
+    print("\nThe first sentence whose answer the ridge map changes:")
+    changed = runs["ridge"].argmax(-1) == familiar.other_ids
+    utils.print_one_sentence(tokenizer, runs, familiar, int(changed.int().argmax()))
     print(f"\nThe difference at layer 6 has length {float(difference.norm(dim=-1).mean()):.1f}.")
     print(f"A training state is {float(spread.norm(dim=-1).mean()):.1f} away from the mean state.")
     print(f"Swapping the names makes up {float(swap.square().sum() / spread.square().sum()):.1%} of the variance.")
@@ -766,11 +775,12 @@ if MAIN:
 
 if MAIN:
     play_names = ("Mary", "James")  # each must be a single token, such as Paul, Kate, Adam or Rose
+    play_sentence = "After {a} and {b} went to the cafe, {b} gave a cup to"
     play_source = 6
     play_volume = 1.0
     
     played = utils.prepare(
-        model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES[:1], [play_names], "play")
+        model, tokenizer, utils.make_rows([play_sentence], [play_names], "play")
     )
     play_difference = difference_at(play_source, played)
     play_fit = fit_ridge_transport(last_train[:, play_source], last_train[:, TARGET], utils.RIDGE)
@@ -810,8 +820,8 @@ quiz = Quiz({
     "Q1": Interval("a", points=2),
     "Q2": Interval("b", points=3),
     "Q3": Ranking("C < B < A"),
-    "Q4": Interval("d", points=4),
-    "Q5": Interval("c", points=4),
+    "Q4": Interval("c", points=2),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -855,12 +865,18 @@ if MAIN:
         text = f"Q3: {label}, penalty {penalty:g}, length of the edit {edit.norm(dim=-1).mean():.1f}"
         q3[label] = show(text, change(add_at(TARGET, edit)))
     print(f"Q3: the squared distances of the training states from their mean add up to {spread.square().sum():.0f}")
+    swap_parts = t.linalg.svdvals(swap).square()
+    directions = int((swap_parts.cumsum(0) / swap_parts.sum() < 0.9).sum()) + 1
+    print(f"Q3: the name swaps account for {swap_parts.sum():.0f} of it; {directions} directions hold 90% of that")
     # Q4: the name table on names it doesn't hold
     strangers = name_table(unfamiliar.rows, names)
     stranger_logits = add_at(TARGET, (strangers[unfamiliar.donors] - strangers) @ table_map, unfamiliar)
-    q4 = {"no edit": wins(unfamiliar.logits, unfamiliar), "name table": wins(stranger_logits, unfamiliar)}
+    q4 = {
+        "map from layer 6": show("Q4: map from layer 6, new names", change(rivals_new["map"], unfamiliar), unfamiliar),
+        "name table": show("Q4: name table, new names", change(stranger_logits, unfamiliar), unfamiliar),
+    }
     largest = (stranger_logits - unfamiliar.logits).abs().max()
-    print(f"Q4: other name wins {q4} of 48; ones in the table: {strangers.sum():.0f}; largest change of a logit {largest:.3f}")
+    print(f"Q4: ones in the table: {strangers.sum():.0f}; largest change of any logit {largest:.3f}")
     # Q5: the original name comes second
     templates = [text.replace("{a} and {b}", "{b} and {a}") for text in utils.CHECK_TEMPLATES]
     second_rows = utils.make_rows(templates, utils.ring(names, step=5), "second place")
@@ -869,6 +885,9 @@ if MAIN:
     is_new_pair = t.tensor(familiar.group == "new pairs")
     first_scores = name_score(familiar.logits, familiar.other_ids, familiar.original_ids)[is_new_pair]
     second_scores = name_score(second.logits, second.other_ids, second.original_ids)
+    for label in ("ridge", "donor at layer 10"):
+        print(f"    original name first, {label}: change {change(runs[label])[is_new_pair].mean():+.2f}")
+    print(f"    original name first, name table: change {change(table_logits)[is_new_pair].mean():+.2f}")
     print(f"    no edit: other name wins {wins(second.logits, second)}/72, name score {second_scores.mean():+.2f}")
     print(f"    (with the original name in first place the name score is {first_scores.mean():+.2f})")
     table = name_table(second_rows, names)
@@ -892,8 +911,8 @@ if MAIN:
     EDGES = {
         "Q1": [0.5, 3.5, 7.5, 11.5],
         "Q2": [0.1, 0.9, 1.5, 2.1],
-        "Q4": [3.5, 7.5, 10.5, 13.5],
-        "Q5": [-0.5, 0.5, 2.0, 3.5],
+        "Q4": [-1.0, -0.2, 0.2, 2.0],
+        "Q5": [-1.5, -0.5, 0.5, 2.0],
     }
     measured = {
         "Q1": float(np.median(q1[48])),

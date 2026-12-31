@@ -21,12 +21,12 @@ def known_paired_views():
     return x, y, rho
 
 
-def raises(error, call, match):
-    """True if `call()` raises `error` with `match` in its message (no pytest needed in the learner's environment)."""
+def raises(error, call):
+    """True if `call()` raises `error`, whatever its message says (no pytest needed in the learner's environment)."""
     try:
         call()
-    except error as e:
-        return match.lower() in str(e).lower()
+    except error:
+        return True
     return False
 
 
@@ -41,7 +41,7 @@ def test_whitening_covariance_rank_and_training_only_fit(svd_whitener: Callable)
     original = fitted["mean"].clone()
     _ = (x + 100 - fitted["mean"]) @ fitted["whitening"]
     t.testing.assert_close(fitted["mean"], original, rtol=0, atol=0)
-    assert raises(ValueError, lambda: svd_whitener(t.ones(8, 3)), "constant"), "A constant view has no canonical coordinate: raise ValueError mentioning 'constant'."
+    assert raises(ValueError, lambda: svd_whitener(t.ones(8, 3))), "A constant view has no canonical coordinate: raise a ValueError."
     print("All tests in `test_whitening_covariance_rank_and_training_only_fit` passed!")
 
 
@@ -67,6 +67,9 @@ def test_canonical_correlations_match_known_oracle_under_affine_maps(fit_cca: Ca
     right = (y - fit["right"]["mean"]) @ fit["y_map"]
     t.testing.assert_close(left.T @ right / (len(x) - 1), t.diag(rho), atol=1e-10, rtol=1e-10, msg="Canonical coordinates are uncorrelated except pair by pair.")
     t.testing.assert_close(left.T @ left / (len(x) - 1), t.eye(3, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="Each view's canonical coordinates have unit variance.")
+    spread = (x - x.mean(0)) @ t.linalg.inv(t.linalg.cholesky(t.cov(x.T)).T) * t.tensor([10.0, 2.0, 0.01], dtype=x.dtype)
+    assert len(fit_cca(spread, y, variance_fraction=0.99)["correlations"]) == 2, "Pass variance_fraction on to your svd_whitener: with a 99% cut the first view here keeps two of its three directions."
+    assert len(fit_cca(x, y, max_rank=1)["correlations"]) == 1, "Pass max_rank on to your svd_whitener, for both views."
     print("All tests in `test_canonical_correlations_match_known_oracle_under_affine_maps` passed!")
 
 
@@ -207,6 +210,9 @@ def test_transport_hook_adds_the_mapped_difference_at_the_last_position(transpor
     t.testing.assert_close(edited, model.blocks[1](want), msg="The last position must become its own state plus the transported difference.")
     t.testing.assert_close(edited[:, :-1], baseline[:, :-1], msg="Earlier positions must keep the recipient's own activations.")
     assert not t.allclose(edited[:, -1], baseline[:, -1]), "The last position should have changed."
+    out = transport_hook(mapping.double(), delta.double())(model.blocks[1], (before, "the attention mask"))
+    assert isinstance(out, tuple) and len(out) == 2 and out[1] == "the attention mask", "Return a tuple with your changed input AND all the other arguments: in GPT-2 the attention mask is one of them."
+    assert out[0].dtype == before.dtype, f"The block's input is {before.dtype}, so your changed input must be too, even when the difference is float64."
     zero = model.blocks[1].register_forward_pre_hook(transport_hook(mapping, t.zeros_like(delta)))
     try:
         t.testing.assert_close(model(x), baseline, rtol=0, atol=0, msg="A zero difference must be an exact no-op.")
@@ -233,7 +239,7 @@ def test_name_change_rate_uses_the_whole_vocabulary(name_change_rate: Callable):
     assert abs(rate - 0.5) < 1e-9, f"Rows 0 and 3 win with the donor's name, so the rate is 0.5; got {rate}."
     assert abs(name_change_rate(logits, t.tensor([0, 0, 2, 2])) - 0.25) < 1e-9, "Each row has its own name id; row 1 is the only one won by its name."
     assert name_change_rate(logits[:1], name_ids[:1]) == 1.0
-    assert raises(ValueError, lambda: name_change_rate(logits, name_ids[:3]), "one"), "Raise ValueError (mentioning 'one') unless there is exactly one name id per row."
+    assert raises(ValueError, lambda: name_change_rate(logits, name_ids[:3])), "Raise a ValueError unless there is exactly one name id per row."
     print("All tests in `test_name_change_rate_uses_the_whole_vocabulary` passed!")
 
 
