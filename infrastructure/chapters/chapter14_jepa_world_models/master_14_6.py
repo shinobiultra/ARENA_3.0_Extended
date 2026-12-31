@@ -1649,7 +1649,7 @@ r'''
 
 **"Third".** The 50% looked like a coin on every board. It's an average over four very different groups:
 
-- Only B's own digit is forced into B: not one of 464 switches.
+- Only B's own digit is forced into B: not one of 464 switches. (The interval [0, 0] only repeats what it saw. A true rate of up to about 1% could still hide there.)
 - Both digits are: 32%. The rules contradict each other here, so there's no correct answer.
 - Neither is: 57%. This is the only group that comes near a coin, and it's the only one where these rules leave B a free choice.
 - Only A's old digit is: 82%. Nobody tells B to switch. The digit that A gave up needs a new place, and B is the last one left.
@@ -1841,7 +1841,7 @@ other held              87.3%       75.6%  [69.0, 81.6]</pre>
 <summary>Help - how should I read this figure?</summary>
 
 Top: the opening board. Black digits are printed. Blue digits are the network's answers, and red ones are answers that differ from the untouched run. A's own answer is red wherever we changed A; that's our doing, not a result. In the third board, B can't change because we hold it.
-What you should look at is C. D, in the last board, is the other blank peer of C that we hold instead of B.
+For the same reason, the 0.0% for B in the row "B held" is no result: it can't be anything else. What you should look at is C. D, in the last board, is the other blank peer of C that we hold instead of B.
 
 Bottom: the share of C's that switch, over all chains. The thin lines are 95% intervals from drawing finished grids again. For the bar at zero this method gives [0, 0], because it can only repeat what it saw: no case in 221 chains. A true rate of about 1% could still hide there.
 The opening board is a clear case that we picked for the introduction; the bars tell you how often it goes like that.
@@ -1861,9 +1861,11 @@ r'''
 
 The news reaches C through B. When only A is changed, 74% of the C's switch, although A isn't a peer of C. As soon as B's cell stays as it was, not one of the 221 C's switches. A still says the wrong digit, and it still has its chance to disturb all the other blanks, but C doesn't notice.
 
-The control rules out the easy explanation that holding *any* cell protects C: with another peer of C held, 76% switch, as many as without it.
+Part of this zero was to be expected: A is no peer of C, so the rules give C no reason to read A directly. What the zero adds is that no *other* cell passes the news on to C, either.
 
-Some news gets lost on the way: 87% of the B's switch, but only 74% of the C's.
+The control rules out the easy explanation that holding *any* cell protects C: with another peer of C held, 76% switch, about as many as without it.
+
+In this network some news gets lost on the way: 87% of the B's switch, but only 74% of the C's. Don't take that for a rule yet. It's one network.
 
 </details>
 '''
@@ -1965,7 +1967,8 @@ r'''
 
 - A change of A's unwritten digit travels to C, two dominoes away.
 - It goes through B: hold B still, and C is safe. Holding another peer of C doesn't help.
-- A second network does the same. The size differs a little (74% and 87% of the C's switch), the pattern doesn't.
+- A second network shows the same pattern, but not the same size: 87% of its C's switch, against 74% in the first.
+  That is outside the first network's interval (67% to 80%), which only covers the choice of boards, not the choice of network. So how much news gets lost on the way depends on the network.
 
 ## What we can claim
 

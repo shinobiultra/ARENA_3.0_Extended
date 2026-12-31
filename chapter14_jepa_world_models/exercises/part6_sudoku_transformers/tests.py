@@ -254,9 +254,12 @@ def test_only_fits_in_b(fn):
     boards, answers = random_boards(1500, seed=5, clues=6)
     dominoes = slow_dominoes(boards, answers, 1, False)
     wave = np.zeros_like(boards)
-    for n, board in enumerate(boards):
-        for cell in np.flatnonzero(board == 0):
-            wave[n, cell] = 1 if len(options(board, cell)) == 1 else 2
+    for n in np.unique(dominoes[:, 0]):  # all waves, because on the lesson's boards some blanks fall in wave 3 or later
+        seen = boards[n].copy()
+        for number in range(1, 17):
+            falls = [cell for cell in range(16) if seen[cell] == 0 and len(options(seen, cell)) == 1]
+            seen[falls], wave[n, falls] = answers[n, falls], number
+    assert wave.max() > 2
     third = np.array([min({1, 2, 3, 4} - set(pair)) for pair in dominoes[:, 3:].tolist()])
     keep = boards.copy(), wave.copy(), answers.copy()
     for name, a_says, digit in (("A blank, B's digit", 0 * third, dominoes[:, 4]), ("A says a third digit, A's old digit", third, dominoes[:, 3])):
