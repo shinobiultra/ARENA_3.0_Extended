@@ -6,7 +6,7 @@ An optional 4½–6 hour laboratory sequence, plus research challenges. The budg
 |---|---|---|
 | Before W17 | [01 · Superposition](01-Superposition.ipynb) · [solution](01-Superposition-solutions.ipynb) | An exact two-feature crossover and the limits of extrapolating it to five features |
 | Around W18b | [02 · Dictionary learning](02-Dictionary.ipynb) · [solution](02-Dictionary-solutions.ipynb) | A reconstruction–sparsity table and a signed residual-error decomposition by prevalence stratum |
-| Before the visual-transfer work | [03 · Bridges](03-Bridges.ipynb) · [solution](03-Bridges-solutions.ipynb) | Two observationally equivalent maps, one separating calibration pair and a physical intervention audit |
+| Before the visual-transfer work | [03 · Bridges](03-Bridges.ipynb) · [solution](03-Bridges-solutions.ipynb) | A calibration test and a physical intervention audit |
 
 ## Paper club and spaced retrieval
 
