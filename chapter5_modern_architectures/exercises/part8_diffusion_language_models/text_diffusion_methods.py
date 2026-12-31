@@ -16,10 +16,8 @@ def mask_targets(tokens: t.Tensor, eligible: t.Tensor, probability: t.Tensor,
     """Corrupt eligible positions only, without using target length as a mask."""
     if tokens.ndim != 2 or eligible.shape != tokens.shape or eligible.dtype != t.bool:
         raise ValueError("tokens and boolean eligibility must have shape (batch, positions)")
-    if probability.shape != (tokens.shape[0],) or not ((0 <= probability) & (probability <= 1)).all():
-        raise ValueError("one probability in [0,1] per example is required")
-    if tokens[eligible].eq(mask_id).any():
-        raise ValueError("clean targets cannot contain MASK")
+    if probability.shape != (tokens.shape[0],):
+        raise ValueError("one probability per example is required")
     selected = eligible & (t.rand(tokens.shape, device=tokens.device, generator=generator) < probability[:, None])
     return tokens.masked_fill(selected, mask_id), selected
 
@@ -27,33 +25,12 @@ def mask_targets(tokens: t.Tensor, eligible: t.Tensor, probability: t.Tensor,
 def finite_diffusion_loss(logits: t.Tensor, clean: t.Tensor, corrupted: t.Tensor,
                           eligible: t.Tensor, steps: t.Tensor, total_steps: int,
                           mask_id: int):
-    """Unbiased single-time estimator of the finite absorbing variational bound.
-
-    At masked x_k, q(x_{k-1}|x_k,x_0) reveals x_0 with probability 1/k.
-    Unmasked states are copied exactly and incur zero KL. Averaging uniformly
-    sampled k multiplies the conditional KL by T. The k=1 term is reconstruction;
-    the all-mask prior at k=T matches exactly. Never divide by sampled mask count.
-    """
-    if logits.shape[:-1] != clean.shape or corrupted.shape != clean.shape or eligible.shape != clean.shape:
-        raise ValueError("token, logit and eligibility shapes disagree")
-    if eligible.dtype != t.bool or not eligible.any(dim=-1).all():
-        raise ValueError("each example needs a nonempty boolean target region")
-    if total_steps < 1 or steps.shape != (clean.shape[0],) or steps.dtype != t.long:
-        raise ValueError("steps must be an integer per-example vector")
-    if not ((steps >= 1) & (steps <= total_steps)).all():
-        raise ValueError("sample k uniformly from 1..T")
-    if clean[eligible].eq(mask_id).any() or not t.equal(clean[~eligible], corrupted[~eligible]):
-        raise ValueError("clean targets exclude MASK and conditioning must be unchanged")
-    if ((corrupted != clean) & (corrupted != mask_id)).any():
-        raise ValueError("this objective assumes absorbing MASK corruption")
-    clean_logits = logits.clone()
-    clean_logits[..., mask_id] = -t.inf
-    # Non-target context may itself use MASK as a literal conditioning symbol.
-    safe_targets = clean.masked_fill(~eligible, 0)
-    safe_targets = safe_targets.masked_fill(~eligible & safe_targets.eq(mask_id), (mask_id + 1) % logits.shape[-1])
-    nll = -clean_logits.log_softmax(-1).gather(-1, safe_targets[..., None]).squeeze(-1)
-    masked = eligible & corrupted.eq(mask_id)
-    weighted = t.where(masked, nll, 0.) * (total_steps / steps.to(logits.dtype))[:, None]
+    """Cross-entropy on the hidden slots, weighted by T/k and averaged over all eligible slots."""
+    scores = logits.clone()
+    scores[..., mask_id] = -t.inf  # MASK isn't a word
+    surprise = F.cross_entropy(scores.transpose(1, 2), clean, reduction="none")
+    hidden = eligible & (corrupted == mask_id)
+    weighted = t.where(hidden, surprise, 0.0) * (total_steps / steps)[:, None]
     return (weighted.sum(-1) / eligible.sum(-1)).mean()
 
 

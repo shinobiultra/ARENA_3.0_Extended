@@ -283,13 +283,13 @@ The words are whole words and punctuation marks, so you can read everything it d
 # ! TAGS: [main]
 
 stories = story.load_stories()
-model = stories.model("seed 0")  # the model runs on the CPU
+story_model = stories.model("seed 0")  # the model runs on the CPU
 
 known = stories.encode("Once upon a time , there was a")
 opening = t.zeros(1, story.SLOTS, dtype=t.long)  # 0 is the blank
 opening[0, :len(known)] = known
 print(stories.text(opening[0]))
-print("\nscores for every word in every slot:", tuple(model(opening).shape))
+print("\nscores for every word in every slot:", tuple(story_model(opening).shape))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -367,7 +367,7 @@ r'''
 
 words, when = opening.clone(), t.full((story.SLOTS,), -1)
 for step in range(24):
-    words, slot = reveal_next(model, words)
+    words, slot = reveal_next(story_model, words)
     when[slot] = step
     if step + 1 in (1, 2, 3, 6, 12, 18, 24):
         print(f"{step + 1:>2}  {stories.text(words[0])}")
@@ -396,7 +396,11 @@ Follow the numbers in the corners. Which of the three ideas fits this story?
 
 <details><summary>Answer</summary>
 
-@@ONE_STORY@@
+The third one. The model starts with `girl` and `little`, right behind `there was a`, and works its way to the right.
+
+But not one by one. `girl` came before `little`. It wrote `One day ,` backwards: first the comma, then `day`, then `One`. And it left a hole after `in the`, wrote the next eight words and only then came back to fill in `sunshine`. A lot of words fit after `in the`, so it wasn't sure about any of them.
+
+That's one story. Is it always like this?
 </details>
 '''
 
@@ -488,8 +492,8 @@ def average_step(model, windows, place, rule="surest"):
     _, when = fill_blanks(model, story.keep_only(windows, story.PLACES[place]), rule)
     return t.where(when[0] < 0, t.nan, when.float().mean(0) + 1)
 
-from_start = average_step(model, windows, "start")
-at_random = average_step(model, windows, "start", rule="random")
+from_start = average_step(story_model, windows, "start")
+at_random = average_step(story_model, windows, "start", rule="random")
 
 fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
 ax.axvspan(-0.5, 7.5, color="#eeeeee", label="known words")
@@ -517,7 +521,11 @@ What does the line say, and which of the three ideas are still alive?
 
 <details><summary>Answer</summary>
 
-@@FROM_START@@
+On average, the model writes from left to right. Slot 8 is filled at step 3, slot 31 at step 22, and the line hardly bends in between. The random order stays near step 12.5 everywhere.
+
+Words that carry the story can be anywhere in a window, and so can small common words. If the model went for either of them first, the average line would be flat, like the random one. So of the three ideas only the last is still alive.
+
+But there's a new one. English is written from left to right. Maybe that's all the model has learned?
 </details>
 '''
 
@@ -574,9 +582,9 @@ r'''
 twin = stories.model("shuffled")
 orders = {
     place: {
-        "the model": average_step(model, windows, place),
+        "the model": average_step(story_model, windows, place),
         "twin trained on shuffled words": average_step(twin, windows, place),
-        "control: random order": average_step(model, windows, place, rule="random"),
+        "control: random order": average_step(story_model, windows, place, rule="random"),
     }
     for place in story.PLACES
 }
@@ -625,7 +633,9 @@ Which explanation survives? Look at the right panel first, then at the twin.
 
 <details><summary>Answer</summary>
 
-@@ORDERS@@
+**Neighbours.** With the last eight words given, the model writes the story backwards: slot 23 comes first, at step 3 on average, and the far left comes last. With the middle given, it writes outwards in both directions. So it has no reading direction of its own.
+
+And the twin? Its line jumps up and down, but it has no slope. Next to the known words it's early in one panel (step 8.8) and late in another (step 13.3). It has the same position embeddings, the same loss and the same rule, and still it doesn't start next to the known words. So the order isn't built in. It comes from what the model has learned about the order of words.
 </details>
 '''
 
@@ -634,7 +644,7 @@ Which explanation survives? Look at the right panel first, then at the twin.
 # ! TAGS: []
 
 r'''
-### Exercise - which rule names the next slot?
+### Exercise - implement `pair_table`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -643,69 +653,98 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-An average over 200 stories can hide a lot. Here is a sharper test. Before every step, each explanation bets on the slot that the model will fill next:
+How much does a model have to understand to write in this order? Let's try one that understands nothing. It has no layers and no training. We only counted, in the training stories, which words stand next to each other:
 
-- *leftmost*: the first blank from the left
-- *touching*: any blank right next to a filled slot
-- *common word*: the blank whose best guess is the most common word
-- *any blank*: a control
+- `share[w]`: how common the word `w` is
+- `after[l, w]`: how often the word right after `l` is `w`
+- `before[r, w]`: how often the word right before `r` is `w`
 
-Several blanks can touch a filled slot, so a rule often has more than one candidate. Then it picks one of them at random. Write `chance_to_name(score, blank, slot)`: the exact probability that a rule names `slot`, if it picks at random among the blanks with the highest score. `score` and `blank` have shape `(batch, slots)`, and `slot` and the result have shape `(batch,)`.
+All three are log-probabilities, with shapes `(vocab,)`, `(vocab, vocab)` and `(vocab, vocab)`. To score the words for a slot, start with `share`. If the slot's left neighbour is visible, add what this neighbour changes: `after[left] - share`. If the right neighbour is visible, add `before[right] - share`.
+
+Return scores with shape `(batch, slots, vocab)`, for every slot. Then the table can stand in for the model, and your two functions from above work with it. Slot 0 has no left neighbour, and the last slot has no right one.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def chance_to_name(score: t.Tensor, blank: t.Tensor, slot: t.Tensor) -> t.Tensor:
-    """The probability that a rule names `slot`: it picks at random among the blanks with the highest score."""
+share, after, before = story.load_stories().pair_tables()
+
+
+def pair_table(words: t.Tensor) -> t.Tensor:
+    """Scores for every word in every slot, from the two direct neighbours alone."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    score = score.float().masked_fill(~blank, -t.inf)
-    candidates = score == score.max(-1, keepdim=True).values
-    rows = t.arange(len(score), device=score.device)
-    return candidates[rows, slot].float() / candidates.sum(-1)
+    padded = F.pad(words, (1, 1), value=story.MASK)  # a blank on each side, so that every slot has two neighbours
+    left, right = padded[:, :-2], padded[:, 2:]
+    from_left = t.where((left != story.MASK)[..., None], after[left] - share, 0.0)
+    from_right = t.where((right != story.MASK)[..., None], before[right] - share, 0.0)
+    return share + from_left + from_right
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_chance_to_name(chance_to_name)
+    tests.test_pair_table(pair_table)
 # END HIDE
 
-# ! CELL TYPE: code
+# ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
-@t.no_grad()
-def bets(model, words):
-    # Before each step every rule bets on the slot that the model fills next. Returns each rule's average hit rate.
-    hits = {name: [] for name in ("leftmost", "touching", "common word", "any blank")}
-    for _ in range(int(words[0].eq(story.MASK).sum())):
-        blank = words == story.MASK
-        filled = F.pad(~blank, (1, 1))  # one extra slot on each side, so that every slot has two neighbours
-        guess = model(words).argmax(-1)
-        next_words, slot = reveal_next(model, words)
-        scores = {
-            "leftmost": -t.arange(words.shape[1]).expand_as(words),
-            "touching": filled[:, :-2] | filled[:, 2:],
-            "common word": stories.counts[guess],
-            "any blank": t.zeros_like(words),
-        }
-        for name, score in scores.items():
-            hits[name].append(chance_to_name(score, blank, slot).mean().item())
-        words = next_words
-    return {name: statistics.mean(values) for name, values in hits.items()}
+r'''
+<details>
+<summary>Hint</summary>
 
+`after[left]` looks up one row of the table for every slot at once. What shape does it have? And how do you switch it off in the slots whose left neighbour is a blank?
+</details>
+'''
 
-if MAIN:
-    table = pd.DataFrame({
-        f"{name}, known words: {place}": bets(m, story.keep_only(windows, story.PLACES[place]))
-        for name, m in (("model", model), ("twin", twin)) for place in story.PLACES
-    }).T
-    print(table.map("{:.0%}".format).to_string())
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** give the table the same eight words. In which order does it fill in the blanks? And how do its stories read?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def pair_table_with_noise(words):
+    # Blanks with no visible neighbour get exactly the same scores, and argmax would always take the leftmost of them.
+    # A little noise per slot breaks such ties at random.
+    return pair_table(words) * (1 + 1e-4 * t.rand(*words.shape, 1))
+
+t.manual_seed(0)
+fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True, layout="constrained")
+for ax, place in zip(axes, story.PLACES):
+    slots = story.PLACES[place]
+    ax.axvspan(slots[0] - 0.5, slots[-1] + 0.5, color="#eeeeee", label="known words")
+    ax.plot(orders[place]["the model"], "o-", color="#2a6f97", label="the model")
+    ax.plot(average_step(pair_table_with_noise, windows, place), "s-", color="#55a868", label="table of word pairs")
+    ax.set(title=f"known words: {place}", xlabel="slot in the window")
+axes[0].set_ylabel("average step (1 = first)")
+axes[0].invert_yaxis()
+axes[1].legend(fontsize=8, loc="lower center")
+fig.suptitle("The same experiment without a network")
+plt.show()
+
+for name, m in (("the model", story_model), ("table of word pairs", pair_table_with_noise)):
+    print(name)
+    for row in fill_blanks(m, story.keep_only(windows[:3], story.PLACES["start"]))[0]:
+        print("  ", stories.text(row[:8]), "|", stories.text(row[8:]))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_pair_table.png" width="1100">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -718,11 +757,15 @@ r'''
 
 </details>
 
-100% would mean that a rule names every single slot. Which rule would you keep, and what does it still miss?
+What does the order tell you about the model now?
 
 <details><summary>Answer</summary>
 
-@@BETS@@
+The table starts in the same places: next to the known words, on both sides. So you don't have to understand anything for that. A blank next to a known word is easy to guess, and our rule takes the easy ones first.
+
+Then the two part ways. The network carries on to the far end in a straight line. The table loses the thread after about seven words, starts again in other places, and its line goes flat. Its stories run in circles: `She was a time , " Lily said .` Any two neighbours in there go well together, and the whole is nonsense.
+
+So the order shows where the next word is easy to guess. It doesn't show how much a model understands. For that you need another experiment.
 </details>
 '''
 
@@ -740,9 +783,13 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-So far we've only watched. Now we change one thing. Take the word in slot 16 of every window and show the model **two** other words of the same window: one `distance` slots to its left and one `distance` slots to its right. All other slots are blank. The word to guess stays the same, its slot stays the same, and the number of visible words stays the same. Only the distance changes.
+So what does the network know that the table can't? Until now we've only watched. This time we change one thing.
 
-Write `chance_of_the_word(model, windows, slot, distance)`: the probability that the model gives to the true word at `slot`, with shape `(batch,)`. With `distance=None`, show no words at all.
+Take the word in slot 16 of every window and show the model just **two** other words of the same window: one `distance` slots to its left and one `distance` slots to its right. All other slots are blank. The word to guess stays the same, its slot stays the same, and the number of visible words stays the same. Only the distance changes.
+
+That needs a control, too. Two visible words might help just by being there. So the function gets a second set of windows, `shown`, and takes the two visible words from it. If `shown` is another story, the slots are the same and the words tell you nothing.
+
+Write `chance_of_the_word(model, windows, shown, slot, distance)`: the probability that the model gives to the true word `windows[:, slot]` when only the words of `shown` at `slot - distance` and `slot + distance` are visible. The result has shape `(batch,)`.
 '''
 
 # ! CELL TYPE: code
@@ -750,14 +797,14 @@ Write `chance_of_the_word(model, windows, slot, distance)`: the probability that
 # ! TAGS: []
 
 @t.no_grad()
-def chance_of_the_word(model, windows: t.Tensor, slot: int, distance: int | None) -> t.Tensor:
-    """P(true word at `slot`) when only the two words `distance` slots to its left and right are visible."""
+def chance_of_the_word(model, windows: t.Tensor, shown: t.Tensor, slot: int, distance: int) -> t.Tensor:
+    """P(true word at `slot`) when only two words of `shown` are visible, `distance` slots to the left and right."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    visible = [] if distance is None else [slot - distance, slot + distance]
-    probability = model(story.keep_only(windows, visible))[:, slot].softmax(-1)
+    visible = story.keep_only(shown, [slot - distance, slot + distance])
+    probability = model(visible)[:, slot].softmax(-1)
     return probability.gather(-1, windows[:, slot, None]).squeeze(-1)
     # END SOLUTION
 
@@ -772,25 +819,32 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** some words are easy to guess without any help, because they're everywhere. How much do two neighbours add for a common word like `the`, and how much for a rare one like `needle`?
+**Make a prediction first:** sketch two curves, probability against distance, for the network and for the table. From which distance on are they flat?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-true_word = stories.windows[:, 16]
+everything = stories.windows  # 400 windows, each from another story
+other_story = everything.roll(1, 0)
+true_word = everything[:, 16]
 common = stories.counts[true_word] >= stories.counts.sort(descending=True).values[24]  # one of the 25 most common words
 distances = range(1, 16)
+lines = {
+    "the model": (story_model, everything, "o-", "#2a6f97"),
+    "control: two words of another story": (story_model, other_story, ".--", "grey"),
+    "table of word pairs": (pair_table, everything, "s-", "#55a868"),
+    "twin trained on shuffled words": (twin, everything, "x-", "#dd8452"),
+}
 
 fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharey=True, layout="constrained")
 for ax, (group, rows) in zip(axes, {"one of the 25 most common words": common, "any other word": ~common}.items()):
-    for name, m, color in (("the model", model, "#2a6f97"), ("twin trained on shuffled words", twin, "#dd8452")):
-        curve = [chance_of_the_word(m, stories.windows[rows], 16, d).mean().item() for d in distances]
-        nothing = chance_of_the_word(m, stories.windows[rows], 16, None).mean().item()
-        ax.plot(distances, curve, "o-", color=color, label=name)
-        ax.axhline(nothing, ls=":", color=color, label=f"{name}, no words visible")
-        print(f"{group:<32} {name:<31} no words {nothing:.3f}   distance 1: {curve[0]:.3f}   2: {curve[1]:.3f}   4: {curve[3]:.3f}   15: {curve[-1]:.3f}")
+    print(f"{group + ', at distance':<47}" + "      ".join("12348"))
+    for name, (m, shown, style, color) in lines.items():
+        curve = [chance_of_the_word(m, everything[rows], shown[rows], 16, d).mean().item() for d in distances]
+        ax.plot(distances, curve, style, color=color, label=name)
+        print(f"  {name:<40}", "  ".join(f"{curve[d - 1]:5.3f}" for d in (1, 2, 3, 4, 8)))
     ax.set(title=f"{group} ({int(rows.sum())} windows)", xlabel="distance of the two visible words")
 axes[0].set_ylabel("probability of the true word")
 axes[1].legend(fontsize=8)
@@ -815,11 +869,17 @@ r'''
 
 </details>
 
-What do two words tell the model, and from how far away?
+What does the network have that the table lacks?
 
 <details><summary>Answer</summary>
 
-@@NEIGHBOURS@@
+Right next to the word, the table is as good as the network: 0.62 against 0.66 for common words, and 0.21 against 0.20 for all others.
+
+One slot further out the table knows nothing any more. It only knows how common a word is. The network still gives the true common word 0.25 at distance 2 and 0.10 at distance 3 (table: 0.04). For the other words it's 0.08 and 0.02 (table: 0.001). From about distance 5 on, the network is flat as well.
+
+Two words of another story don't help at any distance. So it's the words that count, not the number of visible slots.
+
+The network puts together a few words on each side. That isn't much, but it seems to be enough for sentences that don't run in circles.
 </details>
 '''
 
@@ -845,7 +905,7 @@ mine = t.zeros(1, story.SLOTS, dtype=t.long)
 for slot, piece in enumerate(pieces):
     if piece != "__":
         mine[0, slot] = stories.encode(piece)[0]
-written, when = fill_blanks(model, mine)
+written, when = fill_blanks(story_model, mine)
 print(stories.text(written[0]))
 story.draw_story(stories, written[0], when[0], "Your text, in the order in which it was written")
 
@@ -864,7 +924,10 @@ r'''
 r'''
 ## Summary of 1️⃣
 
-@@SUMMARY1@@
+- A masked diffusion model that always fills in the blank it's surest of starts **next to what it knows**. It writes forwards, backwards or in both directions, whatever the known words ask for.
+- A twin trained on shuffled words doesn't do that. So the order comes from what the model learned about language. The architecture alone doesn't produce it.
+- But a table of word pairs starts in the same places. The order tells you what is easy to guess, and not how much a model has understood.
+- What the network adds is a longer reach. It uses words two to four slots away, where the table is blind.
 
 So far a word that was written stayed. That was our loop's choice. What if a sampler may change its mind?
 '''
@@ -1381,6 +1444,18 @@ if MAIN:
         })
         print(metrics.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_METRICS</pre>
+
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1465,8 +1540,6 @@ r'''
 
 r'''
 <details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_METRICS</pre>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_TRACE</pre>
 
@@ -1670,13 +1743,13 @@ if MAIN:
             for position in range(2, 6):
                 p = position - 2
                 # Patches at steps 1 and later, where run A already showed this token in its input.
-                after = t.cat([study["flips"][position, s][study["visible_at_input"][s][:, p]]
+                shown_before = t.cat([study["flips"][position, s][study["visible_at_input"][s][:, p]]
                                for s in study["steps"][1:-1]])
                 rows.append({
                     "model": name, "position": position,
                     "mean first reveal": study["first_reveal"][:, p].float().mean().item(),
                     "mean decision step": study["decision_step"][:, p].float().mean().item(),
-                    "follows B, patched while visible": after.float().mean().item() if len(after) else float("nan"),
+                    "follows B, patched while visible": shown_before.float().mean().item() if len(shown_before) else float("nan"),
                     "follows B, other digit patched": t.stack(
                         [study["control_flips"][position, s] for s in study["steps"]]).float().mean().item(),
                 })
@@ -2050,7 +2123,7 @@ def write_stories(windows, steps, sampler):
     eligible = t.ones_like(windows, dtype=t.bool)
     eligible[:, :8] = False
     generator = t.Generator().manual_seed(0)
-    words, _, records = sample_text_diffusion(lambda words, noise: model(words), windows, eligible, story.MASK, steps=steps,
+    words, _, records = sample_text_diffusion(lambda words, noise: story_model(words), windows, eligible, story.MASK, steps=steps,
         sampler=sampler, temperatures=(0.0, 0.0), generator=generator, record_trace=False)
     assert len(records) == steps
     return words
@@ -2111,7 +2184,13 @@ r'''
 ## The model itself
 
 The same Transformer can do both jobs. For diffusion, each slot looks in both directions. For left-to-right writing, each slot looks only at itself and at earlier slots. That's one line in the attention mask, and no weight changes shape. So we can compare the two at exactly the same size.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `TextAttention`
 
 > ```yaml
@@ -2127,7 +2206,7 @@ The same Transformer can do both jobs. For diffusion, each slot looks in both di
 - With `causal=True`, a query also looks only at keys at its own position or before it.
 - `cache` holds the keys and values of the `P` earlier positions, or is `None`. Put them in front of the new ones. Then `valid` has shape `(batch, P + L)`, and the new queries sit at positions `P`, `P + 1`, ...
 
-Return the output and the pair `(keys, values)`, each `(batch, heads, P + L, width / heads)`. Raise a `ValueError` for a cache without `causal=True`. (In diffusion, a word that appears on the right changes what the slots on its left compute. So old keys and values would be out of date.) Also raise one if `width` isn't divisible by `heads`, if `valid` has the wrong shape or type, or if a row has no valid key.
+Return the output and the pair `(keys, values)`, each `(batch, heads, P + L, width / heads)`. Raise a `ValueError` for a cache without `causal=True`. (In diffusion, a word that appears on the right changes what the slots on its left compute. So old keys and values would be out of date.)
 '''
 
 # ! CELL TYPE: code
@@ -2161,7 +2240,7 @@ class TextAttention(nn.Module):
                 raise ValueError('a bidirectional pass cannot append to a stale KV cache')
             k = t.cat((cache[0],k),dim=-2)
             v = t.cat((cache[1],v),dim=-2)
-        if valid.dtype != t.bool or valid.shape != (batch,past+length) or not valid.any(-1).all():
+        if valid.dtype != t.bool or valid.shape != (batch,past+length):
             raise ValueError('valid must describe every existing and current key')
         mask = valid[:,None,None,:]
         if causal:
@@ -2261,7 +2340,7 @@ def through_your_transformer(words, causal=False):
     return yours(words, t.ones_like(words, dtype=t.bool), causal=causal)[0]
 
 with t.no_grad():
-    difference = (through_your_transformer(windows) - model(windows)).abs().max().item()
+    difference = (through_your_transformer(windows) - story_model(windows)).abs().max().item()
 print(f"largest difference between the scores of the two models: {difference:.5f}\n")
 print("your Transformer:        ", stories.text(fill_blanks(through_your_transformer, opening)[0][0]))
 print("\nthe same, but left to right:", stories.text(fill_blanks(lambda words: through_your_transformer(words, causal=True), opening)[0][0]))
@@ -2286,7 +2365,13 @@ The second text comes from the same weights with a causal mask. They were traine
 
 r'''
 ## The loss
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - derive and implement `finite_diffusion_loss`
 
 > ```yaml
@@ -2320,7 +2405,7 @@ $$\hat{\mathcal L}=\frac1B\sum_b\frac{1}{|E_b|}\sum_{i\in E_b}
 [-\log f_\theta(x_k)_{i,x_{0,i}}]$$
 </details>
 
-Now write it. `logits` has shape `(batch, length, vocab)`, `clean`, `corrupted` and `eligible` have shape `(batch, length)`, and `steps` holds one $k$ per row, from 1 to `total_steps`. MASK isn't a word, so it gets no probability. Divide by the number of **eligible** slots, not by the number of hidden ones. A row in which nothing is hidden contributes 0, and its gradient is 0, too. Raise a `ValueError` if something outside the eligible slots has changed, or if a level lies outside 1 to `total_steps`.
+Now write it. `logits` has shape `(batch, length, vocab)`, `clean`, `corrupted` and `eligible` have shape `(batch, length)`, and `steps` holds one $k$ per row, from 1 to `total_steps`. MASK isn't a word, so it gets no probability. Divide by the number of **eligible** slots, not by the number of hidden ones. A row in which nothing is hidden contributes 0, and its gradient is 0, too.
 '''
 
 # ! CELL TYPE: code
@@ -2335,26 +2420,11 @@ def finite_diffusion_loss(logits: t.Tensor, clean: t.Tensor, corrupted: t.Tensor
     # END EXERCISE
     # SOLUTION
     """Cross-entropy on the hidden slots, weighted by T/k and averaged over all eligible slots."""
-    if logits.shape[:-1] != clean.shape or corrupted.shape != clean.shape or eligible.shape != clean.shape:
-        raise ValueError("token, logit and eligibility shapes disagree")
-    if eligible.dtype != t.bool or not eligible.any(dim=-1).all():
-        raise ValueError("each example needs a nonempty boolean target region")
-    if total_steps < 1 or steps.shape != (clean.shape[0],) or steps.dtype != t.long:
-        raise ValueError("steps must be an integer per-example vector")
-    if not ((steps >= 1) & (steps <= total_steps)).all():
-        raise ValueError("sample k uniformly from 1..T")
-    if clean[eligible].eq(mask_id).any() or not t.equal(clean[~eligible], corrupted[~eligible]):
-        raise ValueError("clean targets exclude MASK and conditioning must be unchanged")
-    if ((corrupted != clean) & (corrupted != mask_id)).any():
-        raise ValueError("this objective assumes absorbing MASK corruption")
-    clean_logits = logits.clone()
-    clean_logits[..., mask_id] = -t.inf
-    # Non-target context may itself use MASK as a literal conditioning symbol.
-    safe_targets = clean.masked_fill(~eligible, 0)
-    safe_targets = safe_targets.masked_fill(~eligible & safe_targets.eq(mask_id), (mask_id + 1) % logits.shape[-1])
-    nll = -clean_logits.log_softmax(-1).gather(-1, safe_targets[..., None]).squeeze(-1)
-    masked = eligible & corrupted.eq(mask_id)
-    weighted = t.where(masked, nll, 0.) * (total_steps / steps.to(logits.dtype))[:, None]
+    scores = logits.clone()
+    scores[..., mask_id] = -t.inf  # MASK isn't a word
+    surprise = F.cross_entropy(scores.transpose(1, 2), clean, reduction="none")
+    hidden = eligible & (corrupted == mask_id)
+    weighted = t.where(hidden, surprise, 0.0) * (total_steps / steps)[:, None]
     return (weighted.sum(-1) / eligible.sum(-1)).mean()
     # END SOLUTION
 
@@ -3067,8 +3137,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built a diffusion sampler, tested which hidden-state edits survive, and trained diffusion and
-autoregressive models against shuffled controls. Use those results to predict five new comparisons. Some reuse a run you already know as a control.
+You know now where a model starts to write, when a token is decided, and what your diffusion models can do. Use that to predict five experiments that we ran and haven't shown you. Each one changes a run that you made yourself.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
 if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
@@ -3097,7 +3166,7 @@ earns full points for a correct answer and zero otherwise. The 16 points are for
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-Questions 3 and 4 use the Part 3 models, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
+Questions 3 and 4 use the models from Part 4, so running them takes a GPU. You can answer them without one: the Reveals have our numbers.
 '''
 
 # ! CELL TYPE: markdown
@@ -3105,45 +3174,41 @@ Questions 3 and 4 use the Part 3 models, so they need the GPU run; on a CPU, ans
 # ! TAGS: []
 
 r'''
-## Q1. One prefix through the copy model &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. Known words at both ends &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** With confidence remasking, our copy model reconstructed all 20 held-out sequences. Check your own exact match before predicting.
+**From the lesson.** You gave the story model eight known words at the start, in the middle or at the end of the window.
 
-**This question changes.** You give it the prefix `(0, 9)`.
+**This question changes.** It gets the first eight *and* the last eight words of each window. Slots 8 to 23 are blank. Same model, same 200 windows, same rule.
 
 ```diff
-- conditional_diffusion_sample(main_model, heldout_tokens, schedule)
-+ conditional_diffusion_sample(main_model, t.tensor([[0, 9, 0, 0, 9, 9]], device=device), schedule)
+- average_step(story_model, windows, "start")
++ fill_blanks(story_model, story.keep_only(windows, [*range(0, 8), *range(24, 32)]))
 ```
 
-Is the output exactly `[0, 9, 0, 0, 9, 9]`? Answer `yes` or `no`.
+Which blanks are filled in last, on average? `left` (slots 8 to 10), `middle` (slots 14 to 17) or `right` (slots 21 to 23)?
 
 ## Q2. Fewer reverse steps &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The copy model was trained and sampled with 6 reverse steps.
+**From the lesson.** The copy model of Part 2 was trained and sampled with 6 reverse steps.
 
-**This question changes.** You sample the same trained model with only 3 reverse steps (a 3-step schedule with the
-same end points), on the 20 held-out prefixes.
+**This question changes.** You sample the same trained model with only 3 steps, on the 20 new prefixes. The schedule has the same end points. The steps are numbered 2, 1, 0 now, so the model hears "step 2" when all four digits are hidden. In training, "step 2" meant that about half of them were.
 
 ```diff
 - schedule = linear_mask_schedule(6, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
 + schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
 ```
 
-The exact-match rate is in:
+The share of the 20 rows that are completely right is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.5 | 0.5 to 0.8 | 0.8 to 0.95 | 0.95 to 1 (not all) | all 20 (1.00) |
 
-## Q3. Block width at 8 steps per block &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. How wide should a block be? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Your temperature and block panel used confidence decoding with 4 steps per block, at block widths 4 and 8.
+**From the lesson.** In Part 4 you saw confidence decoding with 4 steps per block, at block widths 4 and 8.
 
-**This question changes.** You give every block 8 steps instead, and compare widths 4 (A), 8 (B) and 24, the whole
-answer window at once (C). The number is diffusion's exact addition accuracy on the 128 final questions, averaged over
-seeds 0, 1 and 2 (selected checkpoints, greedy). C is the whole-window `confidence-8-greedy` run you met in
-Part 3. A and B let us ask whether making each block smaller helps at this step count.
+**This question changes.** Every block gets 8 steps instead. We compare width 4 (A), width 8 (B) and width 24, the whole answer at once (C). The score is the share of the 128 final sums that are exactly right, averaged over seeds 0, 1 and 2 (kept checkpoints, greedy).
 
 ```diff
 - generate_text_examples(model, final_rows, tokenizer, kind="diffusion", sampler="confidence", steps=4, block_size=width, ...)
@@ -3151,55 +3216,49 @@ Part 3. A and B let us ask whether making each block smaller helps at this step 
 #   A: width 4   B: width 8   C: width 24 (block_size=None)
 ```
 
-**How far apart are the best and worst widths?** First average accuracy over the three seeds for each width.
-Subtract the lowest mean from the highest and express the gap in percentage points. For example, 75% versus
-63% gives a gap of 12 points.
+**How far apart are the best and the worst width?** Average over the seeds first, for each width. Then subtract the lowest mean from the highest. For example, 75% against 63% is a gap of 12 points.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.5 | 0.5 to 3 | 3 to 10 | 10 to 20 | 20 or more |
 
-In your reason, rank A, B and C by mean accuracy, lowest first. Use `=` for differences within three percentage
-points. What would let the widest block compete with the narrowest one?
+In your reason, say which width you expect to be best, and why.
 
 ## Q4. Sums the model never saw &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Every training sum had two operands below 50, so every answer was at most 98.
+**From the lesson.** In every training sum both numbers were below 50, so no answer was above 98.
 
-**This question changes.** You ask the diffusion models 128 new questions whose operands are both between 50 and 99, so every answer has three digits.
-Go back to the selected checkpoints and the 16-step ancestral sampler from the signature table. Use greedy token
-choices, a whole answer window and sampling seed 1000 for both sets of problems.
+**This question changes.** You ask the diffusion models 128 new sums with both numbers between 50 and 99. Every answer has three digits. Everything else is as in the first figure of Part 4: kept checkpoints, 16 ancestral steps, greedy.
 
 ```diff
-- final_rows  # "add 17 + 24 =" with operands 0 to 49
-+ quiz_sums   # "add 73 + 58 =" with operands 50 to 99
+- final_rows  # "add 17 + 24 =" with numbers from 0 to 49
++ quiz_sums   # "add 73 + 58 =" with numbers from 50 to 99
 ```
 
-Diffusion's exact accuracy, averaged over seeds 0, 1 and 2, is in:
+The share of exactly right answers, averaged over seeds 0, 1 and 2, is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 2% | 2% to 10% | 10% to 30% | 30% to 60% | 60% or more |
 
-## Q5. The copier under uniform remasking &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q5. The hand-built copier under random hiding &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** With confidence remasking, the hand-built copier decided position 5 at reverse step 0, the last
-step, because it was the least confident position.
+**From the lesson.** With confidence remasking, the hand-built copier decided slot 5 at the last step, step 0. It was least sure about that slot.
 
-**This question changes.** You rerun the patching study on the copier with **uniform** remasking: the slots to remask
-are chosen at random. At each step hide as many slots as confidence remasking would hide at that step.
+**This question changes.** You repeat the patching study on the copier with **uniform** remasking: at each step, the same number of slots is hidden, but chosen at random. We repeat the 20 pairs 100 times with new random choices and take the average.
 
 ```diff
 - patching_study(copier, heldout_tokens, run_b, schedule)
-+ patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=0)
++ patching_study(copier, heldout_tokens.repeat(100, 1), run_b.repeat(100, 1), schedule, remask="uniform")
 ```
 
-Predict the recorded GPU run with seed 0. CPU draws can differ at the same seed. Which interval contains the
-mean decision step of position 5 over the 20 held-out pairs?
+The mean decision step of slot 5 is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.5 | 0.5 to 0.9 | 0.9 to 2 | 2 to 3 | 3 or more |
+
+You can work this one out on paper. After steps 5, 4, 3, 2 and 1, the sampler hides 3, 3, 2, 2 and 1 of the four slots.
 
 ## Your answers
 
@@ -3213,7 +3272,7 @@ Fill in the cell below, every answer and one sentence of reasoning for each, bef
 # ! TAGS: []
 
 my_answers = {
-    "Q1": "",  # "yes" or "no"
+    "Q1": "",  # "left", "middle" or "right"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
     "Q4": "",  # "a" to "e"
@@ -3244,7 +3303,7 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Word("yes", points=2, choices=("yes", "no")),
+        "Q1": Word("middle", points=2, choices=("left", "middle", "right")),
         "Q2": Interval("e", points=3),
         "Q3": Interval("b", points=3),
         "Q4": Interval("a", points=4),
@@ -3262,105 +3321,33 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal - Q1: one prefix through the copy model</summary>
+<summary>Reveal - Q1: known words at both ends</summary>
 
-| prefix | output |
-| --- | --- |
-| (0, 9) | `[0, 9, 0, 0, 9, 9]` |
-
-**Answer: yes.** The model copies it exactly.
-
-**The mental model.** Our copy model reconstructed every held-out sequence (exact match 1.00 against 0.00 for the
-shuffled-label control), and `(0, 9)` is one of the 80 training prefixes. A copy rule learned well enough to
-generalize to unseen prefixes has no reason to fail on a seen one.
-
-If you chose no, you may have expected late reveals to be unreliable. The model still has the full prefix
-available at the last step, when a single patch can change its answer.
+@@Q1@@
 </details>
 
 <details>
 <summary>Reveal - Q2: fewer reverse steps</summary>
 
-| reverse steps | exact match on the 20 held-out prefixes |
-| --- | --- |
-| 6 (our run) | 1.00 |
-| 3 | 1.00 |
-| 1 | 1.00 |
-
-**Answer: e.** With 3 steps every held-out sequence is still exact, and even with a single step, which predicts all
-four suffix tokens at once from a fully masked suffix. A second copy model (seed 3, in the next cell) does the same.
-
-**The mental model.** Only a last-step patch changed the trained model's final answer in our study. Each suffix
-digit can be recovered from the prefix alone. The one-step run tests that possibility directly and succeeds on
-all 20 examples. It leaves open how the model uses visible digits when more steps are available.
-
-If you chose a lower interval, you may have assumed that each reveal was needed for the next one. Try tracing
-which prefix digit supplies each suffix position.
+@@Q2@@
 </details>
 
 <details>
-<summary>Reveal - Q3: block width at 8 steps per block</summary>
+<summary>Reveal - Q3: how wide should a block be?</summary>
 
-| run | addition accuracy, seeds 0, 1, 2 | mean |
-| --- | --- | --- |
-| A: width 4 | 85.9%, 57.0%, 64.8% | 69.3% |
-| B: width 8 | 85.2%, 57.8%, 65.6% | 69.5% |
-| C: width 24 | 78.9%, 57.0%, 68.0% | 68.0% |
-
-**Answer: b.** Over 384 predictions per width (128 problems at each of three seeds), B gets 267 right and C
-gets 261 right. The gap is $100 \times 6/384$, about 1.56 percentage points. All three tie under the
-three-point rule, `A = B = C`. The 384 predictions reuse the same problems across seeds.
-
-**The mental model.** In the signature table, diffusion scored 68.5% on addition with 16 steps over the whole window.
-Here the answer is at most 98. Even with a separate token for each digit, two digits and EOS fit inside the first
-four slots. Each width gives that first block eight passes. Try longer answers before generalising this tie. Notice that the seeds differ by far more (57% to 86%) than the widths do:
-the training seed matters more than the sampler here.
-
-If you chose c or higher, check which difference you took. Seed 0 alone gives A a seven-point lead over C.
-On seed 2 the order reverses. Averaging the three gaps between each seed's best and worst widths would let
-you choose a different width after seeing each result.
+@@Q3@@
 </details>
 
 <details>
 <summary>Reveal - Q4: sums the model never saw</summary>
 
-| run | exact accuracy, seeds 0, 1, 2 | mean |
-| --- | --- | --- |
-| operands 0 to 49 (final rows) | 84%, 56%, 66% | 68.5% |
-| operands 50 to 99 (this question) | 0.0%, 0.0%, 0.0% | 0.0% |
-
-Seed 0's first answers: `add 76 + 76 =` → `83`, `add 62 + 67 =` → `59`, `add 82 + 67 =` → `99`.
-
-**Answer: a.** All 384 answers are wrong. The examples above have two digits. The accuracy table alone can't tell
-you how often the model tried a third digit.
-
-**The mental model.** Every training sum had at most two digits. Every test sum here needs three. We changed both
-the operand range and the answer length. The shuffled control showed that the model uses the question. To probe
-the boundary, compare 49 + 50 with 50 + 50. Try 51 + 50 as well. What else changes across these three questions?
-
-If you chose b or higher, you credited the model with carrying. Nothing in the lesson tested that.
+@@Q4@@
 </details>
 
 <details>
-<summary>Reveal - Q5: the copier under uniform remasking</summary>
+<summary>Reveal - Q5: the hand-built copier under random hiding</summary>
 
-| model | mean decision step of position 5, seeds 0, 1, 2 |
-| --- | --- |
-| hand-built copier, confidence remasking (your run) | 0.00 |
-| hand-built copier, uniform remasking | 1.45, 1.10, 1.00 |
-| your trained model, uniform remasking (seed 0 only) | 0.00 |
-
-**Answer: c** (seed 0: 1.45). The table uses the GPU run. A CPU generator can pick different slots at the same seed.
-
-**The mental model.** The copier keeps whatever stays visible, so its decision step is the step from which a token
-stays revealed. Under confidence remasking, position 5 was always the least confident, so it waited for the last step.
-Under uniform remasking every slot has the same chance, and position 5 is no longer last in line. But uniform
-remasking can also re-mask a token that is already showing, and then the copier re-derives it from the prefix. So a
-token is decided only from its *last* reveal, which pulls the mean down to about 1, well below the middle of the
-schedule. Your trained model stays at 0, as it did with confidence remasking.
-
-If you chose d or e, you forgot that uniform remasking can hide a token again. If you chose a, you carried over the
-confidence order, which uniform remasking ignores.
+@@Q5@@
 </details>
 '''
 
@@ -3371,16 +3358,11 @@ confidence order, which uniform remasking ignores.
 r'''
 ## What this quiz tested
 
-- **One pass can suffice for copying** (Q2, Q5). The trained model reconstructed every held-out sequence in one
-  reverse step. Under uniform remasking, only a step-0 patch changed its final answer in our run.
-- **A model that trusts its revealed tokens is decided by its schedule** (Q5): the hand-built copier's decision step for
-  position 5 follows the random reveal order, not a fixed rank.
-- **What diffusion learned about addition is narrow** (Q3, Q4): how the answer window is revealed matters for addition,
-  and sums outside the training range are another task altogether.
+@@QTESTED@@
 
 ## Try it yourself - reproduce one result
 
-Train a fresh copy model with another seed and check Q2's answer for it: does it also reconstruct every held-out sequence from a single reverse step?
+Train a new copy model with another seed and ask Q2 again: does it also get every new prefix right in a single step?
 '''
 
 # ! CELL TYPE: code
@@ -3405,10 +3387,38 @@ if MAIN:
 r'''
 ## The runs behind this quiz
 
-The next cell reruns the quiz experiments and checks the answers against the written key. With the models
-already trained it took a few seconds in our two CUDA runs. On a CPU you can run the copy tasks. The text study
-needs CUDA, and Q5 asks for the recorded GPU draw. Numerical-only mode skips both studies. You can still read
-the saved results above.
+The next two cells run the quiz experiments and compare them with the key. That takes less than a minute once the models are trained. On a CPU, Q1, Q2 and Q5 run and Q3 and Q4 are skipped.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    both_ends = story.keep_only(windows, [*range(0, 8), *range(24, 32)])
+    lines_q1 = {name: fill_blanks(m, both_ends)[1].float().mean(0) + 1 for name, m in (("the model", story_model), ("second seed", stories.model("seed 1")), ("twin trained on shuffled words", twin))}
+    groups = {"left": range(8, 11), "middle": range(14, 18), "right": range(21, 24)}
+    for name, line in lines_q1.items():
+        print(f"Q1 {name:<31}", "  ".join(f"{group}: step {line[list(slots)].mean():.1f}" for group, slots in groups.items()))
+    q1_last = max(groups, key=lambda group: lines_q1["the model"][list(groups[group])].mean().item())
+    assert q1_last == quiz.questions["Q1"].key, "Q1 key has drifted"
+
+    fig, ax = plt.subplots(figsize=(8, 3.8), layout="constrained")
+    ax.axvspan(-0.5, 7.5, color="#eeeeee", label="known words")
+    ax.axvspan(23.5, 31.5, color="#eeeeee")
+    for (name, line), color in zip(lines_q1.items(), ("#2a6f97", "#8ab6cf", "#dd8452")):
+        ax.plot(range(8, 24), line[8:24], "o-", color=color, label=name)
+    ax.set(xlabel="slot in the window", ylabel="average step (1 = first)", title="Q1: known words at both ends")
+    ax.invert_yaxis()
+    ax.legend(fontsize=8)
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_quiz_both_ends.png" width="700">
 '''
 
 # ! CELL TYPE: code
@@ -3428,35 +3438,28 @@ EDGES_Q5 = [0.5, 0.9, 2.0, 3.0]
 if MAIN:
     if RUN_COPY_WARMUP:
         with t.inference_mode():
-            q1_target = t.tensor([[0, 9, 0, 0, 9, 9]], device=device)
-            q1_output, *_ = conditional_diffusion_sample(main_model, q1_target, schedule)
-            q1 = "yes" if bool(q1_output.eq(q1_target).all()) else "no"
             schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
             q2_output, *_ = conditional_diffusion_sample(main_model, heldout_tokens, schedule_3)
             q2 = q2_output.eq(heldout_tokens).all(1).sum().item() / len(heldout_tokens)
             q2_one_step, *_ = conditional_diffusion_sample(
                 main_model, heldout_tokens, linear_mask_schedule(1, mask_token_id=10, min_mask_prob=1.0)
             )
-        q5_runs = [
-            patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=seed)["decision_step"][:, 3]
-            .sum().item() / len(heldout_tokens)
-            for seed in (0, 1, 2)
-        ]
-        q5 = q5_runs[0]
-        q5_trained = patching_study(main_model, heldout_tokens, run_b, schedule, remask="uniform", seed=0)
-        print(f"Q1: output for prefix (0, 9): {q1_output[0].tolist()} -> {q1}")
+        # 100 copies of the 20 pairs, each with its own random slots, so that the average hardly depends on the seed.
+        many_a, many_b = heldout_tokens.repeat(100, 1), run_b.repeat(100, 1)
+        q5_by_slot = {
+            "copier, confidence": patching_study(copier, heldout_tokens, run_b, schedule),
+            "copier, uniform": patching_study(copier, many_a, many_b, schedule, remask="uniform"),
+            "your trained model, uniform": patching_study(main_model, many_a, many_b, schedule, remask="uniform"),
+        }
+        q5_by_slot = {name: result["decision_step"].float().mean(0).tolist() for name, result in q5_by_slot.items()}
+        q5 = q5_by_slot["copier, uniform"][3]
         print(f"Q2: exact match with 3 reverse steps: {q2:.2f}  (with 1 step: "
               f"{q2_one_step.eq(heldout_tokens).all(1).float().mean().item():.2f})")
-        print(f"Q5: copier, uniform remasking, position 5, mean decision step, seeds 0, 1, 2: "
-              f"{[round(x, 2) for x in q5_runs]}")
-        print(f"    your trained model, uniform remasking, mean decision step by position: "
-              f"{q5_trained['decision_step'].float().mean(0).tolist()}")
-        assert q1 == quiz.questions["Q1"].key, "Q1 key has drifted"
+        print("Q5: mean decision step of slots 2 to 5")
+        for name, steps in q5_by_slot.items():
+            print(f"    {name:<28}", "  ".join(f"{step:.2f}" for step in steps))
         assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
-        if device.type == "cuda":
-            assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
-        else:
-            print("Q5 shows your CPU draw. The key uses the GPU draw, so Q5 was not checked.")
+        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
 
     if RUN_TEXT_STUDY:
         arithmetic_rows = [r for r in final_rows if r["task"] == "arithmetic"]
@@ -3484,23 +3487,21 @@ if MAIN:
         for label, width in zip("ABC", ("4", "8", "24")):
             print(f"Q3 {label}: width {width:>2}, 8 steps per block, seeds 0, 1, 2: "
                   f"{[f'{x:.1%}' for x in q3_runs[label]]}  mean {q3[label]:.1%}")
-        print(f"Q4: operands 50 to 99, seeds 0, 1, 2: {[f'{x:.1%}' for x in q4_runs]}  mean {q4:.1%}")
+        print(f"Q4: numbers 50 to 99, seeds 0, 1, 2: {[f'{x:.1%}' for x in q4_runs]}  mean {q4:.1%}")
         for prompt, text in q4_examples:
             print(f"    {prompt} -> {text!r}")
-        ranking = Ranking.from_values(q3, eps=0.03)
-        print("Q3 ranking from these runs:", ranking.key_text)
-        assert ranking.grade("A = B = C")[0] == ranking.out_of, "Q3 ordering has drifted"
         gap_pp = 100 * (max(q3.values()) - min(q3.values()))
+        print(f"Q3 gap between the best and the worst width: {gap_pp:.2f} points")
         assert letter(gap_pp, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
     if RUN_COPY_WARMUP and RUN_TEXT_STUDY:
-        print("The written key matches these runs.")
+        print("The key matches these runs.")
     elif RUN_COPY_WARMUP:
-        print("The copy checks passed. Q3 and Q4 need the text study and were not checked.")
+        print("Q2 and Q5 match the key. Q3 and Q4 need the training of Part 4 and were not checked.")
     elif RUN_TEXT_STUDY:
-        print("Q3 and Q4 match. Q1, Q2 and Q5 need the copy warm-up and were not checked.")
+        print("Q3 and Q4 match the key. Q2 and Q5 need the copy model and were not checked.")
     else:
-        print("No quiz runs selected. The written key was not checked.")
+        print("Q2 to Q5 did not run. Their key was not checked.")
 
 if MAIN:
     if RUN_COPY_WARMUP or RUN_TEXT_STUDY:
@@ -3511,13 +3512,12 @@ if MAIN:
         if RUN_TEXT_STUDY:
             bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
         axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
-        axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
+        axes[0].set(title="Accuracy in the quiz runs", ylabel="share exactly right", ylim=(0, 1.05))
         if RUN_COPY_WARMUP:
-            axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
-            axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
-                        label="your trained model")
+            for i, (name, steps) in enumerate(q5_by_slot.items()):
+                axes[1].bar(np.arange(2, 6) + 0.27 * (i - 1), steps, 0.27, color=("#a8d5ba", "#55a868", "#c44e52")[i], label=name)
             axes[1].legend(frameon=False)
-        axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
+        axes[1].set(title="Q5: when is each slot decided?", xlabel="slot", xticks=range(2, 6), ylabel="mean decision step\n(0 = the last step)", ylim=(0, 5.2))
         plt.show()
 
 # ! CELL TYPE: markdown
@@ -3535,10 +3535,7 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-The left panel puts every accuracy from the quiz on one axis: the copy model loses nothing with 3 steps (Q2), the
-three block widths land within 1.6 points of each other (Q3), and the out-of-range sums sit at zero (Q4, an empty
-bar). The right panel is Q5: the copier's decision step for position 5 under uniform remasking, for three generator
-seeds, next to the trained model. In our run only the last patch worked, so its bar has height 0.
+@@QFIG@@
 </details>
 '''
 
@@ -3557,16 +3554,9 @@ r'''
 r'''
 ## A real diffusion language model
 
-Our story samples include broken words and repeated phrases. [MDLM](https://arxiv.org/abs/2406.07524) uses a
-continuous-time version of absorbing-mask diffusion at scale. Its authors released `kuleshov-group/mdlm-owt`, a 130M-parameter masked
-diffusion LM trained on OpenWebText, with code at
-[github.com/kuleshov-group/mdlm](https://github.com/kuleshov-group/mdlm). As in your ancestral sampler in
-Part 2, a revealed token stays fixed. Here the reveal determines the emitted token by construction. Our patching
-experiment in Part 1 asked a different question about interventions on a model that can revise its guesses.
+Our models are tiny. The same game of hiding and guessing also works at scale: [MDLM](https://arxiv.org/abs/2406.07524) trained a diffusion model with about 130 million parameters on web text, and [LLaDA](https://arxiv.org/abs/2502.09992) one with 8 billion.
 
-An exercise for you: load the released checkpoint (it needs `trust_remote_code=True`, so read its modelling code
-first), run your confidence-remask sampler on it, and record the step at which each token is revealed. Does it commit
-content words before function words?
+MDLM's authors released their model as `kuleshov-group/mdlm-owt`, with [code](https://github.com/kuleshov-group/mdlm). Here's a project for you: load it, give it the middle eight tokens of a text, and draw the figure from Part 1. (It needs `trust_remote_code=True`, which runs code from the internet on your computer. So read that code first.) Our story model used little more than the nearest two or three words. A bigger model can use a whole paragraph. Does it still write next to what it knows? Write down your prediction before you look.
 '''
 
 # ! CELL TYPE: markdown
@@ -3574,14 +3564,9 @@ content words before function words?
 # ! TAGS: []
 
 r'''
-## Continue a story from the same prefix
+## Continue a story
 
-Choose a development story and a temperature. Every model gets the same tokenized prefix, using its selected
-checkpoint from seed 0. That means 12,000 updates for both diffusion models and 2,000 for both AR models.
-
-The shuffled models saw the same target-story text, so familiar words alone don't show that a model used the
-prefix. Look at the first new phrase, repeated words and changes of subject. The reference is one possible
-continuation.
+Every model from Part 4 now continues the same development story, with the kept checkpoint of seed 0. You can change the story and the temperature. The shuffled models saw the same story texts, only behind the wrong beginnings. So a familiar phrase doesn't show that a model has read the beginning.
 '''
 
 # ! CELL TYPE: code
@@ -3602,34 +3587,30 @@ if MAIN:
             play_results.append({"play":"story continuation","label":label,"result":result})
             story_play_rows.append({"model":label,"generated continuation":result["rows"][0]["text"]})
             del model
-        print("Shared prefix:",story_play_input[0]["prompt"])
-        print("One source continuation:",story_play_input[0]["reference_continuation"])
-        display(pd.DataFrame(story_play_rows))
+        print("beginning:   ",story_play_input[0]["prompt"])
+        print("real story:  ",story_play_input[0]["reference_continuation"])
+        for row in story_play_rows:
+            print(f"{row['model']}: {row['generated continuation']!r}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-What happens to Roxy in the first few words of each continuation?
+<details><summary>Expected output</summary>
 
-<details><summary>Answer</summary>
-
-With the default story and temperature, the source continues with `. Roxy loved to climb.` Diffusion starts
-with `becst.leimalig` and AR with `cink hop`. The shuffled AR model also produces a familiar phrase, `One day`.
-These examples show how easily a recognizable fragment can coexist with a broken continuation.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_STORY</pre>
 
 </details>
 
+@@STORYPLAY@@
+
 ## Further reading
 
-- [Sahoo et al. 2024, *Simple and Effective Masked Diffusion Language Models* (MDLM)](https://arxiv.org/abs/2406.07524)
-  and its [implementation](https://github.com/kuleshov-group/mdlm): the absorbing process, never predicting MASK as a
-  clean token, and carrying revealed tokens over. Our objective is the finite-step version you derived in Part 2, not
-  their continuous-time loss, and our models don't come close to their text quality.
-- [Austin et al. 2021, *Structured Denoising Diffusion Models in Discrete State-Spaces*
-  (D3PM)](https://arxiv.org/abs/2107.03006): where absorbing-state diffusion comes from.
-- [Eldan and Li 2023, *TinyStories*](https://arxiv.org/abs/2305.07759): the story dataset of Part 3.
+- [Sahoo et al. 2024, *Simple and Effective Masked Diffusion Language Models*](https://arxiv.org/abs/2406.07524) (MDLM): the loss you derived, in continuous time.
+- [Austin et al. 2021, *Structured Denoising Diffusion Models in Discrete State-Spaces*](https://arxiv.org/abs/2107.03006) (D3PM): where absorbing diffusion comes from.
+- [Nie et al. 2025, *Large Language Diffusion Models*](https://arxiv.org/abs/2502.09992) (LLaDA): the 8-billion-parameter model.
+- [Eldan and Li 2023, *TinyStories*](https://arxiv.org/abs/2305.07759): our stories.
 '''
 
 # ! CELL TYPE: markdown
@@ -3639,23 +3620,15 @@ These examples show how easily a recognizable fragment can coexist with a broken
 r'''
 ## What this lesson doesn't show
 
-- **Scale.** Each text model has 203,264 parameters. This experiment compares them at one size and training budget.
-  It leaves open how the comparison would change with more parameters, data or training.
-- **One split, three seeds.** All three training seeds share the same questions and generation seed. Diffusion's
-  addition scores span 56% to 84%. A bootstrap over questions with those fits fixed cannot measure how much a new
-  training run would vary.
-- **Narrow tasks.** The arithmetic range, the QA templates and the 24-token answer window set what the study can show.
-  The parenthesis generator is not uniform over valid strings.
-- **Shuffled supervision is a control for input use, not for everything.** It keeps each task's answer distribution, so
-  it can still learn word statistics and lower its loss; it should fail addition and QA, not every fluency measure.
-- **Decision steps.** We patched the trained copy model and the hand-built copier. For the text models we
-  measured when tokens stopped changing. We didn't test which hidden-state edits could steer later tokens.
+- **Big models.** All our models are tiny. The story model has 1.3 million parameters, the ones of Part 4 have 0.2 million. With more parameters, data and training, the comparison may come out differently.
+- **Other rules.** The order in Part 1 belongs to one rule: fill in the blank you're surest of. A model that is told to write in another order will do so.
+- **Many training runs.** Part 4 has three seeds per model, and they differ a lot on the sums. The interval over questions says nothing about new training runs.
+- **Reading, in the shuffled controls.** A shuffled model can still learn which words and answers are common. It's a control for using the question, and for nothing else.
+- **Decisions in text.** We patched the copy model and the hand-built copier. For the models of Part 4 we only watched when tokens stopped changing.
 
 ## Open questions
 
-- One early patch left the final answer unchanged. Could the model correct the edit using the prefix or a second
-  copy? Try patching both copies of a digit together, then compare with the original single-position patch.
-- Propose one development-only ablation for Part 3: explicit time embeddings, a longer answer window, different task
-  weights, or a new checkpoint rule. Write down a prediction and what would count as failure first, and keep the
-  original run so the comparison stays fair.
+- In Part 1, blanks next to known words come first because they're easy. What if you give the model a text in which a *far* word is easy, like a name that has to come back? Can you make it jump?
+- One early patch left the final answer unchanged. Did the model correct it from the prefix, or from the other copy of the digit? Patch both copies together and compare.
+- Pick one change for Part 4: more steps per block, other task weights, a longer answer, another rule for choosing the checkpoint. Write down your prediction first, and what would prove you wrong.
 '''

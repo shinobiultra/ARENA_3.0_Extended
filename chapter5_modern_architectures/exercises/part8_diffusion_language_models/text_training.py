@@ -107,15 +107,16 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
     else:
         permutation = t.arange(len(sequence),device=device)
     groups = [training['task_ids'].eq(index).nonzero().flatten() for index in range(task_count)]
-    optimizer = t.optim.AdamW(model.parameters(),lr=learning_rate,weight_decay=weight_decay)
+    optimizer = t.optim.AdamW(model.parameters(),lr=learning_rate,weight_decay=weight_decay,fused=device.type=='cuda')
     noise = fixed_development_noise(development,total_steps=total_steps,mask_id=mask_id)
-    histories = []; preview = []; batch_hash = hashlib.sha256()
+    # Everything we record stays on the GPU until the next checkpoint, so that no update has to wait for it.
+    losses = []; norms = []; batches = []; scores = {}; preview = []
     best_score = float('inf'); best_state = None; best_step = None
     started = time.perf_counter()
     for update in range(1,updates+1):
         model.train()
         indices = t.cat([group[t.randint(len(group),(batch_size//task_count,),device=device,generator=batch_rng)] for group in groups])
-        batch_hash.update(indices.detach().cpu().numpy().tobytes())
+        batches.append(indices)
         clean = sequence[indices]; eligible = training['eligible'][indices]; valid = training['valid'][indices]
         if kind=='diffusion':
             steps = t.randint(1,total_steps+1,(batch_size,),device=device,generator=noise_rng)
@@ -126,8 +127,6 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
             steps = None; noisy = clean
             logits,_ = model(clean,valid,causal=True)
             loss = autoregressive_target_loss(logits,clean,eligible,mask_id)
-        if not t.isfinite(loss):
-            raise ValueError('nonfinite training loss; retain the failed run')
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         norm = t.nn.utils.clip_grad_norm_(model.parameters(),1.)
@@ -135,21 +134,25 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
         if update <= 2:
             preview.append({'indices':indices.detach().cpu().tolist(),'noisy':noisy.detach().cpu().tolist(),
                 'steps':None if steps is None else steps.detach().cpu().tolist()})
-        histories.append({'step':update,'training_loss':float(loss.detach()),'gradient_norm':float(norm)})
+        losses.append(loss.detach()); norms.append(norm)
         if update % development_every==0 or update==updates:
+            if not t.stack(losses[-development_every:]).isfinite().all():
+                raise ValueError('the training loss is no longer finite')
             score = development_objective(model,development,noise,kind=kind,total_steps=total_steps,mask_id=mask_id,diffusion_loss=diffusion_loss)
-            histories[-1]['development_objective'] = score
+            scores[update] = score
             if score < best_score:
                 best_score = score; best_step = update
                 best_state = {name:value.detach().cpu().clone() for name,value in model.state_dict().items()}
             if checkpoint_callback is not None:
-                checkpoint_callback(update,model,histories[-1])
+                checkpoint_callback(update,model,{'step':update,'development_objective':score})
     model.load_state_dict(best_state); model.eval()
+    histories = [{'step':step,'training_loss':loss,'gradient_norm':norm} | ({'development_objective':scores[step]} if step in scores else {})
+                 for step,(loss,norm) in enumerate(zip(t.stack(losses).tolist(),t.stack(norms).tolist()),1)]
     record = {'kind':kind,'shuffled':shuffled,'seed':seed,'updates':updates,'batch_size':batch_size,
         'learning_rate':learning_rate,'weight_decay':weight_decay,'gradient_clip':1.,'total_diffusion_steps':total_steps,
         'development_every':development_every,'development_noise_seed':1729,'development_noise_repeats':3,
         'development_steps_sha256':tensor_digest(noise['steps']),'development_noisy_sha256':tensor_digest(noise['noisy']),
-        'initial_parameters_sha256':initial_digest,'batch_indices_sha256':batch_hash.hexdigest(),
+        'initial_parameters_sha256':initial_digest,'batch_indices_sha256':tensor_digest(t.stack(batches)),
         'target_permutation':permutation.detach().cpu().tolist(),'preview_batches':preview,'history':histories,
         'selected_step':best_step,'selected_development_objective':best_score,
         'selection_rule':'earliest minimum of the fixed development objective within this model kind',

@@ -26,7 +26,7 @@ class TextAttention(nn.Module):
                 raise ValueError('a bidirectional pass cannot append to a stale KV cache')
             k = t.cat((cache[0],k),dim=-2)
             v = t.cat((cache[1],v),dim=-2)
-        if valid.dtype != t.bool or valid.shape != (batch,past+length) or not valid.any(-1).all():
+        if valid.dtype != t.bool or valid.shape != (batch,past+length):
             raise ValueError('valid must describe every existing and current key')
         mask = valid[:,None,None,:]
         if causal:
@@ -83,8 +83,6 @@ def autoregressive_target_loss(logits, sequence, eligible, mask_id: int):
     """Predict token j from logits at j-1 and average only the fixed target slots."""
     if logits.shape[:-1] != sequence.shape or eligible.shape != sequence.shape or eligible.dtype != t.bool:
         raise ValueError('logits, sequence and boolean target mask shapes disagree')
-    if eligible[:,0].any() or not eligible.any(-1).all():
-        raise ValueError('each example needs predicted targets after a context token')
     prediction = logits[:,:-1].clone()
     prediction[...,mask_id] = -t.inf
     selected = eligible[:,1:]

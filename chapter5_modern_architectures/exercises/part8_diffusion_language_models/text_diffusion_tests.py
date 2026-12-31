@@ -27,9 +27,9 @@ def test_target_masking(fn=reference.mask_targets):
     eligible=t.tensor([[False,True,True,False]]).expand_as(clean)
     probability=t.full((len(clean),),.35)
     out,mask=fn(clean,eligible,probability,3,generator=t.Generator().manual_seed(10))
-    assert t.equal(out[~eligible],clean[~eligible]), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: t.equal(out[~eligible], clean[~eligible])'
-    assert not mask[~eligible].any(), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: not mask[~eligible].any()'
-    assert abs(mask[eligible].double().mean()-.35)<.01, 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: abs(mask[eligible].double().mean() - 0.35) < 0.01'
+    assert t.equal(out[~eligible],clean[~eligible]), 'Only eligible slots may change.'
+    assert not mask[~eligible].any(), 'Only eligible slots may be marked as hidden.'
+    assert abs(mask[eligible].double().mean()-.35)<.01, 'At p = 0.35, about 35% of the eligible slots should be hidden.'
     disagreement = (mask[:, 1] != mask[:, 2]).double().mean()
     assert abs(disagreement - 2 * .35 * .65) < .015, (
         "Draw independently for each eligible token. At p=0.35, exactly one of two slots "
@@ -37,14 +37,10 @@ def test_target_masking(fn=reference.mask_targets):
     )
     assert t.equal(out, clean.masked_fill(mask, 3)), "Replace exactly the selected tokens with MASK."
     again=fn(clean,eligible,probability,3,generator=t.Generator().manual_seed(10))
-    assert t.equal(out,again[0]) and t.equal(mask,again[1]), 'Forward corruption must preserve conditioning, follow the chosen probability and reproduce seeded masks. Required condition: t.equal(out, again[0]) and t.equal(mask, again[1])'
+    assert t.equal(out,again[0]) and t.equal(mask,again[1]), 'The same generator seed has to give the same mask.'
     for p in (0.,1.):
         x,m=fn(clean,eligible,t.full_like(probability,p),3)
-        assert t.equal(m,eligible if p else t.zeros_like(eligible)), (
-            "Forward corruption must preserve conditioning, follow the chosen probability and "
-            "reproduce seeded masks. Required condition: t.equal(m, eligible if p else "
-            "t.zeros_like(eligible))"
-        )
+        assert t.equal(m,eligible if p else t.zeros_like(eligible)), 'At p = 0 nothing is hidden, and at p = 1 every eligible slot is.'
     print('Conditioning identity, empirical noising and seed checks passed!')
 
 
@@ -83,11 +79,7 @@ def test_finite_loss_exact_bound_and_gradient(fn=reference.finite_diffusion_loss
     actual=t.autograd.grad(estimator,logits,retain_graph=True)[0]
     expected=t.autograd.grad(oracle,logits)[0]
     t.testing.assert_close(actual,expected,rtol=1e-12,atol=1e-12)
-    assert t.equal(actual[...,2],t.zeros_like(actual[...,2])), (
-        "The weighted objective must match the enumerated forward-chain bound and must not "
-        "train a MASK prediction. Required condition: t.equal(actual[..., 2], "
-        "t.zeros_like(actual[..., 2]))"
-    )
+    assert t.equal(actual[...,2],t.zeros_like(actual[...,2])), "MASK isn't a word, so its score must not matter: the gradient there has to be 0."
     print('Enumerated forward-chain bound and exact gradient agree!')
 
 
@@ -95,17 +87,11 @@ def test_finite_loss_zero_masks_and_denominator(fn=reference.finite_diffusion_lo
     logits=t.zeros(1,4,4,dtype=t.float64,requires_grad=True)
     clean=t.tensor([[0,1,1,1]]); eligible=t.tensor([[False,True,True,True]])
     unmasked=fn(logits,clean,clean,eligible,t.tensor([2]),4,3)
-    assert unmasked==0, 'Normalize by every eligible target; a zero-mask sample must have zero loss and zero gradients. Required condition: unmasked == 0'
-    assert t.equal(t.autograd.grad(unmasked,logits,retain_graph=True)[0],t.zeros_like(logits)), (
-        "Normalize by every eligible target; a zero-mask sample must have zero loss and zero "
-        "gradients. Required condition: t.equal(t.autograd.grad(unmasked, logits, "
-        "retain_graph=True)[0], t.zeros_like(logits))"
-    )
+    assert unmasked==0, 'If nothing is hidden, the loss is 0.'
+    assert t.equal(t.autograd.grad(unmasked,logits,retain_graph=True)[0],t.zeros_like(logits)), 'If nothing is hidden, the gradient is 0 too, and not NaN.'
     corrupted=clean.clone();corrupted[0,1]=3
     loss=fn(logits,clean,corrupted,eligible,t.tensor([2]),4,3)
     t.testing.assert_close(loss,2*t.tensor(3.,dtype=t.float64).log()/3)
-    with pytest.raises(ValueError,match='conditioning'):
-        fn(logits,clean,corrupted.masked_fill(~eligible,3),eligible,t.tensor([2]),4,3)
     print('Zero-mask gradients and all-target normalization passed!')
 
 
@@ -115,8 +101,8 @@ def test_clean_distribution(fn=reference.clean_prediction_probs):
     p=fn(logits,2,2.)
     expected=t.tensor([[[1/(1+t.exp(t.tensor(1.))),1/(1+t.exp(t.tensor(-1.))),0]]],dtype=t.float64)
     t.testing.assert_close(p,expected,rtol=1e-7,atol=1e-7)
-    assert t.equal(fn(logits,2,0.),t.tensor([[[0.,1.,0.]]])), 'Clean prediction excludes MASK, preserves logits and applies the declared temperature. Required condition: t.equal(fn(logits, 2, 0.0), t.tensor([[[0.0, 1.0, 0.0]]]))'
-    assert t.equal(logits.detach(),original), 'Clean prediction excludes MASK, preserves logits and applies the declared temperature. Required condition: t.equal(logits.detach(), original)'
+    assert t.equal(fn(logits,2,0.),t.tensor([[[0.,1.,0.]]])), "At temperature 0, all the probability goes to the best word. MASK doesn't count as a word."
+    assert t.equal(logits.detach(),original), 'Your function changed the logits it was given. Work on a copy.'
     with pytest.raises(ValueError):fn(logits,2,-1.)
     print('MASK exclusion, temperature and greedy prediction passed!')
 
@@ -131,8 +117,8 @@ def test_reverse_kernel_matches_bayes(fn=reference.absorbing_reverse_probs):
     t.testing.assert_close(probs[0,0],joint/joint.sum(),rtol=1e-12,atol=1e-12)
     t.testing.assert_close(probs[0,1],t.tensor([0.,1.,0.],dtype=t.float64))
     t.testing.assert_close(probs.sum(-1),t.ones_like(current,dtype=t.float64))
-    assert fn(clean,current,pt,0.,2)[0,0,2]==0, 'Reverse probabilities must obey Bayes normalization, preserve visible tokens and reveal all masks at zero noise. Required condition: fn(clean, current, pt, 0.0, 2)[0, 0, 2] == 0'
-    assert fn(clean,current,pt,pt,2)[0,0,2]==1, 'Reverse probabilities must obey Bayes normalization, preserve visible tokens and reveal all masks at zero noise. Required condition: fn(clean, current, pt, pt, 2)[0, 0, 2] == 1'
+    assert fn(clean,current,pt,0.,2)[0,0,2]==0, 'At p_s = 0, nothing stays hidden.'
+    assert fn(clean,current,pt,pt,2)[0,0,2]==1, 'At p_s = p_t, nothing is revealed.'
     with pytest.raises(ValueError):fn(clean,current,0.,0.,2)
     print('Bayes reverse kernel, normalization and carry-over passed!')
 
@@ -150,37 +136,13 @@ def test_diffusion_sampler_context_and_block_semantics(fn=reference.sample_text_
         seen.clear()
         result,states,records=fn(oracle,conditioning,eligible,3,steps=4,sampler=sampler,
             temperatures=(0.,0.),block_size=2,generator=t.Generator().manual_seed(4))
-        assert t.equal(result[:,2:],conditioning[:,:1].expand(-1,4)), (
-            "The sampler must preserve conditioning and completed blocks, finish every target, "
-            "and never revise ancestral reveals. Required condition: t.equal(result[:, 2:], "
-            "conditioning[:, :1].expand(-1, 4))"
-        )
-        assert t.equal(states[:,:,:2],conditioning[None,:,:2].expand(len(states),-1,-1)), (
-            "The sampler must preserve conditioning and completed blocks, finish every target, "
-            "and never revise ancestral reveals. Required condition: t.equal(states[:, :, :2], "
-            "conditioning[None, :, :2].expand(len(states), -1, -1))"
-        )
-        assert len(records)==8 and states.shape==(9,2,6), (
-            "The sampler must preserve conditioning and completed blocks, finish every target, "
-            "and never revise ancestral reveals. Required condition: len(records) == 8 and "
-            "states.shape == (9, 2, 6)"
-        )
-        assert all(t.equal(state[:,2:4],result[:,2:4]) for state in seen[4:]), (
-            "The sampler must preserve conditioning and completed blocks, finish every target, "
-            "and never revise ancestral reveals. Required condition: all((t.equal(state[:, 2:4], "
-            "result[:, 2:4]) for state in seen[4:]))"
-        )
-        assert all(state[:,4:].eq(3).all() for state in seen[:4]), (
-            "The sampler must preserve conditioning and completed blocks, finish every target, "
-            "and never revise ancestral reveals. Required condition: all((state[:, "
-            "4:].eq(3).all() for state in seen[:4]))"
-        )
+        assert t.equal(result[:,2:],conditioning[:,:1].expand(-1,4)), 'Every eligible slot has to be filled with the word that the model wants (here: the first token of its row).'
+        assert t.equal(states[:,:,:2],conditioning[None,:,:2].expand(len(states),-1,-1)), "The slots that aren't eligible may never change."
+        assert len(records)==8 and states.shape==(9,2,6), 'Two blocks with four steps each make 8 calls, so `states` has 9 rows with the start.'
+        assert all(t.equal(state[:,2:4],result[:,2:4]) for state in seen[4:]), 'When the second block is written, the first one has to stay as it is.'
+        assert all(state[:,4:].eq(3).all() for state in seen[:4]), 'While the first block is written, the second one has to stay MASK.'
         if sampler=='ancestral':
-            assert not ((states[:-1]!=3)&(states[1:]!=states[:-1])).any(), (
-                "The sampler must preserve conditioning and completed blocks, finish every target, "
-                "and never revise ancestral reveals. Required condition: not ((states[:-1] != 3) & "
-                "(states[1:] != states[:-1])).any()"
-            )
+            assert not ((states[:-1]!=3)&(states[1:]!=states[:-1])).any(), 'With `ancestral`, a visible word never changes.'
     print('Live sampler context, completed-block identity and ancestral monotonicity passed!')
 
 
@@ -192,19 +154,15 @@ def test_sampler_temperature_schedule_and_seed(fn=reference.sample_text_diffusio
         args=dict(steps=5,sampler=sampler,temperatures=(1.,.2))
         a=fn(model,context,eligible,4,generator=t.Generator().manual_seed(11),**args)
         b=fn(model,context,eligible,4,generator=t.Generator().manual_seed(11),**args)
-        assert t.equal(a[1],b[1]) and not a[0][:,1:].eq(4).any(), 'A fixed seed must reproduce the entire trajectory while applying both schedule endpoints. Required condition: t.equal(a[1], b[1]) and (not a[0][:, 1:].eq(4).any())'
-        assert a[2][0]['temperature']==1 and abs(a[2][-1]['temperature']-.2)<1e-12, (
-            "A fixed seed must reproduce the entire trajectory while applying both schedule "
-            "endpoints. Required condition: a[2][0]['temperature'] == 1 and "
-            "abs(a[2][-1]['temperature'] - 0.2) < 1e-12"
-        )
+        assert t.equal(a[1],b[1]) and not a[0][:,1:].eq(4).any(), 'The same generator seed has to give the same states, and MASK is never written as a word.'
+        assert a[2][0]['temperature']==1 and abs(a[2][-1]['temperature']-.2)<1e-12, '`temperatures=(1, 0.2)`: the first call uses 1, the last one 0.2.'
     print('Actual temperature schedule and same-seed state parity passed!')
 
 
 def test_stable_commitment_revisions(fn=reference.stable_token_commitment):
     states=t.tensor([[[3,0,3]],[[1,1,3]],[[2,0,3]],[[2,0,3]]])
-    assert t.equal(fn(states,3),t.tensor([[2,2,-1]])), 'Commitment is the first permanent match to the final token; an unrevealed final MASK has no commitment. Required condition: t.equal(fn(states, 3), t.tensor([[2, 2, -1]]))'
-    assert t.equal(fn(t.tensor([[[1]]]),3),t.tensor([[0]])), 'Commitment is the first permanent match to the final token; an unrevealed final MASK has no commitment. Required condition: t.equal(fn(t.tensor([[[1]]]), 3), t.tensor([[0]]))'
+    assert t.equal(fn(states,3),t.tensor([[2,2,-1]])), 'The first row from which the token stays as it is at the end, or -1 if it ends as MASK.'
+    assert t.equal(fn(t.tensor([[[1]]]),3),t.tensor([[0]])), 'With a single row, the answer is 0.'
     print('Stable commitment distinguishes initial reveals from later revisions!')
 
 

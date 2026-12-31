@@ -61,8 +61,13 @@ class StoryModel(nn.Module):
 class Stories:
     vocabulary: list[str]  # number of a word -> the word. 0 is the blank, 1 stands for all rare words
     counts: Tensor  # how often each word occurs in the training stories
-    windows: Tensor  # (400, 32): pieces of stories that no model was trained on
+    windows: Tensor  # (400, 32): one piece each of 400 stories that no model was trained on
+    pair: Tensor  # which pairs of neighbouring words occur in the training stories (left * vocabulary + right) ...
+    pair_count: Tensor  # ... and how often
     weights: dict[str, dict[str, Tensor]]
+
+    def __post_init__(self):
+        self.windows = self.windows.long()
 
     def model(self, name: str = "seed 0", device: t.device | str = "cpu") -> StoryModel:
         """`seed 0`, `seed 1`, or `shuffled`: the twin that was trained on the same windows with their words shuffled."""
@@ -71,6 +76,20 @@ class Stories:
         model = StoryModel(len(self.vocabulary), state["final_norm.weight"].numel(), layers)
         model.load_state_dict(state)
         return model.to(device).eval()
+
+    def pair_tables(self) -> tuple[Tensor, Tensor, Tensor]:
+        """Three tables of log-probabilities, counted in the training stories.
+
+        share[w]: how common the word w is. after[l, w]: w as the word right after l. before[r, w]: w right before r.
+        A pair that never occurs gets a tiny probability instead of zero.
+        """
+        size = len(self.vocabulary)
+        pairs = t.zeros(size * size)
+        pairs[self.pair.long()] = self.pair_count.float()
+        pairs = pairs.view(size, size)
+        share = self.counts.clamp_min(1e-6) / self.counts.sum()
+        after, before = pairs + share, pairs.T + share
+        return share.log(), (after / after.sum(1, keepdim=True)).log(), (before / before.sum(1, keepdim=True)).log()
 
     def text(self, words: Tensor) -> str:
         return " ".join("__" if i == MASK else self.vocabulary[i] for i in words.tolist())

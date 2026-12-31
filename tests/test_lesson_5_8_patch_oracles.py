@@ -41,10 +41,12 @@ def _patch(model, run_a, run_b, schedule, *, position, step, read_position=None,
         return output
 
     handle = model.transformer.register_forward_hook(hook)
-    with t.inference_mode():
-        final_a, *_ = solutions.conditional_diffusion_sample(model, run_a, schedule)
-    if not keep_hook:
-        handle.remove()
+    try:
+        with t.inference_mode():
+            final_a, *_ = solutions.conditional_diffusion_sample(model, run_a, schedule)
+    finally:
+        if not keep_hook:
+            handle.remove()
     read = position if read_position is None else read_position
     return final_a[:, read].eq(final_b[:, read])
 
