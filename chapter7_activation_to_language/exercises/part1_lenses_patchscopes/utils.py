@@ -19,7 +19,8 @@ def load_tinystories_tokens(
     model: TransformerBridge, n_sequences: int, seq_len: int = 64, seed: int = 0
 ) -> t.Tensor:
     """
-    Returns a [n_sequences, seq_len] tensor of tokenized TinyStories text (each sequence starts with BOS).
+    Returns tokenized TinyStories text of shape (n_sequences, seq_len). We use the model’s default prefix.
+    GPT-2 adds a BOS token and Pythia omits it.
 
     We use the validation split, which is a single ~20MB file.
     """
@@ -33,7 +34,7 @@ def load_tinystories_tokens(
     rng = np.random.default_rng(seed)
     rows = []
     for i in rng.permutation(len(texts)):
-        toks = model.to_tokens(texts[i], prepend_bos=True, truncate=True)[0]
+        toks = model.to_tokens(texts[i], truncate=True)[0]
         if len(toks) >= seq_len:
             rows.append(toks[:seq_len])
         if len(rows) == n_sequences:
