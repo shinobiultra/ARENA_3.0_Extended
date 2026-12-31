@@ -1725,7 +1725,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 300 | 300 to 600 inclusive | above 600, below 1,500 | 1,500 to 3,000 | 3,000 or more, or a miss |
+| below 300 | 300 through 600 inclusive | above 600, below 1,500 | 1,500 to 3,000 | 3,000 or more, or a miss |
 
 ## Q5. Read the embedding early &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
 
@@ -1744,7 +1744,7 @@ For each seed, count how many of its final five frequencies are in its own top f
 
 Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and the cell after it gives the key and your score.
 
-**On the edges:** unless a table says otherwise, each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
