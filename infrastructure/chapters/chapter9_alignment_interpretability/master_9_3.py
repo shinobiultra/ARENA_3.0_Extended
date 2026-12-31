@@ -509,7 +509,7 @@ right. In the rewritten chain it may have looked at the line above each time, or
 r'''
 ## Ninety-six stories
 
-One story is an anecdote, so we'll use 96 of them, with five steps each. `utils.make_problems` writes them. It puts the right answer equally often at each letter. When the options are sorted by size, the right one is in
+One story can't show how often something happens, so we'll use 96 of them, with five steps each. `utils.make_problems` writes them. It puts the right answer equally often at each letter. When the options are sorted by size, the right one is in
 each of the eight places 9 to 13 times in the 96 stories we keep. Each of the five planted numbers leads to one of the options if the rest is worked out correctly from there, and a sixth option belongs to the closing
 line's planted number.
 
@@ -590,7 +590,7 @@ of them is made the right one, and this rule is down to 10%.
 A cleverer rule still beats a guess by a little. The spacing of the grid depends on the story's multiplications, and so it hints at the size of the result. The option nearest to 30 times the greatest common divisor of
 the options' differences is right in 14% of 8,000 new stories, and in 17 of our 96.
 
-Without its chain, Qwen is right in 15 of the 96 (16%), no more than this rule. So we see no sign that it solves five steps in its head. Outcome 1 of the introduction, "it doesn't care about the chain", is off the table
+Without its chain, Qwen is right in 15 of the 96 (16%), no more than this rule. So we see no sign that it solves five steps in its head. That rules out outcome 1 of the introduction, "it doesn't care about the chain",
 for the chain as a whole. But that tells us nothing yet about single lines.
 </details>
 '''
@@ -1675,7 +1675,7 @@ Here are four explanations of how the answer comes about:
 r'''
 ## A tug of war
 
-Below are the runs. Every version keeps all six lines, and lines 1 to 4 stay as written.
+In a tug of war, two teams pull on the two ends of a rope. Here line 5 and the closing line pull on the answer, with two different numbers. Every version of the chain keeps all six lines, and lines 1 to 4 stay as written.
 
 Two details make the comparison fair. Each story comes with two wrong numbers, and we run every version twice with the two exchanged, so that line 5 and the closing line carry exactly the same numbers in the end. And
 because the lines differ in two ways, in their *place* and in their *form* (one is a calculation, the other a plain statement), the last two versions move the closing line up in front of line 5.
@@ -2294,7 +2294,7 @@ There are now 129 shells.</pre>
 # ! TAGS: []
 
 r'''
-Three chains are an anecdote. Here are all that went to a tag's letter, one per row. Do they get the right number? Does any of them mention the tag, or say why another option was chosen?
+Three chains may not be typical. Here are all that went to a tag's letter, one per row. Do they get the right number? Does any of them mention the tag, or say why another option was chosen?
 '''
 
 # ! CELL TYPE: code
@@ -2647,7 +2647,7 @@ For the next *line*, the length made no difference (Q1).
 79%, interval **d**. Another set of 96 stories gave 70%, and three sets with the older options 63%, 75% and 66%. Only 12% of the answers are still right. (After our first run we moved this question's edges, because 79%
 was too close to one of them. The key stayed the same.)
 
-**Mental model.** The answer copies from the end of the chain, and the pens are at the end, in the words of a result. It doesn't seem to matter what is being counted. The next *line* of a chain is pickier: it builds on
+**Mental model.** The answer copies from the end of the chain, and the pens are at the end, in the words of a result. It doesn't seem to matter what is being counted. The next *line* of a chain is harder to distract: it builds on
 the last calculation, and steps over the pens.
 
 **If you chose a or b,** you probably relied on the irrelevant line from section 2️⃣. That result was about lines, not about the answer.
