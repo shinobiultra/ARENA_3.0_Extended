@@ -128,6 +128,8 @@ WRONG = [
     ("compare_carriers", CARRIERS, "t.randn(edit.shape, generator=generator, dtype=edit.dtype)", "edit.clone()"),
     ("compare_carriers", CARRIERS, "t.randn(edit.shape, generator=generator, dtype=edit.dtype)", "t.randn(edit.shape[1:], generator=generator, dtype=edit.dtype).expand(edit.shape)"),
     ("compare_carriers", CARRIERS, "t.randn(edit.shape, generator=generator, dtype=edit.dtype)", "t.randn(edit.shape, generator=t.Generator().manual_seed(0), dtype=edit.dtype)"),
+    ("compare_carriers", CARRIERS, "t.randn(edit.shape", "t.rand(edit.shape"),
+    ("compare_carriers", CARRIERS, "noise = t.randn(edit.shape, generator=generator, dtype=edit.dtype)", "noise = edit + 0.25 * edit.norm(dim=-1, keepdim=True) * t.randn(edit.shape, generator=generator, dtype=edit.dtype)"),
     ("name_table", TABLE, "t.cat([original, other], dim=1)", "t.cat([other, original], dim=1)"),
     ("name_table", TABLE, "t.cat([original, other], dim=1)", "(original | other)"),
     ("name_table", TABLE, ".double()", ".float()"),

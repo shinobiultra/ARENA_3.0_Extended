@@ -297,7 +297,15 @@ def test_compare_carriers_uses_the_right_layer_direction_and_length(compare_carr
     noise = made["random"]["edit"][:, -1]
     t.testing.assert_close(noise.norm(dim=-1), carried.norm(dim=-1), atol=1e-4, rtol=1e-4, msg="'random': each sentence's random edit must be as long as that sentence's own mapped edit.")
     directions = noise / noise.norm(dim=-1, keepdim=True)
-    assert t.nn.functional.cosine_similarity(noise, carried, dim=-1).abs().min() < 0.98, "'random' must be a random direction, not the mapped edit."
+    draws = []
+    for seed in range(40):  # one draw in five dimensions can point anywhere, so look at the average over many
+        random_logits = compare_carriers(run, states, donors, mapping, source, target, t.Generator().manual_seed(100 + seed))["random"]
+        edit = next(r["edit"][:, -1] for r in reversed(runs) if t.equal(r["logits"], random_logits))
+        draws.append(edit / edit.norm(dim=-1, keepdim=True))
+    draws = t.stack(draws)
+    along = (draws * carried / carried.norm(dim=-1, keepdim=True)).sum(-1).mean()
+    assert abs(float(along)) < 0.2, f"'random' must have nothing to do with the mapped edit. Over 40 draws, its mean cosine with that edit is {float(along):.2f}."
+    assert draws.mean((0, 1)).norm() < 0.3, "'random' must favour no direction: draw from a normal distribution (t.randn), which has both signs."
     assert t.linalg.matrix_rank(directions) == width, "Draw a new random direction for every sentence."
     again = compare_carriers(run, states, donors, mapping, source, target, t.Generator().manual_seed(6))["random"]
     assert not t.allclose(again, got["random"]), "'random' must be drawn from the generator you were given."

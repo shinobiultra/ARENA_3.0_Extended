@@ -1611,7 +1611,7 @@ r'''
 <details><summary>Answer</summary>
 
 **A rotation keeps lengths, and a variance cut removes quiet directions.** The difference between a sentence and its donor is faint at layer 6: its length is 2.3, while a training state is about 18 away from the mean. Swapping the names makes up only 0.5% of the variance.
-Procrustes can turn this difference but not enlarge it, so its edit has length 1.5. SVCCA's cut at 99% drops most of the quiet directions, and its edit is four times shorter than ridge's. This is the toy from Part 2 again, now in a real network.
+For Procrustes we first cut both layers to 16 principal components. That already shortens the difference to 1.5, and a rotation can't make it longer again. SVCCA's cut at 99% drops most of the quiet directions, and its edit is four times shorter than ridge's. This is the toy from Part 2 again, now in a real network.
 
 Ridge and CCA may stretch. Ridge makes an edit of length 43. The other name now wins on 27 sentences instead of 0, and the name score rises from -3.54 to -1.02, about two thirds of the donor's effect. CCA with its 16 pairs raises it to -2.36, and wins 3 sentences. Random edits of ridge's length win none, and neither does ridge fitted on wrong rows.
 
@@ -1835,6 +1835,8 @@ The second number is the mean change of the name score, with a 95% interval over
 # ! TAGS: []
 
 r'''
+Mind the sizes. The figure compares the two carriers as they are, not at the same length. From layer 6, the map's edit is about 19 times as long as the difference that GPT-2's own layers get (42.7 against 2.3). We come back to this below.
+
 **Question:** the map was fitted to connect layer 6 with layer 10. The real connection between them is blocks 6 to 9. Where do your two curves differ, and how can that be?
 
 <details><summary>Answer</summary>
@@ -2267,7 +2269,12 @@ r'''
 
 It is wrong. A table that only says who is who, with no network state in it, does the map's job better than layer 6 does: the other name wins 28 times instead of 21 on familiar pairs, and 26 times instead of 6 on new pairs. The output is also closer to the donor's (a KL of 0.06 instead of 0.13, and 0.10 instead of 0.21).
 
-Anything that tells the map which sentence it is looking at will do. So what the map learned is how layer 10 goes together with *the names in the sentence*, and layer 6 was only one way to read them. The right sentence is: "layer 6 and layer 10 both carry information about the names". That is what a good alignment between two layers shows, and it is all that it shows.
+Anything that tells the map which sentence it is looking at will do. So what the map learned is mostly how layer 10 goes together with *the names in the sentence*. The right sentence is: "layer 6 and layer 10 both carry information about the names". That is what a good alignment between two layers shows.
+
+But don't conclude that layer 6 holds nothing more than who is who among twelve names. On the new names, the layer-6 map still raised the name score by 1.2.
+
+**And what does the map write at layer 10?** We checked this separately, outside this notebook. GPT-2 has an output direction for every name, its row of the unembedding matrix. Add "other name minus original name" in these directions at layer 10, with the length of the map's edit and no fit at all, and the other name wins on 132 of the 144 sentences.
+Now split the map's edit. The part along the output directions of the twelve names is only 26% of its squared length, but it raises the name score by 2.2 and wins 15 sentences. The rest raises it by 0.4 and wins none. So the simplest reading is: the map reads who is who at layer 6, and writes the names' output directions.
 
 </details>
 '''
@@ -2414,8 +2421,8 @@ Cover the right column first. Which experiment would you name for each claim?
 | The last position's state at layer 6 holds a trace of the names. (We didn't separate which name, or their order.) | A map fitted on it raises the name score on new sentences and new pairs. Random edits don't. |
 | GPT-2 doesn't use this trace for its answer. | You added the difference at layer 6. No answer changed, and the name score moved by 0.00. Turned up 19 times, it did no more than random edits. |
 | Layer 10 gets the names after layer 6, from the earlier positions. | Swapping the last position's state at layer 6 changes nothing, so the names must arrive later, and only other positions can send them. |
-| The map predicts layer 10. It doesn't imitate layers 6 to 9. | Where these layers change nothing at all, the map changes a lot. And a table of names does its job better than layer 6. |
-| The map knows its twelve names, not a rule about names. | On new names the other name never wins. With the donor it wins on 37 of 48 sentences. |
+| The map predicts layer 10. It doesn't imitate layers 6 to 9. | Where these layers change nothing at all, the map changes a lot. And for familiar names, a table of who is who does its job better than layer 6. |
+| The map works best for its twelve names. | On new names the name score rises about half as much, and the other name never wins. With the donor it wins on 37 of 48 sentences. |
 
 What you *can't* claim: that this is how it works for other tasks, other models or longer texts. We looked at one kind of sentence in one small model.
 
@@ -2423,6 +2430,7 @@ What you *can't* claim: that this is how it works for other tasks, other models 
 
 - You can predict layer 10 from layer 6 and still be wrong about how the network gets there. Two layers agree when one feeds the other. They also agree when both have seen the same sentence. CCA, ridge and every other fitted map look the same in both cases.
 - There is a cheap check. Put the difference into the network itself, at the layer it came from, and see whether anything happens.
+- Our map had a simple way to work: read who is who, and write the names' output directions. (We tested the writing separately, outside this notebook.) It didn't need to know what layers 6 to 9 do.
 - This goes for every map you fit on states: a probe, a tuned lens ([7.1] fits one), a layer of one network plugged into another. What a map can read is not yet what the network uses.
 
 **What we leave open.** We carried *everything* that differs at one position. We didn't ask in which place GPT-2 does use the information about which name repeats, or which direction there holds it. [11.3] takes up the same variable, *which name repeats*. It doesn't fit a map that predicts. It searches for a direction by making the edit inside GPT-2 and looking at the answer.
@@ -2704,7 +2712,7 @@ The change is **0.00**. No logit changes at all.
 
 **Answer: c.**
 
-**The mental model.** A name that isn't among the twelve gets no 1. The row of the sentence and the row of its donor are both all zeros, so the difference is zero, and so is the edit. The layer-6 map at least had a state to read. A table can only repeat what it was told.
+**The mental model.** A name that isn't among the twelve gets no 1. The row of the sentence and the row of its donor are both all zeros, so the difference is zero, and so is the edit. The layer-6 map had a state to read, and it raised the score by 1.16. So layer 6 holds more than the table does. A table can only repeat what it was told.
 
 If you chose e, you gave the table a rule ("the one that doesn't repeat") that it never had. If you chose d, you expected it to do what the layer-6 map does on new names.
 </details>
