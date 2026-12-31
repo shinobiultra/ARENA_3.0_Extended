@@ -879,7 +879,7 @@ The language question is a good test for your sentence, too. `w55.experiment(lef
 
 </details>
 
-**Following a question since W05?** You can skip the toy model and go straight to **Looking back** for the handoff.
+**Following a question since W05?** Go straight to **Looking back** for the handoff.
 
 ### Bonus · The same question in the toy model
 
