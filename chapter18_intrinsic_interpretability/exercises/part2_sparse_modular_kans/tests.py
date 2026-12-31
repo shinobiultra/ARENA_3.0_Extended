@@ -65,16 +65,15 @@ def test_reorder_neurons(reorder_neurons, forward, new_net):
     _passed("test_reorder_neurons")
 
 
-def _two_part_net(sizes=(4, 12, 12, 2), shuffle: bool = True):
-    """A hand-made network whose first `k` neurons serve output 1 only and whose others serve output 2 only."""
+def _two_part_net(sizes=(4, 12, 12, 2), split=(5, 7)):
+    """A hand-made network of two separate parts, with shuffled neurons. `split`: neurons per hidden layer for output 1."""
     g = t.Generator().manual_seed(1)
-    split = (5, 7)  # neurons per hidden layer that serve output 1
     W = [t.randn(b, a, generator=g) for a, b in zip(sizes, sizes[1:])]
     first = [t.arange(4) < 2, t.arange(12) < split[0], t.arange(12) < split[1], t.arange(2) < 1]
     for layer in range(3):
         W[layer] = W[layer] * (first[layer + 1][:, None] == first[layer][None, :])
     b = [t.zeros(n) for n in sizes[1:]]
-    orders = [t.randperm(12, generator=g) if shuffle else t.arange(12) for _ in range(2)]
+    orders = [t.randperm(12, generator=g) for _ in range(2)]
     W[0], W[1] = W[0][orders[0]], W[1][:, orders[0]]
     W[1], W[2] = W[1][orders[1]], W[2][:, orders[1]]
     return {"W": W, "b": b}, [first[1][orders[0]], first[2][orders[1]]]
@@ -119,25 +118,60 @@ def test_find_group(find_group, forward, sizes):
     _passed("test_find_group")
 
 
-def test_compare_splits(compare_splits, net, target, forward):
+def _spill(forward, net, group, x, y) -> float:
+    """The definition, written out: error of output 2 without the group, and of output 1 without the others."""
+    without_group, without_rest = forward(net, x, group), forward(net, x, [~row for row in group])
+    error = lambda out, k: (((out[:, k] - y[:, k]) ** 2).mean() / ((y[:, k] - y[:, k].mean()) ** 2).mean()).item()
+    return (error(without_group, 1) + error(without_rest, 0)) / 2
+
+
+def test_compare_splits(compare_splits, forward, tidy):
     keys = {"picture", "tidied picture", "found", "random"}
     x_find = t.rand(500, 4, generator=t.Generator().manual_seed(5)) * 2 - 1
     x_test = t.rand(600, 4, generator=t.Generator().manual_seed(6)) * 2 - 1
-    # A network of two separate parts with shuffled neurons: only the found groups can be right.
-    parts, _ = _two_part_net()
-    result = compare_splits(parts, lambda x: forward(parts, x), x_find, x_test)
+    # Two separate parts of very different sizes: output 1 uses 2 and 3 of the 12 neurons per layer.
+    net, truth = _two_part_net(split=(2, 3))
+    target = lambda x: forward(net, x)
+    y_test = target(x_test)
+    result = compare_splits(net, target, x_find, x_test)
     assert set(result) == keys, f"return a dict with the keys {sorted(keys)}"
     assert abs(result["found"]) < 1e-3, (
-        f"two separate parts: the found groups should have spill 0, got {result['found']}"
+        f"in a network of two separate parts the found groups should have spill 0, got {result['found']}"
     )
-    assert result["random"] > 0.3, "random groups of a two-part network should do damage"
-    assert result["picture"] > 0.1, "'picture' is the left half before tidying, and these neurons are shuffled"
-    # The found groups must be chosen on x_find: with useless labels there they can't be right on x_test.
-    calls = []
-    compare_splits(parts, lambda x: calls.append(x) or forward(parts, x), x_find, x_test)
-    assert any(x is x_find or t.equal(x, x_find) for x in calls), "choose the found groups on x_find"
-    again = compare_splits(net, target, x_find, x_test)
-    assert all(np.isfinite(v) for v in again.values())
+    left_half = [t.arange(12) < 6] * 2
+    for key, drawn in (("picture", net), ("tidied picture", tidy(net)[0])):
+        expected = _spill(forward, drawn, left_half, x_test, y_test)
+        assert abs(result[key] - expected) < 5e-3, (
+            f"'{key}' should be {expected:.3f} for this network, got {result[key]:.3f}"
+        )
+    # Here the labels of output 1 are far off on x_find only. So every neuron seems to matter for output 1 there,
+    # all neurons end up in one group, and the spill is (1 + 0) / 2. Groups chosen on x_test would still get 0.
+    far_off = t.tensor([50.0, 0.0])
+    shifted = lambda x: target(x) + far_off if x.shape == x_find.shape and t.equal(x, x_find) else target(x)
+    chosen = compare_splits(net, shifted, x_find, x_test)["found"]
+    assert abs(chosen - 0.5) < 0.01, "choose the found groups with x_find and target(x_find), and score them on x_test"
+    # Random groups: compare with many draws of groups that have the same sizes as the true ones.
+    g = t.Generator().manual_seed(7)
+
+    def many_draws(net, truth, y):
+        draws = [
+            _spill(forward, net, [row[t.randperm(12, generator=g)] for row in truth], x_test, y) for _ in range(300)
+        ]
+        return np.mean(draws), np.std(draws) / 20**0.5
+
+    middle, wobble = many_draws(net, truth, y_test)
+    for seed in range(6):
+        value = compare_splits(net, target, x_find, x_test, seed)["random"]
+        assert abs(value - middle) < 4.5 * wobble, (
+            f"'random' should be near {middle:.2f} (the mean of 20 random groups), got {value:.2f}"
+        )
+    # Here output 1 uses one neuron per layer, so the size of the random groups matters a lot.
+    net, truth = _two_part_net(split=(1, 1))
+    middle, wobble = many_draws(net, truth, target(x_test))
+    value = np.mean([compare_splits(net, target, x_find, x_test, seed)["random"] for seed in range(6)])
+    assert abs(value - middle) < 4.5 * wobble / 6**0.5, (
+        f"'random' should be near {middle:.2f}, got {value:.2f}. Do your random groups have the sizes of the found ones?"
+    )
     _passed("test_compare_splits")
 
 

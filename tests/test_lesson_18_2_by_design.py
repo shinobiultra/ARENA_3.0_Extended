@@ -133,18 +133,30 @@ def found_by_squared_change(net, x, y):
     return group
 
 
-def splits_picture_after_tidy(net, target, x_find, x_test, seed=0):
-    result = S.compare_splits(net, target, x_find, x_test, seed)
-    return {**result, "picture": result["tidied picture"]}
+def splits_with(group_from="find", draws=20, sizes_from="found", tidied=True, picture_tidied=False):
+    """compare_splits written differently, with switches for plausible mistakes."""
 
+    def compare_splits(net, target, x_find, x_test, seed=0):
+        y = target(x_test)
+        halves = [t.arange(12) < 6, t.arange(12) < 6]
+        labels = target(x_find)
+        found = S.find_group(net, x_find, labels) if group_from == "find" else S.find_group(net, x_test, y)
+        generator, total = t.Generator().manual_seed(seed + 100), 0.0
+        for _ in range(draws):
+            if sizes_from == "found":
+                group = [t.isin(t.arange(12), t.randperm(12, generator=generator)[: int(row.sum())]) for row in found]
+            else:
+                group = [t.rand(12, generator=generator) < 0.5 for _ in found]
+            total += S.spill(S.cut_matrix(net, group, x_test, y))
+        neat = S.tidy(net)[0]
+        return {
+            "random": total / draws,
+            "found": S.spill(S.cut_matrix(net, found, x_test, y)),
+            "picture": S.spill(S.cut_matrix(neat if picture_tidied else net, halves, x_test, y)),
+            "tidied picture": S.spill(S.cut_matrix(neat if tidied else net, halves, x_test, y)),
+        }
 
-def splits_random_is_found(net, target, x_find, x_test, seed=0):
-    result = S.compare_splits(net, target, x_find, x_test, seed)
-    return {**result, "random": result["found"]}
-
-
-def splits_chosen_on_test(net, target, x_find, x_test, seed=0):
-    return S.compare_splits(net, target, x_test, x_test, seed)
+    return compare_splits
 
 
 # --- Parts 2 and 3 --------------------------------------------------------------------------------
@@ -293,17 +305,12 @@ def tree_with(stop=lambda gain, n, n_total, price: gain / n_total <= price, pass
     return fit_tree
 
 
-def check_splits(fn):
-    net, _ = T._two_part_net()
-    T.test_compare_splits(fn, net, lambda x: S.forward(net, x), S.forward)
-
-
 ORACLES = {
     "wiring_cost": T.test_wiring_cost,
     "reorder_neurons": lambda fn: T.test_reorder_neurons(fn, S.forward, S.new_net),
     "cut_matrix": lambda fn: T.test_cut_matrix(fn, S.forward),
     "find_group": lambda fn: T.test_find_group(fn, S.forward, S.SIZES),
-    "compare_splits": check_splits,
+    "compare_splits": lambda fn: T.test_compare_splits(fn, S.forward, S.tidy),
     "bspline_basis": T.test_bspline_basis,
     "KANLayer": T.test_kan_layer,
     "name_curve": T.test_name_curve,
@@ -316,6 +323,7 @@ RIGHT = {
     "reorder_neurons": [reorder_by_index_select],
     "cut_matrix": [cut_in_a_loop],
     "find_group": [found_by_squared_change],
+    "compare_splits": [splits_with()],
     "bspline_basis": [basis_by_recursion],
     "KANLayer": [layer_with(layer_loop)],
     "name_curve": [name_by_correlation],
@@ -342,7 +350,13 @@ WRONG = {
     ],
     "cut_matrix": [cut_rows_swapped, cut_first_layer_only, cut_against_own_output, cut_transposed],
     "find_group": [found_opposite, found_with_growing_cuts, found_from_outgoing_weights_only],
-    "compare_splits": [splits_picture_after_tidy, splits_random_is_found, splits_chosen_on_test],
+    "compare_splits": [
+        splits_with(tidied=False),
+        splits_with(picture_tidied=True),
+        splits_with(group_from="test"),
+        splits_with(draws=1),
+        splits_with(sizes_from="coin"),
+    ],
     "bspline_basis": [basis_with(one_minus_fade_in), basis_with(even_knots), basis_closed_boxes],
     "KANLayer": [
         layer_with(lambda s, x, inside, b: t.einsum("...ik,oik->...oi", b, s.coef)),

@@ -246,6 +246,11 @@ if MAIN:
     print("\nspill when cutting along the dashed line, seeds 0-5")
     for name, nets in trained.items():
         print(f"{name:9s}", [round(spill(cut_matrix(net, left_half, x_test, y_test)), 2) for net in nets])
+    
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), layout="constrained")
+    for ax, seed in zip(axes, (1, 2, 5)):
+        utils.draw_wires(ax, trained["BIMT"][seed], f"BIMT, seed {seed}")
+    plt.show()
 
 # %%
 
@@ -300,7 +305,7 @@ def compare_splits(
 
 
 if MAIN:
-    tests.test_compare_splits(compare_splits, trained["sparse"][1], two_products, forward)
+    tests.test_compare_splits(compare_splits, forward, tidy)
 
 # %%
 
@@ -315,7 +320,9 @@ if MAIN:
         )
         for ax, (name, rows) in zip(axes, results.items()):
             utils.dot_plot(ax, {split: [row[split] for row in rows] for split in rows[0]}, SPLIT_COLOURS)
+            ax.axvline(0.5, color="black", ls=":", lw=1, label="all in one group")
             ax.set(title=name, xlabel="spill (0 = other output unharmed)")
+        axes[0].legend(loc="lower left", fontsize=8)
         fig.suptitle(title)
         plt.show()
     
@@ -882,6 +889,24 @@ if MAIN:
         ax.plot(new_rows[order, i], (sent[:, i] - sent[:, i].mean())[order], color=utils.TEAL, lw=2)
         ax.set(title=f"KAN: curve of {'xyz'[i]}", xlabel="xyz"[i], ylim=(-0.8, 0.8))
     plt.show()
+
+# %%
+
+if MAIN:
+    def both_conditions(x):
+        """1 if x > 0.3 and y > 0, otherwise 0. The third input is ignored."""
+        return 1.0 * ((x[..., 0] > 0.3) & (x[..., 1] > 0))
+    
+    
+    step_tree = fit_tree(rows_np, both_conditions(rows).numpy(), price=0.0)
+    truth = both_conditions(new_rows).numpy()
+    print(f"tree with a price of 0: {count_leaves(step_tree)} leaves")
+    print_tree(step_tree)
+    print("\nrelative error on new rows")
+    print(f"tree            {np.mean((predict_tree(step_tree, new_np) - truth) ** 2) / truth.var():.3f}")
+    for label, widths in (("one-layer KAN", (3, 1)), ("two-layer KAN", (3, 2, 1))):
+        step_kans = train_curves(lambda: KAN(*widths), both_conditions, range(4), price=1e-3, points=rows)
+        print(f"{label}  ", [round(model_error(net, both_conditions, new_rows), 3) for net in step_kans], "(4 seeds)")
 
 # %%
 
