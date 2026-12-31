@@ -1,8 +1,8 @@
 """Source-only reading contracts: routes, full parts and untouched notebook downloads."""
-from pathlib import Path
 import builtins
 import importlib.util
 import os
+from pathlib import Path
 
 import pytest
 import yaml
@@ -21,6 +21,7 @@ def reader(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", guarded)
     assert SOURCE.is_file(), "The standalone lesson reader is not implemented"
     spec = importlib.util.spec_from_file_location("arena_reading_candidate", SOURCE)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -112,11 +113,13 @@ class ReadingUI:
 def test_render_displays_adopted_content_and_exact_download_bytes_without_methods(reader):
     ui = ReadingUI(part=3)
     reader.render(ui, ROOT)
-    row = next(r for r in reader.inventory(ROOT) if r["number"] == "7.1")
+    rows = reader.inventory(ROOT)
+    row = next(r for r in rows if r["number"] == "7.1")
     from infrastructure.extension.render_media import inline_page_media
+
     text = row["page"].read_bytes().decode("utf-8")
     expected = inline_page_media(text, row["page"]).split("=== NEW CHAPTER ===")[3]
-    assert expected in ui.text
+    assert reader.notebook_links(expected, row, rows) in ui.text
     assert any("[7.1] Logit Lens, Tuned Lens and Patchscopes" in text for text in ui.text)
     downloads = {name: data for _, data, name in ui.downloads}
     assert downloads[row["exercises"].name] == row["exercises"].read_bytes()
@@ -129,6 +132,55 @@ def test_render_displays_adopted_content_and_exact_download_bytes_without_method
         "https://learn.arena.education/chapter4_alignment_science/",
     ):
         assert any(url in text for text in ui.text), url
+
+
+def test_reader_routes_original_and_extension_destinations(reader):
+    rows = reader.inventory(ROOT)
+    source = next(row for row in rows if row["number"] == "14.7")
+    text = (
+        "[[2.2.1] DQN](../../../chapter2_rl/instructions/pages/21_%5B2.2.1%5D_DQN.md)\n"
+        "[IOI](../../../chapter1_transformer_interp/exercises/part41_indirect_object_identification/)\n"
+        "[0.7 Foundations Toolkit, Part\n5](../../../chapter0_fundamentals/exercises/"
+        "part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb)\n"
+        "[14.3](../../instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md)"
+    )
+    rendered = reader.notebook_links(text, source, rows)
+    assert (
+        'href="https://learn.arena.education/chapter2_rl/21_dqn/" target="_blank">[2.2.1] DQN</a>'
+        in rendered
+    )
+    assert (
+        'href="https://learn.arena.education/chapter1_transformer_interp/21_ioi/" target="_blank">IOI</a>'
+        in rendered
+    )
+    assert (
+        'href="?section=0.7&amp;part=6" target="_self">0.7 Foundations Toolkit, Part 5</a>'
+        in rendered
+    )
+    assert 'href="?section=14.3&amp;part=1" target="_self">14.3</a>' in rendered
+    assert reader.notebook_links(rendered, source, rows) == rendered
+    row, index, error = reader.resolve_route({"section": "0.7", "part": "6"}, rows)
+    assert error is None and row is not None
+    assert reader.part_title(reader.parts(row["page"])[index], index).startswith("5")
+
+
+def test_reader_does_not_leave_filesystem_links_in_lesson_prose(reader):
+    from infrastructure.extension.page_links import rewrite_markdown_links, rewrite_page_links
+
+    rows = reader.inventory(ROOT)
+    unresolved = []
+    for row in rows:
+        page = row["page"]
+        text = rewrite_page_links(page.read_text(), page)
+
+        def check_link(match, section=row["number"]):
+            if not match["image"] and match["target"].startswith("../"):
+                unresolved.append((section, match["target"]))
+            return match[0]
+
+        for part in text.split("=== NEW CHAPTER ==="):
+            rewrite_markdown_links(reader.notebook_links(part, row, rows), check_link)
+    assert unresolved == []
 
 
 def test_absent_chapter_has_explicit_status_and_no_download(reader, monkeypatch):

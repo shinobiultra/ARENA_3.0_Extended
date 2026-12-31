@@ -6,9 +6,10 @@ import re
 import shlex
 import sys
 from contextlib import nullcontext
+from functools import lru_cache
 from html import escape
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 
 import yaml
 
@@ -132,23 +133,63 @@ def lesson_url(section: str, part: int = 0) -> str:
     return "?" + urlencode({"section": section, "part": part + 1})
 
 
+@lru_cache(maxsize=4)
+def _original_lesson_paths(config_bytes: bytes) -> dict[str, str]:
+    """Map original ARENA pages, notebooks and exercise directories to section IDs."""
+    config = yaml.safe_load(config_bytes)
+    paths = {}
+    for number, item in config["conversion_map"].items():
+        chapter = config["chapter_names"][int(number.split(".")[0])]
+        page = item["streamlit_page"]
+        directory = f"{chapter}/exercises/{item['exercise_dir']}/"
+        stem = page.split("_[", 1)[1].replace("]", "")
+        paths[f"{chapter}/instructions/pages/{page}.md"] = number
+        paths[directory] = number
+        for kind in ("exercises", "solutions"):
+            paths[f"{directory}{stem}_{kind}.ipynb"] = number
+    return paths
+
+
 def notebook_links(text: str, lesson: dict, rows: list[dict]) -> str:
-    """Route exact chapter notebook links in the reader, after explicit downloads are embedded."""
-    if "](../../exercises/" not in text:
+    """Link only exact configured lesson paths after explicit downloads are embedded."""
+    if "](../../" not in text:
         return text
-    chapter = lesson["page"].parents[2]
+    root = lesson["page"].parents[3]
+    study = study_route.load_cached(root)
     routes = {
-        f"../../{path.relative_to(chapter).as_posix()}": row["number"]
+        path.relative_to(root).as_posix(): row["number"]
         for row in rows
-        if row["available"] and row["chapter"] == lesson["chapter"]
-        for path in (row["exercises"], row["reference"])
+        if row["available"]
+        for path in (row["page"], row["exercises"], row["reference"])
+        if path.is_relative_to(root / row["chapter"])
     }
+    originals = _original_lesson_paths((root / study_route.ORIGINAL_CONFIG).read_bytes())
 
     def replace(match: re.Match[str]) -> str:
-        section = routes.get(match["target"])
-        if match["image"] or not section:
+        target = match["target"]
+        if match["image"] or not target.startswith("../../"):
             return match[0]
-        return route_link(match["label"], section)
+        # A lesson page and its notebook are each two directories below their chapter.
+        # Match the configured spelling only, without resolving paths supplied by prose.
+        relative = (
+            target.removeprefix("../../../")
+            if target.startswith("../../../")
+            else f"{lesson['chapter']}/{target.removeprefix('../../')}"
+        )
+        path = unquote(relative)
+        label = " ".join(match["label"].split())
+        if section := routes.get(path):
+            # The opening is reader part 1, so numbered Part 1 has URL part=2.
+            part = re.search(r"\bPart\s+([1-9]\d?)\b", label)
+            index = int(part[1]) if part else 0
+            if index >= study.part_counts.get(section, 0):
+                index = 0
+            return route_link(label, section, index)
+        if number := originals.get(path):
+            url = study.original_url(study.stop_for(number))
+            if url:
+                return f'<a href="{escape(url, quote=True)}" target="_blank">{escape(label)}</a>'
+        return match[0]
 
     return rewrite_markdown_links(text, replace)
 
