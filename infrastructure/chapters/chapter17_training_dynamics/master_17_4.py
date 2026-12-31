@@ -72,15 +72,20 @@ r'''
 
 What is the **first** letter? What is the **last** letter? Which letter is the **capital**?
 
-You need a second for all three. Now we give strings like this one to four small networks: an MLP, a convolutional network, a recurrent network and a transformer. They have the same number of parameters, they start from random weights, and they are trained on all three questions at once. Which question does each of them learn first?
+You need a second for all three. Now we give strings like this one to four small networks: an MLP, a convolutional
+network, a recurrent network and a transformer. They have the same number of parameters, they start from random
+weights, and they are trained on all three questions at once. Which question does each of them learn first?
 
 * Perhaps the questions decide. One of them is easier, and every network learns that one first.
 * Perhaps the architecture decides, and each kind of network has its own order.
 * Perhaps it is luck, and the same network learns in another order when it starts from other random weights.
 
-There is a second question behind the first. When two networks both name the capital correctly, have they learned the same thing?
+There is a second question behind the first. When two networks both name the capital correctly, have they learned the
+same thing?
 
-People ask this about large models too. "This architecture learns grammar earlier", "that one learns to copy faster". Such a sentence compares two learning curves, and there is more than one way to put two curves next to each other. We'll use a toy that trains in seconds, so you can try the different ways and break them.
+People ask this about large models too. "This architecture learns grammar earlier", "that one learns to copy faster".
+Such a sentence compares two learning curves, and there is more than one way to put two curves next to each other.
+We'll use a toy that trains in seconds, so you can try the different ways and break them.
 
 In this section you will:
 
@@ -91,7 +96,8 @@ In this section you will:
 * design a test that tells a learned rule from a memorised table, with a control
 * change one part of one network and see what follows from it
 
-Plan for about 2½ hours with the quiz. Nothing is downloaded. All trainings together take about 5 minutes on a GPU. A CPU works too, but the recurrent network will make you wait.
+Plan for about 2½ hours with the quiz. Nothing is downloaded. All trainings together take about 5 minutes on a GPU. A
+CPU works too, but the recurrent network will make you wait.
 '''
 
 # ! CELL TYPE: markdown
@@ -99,9 +105,14 @@ Plan for about 2½ hours with the quiz. Nothing is downloaded. All trainings tog
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [17.1] Grokking and Checkpoint Archaeology on Modular Addition and [11.1] PCA, SVD and Geometry Controls.
+**Prerequisites:** [17.1] Grokking and Checkpoint Archaeology on Modular Addition and [11.1] PCA, SVD and Geometry
+Controls.
 
-From 17.1 you need the idea of measuring a network again and again while it trains. If attention is new to you, do [1.1 Transformers from Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb) first. Convolutions are built in [0.2 CNNs & ResNets](../../../chapter0_fundamentals/exercises/part2_cnns/0.2_CNNs_&_ResNets_exercises.ipynb).
+From 17.1 you need the idea of measuring a network again and again while it trains. If attention is new to you, do
+[1.1 Transformers from
+Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
+first. Convolutions are built in [0.2 CNNs &
+ResNets](../../../chapter0_fundamentals/exercises/part2_cnns/0.2_CNNs_&_ResNets_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
@@ -215,9 +226,12 @@ r'''
 # ! TAGS: []
 
 r'''
-A string has ten letters from `a` to `h`. Exactly one of them is a capital, and it never stands at either end. So no question gives away the answer to another one: if you know the first letter, you still know nothing about the capital.
+A string has ten letters from `a` to `h`. Exactly one of them is a capital, and it never stands at either end. So no
+question gives away the answer to another one: if you know the first letter, you still know nothing about the capital.
 
-We write the small letters `a` to `h` as the tokens 0 to 7, and the capitals `A` to `H` as the tokens 8 to 15. The answer to each question is a letter from 0 to 7. For `c a g D b h e f a c` the three answers are `c`, `c` and `d`, or 2, 2 and 3. A network that knows nothing is right once in eight times.
+We write the small letters `a` to `h` as the tokens 0 to 7, and the capitals `A` to `H` as the tokens 8 to 15. The
+answer to each question is a letter from 0 to 7. For `c a g D b h e f a c` the three answers are `c`, `c` and `d`, or
+2, 2 and 3. A network that knows nothing is right once in eight times.
 
 There is one more token, a blank `_`. Only the quiz uses it.
 '''
@@ -252,13 +266,15 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-You get small letters and the place where the capital should stand. Return the tokens, with that one letter turned into a capital, and the three answers.
+You get small letters and the place where the capital should stand. Return the tokens, with that one letter turned
+into a capital, and the three answers.
 
 * `letters` has shape `(..., 10)` with numbers from 0 to 7.
 * `place` has shape `(...)` with numbers from 1 to 8. Places are counted from 0, so these are the eight middle places.
 * `tokens` has the shape of `letters`. `answers` has shape `(..., 3)`, in the order FIRST, LAST, CAPITAL.
 
-There can be any number of dimensions in front, because later we'll make one batch per network. Don't change `letters` itself.
+There can be any number of dimensions in front, because later we'll make one batch per network. Don't change `letters`
+itself.
 '''
 
 # ! CELL TYPE: code
@@ -291,7 +307,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-`gather` reads one entry per row along the last dimension, and `scatter` writes one. Both want an index with the same number of dimensions as `letters`. How do you give `place` that extra dimension?
+`gather` reads one entry per row along the last dimension, and `scatter` writes one. Both want an index with the same
+number of dimensions as `letters`. How do you give `place` that extra dimension?
 
 </details>
 '''
@@ -301,7 +318,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is the sampler. It picks a place and a letter for the capital from a table of 8 places × 8 letters. For now every pair is allowed. In Part 4 you'll forbid some of them.
+Here is the sampler. It picks a place and a letter for the capital from a table of 8 places × 8 letters. For now every
+pair is allowed. In Part 4 you'll forbid some of them.
 '''
 
 # ! CELL TYPE: code
@@ -333,7 +351,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_STRINGS</pre>
+<pre style="white-space: pre-wrap">a c h h D g d b f b   -&gt;   {'FIRST': 'a', 'LAST': 'b', 'CAPITAL': 'd'}
+a c H d g c g b h e   -&gt;   {'FIRST': 'a', 'LAST': 'e', 'CAPITAL': 'h'}
+c e h e g g d D g c   -&gt;   {'FIRST': 'c', 'LAST': 'c', 'CAPITAL': 'd'}
+c b a c d b c H a c   -&gt;   {'FIRST': 'c', 'LAST': 'c', 'CAPITAL': 'h'}</pre>
 
 </details>
 '''
@@ -345,7 +366,8 @@ r'''
 r'''
 ### Four networks
 
-All four turn each token into a vector and end in 24 numbers: for each of the three questions, one score for each of the eight letters. In between, they are wired very differently.
+All four turn each token into a vector and end in 24 numbers: for each of the three questions, one score for each of
+the eight letters. In between, they are wired very differently.
 
 | network | how it reads the string |
 |---|---|
@@ -354,7 +376,9 @@ All four turn each token into a vector and end in 24 numbers: for each of the th
 | **GRU** | reads from left to right and updates a memory after each letter, with the same weights each time. It answers from the last memory. |
 | **Transformer** | adds a place vector to every letter vector. An extra "read" position collects what it needs with attention, and answers. |
 
-The GRU (gated recurrent unit) is a recurrent network with two gates, numbers between 0 and 1. `keep` says how much of the memory is replaced at this letter, and `reset` says how much of the old memory the new content may use. You don't have to know more about it.
+The GRU (gated recurrent unit) is a recurrent network with two gates, numbers between 0 and 1. `keep` says how much of
+the memory is replaced at this letter, and `reset` says how much of the old memory the new content may use. You don't
+have to know more about it.
 
 Read the code before you go on. You'll bet on these networks in a minute.
 '''
@@ -471,7 +495,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_PARAMETERS</pre>
+<pre style="white-space: pre-wrap">MLP          22,272 parameters
+CNN          22,200 parameters
+GRU          22,274 parameters
+Transformer  22,364 parameters</pre>
 
 </details>
 '''
@@ -490,7 +517,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-One loss for everything would hide what we want to see. Return the cross-entropy loss and the accuracy **for each question**, averaged over the strings.
+One loss for everything would hide what we want to see. Return the cross-entropy loss and the accuracy **for each
+question**, averaged over the strings.
 
 * `logits` has shape `(..., strings, 3, 8)`. The dimensions in front stand for different networks.
 * `answers` has shape `(strings, 3)`. All networks read the same strings.
@@ -526,7 +554,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-After `log_softmax` over the letters, you need one number per string and question: the log probability of the right letter. Which dimension do you average over at the end, and which one must survive?
+After `log_softmax` over the letters, you need one number per string and question: the log probability of the right
+letter. Which dimension do you average over at the end, and which one must survive?
 
 </details>
 '''
@@ -538,9 +567,14 @@ After `log_softmax` over the letters, you need one number per string and questio
 r'''
 ### The training loop
 
-This is the loop from chapter 0, with one trick. A single run tells you little, so we train five random starts of each network **at the same time**. `stack_module_state` puts the weights of five networks into one tensor with an extra dimension in front, and `vmap` runs the network once for each entry of that dimension. Each start has its own weights and its own training strings. When we say **start 3**, we mean both.
+This is the loop from chapter 0, with one trick. A single run tells you little, so we train five random starts of each
+network **at the same time**. `stack_module_state` puts the weights of five networks into one tensor with an extra
+dimension in front, and `vmap` runs the network once for each entry of that dimension. Each start has its own weights
+and its own training strings. When we say **start 3**, we mean both.
 
-Fresh strings are drawn at every step, so nothing can be learned by heart from repeated examples. Every 5 steps (later every 20) all five networks answer the same 1,000 new strings. A run stops once every start answers more than 99% of each question correctly.
+Fresh strings are drawn at every step, so nothing can be learned by heart from repeated examples. Every 5 steps (later
+every 20) all five networks answer the same 1,000 new strings. A run stops once every start answers more than 99% of
+each question correctly.
 '''
 
 # ! CELL TYPE: code
@@ -608,7 +642,8 @@ def train(make_net, lr=1e-3, steps=2000, pairs=ALL_PAIRS, test_pairs=None, seeds
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** write down, for each of the four networks, in which order it will learn FIRST, LAST and CAPITAL. You may write "together". Use what you know about the wiring. Which network are you least sure about?
+**Make a prediction first:** write down, for each of the four networks, in which order it will learn FIRST, LAST and
+CAPITAL. You may write "together". Use what you know about the wiring. Which network are you least sure about?
 '''
 
 # ! CELL TYPE: code
@@ -631,11 +666,19 @@ for (name, _), run in runs.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_EXAMPLE</pre>
+<pre style="white-space: pre-wrap">The first test string: b E e g c c h a e c
+What start 0 answers after some steps, as FIRST LAST CAPITAL:
+
+step               0      20      50     100     200    1000
+MLP              hdh     bdf     bce     bcb     bce     bce
+CNN              hbg     eee     eee     bce     bce     bce
+GRU              dbe     dcf     hce     gce     ace     bce
+Transformer      cea     ecf     cce     bce     bce     bce</pre>
 
 A run that stopped early keeps its last answers in this table.
 
-The right answers are `b`, `c` and `e`. Look at the CNN after 20 and 50 steps. It answers `e` to all three questions: on this string it has found the capital, and gives it as the answer to everything.
+The right answers are `b`, `c` and `e`. Look at the CNN after 20 and 50 steps. It answers `e` to all three questions:
+on this string it has found the capital, and gives it as the answer to everything.
 
 </details>
 
@@ -661,19 +704,25 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** which of the three opinions from the introduction survives this picture? Look at the thin lines as well, not only at the thick ones.
+**Question:** which of the three opinions from the introduction survives this picture? Look at the thin lines as well,
+not only at the thick ones.
 
 <details><summary>Answer</summary>
 
-"One order for everybody" is out. The MLP learns the two ends first and the capital long after them. The GRU also learns LAST first and CAPITAL second, but it needs hundreds of steps for FIRST, which the MLP knows after a few dozen. So the MLP and the GRU learn FIRST and CAPITAL in the opposite order, from the same kind of strings and with the same loss.
+"One order for everybody" is out. The MLP learns the two ends first and the capital long after them. The GRU also
+learns LAST first and CAPITAL second, but it needs hundreds of steps for FIRST, which the MLP knows after a few dozen.
+So the MLP and the GRU learn FIRST and CAPITAL in the opposite order, from the same kind of strings and with the same
+loss.
 
-"The architecture decides" fits these two well. In the CNN and the transformer the thin lines spread and cross, so there the random start has a say too. We'll measure how much in Part 3.
+"The architecture decides" fits these two well. In the CNN and the transformer the thin lines spread and cross, so
+there the random start has a say too. We'll measure how much in Part 3.
 
 </details>
 
 ## Summary of 1️⃣
 
-The same three questions are learned in different orders. But look at how we said that: "after so many **steps**". Is a step the same thing for two different networks? That is the next question.
+The same three questions are learned in different orders. But look at how we said that: "after so many **steps**". Is
+a step the same thing for two different networks? That is the next question.
 '''
 
 # ! CELL TYPE: markdown
@@ -689,9 +738,11 @@ r'''
 # ! TAGS: []
 
 r'''
-A friend trained three networks on our strings and stopped all three at step 60. Two of them have the **same architecture**. The friend used different learning rates, but forgot to say which.
+A friend trained three networks on our strings and stopped all three at step 60. Two of them have the **same
+architecture**. The friend used different learning rates, but forgot to say which.
 
-The cell below trains every architecture at two more learning rates, one about three times smaller and one three times larger than before. The friend's three networks are among these runs.
+The cell below trains every architecture at two more learning rates, one about three times smaller and one three times
+larger than before. The friend's three networks are among these runs.
 '''
 
 # ! CELL TYPE: code
@@ -719,11 +770,17 @@ utils.text_table([(f"network {x}", *at_step(runs[key], 60).mean(0)) for x, key i
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_MYSTERY</pre>
+<pre style="white-space: pre-wrap">Accuracy at step 60, mean of five starts
+
+                  FIRST        LAST     CAPITAL
+network A          0.57        0.50        0.18
+network B          1.00        1.00        0.73
+network C          0.46        0.46        0.84</pre>
 
 </details>
 
-**Make a prediction first:** which two are the same architecture? Write down your guess and your reason. Then build the tool that answers it.
+**Make a prediction first:** which two are the same architecture? Write down your guess and your reason. Then build
+the tool that answers it.
 '''
 
 # ! CELL TYPE: markdown
@@ -740,13 +797,16 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-A larger learning rate makes every step longer. So "step 60" isn't the same moment for two networks. The loss is a better place to meet: wait until each network has come down to the same loss, then look at what it knows.
+A larger learning rate makes every step longer. So "step 60" isn't the same moment for two networks. The loss is a
+better place to meet: wait until each network has come down to the same loss, then look at what it knows.
 
 * `loss` has shape `(seeds, times)`, the mean loss of the three questions.
 * `accuracy` has shape `(seeds, times, 3)`.
 * Return the accuracy of every start at the moment when its loss **first** reaches `level` or less, shape `(seeds, 3)`.
 
-We only measured every few steps, so the loss will jump over the level. Draw a straight line between the last measurement above the level and the first one at or below it, and read the accuracy at the crossing. A start that never gets there gets NaN. You can assume that every run starts above the level.
+We only measured every few steps, so the loss will jump over the level. Draw a straight line between the last
+measurement above the level and the first one at or below it, and read the accuracy at the crossing. A start that
+never gets there gets NaN. You can assume that every run starts above the level.
 '''
 
 # ! CELL TYPE: code
@@ -784,7 +844,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-Take one start at a time. Which two measurements lie around the first crossing? What share of the way from one loss to the other has been covered when the level is reached? The accuracy has covered the same share.
+Take one start at a time. Which two measurements lie around the first crossing? What share of the way from one loss to
+the other has been covered when the level is reached? The accuracy has covered the same share.
 
 </details>
 '''
@@ -807,7 +868,12 @@ utils.text_table([(f"network {x}", *known_at(key, 1.0).mean(0)) for x, key in ut
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_MYSTERY_LOSS</pre>
+<pre style="white-space: pre-wrap">Accuracy when the loss reaches 1.0, mean of five starts
+
+                  FIRST        LAST     CAPITAL
+network A          0.99        0.99        0.30
+network B          0.95        0.95        0.26
+network C          0.76        0.72        0.97</pre>
 
 </details>
 
@@ -817,9 +883,13 @@ r'''
 
 A and B. Both are MLPs, with learning rates of 0.0003 and 0.003. C is a CNN with a learning rate of 0.001.
 
-At step 60 the two MLPs look like different kinds of network. Add up the three gaps, and each of them is closer to the CNN than to the other MLP. One has barely begun and the other one is almost finished. They follow the same road, but they aren't at the same point of it. At equal loss they agree on every question to within a few points, and the CNN stands out: it knows the capital best, and they know it least.
+At step 60 the two MLPs look like different kinds of network. Add up the three gaps, and each of them is closer to the
+CNN than to the other MLP. One has barely begun and the other one is almost finished. They follow the same road, but
+they aren't at the same point of it. At equal loss they agree on every question to within a few points, and the CNN
+stands out: it knows the capital best, and they know it least.
 
-This is a test you can always do. **If a change of the learning rate alone can produce a difference, that difference says nothing about the architecture.**
+This is a test you can always do. **If a change of the learning rate alone can produce a difference, that difference
+says nothing about the architecture.**
 
 </details>
 '''
@@ -829,7 +899,8 @@ This is a test you can always do. **If a change of the learning rate alone can p
 # ! TAGS: []
 
 r'''
-Let's do it for all twelve runs. For each architecture we take the three learning rates and ask how far apart their accuracies are, once at step 60 and once at loss 1.0.
+Let's do it for all twelve runs. For each architecture we take the three learning rates and ask how far apart their
+accuracies are, once at step 60 and once at loss 1.0.
 '''
 
 # ! CELL TYPE: code
@@ -852,11 +923,18 @@ utils.text_table(rows, ["at step 60", "at loss 1.0"], width=14)
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_GAPS</pre>
+<pre style="white-space: pre-wrap">Largest gap in accuracy between the three learning rates, over the three questions
+
+                 at step 60   at loss 1.0
+MLP                    0.55          0.04
+CNN                    0.71          0.16
+GRU                    0.66          0.11
+Transformer            0.76          0.05</pre>
 
 </details>
 
-At equal loss most of the effect of the learning rate is gone. So this is the fairer way to ask **what a network learns first**. Now use it on the four architectures.
+At equal loss most of the effect of the learning rate is gone. So this is the fairer way to ask **what a network
+learns first**. Now use it on the four architectures.
 
 **Make a prediction first:** we stop all four when their loss is 0.8. Will they know about the same things?
 '''
@@ -886,7 +964,11 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_SAME_LOSS</pre>
+<pre style="white-space: pre-wrap">                    FIRST        LAST     CAPITAL   mean of 3
+MLP                  1.00        1.00        0.31        0.77
+CNN                  0.86        0.82        0.99        0.89
+GRU                  0.13        1.00        1.00        0.71
+Transformer          0.98        0.99        0.53        0.83</pre>
 
 </details>
 
@@ -894,9 +976,12 @@ r'''
 
 <details><summary>Answer</summary>
 
-It tells you that both have the same distance to go. It hides what is missing. The MLP knows both ends and is right about the capital in only 31% of the strings. The GRU always knows the last letter and the capital, and it guesses the first letter. Even their mean accuracy is similar.
+It tells you that both have the same distance to go. It hides what is missing. The MLP knows both ends and is right
+about the capital in only 31% of the strings. The GRU always knows the last letter and the capital, and it guesses the
+first letter. Even their mean accuracy is similar.
 
-The number itself is no accident. A network that answers two questions perfectly and only guesses the third one has a mean loss of $\ln(8)/3 \approx 0.69$, whichever question it is.
+The number itself is no accident. A network that answers two questions perfectly and only guesses the third one has a
+mean loss of $\ln(8)/3 \approx 0.69$, whichever question it is.
 
 </details>
 
@@ -904,13 +989,18 @@ The number itself is no accident. A network that answers two questions perfectly
 
 <details><summary>Answer</summary>
 
-You can't say which network is better at this moment, because you made them equal. If one is ahead on one question, it must be behind on another one. You also can't say which one is cheaper or faster. For that you need the axis we just threw away: steps, tokens, seconds or energy. And if one network never gets down to the level, there is nothing to compare.
+You can't say which network is better at this moment, because you made them equal. If one is ahead on one question, it
+must be behind on another one. You also can't say which one is cheaper or faster. For that you need the axis we just
+threw away: steps, tokens, seconds or energy. And if one network never gets down to the level, there is nothing to
+compare.
 
 </details>
 
 ## Summary of 2️⃣
 
-Steps measure how long a network has been trained. They mix up the architecture with the learning rate. At equal loss the learning rate nearly drops out, and what remains is a difference in **what** has been learned. Two networks with the same loss can know very different things.
+Steps measure how long a network has been trained. They mix up the architecture with the learning rate. At equal loss
+the learning rate nearly drops out, and what remains is a difference in **what** has been learned. Two networks with
+the same loss can know very different things.
 
 But "loss 0.8" is one moment that we picked. Can we look at the whole road at once?
 '''
@@ -928,7 +1018,9 @@ r'''
 # ! TAGS: []
 
 r'''
-Take two questions, for example FIRST and CAPITAL. At every moment a network has an accuracy on each. Draw it as one point, with FIRST on the horizontal and CAPITAL on the vertical axis. While the network trains, the point moves from bottom left (it guesses both) to top right (it knows both).
+Take two questions, for example FIRST and CAPITAL. At every moment a network has an accuracy on each. Draw it as one
+point, with FIRST on the horizontal and CAPITAL on the vertical axis. While the network trains, the point moves from
+bottom left (it guesses both) to top right (it knows both).
 
 ```
 CAPITAL
@@ -943,7 +1035,9 @@ CAPITAL
           1/8          1
 ```
 
-A network that learns both together walks along the diagonal. One that learns the first letter first walks along the bottom and then climbs. Steps don't appear anywhere in this picture. A network that needs ten times as long for the same road draws the same line.
+A network that learns both together walks along the diagonal. One that learns the first letter first walks along the
+bottom and then climbs. Steps don't appear anywhere in this picture. A network that needs ten times as long for the
+same road draws the same line.
 
 Before we draw it, let's find out which roads we know without any training.
 '''
@@ -962,30 +1056,43 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-No code here. Take **FIRST against LAST**. For three of the four networks, neither can be ahead of the other *on average over many random starts*. You can know this before you train anything.
+No code here. Take **FIRST against LAST**. For three of the four networks, neither can be ahead of the other *on
+average over many random starts*. You can know this before you train anything.
 
-1. Which three? For each of them, find a change of the starting weights that swaps the roles of the first and the last place, and gives another start that was just as likely.
+1. Which three? For each of them, find a change of the starting weights that swaps the roles of the first and the last
+   place, and gives another start that was just as likely.
 2. Why does the argument fail for the fourth network?
 3. Does the argument also say something about FIRST against CAPITAL?
 
 <details><summary>Hint</summary>
 
-Read every string backwards. Its first letter becomes its last. Are backwards strings any less likely than the original ones? Now, how would you have to move the weights of an MLP so that it treats a backwards string exactly as it treated the original?
+Read every string backwards. Its first letter becomes its last. Are backwards strings any less likely than the
+original ones? Now, how would you have to move the weights of an MLP so that it treats a backwards string exactly as
+it treated the original?
 
 </details>
 
 <details><summary>Answer</summary>
 
-A backwards string is as likely as the original one, and reading backwards swaps FIRST and LAST. So we only need to turn the network around as well.
+A backwards string is as likely as the original one, and reading backwards swaps FIRST and LAST. So we only need to
+turn the network around as well. In every network, exchange the weights of the last layer that score FIRST with those
+that score LAST. Then:
 
-* **MLP:** swap the block of first-layer weights for place 0 with the block for place 9, place 1 with place 8, and so on. All these weights are drawn independently from the same distribution, so the turned network is just as likely a start.
-* **Transformer:** swap the place vectors in the same way. They are random too, and without a causal mask nothing else in the network knows about left and right.
-* **CNN:** turn every filter around, left to right. The padding at the two ends is the same, and max-pooling doesn't care about order.
-* **GRU:** there is nothing to turn. The first letter has to survive nine updates of the memory and the last letter none. That is part of the wiring and not of the random weights.
+* **MLP:** swap the block of first-layer weights for place 0 with the block for place 9, place 1 with place 8, and so
+  on. All these weights are drawn independently from the same distribution, so the turned network is just as likely a
+  start.
+* **Transformer:** swap the place vectors in the same way. They are random too, and without a causal mask nothing else
+  in the network knows about left and right.
+* **CNN:** turn every filter around, left to right. The padding at the two ends is the same, and max-pooling doesn't
+  care about order.
+* **GRU:** there is nothing to turn. The first letter has to survive nine updates of the memory and the last letter
+  none. That is part of the wiring and not of the random weights.
 
-So if we find that the first three learn FIRST and LAST equally early on average, we have discovered nothing. It is a check of our measurement. A single start may still prefer one end.
+So if we find that the first three learn FIRST and LAST equally early on average, we have discovered nothing. It is a
+check of our measurement. A single start may still prefer one end.
 
-For FIRST against CAPITAL there is no such swap, because the capital moves around and carries a mark. Here the result is open.
+For FIRST against CAPITAL there is no such swap, because the capital moves around and carries a mark. Here the result
+is open.
 
 </details>
 '''
@@ -1004,9 +1111,12 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-We want one number for the shape of a road. Wait until the **first of two questions is done**, which means an accuracy of at least 0.9. At that moment, how far behind is the other one?
+We want one number for the shape of a road. Wait until the **first of two questions is done**, which means an accuracy
+of at least 0.9. At that moment, how far behind is the other one?
 
-Return `accuracy of a − accuracy of b` at the first measurement where at least one of the two is done, one number per start. It is large and positive if question `a` is done long before `b`, near 0 if they are learned together, and negative if `b` comes first. A start where neither is ever done gets NaN.
+Return `accuracy of a − accuracy of b` at the first measurement where at least one of the two is done, one number per
+start. It is large and positive if question `a` is done long before `b`, near 0 if they are learned together, and
+negative if `b` comes first. A start where neither is ever done gets NaN.
 
 A network that only guesses the other question scores 0.9 − 1/8, so ±0.8 is about as far as this number can go.
 '''
@@ -1041,7 +1151,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-`argmax` on a row of zeros and ones returns the position of the first one. What does it return for a row of zeros, and how do you catch that case?
+`argmax` on a row of zeros and ones returns the position of the first one. What does it return for a row of zeros, and
+how do you catch that case?
 
 </details>
 
@@ -1071,24 +1182,47 @@ print_leads(LAST, FIRST, [STANDARD])
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_ENDS</pre>
+<pre style="white-space: pre-wrap">Lead of LAST over FIRST
+
+                         start 0  start 1  start 2  start 3  start 4     mean
+MLP, lr 0.001              +0.02    +0.03    -0.03    -0.05    -0.08    -0.02
+CNN, lr 0.001              -0.24    +0.12    +0.11    -0.13    -0.04    -0.04
+GRU, lr 0.001              +0.83    +0.78    +0.81    +0.79    +0.81    +0.80
+Transformer, lr 0.001      +0.69    +0.38    +0.24    -0.07    +0.78    +0.40</pre>
 
 </details>
 
-The GRU is as far to one side as the number can go. The MLP and the CNN scatter around zero. But the transformer has a mean of +0.40, and four of its five starts prefer the last letter. Our argument says that the average is zero.
+The GRU is as far to one side as the number can go. The MLP and the CNN scatter around zero. But the transformer has a
+mean of +0.40, and four of its five starts prefer the last letter. Our argument says that the average is zero.
 
-**Make a prediction first:** who is wrong, the argument or the measurement? Do we have to look for a mistake in the proof, or would you ask for something else first?
+**Make a prediction first:** who is wrong, the argument or the measurement? What would you check first?
+
+The next cell does two things. It turns a transformer around by hand and compares it with the original on backwards
+strings. And it trains 40 starts. The first five of them are the ones that made us suspicious, so the fair test is the
+other 35.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
+net, mirror = Transformer(), Transformer()
+mirror.load_state_dict(net.state_dict())
+with t.no_grad():
+    mirror.places[:LENGTH] = net.places[:LENGTH].flip(0)
+    mirror.readout.weight[:16] = net.readout.weight[:16].roll(8, 0)  # rows 0-7 score FIRST, rows 8-15 score LAST
+    mirror.readout.bias[:16] = net.readout.bias[:16].roll(8, 0)
+    strings = sample_strings((100,), t.Generator(device).manual_seed(5))[0].cpu()
+    difference = net(strings)[:, [LAST, FIRST, CAPITAL]] - mirror(strings.flip(-1))
+print(f"Largest difference between a transformer and its mirror image on backwards strings: {difference.abs().max():.1e}\n")
+
 many = {name: train(NETWORKS[name], seeds=40, steps=400) for name in ("CNN", "Transformer")}
+print("Lead of LAST over FIRST")
 for name, run in many.items():
     leads = lead(run.accuracy, LAST, FIRST)
-    print(f"{name:<12} lead of LAST over FIRST, {len(leads)} starts: mean {leads.mean():+.2f}, standard error {leads.std() / len(leads) ** 0.5:.2f}, "
-          f"from {leads.min():+.2f} to {leads.max():+.2f}, LAST ahead in {(leads > 0).sum()}")
+    new = leads[5:]
+    print(f"{name:<12} first 5 starts: mean {leads[:5].mean():+.2f}   35 new starts: mean {new.mean():+.2f}, standard error "
+          f"{new.std() / len(new) ** 0.5:.2f}, from {new.min():+.2f} to {new.max():+.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1097,21 +1231,34 @@ for name, run in many.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_MANY</pre>
+<pre style="white-space: pre-wrap">Largest difference between a transformer and its mirror image on backwards strings: 2.5e-07
+
+Lead of LAST over FIRST
+CNN          first 5 starts: mean -0.03   35 new starts: mean -0.04, standard error 0.02, from -0.31 to +0.37
+Transformer  first 5 starts: mean +0.40   35 new starts: mean +0.07, standard error 0.06, from -0.63 to +0.69</pre>
 
 </details>
 
 <details><summary>Answer</summary>
 
-The argument was right, and our five starts were unlucky. With 40 starts the mean of the transformer is zero within its error. Single starts are spread over nearly the whole range: one transformer learns the last letter long before the first, and the next one does the opposite. Five draws from such a wide spread can easily have a mean of 0.4.
+The argument is right. The transformer and its mirror image give the same answers up to rounding. So for every start
+that learns the last letter first, there is another one, just as likely, that learns the first letter first.
 
-Remember this when you read that one architecture "prefers" something. How many starts were there, and how far apart were they?
+Our five starts were unlucky. The 35 new ones have a mean of +0.07 with a standard error of 0.06, which is no evidence
+against zero. Look at the range: one transformer learns the last letter long before the first, and the next one does
+the opposite. When single starts lie that far apart, a mean of five of them lands as far out as 0.4 about once in
+fifty times. That is rare, but we looked at several networks and several questions. (The CNN has a mean of −0.04, two
+standard errors from zero. The mirror argument holds for it too.)
+
+Remember this when you read that one architecture "prefers" something. How many starts were there, and how far apart
+were they?
 
 </details>
 
 Now the open question, FIRST against CAPITAL, at all three learning rates.
 
-**Make a prediction first:** a learning rate that is ten times larger makes learning many times faster. Will it change the *road*? And will five starts of the same network walk the same road?
+**Make a prediction first:** a learning rate that is ten times larger makes learning many times faster. Will it change
+the *road*? And will five starts of the same network walk the same road?
 '''
 
 # ! CELL TYPE: code
@@ -1137,13 +1284,29 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_LEADS</pre>
+<pre style="white-space: pre-wrap">Lead of FIRST over CAPITAL
+
+                          start 0  start 1  start 2  start 3  start 4     mean
+MLP, lr 0.0003              +0.71    +0.62    +0.66    +0.67    +0.64    +0.66
+MLP, lr 0.001               +0.70    +0.65    +0.65    +0.71    +0.68    +0.68
+MLP, lr 0.003               +0.69    +0.68    +0.69    +0.70    +0.73    +0.70
+CNN, lr 0.0003              -0.06    -0.48    -0.40    -0.56    -0.35    -0.37
+CNN, lr 0.001               -0.11    -0.52    -0.43    -0.59    -0.32    -0.39
+CNN, lr 0.003               -0.14    -0.57    -0.59    -0.56    -0.45    -0.46
+GRU, lr 0.0003              -0.80    -0.81    -0.78    -0.80    -0.76    -0.79
+GRU, lr 0.001               -0.79    -0.77    -0.78    -0.80    -0.81    -0.79
+GRU, lr 0.003               -0.83    -0.84    -0.82    -0.80    -0.75    -0.81
+Transformer, lr 0.0003      +0.60    +0.75    +0.60    +0.69    +0.14    +0.55
+Transformer, lr 0.001       +0.61    +0.74    +0.56    +0.65    +0.24    +0.56
+Transformer, lr 0.003       +0.53    +0.75    +0.43    +0.64    +0.29    +0.53</pre>
 
 </details>
 
 <details><summary>Help - how should I read this figure?</summary>
 
-Each square is one architecture. A color is one random start, and it is drawn three times, once for each learning rate. A line along the bottom means "the first letter first". A line along the left side means "the capital first". The dotted diagonal is "both together", and the two dashed lines mark chance.
+Each square is one architecture. A color is one random start, and it is drawn three times, once for each learning
+rate. A line along the bottom means "the first letter first". A line along the left side means "the capital first".
+The dotted diagonal is "both together", and the two dashed lines mark chance.
 
 </details>
 
@@ -1151,9 +1314,12 @@ Each square is one architecture. A color is one random start, and it is drawn th
 
 <details><summary>Answer</summary>
 
-They lie almost on top of each other. The largest learning rate is ten times the smallest, and the networks need very different numbers of steps, but each start keeps its own road. In the CNN and in the transformer the starts differ a lot from each other, and even these differences survive a change of the learning rate.
+They lie almost on top of each other. The largest learning rate is ten times the smallest, and the networks need very
+different numbers of steps, but each start keeps its own road. In the CNN and in the transformer the starts differ a
+lot from each other, and even these differences survive a change of the learning rate.
 
-So the road isn't noise. It is set by the wiring **and** by the start. In the MLP and the GRU the wiring is so one-sided that all starts agree. In the CNN the start has a real say.
+So the road isn't noise. It is set by the wiring **and** by the start. In the MLP and the GRU the wiring is so
+one-sided that all starts agree. In the CNN the start has a real say.
 
 </details>
 '''
@@ -1179,7 +1345,8 @@ r'''
 1. **same start, other rate:** the mean over all pairs of runs that share the start and differ in the learning rate
 2. **same rate, other start:** the mean over all pairs of runs that share the learning rate and differ in the start
 
-If roads were only noise, both numbers would be about the same size. Use pairs and not "largest minus smallest": with five starts and three rates, the largest of five would win by its number alone.
+If roads were only noise, both numbers would be about the same size. Use pairs and not "largest minus smallest": with
+five starts and three rates, the largest of five would win by its number alone.
 '''
 
 # ! CELL TYPE: code
@@ -1214,7 +1381,9 @@ r'''
 
 </details>
 
-We add one more control. Perhaps the order depends on the **size** of the networks. The next cell also trains each architecture with about three times as many parameters. We only need the moment when the first question is done, so 400 steps are enough.
+We add one more control. Perhaps the order depends on the **size** of the networks. The next cell also trains each
+architecture with about three times as many parameters. We only need the moment when the first question is done, so
+400 steps are enough.
 '''
 
 # ! CELL TYPE: code
@@ -1248,25 +1417,46 @@ print(f"40 CNNs of the usual size: CAPITAL ahead in {(leads < 0).sum()}, leads f
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_SOURCES</pre>
+<pre style="white-space: pre-wrap">Lead of FIRST over CAPITAL
+
+                 same start     same rate     mean lead  bigger: mean        lowest       highest
+MLP                    0.03          0.03         +0.68         +0.68         +0.64         +0.70
+CNN                    0.07          0.22         -0.41         -0.16         -0.39         +0.29
+GRU                    0.03          0.03         -0.80         -0.76         -0.78         -0.73
+Transformer            0.06          0.24         +0.55         +0.66         +0.38         +0.86
+
+Parameters of the bigger networks: MLP 71,736, CNN 64,961, GRU 69,596, Transformer 66,360
+40 CNNs of the usual size: CAPITAL ahead in 34, leads from -0.74 to +0.19</pre>
 
 </details>
 
-The first two columns answer our question. In the MLP and the GRU both numbers are tiny: every start walks the same road. In the CNN and the transformer, another start changes the lead three to four times as much as another learning rate.
+The first two columns answer our question. In the MLP and the GRU both numbers are tiny: every start walks the same
+road. In the CNN and the transformer, another start changes the lead three to four times as much as another learning
+rate.
 
-**Question:** a paper says "CNNs learn marked letters before positions". What would you ask the authors, after this table?
+**Question:** a paper says "CNNs learn marked letters before positions". What would you ask the authors, after this
+table?
 
 <details><summary>Answer</summary>
 
-@@CNN@@
+How many random starts did you train, and how large were the networks?
+
+There is a tendency: the capital was ahead in 34 of our 40 CNNs. But their leads run from −0.74 to +0.19. A single
+training run can show you the capital far ahead, a tie, or the first letter slightly ahead. The CNNs with three times
+as many parameters have a mean lead of only −0.16, and in one of the five the first letter is ahead by 0.29. For the
+MLP and the GRU neither the start nor the size matters much. There, a single run would have told you the truth, but
+you can only know that after you have tried several.
 
 </details>
 
 ## Summary of 3️⃣
 
-Without the clock, a learning rate from 0.0003 to 0.003 hardly changes anything. What remains are two real sources of order: the wiring and the start. The MLP learns the first letter long before the capital. The GRU does the opposite. For the CNN and the transformer you need several starts before you say anything.
+Without the clock, a learning rate from 0.0003 to 0.003 hardly changes anything. What remains are two real sources of
+order: the wiring and the start. The MLP learns the first letter long before the capital. The GRU does the opposite.
+For the CNN and the transformer you need several starts before you say anything.
 
-Now look back at the learning curves of Part 1. The MLP and the GRU learn CAPITAL at about the same step. The curves look almost the same. Have the two networks learned the same thing?
+Now look back at the learning curves of Part 1. The MLP and the GRU learn CAPITAL at about the same step. The curves
+look almost the same. Have the two networks learned the same thing?
 '''
 
 # ! CELL TYPE: markdown
@@ -1305,11 +1495,15 @@ for name in NETWORKS:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_HALF</pre>
+<pre style="white-space: pre-wrap">MLP          passes 50% on CAPITAL at step [115, 100, 95, 90, 90], final accuracy 0.998
+CNN          passes 50% on CAPITAL at step [50, 30, 35, 30, 30], final accuracy 1.000
+GRU          passes 50% on CAPITAL at step [115, 75, 90, 85, 100], final accuracy 1.000
+Transformer  passes 50% on CAPITAL at step [80, 120, 80, 80, 80], final accuracy 0.999</pre>
 
 </details>
 
-The MLP and the GRU learn to name the capital at nearly the same time, and in the end both are right on more than 99% of new strings. By every curve we have drawn so far, they have learned the same skill.
+The MLP and the GRU learn to name the capital at nearly the same time, and in the end both are right on more than 99%
+of new strings. By every curve we have drawn so far, they have learned the same skill.
 '''
 
 # ! CELL TYPE: markdown
@@ -1329,7 +1523,8 @@ r'''
 No code here. There are at least two ways to get CAPITAL right on every string.
 
 * **A rule:** find the capital, wherever it is, and name it.
-* **A table:** "capital `D` at place 3 means `d`", "capital `D` at place 4 means `d`", and so on. One entry for each of the 8 × 8 = 64 pairs of a letter and a place.
+* **A table:** "capital `D` at place 3 means `d`", "capital `D` at place 4 means `d`", and so on. One entry for each
+  of the 8 × 8 = 64 pairs of a letter and a place.
 
 1. Our test strings are new. Why can't they tell the two apart?
 2. You may change the **training strings**. Design an experiment that can. What does each hypothesis predict?
@@ -1337,15 +1532,21 @@ No code here. There are at least two ways to get CAPITAL right on every string.
 
 <details><summary>Hint</summary>
 
-There are more than eight billion possible strings, but how many different *pairs* are there? How many of them has the network met after 10 steps with 128 strings each?
+There are more than eight billion possible strings, but how many different *pairs* are there? How many of them has the
+network met after 10 steps with 128 strings each?
 
 </details>
 
 <details><summary>Answer</summary>
 
-1. The strings are new but the pairs aren't. After a few steps the network has met all 64 pairs many times. A complete table is right on every new string.
-2. Keep some pairs out of training, for example `D` at place 4. Train until the network is right on the pairs it has seen. Then test it on the missing ones. A rule doesn't care, so it should stay near 100%. A table has no entry there, so it should be about as good as guessing, or worse.
-3. The test strings with the missing pairs might be harder for some other reason, or we might have made a mistake when we built them. So train the same network on **all** pairs and test it on exactly the same strings. If this control is right on them, the strings are fine, and only the missing training pairs can explain a failure.
+1. The strings are new but the pairs aren't. After a few steps the network has met all 64 pairs many times. A complete
+   table is right on every new string.
+2. Keep some pairs out of training, for example `D` at place 4. Train until the network is right on the pairs it has
+   seen. Then test it on the missing ones. A rule doesn't care, so it should stay near 100%. A table has no entry
+   there, so it should be about as good as guessing, or worse.
+3. The test strings with the missing pairs might be harder for some other reason, or we might have made a mistake when
+   we built them. So train the same network on **all** pairs and test it on exactly the same strings. If this control
+   is right on them, the strings are fine, and only the missing training pairs can explain a failure.
 
 </details>
 '''
@@ -1364,9 +1565,13 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Choose the pairs for training. Return a boolean table of shape `(8, 8)`, with one row per middle place and one column per letter. `True` means "used in training". Keep out 16 of the 64 pairs, and do it fairly: **every place loses exactly 2 letters, and every letter loses exactly 2 places**.
+Choose the pairs for training. Return a boolean table of shape `(8, 8)`, with one row per middle place and one column
+per letter. `True` means "used in training". Keep out 16 of the 64 pairs, and do it fairly: **every place loses
+exactly 2 letters, and every letter loses exactly 2 places**.
 
-Why so careful? If `D` were never a capital in training, a network with the rule might still fail, because it has never met that token. We want every token and every place to be well known, and only the combination to be new. There are many good answers.
+Why so careful? If `D` were never a capital in training, a network with the rule might still fail, because it has
+never met that token. We want every token and every place to be well known, and only the combination to be new. There
+are many good answers.
 '''
 
 # ! CELL TYPE: code
@@ -1409,7 +1614,19 @@ Shift the pattern by one letter from each place to the next. What does `(place +
 
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_PAIRS</pre>
+<pre style="white-space: pre-wrap">All tests in `test_choose_pairs` passed!
+            capital letter
+            A B C D E F G H
+place 1     . x x x . x x x
+place 2     x x x . x x x .
+place 3     x x . x x x . x
+place 4     x . x x x . x x
+place 5     . x x x . x x x
+place 6     x x x . x x x .
+place 7     x x . x x x . x
+place 8     x . x x x . x x
+
+x: used in training    . : kept out</pre>
 
 </details>
 '''
@@ -1433,11 +1650,14 @@ Now write the experiment **and** its control. For a given architecture:
 1. **kept out:** train on `pairs`, and test also on the pairs that are kept out.
 2. **control:** train on all pairs, and test also on the same kept-out pairs.
 
-Use `train` with its arguments `pairs` and `test_pairs`. It returns `accuracy` for strings like those in training and `unseen_accuracy` for strings with `test_pairs`, both of shape `(seeds, times, 3)`.
+Use `train` with its arguments `pairs` and `test_pairs`. It returns `accuracy` for strings like those in training and
+`unseen_accuracy` for strings with `test_pairs`, both of shape `(seeds, times, 3)`.
 
-When do you compare? Part 2 taught us to meet at equal knowledge. So for each start, take the first measurement where CAPITAL is at least `learned = 0.95` on the usual strings, and read both accuracies there.
+When do you compare? Part 2 taught us to meet at equal knowledge. So for each start, take the first measurement where
+CAPITAL is at least `learned = 0.95` on the usual strings, and read both accuracies there.
 
-Return `{"kept out": (seen, unseen, run), "control": (seen, unseen, run)}`, where `seen` and `unseen` are the CAPITAL accuracies of shape `(seeds,)`.
+Return `{"kept out": (seen, unseen, run), "control": (seen, unseen, run)}`, where `seen` and `unseen` are the CAPITAL
+accuracies of shape `(seeds,)`.
 '''
 
 # ! CELL TYPE: code
@@ -1477,7 +1697,8 @@ Both trainings are tested on the same thing. Only one argument of `train` differ
 
 </details>
 
-**Make a prediction first:** for each of the four networks, rule or table? The transformer learned the capital late, like the MLP. Does that tell you anything?
+**Make a prediction first:** for each of the four networks, rule or table? The transformer learned the capital late,
+like the MLP. Does that tell you anything?
 '''
 
 # ! CELL TYPE: code
@@ -1514,25 +1735,46 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_RULE</pre>
+<pre style="white-space: pre-wrap">Accuracy on CAPITAL when it is first learned (95% on the usual strings)
+
+                                   seen  kept-out pairs      each start
+MLP, kept out                      0.96            0.17  0.20 0.19 0.09 0.18 0.17
+MLP, control                       0.96            0.95  0.97 0.94 0.95 0.94 0.96
+CNN, kept out                      0.97            0.96  0.95 0.96 0.95 0.95 0.98
+CNN, control                       0.96            0.97  0.98 0.96 0.97 0.97 0.96
+GRU, kept out                      0.96            0.94  0.93 0.94 0.92 0.98 0.95
+GRU, control                       0.96            0.96  0.95 0.95 0.97 0.99 0.93
+Transformer, kept out              0.96            0.94  0.94 0.92 0.96 0.91 0.96
+Transformer, control               0.96            0.96  0.95 0.95 0.96 0.94 0.98</pre>
 
 </details>
 
 <details><summary>Help - how should I read this figure?</summary>
 
-It is the same kind of square as in Part 3, without a clock. To the right means "better on pairs seen in training", and up means "better on pairs that were kept out". On the diagonal, what is learned on some pairs works at once on all others. A line along the bottom means that every pair has to be learned by itself. The dots mark the moment when we read off the numbers in the table. The grey lines are the control.
+It is the same kind of square as in Part 3, without a clock. To the right means "better on pairs seen in training",
+and up means "better on pairs that were kept out". On the diagonal, what is learned on some pairs works at once on all
+others. A line along the bottom means that every pair has to be learned by itself. The dots mark the moment when we
+read off the numbers in the table. The grey lines are the control.
 
 </details>
 
-**Question:** put the MLP next to the GRU. Then put the MLP next to the transformer. What have you learned from each comparison?
+**Question:** put the MLP next to the GRU. Then put the MLP next to the transformer. What have you learned from each
+comparison?
 
 <details><summary>Answer</summary>
 
-**MLP and GRU:** they learned CAPITAL at about the same step and to the same accuracy, and they have learned different things. The GRU names the capital just as well at places where it has never seen that letter. The MLP is right on only 17% of these strings, and guessing would give 12.5%. It works much more like a table. (It isn't a perfect one. The letter vectors are shared by all places, so a little can carry over.)
+**MLP and GRU:** they learned CAPITAL at about the same step and to the same accuracy, and they have learned different
+things. The GRU names the capital just as well at places where it has never seen that letter. The MLP is right on only
+17% of these strings, and guessing would give 12.5%. It works much more like a table. (It isn't a perfect one. The
+letter vectors are shared by all places, so a little can carry over.)
 
-The control rules out that the test strings are the problem. The same MLP is right on them when their pairs were in the training set.
+The control rules out that the test strings are the problem. The same MLP is right on them when their pairs were in
+the training set.
 
-**MLP and transformer:** in both, FIRST comes before CAPITAL. But the transformer has learned a rule. So "late" can have two reasons. The MLP is late because each of its places has its own weights and has to learn from its own eighth of the strings. The transformer has to find the capital first, but whatever it learns at one place works at all of them.
+**MLP and transformer:** in both, FIRST comes before CAPITAL. But the transformer has learned a rule. So "late" can
+have two reasons. The MLP is late because each of its places has its own weights and has to learn from its own eighth
+of the strings. The transformer has to find the capital first, but whatever it learns at one place works at all of
+them.
 
 The order in which things are learned didn't tell you this. Neither did the loss, nor the accuracy on new strings.
 
@@ -1553,11 +1795,15 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Our explanation says that weights shared by all places make the rule. The CNN shares its filters over all places, but it also has max-pooling, which throws the place away. Which of the two makes it learn the rule?
+Our explanation says that weights shared by all places make the rule. The CNN shares its filters over all places, but
+it also has max-pooling, which throws the place away. Which of the two makes it learn the rule?
 
-Build a CNN without pooling. The filters stay as they are. The last layer now sees every feature at every place: flatten the `(width, places)` features into one long vector and give it to `flat_readout`. The width is smaller, so that the number of parameters stays about the same.
+Build a CNN without pooling. The filters stay as they are. The last layer now sees every feature at every place:
+flatten the `(width, places)` features into one long vector and give it to `flat_readout`. The width is smaller, so
+that the number of parameters stays about the same.
 
-**Make a prediction first:** if the shared filters are enough, what will this network do on kept-out pairs? And if the pooling is what counts?
+**Make a prediction first:** if the shared filters are enough, what will this network do on kept-out pairs? And if the
+pooling is what counts?
 '''
 
 # ! CELL TYPE: code
@@ -1626,7 +1872,19 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_SWAP</pre>
+<pre style="white-space: pre-wrap">Parameters: CNN 22,200, CNN with flat readout 21,709
+
+CNN                lead of FIRST over CAPITAL -0.39   -0.12 -0.52 -0.43 -0.56 -0.32
+CNN, flat readout  lead of FIRST over CAPITAL +0.61   +0.72 +0.58 +0.63 +0.48 +0.62
+MLP                lead of FIRST over CAPITAL +0.68   +0.70 +0.65 +0.65 +0.71 +0.68
+
+                                         seen  kept-out pairs      each start
+CNN, kept out                            0.97            0.96  0.95 0.96 0.95 0.95 0.98
+CNN, control                             0.96            0.97  0.98 0.96 0.97 0.97 0.96
+CNN, flat readout, kept out              0.96            0.56  0.63 0.55 0.55 0.59 0.51
+CNN, flat readout, control               0.96            0.95  0.96 0.96 0.97 0.94 0.93
+MLP, kept out                            0.96            0.17  0.20 0.19 0.09 0.18 0.17
+MLP, control                             0.96            0.95  0.97 0.94 0.95 0.94 0.96</pre>
 
 </details>
 
@@ -1636,16 +1894,22 @@ r'''
 
 It was both, and they do different jobs.
 
-* **The order comes from the pooling.** Without it the first letter is learned before the capital, almost as in the MLP. The filters are the same, but now the last layer can see where a letter stood.
-* **The rule needs both.** On kept-out pairs the network without pooling gets 56%, far above the 17% of the MLP and far below the 96% of the CNN with pooling. The shared filters turn a capital `D` into the same features at every place. But the last layer has to learn for each place separately what these features mean. (Later in training it catches up a good deal. Follow its line in the figure to the end.)
+* **The order comes from the pooling.** Without it the first letter is learned before the capital, almost as in the
+  MLP. The filters are the same, but now the last layer can see where a letter stood.
+* **The rule needs both.** On kept-out pairs the network without pooling gets 56%, far above the 17% of the MLP and
+  far below the 96% of the CNN with pooling. The shared filters turn a capital `D` into the same features at every
+  place. But the last layer has to learn for each place separately what these features mean. (Later in training it
+  catches up a good deal. Follow its line in the figure to the end.)
 
-So "CNN" is not the explanation. What counts is which weights are shared by all places, all the way to the answer. That is something you can read off the wiring of a network, whatever its name is.
+So "CNN" is not the explanation. What counts is which weights are shared by all places, all the way to the answer.
+That is something you can read off the wiring of a network, whatever its name is.
 
 </details>
 
 ## Summary of 4️⃣
 
-Two networks can learn a question at the same step, to the same accuracy, and still learn different things. You only see it on examples that a rule and a table answer differently, and you have to plan these before training.
+Two networks can learn a question at the same step, to the same accuracy, and still learn different things. You only
+see it on examples that a rule and a table answer differently, and you have to plan these before training.
 
 Here is what we claim in this lesson, and what each claim stands on:
 
@@ -1659,7 +1923,9 @@ Here is what we claim in this lesson, and what each claim stands on:
 
 ## Try it yourself
 
-Build your own network and place it in the two pictures. Some ideas: a CNN with filters of length 1, a transformer with one layer, a very wide MLP. Or change the training strings: what if you keep out only one pair per letter? Before you run it, say where its lines will go.
+Build your own network and place it in the two pictures. Some ideas: a CNN with filters of length 1, a transformer
+with one layer, a very wide MLP. Or change the training strings: what if you keep out only one pair per letter? Before
+you run it, say where its lines will go.
 '''
 
 # ! CELL TYPE: code
@@ -1681,9 +1947,12 @@ print("CAPITAL on kept-out pairs when it is learned:", " ".join(f"{x:.2f}" for x
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_PLAY</pre>
+<pre style="white-space: pre-wrap">lead of FIRST over CAPITAL: -0.75 -0.77 -0.84 -0.78 -0.78
+final accuracy on FIRST, LAST, CAPITAL: ['0.18', '0.19', '1.00']
+CAPITAL on kept-out pairs when it is learned: 0.96 0.95 0.97 0.97 0.93</pre>
 
-A filter of length 1 sees one letter at a time and never an edge of the string. After max-pooling nothing says where a letter stood, so this network can't find out which letter is the first. It still learns the rule for the capital.
+A filter of length 1 sees one letter at a time and never an edge of the string. After max-pooling nothing says where a
+letter stood, so this network can't find out which letter is the first. It still learns the rule for the capital.
 
 </details>
 '''
@@ -1701,7 +1970,8 @@ r'''
 # ! TAGS: []
 
 r'''
-You know how the four networks are wired, and you have seen what follows from it. Now we change the wiring or the strings, and you predict the result.
+You know how the four networks are wired, and you have seen what follows from it. Now we change the wiring or the
+strings, and you predict the result.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -1709,7 +1979,10 @@ You know how the four networks are wired, and you have seen what follows from it
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-All five runs use the settings of the lesson: learning rate 0.001, 128 strings per step, five starts. Numbers are means over the five starts. Write down an answer and one sentence of reasoning for each question before you run anything. The word question and each interval question give their points for the right answer only. There are 17 points in total.
+All five runs use the settings of the lesson: learning rate 0.001, 128 strings per step, five starts. Numbers are
+means over the five starts. Write down an answer and one sentence of reasoning for each question before you run
+anything. The word question and each interval question give their points for the right answer only. There are 17
+points in total.
 '''
 
 # ! CELL TYPE: markdown
@@ -1721,7 +1994,8 @@ r'''
 
 **From the lesson.** The GRU read from left to right. FIRST took it far longer than the other two questions.
 
-**This question changes** the direction. The GRU gets every string from right to left. The questions stay the same: FIRST still asks for the letter on the left.
+**This question changes** the direction. The GRU gets every string from right to left. The questions stay the same:
+FIRST still asks for the letter on the left.
 
 ```diff
 - train(GRU)
@@ -1738,7 +2012,8 @@ r'''
 r'''
 ## Q2. Only two places &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The capital could stand at eight places. In the MLP, FIRST was done long before CAPITAL. A perfect tie would be a lead of 0, and about +0.8 is the largest lead there can be.
+**From the lesson.** The capital could stand at eight places. In the MLP, FIRST was done long before CAPITAL. A
+perfect tie would be a lead of 0, and about +0.8 is the largest lead there can be.
 
 **This question changes** the strings. The capital now stands at place 3 or at place 6, and nowhere else.
 
@@ -1764,7 +2039,8 @@ r'''
 r'''
 ## Q3. A transformer without places &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** The transformer adds a place vector to every letter, and it ends with more than 99% on every question.
+**From the lesson.** The transformer adds a place vector to every letter, and it ends with more than 99% on every
+question.
 
 **This question changes** the network. We remove the place vectors and train for 600 steps.
 
@@ -1790,7 +2066,8 @@ r'''
 
 **From the lesson.** The CNN named the capital correctly at places where it had never seen that letter as a capital.
 
-**This question changes** what we keep out. The capital is never `D` in training, at any place. The small `d` appears as usual. Then we test on strings whose capital is `D`.
+**This question changes** what we keep out. The capital is never `D` in training, at any place. The small `d` appears
+as usual. Then we test on strings whose capital is `D`.
 
 ```diff
 + no_d = t.ones(8, 8, dtype=t.bool)
@@ -1814,9 +2091,11 @@ r'''
 r'''
 ## Q5. A long silence at the end &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** The GRU learned LAST at once. There are two possible reasons. The last letter is **close to the end**, so it survives no further update. Or **no other letter comes after it** that could overwrite it.
+**From the lesson.** The GRU learned LAST at once. There are two possible reasons. The last letter is **close to the
+end**, so it survives no further update. Or **no other letter comes after it** that could overwrite it.
 
-**This question changes** the strings. After the ten letters come ten blanks `_`. Now the last letter has to survive ten updates too, but still no other letter comes after it.
+**This question changes** the strings. After the ten letters come ten blanks `_`. Now the last letter has to survive
+ten updates too, but still no other letter comes after it.
 
 ```diff
 - run = train(GRU)
@@ -1824,7 +2103,8 @@ r'''
   lead(run.accuracy, LAST, CAPITAL).mean()
 ```
 
-**What is the mean lead of LAST over CAPITAL?** Zero means that they are learned together, and a negative number means that the capital comes first.
+**What is the mean lead of LAST over CAPITAL?** Zero means that they are learned together, and a negative number means
+that the capital comes first.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -1834,7 +2114,8 @@ r'''
 
 Use one word for Q1 and `a` to `e` for Q2 to Q5. Explain each prediction with one result from this lesson.
 
-**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the
+interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -1883,7 +2164,9 @@ The numbers come from the runs in the last cell of the quiz, with five starts ea
 
 **Answer: last.** The five starts pass 50% on LAST only after 560 to 960 steps. FIRST takes them about 10 steps.
 
-**The mental model.** You found this in the exercise about certain ties. Reading backwards turns FIRST into LAST and the other way round, and backwards strings are as likely as the original ones. So the GRU's order must turn around as well. It isn't the letter on the left that is hard, but the letter that is read first.
+**The mental model.** You found this in the exercise about certain ties. Reading backwards turns FIRST into LAST and
+the other way round, and backwards strings are as likely as the original ones. So the GRU's order must turn around as
+well. It isn't the letter on the left that is hard, but the letter that is read first.
 
 If you chose "first", you gave the question a difficulty of its own. In Part 1 the MLP already showed that it has none.
 </details>
@@ -1893,9 +2176,12 @@ If you chose "first", you gave the question a difficulty of its own. In Part 1 t
 
 **Answer c.** The mean lead is **+0.29**, with starts from +0.26 to +0.37. In the lesson it was +0.68 with eight places.
 
-**The mental model.** Part 4 showed that the MLP learns the capital place by place. With eight places each one gets an eighth of the strings. With two places each gets half of them, so CAPITAL falls behind much less. It isn't a tie, because FIRST still gets a lesson from *every* string.
+**The mental model.** Part 4 showed that the MLP learns the capital place by place. With eight places each one gets an
+eighth of the strings. With two places each gets half of them, so CAPITAL falls behind much less. It isn't a tie,
+because FIRST still gets a lesson from *every* string.
 
-If you chose e, you took the delay as a property of the question. If you chose b, you expected that two places are as good as one.
+If you chose e, you took the delay as a property of the question. If you chose b, you expected that two places are as
+good as one.
 </details>
 
 <details>
@@ -1903,7 +2189,10 @@ If you chose e, you took the delay as a property of the question. If you chose b
 
 **Answer d.** The accuracy on FIRST is **0.29**, and all five starts lie between 0.28 and 0.30.
 
-**The mental model.** Without place vectors the network sees a bag of letters. It can't know which one was first, but it can count. In `c a g D b h e f a c` the letters `a` and `c` appear twice among the small ones, so they are the best guess for the first letter. On average the most frequent small letter makes up a bit less than a third of the nine. Always naming it is right in 31% of the strings, and nobody can do better without the order.
+**The mental model.** Without place vectors the network sees a bag of letters. It can't know which one was first, but
+it can count. In `c a g D b h e f a c` the letters `a` and `c` appear twice among the small ones, so they are the best
+guess for the first letter. On average the most frequent small letter makes up a bit less than a third of the nine.
+Always naming it is right in 31% of the strings, and nobody can do better without the order.
 
 If you chose b, you expected pure guessing. Losing the order doesn't mean losing everything about the string.
 </details>
@@ -1913,24 +2202,34 @@ If you chose b, you expected pure guessing. Losing the order doesn't mean losing
 
 **Answer a.** It gets **none** of them right. That is worse than guessing.
 
-**The mental model.** The CNN shares its weights over the *places*. That is why it could name a known capital at a new place. But nothing is shared between small `d` and capital `D`. They are two different tokens with two different vectors, and nobody has told the network that they belong together. It has also learned that the answer to CAPITAL is never `d`, so it doesn't even guess it.
+**The mental model.** The CNN shares its weights over the *places*. That is why it could name a known capital at a new
+place. But nothing is shared between small `d` and capital `D`. They are two different tokens with two different
+vectors, and nobody has told the network that they belong together. It has also learned that the answer to CAPITAL is
+never `d`, so it doesn't even guess it.
 
-If you chose e, you gave the network your own rule, "name the capital letter". Its rule only covers what its weights share. A rule is always a rule *over something*.
+If you chose e, you gave the network your own rule, "name the capital letter". Its rule only covers what its weights
+share. A rule is always a rule *over something*.
 </details>
 
 <details>
 <summary>Reveal Q5 · A long silence at the end</summary>
 
-**Answer e.** The mean lead of LAST over CAPITAL is **+0.79**. LAST passes 50% at step 70 to 90, much later than without blanks, but the capital has to wait even longer. Without blanks the lead was @@Q5BASE@@.
+**Answer e.** The mean lead of LAST over CAPITAL is **+0.79**. LAST passes 50% at step 70 to 90, much later than
+without blanks, but the capital has to wait even longer. Without blanks the lead was +0.67.
 
-**The mental model.** The two explanations from the question predict different things. If closeness to the end were what counts, ten extra updates should close at least a part of the gap, because now both letters have to survive a long way. The gap stays. So this result speaks for the second explanation: no other letter comes after the last one. The blank is always the same token, so the GRU can learn a single habit, "on a blank, change nothing". For the capital it must also learn to ignore the letters that come after it.
+**The mental model.** The two explanations from the question predict different things. If closeness to the end were
+what counts, ten extra updates should close at least a part of the gap, because now both letters have to survive a
+long way. The gap stays. So this result speaks for the second explanation: no other letter comes after the last one.
+The blank is always the same token, so the GRU can learn a single habit, "on a blank, change nothing". For the capital
+it must also learn to ignore the letters that come after it.
 
 If you chose c, you counted updates. What the updates contain matters more here.
 </details>
 
 ## Try it yourself - reproduce one result
 
-Start with Q2 and let the capital stand at 1, 2, 4 or 8 places. How does the lead of the MLP grow? Then try the same with the CNN.
+Start with Q2 and let the capital stand at 1, 2, 4 or 8 places. How does the lead of the MLP grow? Then try the same
+with the CNN.
 '''
 
 # ! CELL TYPE: code
@@ -2015,14 +2314,28 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap">FILL_QUIZ</pre>
+<pre style="white-space: pre-wrap">Q1  steps to 50%: {'FIRST': [10, 10, 10, 10, 10], 'LAST': [960, 780, 940, 560, 560], 'CAPITAL': [110, 75, 95, 85, 90]}
+Q2  mean +0.288   each start +0.373 +0.255 +0.256 +0.265 +0.293
+Q3  mean +0.291   each start +0.291 +0.291 +0.295 +0.289 +0.290
+Q4  mean +0.000   each start +0.000 +0.000 +0.000 +0.000 +0.000
+Q5  mean +0.793   each start +0.760 +0.805 +0.809 +0.779 +0.810
+Q4  CAPITAL on the usual strings: 1.000
+Q5  LAST passes 50% at step [85, 80, 70, 90, 80]
+Q5  lead of LAST over CAPITAL without blanks: +0.666
+Q3  always naming the most frequent small letter: 0.310
+
+The written key matches these runs.</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel shows the learning curves of one changed run, as in Part 1. Thin lines are single starts. In Q1 the colors of FIRST and LAST have changed their roles. In Q2 the capital follows closely behind the ends. In Q3 only the capital gets to the top, and both ends stop at the level of the best guess. In Q4 the black line is the accuracy on strings with a capital `D`: it falls to zero while everything else is learned. In Q5 the last letter comes later than in Part 1, but still before the capital.
+Each panel shows the learning curves of one changed run, as in Part 1. Thin lines are single starts. In Q1 the colors
+of FIRST and LAST have changed their roles. In Q2 the capital follows closely behind the ends. In Q3 only the capital
+gets to the top, and both ends stop at the level of the best guess. In Q4 the black line is the accuracy on strings
+with a capital `D`: it falls to zero while everything else is learned. In Q5 the last letter comes later than in Part
+1, but still before the capital.
 
 </details>
 
@@ -2050,27 +2363,53 @@ r'''
 r'''
 ## The same questions about trained models
 
-* **Is there one order for all?** [Hacohen et al. (2020)](https://arxiv.org/abs/1905.10854) found that image and text classifiers of different architectures learn the *examples* of a real dataset in a similar order. [Choshen et al. (2022)](https://arxiv.org/abs/2109.06096) found the same for language models and grammar: models with other architectures, starts and training texts learn grammatical phenomena in a similar order, and the overall performance of a model tells you quite well which ones it already knows. In our toy it's the opposite: the loss doesn't tell you what a network knows. We built three questions that depend very differently on places and marks. Natural data may mix such differences until they average out. Can you change the strings so that all four networks agree?
-* **Same score, other knowledge.** [McCoy et al. (2020)](https://arxiv.org/abs/1911.02969) fine-tuned BERT 100 times on the same data. On the usual test set, all 100 models scored between 83.6% and 84.8%. On sentences that a shortcut gets wrong (for example, with subject and object swapped), they scored between 0% and 66%. That is our MLP and GRU again, but with one architecture and only the random start to blame.
+* **Is there one order for all?** [Hacohen et al. (2020)](https://arxiv.org/abs/1905.10854) found that image and text
+  classifiers of different architectures learn the *examples* of a real dataset in a similar order. [Choshen et al.
+  (2022)](https://arxiv.org/abs/2109.06096) found the same for language models and grammar: models with other
+  architectures, starts and training texts learn grammatical phenomena in a similar order, and the overall performance
+  of a model tells you quite well which ones it already knows. In our toy it's the opposite: the loss doesn't tell you
+  what a network knows. We built three questions that depend very differently on places and marks. Natural data may
+  mix such differences until they average out. Can you change the strings so that all four networks agree?
+* **Same score, other knowledge.** [McCoy et al. (2020)](https://arxiv.org/abs/1911.02969) fine-tuned BERT 100 times
+  on the same data. On the usual test set, all 100 models scored between 83.6% and 84.8%. On sentences that a shortcut
+  gets wrong (for example, with subject and object swapped), they scored between 0% and 66%. That is our MLP and GRU
+  again, but with one architecture and only the random start to blame.
 
 ## Open questions
 
-* **What makes a start prefer one side?** A start here means initial weights *and* a stream of training strings. Give two runs the same weights and different strings. Which of the two decides the road of a CNN?
-* **Does the MLP find the rule in the end?** Train it for 3,000 steps with the pairs kept out and watch the kept-out pairs. In our trials they went on rising slowly, long after everything else was learned, and one start got much further than the others. [17.1](../part1_checkpoint_archaeology/17.1_Grokking_and_Checkpoint_Archaeology_on_Modular_Addition_exercises.ipynb) shows a clearer case of such late learning.
-* **Which weights hold the table?** Choose one kept-out pair and compare the MLP trained with it and the one trained without it.
-* **The selective state-space model.** [5.3](../../../chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb) builds Mamba, which also reads from left to right but has a different way to keep and forget. Where would it land in the two pictures?
+* **What makes a start prefer one side?** A start here means initial weights *and* a stream of training strings. Give
+  two runs the same weights and different strings. Which of the two decides the road of a CNN?
+* **Does the MLP find the rule in the end?** Train it for 3,000 steps with the pairs kept out and watch the kept-out
+  pairs. In our trials they went on rising slowly, long after everything else was learned, and one start got much
+  further than the others.
+  [17.1](../part1_checkpoint_archaeology/17.1_Grokking_and_Checkpoint_Archaeology_on_Modular_Addition_exercises.ipynb)
+  shows a clearer case of such late learning.
+* **Which weights hold the table?** Choose one kept-out pair and compare the MLP trained with it and the one trained
+  without it.
+* **The selective state-space model.**
+  [5.3](../../../chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb)
+  builds Mamba, which also reads from left to right but has a different way to keep and forget. Where would it land in
+  the two pictures?
 
 ## Limits of what we showed
 
-* These are networks with about 22,000 parameters on one invented task. The numbers say nothing about large transformers or large recurrent networks.
-* "The CNN" is one CNN, with filters of length 3, two layers and max-pooling. We changed one part and it behaved differently.
-* We varied the learning rate by a factor of ten and the size by a factor of three, always with Adam. Another optimizer or a much larger learning rate may change a road.
-* Five starts are enough to see that the MLP and the GRU differ. You saw how badly they can mislead you when the starts are far apart.
-* At equal loss, three questions with equal weight are compared. With other weights in the loss, "equal" would mean something else.
+* These are networks with about 22,000 parameters on one invented task. The numbers say nothing about large
+  transformers or large recurrent networks.
+* "The CNN" is one CNN, with filters of length 3, two layers and max-pooling. We changed one part and it behaved
+  differently.
+* We varied the learning rate by a factor of ten and the size by a factor of three, always with Adam. Another
+  optimizer or a much larger learning rate may change a road.
+* Five starts are enough to see that the MLP and the GRU differ. You saw how badly they can mislead you when the
+  starts are far apart.
+* At equal loss, three questions with equal weight are compared. With other weights in the loss, "equal" would mean
+  something else.
 
 ## Further reading
 
-- [Hacohen, Choshen and Weinshall: Let's Agree to Agree](https://arxiv.org/abs/1905.10854): different networks learn examples in a similar order.
-- [Choshen et al.: The Grammar-Learning Trajectories of Neural Language Models](https://arxiv.org/abs/2109.06096): the order in which language models learn grammar.
-- [McCoy, Min and Linzen: BERTs of a feather do not generalize together](https://arxiv.org/abs/1911.02969): equal test scores and very different generalisation.
+- [Hacohen, Choshen and Weinshall: Let's Agree to Agree](https://arxiv.org/abs/1905.10854): different networks learn
+  examples in a similar order.
+- [Choshen et al.: The Grammar-Learning Trajectories of Neural Language Models](https://arxiv.org/abs/2109.06096): the
+  order in which language models learn grammar.
+- [McCoy, Min and Linzen: BERTs of a feather do not generalize together](https://arxiv.org/abs/1911.02969): equal test
+  scores and very different generalisation.
 '''

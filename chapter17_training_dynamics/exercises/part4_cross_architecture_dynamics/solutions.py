@@ -363,6 +363,27 @@ if MAIN:
 # %%
 
 if MAIN:
+    net, mirror = Transformer(), Transformer()
+    mirror.load_state_dict(net.state_dict())
+    with t.no_grad():
+        mirror.places[:LENGTH] = net.places[:LENGTH].flip(0)
+        mirror.readout.weight[:16] = net.readout.weight[:16].roll(8, 0)  # rows 0-7 score FIRST, rows 8-15 score LAST
+        mirror.readout.bias[:16] = net.readout.bias[:16].roll(8, 0)
+        strings = sample_strings((100,), t.Generator(device).manual_seed(5))[0].cpu()
+        difference = net(strings)[:, [LAST, FIRST, CAPITAL]] - mirror(strings.flip(-1))
+    print(f"Largest difference between a transformer and its mirror image on backwards strings: {difference.abs().max():.1e}\n")
+    
+    many = {name: train(NETWORKS[name], seeds=40, steps=400) for name in ("CNN", "Transformer")}
+    print("Lead of LAST over FIRST")
+    for name, run in many.items():
+        leads = lead(run.accuracy, LAST, FIRST)
+        new = leads[5:]
+        print(f"{name:<12} first 5 starts: mean {leads[:5].mean():+.2f}   35 new starts: mean {new.mean():+.2f}, standard error "
+              f"{new.std() / len(new) ** 0.5:.2f}, from {new.min():+.2f} to {new.max():+.2f}")
+
+# %%
+
+if MAIN:
     print("Lead of FIRST over CAPITAL\n")
     print_leads(FIRST, CAPITAL, rates)
     utils.plot_paths(runs)
@@ -395,10 +416,12 @@ if MAIN:
         leads = t.stack([lead(runs[name, lr].accuracy, FIRST, CAPITAL) for lr in rates])
         same_start, same_rate = same_start_or_same_rate(leads)
         big = lead(bigger_runs[name].accuracy, FIRST, CAPITAL)
-        size = count_parameters(BIGGER[name]()) / count_parameters(NETWORKS[name]())
-        rows.append((name, same_start, same_rate, f"{leads.mean():+.2f}", f"{big.mean():+.2f}", f"{size:.1f}x"))
+        rows.append((name, same_start, same_rate, *[f"{x:+.2f}" for x in (leads.mean(), big.mean(), big.min(), big.max())]))
     print("Lead of FIRST over CAPITAL\n")
-    utils.text_table(rows, ["same start", "same rate", "mean lead", "bigger nets", "size"])
+    utils.text_table(rows, ["same start", "same rate", "mean lead", "bigger: mean", "lowest", "highest"], width=14)
+    print("\nParameters of the bigger networks:", ", ".join(f"{name} {count_parameters(net()):,}" for name, net in BIGGER.items()))
+    leads = lead(many["CNN"].accuracy, FIRST, CAPITAL)
+    print(f"40 CNNs of the usual size: CAPITAL ahead in {(leads < 0).sum()}, leads from {leads.min():+.2f} to {leads.max():+.2f}")
 
 # %%
 
@@ -562,6 +585,7 @@ if MAIN:
         print(f"{name}  mean {value.mean():+.3f}   each start " + " ".join(f"{x:+.3f}" for x in value))
     print("Q4  CAPITAL on the usual strings:", f"{quiz_runs['Q4'].accuracy[:, -1, CAPITAL].mean():.3f}")
     print("Q5  LAST passes 50% at step", step_reached(quiz_runs["Q5"], LAST).tolist())
+    print(f"Q5  lead of LAST over CAPITAL without blanks: {lead(runs['GRU', STANDARD].accuracy, LAST, CAPITAL).mean():+.3f}")
 
     # The best guess for the first letter of a bag: the most frequent small letter.
     test, truth = sample_strings((20_000,), t.Generator(device).manual_seed(7))
