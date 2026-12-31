@@ -5,9 +5,9 @@
 r'''
 ```python
 [
-    {"title": "Find common coordinates", "icon": "1-circle-fill", "subtitle": "(25%)"},
-    {"title": "Ask what alignment preserves", "icon": "2-circle-fill", "subtitle": "(30%)"},
-    {"title": "Carry a real model's state to another layer", "icon": "3-circle-fill", "subtitle": "(30%)"},
+    {"title": "Find common coordinates", "icon": "1-circle-fill", "subtitle": "(20%)"},
+    {"title": "Ask what alignment preserves", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "Carry a real model's state to another layer", "icon": "3-circle-fill", "subtitle": "(40%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
@@ -47,18 +47,30 @@ r'''
 # ! TAGS: []
 
 r'''
-GPT-2 completes "When Mary and John went to the store, John gave a book to" with " Mary". Swap the two names and it says " John". Can we make that change ourselves, by editing the model's state in the middle of the network, using only a map between layers that we learned from data?
-That is this lesson's question. We learn a map from GPT-2's layer-6 state to its layer-10 state with CCA, carry the *difference* between the two name orders across the map, and add it at layer 10.
-A rank-16 CCA map brings the model's output distribution most of the way to the one the true layer-10 donor gives: 0.35 nats of KL, against 0.61 for doing nothing.
-The true donor, copied in at layer 10, makes the model say the other name on 60 of 96 prompts. How often do you think the CCA map does?
-We study two things: **toy views** whose shared structure we planted ourselves, so every answer is known, and **GPT-2 small** on indirect-object prompts, the model and task of the original ARENA transformer chapter.
-The toys let us debug the method and see how it fools us. They don't tell us what GPT-2 does.
+GPT-2 completes "When Mary and John went to the store, John gave a book to" with " Mary". Swap the two names, and it says " John".
+
+Stop both runs at layer 6, at the last word "to", and subtract one state from the other. That difference is a list of 768 numbers. Now bring it to layer 10 of Mary's sentence. There are two carriers:
+
+- **GPT-2's own layers.** Add the difference at layer 6, and let layers 6 to 9 do their work.
+- **A map that you fit.** Learn from 72 sentences how layer-6 states and layer-10 states go together, send the difference through that map, and add the result at layer 10.
+
+With which carrier will GPT-2 more often say " John"?
+
+- **(a)** With its own layers. The map is only an approximation of them.
+- **(b)** With both about equally. A map that fits well does what the layers do.
+- **(c)** With the map.
+
+Write your answer down. You'll measure it in Part 3.
+
+The maps come from a family of methods that people use to compare layers, models and even brains: CCA, SVCCA, Procrustes and ridge regression. We first build them on **toy views** where we planted the shared structure ourselves, so that we know every answer and can see how the methods fool us. Then we use them on **GPT-2 small**.
+
 In this section you will:
 
-- whiten two views and find their canonical correlations, and see how SVCCA's variance cut can throw away the feature that matters;
-- fit Procrustes, ridge and CCA maps and see what each preserves;
-- carry GPT-2's layer-6 state to layer 10 with each map, and ask whether the model then names the other person;
-- compare against the unchanged run, same-norm random edits and a shuffled-pair fit (the signature figure).
+- whiten two views of the same examples and find the directions in which they agree (CCA);
+- test what a variance cut (SVCCA), a rotation (Procrustes) and a ridge regression keep, and what they lose;
+- write a hook that adds a carried difference to GPT-2's state, and count how often the answer changes;
+- write the comparison of the two carriers with its random control, and run it for every source layer;
+- list the other explanations of your result and test them.
 '''
 
 
@@ -77,7 +89,7 @@ r'''
 
 r'''
 Covariance, whitening and CKA are new to some readers: the [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds them in Part 2 (covariance, whitening, PCA, effective rank), and the lesson links there where it first needs each.
-Parts 1 and 2 are the core of this lesson; Part 3, which runs on GPT-2, is optional and says so in its first line.
+Later lessons build on Parts 1 and 2 only. Part 3 is where the question above gets its answer.
 '''
 
 
@@ -90,34 +102,35 @@ r'''
 
 ### 1️⃣ Find common coordinates
 
-You'll whiten two views of the same examples, find the directions along which they agree, and see why a perfect score on training rows can mean nothing.
+You'll whiten two views of the same examples, find the directions in which they agree, and test the fitted directions on new examples.
 
 > ##### Learning Objectives
 >
 > - Implement whitening and CCA, and understand that CCA is a singular-value decomposition of the whitened cross-covariance
 > - Understand why fitted directions must stay fixed on new examples
-> - Compare a paired fit with a shuffled-pair fit and with independent views
+> - Compare a paired fit with a fit on wrongly paired rows and with independent views
 
 ### 2️⃣ Ask what alignment preserves
 
-You'll compare CCA with a rotation-only fit, turn a CCA fit into a rule for carrying a difference from one view to the other, and watch a variance cut discard the one feature a task uses.
+You'll compare CCA with a fit that may only rotate, turn a CCA fit into a rule for carrying a difference from one view to the other, and test what a variance cut does to a task.
 
 > ##### Learning Objectives
 >
-> - Compare affine-invariant CCA with orthogonal Procrustes
-> - Implement a rank-limited canonical regression map and a ridge baseline
+> - Implement orthogonal Procrustes, and compare it with CCA on a rotated and on a stretched copy
+> - Implement a map that carries a difference through the first few canonical pairs, and a ridge baseline
 > - Implement the KL divergence between full output distributions
-> - Predict when a variance cutoff removes the direction that matters
+> - Predict what a variance cut does to the output of a task
 
 ### 3️⃣ Carry a real model's state to another layer
 
-An optional part. You'll write the hook that puts a transported difference into GPT-2's layer-10 input, run it for every map and control, and ask whether the model then says the other name.
+You'll carry a difference between two sentences from GPT-2's layer 6 to its layer 10, once through your maps and once through the model's own layers. Then you'll try to break your own explanation of what you see.
 
 > ##### Learning Objectives
 >
-> - Implement a forward hook that edits one position, and the rate at which the whole-vocabulary winner is the requested name
-> - Compare coordinate agreement, reproduction of a donor's output distribution and the name the model says
-> - Compare every map with the unchanged run, same-norm random edits and a shuffled-pair fit
+> - Implement a forward hook that adds a carried difference at one position
+> - Implement the comparison of two carriers, with a random control of the same length for every sentence
+> - Measure where in the network the last position starts to matter
+> - Understand what a good map between two layers does and doesn't tell you, and test the rival explanations
 
 ### 🎯 Held-out Quiz
 
@@ -125,7 +138,7 @@ Five experiments we ran and didn't show you, each changing one thing in a call y
 
 > ##### Learning Objectives
 >
-> - Predict what a change in sample size, layer pair, rank, variance cutoff or name exposure does to a CCA result
+> - Predict what happens with more examples, another target layer, a stronger ridge penalty, unknown names and another word order
 > - Name the lesson result your prediction rests on, and notice where your picture breaks down
 
 ### ☆ Bonus
@@ -141,8 +154,8 @@ Align GPT-2 and Pythia-160m without being told which sentence is which, then rea
 r'''
 ## Setup code
 
-This lesson runs on a CPU: A full run, quiz and Bonus included, took 2 minutes 35 seconds on a 24-core CPU, with no GPU used. The toys take seconds; Part 3 runs GPT-2 small (about 0.5 GB of weights) on four CPU threads and the Bonus adds Pythia-160m (about 0.3 GB).
-The first run downloads both checkpoints, and the revisions are pinned, so every run reads the same weights. Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
+The lesson runs on a CPU, and uses a graphics card if there is one (about 1 GB of its memory is enough). FILLTIME The toys take seconds. Part 3 loads GPT-2 small (about 0.5 GB of weights), and the Bonus adds Pythia-160m (about 0.3 GB). The first run downloads both, at fixed revisions.
+Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
 
@@ -166,6 +179,7 @@ import numpy as np
 import torch as t
 from IPython import get_ipython
 from scipy.optimize import linear_sum_assignment
+from tqdm.auto import tqdm
 
 if MAIN:
     if get_ipython() is not None:
@@ -198,6 +212,57 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+## A first look
+
+Before we build anything, look at the two sentences. The next cell loads GPT-2 small, prints its three best next words for each sentence, and compares the two states of the last word "to" at the input of layers 0, 6 and 10.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+tokenizer, model = utils.load_gpt2()
+two = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES[:1], [("Mary", "John")], "first look"))
+for row, logits in zip(two.rows, two.logits):
+    best = logits.softmax(-1).topk(3)
+    print(f"{row['prompt']} ...", ", ".join(f"{tokenizer.decode(int(i))!r} {float(p):.2f}" for p, i in zip(best.values, best.indices)))
+print("\nThe state of the last word:")
+for layer in (0, 6, 10):
+    one, other = two.states[:, layer, -1]
+    print(f"   layer {layer:2}: length of the state {float(one.norm()):6.1f}, length of the difference between the two sentences {float((one - other).norm()):5.1f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT1</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+At layer 0 the two states are the same: it is the same word at the same position. At layer 6 they differ a little, at layer 10 a lot. So somewhere between layer 6 and layer 10, a faint difference seems to grow into a big one.
+
+Is that what layers 6 to 9 do with it? Keep the question in mind while you build your tools.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # 1️⃣ Find common coordinates
 '''
 
@@ -211,7 +276,7 @@ r'''
 
 Two views of the same examples (two layers of one model, say) can differ in scale and in axes for reasons that have nothing to do with what they know.
 Whitening is the first step in comparing them fairly: rotate to the directions of spread, then divide each direction by its own standard deviation, so every retained direction ends up with variance 1.
-A toy to hold on to: a feature with variance 100 and one with variance 1 become two features with variance 1, and their correlation is untouched.
+A toy to hold on to: two uncorrelated features, one with variance 100 and one with variance 1, become two features with variance 1. How well each of them agrees with some other quantity doesn't change.
 The trap is the other end: a direction with almost no variance gets stretched just as much, so whitening can blow up noise, which is why we keep only the numerical rank.
 
 Go deeper: [0.7 Foundations Toolkit, Part 2](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds covariance and whitening step by step. (19.1 builds CKA, the kernel cousin of what you do here.)
@@ -226,9 +291,8 @@ Then $Q_X^\top Q_X/(n-1)=I$. Whitening removes differences in variance scale;
 it does not add information. If one feature duplicates another, keep only the
 numerical rank. A constant view has no identifiable coordinate to align.
 
-SVCCA adds a variance cutoff before CCA. To retain a fraction $v$ of variation,
-keep the smallest $r$ such that $\sum_{i\le r}S_i^2/\sum_jS_j^2\ge v$.
-That criterion knows nothing about which feature matters to the model's output.
+SVCCA adds a variance cut before CCA. To keep a fraction $v$ of the variance,
+take the smallest $r$ such that $\sum_{i\le r}S_i^2/\sum_jS_j^2\ge v$.
 '''
 
 
@@ -380,7 +444,7 @@ Held-out evaluation subtracts the *fitted training* means; its Pearson statistic
 <details><summary>Expected behaviour</summary>
 
 The known correlations are exactly 0.95, 0.60 and 0.10, even after invertible mixing and translations. Reversing the held-out target reverses their signs.
-Independent wide training views can still score 1.0: keep reading before treating that last result as a successful alignment.
+The third test fits two wide, independent views on few examples. Look at what it asserts: we come back to it in Part 2.
 
 </details>
 '''
@@ -492,13 +556,20 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-## A visible counterexample: identical score, different evidence
+## Three fits, and what they do on new rows
 
-The two synthetic systems below share three latent variables through noisy,
-invertibly mixed observations. Their training correlations are known. The
-row-permutation control preserves each view's marginal distribution but destroys
-the pairing, and the independent-view control removes the shared source altogether. New examples are generated independently from the same mechanism.
-We plot the three spectra on training rows and on 1000 new rows, with the known population correlations on the same axes.
+Each example below has three hidden numbers, called `shared` in the code. View X is a mixture of these numbers. View Y is another mixture of the same numbers plus noise, so we know the true correlations: 0.95, 0.60 and 0.10.
+Note how the views are made. X isn't computed from Y, and Y isn't computed from X. Both come from `shared`.
+
+We fit CCA three times:
+
+- on **paired rows**, as it should be;
+- on **shuffled rows**: the same two views, but each row of X now stands next to the wrong row of Y;
+- on **independent views**, where Y has nothing to do with X.
+
+Then we test the fitted directions on 1000 new rows. For the shuffled fit, the new rows are paired correctly.
+
+**Make a prediction first:** the shuffled fit has learned nothing true. What will its correlations be on new, correctly paired rows: close to 0, positive or negative?
 '''
 
 
@@ -561,11 +632,15 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+**Question:** the shuffled fit and the independent views both have nothing true to find. Why does only one of them end up near zero on new rows?
 
-The paired fit recovers 0.95, 0.64 and 0.09 on its training rows and 0.95, 0.59 and 0.08 on 1000 new rows, close to the known 0.95, 0.60 and 0.10: the shared structure is real and it transfers.
-The shuffled-correspondence fit reaches only 0.16, 0.08 and 0.03 on its own training rows. On new, correctly paired rows its fixed directions give -0.37 and -0.48: it aligned arbitrary mixtures, and the signs flip. That is why we show the whole range from -1 to 1 and never take absolute values.
-The independent-view control removes the shared source itself and stays near zero (0.09, 0.07, 0.01 on training rows; 0.03, -0.01, 0.00 on new rows). A shuffled pairing and independent views are different failures, not one null.
+<details><summary>Answer</summary>
+
+The paired fit gives 0.95, 0.64 and 0.09 on its training rows and 0.95, 0.59 and 0.08 on 1000 new rows, close to the true 0.95, 0.60 and 0.10. This structure is real, and it carries over.
+
+The shuffled fit gets 0.16, 0.08 and 0.03 on its own rows, and -0.37, -0.48 and -0.04 on new rows. It picked arbitrary mixtures of X and of Y. But X and Y really are related, so two arbitrary mixtures of them usually have *some* correlation, with either sign. That's why we keep the sign and never take absolute values.
+
+With independent views there is no relation to stumble on: 0.03, -0.01 and 0.00 on new rows. So "wrong pairs" and "nothing shared" are two different controls.
 
 </details>
 '''
@@ -578,7 +653,11 @@ The independent-view control removes the shared source itself and stays near zer
 r'''
 ## Summary of 1️⃣
 
-CCA whitens each training view, then aligns them with one SVD of the whitened cross-covariance. Fit on training rows, evaluate the same signed directions on new paired examples, and keep two controls apart: a shuffled correspondence and independent views are different failures.
+- Whitening gives every direction the same spread, so that a loud feature doesn't drown a quiet one. CCA is then one SVD: it finds the pairs of directions in which the two views agree most.
+- A fitted direction is a claim about new data. Keep it fixed, keep its sign, and test it on rows it hasn't seen.
+- Two views can agree although neither was made from the other. Here both came from `shared`. Remember this one for Part 3.
+
+You can now find what two views share. Next: can a fit look perfect when there is nothing to share?
 '''
 
 
@@ -598,25 +677,10 @@ r'''
 r'''
 ## Try it yourself - make independent noise look perfectly aligned
 
-Change `training_examples` or the feature widths. When both centred views
-span the full `(n - 1)`-dimensional example space, their canonical training
-correlations are all one, even though the views were generated independently.
-We have fitted the sample's row space, not discovered a shared latent feature.
-The new-row curves expose the difference. All five seeds stay in the plot.
+The next cell makes two views of pure, independent noise, fits CCA on 24 examples and tests the same directions on 500 new rows. It does this for several widths and five seeds.
+Run it, then change `training_examples` or `widths` and see when the picture breaks.
 
-**Make a prediction first:** with 24 independent training examples and views of width 4, 16 and 64 (the second view is three features wider), how many of the first three canonical correlations are exactly 1 on the training rows, and what does the same fit score on 500 new rows?
-
-<details><summary>Help - why can the first three correlations reach one before the vertical line?</summary>
-
-Two centred sample subspaces of ranks $r_x,r_y$ in an $(n-1)$-dimensional
-space intersect in at least $r_x+r_y-(n-1)$ dimensions. A shared sample-space
-direction gives canonical correlation one, even when the features were generated
-independently. At width 16 here, the two ranks are 16 and 19, so at least twelve
-training canonical correlations are already one. The figure averages only the
-first three. The vertical line marks when each view can span the whole centred
-sample space, a stronger condition than needing three intersecting directions.
-
-</details>
+**Make a prediction first:** the views have 4, 16 or 64 features (the second view always has three more). What is the mean of the first three training correlations at each of these widths? And what does the same fit score on the new rows?
 '''
 
 
@@ -658,7 +722,7 @@ if MAIN:
         xlabel="Feature width of first view",
         ylabel="Mean of first three canonical correlations",
         ylim=(-0.2, 1.05),
-        title="High training correlation can be a sample-size artifact",
+        title="CCA on independent noise, 24 training examples",
     )
     ax.legend(fontsize=8)
     plt.show()
@@ -678,12 +742,15 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+**Question:** the views are pure noise. Why is the training correlation not just high but *exactly* 1 from width 16 on?
 
-With 24 training examples, the mean of the first three training correlations is 0.63 at width 4 and 0.89 at width 8, and it is exactly 1.00 from width 16 on, although every pair of views is independent noise.
-On 500 new rows the same fixed maps score between -0.001 and +0.017 at every width.
-The training score therefore says nothing about shared structure here: two subspaces of ranks 16 and 19 inside a 23-dimensional sample space must overlap in at least 12 directions, and every shared direction has correlation exactly 1.
-The dotted line at width 23 marks when a view can span the whole sample space; the first three correlations reach 1 well before it.
+<details><summary>Answer</summary>
+
+Think of each feature as a list of 24 numbers, one per example. After centring, such a list lives in a space of 23 dimensions. The 16 features of the first view span 16 of these dimensions, the 19 features of the second view span 19. But 16 + 19 = 35, and there are only 23. So the two spans must share at least 35 - 23 = 12 dimensions, whatever the numbers are. A shared dimension is a combination of X-features that equals a combination of Y-features on all 24 examples: correlation 1.
+
+In general, two views of ranks $r_x$ and $r_y$ share at least $r_x+r_y-(n-1)$ dimensions of the sample space. The dotted line at 23 is where one view alone can fill the whole space. We plot only the first three correlations, and they reach 1 well before that.
+
+On 500 new rows the same directions score between -0.001 and +0.017. The training score was about the number of examples, not about the views. In Part 3 we have 72 sentences and 768 features, so we'll have to cut the views down before we use CCA.
 
 </details>
 '''
@@ -772,7 +839,7 @@ SOLUTION
 r'''
 Do the two methods agree? On a rotated copy they must. On a *stretched* copy (the second view is the first with its three axes scaled by 1, 3 and 8) CCA is allowed to undo the stretch and Procrustes is not.
 
-**Make a prediction first:** on 500 new rows of the stretched copy, will Procrustes predict the second view as well as CCA scores its correlations?
+**Make a prediction first:** on 500 new rows of the stretched copy, what will CCA's three correlations be, and what share of the second view's variance will Procrustes explain (its R²)?
 '''
 
 
@@ -801,11 +868,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+**Question:** is one of the two methods wrong about the stretched copy?
 
-On the rotated copy both methods are perfect: CCA's correlations are 1.0, 1.0 and 1.0 and Procrustes' R² is 1.000.
-On the stretched copy CCA still scores 1.0 on all three directions, because it may rescale each direction, while Procrustes' R² drops to 0.259: a rotation cannot undo a stretch by 1, 3 and 8.
-Neither is wrong. They answer different questions: is there a linear relationship, and is the geometry the same up to a rigid motion?
+<details><summary>Answer</summary>
+
+No, they answer different questions. CCA asks: is there a linear relation? There is, so it scores 1.0, 1.0 and 1.0. Procrustes asks: is the second view the same shape, only turned and moved? It isn't, and R² drops from 1.000 to 0.259.
+
+Keep one thing in mind for Part 3: a rotation can't make a short difference longer.
 
 </details>
 '''
@@ -816,19 +885,19 @@ Neither is wrong. They answer different questions: is there a linear relationshi
 # ! TAGS: []
 
 r'''
-## Specify a transport rule before calling an alignment causal
+## From coordinates to a map
 
-CCA gives coordinates, not a unique intervention. We will use a particular
-linear prediction rule. With unit-covariance target canonical coordinates,
-fit target loadings $D_Y=Z_Y^\top Y_c/(n-1)$. The fitted cross-covariance predicts
-$Z_Y$ from $Z_X$ through $\mathrm{diag}(\rho)$. Transport a source difference as
+CCA tells us which directions of X and Y go together. We want more: given a difference between two rows of X, which difference should we expect in Y? That takes three steps.
 
-$$\Delta y=(\Delta x A_k)\,\mathrm{diag}(\rho_{1:k})\,D_{Y,1:k}.$$
+1. Write the difference in X's canonical coordinates: $\Delta x\,A_k$, using the first $k$ pairs.
+2. Predict Y's canonical coordinates. A pair with correlation $\rho_i$ predicts its partner best when we multiply by $\rho_i$. (With $\rho_i=0$ we should predict nothing.)
+3. Go back from canonical coordinates to Y's own features. The loadings $D_Y=Z_Y^\top Y_c/(n-1)$ from your `fit_cca` do that.
 
-This is canonical regression with a chosen truncation rank. We can test it on
-new paired examples, then ask whether replacing a target activation using that
-predicted difference reproduces a real donor intervention. The latter is an
-additional empirical test, not a property of a large canonical correlation.
+Together:
+
+$$\Delta y=(\Delta x\, A_k)\,\mathrm{diag}(\rho_{1:k})\,D_{Y,1:k}.$$
+
+With all pairs, this is ordinary least-squares regression. With fewer pairs, it is a regression that may only use the best-matched directions. It is a rule for *predicting* Y. Whether it also makes a good *edit* is a separate question, and only an experiment can answer it.
 '''
 
 
@@ -937,26 +1006,21 @@ r'''
 ### Exercise - compare complete output distributions
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Return per-example `KL(target || actual)` from aligned `[examples, vocabulary]` logits. The target will be a measured native donor intervention. Use every vocabulary token and compute log probabilities stably.
+How far is an edited run's output from the output we wanted? Return `KL(target || actual)` for each row of two `[examples, vocabulary]` logit matrices. Use every vocabulary token, and compute the log probabilities in a stable way.
 (Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds KL from entropy and cross-entropy.)
 
 <details><summary>Hint - the direction and the stable form</summary>
 
-Use `log_softmax`. Weight `log_p - log_q` by `exp(log_p)`, then sum across the vocabulary. KL is directional; swapping the arguments changes the question.
+Which PyTorch function turns logits into log probabilities without computing the probabilities first? And which of the two distributions gives the weights of the sum? Swapping the arguments changes the answer.
 
 </details>
 
-<details><summary>Expected behaviour</summary>
-
-The explicit categorical-distribution oracle matches exactly. Identical logits give zero, and reversing the KL arguments gives a different result.
-
-</details>
 '''
 
 
@@ -1003,15 +1067,13 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-## Try it yourself - preserve almost all variance and lose the task
+## Try it yourself - what does a variance cut do to a task?
 
-The third latent coordinate is tiny but controls the output below. Change its
-scale or the retained variance fraction. We fit alignment using paired training
-states, change that source coordinate and read the target system's output.
-The full-rank map should transfer the task change; a variance cutoff can remove
-it completely. The unedited target and the zero-rank map are explicit controls.
+Here is a toy with a task. The source has three coordinates with very different spreads: 10, 2 and 0.01. The target is a rotated copy of the source. The task's output is a probability that depends on the third coordinate only.
 
-**Make a prediction first:** with 99% of the variance retained, what output probability does the variance-cut transport give, compared with the full-rank map and the unedited target?
+We take two rows, a **receiver** and a **donor**, that differ only in this third coordinate. We carry their difference to the target with your CCA map, once with every direction and once with SVCCA's 99% variance cut, and read the output. The real donor, no edit, and a map of rank 0 stand next to them.
+
+**Make a prediction first:** without an edit the output is 0.27, and with the real donor it is 0.73. What does it become with the full map, and with the map that keeps 99% of the variance?
 '''
 
 
@@ -1054,14 +1116,14 @@ if MAIN:
         ylabel="Fraction of input variance",
         yscale="log",
         xticks=[1, 2, 3],
-        title="The output uses the smallest-variance direction",
+        title="Variance of the source's three directions",
     )
     axes[1].bar(range(len(values)), values, color=["#999", "#37688c", "#b64e32", "#999", "#438579"])
     axes[1].set_xticks(range(len(values)), changes.keys(), rotation=25, ha="right")
     axes[1].set(
         ylabel="Target output probability",
         ylim=(0, 1),
-        title="A high retained-variance fraction can discard the causal change",
+        title="Output after each edit",
     )
     plt.show()
     print("Output probability by condition:", {name: round(value, 3) for name, value in zip(changes, values)})
@@ -1081,11 +1143,13 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+**Question:** the cut threw away less than 1% of the variance. Why does it cost the whole effect? Set `causal_scale` to 0.5, then to 2, and see when the effect comes back.
 
-The third latent coordinate holds a tiny share of the input variance (the red bar, on a log scale), yet the target's output depends on it alone.
-The full-rank CCA transport moves the output probability from 0.269 to 0.731, exactly what the actual donor gives. With a 99% variance cutoff it stays at 0.269, the same as the unedited target and the zero-rank map: the cutoff removed the only direction the task uses.
-"Keeps 99% of the variance" is a statement about spread, not about what the output reads.
+<details><summary>Answer</summary>
+
+The full map moves the output from 0.269 to 0.731, exactly like the real donor. With the 99% cut it stays at 0.269, as with no edit at all. The third direction holds a tiny share of the variance (the red bar; the axis is logarithmic), so the cut removes it first. But it is the only direction the output reads.
+
+"Keeps 99% of the variance" is a statement about spread. It says nothing about what the rest of the network uses. In a real network you don't know in advance which directions are small but important.
 
 </details>
 '''
@@ -1098,7 +1162,12 @@ The full-rank CCA transport moves the output probability from 0.269 to 0.731, ex
 r'''
 ## Summary of 2️⃣
 
-Perfect training correlations can come from sample-space overlap. A rigid Procrustes map cannot undo a stretch that CCA absorbs. A retained-variance cutoff can discard the only task-relevant direction; transporting a difference requires an explicit map and an independent output metric.
+- With few examples and many features, CCA finds correlations of exactly 1 in the training rows, whatever the data are. Count dimensions before you celebrate, and test on new rows.
+- Procrustes may only rotate. If one view is a stretched copy of the other, CCA finds the match and Procrustes can't.
+- SVCCA keeps the directions with the most variance. The direction that decides the task can be a small one, and then the cut throws it away.
+- A good alignment score doesn't tell you that an edit works. For that, carry a difference across the map and look at the output.
+
+That last test is what we do next, in a real network.
 '''
 
 
@@ -1116,52 +1185,31 @@ r'''
 # ! TAGS: []
 
 r'''
-*This part is optional: Parts 1 and 2 are the core of the lesson, and the lessons that build on it need only those. Part 3 is the longest, and it is where the methods meet a real model.*
+*Later lessons need only Parts 1 and 2. The question at the top of this page gets its answer here.*
 
-## Who receives the book?
+## Which name repeats?
 
-Consider these paired prompts:
-
-> When Mary and John went to the store, John gave a book to **Mary**.
+> When Mary and John went to the store, John gave a book to **Mary**
 >
-> When John and Mary went to the store, Mary gave a book to **John**.
+> When John and Mary went to the store, Mary gave a book to **John**
 
-The names occur in both prompts; their roles differ. This is a small version of
-the indirect-object task in the original ARENA transformer chapter and
-[Wang et al.](https://arxiv.org/abs/2211.00593). We use its paired prompts,
-without assuming that GPT-2 answers every one correctly and without reproducing its full
-circuit analysis.
+Both sentences hold the same two names. What differs is **which name repeats**, and GPT-2 answers with the name that doesn't. (The order of the two names differs too. Keep that in mind for the quiz.)
+This is the indirect-object task from [1.4.1] and [Wang et al.](https://arxiv.org/abs/2211.00593). We call the second sentence the **donor** of the first, and the other way round. For each sentence, the **original name** is the one it asks for, and the **other name** is the one its donor asks for.
 
-Let $x$ be a residual activation at the **last prompt position** of a source
-layer, and $y$ the activation at the same position of a later layer. Fit an
-alignment on paired $x,y$ from ordinary training prompts. For a new recipient
-prompt $r$ and its role-reversed donor $d$, compare:
+We only touch the last position, the word "to", because that's where GPT-2 has to produce the name. "Layer 6" means the state that enters block 6, counting from 0. Let $x$ be the last position's state at layer 6, and $y$ the same position's state at layer 10.
+You'll fit a map $M$ from $x$ to $y$ on 72 training sentences. Then you take a new sentence, subtract its $x$ from its donor's $x$, carry the difference across, and add it at layer 10:
 
-$$y'_r=y_r+(x_d-x_r)M \quad\text{with}\quad y'_r=y_d.$$
+$$y' = y + (x_{\text{donor}} - x)\,M.$$
 
-Both replacements run inside the recipient prompt. The first transports a
-source difference through our learned map $M$. The second inserts the actual target
-activation of the donor. Earlier positions keep their recipient activations. Therefore, even
-the actual donor need not reproduce the donor prompt's full output.
+Is that a good edit? For comparison we also put the donor's real layer-10 state in, at the same position. We call that the **donor at layer 10**. It isn't a perfect score: all the earlier words still come from the original sentence.
 
-## Fit on training prompts, choose ranks on development prompts, report on final ones
+We test on sentences that no map was fitted on, in three groups:
 
-There are 72 training prompts, 48 development prompts and 96 final prompts.
-Templates are disjoint. Training and development use twelve names; final uses sixteen.
-The final set contains 66 prompts with training names and 30 including new names.
-The two orientations of each name pair stay in the same split. These templated,
-related examples are not 96 independent natural-language tasks.
-
-We compare residual inputs at layers 2→6, 4→8 and 6→10 (zero indexed). CCA first
-retains at most 32 training principal components in each view to limit the sample-dimension problem.
-SVCCA retains 99% of training variance. Each then transports 2, 4, 8 or 16 canonical
-coordinates, limited by available rank. Procrustes uses equal-rank training PCA
-coordinates; ridge uses a fixed 0.1 penalty. All methods use the same prompt pairs.
-
-Each method's rank is chosen on the development prompts, by smallest KL to the actual donor, and we show every rank on the final prompts.
-The random controls match the chosen CCA edit's norm, with 16 draws.
-A shuffled CCA fit keeps the real activation distributions but breaks the training
-correspondence. It may learn incidental common structure; it is not independent noise.
+| Group | Sentences | Names | Pairs |
+|---|---|---|---|
+| familiar pairs | 72 | in the training set | in the training set |
+| new pairs | 72 | in the training set | never together in training |
+| new names | 48 | not in the training set | new |
 '''
 
 
@@ -1169,10 +1217,20 @@ correspondence. It may learn incidental common structure; it is not independent 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-tokenizer, model = utils.load_gpt2()
-for split in ["train", "development", "final"]:
-    examples = utils.paired_rows(split)
-    print(f"{split}: {len(examples)} prompts; first example: {examples[0]['prompt']}")
+train = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES), "training"))
+familiar = utils.prepare(
+    model,
+    tokenizer,
+    utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES), "familiar pairs")
+    + utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES, step=5), "new pairs"),
+)
+unfamiliar = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.NEW_NAMES), "new names"))
+for prompts in (train, familiar, unfamiliar):
+    for group in dict.fromkeys(prompts.group):
+        first = int(np.argmax(prompts.group == group))
+        print(f"{group} ({int((prompts.group == group).sum())}): {prompts.rows[first]['prompt']} ...")
+        print(f"{'its donor':>{len(group) + 5}}: {prompts.rows[prompts.donors[first]]['prompt']} ...")
+print("states:", tuple(familiar.states.shape), "= [sentence, layer, position, width]")
 
 
 # ! CELL TYPE: markdown
@@ -1180,12 +1238,11 @@ for split in ["train", "development", "final"]:
 # ! TAGS: []
 
 r'''
-## Provided code: capture one position and put a replacement back
+## Provided code
 
-`utils.capture_rows` runs the prompts once and keeps the residual state at the last position, where the model predicts the answer, at every block input.
-`utils.replace_hook` is a forward pre-hook that puts a given activation in place of that position's input: this is how we insert the actual donor's layer-10 state. Read both.
-The supplied tokenizer code uses left padding and builds position ids from the attention mask, so padding never shifts a prompt's positions; each hook is removed in a `finally` block, even if a forward pass fails.
-No CCA, whitening or fitted alignment is hidden in them. A no-op check in the study puts every prompt's own activation back and requires identical logits.
+`utils.prepare` runs the sentences once and keeps the state at every block input and every position.
+`utils.run_with_hook(model, batches, layer, make_hook)` runs them again with a hook on the input of one block, and returns the answer logits. `utils.replace_hook(state)` is such a hook: it puts `state` in place of the last position's input. We use it for the donor at layer 10. Read both, they are short.
+Everything that decides a result is yours to write.
 '''
 
 
@@ -1200,23 +1257,17 @@ r'''
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-`utils.replace_hook` puts an activation *in place of* the input. Yours does something different: it takes a mapped **difference** and *adds* it. Write `transport_hook(mapping, delta)`, which returns a forward pre-hook for a block.
-For each row, the hook adds `delta[row] @ mapping` to the block's input at the last position (the prediction position), leaves every other position alone, and leaves the original input tensor unchanged.
+`utils.replace_hook` puts a state *in place of* the input. Yours takes a **difference**, carries it across a map and *adds* it. Write `transport_hook(mapping, delta)`, which returns a forward pre-hook for a block.
+For each row, the hook adds `delta[row] @ mapping` to the block's input at the last position. It leaves every other position alone, and it doesn't change the input tensor it was given.
 
 <details><summary>Hint - what a pre-hook receives and returns</summary>
 
-A forward pre-hook is called as `hook(module, args)` and may return a new tuple of arguments. `args[0]` is the `[batch, position, width]` input.
-Clone it before you edit it: it is the very tensor the previous block produced, and other code (a capture hook, for one) may be holding it. Return `(changed, *args[1:])`.
-The mapping is applied to the row vector as `delta @ mapping`, and the sum has to be cast back to the input's dtype.
-
-</details>
-
-<details><summary>Expected behaviour</summary>
-
-On a fake two-block model whose blocks act on each position separately: the last position becomes its own state plus `delta @ mapping`, earlier positions match the unedited run exactly, a zero difference is an exact no-op, and the input tensor a capture hook saw is untouched.
+A forward pre-hook is called as `hook(module, args)` and may return a new tuple of arguments. `args[0]` is the `[batch, position, width]` input. What must come back in the tuple, besides your changed input?
+The input tensor is the very one the previous block produced, and other code may be holding it. How do you edit it without changing theirs?
+The sum has to be cast back to the input's dtype.
 
 </details>
 '''
@@ -1268,23 +1319,19 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-### Exercise - the rate of the requested name
+### Exercise - did the answer change?
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Implement `name_change_rate(logits, name_ids)`: the share of rows whose **whole-vocabulary** winner is that row's requested name. Ranking only the two names would call a row a success when a third token such as " the" wins overall, and we won't.
-We call it with each row's donor name to get "the other name wins", and with the recipient's name to get how often the original answer is right.
+You need two measurements, a strict one and a sensitive one.
 
-<details><summary>Hint - one id per row</summary>
-
-`logits.argmax(-1)` is each row's winner over every token. Compare it with `name_ids` row by row and average. Return a Python `float`, and raise `ValueError` unless there is exactly one id per row.
-
-</details>
+- `name_change_rate(logits, name_ids)` is the share of rows whose winner over the **whole vocabulary** is that row's name. If " the" beats both names, that's no success. Return a `float`, and raise a `ValueError` unless there is exactly one id per row.
+- `name_score(logits, other_ids, original_ids)` is, for each row, the logit of the other name minus the logit of the original name. This is the logit difference from [1.4.1]. It moves even when no winner changes.
 '''
 
 
@@ -1296,6 +1343,11 @@ We call it with each row's donor name to get "the other name wins", and with the
 # def name_change_rate(logits: t.Tensor, name_ids: t.Tensor) -> float:
 #     """Share of rows whose whole-vocabulary winner is the row's own requested name token."""
 #     raise NotImplementedError()
+
+
+# def name_score(logits: t.Tensor, other_ids: t.Tensor, original_ids: t.Tensor) -> t.Tensor:
+#     """For each row, the logit of the other name minus the logit of the original name."""
+#     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
 def name_change_rate(logits: t.Tensor, name_ids: t.Tensor) -> float:
@@ -1303,10 +1355,17 @@ def name_change_rate(logits: t.Tensor, name_ids: t.Tensor) -> float:
     if logits.ndim != 2 or name_ids.shape != (len(logits),):
         raise ValueError("Use [rows, vocabulary] logits and exactly one name id per row.")
     return float(logits.argmax(-1).eq(name_ids.to(logits.device)).float().mean())
+
+
+def name_score(logits: t.Tensor, other_ids: t.Tensor, original_ids: t.Tensor) -> t.Tensor:
+    """For each row, the logit of the other name minus the logit of the original name."""
+    rows = t.arange(len(logits))
+    return logits[rows, other_ids] - logits[rows, original_ids]
 # END SOLUTION
 # HIDE
 if MAIN:
     tests.test_name_change_rate_uses_the_whole_vocabulary(name_change_rate)
+    tests.test_name_score_is_other_minus_original(name_score)
 # END HIDE
 
 
@@ -1329,11 +1388,14 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-## Run the actual donor and transported interventions
+## First look: can a map change GPT-2's answer?
 
-`learner` collects the functions you wrote, so the helpers in `utils.py` can call them. The loop over layer pairs, maps and prompts is plumbing; the methods are yours.
-The study first fits every candidate on the training prompts and picks each method's rank on the development prompts. Only then does it open the final prompts and test every candidate, the actual donor, the unchanged run and 16 same-norm random edits.
-Every prompt stays in, including the ones where even the actual donor fails. The study takes about two minutes on a CPU.
+We fit your four maps from layer 6 to layer 10 on the 72 training sentences: ridge, CCA with 16 pairs (after a cap of 32 principal components in each view, because of the sample-size trap in Part 2), SVCCA with its 99% variance cut, and Procrustes.
+A fifth map is ridge fitted with the layer-10 rows in the wrong order. We also draw random edits that are exactly as long as ridge's.
+
+One sentence first, then all 144 sentences with familiar names.
+
+**Make a prediction first:** you know from Part 2 what a rotation can't do and what a variance cut can lose. Which of the four maps do you expect to change the most answers, and which the fewest?
 '''
 
 
@@ -1342,258 +1404,43 @@ Every prompt stays in, including the ones where even the actual donor fails. The
 # ! TAGS: [main]
 
 learner = SimpleNamespace(
-    svd_whitener=svd_whitener, fit_cca=fit_cca, paired_column_correlations=paired_column_correlations,
-    heldout_correlations=heldout_correlations, fit_procrustes=fit_procrustes,
-    cca_difference_transport=cca_difference_transport, fit_ridge_transport=fit_ridge_transport,
-    distribution_kl=distribution_kl, transport_hook=transport_hook, name_change_rate=name_change_rate,
+    svd_whitener=svd_whitener, fit_cca=fit_cca, fit_procrustes=fit_procrustes, cca_difference_transport=cca_difference_transport,
+    fit_ridge_transport=fit_ridge_transport, transport_hook=transport_hook, distribution_kl=distribution_kl,
+    name_change_rate=name_change_rate, name_score=name_score,
 )
-study = utils.run_study(model, tokenizer, learner)
-print("Ranks chosen on the development prompts (CCA):", {key: pair.selected["cca"] for key, pair in study.pairs.items()})
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Do the fitted coordinates still agree?
-
-Each solid curve below evaluates the **same** training maps on the final prompts.
-Dashed curves show training correlations. Canonical pairs are ordered by training
-correlation; we do not reorder their final values or flip their signs.
-
-The line at zero helps tell a strong positive correspondence from a direction that fails on new examples.
-Training PCA and canonical rank are separate choices: the CCA input cap is 32, while the transported ranks vary below.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-for key, pair in study.pairs.items():
-    for method in ("cca_rank16", "svcca_rank16", "shuffled_cca_rank4"):
-        train, final = pair.correlations[method]
-        print(f"{key:8}{method:20} pairs {len(train):2}  training {train[0]:.2f}..{train[-1]:.2f}  final first {final[0]:+.2f} last {final[-1]:+.2f} min {final.min():+.2f}  negative: {int((final < 0).sum())}")
-utils.plot_correlations(study)
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/alignment_real_correlations.png" width="1000">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - how should I interpret this?</summary>
-
-Training correlations are close to one (CCA's sixteen pairs at 6 → 10 run from 1.00 down to 0.98), but the same fixed directions on the final prompts vary widely: at 6 → 10 the first pair scores +0.09, the last +0.45, and 3 of 16 are negative (the lowest is -0.65).
-At 2 → 6, 5 of 16 are negative, and at 4 → 8, 6 of 16.
-SVCCA's 99% cutoff leaves only 8, 9 and 8 canonical pairs at 2 → 6, 4 → 8 and 6 → 10; requesting rank 16 does not create missing directions.
-A shuffled-pair fit is not noise either: it trains to 0.96 to 0.99 on four pairs, and at 6 → 10 its four final correlations all stay positive (the lowest is +0.24), while at 2 → 6 one of them is -0.25.
-Nearly equal canonical correlations can also make individual axes poorly identified, so a drop in one fixed pair is not proof that all shared information disappeared. The intervention curves ask a separate, behavioural question about the particular map we fitted.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Signature result - can the alignment transport the donor's change?
-
-The top row asks how close each map gets to the actual donor's output distribution (lower `KL(actual donor || transported)` is better), on the same axes as the controls:
-the unchanged run shows how much there was to reproduce at each layer, and each gray point is a complete same-norm random edit averaged over the same 96 prompts, not a confidence interval. Ridge is a predictive baseline.
-The bottom row asks a different question of the same edits: does the model then say the *other* name? Don't compare a tiny absolute KL at an early layer with a later one without looking at the unchanged reference: a near-zero baseline means the donor changed very little to begin with.
-
-**Make a prediction first:** at 6 → 10, out of the 96 final prompts, in how many does rank-16 CCA make the model's whole-vocabulary winner the other name, compared with ridge and with the actual donor's 60?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-utils.plot_signature(study)
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/alignment_real_transport_curves.png" width="1000">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - how should I interpret this?</summary>
-
-**Top row.** At 2 → 6 there is almost nothing to reproduce: the unchanged run is already 0.000 nats from the actual donor, and every map stays there (the shuffled fit makes it worse, as the first panel shows).
-At 4 → 8 the unchanged run is 0.033 nats away; rank-16 CCA brings it to 0.012 and ridge to 0.008, and the same-norm random edits average 0.035.
-At 6 → 10, where the donor changes the output most, the unchanged run is 0.609 nats away.
-Rank-16 CCA gets to 0.348 (rank 4 0.513, rank 8 0.402), ridge to 0.324, SVCCA to 0.515 and Procrustes only to 0.597; the shuffled-pair fit at its chosen rank gets 0.587 and the random edits 0.611, no better than doing nothing.
-**Bottom row.** Unchanged, the model says the other name on 27 of 96 prompts at 6 → 10 (the original answer is right on 67%). Rank-16 CCA gets 31, ridge 46 and the actual donor 60; same-norm random edits average 26.6 (largest 29).
-**What the two rows say together.** Coordinate agreement (the correlation figure above), reproduction of the donor's output distribution (top) and the name the model says (bottom) are three different questions.
-CCA transport answers the second partly (0.348 against 0.609) and the third hardly at all (31 against 27 unchanged and 60 for the actual donor).
-The top row can't show that: a small KL to a donor can coexist with the wrong name, so the whole-vocabulary winner needs its own measurement.
-Ridge, a plain linear regression with no canonical structure, beats CCA on both. That is a result, not a bug: our CCA transport keeps 16 directions chosen by correlation, and the downstream computation need not read those.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## A fixed gallery, including failures
-
-These are predetermined prompt indices from the first final template: four early
-prompts and four near the seen/new-name boundary. They are not selected for
-success. The cell prints both prompts of each pair. The heatmap shows the actual winning
-next token under each condition; green marks agreement with the actual
-donor's winning token, even when that token is itself an incorrect name.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-gallery_indices = (0, 1, 2, 3, 22, 23, 24, 25)
-final_rows = study.rows["final"]
-for i in gallery_indices:
-    print(f"{i:02d} recipient: {final_rows[i]['prompt']}")
-    print(f"   donor:     {final_rows[study.donors['final'][i]]['prompt']}")
-pair = study.pairs["6_to_10"]
-for condition in ("baseline", "cca_rank16", "ridge_0.1", "native_donor"):
-    print(f"{condition:12} winners:", [tokenizer.decode(int(pair.conditions[condition].top[i])) for i in gallery_indices])
-utils.plot_gallery(study, tokenizer, "6_to_10", gallery_indices)
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/alignment_real_token_gallery.png" width="1000">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - how should I interpret this?</summary>
-
-In row 00 the actual donor changes Mary to John, and every fitted map still predicts Mary. In row 03 (Tom → John) the actual donor itself keeps Tom, so its green agreement with the other columns is not a role reversal.
-In rows 22 to 24 the actual donor leaves the answer unchanged (Alice, Anne, Anne), so "agreement" there means agreeing on an answer that never moved. Only row 25 (Paul → Anne) is a change the donor makes and the maps could follow, and all of them still say Paul.
-On these eight prompts no fitted map changes an answer that the actual donor changes. Both kinds of failure matter: the maps' and the donor's.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Does a change in names expose a weak map?
-
-The final templates are new for both groups below. Only the right panel also
-contains names absent from training. This isolates one additional distribution
-change, although the groups are small and share templates and name pairs. Each gray
-dot is one same-norm random draw averaged inside that group. Treat the difference
-as a description, not a confidence interval or a causal estimate of "new-name difficulty".
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-for group_name, group in (("training names", study.seen), ("new names", ~study.seen)):
-    pair = study.pairs["6_to_10"]
-    print(f"{group_name:15}({int(group.sum())} prompts) mean KL:", {c: round(float(pair.conditions[c].kl[group].mean()), 3) for c in ("baseline", "cca_rank16", "ridge_0.1", "shuffled_cca_rank4", "native_donor")},
-          "other name wins:", {c: round(float(pair.conditions[c].name_rate_seen if group_name == "training names" else pair.conditions[c].name_rate_unseen), 3) for c in ("baseline", "cca_rank16", "ridge_0.1", "native_donor")})
-utils.plot_by_name_exposure(study, "6_to_10")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/alignment_real_name_generalization.png" width="1000">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - how should I interpret this?</summary>
-
-On the 66 prompts with training names, the unchanged run is 0.699 nats from the actual donor, rank-16 CCA 0.367 and ridge 0.306; the other name wins on 31.8% of prompts unchanged, 36.4% with CCA, 62.1% with ridge and 68.2% with the actual donor.
-On the 30 prompts with new names the unchanged run is 0.411 nats away, CCA 0.306 and ridge 0.362; the other name wins on 20.0% unchanged, 23.3% with CCA, 16.7% with ridge and 50.0% with the actual donor.
-Ridge lowers the KL by 0.39 nats on training names but only 0.05 on new names, and on new names its other-name rate ends up below the unchanged one. CCA lowers the KL in both groups (by 0.33 and 0.11 nats) and nudges the other-name rate up a little in both.
-The groups are small and share templates, so this is a description, not an estimate of how much new names hurt.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Try it yourself - turn the transport rank and inspect a real distribution
-
-Choose a final prompt, a layer pair and a rank (zero is allowed). This cell performs
-new native model interventions with the fit from the study, and your hook.
-The displayed vocabulary is the union of each condition's top four
-tokens plus both names. The probabilities are still from the full vocabulary,
-so the displayed bars need not sum to one.
-
-Try a prompt with a new name, then set the rank to zero and see which bars it matches. Increase the rank again and check whether a higher-rank map actually moves probability toward the actual donor.
-Every run includes a random edit with the same norm as your proposed edit.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-play_row = 0
-play_pair = "6_to_10"
-play_rank = 8
-played = utils.play_row(model, tokenizer, study, learner, play_row, play_pair, play_rank)
-print("Recipient:", played["rows"][0]["prompt"])
-print("Donor:    ", played["rows"][1]["prompt"])
-for label, logits in played["logits"].items():
-    names = [tokenizer.encode(" " + n, add_special_tokens=False)[0] for n in (played["rows"][0]["recipient"], played["rows"][0]["subject"])]
+SOURCE, TARGET = 6, 10
+last_train, last = train.states[:, :, -1].double(), familiar.states[:, :, -1].double()  # [sentence, layer, width]
+maps = utils.fit_maps(learner, last_train[:, SOURCE], last_train[:, TARGET])
+difference = last[familiar.donors, SOURCE] - last[:, SOURCE]
+donor_logits = utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: utils.replace_hook(last[familiar.donors, TARGET][start:stop]))
+runs = {"unchanged": familiar.logits}
+sizes = {"unchanged": 0.0}
+for name, mapping in maps.items():
+    runs[name] = utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: transport_hook(mapping, difference[start:stop]))
+    sizes[name] = float((difference @ mapping).norm(dim=-1).mean())
+random_runs = []
+for seed in range(4):
+    noise = utils.same_size_noise(difference @ maps["ridge"], seed)
+    random_runs.append(utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: transport_hook(t.eye(768, dtype=t.float64), noise[start:stop])))
+runs["random, ridge's size"], sizes["random, ridge's size"] = random_runs[0], sizes["ridge"]
+runs["donor at layer 10"], sizes["donor at layer 10"] = donor_logits, float((last[familiar.donors, TARGET] - last[:, TARGET]).norm(dim=-1).mean())
+
+print(familiar.rows[0]["prompt"], "...")
+for name, logits in runs.items():
     probs = logits[0].softmax(-1)
-    print(f"{label:17} winner: {tokenizer.decode(int(logits[0].argmax()))!r:9} P({played['rows'][0]['recipient']}) {float(probs[names[0]]):.3f}  P({played['rows'][0]['subject']}) {float(probs[names[1]]):.3f}")
-utils.plot_play(tokenizer, played, f"Fresh intervention: {play_pair.replace('_to_', ' → ')}, canonical rank {play_rank}")
+    print(f"   {name:22} P(Mary) {float(probs[familiar.original_ids[0]]):.2f}   P(John) {float(probs[familiar.other_ids[0]]):.2f}   GPT-2 says{tokenizer.decode(int(logits[0].argmax()))}")
+spread = last_train[:, SOURCE] - last_train[:, SOURCE].mean(0)
+swap = (last_train[train.donors, SOURCE] - last_train[:, SOURCE]) / 2
+print(f"\nAll 144 sentences. The difference at layer 6 has length {float(difference.norm(dim=-1).mean()):.1f}. A training state is {float(spread.norm(dim=-1).mean()):.1f} away from the mean state.")
+print(f"Swapping the two names makes up {float(swap.square().sum() / spread.square().sum()):.1%} of the variance at layer 6.")
+print(f"{'':25}{'length of edit':>15}{'other name wins':>17}{'gained, lost':>14}{'name score':>12}{'KL from donor at 10':>21}")
+other_before = familiar.logits.argmax(-1) == familiar.other_ids
+for name, logits in runs.items():
+    other_now = logits.argmax(-1) == familiar.other_ids
+    moved = f"+{int((other_now & ~other_before).sum())}, -{int((other_before & ~other_now).sum())}"
+    print(f"   {name:22}{sizes[name]:>15.1f}{round(144 * name_change_rate(logits, familiar.other_ids)):>17}{moved:>14}{float(name_score(logits, familiar.other_ids, familiar.original_ids).mean()):>12.2f}{float(distribution_kl(donor_logits, logits).mean()):>21.2f}")
+print("   the other random draws:", [round(144 * name_change_rate(logits, familiar.other_ids)) for logits in random_runs[1:]], "wins")
+utils.plot_maps(runs, sizes, familiar, learner)
 
 
 # ! CELL TYPE: markdown
@@ -1601,7 +1448,7 @@ utils.plot_play(tokenizer, played, f"Fresh intervention: {play_pair.replace('_to
 # ! TAGS: [html]
 
 r'''
-<img src="media/alignment_real_play.png" width="1000">
+<img src="media/alignment_real_maps.png" width="900">
 '''
 
 
@@ -1610,12 +1457,121 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+**Question:** Procrustes and SVCCA hardly change anything. Look at the lengths. Which two facts from Part 2 are at work?
 
-For prompt 00 (recipient Mary, donor John) at 6 → 10 and rank 8: unchanged, P(Mary) is 0.755 and P(John) 0.037. The transported edit moves them to 0.562 and 0.117, so probability shifts toward John while Mary still wins.
-The same-norm random edit barely moves them (0.723 and 0.045). The actual donor flips the winner: P(Mary) 0.119 and P(John) 0.415.
-That is the whole of Part 3 in one prompt: partial movement in the right direction, far from the donor, and clearly more than a random edit of the same size.
+<details><summary>Answer</summary>
 
+**A rotation keeps lengths, and a variance cut removes quiet directions.** The difference between a sentence and its donor is faint at layer 6: its length is 2.4, while a training state is about 18 away from the mean. Swapping the names makes up only 0.5% of the variance. Procrustes can turn this difference but not enlarge it, so its edit has length 1.5. SVCCA's cut at 99% drops most of the quiet directions, and its edit is four times shorter than ridge's. This is the toy from Part 2 again, now in a real network.
+
+Ridge and CCA may stretch. Ridge makes an edit of length 40, and the other name wins on 73 sentences instead of 44: 31 gained, 2 lost. CCA with its 16 pairs gets to 49. Edits of ridge's length in random directions don't help, and neither does ridge fitted on wrong rows. They only disturb the answer, and the other name wins *less* often than with no edit.
+
+Note the donor at layer 10. It wins more sentences than ridge (91), but its name score is lower (+0.49 against +1.59). It is a reference, not an upper limit.
+
+</details>
+
+The ridge map takes a faint difference at layer 6 and turns it into an edit that changes GPT-2's answer. So it is tempting to say: *the map has learned what GPT-2's layers 6 to 9 do.*
+
+How would you check that?
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The other carrier
+
+There is a second way to bring the difference from layer 6 to layer 10, and you don't have to fit anything. Add it at layer 6, and let GPT-2's own blocks 6, 7, 8 and 9 carry it.
+
+```
+the map            difference at layer 6  ──►  M  ─────────────────────►  add at layer 10  ──►  blocks 10, 11  ──►  answer
+GPT-2's layers     difference at layer 6  ──►  add at layer 6  ──►  blocks 6, 7, 8, 9  ──►  blocks 10, 11  ──►  answer
+```
+
+If the map imitates these blocks, the two routes should give similar answers, with the real blocks a little better. This is the control that the first table was missing.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compare the two carriers
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Write the whole comparison for one source layer. `compare_carriers` receives
+
+- `run(layer, make_hook)`: runs all sentences with a hook on the input of block `layer`, and returns the logits. `make_hook(start, stop)` must return the hook for sentences `start` to `stop`;
+- `states`, the last position's states `[sentence, layer, width]`, and `donors`, the index of each sentence's donor;
+- `mapping` `[width, width]`, `source_layer`, `target_layer`, and a random `generator`.
+
+Return a dictionary with three sets of logits:
+
+1. `"own layers"`: the difference is added at the source layer, as it is;
+2. `"map"`: the difference is carried by `mapping` and added at the target layer;
+3. `"random"`: a random direction for every sentence, exactly as long as *that sentence's* mapped edit, added at the target layer.
+
+<details><summary>Hint - one hook is enough</summary>
+
+`transport_hook` can do all three. Which mapping leaves a difference as it is?
+
+</details>
+
+<details><summary>Hint - the length of the random edit</summary>
+
+A Gaussian vector has its own length. What do you have to divide by first? And should there be one length for the whole batch, or one per row?
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def compare_carriers(run, states: t.Tensor, donors: t.Tensor, mapping: t.Tensor, source_layer: int, target_layer: int, generator: t.Generator) -> dict[str, t.Tensor]:
+#     """Answer logits when the source-layer difference is carried by the model's own layers, by the map, and for a same-length random edit."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def compare_carriers(run, states: t.Tensor, donors: t.Tensor, mapping: t.Tensor, source_layer: int, target_layer: int, generator: t.Generator) -> dict[str, t.Tensor]:
+    """Answer logits when the source-layer difference is carried by the model's own layers, by the map, and for a same-length random edit."""
+    difference = states[donors, source_layer] - states[:, source_layer]
+    edit = difference @ mapping
+    noise = t.randn(edit.shape, generator=generator, dtype=edit.dtype)
+    noise = noise / noise.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
+    as_it_is = t.eye(states.shape[-1], dtype=states.dtype)
+    return {
+        "own layers": run(source_layer, lambda start, stop: transport_hook(as_it_is, difference[start:stop])),
+        "map": run(target_layer, lambda start, stop: transport_hook(mapping, difference[start:stop])),
+        "random": run(target_layer, lambda start, stop: transport_hook(as_it_is, noise[start:stop])),
+    }
+# END SOLUTION
+# HIDE
+if MAIN:
+    tests.test_compare_carriers_uses_the_right_layer_direction_and_length(compare_carriers)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
 </details>
 '''
 
@@ -1625,13 +1581,11 @@ That is the whole of Part 3 in one prompt: partial movement in the right directi
 # ! TAGS: []
 
 r'''
-## Interpreting the result
+## Signature result: two carriers, eleven source layers
 
-At 6 → 10 the unchanged reference is 0.609 nats from the actual donor. Rank-16 CCA lowers this to 0.348, ridge to 0.324, while the shuffled-pair fit stays at 0.587 and same-norm random edits at 0.611. That is partial reproduction, not interchangeable behaviour.
-CCA agrees with the donor's winning token on 46 of 96 prompts (41 unchanged, 62 for ridge). The other name wins on 31 of 96 CCA prompts, 46 of 96 ridge prompts and 60 of 96 actual-donor prompts, against 27 unchanged. Even the actual donor is not an all-correct oracle.
+Now run your comparison for every source layer from 0 to 9, always with layer 10 as the target. At each source layer we fit a new ridge map and a new CCA map. At layer 10 itself there is nothing left to carry, so adding the difference there gives the donor at layer 10.
 
-Return to the question at the start. Can a map learned from data make GPT-2 say the other name? Only partly, and ridge does it better than CCA. Common coordinates make some comparisons possible but do not certify interchangeable computations.
-Distinguish three observations in your own words: held-out coordinate correlation, KL reproduction of an actual local donor, and the model's winning name. Use one failed prompt from the fixed gallery to explain why those answers can disagree.
+**Make a prediction first:** sketch two curves over the source layer 0 to 10, one for GPT-2's own layers and one for the ridge map. The height is the number of sentences (of 144) where the other name wins. Where do the curves start, where do they end, and which one is higher in between? (At layer 0, what is the difference between the two states of the last word "to"?)
 '''
 
 
@@ -1639,15 +1593,34 @@ Distinguish three observations in your own words: held-out coordinate correlatio
 # ! FILTERS: []
 # ! TAGS: [main]
 
-for key, pair in study.pairs.items():
-    selected = pair.selected
-    native_top = pair.conditions["native_donor"].top
-    print(f"{key.replace('_to_', ' -> ')}: {'condition':24}{'KL to donor':>12}{'other name wins':>17}{'winner = donor winner':>23}")
-    for condition in ["baseline", "cca_rank4", "cca_rank8", selected["cca"], selected["svcca"], selected["procrustes"], f"ridge_{utils.RIDGE}", selected["shuffled_cca"], "native_donor"]:
-        c = pair.conditions[condition]
-        print(f"        {condition:24}{float(c.kl.mean()):>12.3f}{c.name_rate * len(c.kl):>14.0f}/96{int(c.top.eq(native_top).sum()):>20}/96")
-    random_rates = utils.random_values(study, key, "name_rate")
-    print(f"        {'16 same-norm random edits':24}{np.mean(utils.random_values(study, key, 'kl')):>12.3f}{np.mean(random_rates) * 96:>12.1f}/96 on average (largest {max(random_rates) * 96:.0f})")
+def run_familiar(layer, make_hook):
+    return utils.run_with_hook(model, familiar.batches, layer, make_hook)
+
+
+unchanged_score = name_score(familiar.logits, familiar.other_ids, familiar.original_ids)
+sweep = []
+for source in tqdm(range(TARGET), desc="source layer"):
+    x, y = last_train[:, source], last_train[:, TARGET]
+    ridge_map = fit_ridge_transport(x, y, utils.RIDGE)["weights"]
+    logits = compare_carriers(run_familiar, last, familiar.donors, ridge_map, source, TARGET, t.Generator().manual_seed(source))
+    logits = {"own": logits["own layers"], "ridge": logits["map"], "random": logits["random"]}
+    if source > 0:  # at layer 0 the last word's state is the same in every sentence of one length, so CCA has almost nothing to fit
+        cca_map = utils.fit_cca_map(learner, x, y)
+        logits["cca"] = run_familiar(TARGET, lambda start, stop: transport_hook(cca_map, (last[familiar.donors, source] - last[:, source])[start:stop]))
+    for carrier, values in logits.items():
+        sweep.append({"source": source, "carrier": carrier, "wins": round(144 * name_change_rate(values, familiar.other_ids)), "change": name_score(values, familiar.other_ids, familiar.original_ids) - unchanged_score})
+sweep.append({"source": TARGET, "carrier": "own", "wins": round(144 * name_change_rate(donor_logits, familiar.other_ids)), "change": name_score(donor_logits, familiar.other_ids, familiar.original_ids) - unchanged_score})
+utils.print_sweep(sweep, familiar)
+utils.plot_two_carriers(sweep, familiar, learner)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/alignment_two_carriers.png" width="1000">
+'''
 
 
 # ! CELL TYPE: markdown
@@ -1655,13 +1628,17 @@ for key, pair in study.pairs.items():
 # ! TAGS: []
 
 r'''
-<details><summary>Help - a useful negative result</summary>
+**Question:** the map was fitted to connect layer 6 with layer 10. The real connection between them is blocks 6 to 9. How can the map do better than the thing it connects?
 
-If CCA has strong held-out correlations and fails the name change, the numerical
-CCA test has not necessarily failed. Its objective is paired linear correlation.
-Our separate canonical regression map and its truncation need not preserve the
-directions that the downstream computation uses. Compare ridge, same-rank Procrustes,
-the shuffled-pair fit and the actual donor before deciding what failed.
+<details><summary>Answer</summary>
+
+The map doesn't do what the layers do.
+
+Follow the red line. Up to source layer 7, GPT-2's own layers do nothing with the difference: the other name wins on 44 sentences, exactly as with no edit, and the name score moves by 0.01 at most. Only at layers 8 and 9 does the last position's state begin to matter. At layer 10 it holds the whole effect of the donor.
+
+Now the green line. From source layer 1 on, the ridge map turns the same difference into changed answers, and from layer 3 on it wins 25 to 52 sentences more than no edit. The CCA map also moves the name score at every layer, though it wins only a few more sentences. At layer 0 both carriers do nothing, because there the difference is zero: the last word is "to" in both sentences.
+
+So the map found something in the layer-6 state that GPT-2 leaves unused there: a faint trace of the names in the sentence. Layer 10 holds the answer to that same sentence. Both come from the same words, and so one predicts the other. That is how X and Y were related in Part 1. A good fit can't tell this apart from "layer 6 feeds layer 10". Your second carrier can.
 
 </details>
 '''
@@ -1672,9 +1649,464 @@ the shuffled-pair fit and the actual donor before deciding what failed.
 # ! TAGS: []
 
 r'''
+## So where does layer 10 get the name?
+
+**Question:** you know what happens when only the *last* position of a sentence gets its donor's layer-6 state. Now do the opposite: give the sentence its donor's layer-6 states at *every position except the last*. On how many of the 144 sentences does the other name win? You can work this out without running anything.
+
+<details><summary>Hint</summary>
+
+Take Mary's sentence and John's sentence. In the first experiment, the network holds Mary's earlier words and John's last word. What does it hold in the second experiment, if you start from John's sentence?
+
+</details>
+
+<details><summary>Answer</summary>
+
+On 94 sentences, which is how often GPT-2 gives the *original* name when nothing is changed.
+
+Start from John's sentence and give it Mary's states at every position except the last. The network now holds Mary's earlier words and John's last word. But that is the very run you did before: Mary's sentence with John's last word. It gave Mary's answer, because the last position's state doesn't matter at layer 6. So John's sentence now gets Mary's answer, every time that GPT-2 gets Mary's sentence right.
+
+So whatever layer 10 knows about the names, it collected after layer 6 from the *earlier* positions. In [1.4.1] you met the attention heads that do this, in layers 7 to 9 (S-inhibition heads and name movers). Your map never looked at those positions.
+
+One warning: this isn't new evidence for our story. It is the same experiment, seen from the other sentence. Two numbers that must agree by logic count as one.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+donor_states = familiar.states[familiar.donors, SOURCE]
+
+
+def earlier_positions_hook(start, stop):
+    def hook(module, args):
+        changed = args[0].clone()
+        changed[:, :-1] = donor_states[start:stop, :-1].to(changed)
+        return (changed, *args[1:])
+
+    return hook
+
+
+earlier_logits = run_familiar(SOURCE, earlier_positions_hook)
+print(f"GPT-2 gives the original name, nothing changed:            {round(144 * name_change_rate(familiar.logits, familiar.original_ids))}/144")
+print(f"GPT-2 gives the other name, earlier positions from donor:  {round(144 * name_change_rate(earlier_logits, familiar.other_ids))}/144")
+
+# What arrives at layer 10? Compare each carrier's change of the last position's state there with the donor's.
+as_it_is = t.eye(768, dtype=t.float64)
+donor_change = last[familiar.donors, TARGET] - last[:, TARGET]
+arrived = {
+    "GPT-2's own layers": utils.state_after_hook(model, familiar.batches, SOURCE, lambda start, stop: transport_hook(as_it_is, difference[start:stop]), TARGET) - last[:, TARGET],
+    "ridge map": difference @ maps["ridge"],
+    "donor at layer 10": donor_change,
+}
+print("\nChange of the last position's state at layer 10:")
+for name, change in arrived.items():
+    share = (change * donor_change).sum(-1) / donor_change.square().sum(-1)
+    print(f"   {name:20} length {float(change.norm(dim=-1).mean()):5.1f}, share of the donor's change {float(share.mean()):.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT2</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The last three lines say the same thing without looking at any answer. If GPT-2's own layers carry the difference from layer 6, the last position's state at layer 10 changes by a length of ARRLEN, and that is ARRSHARE of the change that the donor makes. The map delivers a change of length 40 that contains about half of it.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try to break it
+
+So here is our explanation. Layer 6 and layer 10 both know something about the same sentence. That is why a map can predict one from the other. But layer 10 doesn't get its knowledge *from* layer 6's last position.
+
+Before you believe that, try to break it. Here are four other stories about the map's success:
+
+1. **Too quiet.** GPT-2's layers would use the difference at layer 6, if only it were as large as the map's edit.
+2. **Any push.** Any edit of that length at layer 10 upsets the answer.
+3. **Names in general.** The map writes something like "say another name", whatever pair the difference comes from.
+4. **A list of pairs.** The map has memorised the twelve training pairs, and that's all.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - four rivals, four experiments
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise. It needs no code.
+> ```
+
+For each story, write down one experiment, what the story predicts, and what our explanation predicts. A good experiment is one where the two predictions differ. Then compare with ours.
+
+<details><summary>Solution</summary>
+
+| Story | Experiment | The story predicts | We predict |
+|---|---|---|---|
+| Too quiet | Multiply the layer-6 difference until it is as long as the map's edit, and add it at layer 6 | the other name wins about as often as with the map | much less often |
+| Any push | Random edits of the same length at layer 10 | about as often as with the map | as often as with no edit |
+| Names in general | Carry the difference of *another* pair through the same map, in the same kind of sentence, at the same length | about as often as with the map | as often as with no edit |
+| A list of pairs | Look at the new pairs alone: familiar names that never met in training | no change on new pairs | the map works on new pairs too |
+
+None of these can prove our explanation. Each one can only remove a rival.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've already run the second experiment. The next cell runs the other three.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ridge_map = maps["ridge"]
+edit = difference @ ridge_map
+length = edit.norm(dim=-1, keepdim=True)
+# 1. the layer-6 difference, as long as the map's edit, carried by GPT-2's own layers
+loud = difference / difference.norm(dim=-1, keepdim=True) * length
+# 3. another pair's difference through the same map: same sentence frame, same order, two pairs further on, same length
+other_pair = utils.another_pair(familiar.rows)
+borrowed = edit[other_pair] / edit[other_pair].norm(dim=-1, keepdim=True) * length
+rivals = {
+    "unchanged": familiar.logits,
+    "own layers": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, difference[start:stop])),
+    "own layers, turned up": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, loud[start:stop])),
+    "random at layer 6": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, utils.same_size_noise(edit, 0)[start:stop])),
+    "random at layer 10": random_runs[0],
+    "another pair's edit": run_familiar(TARGET, lambda start, stop: transport_hook(as_it_is, borrowed[start:stop])),
+    "map": runs["ridge"],
+    "donor at layer 10": donor_logits,
+}
+# 4. the same map, one group at a time, and on names that no training sentence held
+last_new = unfamiliar.states[:, :, -1].double()
+difference_new = last_new[unfamiliar.donors, SOURCE] - last_new[:, SOURCE]
+rivals_new = {
+    "unchanged": unfamiliar.logits,
+    "own layers": utils.run_with_hook(model, unfamiliar.batches, SOURCE, lambda start, stop: transport_hook(as_it_is, difference_new[start:stop])),
+    "map": utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: transport_hook(ridge_map, difference_new[start:stop])),
+    "donor at layer 10": utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: utils.replace_hook(last_new[unfamiliar.donors, TARGET][start:stop])),
+}
+print(f"The layer-6 difference was turned up {float((length.squeeze() / difference.norm(dim=-1)).mean()):.0f} times.")
+utils.print_groups(rivals, familiar, learner)
+utils.print_groups(rivals_new, unfamiliar, learner)
+utils.plot_rivals(rivals, familiar, rivals_new, unfamiliar, learner)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/alignment_rivals.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** which of the four stories survive? And look at the new names: the map moves the name score, but the other name doesn't win more often. What did the map do there?
+
+<details><summary>Answer</summary>
+
+- **Too quiet** survives in part. Turned up 17 times, the difference does get through GPT-2's own layers: the name score rises by about TOOQUIET, against 2.2 with the map, and a random edit of that length at layer 6 gives RANDOMSIX. But the other name wins on 44 sentences, no more than before. The original name loses a few, to other words. So GPT-2 can react to a loud version of the trace. At its real strength, it doesn't.
+- **Any push** is out. Random edits of the same length at layer 10 give 35 to 39 wins, below the 44 of no edit.
+- **Names in general** is out. The edit made for another pair gives 28.
+- **A list of pairs** is out. On pairs that never met in training, the other name goes from 21 to 30 wins. Seen pairs do help: there it goes from 23 to 43.
+
+On the **new names** the map fails in an interesting way. The name score rises by about 1.0, and the KL from the donor falls from 0.85 to 0.56. But the other name wins 14 times instead of 12, and the donor gets 37. Compare the probabilities: NEWPROBS So "closer to the donor's output" and "says the other name" are different things, and you need both measurements.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - a map that never sees layer 6
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+If layer 6 only tells the map which sentence it is looking at, then we can throw layer 6 away and *tell* the map instead.
+
+Write `name_table(rows, names)`. Each row of the table describes one sentence with zeros and ones: the first `len(names)` columns say which name is the original one (`row["original"]`), the last `len(names)` columns say which one is the other name (`row["other"]`). A name that isn't in `names` gets no 1 at all.
+Then your own ridge regression can fit a map from this table to layer 10, exactly as it did from layer 6.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def name_table(rows: list[dict], names: list[str]) -> t.Tensor:
+#     """`[sentence, 2 * names]` zeros and ones (float64): which name is the original one, then which one is the other."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def name_table(rows: list[dict], names: list[str]) -> t.Tensor:
+    """`[sentence, 2 * names]` zeros and ones (float64): which name is the original one, then which one is the other."""
+    original = t.tensor([[row["original"] == name for name in names] for row in rows])
+    other = t.tensor([[row["other"] == name for name in names] for row in rows])
+    return t.cat([original, other], dim=1).double()
+# END SOLUTION
+# HIDE
+if MAIN:
+    tests.test_name_table_marks_both_names_and_ignores_strangers(name_table)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the table has 24 columns of zeros and ones. Layer 6 has 768 numbers from a trained network. On the 72 *new pairs*, does the table's map change more answers than the layer-6 map, about as many, or fewer?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+names = list(utils.FAMILIAR_NAMES)
+table_map = fit_ridge_transport(name_table(train.rows, names), last_train[:, TARGET], utils.RIDGE)["weights"]
+table = name_table(familiar.rows, names)
+table_difference = table[familiar.donors] - table
+print("sentence 0:", familiar.rows[0]["prompt"], "...\n   its row of the table:", table[0].int().tolist())
+table_logits = run_familiar(TARGET, lambda start, stop: transport_hook(table_map, table_difference[start:stop]))
+utils.print_groups({"unchanged": familiar.logits, "own layers": rivals["own layers"], "map from layer 6": runs["ridge"], "map from the name table": table_logits, "donor at layer 10": donor_logits}, familiar, learner)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT3</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** what does this say about the sentence "the map has learned what layers 6 to 9 do"?
+
+<details><summary>Answer</summary>
+
+It is wrong. A table that only says who is who, with no network state in it, does the job at least as well: 44 wins on familiar pairs (43 for the layer-6 map) and 37 on new pairs (30).
+
+Anything that tells the map which sentence it is looking at will do. So what the map learned is how layer 10 goes together with *the names in the sentence*, and layer 6 was only one way to read them. The right sentence is: "layer 6 and layer 10 both carry information about the names". That is what a good alignment between two layers shows, and it is all that it shows.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Does it hold for other names?
+
+Twelve names are few. The next cell repeats the comparison at layer 6 with five other random sets of twelve names, each with its own training sentences and its own maps, and tests on new pairs only.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+draws = []
+for draw in tqdm(range(5), desc="name set"):
+    twelve = [str(name) for name in np.random.default_rng(draw).choice(utils.MORE_NAMES, 12, replace=False)]
+    fit_on = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(twelve), "training"))
+    check = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(twelve, step=5), "new pairs"))
+    x, y, states = fit_on.states[:, SOURCE, -1].double(), fit_on.states[:, TARGET, -1].double(), check.states[:, :, -1].double()
+
+    def run_check(layer, make_hook):
+        return utils.run_with_hook(model, check.batches, layer, make_hook)
+
+    logits = compare_carriers(run_check, states, check.donors, fit_ridge_transport(x, y, utils.RIDGE)["weights"], SOURCE, TARGET, t.Generator().manual_seed(draw))
+    from_table = fit_ridge_transport(name_table(fit_on.rows, twelve), y, utils.RIDGE)["weights"]
+    table = name_table(check.rows, twelve)
+    logits["name table"] = run_check(TARGET, lambda start, stop: transport_hook(from_table, (table[check.donors] - table)[start:stop]))
+    logits["donor at layer 10"] = run_check(TARGET, lambda start, stop: utils.replace_hook(states[check.donors, TARGET][start:stop]))
+    before = name_score(check.logits, check.other_ids, check.original_ids)
+    draws.append(
+        {"names": twelve, "unchanged": (round(72 * name_change_rate(check.logits, check.other_ids)), 0.0)}
+        | {k: (round(72 * name_change_rate(v, check.other_ids)), float((name_score(v, check.other_ids, check.original_ids) - before).mean())) for k, v in logits.items()}
+    )
+columns = ["unchanged", "own layers", "random", "map", "name table", "donor at layer 10"]
+print("Other name wins (of 72), and the change of the name score:")
+print(f"{'':22}" + "".join(f"{c:>19}" for c in columns))
+for row in draws:
+    print(f"{', '.join(row['names'][:3]) + ' ...':22}" + "".join(f"{f'{row[c][0]} ({row[c][1]:+.2f})':>19}" for c in columns))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT4</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** what stays the same in all five sets, and what doesn't?
+
+<details><summary>Answer</summary>
+
+GPT-2's own layers never change an answer at source layer 6, and the name score moves by 0.02 at most. The map always moves it by more than 1, and the name table by more than the map. That order holds in every set.
+
+The number of changed answers is less impressive: the map adds 5 to 8 wins on 72 new pairs, the table 8 to 12. For these names the donor at layer 10 doesn't add many either. If you quote one number from this lesson, say which names it's for.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - your own pair of names
+
+Pick two names, a source layer and a volume. The names may be new to the map. The volume multiplies the difference at the source layer before GPT-2's own layers carry it.
+
+Some things to try: a source layer of 9, where the last position has begun to collect the name. Two names that were not in the training set. A volume of 30.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+play_names = ("Mary", "James")  # each must be a single token, such as Paul, Kate, Adam or Rose
+play_source = 6
+play_volume = 1.0
+
+played = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES[:1], [play_names], "play"))
+play_last = played.states[:, :, -1].double()
+play_difference = play_last[played.donors, play_source] - play_last[:, play_source]
+play_map = fit_ridge_transport(last_train[:, play_source], last_train[:, TARGET], utils.RIDGE)["weights"]
+play_runs = {
+    "unchanged": played.logits,
+    "own layers": utils.run_with_hook(model, played.batches, play_source, lambda start, stop: transport_hook(as_it_is, play_volume * play_difference[start:stop])),
+    "map": utils.run_with_hook(model, played.batches, TARGET, lambda start, stop: transport_hook(play_map, play_difference[start:stop])),
+    "donor at layer 10": utils.run_with_hook(model, played.batches, TARGET, lambda start, stop: utils.replace_hook(play_last[played.donors, TARGET][start:stop])),
+}
+print(played.rows[0]["prompt"], "...")
+utils.plot_play(tokenizer, play_runs, played, f"Source layer {play_source}, volume {play_volume:g}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/alignment_real_play.png" width="900">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What you can claim, and why
+
+Cover the right column first. Which experiment would you name for each claim?
+
+| Claim | The experiment behind it |
+|---|---|
+| The last position's state at layer 6 holds a trace of the names. | A map fitted on it changes answers on new sentences and new pairs. A map fitted on wrong rows and random edits don't. |
+| At its real strength, GPT-2 doesn't use this trace. | You added the difference at layer 6. No answer changed, and the name score moved by 0.01 at most. |
+| Layer 10 gets the names from the earlier positions. | The same run, seen from the donor's sentence. |
+| The map predicts layer 10. It doesn't imitate layers 6 to 9. | The two carriers give different answers, and a table of names replaces layer 6 without loss. |
+| The map knows its twelve names, not a rule about names. | On new names it hardly wins any sentence. |
+
+What you *can't* claim: that this is how it works for other tasks, other models or longer texts. We looked at one kind of sentence in one small model.
+
 ## Summary of 3️⃣
 
-Coordinate correlation, KL to the actual donor and the name the model says are three different questions, and a map can pass one and fail another. Keep every failed prompt, and compare each map with the unchanged run, same-norm random edits and a shuffled-pair fit.
+- You can predict layer 10 from layer 6 and still be wrong about how the network gets there. Two layers agree when one feeds the other. They also agree when both have seen the same sentence. CCA, ridge and every other fitted map look the same in both cases.
+- There is a cheap check. Put the difference into the network itself, at the layer it came from, and see whether anything happens.
+- This goes for every map you fit on states: a probe, a tuned lens ([7.1] fits one), a layer of one network plugged into another. What a map can read is not yet what the network uses.
+
+**What we leave open.** We carried *everything* that differs at one position. We didn't ask in which place GPT-2 does use the information about which name repeats, or which direction there holds it. [11.3] takes up the same variable, *which name repeats*. It doesn't fit a map that predicts. It searches for a direction by making the edit inside GPT-2 and looking at the answer.
 '''
 
 
@@ -1692,7 +2124,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've whitened views, fit CCA, and carried GPT-2's state across layers. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+You've whitened views, fitted maps, and carried a difference through GPT-2 in two ways. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
@@ -1717,9 +2149,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Every question changes one call from this lesson. Questions 2 to 5 use Part 3's GPT-2 setting.
-In your runs: independent views of width 16 and 19 on 24 examples had 12 canonical correlations of exactly 1; at 6 → 10, rank-16 CCA gave a KL of 0.348 to the actual donor (0.609 unchanged) and made the other name win on 31 of 96 prompts (27 unchanged, 46 ridge, 60 for the actual donor);
-SVCCA at 99% kept 8 canonical pairs; and on the 30 new-name prompts ridge's KL was 0.362 (0.411 unchanged).
+**The baseline.** Questions 2 to 5 carry a difference from GPT-2's layer 6 with a ridge map. "Change" means the mean change of the name score, the logit of the other name minus the logit of the original name, compared with no edit.
+In your runs, on the 144 sentences with familiar names, the map from layer 6 to layer 10 changed the name score by +2.21, and the donor at layer 10 by +1.11.
 '''
 
 
@@ -1730,7 +2161,7 @@ SVCCA at 99% kept 8 canonical pairs; and on the 30 new-name prompts ridge's KL w
 r'''
 ## Q1. More examples &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** In Part 2's Try it, two independent views of width 16 and 19 on 24 training examples gave many canonical correlations of exactly 1 on the training rows.
+**From the lesson.** In Part 2, two views of independent noise with 16 and 19 features and 24 training examples had at least twelve training correlations of exactly 1.
 
 **This question changes.** The number of training examples.
 
@@ -1739,7 +2170,7 @@ r'''
 + training_examples = 48
 ```
 
-**How many of the 16 canonical correlations on the training rows are above 0.99?** (Quiz runs use the five noise seeds of the Part 2 figure; the answer is their median.)
+**How many of the 16 canonical correlations on the training rows are above 0.99?** (We used the five noise seeds of the Part 2 figure. The answer is their median.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -1752,22 +2183,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. A different layer pair &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. A map to layer 8 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 you carried layer-6 states to layer 10 and counted the prompts on which the model then said the other name.
+**From the lesson.** You fitted a ridge map from layer 6 to layer 10 on the 72 training sentences and added the carried difference at layer 10 of the 144 sentences with familiar names.
 
-**This question changes.** The layer pair.
+**This question changes.** The target layer: the map is fitted to layer 8, and the difference is added at layer 8.
 
 ```diff
-- LAYER_PAIRS = [(2, 6), (4, 8), (6, 10)]   # you read 6 -> 10
-+ LAYER_PAIRS = [(2, 6), (4, 8), (6, 10)]   # now read 4 -> 8
+- SOURCE, TARGET = 6, 10
++ SOURCE, TARGET = 6, 8
 ```
 
-**On how many of the 96 final prompts is the whole-vocabulary winner the other name after rank-16 CCA transport?**
+**What is the change of the name score?** (Numbers you may want to look up: the signature table.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| 0 to 19 | 20 to 26 | 27 to 33 | 34 to 49 | 50 or more |
+| below 0.1 | 0.1 to 0.9 | 0.9 to 1.5 | 1.5 to 2.1 | 2.1 or more |
 '''
 
 
@@ -1776,18 +2207,18 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. A higher rank &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. A stronger penalty &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 the CCA input was capped at 32 principal components, so you swept ranks 2 to 16.
+**From the lesson.** All ridge maps used a penalty of 0.1. SVCCA's variance cut at 99% removed most of the effect.
 
-**This question changes.** The cap, so that a rank of 64 exists.
+**This question changes.** The penalty. For scale: over the 72 training sentences, the squared distances of the layer-6 states from their mean add up to about 23,000.
 
 ```diff
-- cca = fit_cca(x, y, max_rank=32)
-+ cca = fit_cca(x, y, max_rank=64)
+- ridge_map = fit_ridge_transport(x, y, 0.1)["weights"]
++ ridge_map = fit_ridge_transport(x, y, penalty)["weights"]
 ```
 
-**At 6 → 10, rank the mean KL to the actual donor of CCA transport at rank 4, 16 and 64**, lowest first, writing runs as e.g. `C < B = A`, with `=` for two within 0.03 nats of each other. The runs are **A** rank 4, **B** rank 16 and **C** rank 64.
+**Rank the change of the name score** for **A** penalty 0.1, **B** penalty 10 and **C** penalty 1000, lowest first. Write it as e.g. `C < B = A`, with `=` for two within 0.2 of each other.
 '''
 
 
@@ -1796,22 +2227,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q4. A harsher variance cut &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q4. The name table meets strangers &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
-**From the lesson.** SVCCA kept 99% of the training variance and left only a handful of canonical pairs at 6 → 10.
+**From the lesson.** The map from the name table worked on the new pairs.
 
-**This question changes.** The variance retained.
+**This question changes.** The sentences: now the 48 with new names, which are not among the table's twelve.
 
 ```diff
-- svcca = fit_cca(x, y, variance_fraction=0.99)
-+ svcca = fit_cca(x, y, variance_fraction=0.90)
+- table = name_table(familiar.rows, names)
++ table = name_table(unfamiliar.rows, names)
 ```
 
-**How many canonical pairs does the 90% fit keep at 6 → 10?**
+**On how many of the 48 sentences does the other name win after the edit?** Without an edit it is 12. With the ridge map from layer 6 it was 14, and with the donor at layer 10 it was 37.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| 1 | 2 | 3 | 4 or 5 | 6 or more |
+| 0 to 3 | 4 to 7 | 8 to 10 | 11 to 13 | 14 or more |
 '''
 
 
@@ -1820,22 +2251,24 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. Names the fit never saw &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q5. The answer moves to second place &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 3 you compared KL on the prompts with training names and on the 30 prompts with names the fit never saw.
+**From the lesson.** In every sentence so far, the original name came *first* and the name that repeats came second.
 
-**This question changes.** The metric and the map: the name-change rate of ridge, on the 30 new-name prompts only.
+**This question changes.** The order of the two names at the start. "When **Mary and John** visited the garden, John gave a flower to" becomes "When **John and Mary** visited the garden, John gave a flower to". The answer is still Mary, and John still repeats. We test 72 such sentences, the new pairs, with the same ridge map from layer 6 to layer 10.
 
 ```diff
-- values = [mean_kl(study, key, c, group) for c in conditions]
-+ values = [study.pairs[key].conditions["ridge_0.1"].name_rate_unseen]
+- "When {a} and {b} visited the garden, {b} gave a flower to"
++ "When {b} and {a} visited the garden, {b} gave a flower to"
 ```
 
-**What share of the 30 new-name prompts does ridge turn to the other name at 6 → 10?** Give your prediction as a count out of 30.
+GPT-2 is surer of itself here: without an edit it never says the other name, and the name score is -4.47 instead of -0.63. The donor at layer 10 changes the name score by +5.06.
+
+**What is the change of the name score with the map?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| 0 | 1 | 2 or 3 | 4 to 7 | 8 or more |
+| below -0.5 (towards the wrong name) | -0.5 to 0.5 | 0.5 to 2 | 2 to 3.5 | 3.5 or more |
 '''
 
 
@@ -1891,10 +2324,10 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 
 quiz = Quiz({
     "Q1": Interval("a", points=2),
-    "Q2": Interval("c", points=3),
+    "Q2": Interval("b", points=3),
     "Q3": Ranking("C < B < A"),
-    "Q4": Interval("b", points=4),
-    "Q5": Interval("d", points=4),
+    "Q4": Interval("d", points=4),
+    "Q5": Interval("c", points=4),
 })
 quiz.score(my_answers)
 
@@ -1909,67 +2342,61 @@ r'''
 <details>
 <summary>Reveal - Q1: more examples</summary>
 
-With 48 examples, **none** of the 16 canonical correlations is above 0.99, for every one of the five seeds (with 24 examples it was 12, for every seed). The largest correlation is 0.94 to 0.97.
+With 48 examples, **none** of the 16 correlations is above 0.99, for every one of the five seeds. (With 24 examples it was 12, for every seed.) The largest correlation is 0.94 to 0.97.
 
 **Answer: a.**
 
-**The mental model.** Part 2's rule: two subspaces of ranks 16 and 19 in an (n - 1)-dimensional sample space overlap in at least 16 + 19 - (n - 1) directions, and each shared direction has correlation exactly 1.
-At n = 24 that bound is 12, which is what you saw. At n = 48 it is 16 + 19 - 47 = -12: no overlap is forced, and independent noise only gets partway to 1.
+**The mental model.** Two views of ranks 16 and 19 share at least 16 + 19 - (n - 1) dimensions of the sample space. With 24 examples that is 12. With 48 examples it is -12: nothing is forced to agree. The best directions still reach 0.97 by luck, so the fit isn't safe yet, but it is no longer exactly 1.
 
-If you chose c to e, you carried Part 2's 12 over to a case with twice the examples. If you chose b, you expected a few lucky directions, but the best correlation is 0.97, below the 0.99 threshold.
+If you chose c to e, you carried Part 2's 12 over to a case with twice the examples. If you chose b, you expected a few lucky directions to pass 0.99.
 </details>
 
 <details>
-<summary>Reveal - Q2: a different layer pair</summary>
+<summary>Reveal - Q2: a map to layer 8</summary>
 
-At 4 → 8, rank-16 CCA makes the other name win on **30** of 96 prompts. The unchanged run gives 27, ridge 29 and the actual donor 32. (The KL to the donor does fall, from 0.033 to 0.012 nats.)
-
-**Answer: c.**
-
-**The mental model.** The Part 3 signature figure showed that an edit can bring the output distribution closer without changing the winner.
-At 4 → 8 the actual donor makes the other name win on 32 of 96 prompts, five more than doing nothing. At 6 → 10 the donor reaches 60. A map that closely imitates the donor at the earlier layer may therefore change few winners.
-
-If you chose d or e, you expected 6 → 10's behaviour at an earlier layer. If you chose a or b, you expected the edit to push the model away from the other name; random edits at this layer leave 27.5 on average.
-</details>
-
-<details>
-<summary>Reveal - Q3: a higher rank</summary>
-
-With the cap raised to 64, the mean KL to the actual donor at 6 → 10 is **0.637 for rank 4, 0.540 for rank 16 and 0.349 for rank 64**. (With the cap at 32, rank 16 gave 0.348.)
-
-**Answer: C < B < A**: rank 64 is closest to the donor, then rank 16, then rank 4.
-
-**The mental model.** The Part 3 curves fell as the rank rose: more canonical directions carry more of the donor's difference. Rank 64 on 72 training prompts is nearly all the directions there are, so the map is close to ordinary least squares, which is also how ridge did well.
-We haven't isolated why rank 64 lands exactly where cap 32 and rank 16 did.
-
-A caution about the first two values: with 64 directions fitted on 72 prompts nearly every canonical correlation is 1, so which directions come first is arbitrary and A and B shift with the number of CPU threads (we saw 0.59 to 0.64 and 0.48 to 0.55 across 1, 4, 8 and 16 threads).
-Their order and the large lead of C did not change, so the ranking is safe even though those two values aren't.
-If you chose a tie between A and B, you expected a lower rank to cost little, as it does at ranks 8 and 16 under the cap of 32.
-</details>
-
-<details>
-<summary>Reveal - Q4: a harsher variance cut</summary>
-
-At 90% variance SVCCA keeps **2** canonical pairs at 6 → 10 (at 99% it kept 8).
+The change is **+0.58** (95% interval over name pairs +0.45 to +0.71). The donor's own state at layer 8 gives +0.77.
 
 **Answer: b.**
 
-**The mental model.** Part 2's whitener stops as soon as the cumulative variance reaches the threshold in each view. The smaller of the two retained ranks sets the number of canonical pairs. At 90% both views need at least two directions and at least one stops there. At 99% both needed at least eight.
+**The mental model.** The map writes what the *target* layer knows about the sentence. The signature figure shows how much that is: put the donor's state in at layer 8, and the name score moves by 0.77. The last position has only begun to collect the names there. A map that predicts layer 8 well can't write in more than layer 8 holds, even though it reads the same trace at layer 6.
 
-If you chose c to e, you expected a gentler fall from 99% to 90%. If you chose a, you expected the first direction in at least one view to reach 90% on its own.
+If you chose e, you took the +2.21 to be a property of the trace at layer 6. If you chose a, you may have thought of GPT-2's own layers, which do nothing from layer 6. But this is the map.
 </details>
 
 <details>
-<summary>Reveal - Q5: names the fit never saw</summary>
+<summary>Reveal - Q3: a stronger penalty</summary>
 
-Ridge makes the other name win on **5 of the 30** new-name prompts, a share of **0.167** (on the training-name prompts it was 0.621, and unchanged it is 0.200 on new names).
+The changes are **+2.21** for a penalty of 0.1, **+0.72** for 10 and **+0.02** for 1000. The edits have lengths 39.9, 16.1 and 1.2.
+
+**Answer: C < B < A.**
+
+**The mental model.** A penalty of 10 looks tiny next to 23,000. But ridge shrinks each direction on its own, and it shrinks the quiet ones first. The names make up 0.5% of the variance at layer 6, spread over many directions, so each of these directions is quiet. It is the same trap as SVCCA's cut: the penalty is judged by the spread of the data, and the spread doesn't know what matters.
+
+If you wrote `B = A`, you compared the penalty with the total variance and not with the variance of the direction that does the work.
+</details>
+
+<details>
+<summary>Reveal - Q4: the name table meets strangers</summary>
+
+The other name wins on **12 of 48** sentences, exactly as without an edit. No logit changes at all.
 
 **Answer: d.**
 
-**The mental model.** Ridge's lead in Part 3 came from names it was fitted on: its KL gain was large on training names and small on new ones. The map fitted a regression on twelve names, and the sixteen-name prompts hold names whose layer-6 states it never saw.
-So its new-name rate falls to the level of doing nothing, or below.
+**The mental model.** A name that isn't among the twelve gets no 1. The row of the sentence and the row of its donor are both all zeros, so the difference is zero, and so is the edit. The layer-6 map at least had a state to read, and it moved the name score on new names. A table can only repeat what it was told.
 
-If you chose a, b or c, you expected at most three wins. With no edit the other name already wins six times. If you chose e, you expected ridge to add at least two wins to that count. It lost one on balance.
+If you chose e, you gave the table a rule ("the one that doesn't repeat") that it never had. If you chose a to c, you expected a random push, but there is no push.
+</details>
+
+<details>
+<summary>Reveal - Q5: the answer moves to second place</summary>
+
+The change is **+1.17** (95% interval over name pairs +0.63 to +1.76), and the other name never wins. The donor at layer 10 gives +5.06 and wins 48 of 72. The map from the name table gives +2.84 and wins 13.
+
+**Answer: c.**
+
+**The mental model.** In training, two facts always came together: the original name came first, *and* it was the one that didn't repeat. A map can't know which of them you care about. If the trace at layer 6 held only "who came first", the map would now push towards the wrong name (a). If it held only "who repeats", the map would do about as well as the table, which is told directly who is who. It lands in between, so the trace seems to mix the two.
+
+If you chose d or e, you trusted the map outside the sentences it was fitted on. If you chose b, you expected it to fail completely.
 </details>
 '''
 
@@ -1993,9 +2420,7 @@ for seed in range(5):
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
-It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
-It needs the `study` from Part 3.
+Every number in the reveals comes from the next cell. It reruns the key runs, draws the figure below, and ends by checking that the key above matches what the runs produced. You don't need to run it. It needs the variables of Part 3.
 '''
 
 
@@ -2004,69 +2429,72 @@ It needs the `study` from Part 3.
 # ! TAGS: [main]
 
 from bisect import bisect_right
-import time
 
 
-def interval_of(value: float, edges: list[float]) -> str:
-    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
-    return "abcde"[bisect_right(edges, value)]
+def change_of(logits, prompts):
+    """The change of the name score against the unedited run, one number per sentence."""
+    return name_score(logits, prompts.other_ids, prompts.original_ids) - name_score(prompts.logits, prompts.other_ids, prompts.original_ids)
 
 
-started = time.perf_counter()
-# Q1: independent views, 48 training examples, five noise seeds
-q1_by_size, q1_largest = {}, []
+def show(label, change, prompts):
+    low, high = utils.pair_interval(change, prompts.rows)
+    print(f"{label:58} change {float(change.mean()):+.2f}, 95% interval over name pairs ({low:+.2f}, {high:+.2f})")
+    return float(change.mean())
+
+
+# Q1: independent views, five noise seeds
+q1 = {}
 for examples in (24, 48):
-    q1_by_size[examples] = []
+    q1[examples], largest = [], []
     for seed in range(5):
         gen = t.Generator().manual_seed(820 + seed)
-        x = t.randn(examples, 16, generator=gen, dtype=t.float64)
-        y = t.randn(examples, 19, generator=gen, dtype=t.float64)
-        correlations = fit_cca(x, y)["correlations"]
-        q1_by_size[examples].append(int((correlations > 0.99).sum()))
-        if examples == 48:
-            q1_largest.append(float(correlations[0]))
-q1_counts = q1_by_size[48]
-q1_value = float(np.median(q1_counts))
-print(f"Q1: correlations above 0.99 over seeds 0-4: with 24 examples {q1_by_size[24]}, with 48 examples {q1_counts}; median {q1_value:.0f}; largest correlation with 48 examples {[round(v, 2) for v in q1_largest]}")
-# Q2: the 4 -> 8 pair, rank-16 CCA
-q2_pair = study.pairs["4_to_8"]
-q2_value = round(q2_pair.conditions["cca_rank16"].name_rate * 96)
-print(f"Q2: 4 -> 8 KL to the actual donor: unchanged {float(q2_pair.conditions['baseline'].kl.mean()):.3f}, rank-16 CCA {float(q2_pair.conditions['cca_rank16'].kl.mean()):.3f}")
-print(
-    f"Q2: 4 -> 8, rank-16 CCA says the other name on {q2_value}/96 prompts "
-    f"(ridge {round(q2_pair.conditions['ridge_0.1'].name_rate * 96)}, "
-    f"actual donor {round(q2_pair.conditions['native_donor'].name_rate * 96)}, "
-    f"unchanged {round(q2_pair.conditions['baseline'].name_rate * 96)})"
-)
-# Q3: a cap of 64 so rank 64 exists, at 6 -> 10
-pair = study.pairs["6_to_10"]
-final_batches = utils.encode_rows(tokenizer, study.rows["final"])
-final_acts = study.captured["final"].activations
-x64 = study.captured["train"].activations[:, pair.source_layer].double()
-y64 = study.captured["train"].activations[:, pair.target_layer].double()
-fit64 = fit_cca(x64, y64, max_rank=64)
-delta64 = final_acts[study.donors["final"], pair.source_layer].double() - final_acts[:, pair.source_layer].double()
-eye = t.eye(x64.shape[1], dtype=x64.dtype)
-q3_values = {}
-for label, rank in zip("ABC", (4, 16, 64)):
-    logits = utils.transported_logits(model, final_batches, pair.target_layer, cca_difference_transport(eye, fit64, rank), delta64, learner)
-    q3_values[label] = float(distribution_kl(pair.native_logits, logits).mean())
-print("Q3: mean KL to the actual donor with a cap of 64, ranks 4, 16, 64:", {k: round(v, 3) for k, v in q3_values.items()}, f"(cap 32, rank 16 in Part 3: {float(pair.conditions['cca_rank16'].kl.mean()):.3f})")
-# Q4: SVCCA at 90% variance
-q4_value = len(fit_cca(x64, y64, variance_fraction=0.90)["correlations"])
-print(f"Q4: SVCCA keeps {q4_value} canonical pairs at 90% variance (at 99%: {len(fit_cca(x64, y64, variance_fraction=0.99)['correlations'])})")
-# Q5: ridge on the 30 new-name prompts
-q5_value = pair.conditions["ridge_0.1"].name_rate_unseen
-print(f"Q5: ridge turns {q5_value * 30:.0f}/30 new-name prompts to the other name (share {q5_value:.3f}); on training names {pair.conditions['ridge_0.1'].name_rate_seen:.3f}")
-print(f"key runs took {time.perf_counter() - started:.0f} s")
-utils.plot_quiz_runs({f'{n} examples': float(np.median(c)) for n, c in q1_by_size.items()}, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
+        correlations = fit_cca(t.randn(examples, 16, generator=gen, dtype=t.float64), t.randn(examples, 19, generator=gen, dtype=t.float64))["correlations"]
+        q1[examples].append(int((correlations > 0.99).sum()))
+        largest.append(round(float(correlations[0]), 2))
+    print(f"Q1: {examples} examples, correlations above 0.99 for five seeds {q1[examples]}, largest correlation {largest}")
+# Q2: a ridge map from layer 6 to layer 8
+q2 = {}
+for target in (8, TARGET):
+    to_target = fit_ridge_transport(last_train[:, SOURCE], last_train[:, target], utils.RIDGE)["weights"]
+    q2[f"6 → {target}"] = show(f"Q2: ridge map 6 -> {target}", change_of(run_familiar(target, lambda start, stop: transport_hook(to_target, difference[start:stop])), familiar), familiar)
+    show(f"    the donor at layer {target}", change_of(run_familiar(target, lambda start, stop: utils.replace_hook(last[familiar.donors, target][start:stop])), familiar), familiar)
+# Q3: three penalties
+q3 = {}
+for label, penalty in zip("ABC", (utils.RIDGE, 10, 1000)):
+    weak = fit_ridge_transport(last_train[:, SOURCE], last_train[:, TARGET], penalty)["weights"]
+    q3[label] = show(f"Q3: {label}, penalty {penalty:g}, length of the edit {float((difference @ weak).norm(dim=-1).mean()):.1f}", change_of(run_familiar(TARGET, lambda start, stop: transport_hook(weak, difference[start:stop])), familiar), familiar)
+print(f"Q3: squared distances of the 72 training states from their mean add up to {float((last_train[:, SOURCE] - last_train[:, SOURCE].mean(0)).square().sum()):.0f}")
+# Q4: the name table on names it doesn't hold
+stranger_table = name_table(unfamiliar.rows, names)
+stranger_logits = utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: transport_hook(table_map, (stranger_table[unfamiliar.donors] - stranger_table)[start:stop]))
+q4 = round(48 * name_change_rate(stranger_logits, unfamiliar.other_ids))
+print(f"Q4: other name wins on {q4}/48; the table has {int(stranger_table.sum())} ones in it; largest change of any logit {float((stranger_logits - unfamiliar.logits).abs().max()):.3f}")
+# Q5: the original name comes second
+second_templates = [template.replace("{a} and {b}", "{b} and {a}") for template in utils.CHECK_TEMPLATES]
+second = utils.prepare(model, tokenizer, utils.make_rows(second_templates, utils.ring(utils.FAMILIAR_NAMES, step=5), "second place"))
+last_second = second.states[:, :, -1].double()
+difference_second = last_second[second.donors, SOURCE] - last_second[:, SOURCE]
+
+
+def run_second(layer, make_hook):
+    return utils.run_with_hook(model, second.batches, layer, make_hook)
+
+
+print("Q5:", second.rows[0]["prompt"], "...", f"name score without an edit {float(name_score(second.logits, second.other_ids, second.original_ids).mean()):+.2f} (first place: {float(unchanged_score[t.tensor(familiar.group == 'new pairs')].mean()):+.2f})")
+second_runs = {
+    "Ridge map from layer 6": run_second(TARGET, lambda start, stop: transport_hook(ridge_map, difference_second[start:stop])),
+    "Name table": run_second(TARGET, lambda start, stop: transport_hook(table_map, (name_table(second.rows, names)[second.donors] - name_table(second.rows, names))[start:stop])),
+    "Donor at layer 10": run_second(TARGET, lambda start, stop: utils.replace_hook(last_second[second.donors, TARGET][start:stop])),
+}
+q5 = {label: show(f"Q5: {label}, other name wins {72 * name_change_rate(logits, second.other_ids):.0f}/72", change_of(logits, second), second) for label, logits in second_runs.items()}
+utils.plot_quiz_runs({f"{n} examples": float(np.median(c)) for n, c in q1.items()}, q2, q3, {"no edit": round(48 * name_change_rate(unfamiliar.logits, unfamiliar.other_ids)), "name table": q4}, q5)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.5 / 30, 1.5 / 30, 3.5 / 30, 7.5 / 30]}
-measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [0.1, 0.9, 1.5, 2.1], "Q4": [3.5, 7.5, 10.5, 13.5], "Q5": [-0.5, 0.5, 2.0, 3.5]}
+measured = {"Q1": float(np.median(q1[48])), "Q2": q2["6 → 8"], "Q4": q4, "Q5": q5["Ridge map from layer 6"]}
 for name, value in measured.items():
-    letter = interval_of(value, EDGES[name])
+    letter = "abcde"[bisect_right(EDGES[name], value)]
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-assert Ranking.from_values(q3_values, eps=0.03).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.03).key_text}"
+assert Ranking.from_values(q3, eps=0.2).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3, eps=0.2).key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 
@@ -2087,18 +2515,18 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** the median count of canonical correlations above 0.99 for independent views of width 16 and 19, at 24 examples (12) and 48 (0). **Q2:** rank-16 CCA's count of prompts with the other name at 4 → 8 (30) and at 6 → 10 (31).
-**Q3:** the mean KL to the actual donor for ranks 4, 16 and 64 under a cap of 64. **Q4:** the canonical pairs SVCCA keeps at 90% variance (2). **Q5:** ridge's share of new-name prompts turned to the other name (0.167).
+One panel per question. **Q1:** how many correlations are above 0.99 for independent views, with 24 examples (12) and with 48 (0). **Q2:** the change of the name score with a ridge map from layer 6 to layer 8 (+0.58) and to layer 10 (+2.21).
+**Q3:** the change for the three penalties (+2.21, +0.72, +0.02). **Q4:** wins of the other name on new names, without an edit and with the name table (12 and 12). **Q5:** the change in sentences with the answer in second place, for the ridge map (+1.17), the name table (+2.84) and the donor at layer 10 (+5.06).
 
 </details>
 
 ## What this quiz tested
 
-- **A perfect training score can be a sample-size artifact** (Q1): the overlap bound decides how many correlations are exactly 1.
-- **Moving the output distribution and changing the name are different** (Q2). Compare the winner counts with the actual donor at the same layer.
-- **Rank buys closeness to the donor** (Q3): the closest map at rank 64 is almost a plain regression.
-- **A variance cut keeps what is large** (Q4). At 90% variance the smaller retained rank is just two.
-- **A fitted map carries what it was fitted on** (Q5): ridge's gain does not reach names it never saw.
+- **A perfect training score can come from too few examples** (Q1). Count dimensions.
+- **A map writes what its target layer knows** (Q2), whatever it reads at the source.
+- **Penalties and variance cuts silence the quiet directions first** (Q3), and the quiet ones may be the ones that matter.
+- **A map has no rule for what it never saw** (Q4).
+- **A fit can't separate two facts that always came together in its training data** (Q5). [11.3] builds its sentences so that it can.
 '''
 
 
@@ -2118,14 +2546,14 @@ r'''
 r'''
 ## Bonus exercise - align two models that were never paired
 
-Everything so far had a pairing: row $i$ of one view is row $i$ of the other, because both come from the same prompt in the same model. Here are two different models, GPT-2 small and Pythia-160m, both 768 wide, reading the same 400 text snippets.
-We hide which snippet is which and ask whether one orthogonal map can find them anyway.
+So far we always knew the pairs: row $i$ of one view belongs to row $i$ of the other. Here are two different models, GPT-2 small and Pythia-160m, both 768 wide, reading the same 400 text snippets. Neither feeds the other. If their states match, it's because both read the same text.
+We hide which snippet is which and ask whether one orthogonal map can find the pairs anyway.
 This is the question behind the shared-geometry claims of [Shared Geometry As A Rosetta Stone](https://arxiv.org/abs/2610.09411): if two encoders have one shared geometry, a rotation should line them up without any labels.
 
 The method is **Wasserstein-Procrustes**: alternate between (1) matching each row of one view to a row of the other *one to one*, under the current rotation, and (2) refitting the best rotation (your `fit_procrustes`) to the matched rows.
 We work in the top 24 principal components of per-dimension standardized states, since 768 dimensions with 400 rows would let any matching fit perfectly. The alternation can get stuck, so we start from many random sign patterns and keep the run with the lowest matching cost.
 
-We score the **retrieval** of the true pairs: for each snippet, is its true partner the nearest row after the map? A **shuffled-pair null** scores the same map against randomly permuted partners, and a supervised Procrustes fit (which is told the pairs) is the ceiling.
+We score the **retrieval** of the true pairs: for each snippet, is its true partner the nearest row after the map? A **shuffled-pair null** scores the same map against randomly permuted partners. A Procrustes fit that is told the pairs shows what a rotation could reach.
 
 '''
 
@@ -2320,22 +2748,26 @@ So two models trained separately do share enough geometry for an orthogonal map 
 r'''
 ## What this lesson doesn't show
 
-- **Maps between different models.** Parts 1 to 3 align layers of *one* model, where the later layer is computed from the earlier one, so some agreement is guaranteed. The Bonus above is the only place two models meet, on a different task and with a modest result.
-- **Prompts beyond templates.** The 96 final prompts come from three templates and sixteen names, in role-reversed pairs, so they are related, not independent. A name-change rate on them is a description of this family, not of indirect-object tasks in general.
-- **That the transport rule is what CCA means.** Canonical regression is one explicit way to turn an alignment into an edit. Other rules from the same fit would give other edits.
-- **A confidence interval.** The gray points are random draws on the same prompts, not an estimate of how the result would vary across new prompts.
+- **Other kinds of text.** All our sentences come from three templates. The intervals resample name pairs and the five name sets change the names, but the templates and the task stay the same.
+- **That GPT-2 never uses the last position early on.** We tested one variable, the two names. For other questions, the last position's state at layer 6 may matter a lot.
+- **That fitted maps are useless.** If you want to *read* what a layer knows, a map that finds a faint trace is a good tool. The mistake is to take it for a model of what the network does.
+- **The only way to turn CCA into an edit.** Our rule is a regression on the first pairs. Another rule from the same fit would give other edits. How many pairs you keep matters, too.
 
 ## Further investigations
 
-1. Before running anything, state which failure you expect. Then use the synthetic low-variance task to find the exact variance cutoff where the output change disappears.
-2. Separate sign instability from actual loss of held-out correlation: which canonical pairs flip sign on the final prompts, and does it matter for the edit?
-3. Compare two prompts with similar coordinate scores but different donor effects. What differs?
-4. Repeat the Bonus with a different layer of each model, or with the whitened rather than standardized views, and see where retrieval rises or collapses. Keep a fresh evaluation set if your exploration starts choosing layers to improve the result.
+1. What exactly is the trace at layer 6: who comes first, who repeats, or both? Fit the map on sentences in which the two facts don't go together, and test it on both kinds. (The quiz has a first result.)
+2. At which *earlier* position does GPT-2 hold the information that layer 10 later uses? Change `earlier_positions_hook` so that it swaps one position at a time.
+3. Is there a map that does imitate layers 6 to 9? Fit one on pairs (random change at layer 6, resulting change at layer 10) instead of on pairs of states, and send the same difference through it.
+4. Repeat the comparison of the two carriers in Pythia-160m. `utils.block_list` already knows its layers.
+5. Repeat the Bonus with a different layer of each model, or with whitened views, and see where retrieval rises or collapses. Keep fresh snippets aside if you start choosing layers to improve the result.
 
 ## Reading
 
 - [Raghu et al., SVCCA](https://arxiv.org/abs/1706.05806v2) and [the authors' code](https://github.com/google/svcca): variance reduction followed by canonical comparison.
 - [Kornblith et al., Similarity of Neural Network Representations Revisited](https://arxiv.org/abs/1905.00414v4): CKA, and the sample-dimension failure of invertible-transform-invariant similarity measures.
-- [Wang et al., Interpretability in the Wild](https://arxiv.org/abs/2211.00593): GPT-2's indirect-object task and causal circuit analysis. Our exercise borrows the task structure and studies a different question.
+- [Wang et al., Interpretability in the Wild](https://arxiv.org/abs/2211.00593): GPT-2's indirect-object task, and the heads that carry the names to the last position.
+- [Bansal et al., Revisiting Model Stitching to Compare Neural Representations](https://arxiv.org/abs/2106.07682): connect the bottom of one network to the top of another with a fitted layer.
+- [Belrose et al., Eliciting Latent Predictions from Transformers with the Tuned Lens](https://arxiv.org/abs/2303.08112): a fitted map from every layer to the last one, with a test of whether the lens reads the features that the model uses.
+- [Ravichander et al., Probing the Probing Paradigm](https://arxiv.org/abs/2005.00719): probes find information that a model doesn't need for its task.
 - [Shared Geometry As A Rosetta Stone](https://arxiv.org/abs/2610.09411): the shared-geometry claim behind the Bonus.
 '''
