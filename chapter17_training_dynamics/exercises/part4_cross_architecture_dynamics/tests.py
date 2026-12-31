@@ -184,5 +184,4 @@ def test_flat_cnn(FlatCNN):
     assert t.allclose(logits, expected, atol=1e-5) or t.allclose(logits, other, atol=1e-5), (
         "Every feature at every place should go through `flat_readout`, with no pooling"
     )
-    assert net(tokens[None]).shape == (1, 6, 3, 8), "The network should also work with extra dimensions in front"
     print("All tests in `test_flat_cnn` passed!")

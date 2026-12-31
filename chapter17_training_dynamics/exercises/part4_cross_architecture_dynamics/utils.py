@@ -28,7 +28,7 @@ def text_table(rows, header, width=12):
 
 def plot_learning_curves(runs):
     """One panel per network: accuracy on each question against the training step. Thin lines are single starts."""
-    fig, axes = plt.subplots(1, len(runs), figsize=(3.5 * len(runs), 3.6), sharey=True, layout="constrained")
+    fig, axes = plt.subplots(1, len(runs), figsize=(3.5 * len(runs), 3.9), sharey=True, layout="constrained")
     for ax, (name, run) in zip(axes, runs.items()):
         for q, question in enumerate(QUESTIONS):
             color = QUESTION_COLORS[question]
@@ -39,7 +39,7 @@ def plot_learning_curves(runs):
         ax.set_xticks([0, 10, 100, 1000], ["0", "10", "100", "1000"])
         ax.set(title=name, xlabel="Training step (log scale)", ylim=(0, 1.04), xlim=(0, 2100))
     axes[0].set_ylabel("Accuracy on new strings")
-    axes[-1].legend(loc="center right", fontsize=8)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncols=4, fontsize=9)
     fig.suptitle("When is each question learned? Five random starts per network, thick line = mean")
     plt.show()
 
@@ -81,7 +81,7 @@ def plot_paths(runs, a=0, b=2):
     handles = [plt.Line2D([], [], color="black", ls=style, label=f"learning rate {lr:g}") for lr, style in styles.items()]
     handles += [plt.Line2D([], [], color=shades[s], lw=3, label=f"start {s}") for s in range(5)]
     fig.legend(handles=handles, loc="outside lower center", ncols=8, fontsize=9)
-    fig.suptitle("Learning without a clock: every line starts at chance and ends top right")
+    fig.suptitle("Learning without a clock: FIRST against CAPITAL, one line per start and learning rate")
     plt.show()
 
 
@@ -100,4 +100,29 @@ def plot_rule_or_table(results, title="A rule or a table? CAPITAL on pairs seen 
     ]
     fig.legend(handles=handles, loc="outside lower center", ncols=2, fontsize=9)
     fig.suptitle(title)
+    plt.show()
+
+
+def plot_quiz(runs):
+    """The learning curves of the five quiz runs."""
+    titles = {
+        "Q1": "Q1 · GRU, backwards",
+        "Q2": "Q2 · MLP, two places",
+        "Q3": "Q3 · Transformer, no places",
+        "Q4": "Q4 · CNN, never a capital D",
+        "Q5": "Q5 · GRU, ten blanks",
+    }
+    fig, axes = plt.subplots(1, len(runs), figsize=(3.2 * len(runs), 4.0), sharey=True, layout="constrained")
+    for ax, (name, run) in zip(axes, runs.items()):
+        for q, question in enumerate(QUESTIONS):
+            ax.plot(run.steps, run.accuracy[..., q].T, color=QUESTION_COLORS[question], lw=0.7, alpha=0.4)
+            ax.plot(run.steps, run.accuracy[..., q].mean(0), color=QUESTION_COLORS[question], lw=2.2, label=question)
+        if run.unseen_accuracy is not None:
+            ax.plot(run.steps, run.unseen_accuracy[..., 2].mean(0), color="black", lw=2.2, label="CAPITAL, when it is D")
+        ax.axhline(CHANCE, color="grey", ls="--", lw=1, label="Chance (1 in 8)")
+        ax.set_xscale("symlog", linthresh=10)
+        ax.set_xticks([0, 10, 100, 1000], ["0", "10", "100", "1000"])
+        ax.set(title=titles[name], xlabel="Training step (log scale)", ylim=(-0.02, 1.04), xlim=(0, 2100))
+    axes[0].set_ylabel("Accuracy on new strings")
+    fig.legend(*axes[3].get_legend_handles_labels(), loc="outside lower center", ncols=5, fontsize=9)
     plt.show()
