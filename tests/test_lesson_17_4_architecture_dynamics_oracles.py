@@ -39,6 +39,7 @@ WRONG = [
     ("at_loss", "(loss[start, before] - level) /", "(level - loss[start, after]) /"),
     ("at_loss", "loss[start] <= level", "loss[start] < level - 0.3"),
     ("at_loss", 'float("nan")', "0.0"),
+    ("at_loss", "loss[start] <= level", "loss[start] < level"),
     ("lead", ".amax(-1) >= done", ".amin(-1) >= done"),
     ("lead", ">= done", "> done"),
     ("lead", ">= done", ">= 0.9"),
@@ -59,6 +60,8 @@ WRONG = [
     ("rule_or_table", '("control", ALL_PAIRS)', '("control", pairs)'),
     ("rule_or_table", "unseen[start, moment]", "unseen[:, -1]"),
     ("rule_or_table", ">= learned", ">= 0.9"),
+    ("rule_or_table", ">= learned", ">= 0.95"),
+    ("rule_or_table", "(seen >= learned)", "(run.accuracy.amin(-1) >= learned)"),
     ("rule_or_table", "run.accuracy[..., CAPITAL]", "run.accuracy[..., FIRST]"),
     ("rule_or_table", "run.unseen_accuracy[..., CAPITAL]", "run.unseen_accuracy.mean(-1)"),
 ]

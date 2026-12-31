@@ -70,7 +70,7 @@ def test_score_questions(score_questions):
 
 def test_at_loss(at_loss):
     nan = float("nan")
-    loss = t.tensor([[2.0, 1.5, 0.5, 0.1], [2.0, 1.8, 1.4, 1.2], [2.0, 0.9, 1.6, 0.2], [2.0, 1.0, 0.4, 0.1]])
+    loss = t.tensor([[2.0, 1.5, 0.5, 0.1], [2.0, 1.8, 1.4, 1.2], [2.0, 0.9, 1.6, 0.2], [2.0, 1.0, 1.0, 0.1]])
     accuracy = t.stack([t.tensor([0.1, 0.2, 0.6, 1.0]), t.tensor([0.1, 0.3, 0.5, 0.7]), t.tensor([0.0, 1.0, 0.5, 0.9])], -1)
     accuracy = accuracy.expand(4, 4, 3).clone()
     accuracy[3] = accuracy[3] * 0.5
@@ -148,6 +148,7 @@ def test_rule_or_table(rule_or_table):
         seen = t.tensor([[0.1, 0.6, 0.94, 0.97, 1.0], [0.1, 0.96, 0.9, 0.98, 1.0]])
         unseen = seen - 0.01 if everything else t.tensor([[0.1, 0.2, 0.3, 0.4, 0.5], [0.1, 0.15, 0.25, 0.35, 0.45]])
         accuracy, unseen_accuracy = t.full((2, 5, 3), 0.99), t.full((2, 5, 3), 0.77)
+        accuracy[..., 0] = t.tensor([0.1, 0.1, 0.1, 0.1, 1.0])  # FIRST is learned later, which shouldn't matter
         accuracy[..., 2], unseen_accuracy[..., 2] = seen, unseen
         return SimpleNamespace(steps=t.arange(5), loss=t.ones(2, 5, 3), accuracy=accuracy, unseen_accuracy=unseen_accuracy)
 
@@ -166,6 +167,8 @@ def test_rule_or_table(rule_or_table):
     _close(run.unseen_accuracy[0, :, 2], [0.1, 0.2, 0.3, 0.4, 0.5], "the third entry is the run itself")
     seen, unseen, _ = result["control"]
     _close(unseen, [0.96, 0.95], "the control is read in the same way")
+    seen, _, _ = rule_or_table(marker, pairs, learned=0.9, train=fake_train)["kept out"]
+    _close(seen, [0.94, 0.96], "`learned` should be used: with 0.9 start 0 is read one measurement earlier")
     print("All tests in `test_rule_or_table` passed!")
 
 

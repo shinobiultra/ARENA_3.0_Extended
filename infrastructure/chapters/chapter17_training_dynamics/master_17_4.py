@@ -711,8 +711,8 @@ not only at the thick ones.
 
 "One order for everybody" is out. The MLP learns the two ends first and the capital long after them. The GRU also
 learns LAST first and CAPITAL second, but it needs hundreds of steps for FIRST, which the MLP knows after a few dozen.
-So the MLP and the GRU learn FIRST and CAPITAL in the opposite order, from the same kind of strings and with the same
-loss.
+So the MLP and the GRU learn FIRST and CAPITAL in the opposite order, from the same kind of strings and trained with
+the same loss function.
 
 "The architecture decides" fits these two well. In the CNN and the transformer the thin lines spread and cross, so
 there the random start has a say too. We'll measure how much in Part 3.
@@ -888,8 +888,11 @@ CNN than to the other MLP. One has barely begun and the other one is almost fini
 they aren't at the same point of it. At equal loss they agree on every question to within a few points, and the CNN
 stands out: it knows the capital best, and they know it least.
 
+(Perhaps you guessed right all the same, because you remembered the orders from Part 1: the CNN is the one with the
+capital in front. With a new architecture you wouldn't have that help.)
+
 This is a test you can always do. **If a change of the learning rate alone can produce a difference, that difference
-says nothing about the architecture.**
+alone can't show that the architecture is the cause.**
 
 </details>
 '''
@@ -936,7 +939,8 @@ Transformer            0.76          0.05</pre>
 At equal loss most of the effect of the learning rate is gone. So this is the fairer way to ask **what a network
 learns first**. Now use it on the four architectures.
 
-**Make a prediction first:** we stop all four when their loss is 0.8. Will they know about the same things?
+**Make a prediction first:** we stop all four when their loss is 0.8. Which question will each of them still get wrong
+most often?
 '''
 
 # ! CELL TYPE: code
@@ -976,7 +980,8 @@ Transformer          0.98        0.99        0.53        0.83</pre>
 
 <details><summary>Answer</summary>
 
-It tells you that both have the same distance to go. It hides what is missing. The MLP knows both ends and is right
+It tells you that both still make the same mean error, counted in nats. It hides what is missing. The MLP knows both
+ends and is right
 about the capital in only 31% of the strings. The GRU always knows the last letter and the capital, and it guesses the
 first letter. Even their mean accuracy is similar.
 
@@ -989,8 +994,9 @@ mean loss of $\ln(8)/3 \approx 0.69$, whichever question it is.
 
 <details><summary>Answer</summary>
 
-You can't say which network is better at this moment, because you made them equal. If one is ahead on one question, it
-must be behind on another one. You also can't say which one is cheaper or faster. For that you need the axis we just
+You can't say which network is better at this moment, because you made them equal. If one has a lower loss on one
+question, it must have a higher loss
+on another one. You also can't say which one is cheaper or faster. For that you need the axis we just
 threw away: steps, tokens, seconds or energy. And if one network never gets down to the level, there is nothing to
 compare.
 
@@ -1197,9 +1203,16 @@ mean of +0.40, and four of its five starts prefer the last letter. Our argument 
 
 **Make a prediction first:** who is wrong, the argument or the measurement? What would you check first?
 
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 The next cell does two things. It turns a transformer around by hand and compares it with the original on backwards
-strings. And it trains 40 starts. The first five of them are the ones that made us suspicious, so the fair test is the
-other 35.
+strings. And it trains 40 starts. The first five begin with the same weights as the five that made us suspicious, so
+the fair test is the other 35.
 '''
 
 # ! CELL TYPE: code
@@ -1569,9 +1582,10 @@ Choose the pairs for training. Return a boolean table of shape `(8, 8)`, with on
 per letter. `True` means "used in training". Keep out 16 of the 64 pairs, and do it fairly: **every place loses
 exactly 2 letters, and every letter loses exactly 2 places**.
 
-Why so careful? If `D` were never a capital in training, a network with the rule might still fail, because it has
-never met that token. We want every token and every place to be well known, and only the combination to be new. There
-are many good answers.
+Why so careful? We want every token and every place to be well known, and only the combination to be new. Then a
+failure can only come from the combination. There are many good answers. With another table than ours, your numbers
+below can differ a little, and in the last
+exercise by more than a little.
 '''
 
 # ! CELL TYPE: code
@@ -1798,9 +1812,10 @@ r'''
 Our explanation says that weights shared by all places make the rule. The CNN shares its filters over all places, but
 it also has max-pooling, which throws the place away. Which of the two makes it learn the rule?
 
-Build a CNN without pooling. The filters stay as they are. The last layer now sees every feature at every place:
-flatten the `(width, places)` features into one long vector and give it to `flat_readout`. The width is smaller, so
-that the number of parameters stays about the same.
+Build a CNN without pooling. The filters have the same length as before, but there are fewer of them. The last layer
+now sees every feature at every place:
+flatten the `(width, places)` features into one long vector and give it to `flat_readout`. That keeps the number of
+parameters about the same.
 
 **Make a prediction first:** if the shared filters are enough, what will this network do on kept-out pairs? And if the
 pooling is what counts?
@@ -1892,20 +1907,33 @@ MLP, control                             0.96            0.95  0.97 0.94 0.95 0.
 
 <details><summary>Answer</summary>
 
-It was both, and they do different jobs.
+Mostly the pooling.
 
 * **The order comes from the pooling.** Without it the first letter is learned before the capital, almost as in the
   MLP. The filters are the same, but now the last layer can see where a letter stood.
-* **The rule needs both.** On kept-out pairs the network without pooling gets 56%, far above the 17% of the MLP and
-  far below the 96% of the CNN with pooling. The shared filters turn a capital `D` into the same features at every
-  place. But the last layer has to learn for each place separately what these features mean. (Later in training it
-  catches up a good deal. Follow its line in the figure to the end.)
+* **The rule needs the pooling too.** On kept-out pairs the network without pooling gets 56%. That is far below the 96%
+  of the CNN, although its filters are shared by all places.
 
-So "CNN" is not the explanation. What counts is which weights are shared by all places, all the way to the answer.
+But why is 56% so much more than the 17% of the MLP? It is tempting to say "because the filters are shared". We tried
+that in an extra run: the same network with filters of length 1, still shared, gets only 9%. So sharing alone isn't
+enough. Two layers of filters of length 3 let a letter leave traces up to two places to its left and right. The part
+of the last
+layer that belongs to place 4 has therefore met traces of a capital `D` from places 2, 3, 5 and 6, even if `D` never
+stood at place 4
+itself. This also explains why the result depends on **which** pairs you keep out.
+
+So "CNN" is not the explanation. What counts is whether weights are shared by all places all the way to the answer.
 That is something you can read off the wiring of a network, whatever its name is.
 
 </details>
 
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 4️⃣
 
 Two networks can learn a question at the same step, to the same accuracy, and still learn different things. You only
@@ -2002,7 +2030,7 @@ FIRST still asks for the letter on the left.
 + train(GRU, change=lambda tokens: tokens.flip(-1))
 ```
 
-**Which question is learned last now?** Answer with one word: `first`, `last` or `capital`.
+**Which question takes the most steps now?** Answer with one word: `first`, `last` or `capital`.
 '''
 
 # ! CELL TYPE: markdown
@@ -2219,7 +2247,8 @@ without blanks, but the capital has to wait even longer. Without blanks the lead
 
 **The mental model.** The two explanations from the question predict different things. If closeness to the end were
 what counts, ten extra updates should close at least a part of the gap, because now both letters have to survive a
-long way. The gap stays. So this result speaks for the second explanation: no other letter comes after the last one.
+long way. The gap stays. So distance makes learning slower, but it doesn't change the order. That speaks for the second
+explanation: no other letter comes after the last one.
 The blank is always the same token, so the GRU can learn a single habit, "on a blank, change nothing". For the capital
 it must also learn to ignore the letters that come after it.
 
@@ -2387,7 +2416,7 @@ r'''
 * **Which weights hold the table?** Choose one kept-out pair and compare the MLP trained with it and the one trained
   without it.
 * **The selective state-space model.**
-  [5.3](../../../chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb)
+[5.3](../../../chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb)
   builds Mamba, which also reads from left to right but has a different way to keep and forget. Where would it land in
   the two pictures?
 
