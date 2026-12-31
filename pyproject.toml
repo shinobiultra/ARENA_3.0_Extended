@@ -120,7 +120,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # CUDA-only Mamba kernels, built from source for the local GPU: `uv sync --extra cuda-kernels`.
-# 5.4 needs them; without them Transformers' Mamba models use their PyTorch path.
+# 5.4 runs on CPU. Without these kernels Transformers uses the PyTorch Mamba path.
 cuda-kernels = [
     "causal-conv1d>=1.7.0",
     "mamba-ssm>=2.3.2.post1",

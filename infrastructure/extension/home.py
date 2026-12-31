@@ -73,8 +73,8 @@ the environment, then open the exercises notebook from its directory:
 ```bash
 git clone --branch integration/extension https://github.com/shinobiultra/ARENA_3.0_Extended.git
 cd ARENA_3.0_Extended
-uv sync
-uv run jupyter lab
+uv sync --locked
+uv run --no-sync jupyter lab
 ```
 
 Most sections run comfortably on a single consumer GPU, and many run on a CPU with the smaller settings described in
