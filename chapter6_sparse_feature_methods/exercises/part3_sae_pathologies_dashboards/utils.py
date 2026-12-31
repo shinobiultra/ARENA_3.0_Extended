@@ -219,8 +219,9 @@ class GemmaScope:
 # Bonus: GPT-2 Small, and dictionaries of six widths
 # ---------------------------------------------------------------------------------------------------------------------
 
-# sae-lens releases (sae-lens's pretrained directory maps them to Hugging Face repositories).
-SPLITTING_RELEASE = "gpt2-small-res-jb-feature-splitting"
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+# The snapshot behind SAELens's "gpt2-small-res-jb-feature-splitting" release.
+SPLITTING_RELEASE = ("jbloom/GPT2-Small-Feature-Splitting-Experiment-Layer-8", "174d298f1633aab71e440685c3292ce8108a5a73")
 SPLITTING_WIDTHS = [768, 1536, 3072, 6144, 12288, 24576]
 SPLITTING_HOOK = "blocks.8.hook_resid_pre"
 PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
@@ -231,20 +232,21 @@ def load_gpt2(device: str):
     from sae_lens import SAETransformerBridge
 
     with quiet():
-        model = SAETransformerBridge.boot_transformers("gpt2", device=device)
+        model = SAETransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
         # Match the residual stream on which the released dictionaries were trained.
         model.enable_compatibility_mode()
         return model.eval().requires_grad_(False)
 
 
-def load_sae(release: str, sae_id: str, device: str):
-    """A released SAE from sae-lens, frozen."""
+def load_sae(release: tuple[str, str], sae_id: str, device: str):
+    """Load one dictionary from a pinned repository and revision."""
+    from huggingface_hub import snapshot_download
     from sae_lens import SAE
 
+    repo, revision = release
     with quiet():
-        sae = SAE.from_pretrained(release, sae_id, device=device)
-    if isinstance(sae, tuple):
-        sae = sae[0]
+        path = snapshot_download(repo, revision=revision, allow_patterns=f"{sae_id}/*")
+        sae = SAE.load_from_disk(f"{path}/{sae_id}", device=str(device))
     return sae.eval().requires_grad_(False)
 
 

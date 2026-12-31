@@ -451,7 +451,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    gpt2 = TransformerBridge.boot_transformers("gpt2", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    gpt2 = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
     gpt2.enable_compatibility_mode()
     gpt2.requires_grad_(False)
     gpt2.set_use_split_qkv_input(True)  # as in [8.2] and [8.4]: hooks on each head's q/k/v input

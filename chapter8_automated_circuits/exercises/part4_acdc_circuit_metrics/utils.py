@@ -17,6 +17,7 @@ from transformers import AutoTokenizer
 
 
 ATTN_ONLY_2L = ("callummcdougall/attn_only_2L_half", "3a3d92c6d6491233925c2649582128538a16843a")
+TOKENIZER_REVISION = "c292233c833e336628618a88a648727eb3dff0a7"  # EleutherAI/gpt-neox-20b
 PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
 
 
@@ -27,7 +28,7 @@ def load_attn_only_2l(device: t.device | str) -> TransformerBridge:
         attn_only=True, tokenizer_name="EleutherAI/gpt-neox-20b", seed=398,
         normalization_type=None, positional_embedding_type="shortformer",
     )
-    tokenizer = AutoTokenizer.from_pretrained(cfg.tokenizer_name)
+    tokenizer = AutoTokenizer.from_pretrained(cfg.tokenizer_name, revision=TOKENIZER_REVISION)
     model = TransformerBridge.boot_native(cfg, tokenizer=tokenizer, device=device)
     weights = hf_hub_download(repo_id=ATTN_ONLY_2L[0], filename="attn_only_2L_half.pth", revision=ATTN_ONLY_2L[1])
     state = t.load(weights, map_location=device, weights_only=True)
