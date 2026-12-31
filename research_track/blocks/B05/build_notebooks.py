@@ -190,6 +190,13 @@ def notebook(solved: bool) -> nbf.NotebookNode:
             code = f'{dedent(source).strip()}\n\n\nshow("{week}", {broken_run})'
             add("markdown", f"{week}-break", f"**Break it.**{mistake}")
             add("code", f"{week}-broken", code)
+        if week == "W23":
+            # Keep the optional diffusion comparison available in a standalone download.
+            guide = (HERE / "EXERCISE.md").read_text(encoding="utf-8")
+            _, heading, challenge = guide.rpartition("**Try it yourself.**")
+            if not heading or "w23_transplants" not in challenge:
+                raise ValueError("Missing W23 donor challenge")
+            add("markdown", "W23-donor", heading + challenge)
         if week in SECOND:
             name, short = SECOND[week], f"{week.lower()}b"
             function = getattr(import_module(f".{short}", __package__), name)

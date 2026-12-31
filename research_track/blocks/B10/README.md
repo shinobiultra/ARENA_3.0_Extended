@@ -622,7 +622,7 @@ Careful, though: the ghost doesn't choose between the two stories. If A and B sh
 
 ![Top, glyph A, glyph B and both as arrows in the bottleneck. Bottom, the answer "A is there" while a second glyph fades in](figures/w49_tug.png)
 
-Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, below the 1.41 predicted by adding two equal, perpendicular shifts. Angle alone does not determine the result. For opposite shifts of lengths 1 and 2, even a perfectly additive network gives |2 − 1| / 1.5 = 0.67. Compare the measured shift for the pair with the sum of the actual single-glyph shifts in each network. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
+Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, below the 1.41 predicted by adding two equal, perpendicular shifts. Angle alone does not determine the result. Compare the measured shift for the pair with the sum of the actual single-glyph shifts in each network. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
 
 | Bottleneck | Movement, two strangers | Movement, two partners | Partners: one or both missed | Same, last layer retrained |
 |---:|---:|---:|---:|---:|
@@ -667,6 +667,46 @@ The first row averages twelve worlds. On just the six worlds used for the last t
 </details>
 
 **What this doesn't show.** The intervals cover 12 drawn worlds of one small architecture. Ordinary accuracy matches across the three ways of pairing only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners 5 to 6 points more often than networks whose partners met by chance (10.5% against 4.1% at width 8), so the last layer isn't the whole story. And nothing here says which story fits CLIP.
+
+### What if you kept only the successes?
+
+Keep the glyph experiment as your evidence about addition. Now try to fool a different test of geometry. A classifier has six scores.
+
+```text
+x    y    x − 3    −x − 3    y − 3    −y − 3
+```
+
+Start at (½, −½). The first class wins. Take a unit step (dx, dy) in a uniformly random direction. The last four classes can never win on this circle. If the first two tie, keep the first.
+
+We want to know whether the step lines up with a prediction from the class weights. Keep class one as source and class two as target even on losing steps. Throw away those two scores. Compare the changes in the other four with what a step along **target weight minus source weight** would give. Compute one Pearson correlation per step, then average.
+
+**Predict first.** What will the average be over all directions? What if you keep only steps where the second class wins? Sketch the winning arc. Could the average reach 0.89 even though a uniform draw chose the direction? Run `python -m research_track.labs.crossing` at the repository root for a further check to predict.
+
+<details><summary>Derive the correlation and check the arc</summary>
+
+The four observed changes are (dx, −dx, dy, −dy). The target weight minus the source weight is (−1, 1), so the predicted profile is (−1, 1, 1, −1). Both profiles have mean zero. Divide their dot product by their lengths √2 and 2. You get **(dy − dx)/√2 = cos θ**, where θ is measured from the boundary normal (−1, 1)/√2.
+
+Opposite steps cancel on the full circle. For the second score to beat the first, −½ + dy must exceed ½ + dx. So dy − dx > 1, or cos θ > 1/√2. Only a quarter of the circle survives. Its mean correlation is
+
+```text
+    integral of cos θ from −π/4 to π/4      2 sin(π/4)
+    ──────────────────────────────────  =  ──────────  =  2√2/π ≈ 0.9003.
+                   π/2                        π/2
+```
+
+Try `python -m research_track.labs.crossing reveal`. Keep the very same winning steps but swap just the first two predicted entries. Now the correlation is (dx + dy)/√2. Reflected steps within the arc cancel, giving zero. Before the swap the three losing quarters averaged about −0.3001, balancing the winners. The direction was drawn at random throughout. The boundary and the prediction share a normal, so choosing which steps to keep matters.
+
+</details>
+
+<details><summary>Does that explain an experiment on trained networks?</summary>
+
+[Stevinson et al., Section 5.1 and Table 2](https://arxiv.org/html/2510.11709v2#S5.SS1) report 0.89 and 0.16 at bottleneck widths 2 and 10 in a CIFAR-10 vision transformer, averaged over five seeds. They use first-order score changes at the original image, one correlation across the eight other classes per target success. For our linear scores the changes are exact. Our example can give a high correlation but **compares no widths**. On CIFAR-100 their ResNet-50 still shows a decline with almost unchanged clean accuracy. [Che and Roe](https://www.lesswrong.com/posts/TRe3CxDirbjPC7bQg/confirming-claims-of-superposition-and-adversarial-examples-1) also find a trend across attack families. Would either check hold fixed which trials reach the target?
+
+**Forecast, 70% confidence.** Accounting for selection will shrink the CIFAR-10 gap (width 2 minus width 10) by at least 0.10. Rehearse on synthetic data. To test the forecast you need CIFAR-10 trial records.
+
+For each success, find random directions matched on initial margin, step length, source and target, starting winner and target success. Only call it a crossing if the winner changed. Subtract the matched mean correlation. Compare raw and adjusted gaps on the same supported trials. Average within class pair, then equally over represented pairs within seed, then over seeds. Report unmatched cases by width. Resample training seeds and images, keeping shared images together across fits. Sparse matches leave the full comparison open.
+
+</details>
 
 ## W50 · Teach it what to ignore
 
