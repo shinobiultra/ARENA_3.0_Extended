@@ -25,8 +25,11 @@ def _retain_grads(model: TransformerBridge, tokens: t.Tensor, metric_fn: Callabl
         return embed.requires_grad_(True)
 
     def keep(act, hook, name):
+        # Retain exactly this branch. The bridge can expose a reshaped view or a tensor shared with the residual path.
+        act = act.clone()
         act.retain_grad()
         stored[name] = act
+        return act
 
     hooks = [(name, partial(keep, name=name)) for name in names]
     with model.hooks(fwd_hooks=[("hook_embed", make_differentiable), *hooks]):

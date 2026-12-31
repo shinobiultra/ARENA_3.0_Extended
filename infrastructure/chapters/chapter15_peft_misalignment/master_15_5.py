@@ -1105,8 +1105,8 @@ class AttnLoRA(nn.Module):
 
     def __init__(self, attn, r: int, alpha: float):
         super().__init__()
-        d = attn.cfg.d_model
-        self.r, self.alpha, self.n_heads = r, alpha, attn.cfg.n_heads
+        self.n_heads, d, _ = attn.W_Q.shape
+        self.r, self.alpha = r, alpha
         self.lora_A = nn.Parameter(t.randn(r, d, device=attn.W_Q.device) / d**0.5)
         self.lora_B = nn.Parameter(t.zeros(3 * d, r, device=attn.W_Q.device))
         self.x = None
