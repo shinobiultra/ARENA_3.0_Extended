@@ -193,6 +193,8 @@ if MAIN:
     pairs = matched_pairs(words, utils.count_tokens(tokenizer, words), vectors_of)
     half = len(pairs) // 2
     _, pair_shares, pair_coords = pca_svd(pairs, 1)
+    if pair_coords[:half].mean() < pair_coords[half:].mean():
+        pair_coords = -pair_coords  # the sign of a component is arbitrary: turn it so that the lone words are on the right
     right_side = pair_coords[:, 0] > pair_coords[:, 0].mean()
     print(f"{half} one-token words, each alone and behind a newline: component 1 keeps {pair_shares[0]:.2%} of the variance")
     print(f"  words on the right-hand side of component 1: {right_side[:half].sum()} of the {half} alone, {right_side[half:].sum()} of the {half} behind a newline")
@@ -209,6 +211,12 @@ if MAIN:
     for word in ("cat", "dog", "happy"):
         lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for front, places in (("", [0]), ("", [1]), ("\n", [0, 1]), ("\n", [1, 0]))]
         print(f"{word:8}{lengths[0]:>16.0f}{lengths[1]:>16.0f}{lengths[2]:>18.0f}{lengths[3]:>18.0f}")
+    
+    one_token = [word for word, n in zip(words, utils.count_tokens(tokenizer, words)) if n == 1]
+    print(f"all {len(one_token)} one-token words:")
+    for name, front, places in (("alone, place 0 (true)", "", [0]), ("alone, told place 1", "", [1]), ("alone, told place 5", "", [5]), ("behind newline, told place 0", "\n", [1, 0])):
+        lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for word in one_token]
+        print(f"  {name:29} length {min(lengths):.0f} to {max(lengths):.0f}, mean {np.mean(lengths):.0f}")
 
 # %%
 
